@@ -115,7 +115,7 @@ import { LEAD_STATES } from './lead-agent';
 import { CARD_DECLINE_REASONS, QuotePageInteractionPayload } from './quote-express';
 import { LANDLORD_PLAN_END_REASONS } from './landlord-plan';
 import { ROLES } from './roles';
-import { NOTICE_BLOCK_REASONS, SIGN_OFF_OWNERS } from './repair';
+import { NOTICE_BLOCK_REASONS, SIGN_OFF_CHANGE_REASONS, SIGN_OFF_OWNERS } from './repair';
 import type { Actor } from './actors';
 
 /**
@@ -1695,7 +1695,9 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({
       from: z.enum(SIGN_OFF_OWNERS),
       to: z.enum(SIGN_OFF_OWNERS),
-      reason: z.enum(NOTICE_BLOCK_REASONS),
+      reason: z.enum(SIGN_OFF_CHANGE_REASONS),
+      /** The person the sign-off went to, when it went to one. */
+      ownerPartyId: id.optional(),
     }),
   },
   /** The finished-work notice was held back from its recipient, who may no longer see the evidence. */

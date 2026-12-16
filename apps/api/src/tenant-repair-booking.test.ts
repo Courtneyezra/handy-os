@@ -52,6 +52,7 @@ import {
   handRepairToLandlord,
   liveTenanciesOf,
   partyForTypedPhone,
+  revokeRole,
 } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
@@ -97,6 +98,8 @@ import { and, eq } from 'drizzle-orm';
 import { cancelDeskJob } from './actions/job-cancel';
 import { createApp } from './app';
 import { readyWords } from './desk-writing';
+import { blockFinishedNotice, listOpenExceptions } from '@handy-os/desk';
+import { DeskActionError, resolveDeskException } from './actions/exceptions';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { deskJobCustomer } from './views/customer';
 import { exceptionsQueue } from './views/desk';
@@ -1733,5 +1736,71 @@ describe('a paid tenant’s repair Ben cancels before the visit', () => {
       "We're sorry: we have had to cancel the visit for Test job on Monday 14 December.",
     );
     expect(sentTo('+447700900922').filter((body) => MONEY_OR_LINK.test(body))).toEqual([]);
+  });
+});
+
+describe('a repair whose manager has lost access', () => {
+  const ben = () => ({
+    businessId: business.businessId,
+    partyId: business.parties.operator,
+    roles: ['operator' as const],
+  });
+  const routes = ['view', 'picks', 'bookInstant', 'completion', 'cancel'] as const;
+
+  // Intent: "A revoked manager loses access at once", also by a link they kept.
+  it('opens nothing by the link the manager kept, whichever way it is tried', async () => {
+    const repair = await another(87, '2026-12-17');
+    expect((await app.request(path('view', repair.token))).status).toBe(200);
+    await scoped((scope) => revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }));
+    for (const route of routes) {
+      const answer = await app.request(path(route, repair.token), {
+        method: route === 'view' || route === 'picks' ? 'GET' : 'POST',
+        headers: { 'content-type': 'application/json' },
+        ...(route === 'view' || route === 'picks' ? {} : { body: '{}' }),
+      });
+      expect([route, answer.status]).toEqual([route, 404]);
+    }
+    // The link of another home's repair is untouched.
+    expect((await app.request(path('view', token))).status).toBe(200);
+  });
+
+  // Intent: HAO-1260, "the required sign-off stays owned": the desk's card cannot be waved away.
+  it('keeps the desk’s sign-off card until someone who may sign off holds it', async () => {
+    const repair = await another(89, '2026-12-18');
+    await scoped((scope) => revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }));
+    await scoped(async (scope) => {
+      await blockFinishedNotice(scope, {
+        jobId: repair.jobId,
+        recipientPartyId: repair.landlordPartyId,
+        by: BY,
+      });
+    });
+    const card = (await scoped(listOpenExceptions)).find(
+      (row) => row.kind === 'held' && row.reason === 'sign_off_without_payer' && row.jobId === repair.jobId,
+    )!;
+    for (const attempt of [
+      () => resolveDeskException(t.db, ben(), card.key, 'cleared', NOW, 'Not needed'),
+      () => resolveDeskException(t.db, ben(), card.key, 'assigned', NOW, 'Handed on'),
+      () =>
+        resolveDeskException(
+          t.db,
+          ben(),
+          card.key,
+          'assigned',
+          NOW,
+          undefined,
+          null,
+          null,
+          undefined,
+          null,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          repair.landlordPartyId,
+        ),
+    ])
+      await expect(attempt()).rejects.toBeInstanceOf(DeskActionError);
+    expect((await scoped(listOpenExceptions)).some((row) => row.key === card.key)).toBe(true);
   });
 });

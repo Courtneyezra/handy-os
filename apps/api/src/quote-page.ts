@@ -91,6 +91,7 @@ import {
   QuotePicksView,
   systemActor,
   type Actor,
+  type RepairAction,
   type CustomerVisit,
   type JobStage,
   type ProgressStep,
@@ -150,6 +151,7 @@ import {
   takesServiceAddress,
   transitionJobStage,
   widenJobCustomerTimeframe,
+  linkMayAct as repairLinkMayAct,
 } from '@handy-os/desk';
 import {
   customerWindow,
@@ -2252,6 +2254,45 @@ const ROUTES = {
 };
 
 /**
+ * What a retained link does to a repair, as the right it takes (`REPAIR_ACTIONS`). A link names no
+ * person, so each press is checked against who holds the repair now (`linkMayAct`): a manager whose
+ * access ended can no longer approve, change, cancel, sign off or open the evidence through a link
+ * they were once sent, though they remain the recorded payer. A route not listed shows or changes no
+ * repair fact. A job that is no repair is never held back.
+ */
+function repairActionOf(pathname: string): RepairAction | null {
+  const is = (...routes: RegExp[]) => routes.some((route) => route.test(pathname));
+  if (is(ROUTES.completion)) return 'sign_off';
+  if (is(ROUTES.cancel)) return 'cancel';
+  if (is(ROUTES.customerMedia, ROUTES.view, ROUTES.open, ROUTES.refresh, ROUTES.picks)) return 'see_evidence';
+  if (
+    is(
+      ROUTES.checkout,
+      ROUTES.bookInstant,
+      ROUTES.approveSavedCard,
+      ROUTES.acceptExtraWork,
+      ROUTES.declineExtraWork,
+      ROUTES.price,
+    )
+  )
+    return 'approve';
+  if (
+    is(
+      ROUTES.pickDay,
+      ROUTES.holdDateChange,
+      ROUTES.confirmDateChange,
+      ROUTES.widenWindow,
+      ROUTES.earlier,
+      ROUTES.extras,
+      ROUTES.serviceAddress,
+      ROUTES.concern,
+    )
+  )
+    return 'change';
+  return null;
+}
+
+/**
  * A job's quote page as its customer sees it now, for the desk to look at. Null for a job with no
  * link. It is not the customer's open: whatever building the page writes is rolled back, so no price
  * lock starts, no open is counted and no day is held.
@@ -2335,6 +2376,13 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const businessId = businessOfQuoteLinkToken(token);
     return businessId ? withQuoteEconomics(deps.db, { businessId }, work) : null;
   };
+
+  /** False only for a repair whose holder may not do this now. An unknown token is the handler's own 404. */
+  const linkMayActOnRepair = async (token: string, action: RepairAction): Promise<boolean> =>
+    (await inBusinessOf(token, async (scope) => {
+      const link = await findQuoteLink(scope, token);
+      return link ? await repairLinkMayAct(scope, link.jobId, action) : null;
+    })) !== false;
 
   async function view(token: string, opening: boolean): Promise<Response> {
     const now = clock();
@@ -4414,6 +4462,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.earlier))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+        const needed = repairActionOf(pathname);
+        if (needed && !(await linkMayActOnRepair(token, needed))) return json(404, NOT_FOUND, cors);
         if (ROUTES.view.test(pathname)) {
           name = 'quotes/view';
           return method === 'GET'
@@ -4556,6 +4606,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (mine) {
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = 'quotes/customer-media';
+        if (!(await linkMayActOnRepair(mine[1]!, 'see_evidence'))) return json(404, NOT_FOUND);
         return await customerMedia(mine[1]!, mine[2]!.toLowerCase());
       }
       const member = ROUTES.teamPhoto.exec(pathname);

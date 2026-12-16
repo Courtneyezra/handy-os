@@ -35,12 +35,30 @@ export const REPAIR_ACTION_CAPABILITY: Readonly<Record<RepairAction, Capability>
 export const SIGN_OFF_OWNERS = ['payer', 'desk'] as const;
 export type SignOffOwner = (typeof SIGN_OFF_OWNERS)[number];
 
-/** Whether the finished-work notice went, or was held back because its recipient had no right to the evidence. */
+/**
+ * Whether the finished-work notice is still to go (`pending`: not held back, which says nothing of
+ * whether it was sent, that being the gate's record) or was held back because its recipient had no
+ * right to the evidence (`blocked`).
+ */
 export const FINISHED_NOTICE_STATES = ['pending', 'blocked'] as const;
 export type FinishedNoticeState = (typeof FINISHED_NOTICE_STATES)[number];
 
 /** Why a notice was held back. */
 export const NOTICE_BLOCK_REASONS = ['no_evidence_rights'] as const;
+
+/** Why the sign-off moved between the desk and a person. */
+export const SIGN_OFF_CHANGE_REASONS = ['no_evidence_rights', 'handed_off'] as const;
+
+/**
+ * The idempotency-key prefix of the finished-work notice's sends. The gate reads it to hold any try
+ * of that notice, by any channel and on a delayed provider fallback, from someone who may not see
+ * the evidence.
+ */
+export const FINISHED_NOTICE_KEY = 'landlord.finished:';
+
+/** The key of the desk's card for a sign-off nobody who may give it holds. */
+export const signOffHoldKey = (jobId: string) => `repair.sign_off:${jobId}`;
+export const SIGN_OFF_HOLD_REASON = 'sign_off_without_payer';
 
 /** The four ways a repair is read. */
 export const REPAIR_VIEWERS = ['manager', 'tenant', 'handyman', 'desk'] as const;
@@ -125,8 +143,8 @@ export type RepairView = z.infer<typeof RepairView>;
 export function repairView(
   viewer: RepairViewer,
   facts: RepairFacts,
-  /** Whether a manager still holds the evidence right; read live by the caller. */
-  mayDisclose = true,
+  /** Whether a manager holds the evidence right now, read live by the caller; false shows no count. */
+  mayDisclose: boolean,
 ): RepairView {
   const base = {
     jobId: facts.jobId,

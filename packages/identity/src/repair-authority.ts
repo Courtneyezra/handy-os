@@ -24,20 +24,17 @@ export async function repairAuthority(
   jobId: string,
   action: RepairAction,
 ): Promise<RepairAuthority> {
+  // The job must be this business's before anything is allowed, staff included.
+  const [home] = await scope.tx
+    .select({ owner: properties.ownerPartyId, manager: properties.managingPartyId, job: jobs.id })
+    .from(jobs)
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!home) return { allowed: false, reason: 'no_such_job' };
   const principal = await loadPrincipal(scope, partyId);
   if (!principal) return { allowed: false, reason: 'no_such_party' };
   if (!can(principal, REPAIR_ACTION_CAPABILITY[action])) return { allowed: false, reason: 'no_role' };
   if (can(principal, 'desk.view_all')) return { allowed: true };
-
-  const [home] = await scope.tx
-    .select({ owner: properties.ownerPartyId, manager: properties.managingPartyId })
-    .from(jobs)
-    .innerJoin(
-      properties,
-      and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
-    )
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  if (!home) return { allowed: false, reason: 'no_such_job' };
   // A home with a manager is run by the manager; the owner acts through them.
   const holder = home.manager ?? home.owner;
   return holder === partyId ? { allowed: true } : { allowed: false, reason: 'not_their_home' };

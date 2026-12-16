@@ -26,6 +26,7 @@ import {
   EARLIER_REFUND_OUTSTANDING,
   EXCEPTION_REASON,
   isNoteItem,
+  SIGN_OFF_HOLD_REASON,
   isUuid,
   partyActor,
   refundAssignee,
@@ -33,6 +34,9 @@ import {
 import { DuplicateEventError, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   closeAsSpam,
+  handOffSignOff,
+  signOffHeld,
+  SignOffHandOffRefusedError,
   noteRefundFailed,
   openException,
   raiseComplaint,
@@ -257,6 +261,8 @@ export async function resolveDeskException(
   reply?: boolean,
   /** The held price the approver saw, on a `quote_review` card. */
   versionId?: string,
+  /** On a sign-off card: the person the desk hands the repair's sign-off to. */
+  signOffPartyId?: string,
 ): Promise<ExceptionActionResult> {
   if (
     (resolution === 'confirm_opt_out' || resolution === 'decline_opt_out') &&
@@ -301,6 +307,30 @@ export async function resolveDeskException(
   // through its own steps (`actOnCompletionCard`) or when the check passes.
   if (open.kind === 'held' && open.reason === 'completion_validation_failed')
     throw new DeskActionError(400, 'bad_request');
+  // The sign-off stays owned: the card closes only when someone who may sign off holds it, and a
+  // plain dismissal or an unnamed hand-off would leave the repair with no owner.
+  if (open.kind === 'held' && open.reason === SIGN_OFF_HOLD_REASON) {
+    if (resolution === 'assigned' && signOffPartyId && open.jobId) {
+      const jobId = open.jobId;
+      await withBusiness(db, principal, (scope) =>
+        handOffSignOff(scope, {
+          jobId,
+          toPartyId: signOffPartyId,
+          by: partyActor(principal.partyId),
+          at: now,
+        }),
+      ).catch((error: unknown) => {
+        if (error instanceof SignOffHandOffRefusedError) throw new DeskActionError(400, 'bad_request');
+        throw error;
+      });
+      return { id: exceptionId, outcome: 'resolved' };
+    }
+    const held =
+      resolution === 'cleared' &&
+      !!open.jobId &&
+      (await withBusiness(db, principal, (scope) => signOffHeld(scope, open.jobId!)));
+    if (!held) throw new DeskActionError(400, 'bad_request');
+  }
   if (open.kind === 'held' && open.context.recovery) {
     const decision =
       resolution === 'confirm_opt_out' || resolution === 'decline_opt_out' ? resolution : undefined;

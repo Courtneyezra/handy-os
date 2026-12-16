@@ -1,6 +1,6 @@
 {
-  "id": "a8a83020-39ef-465a-b662-9432ad6ef36e",
-  "prevId": "8fcc2f43-2a2f-4046-81d0-933f89b76bd6",
+  "id": "d8a69f9d-24f0-4e65-9bc0-bb89e84b89a6",
+  "prevId": "cb3f2786-3557-4816-b5eb-403ff9d15c11",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16148,6 +16148,12 @@
           "notNull": true,
           "default": "'payer'"
         },
+        "sign_off_party_id": {
+          "name": "sign_off_party_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "finished_notice": {
           "name": "finished_notice",
           "type": "text",
@@ -16193,6 +16199,21 @@
             "job_id"
           ],
           "tableTo": "jobs",
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "repairs_sign_off_party_fk": {
+          "name": "repairs_sign_off_party_fk",
+          "tableFrom": "repairs",
+          "columnsFrom": [
+            "business_id",
+            "sign_off_party_id"
+          ],
+          "tableTo": "parties",
           "columnsTo": [
             "business_id",
             "id"

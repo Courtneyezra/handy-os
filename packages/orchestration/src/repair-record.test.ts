@@ -26,10 +26,18 @@ import { addHome, addLandlord, addTenant, assignRole, repairAuthority, revokeRol
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  blockFinishedNotice,
+  handOffSignOff,
+  openRepair,
+  signOffHeld,
+  SignOffHandOffRefusedError,
+} from '@handy-os/desk';
+import { deliveryReported, receiveMessage } from '@handy-os/comms';
 import { createQuoteLink } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { sendLandlordFinishedNotice } from './landlord-notice';
-import { blockFinishedNotice, loadRepairView, openRepair } from './repair-record';
+import { loadRepairView } from './repair-record';
 
 const BY = systemActor('repair-record-test');
 const writing = { by: BY, createdFrom: 'staff' as const };
@@ -39,6 +47,9 @@ let a: SeededBusiness;
 let b: SeededBusiness;
 let providers: FakeProviders;
 let serial = 100;
+/** Every invented number is `+447700900` and three digits, so each is in Ofcom's drama range and none repeats. */
+let phoneSerial = 700;
+const drama = () => `+447700900${phoneSerial++}`;
 
 beforeAll(async () => {
   t = await createTestDatabase();
@@ -60,7 +71,7 @@ interface Repair {
 /** A manager's home with a tenant in it and a repair the tenant reported that the manager pays for. */
 async function aRepair(business: SeededBusiness): Promise<Repair> {
   const n = serial++;
-  const managerPhone = `+447700900${n}`;
+  const managerPhone = drama();
   return withBusiness(t.db, business, async (scope) => {
     const manager = await addLandlord(scope, {
       ...writing,
@@ -79,7 +90,7 @@ async function aRepair(business: SeededBusiness): Promise<Repair> {
       landlordId: manager.landlordId,
       propertyId: home.propertyId,
       name: 'Sam Lowe',
-      phone: `+447700901${n}`,
+      phone: drama(),
     });
     const [tenancy] = await scope.tx
       .select({ tenantPartyId: schema.tenancies.tenantPartyId })
@@ -176,7 +187,7 @@ describe('the authority to act on a repair', () => {
       const successor = await addLandlord(scope, {
         ...writing,
         name: 'Alex Example',
-        phone: `+447700902${serial++}`,
+        phone: drama(),
         kind: 'manager',
       });
       await scope.tx
@@ -208,7 +219,12 @@ describe('the authority to act on a repair', () => {
     await as(b, async (scope) => {
       expect(await repairAuthority(scope, repair.managerId, repair.jobId, 'approve')).toEqual({
         allowed: false,
-        reason: 'no_such_party',
+        reason: 'no_such_job',
+      });
+      // Not even the other business's own staff reach a job that is not theirs.
+      expect(await repairAuthority(scope, b.parties.owner, repair.jobId, 'see_evidence')).toEqual({
+        allowed: false,
+        reason: 'no_such_job',
       });
     });
   });
@@ -232,7 +248,7 @@ const FACTS: RepairFacts = {
 describe('what each role sees of a repair', () => {
   // Intent: "A tenant never sees a price".
   it('gives a tenant no price and no figure of money at all', () => {
-    const view = repairView('tenant', FACTS);
+    const view = repairView('tenant', FACTS, true);
     expect(Object.keys(view).sort()).toEqual(
       ['handymanFirstName', 'homeAddress', 'jobId', 'stage', 'title', 'viewer', 'visitDay'].sort(),
     );
@@ -242,20 +258,20 @@ describe('what each role sees of a repair', () => {
 
   // Intent: "a handyman sees no price and no customer phone, as built".
   it('gives a handyman neither the price nor the customer’s phone', () => {
-    const view = repairView('handyman', FACTS);
+    const view = repairView('handyman', FACTS, true);
     expect(JSON.stringify(view)).not.toMatch(/price|pence|phone|\+4477009/);
     expect(HandymanRepairView.safeParse({ ...view, customerPhone: FACTS.customerPhone }).success).toBe(false);
     expect(view).toMatchObject({ viewer: 'handyman', tenantFirstName: 'Jo', visitDay: '2026-12-18' });
   });
 
   it('gives a manager the price and Ben the phone too, each in a view of its own', () => {
-    expect(repairView('manager', FACTS)).toMatchObject({
+    expect(repairView('manager', FACTS, true)).toMatchObject({
       viewer: 'manager',
       pricePence: 18_500,
       evidenceCount: 3,
     });
-    expect(repairView('manager', FACTS)).not.toHaveProperty('customerPhone');
-    expect(repairView('desk', FACTS)).toMatchObject({
+    expect(repairView('manager', FACTS, true)).not.toHaveProperty('customerPhone');
+    expect(repairView('desk', FACTS, true)).toMatchObject({
       viewer: 'desk',
       customerPhone: '+447700900123',
       pricePence: 18_500,
@@ -268,7 +284,7 @@ describe('what each role sees of a repair', () => {
 
   it('refuses a view carrying a field its role has no place for', () => {
     expect(
-      RepairView.safeParse({ ...repairView('tenant', FACTS), customerPhone: '+447700900123' }).success,
+      RepairView.safeParse({ ...repairView('tenant', FACTS, true), customerPhone: '+447700900123' }).success,
     ).toBe(false);
   });
 });
@@ -512,5 +528,120 @@ describe('the delayed finished-work notice to a former manager', () => {
     ).toMatchObject({
       signOffOwner: 'desk',
     });
+  });
+
+  const options = () => ({
+    providers,
+    now: () => new Date('2026-12-18T10:00:00Z'),
+    publicSiteOrigin: 'https://app.example.invalid',
+  });
+
+  // Intent: HAO-1260, "any fallback stays blocked". The role is revoked after the message was
+  // prepared and before it left, which only the gate's own transaction can see.
+  it('stops at the gate when the manager loses the role between preparing and sending', async () => {
+    const repair = await aRepair(a);
+    await finished(repair);
+    let revoked = false;
+    expect(
+      await sendLandlordFinishedNotice(t.db, a, repair.jobId, {
+        ...options(),
+        assertCurrent: async (scope) => {
+          if (revoked) return;
+          revoked = true;
+          await revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY });
+        },
+      }),
+    ).toBe('not_due');
+    expect(revoked).toBe(true);
+    expect(told(repair.managerPhone)).toEqual([]);
+    expect(await as(a, (scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
+      finishedNotice: 'blocked',
+      signOffOwner: 'desk',
+    });
+  });
+
+  // Intent: HAO-1260, the fallback to SMS that a failed WhatsApp report triggers later.
+  it('makes no SMS fallback after the manager lost the role', async () => {
+    const repair = await aRepair(a);
+    await finished(repair);
+    // Having written to us, the manager is reached by WhatsApp, so an SMS can only be its fallback.
+    await receiveMessage(
+      t.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    expect(await sendLandlordFinishedNotice(t.db, a, repair.jobId, options())).toBe('sent');
+    const [turn] = await t.admin<{ id: string }>(
+      'select delivery_id as id from turns where business_id = $1 and job_id = $2 and delivery_id is not null',
+      [a.businessId, repair.jobId],
+    );
+    const before = providers.messaging.sent.length;
+    await as(a, (scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+    await deliveryReported(t.db, a, { deliveryId: turn!.id, status: 'failed', code: 63024 }, options());
+    expect(providers.messaging.sent.length).toBe(before);
+    expect(await as(a, (scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
+      finishedNotice: 'blocked',
+      signOffOwner: 'desk',
+    });
+  });
+});
+
+describe('the sign-off while the desk owns it', () => {
+  it('is handed on only to someone who may sign off now, and the card then closes', async () => {
+    const repair = await aRepair(a);
+    const successor = await as(a, async (scope) => {
+      await revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY });
+      await blockFinishedNotice(scope, { jobId: repair.jobId, recipientPartyId: repair.managerId, by: BY });
+      expect(await signOffHeld(scope, repair.jobId)).toBe(false);
+      const next = await addLandlord(scope, {
+        ...writing,
+        name: 'Alex Example',
+        phone: drama(),
+        kind: 'manager',
+      });
+      await scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: next.partyId })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.landlord_recorded',
+        actor: BY,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:handoff`,
+      });
+      return next;
+    });
+    await expect(
+      as(a, (scope) => handOffSignOff(scope, { jobId: repair.jobId, toPartyId: repair.managerId, by: BY })),
+    ).rejects.toBeInstanceOf(SignOffHandOffRefusedError);
+    await as(a, (scope) =>
+      handOffSignOff(scope, { jobId: repair.jobId, toPartyId: successor.partyId, by: BY }),
+    );
+    await as(a, async (scope) => {
+      expect(await signOffHeld(scope, repair.jobId)).toBe(true);
+      expect(await openRepair(scope, repair.jobId, BY)).toMatchObject({
+        signOffOwner: 'payer',
+        signOffPartyId: successor.partyId,
+        finishedNotice: 'pending',
+      });
+    });
+    const cards = await t.admin<{ resolved: Date | null }>(
+      'select resolved_at as resolved from exceptions where business_id = $1 and job_id = $2',
+      [a.businessId, repair.jobId],
+    );
+    expect(cards.every((card) => card.resolved !== null)).toBe(true);
   });
 });

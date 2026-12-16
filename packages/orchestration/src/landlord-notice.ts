@@ -13,6 +13,7 @@ import {
   type GateDeps,
 } from '@handy-os/comms';
 import {
+  FINISHED_NOTICE_KEY,
   greetingFirstName,
   LANDLORD_BOOKED_WORDS,
   LANDLORD_FINISHED_WORDS,
@@ -26,6 +27,7 @@ import {
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { addressesOfParty, repairAuthority } from '@handy-os/identity';
+import { blockFinishedNotice, openRepair, repairActorOf } from '@handy-os/desk';
 import { owedCharge, planCharges } from '@handy-os/money';
 import {
   findQuoteLinkForJob,
@@ -34,7 +36,6 @@ import {
   quoteLink,
 } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
-import { blockFinishedNotice } from './repair-record';
 
 const { jobs, jobCompletions, landlordPlans, landlords, parties } = schema;
 
@@ -241,6 +242,14 @@ export async function sendLandlordBookedNotice(
 /** How many keyed tries the word that the work is finished can take: one for each try of its job. */
 const FINISHED_SLOTS = queueMaxAttempts('landlord.finished_notice');
 
+/** Thrown inside the gate's transport guard when the recipient may no longer see the evidence. */
+class FinishedNoticeRevokedError extends Error {
+  constructor() {
+    super('the recipient of the finished-work notice may no longer see the evidence');
+    this.name = 'FinishedNoticeRevokedError';
+  }
+}
+
 export async function sendLandlordFinishedNotice(
   db: Database,
   context: BusinessContext,
@@ -248,11 +257,12 @@ export async function sendLandlordFinishedNotice(
   deps: GateDeps & { publicSiteOrigin?: string },
 ): Promise<'sent' | 'not_due'> {
   const now = deps.now?.() ?? new Date();
+  const notifier = systemActor('notification');
   const due = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
       .select({
         closedAt: jobs.closedAt,
-        landlordPartyId: jobs.customerPartyId,
+        payerPartyId: jobs.customerPartyId,
         tenantPartyId: jobs.tenantPartyId,
         confirmedAt: jobCompletions.customerSignedAt,
       })
@@ -263,23 +273,21 @@ export async function sendLandlordFinishedNotice(
       )
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
     if (!job?.tenantPartyId || job.closedAt || job.confirmedAt) return null;
+    await openRepair(scope, jobId, notifier);
+    // The person who holds the sign-off: the one the desk handed it to, else the recorded payer.
+    const recipient = (await repairActorOf(scope, jobId)) ?? job.payerPartyId;
     // The link opens the photos and the sign-off, so it goes only to someone who may see them now:
-    // a manager whose access has ended is no longer one, whoever still pays. No try of the notice,
-    // by any channel, reaches them; the sign-off is the desk's until a person who may owns it.
-    const mayView = await repairAuthority(scope, job.landlordPartyId, jobId, 'see_evidence');
-    if (!mayView.allowed) {
-      await blockFinishedNotice(scope, {
-        jobId,
-        recipientPartyId: job.landlordPartyId,
-        by: systemActor('notification'),
-      });
+    // a manager whose access has ended is no longer one, whoever still pays. The sign-off is the
+    // desk's until a person who may give it holds it.
+    if (!(await repairAuthority(scope, recipient, jobId, 'see_evidence')).allowed) {
+      await blockFinishedNotice(scope, { jobId, recipientPartyId: recipient, by: notifier });
       return null;
     }
     const message = await landlordLinkMessage(
       scope,
       {
         jobId,
-        landlordPartyId: job.landlordPartyId,
+        landlordPartyId: recipient,
         words: LANDLORD_FINISHED_WORDS,
         subject: 'Your repair is finished',
       },
@@ -288,26 +296,45 @@ export async function sendLandlordFinishedNotice(
     );
     // Thrown, not skipped: without this message nobody asks the landlord to confirm.
     if (!message) throw new Error('the landlord has no link to confirm the finished work on');
-    return message;
+    return { ...message, recipient };
   });
   if (!due) return 'not_due';
-  const outcome = await sendInSlots(
-    FINISHED_SLOTS,
-    (slot) =>
-      sendMessage(
-        db,
-        context,
-        {
-          ...due,
-          jobId,
-          sender: 'system.notification',
-          approver: systemActor('notification'),
-          idempotencyKey: slotKey(`landlord.finished:${jobId}`, slot),
-        },
-        deps,
-      ),
-    { everyTry: true },
-  );
+  const { recipient, ...message } = due;
+  let outcome: Awaited<ReturnType<typeof sendInSlots>>;
+  try {
+    outcome = await sendInSlots(
+      FINISHED_SLOTS,
+      (slot) =>
+        sendMessage(
+          db,
+          context,
+          {
+            ...message,
+            jobId,
+            sender: 'system.notification',
+            approver: notifier,
+            idempotencyKey: slotKey(`${FINISHED_NOTICE_KEY}${jobId}:${recipient}`, slot),
+          },
+          {
+            ...deps,
+            // Read again inside the send's own transaction, so a revocation that lands after the
+            // message was prepared still stops the initial send and any immediate fallback.
+            assertCurrent: async (scope) => {
+              await deps.assertCurrent?.(scope);
+              if (!(await repairAuthority(scope, recipient, jobId, 'see_evidence')).allowed)
+                throw new FinishedNoticeRevokedError();
+            },
+          },
+        ),
+      { everyTry: true },
+    );
+  } catch (error) {
+    if (!(error instanceof FinishedNoticeRevokedError)) throw error;
+    await withBusiness(db, context, (scope) =>
+      blockFinishedNotice(scope, { jobId, recipientPartyId: recipient, by: notifier }),
+    );
+    return 'not_due';
+  }
   if (outcome === 'retry' || outcome === 'exhausted')
     throw new Error(`the landlord has not been told the work is finished (${outcome})`);
   return outcome === 'sent' ? 'sent' : 'not_due';

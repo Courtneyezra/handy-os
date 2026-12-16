@@ -27,6 +27,7 @@ import {
   OPEN_EXTRA_WORK_STATUSES,
   type FoundWorkChangeKind,
   partyActor,
+  systemActor,
   type Actor,
   type Capability,
   type JobCategory,
@@ -44,7 +45,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { raiseBelowPaid, resolveException, transitionJobStage } from '@handy-os/desk';
+import { openRepair, raiseBelowPaid, resolveException, transitionJobStage } from '@handy-os/desk';
 import { completionGate, formatPence } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { extendInvoice, invoiceBalance, invoiceFeePence } from '@handy-os/money';
@@ -477,12 +478,14 @@ export async function completeJob(
       dedupeKey: `feed.post_job:${input.jobId}`,
     });
     // The words below go to the tenant; the landlord is the one who has to confirm and pay.
-    if (job.tenantsRepair)
+    if (job.tenantsRepair) {
+      await openRepair(scope, input.jobId, systemActor('notification'));
       await enqueueJob(scope, {
         type: 'landlord.finished_notice',
         payload: { jobId: input.jobId },
         dedupeKey: `landlord.finished_notice:${input.jobId}`,
       });
+    }
     return {
       words,
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),

@@ -3513,8 +3513,10 @@ export const repairs = pgTable(
     id: id(),
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
-    /** Who owes the customer's sign-off; `desk` when the payer may not see the evidence. */
+    /** Who owes the customer's sign-off; `desk` while no person who may sign it off holds it. */
     signOffOwner: text('sign_off_owner', { enum: SIGN_OFF_OWNERS }).notNull().default('payer'),
+    /** The person the desk handed the sign-off to; null while it is the job's recorded payer's. */
+    signOffPartyId: uuid('sign_off_party_id'),
     finishedNotice: text('finished_notice', { enum: FINISHED_NOTICE_STATES }).notNull().default('pending'),
     createdAt: createdAt(),
     updatedAt: at('updated_at').notNull().defaultNow(),
@@ -3522,6 +3524,7 @@ export const repairs = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('repairs_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('repairs_sign_off_party_fk', [t.businessId, t.signOffPartyId], [parties.businessId, parties.id]),
     unique('repairs_job_key').on(t.businessId, t.jobId),
     oneOf('repairs_sign_off_owner_check', t.signOffOwner, SIGN_OFF_OWNERS),
     oneOf('repairs_finished_notice_check', t.finishedNotice, FINISHED_NOTICE_STATES),

@@ -158,3 +158,4 @@ export * from './sku-auto-send-policy';
 export { readJobEvents, eventPayloadIds } from './job-events';
 
 export * from './call-cards';
+export * from './repair-record';

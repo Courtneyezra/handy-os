@@ -91,6 +91,8 @@ import {
   PROPOSED_TEMPLATES,
   quoteLinkPath,
   quotePagePath,
+  FINISHED_NOTICE_KEY,
+  systemActor,
 } from '@handy-os/contracts';
 import {
   jobInvolves,
@@ -113,11 +115,13 @@ import {
   hasMarketingConsent,
   marketingNeedsConsent,
   type PartyIdentifier,
+  repairAuthority,
   repairLandlordStands,
 } from '@handy-os/identity';
 import {
   clearCallCardsOnPersonReply,
   raiseCommunicationRecovery,
+  blockFinishedNotice,
   raiseMessageUnsent,
   resolveException,
 } from '@handy-os/desk';
@@ -2702,6 +2706,21 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
     (!job || recorded.scopeVersion === undefined || job.scopeVersion !== recorded.scopeVersion)
   )
     return false;
+  // The finished-work notice's link opens the evidence and the sign-off: a try made after the
+  // recipient lost the right to see them, such as a text sent in place of a WhatsApp that failed, is
+  // not made, and the sign-off goes to the desk.
+  if (
+    plan.jobId &&
+    recorded.idempotencyKey?.startsWith(FINISHED_NOTICE_KEY) &&
+    !(await repairAuthority(scope, plan.partyId, plan.jobId, 'see_evidence')).allowed
+  ) {
+    await blockFinishedNotice(scope, {
+      jobId: plan.jobId,
+      recipientPartyId: plan.partyId,
+      by: systemActor('notification'),
+    });
+    return false;
+  }
   if (recorded.sender === 'system.quote' && !recorded.quoteVersionId) return false;
   if (recorded.sender === 'system.handyman_notice' && !job) return false;
   if (recorded.quoteVersionId) {

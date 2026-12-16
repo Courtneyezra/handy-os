@@ -4574,6 +4574,8 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: z.object({
       resolution: z.enum([...EXCEPTION_RESOLUTIONS, 'confirm_opt_out', 'decline_opt_out']),
+      /** On a sign-off card, `assigned` with the person who may now sign the repair off. */
+      signOffPartyId: z.string().uuid().optional(),
       /**
        * How it was settled. Required to close held and complaint cards; approving a reply the
        * autonomy ladder held needs none.
