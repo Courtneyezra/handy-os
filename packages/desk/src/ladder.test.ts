@@ -399,6 +399,8 @@ describe('the autonomy ladder, read from the decision log', () => {
         }),
       );
       const threads = await inFirst((scope) => readReviewByAction(scope, MORE));
+      expect(await inFirst((scope) => readReviewByAction(scope, 'price.set'))).toEqual([]);
+      expect(await inFirst((scope) => readReviewByAction(scope, 'quote.auto_send'))).toEqual([]);
       // Only the three threads with an unreviewed decision of this action, oldest first.
       expect(threads).toHaveLength(3);
       expect(threads.every((th) => th.segment === 'tiling' && th.reviewed === 0)).toBe(true);
@@ -407,6 +409,37 @@ describe('the autonomy ladder, read from the decision log', () => {
         [open],
       );
       expect(new Set(threads.map((th) => th.caseFileId))).toEqual(new Set(events.map((e) => e.subject_id)));
+    });
+
+    it('lets the founder qualify a saved all-categories auto over the pooled log without a hold first', async () => {
+      const LEGACY = 'pool_action_legacy';
+      await inFirst((scope) =>
+        writeSetting(scope, { key: autonomySettingKey(LEGACY, null), value: 'auto', by: founder() }),
+      );
+      await spread('plumbing_minor', 50, 0, LEGACY);
+      await spread('fencing', 50, 0, LEGACY);
+      // Saved but never promoted: no category rides it until the founder's promotion is recorded.
+      expect(await inFirst((scope) => autonomyLevel(scope, LEGACY, 'fencing'))).toBe('approve');
+      expect(await row(null, LEGACY)).toMatchObject({ level: 'auto', canPromote: true });
+      expect(
+        await inFirst((scope) => promoteAction(scope, { action: LEGACY, segment: null, by: founder() })),
+      ).toEqual({ from: 'auto', to: 'auto' });
+      expect(await inFirst((scope) => autonomyLevel(scope, LEGACY, 'fencing'))).toBe('auto');
+      expect(await row(null, LEGACY)).toMatchObject({ levelSource: 'pooled', canPromote: false });
+      await expect(
+        inFirst((scope) => promoteAction(scope, { action: LEGACY, segment: null, by: founder() })),
+      ).rejects.toMatchObject({ code: 'already_there' });
+    });
+
+    it('shows no count toward promotion where there is no promotion path', async () => {
+      await spread('fencing', 1, 0, 'price.set');
+      expect((await row('fencing', 'price.set')).toward).toBeUndefined();
+      expect(await row(null, 'price.set')).toMatchObject({
+        promotion: { holds: false, reason: 'price.set is never agentic' },
+      });
+      expect(await row(null, 'quote.auto_send')).toMatchObject({
+        promotion: { holds: false, reason: 'Promoted one catalogue item at a time' },
+      });
     });
 
     it('is blocked by a high-severity mark in any one category', async () => {

@@ -137,6 +137,7 @@ it('lets the founder pull up unreviewed threads of one action', async () => {
             rejectRate: null,
             approvalMinutesMedian: null,
             highSeverityFailures: 0,
+            toward: { reviewed: 1, of: 100, scope: 'pooled' },
             promotion: { holds: false, reason: '1 of 100 consecutive reviewed cases' },
             canPromote: false,
             canDemote: true,
@@ -149,4 +150,12 @@ it('lets the founder pull up unreviewed threads of one action', async () => {
   await userEvent.selectOptions(await screen.findByLabelText('Action'), 'propose_close');
   expect(await screen.findByRole('button', { name: /fencing · 0 of 2 reviewed/ })).toBeVisible();
   expect(calls.some((call) => call.path.includes('/v1/ops/review/action/propose_close'))).toBe(true);
+});
+
+it("lets Ben's operator open Review without the founder's other tools", async () => {
+  renderApp({
+    at: '/desk/review',
+    answers: { ...answer('me', meAs('operator')), ...answer('opsReview', sample) },
+  });
+  expect(await screen.findByRole('button', { name: /plumbing_minor · 0 of 1 reviewed/ })).toBeVisible();
 });

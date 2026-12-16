@@ -252,3 +252,23 @@ it('shows a pooled level and its count toward 100, and lifts the pooled row once
     direction: 'promote',
   });
 });
+
+it('names the catalogue item, not a category, for catalogue auto-send counts', async () => {
+  renderApp({
+    at: '/desk/ladder',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsLadder', {
+        rungs: [
+          rung({
+            action: 'quote.auto_send',
+            segment: 'sku_boiler_service',
+            levelSource: 'launch',
+            toward: { reviewed: 12, of: 50, scope: 'catalogue_item' },
+          }),
+        ],
+      }),
+    },
+  });
+  expect(await screen.findByText(/12 of 50 reviewed for this catalogue item toward promotion/)).toBeVisible();
+});

@@ -45,7 +45,7 @@ export const LadderRungView = z.object({
     .object({
       reviewed: count,
       of: z.number().int().positive(),
-      scope: z.enum(['category', 'pooled']),
+      scope: z.enum(['category', 'pooled', 'catalogue_item']),
     })
     .optional(),
   decisions: count,

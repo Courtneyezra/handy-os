@@ -151,7 +151,7 @@ function ReviewMore() {
   const actions = [
     ...new Set(
       (ladder.data?.rungs ?? [])
-        .filter((r) => r.launchLevel !== 'never' && r.decisions > 0)
+        .filter((r) => r.segment === null && r.toward?.scope === 'pooled' && r.decisions > 0)
         .map((r) => r.action),
     ),
   ];

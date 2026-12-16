@@ -204,32 +204,28 @@ const poolable = (action: string): boolean =>
   launchAutonomy(action) !== 'never' && action !== SKU_AUTO_SEND_ACTION;
 
 /**
- * The actions whose all-categories row stands as a pooled level: it is above launch now, and the
- * founder's promotion over the pooled log is its latest recorded change.
+ * Whether the all-categories row of an action stands as a pooled level: it is `auto` above the
+ * action's launch level, and the founder's promotion over the pooled log is its latest recorded
+ * change. Read from that setting's own latest change, so a saved `auto` nobody promoted is not one.
  */
-async function pooledActions(scope: BusinessScope): Promise<Set<string>> {
-  const rows = await scope.tx
+async function poolStands(scope: BusinessScope, action: string): Promise<boolean> {
+  if (!poolable(action) || launchAutonomy(action) === 'auto') return false;
+  const row = await levelRow(scope, autonomySettingKey(action, null));
+  if (row?.level !== 'auto') return false;
+  const [latest] = await scope.tx
     .select({ payload: events.payload })
     .from(events)
-    .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'autonomy.level_changed')))
-    .orderBy(asc(events.seq));
-  const latest = new Map<string, EventPayload<'autonomy.level_changed'>>();
-  for (const row of rows) {
-    const payload = row.payload as EventPayload<'autonomy.level_changed'>;
-    if (payload.segment === null) latest.set(payload.action, payload);
-  }
-  const levels = await setLevels(scope);
-  return new Set(
-    [...latest].flatMap(([action, change]) =>
-      poolable(action) &&
-      change.cause === 'promoted' &&
-      change.to === 'auto' &&
-      levels.get(autonomySettingKey(action, null)) === 'auto' &&
-      RANK[change.to] > RANK[launchAutonomy(action)]
-        ? [action]
-        : [],
-    ),
-  );
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, row.id),
+        eq(events.type, 'autonomy.level_changed'),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(1);
+  const change = latest?.payload as EventPayload<'autonomy.level_changed'> | undefined;
+  return change?.cause === 'promoted' && change.to === 'auto';
 }
 
 const promotionCapReason = (
@@ -251,7 +247,7 @@ export async function autonomyLevel(
 ): Promise<AutonomyLevel> {
   const own = segment ? await levelRow(scope, autonomySettingKey(action, segment)) : null;
   const global = (await levelRow(scope, autonomySettingKey(action, null)))?.level;
-  const pooled = global === 'auto' && (await pooledActions(scope)).has(action);
+  const pooled = global === 'auto' && (await poolStands(scope, action));
   return resolvedLevel(action, segment, own?.level, global, pooled);
 }
 
@@ -370,9 +366,16 @@ export async function promoteAction(
   if (change.segment === null) {
     await lockAutonomy(scope, change.action, null);
     const from = await wildcardLevel(scope, change.action);
-    if (from === 'auto') throw new AutonomyChangeRefusedError('already_there', `${change.action} is at auto`);
-    const to = AUTONOMY_LEVELS[RANK[from] + 1]!;
-    if (!canLiftGlobal(change.action, from)) {
+    // A saved `auto` that no founder promotion recorded lifts no category; the founder may still
+    // qualify it over the pooled log without first holding the action back.
+    const unqualified =
+      from === 'auto' &&
+      launchAutonomy(change.action) !== 'auto' &&
+      !(await poolStands(scope, change.action));
+    if (from === 'auto' && !unqualified)
+      throw new AutonomyChangeRefusedError('already_there', `${change.action} is at auto`);
+    const to = unqualified ? 'auto' : AUTONOMY_LEVELS[RANK[from] + 1]!;
+    if (unqualified || !canLiftGlobal(change.action, from)) {
       // Above launch the all-categories row is lifted only over the pooled decision log; the
       // catalogue auto-send action reads per catalogue item, which no pool stands in for.
       if (change.action === SKU_AUTO_SEND_ACTION)
@@ -471,7 +474,7 @@ export interface LadderRung extends LadderMetrics {
    * this category's own, or pooled across named job categories. Absent where no promotion path
    * by count exists (never-agentic actions and catalogue auto-send's every-item row).
    */
-  toward?: { reviewed: number; of: number; scope: 'category' | 'pooled' };
+  toward?: { reviewed: number; of: number; scope: 'category' | 'pooled' | 'catalogue_item' };
   level: AutonomyLevel;
   launchLevel: AutonomyLevel;
   promotion: { holds: boolean; reason: string };
@@ -492,7 +495,12 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
     .where(and(eq(schema.skus.businessId, scope.businessId), eq(schema.skus.kind, 'service')));
   const skuLabels = new Map(skus.map((s) => [skuSegment(s.id), s.name]));
   const levels = await setLevels(scope);
-  const pooled = await pooledActions(scope);
+  const pooled = new Set<string>();
+  for (const [key, value] of levels)
+    if (key.endsWith(':*') && value === 'auto') {
+      const action = key.split(':')[1]!;
+      if (await poolStands(scope, action)) pooled.add(action);
+    }
   const pairs = new Map<string, { action: string; segment: string | null }>();
   const add = (action: string, segment: string | null) =>
     pairs.set(autonomySettingKey(action, segment), { action, segment });
@@ -531,12 +539,16 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
       const window =
         action === SKU_AUTO_SEND_ACTION ? SKU_AUTO_SEND_REVIEWED_CASES : PROMOTION.consecutiveReviewed;
       // The one reading of the promotion window, reused for eligibility and for the count shown.
-      const counts = segment !== null || poolable(action);
+      const counts = launchAutonomy(action) !== 'never' && (segment !== null || poolable(action));
       const check = counts
         ? promotionHolds(decisions, { action, segment, consecutiveReviewed: window })
         : null;
+      const unqualified = segment === null && level === 'auto' && launchLevel !== 'auto' && !isPooled;
       const poolPromotable =
-        segment === null && check !== null && level !== 'auto' && !canLiftGlobal(action, level);
+        segment === null &&
+        check !== null &&
+        (level !== 'auto' || unqualified) &&
+        !canLiftGlobal(action, level);
       const promotion =
         segment === null
           ? canLiftGlobal(action, level)
@@ -545,7 +557,14 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
               ? check
               : {
                   holds: false,
-                  reason: level === 'auto' ? 'Already at auto' : 'Promotion requires a concrete segment',
+                  reason:
+                    launchLevel === 'never'
+                      ? `${action} is never agentic`
+                      : action === SKU_AUTO_SEND_ACTION
+                        ? 'Promoted one catalogue item at a time'
+                        : level === 'auto'
+                          ? 'Already at auto'
+                          : 'Promotion requires a concrete segment',
                 }
           : capReason
             ? { holds: false, reason: capReason }
@@ -558,7 +577,12 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
               toward: {
                 reviewed: check.reviewedCases,
                 of: window,
-                scope: segment === null ? 'pooled' : 'category',
+                scope:
+                  segment === null
+                    ? 'pooled'
+                    : action === SKU_AUTO_SEND_ACTION
+                      ? 'catalogue_item'
+                      : 'category',
               },
             }
           : {}),

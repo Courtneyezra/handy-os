@@ -38,8 +38,15 @@ const SOURCE_WORDS: Record<NonNullable<LadderRungView['levelSource']>, string> =
 };
 
 /** The count toward promotion, said with whose cases it counts. */
+const SCOPE_WORDS: Record<NonNullable<LadderRungView['toward']>['scope'], string> = {
+  pooled: 'across categories',
+  category: 'in this category',
+  catalogue_item: 'for this catalogue item',
+};
+
+/** The count toward promotion, said with whose cases it counts. */
 const towardWords = (toward: NonNullable<LadderRungView['toward']>) =>
-  `${toward.reviewed} of ${toward.of} reviewed ${toward.scope === 'pooled' ? 'across categories' : 'in this category'} toward promotion`;
+  `${toward.reviewed} of ${toward.of} reviewed ${SCOPE_WORDS[toward.scope]} toward promotion`;
 
 const percent = (rate: number | null) => (rate === null ? '–' : `${Math.round(rate * 100)}%`);
 
