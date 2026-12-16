@@ -29,6 +29,10 @@ interface State {
   taken: number;
   givenBack: number;
   refundsAsked: number[];
+  /** The payments each refund asked was taken back from, by the provider's reference. */
+  refundedFrom: string[][];
+  /** The job's own payments, by the provider's reference. */
+  paidWith: string[];
   bookings: { status: string; releasedReason: string | null }[];
   leads: { released: boolean; releasedReason: string | null }[];
   cards: { kind: string; assignee: string; context: Record<string, unknown> }[];
@@ -69,7 +73,6 @@ const panelOf = (page: Page) => page.getByRole('region', { name: 'Cancel this jo
 const confirmOf = (panel: Locator) => panel.getByRole('group', { name: 'Confirm the cancel' });
 const shot = (page: Page, name: string) => page.screenshot({ path: `${evidence}/${name}.png` });
 
-/** Ben presses Cancel this job, reads what it does, and confirms. */
 async function cancel(page: Page, picture?: string) {
   const panel = panelOf(page);
   await panel.getByRole('button', { name: 'Cancel this job' }).click();
@@ -124,6 +127,9 @@ test('Ben cancels a paid, booked job: her deposit is refunded at once, his day i
   const after = await stateOf(request, job.jobId);
   expect([after.stage, after.closed]).toEqual(['cancelled', true]);
   expect(after.refundsAsked).toEqual([paid.taken]);
+  // Taken back from her own payment for this job.
+  expect(paid.paidWith).toHaveLength(1);
+  expect(after.refundedFrom).toEqual([paid.paidWith]);
   expect(after.givenBack).toBe(paid.taken);
   expect(after.cards).toEqual([]);
   expect(after.bookings.filter((booking) => booking.status !== 'released')).toEqual([]);

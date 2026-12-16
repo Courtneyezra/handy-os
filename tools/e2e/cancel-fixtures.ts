@@ -73,27 +73,39 @@ export async function seedCancelFixtures(
 /**
  * The provider's refunds as the API asks them: each one recorded, and those for a job in `refusing`
  * refused with its reason, as a provider refuses one. By job, not the fake's own switch, so a spec
- * the other browser worker runs meanwhile still has its refunds taken.
+ * the other browser worker runs meanwhile still has its refunds taken. As the live provider does, a
+ * refund is taken back only from the payments it names, so one naming no payment it took, or less
+ * than it asks for, is refused.
  */
 export function refundsThrough(fake: FakePaymentProvider) {
   const asked: RefundRequest[] = [];
   const refusing = new Map<string, string>();
   let refused = 0;
+  const refuse = (request: RefundRequest, failure: string): ProviderRefund => {
+    refused += 1;
+    return {
+      reference: `fake_re_refused_${refused}`,
+      status: 'failed',
+      amountPence: request.amountPence,
+      failure,
+      succeededAt: null,
+    };
+  };
   return {
     asked,
     refusing,
     async refundPayment(request: RefundRequest): Promise<ProviderRefund> {
       asked.push(request);
       const failure = refusing.get(request.jobId);
-      if (!failure) return fake.refundPayment(request);
-      refused += 1;
-      return {
-        reference: `fake_re_refused_${refused}`,
-        status: 'failed',
-        amountPence: request.amountPence,
-        failure,
-        succeededAt: null,
-      };
+      if (failure) return refuse(request, failure);
+      const taken = await Promise.all((request.paymentReferences ?? []).map((ref) => fake.getPayment(ref)));
+      const covered = taken.reduce(
+        (sum, payment) => sum + (payment?.status === 'succeeded' ? payment.amountPence : 0),
+        0,
+      );
+      if (!request.businessId || !request.ledgerKey || covered < request.amountPence)
+        return refuse(request, 'no_such_payment');
+      return fake.refundPayment(request);
     },
   };
 }
@@ -185,6 +197,11 @@ export function cancelDoors(deps: {
           where business_id = $1 and job_id = $2 and resolved_at is null order by raised_at`,
         jobId,
       );
+      const paidWith = await rows<{ reference: string }>(
+        `select provider_reference as reference from payments
+          where business_id = $1 and job_id = $2 order by provider_reference`,
+        jobId,
+      );
       const queued = await rows<{ kind: string }>(
         `select payload->>'kind' as kind from queue.jobs
           where business_id = $1 and type = 'handyman.notify' and payload->>'jobId' = $2`,
@@ -200,6 +217,10 @@ export function cancelDoors(deps: {
         taken: of('debit'),
         givenBack: of('credit'),
         refundsAsked: refunds.asked.filter((each) => each.jobId === jobId).map((each) => each.amountPence),
+        refundedFrom: refunds.asked
+          .filter((each) => each.jobId === jobId)
+          .map((each) => [...(each.paymentReferences ?? [])].sort()),
+        paidWith: paidWith.map((row) => row.reference),
         bookings,
         leads,
         cards,
