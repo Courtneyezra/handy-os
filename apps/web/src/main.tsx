@@ -22,7 +22,12 @@ import { quoteTokenOf } from './quote/token';
 import { chooseSession } from './session/choose';
 import { watchForUpdates } from './lib/update';
 import { initAnalytics, trackPage } from './analytics/analytics';
-import { landlordTokenOf, tenantPickTokenOf, visitReportTokenOf } from '@handy-os/contracts';
+import {
+  landlordRecapTokenOf,
+  landlordTokenOf,
+  tenantPickTokenOf,
+  visitReportTokenOf,
+} from '@handy-os/contracts';
 
 type Adapter = ComponentType<{ children: ReactNode }>;
 
@@ -61,12 +66,14 @@ const quoteToken = quoteTokenOf(window.location.pathname);
 const enquiryBusinessId = enquiryBusinessIdOf(window.location.pathname);
 const landlordToken = landlordTokenOf(window.location.pathname);
 const reportToken = visitReportTokenOf(window.location.pathname);
+const recapToken = landlordRecapTokenOf(window.location.pathname);
 const tenantPickToken = tenantPickTokenOf(window.location.pathname);
 if (
   quoteToken ||
   enquiryBusinessId ||
   landlordToken ||
   reportToken ||
+  recapToken ||
   tenantPickToken ||
   isPrivacyPath(window.location.pathname)
 )
@@ -91,6 +98,14 @@ if (quoteToken) {
     root.render(
       <StrictMode>
         <LandlordApp token={landlordToken} api={api} />
+      </StrictMode>,
+    ),
+  );
+} else if (recapToken) {
+  void import('./landlord/RecapApp').then(({ RecapApp }) =>
+    root.render(
+      <StrictMode>
+        <RecapApp token={recapToken} api={api} />
       </StrictMode>,
     ),
   );

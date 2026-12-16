@@ -37,6 +37,7 @@ import {
   type TenantDay,
   type HandymanSceneSlot,
   type ImageVariants,
+  type HomeRecapSnapshot,
   ACTOR_PATTERN,
   ASSIGNMENT_ROLES,
   BOOKING_MOVE_KINDS,
@@ -3462,6 +3463,30 @@ export const landlordPlans = pgTable(
       sql`(${t.status} <> 'active' or ${t.joinedOn} is not null) and (${t.status} <> 'joining' or ${t.joinedOn} is null) and (${t.status} = 'ended') = (${t.endedAt} is not null) and (${t.endedAt} is null) = (${t.endReason} is null)`,
     ),
     check('landlord_plans_limits_check', sql`${t.spendingLimitPence} >= 0 and ${t.emergencyLimitPence} >= 0`),
+  ],
+);
+
+/** A time-bounded, read-only recap link and the figures it carried when issued. */
+export const landlordRecaps = pgTable(
+  'landlord_recaps',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    planId: uuid('plan_id').notNull(),
+    fromAt: at('from_at').notNull(),
+    untilAt: at('until_at').notNull(),
+    snapshot: jsonb('snapshot').$type<HomeRecapSnapshot[]>().notNull(),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: at('expires_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('landlord_recaps_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('landlord_recaps_plan_fk', [t.businessId, t.planId], [landlordPlans.businessId, landlordPlans.id]),
+    unique('landlord_recaps_token_key').on(t.businessId, t.tokenHash),
+    check('landlord_recaps_period_check', sql`${t.fromAt} < ${t.untilAt}`),
   ],
 );
 

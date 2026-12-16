@@ -1219,6 +1219,20 @@
       "when": 1797407798289,
       "tag": "0173_booking_job_cancelled",
       "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1797421060242,
+      "tag": "0174_woozy_power_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1797421067663,
+      "tag": "0175_guard_landlord_recaps",
+      "breakpoints": true
     }
   ]
 }

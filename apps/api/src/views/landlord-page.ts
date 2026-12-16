@@ -25,6 +25,7 @@ import {
   entriesUpdated,
   homeFilesOf,
   homeIssuesOf,
+  latestLandlordRecap,
   nightVisitsOfHome,
   papersOfLandlord,
   heldBy,
@@ -407,6 +408,7 @@ export async function myLandlord(
     homes,
     visits: await visitsOf(scope, held, now),
     costs: costs.map(({ propertyId: _, ...cost }) => cost),
+    recap: await latestLandlordRecap(scope, landlord.id),
     ...(await issuesOf(scope, held)),
   };
 }

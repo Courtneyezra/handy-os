@@ -1199,8 +1199,19 @@ async function advancePlan(
   if (plan.status !== 'active' && !leftOwing) return;
   if (plan.status === 'active') {
     const number = planPeriodAt(plan.joinedOn!, today);
-    const month = reminderMonthDue(number);
-    if (!plan.endsOn && month !== null && month === number)
+    const firstYearMonth = LANDLORD_PLAN.minimumMonths - 1;
+    const annualMonth =
+      firstYearMonth +
+      LANDLORD_PLAN.minimumMonths *
+        Math.max(0, Math.floor((number + 1 - firstYearMonth) / LANDLORD_PLAN.minimumMonths));
+    const annualDue = daysAfter(planPeriodStart(plan.joinedOn!, annualMonth), -7);
+    const annualEnd = planPeriodStart(plan.joinedOn!, annualMonth + 1);
+    const month = today >= annualDue && today < annualEnd ? annualMonth : reminderMonthDue(number);
+    if (
+      !plan.endsOn &&
+      month !== null &&
+      (month === number || (month === annualMonth && number === annualMonth - 1))
+    )
       await queuePlanNotice(scope, plan.id, 'reminder', `${plan.id}:${month}`, now);
     // A landlord who joined under an earlier version is told once, 30 days before the new one starts for them.
     if (!plan.endsOn && plan.agreementVersion < agreement.version && agreement.approvedOn)
