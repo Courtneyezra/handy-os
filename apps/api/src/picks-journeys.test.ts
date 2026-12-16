@@ -3222,13 +3222,12 @@ describe('a paid instant job keeps its day', () => {
     }, 300_000);
 
     // Intent: HAO-1285, one writer keeps the yes on the booking and on its claim, each with its event.
+    const YES_AT = new Date('2026-11-24T18:30:00Z');
     it('records the customer’s yes on its claim and its booking, once', async () => {
       const job = await herJob({ drafted: true, only: 'Dev' });
       await job.pay(await job.book(PRIORITY));
       const say = () =>
-        scoped((scope) =>
-          recordEarlyStartRequest(scope, { jobId: job.jobId, how: 'door', by: BY }, new Date()),
-        );
+        scoped((scope) => recordEarlyStartRequest(scope, { jobId: job.jobId, how: 'door', by: BY }, YES_AT));
       const first = await say();
       expect(first.claims).toBe(1);
       expect(first.bookings).toBe(1);
@@ -3239,14 +3238,19 @@ describe('a paid instant job keeps its day', () => {
           [business.businessId],
         ),
       ).toEqual([{ type: 'booking.early_start_requested' }, { type: 'job_claim.early_start_requested' }]);
-      const yes = { version: 3, wording: EARLY_START_YES.wording, how: 'door' };
+      const yes = {
+        version: 3,
+        wording: EARLY_START_YES.wording,
+        how: 'door',
+        requestedAt: YES_AT.toISOString(),
+      };
       for (const table of ['job_claims', 'bookings']) {
         expect(
           await t.admin(
             `select early_start_request as request from ${table} where business_id = $1 and job_id = $2`,
             [business.businessId, job.jobId],
           ),
-        ).toEqual([{ request: { ...yes, requestedAt: expect.any(String) } }]);
+        ).toEqual([{ request: yes }]);
       }
     }, 300_000);
 

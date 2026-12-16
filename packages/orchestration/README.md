@@ -68,7 +68,7 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   gift she took (the welcome gift or the offer's; `the offer’s gift under customer picks` in
   `apps/api/src/picks-journeys.test.ts` proves it), and Priority's
   express request to start inside the cancellation period, which the claim keeps
-  (`job_claims.early_start_request`) on every day it holds and on a repost. The one writer of the request is `recordEarlyStartRequest` (`early-start.ts`): the words, version 3, the time and how it came, with its event on the booking and the claim. A yes already on a row stays as first said (an older page's tick stays version 1), and the rows are locked while it is written.
+  (`job_claims.early_start_request`) on every day it holds and on a repost. The one writer of the request is `recordEarlyStartRequest` (`early-start.ts`): the words, version 3, the time and how it came, with its event on the booking and the claim. A yes already on a row stays as first said (an older page's tick stays version 1), and the job is locked while it is written.
   Proved by the picks journeys ("a paid instant job keeps its day").
 - **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
   open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from

@@ -92,7 +92,7 @@ export interface ExpressChoice {
   priceFailed: string | null;
   /** What the price request failed with, for the page's own record of it. */
   priceError: unknown;
-  /** Everything Book needs is there: a visit, its price, and Priority's request where it applies. */
+  /** Everything Book needs is there: a visit and its price. */
   ready: boolean;
   /** Why Book cannot go ahead yet, in the bar's few words. Null when it can. */
   blocker: 'day' | 'window' | 'pricing' | null;

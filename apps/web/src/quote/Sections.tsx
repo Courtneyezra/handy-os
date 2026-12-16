@@ -1106,6 +1106,9 @@ export function PaidHero({
         </div>
         <div id="cancellation-policy" className="mt-4 text-sm text-white/70">
           {cancellationWordsFor(view) && <p className="mb-2">{cancellationWordsFor(view)}</p>}
+          {cancellationWordsFor(view) && (
+            <p className="mb-1 font-semibold text-white/80">Once your visit is close</p>
+          )}
           Cancel free until 48 hours before your visit; after that, your deposit is kept. Reschedule free
           until 24 hours before your visit; after that, £15.
         </div>
