@@ -11,6 +11,7 @@ import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
+  FLEX_TIERS,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePageView,
@@ -26,10 +27,20 @@ import {
   estimateTravelTime,
   memoryObjectStore,
   nobodyEligible,
+  quoteAgentTools,
+  readQuoteAgentJob,
   setContractorProfile,
   vetHandyman,
 } from '@handy-os/orchestration';
-import { createQuoteLink, draftAgentQuote, guideRangeOf, judgeInstantPrice } from '@handy-os/quoting';
+import {
+  createQuoteLink,
+  dateRoutePayPence,
+  draftAgentQuote,
+  guideRangeOf,
+  judgeInstantPrice,
+  loadQuoteVersion,
+  type FlexDays,
+} from '@handy-os/quoting';
 import { jobNeeds, setStandingDay, ukDay, ukInstant, type LatLng } from '@handy-os/scheduling';
 import { createWorker, queueHandlers } from '@handy-os/worker';
 import { BENCH_DISTRICTS } from '../bench/postcodes';
@@ -61,8 +72,6 @@ interface Booked {
   job: PlayedJob;
   jobId: string;
   token: string;
-  /** What the date chosen added to the price, which the handyman keeps. */
-  premiumPence: number;
 }
 
 export async function playMonth(input: {
@@ -83,6 +92,7 @@ export async function playMonth(input: {
     enquiries: 0,
     booked: 0,
     nobodyCouldTake: [],
+    heldForBen: [],
     noDayInWindow: 0,
     paidWithoutHandyman: 0,
     daysToFirstDate: [],
@@ -368,31 +378,15 @@ export async function playMonth(input: {
       });
     });
 
-    // Priced for nobody, as under customer picks: until it has a quote a job names no trade to match.
-    const nobody = () =>
-      outcome.nobodyCouldTake.push(`${job.lines.map((l) => l.category).join('+')} ${job.district}`);
-    const drafted = await draftAgentQuote(
-      t.db,
-      business,
-      {
-        jobId,
-        pricedForPartyId: null,
-        lines: job.lines.map((line, i) => ({
-          lineKey: `line_${i + 1}`,
-          description: `Invented ${line.category.replaceAll('_', ' ')} work`,
-          category: line.category,
-          minutes: line.minutes,
-          materials: [],
-          confidence: 0.95,
-          assumptions: [],
-        })),
-        openQuestions: [],
-        explanation: 'An invented quote for the allocation bench.',
-        flexDays: {},
-        attemptKey: `bench:${jobId}`,
-      },
-      new Date(),
+    const label = `${job.lines.map((l) => l.category).join('+')} ${job.district}`;
+    const first = await draftQuote(job, jobId);
+    const drafted = job.redrafted ? await draftQuote(job, jobId, first.versionId) : first;
+    // A price under the contribution floor waits on Ben's card, and the customer is sent nothing.
+    const [held] = await t.admin(
+      `select 1 from exceptions where job_id = $1 and reason = 'quote_economics' and resolved_at is null`,
+      [jobId],
     );
+    if (held) return void outcome.heldForBen.push(label);
     await scoped((scope) =>
       judgeInstantPrice(scope, {
         quoteId: drafted.quoteId,
@@ -410,10 +404,57 @@ export async function playMonth(input: {
     const { token } = await scoped((scope) =>
       createQuoteLink(scope, { quoteId: drafted.quoteId, by: BENCH }),
     );
-    if (await scoped((scope) => nobodyEligible(scope, jobId, new Date()))) return void nobody();
+    if (await scoped((scope) => nobodyEligible(scope, jobId, new Date())))
+      return void outcome.nobodyCouldTake.push(label);
     // The link goes, and the customer reads it some hours later.
     const later = draws(scenario.name, seed, 'reads', job.index)();
     schedule(new Date(Date.now() + (1 + later * 24) * HOUR), () => book(job, jobId, token));
+  }
+
+  /**
+   * A draft stored as the quote agent's lane stores one (`draftWithQuoteAgent` in apps/worker): priced
+   * for the handyman `readQuoteAgentJob` matches, with each tier's days from his diary through the
+   * agent's `suggest_slots`, and no model. A first draft matches nobody, as the lane's does: until it
+   * has a quote a job names no trade. A redraft matches on the draft's lines. A first draft that will
+   * be redrafted waits for her answers, so it is neither approved nor sent.
+   */
+  async function draftQuote(job: PlayedJob, jobId: string, redraftOf?: string) {
+    const at = new Date();
+    const read = await readQuoteAgentJob(t.db, business, { jobId, sourceVersionId: redraftOf }, at);
+    const tools = quoteAgentTools(
+      t.db,
+      business,
+      { jobId, ...read, sourceVersionId: redraftOf },
+      { now: at },
+    );
+    const minutes = job.lines.reduce((sum, line) => sum + line.minutes, 0);
+    const flexDays: FlexDays = {};
+    for (const tier of FLEX_TIERS.filter((t) => t !== 'priority'))
+      flexDays[tier] = (await tools.suggest_slots(read.handyman ?? '', read.postcode, tier, minutes)).days;
+    return draftAgentQuote(
+      t.db,
+      business,
+      {
+        jobId,
+        pricedForPartyId: read.handyman,
+        lines: job.lines.map((line, i) => ({
+          lineKey: `line_${i + 1}`,
+          description: `Invented ${line.category.replaceAll('_', ' ')} work`,
+          category: line.category,
+          minutes: line.minutes,
+          materials: [],
+          confidence: 0.95,
+          assumptions: [],
+        })),
+        openQuestions: [],
+        explanation: 'An invented quote for the allocation bench.',
+        pricingContext: { travelDistanceMiles: read.travelDistanceMiles },
+        flexDays,
+        attemptKey: redraftOf ? `bench:${jobId}:redraft` : `bench:${jobId}`,
+        ...(redraftOf ? { sourceVersionId: redraftOf } : job.redrafted ? { awaitingAnswers: true } : {}),
+      },
+      at,
+    );
   }
 
   async function book(job: PlayedJob, jobId: string, token: string): Promise<void> {
@@ -460,7 +501,7 @@ export async function playMonth(input: {
       headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
     });
     if (!paid.ok) return refused('payment', paid);
-    booked.set(jobId, { job, jobId, token, premiumPence: flexible ? 0 : (chosen!.band?.pence ?? 0) });
+    booked.set(jobId, { job, jobId, token });
     await runClocks(now);
     await afterBooking(jobId);
     watchFeed(jobId);
@@ -642,7 +683,7 @@ export async function playMonth(input: {
 
   // ------------------------------------------------------------ what ended in the diary
 
-  for (const { job, jobId, premiumPence } of booked.values()) {
+  for (const { job, jobId } of booked.values()) {
     const [claim] = await t.admin<{ status: string }>(
       `select status from job_claims where job_id = $1 and status in ('open', 'claimed') limit 1`,
       [jobId],
@@ -660,10 +701,16 @@ export async function playMonth(input: {
       outcome.paidWithoutHandyman += 1;
       continue;
     }
-    const { guide, needs } = await scoped(async (scope) => ({
-      guide: await guideRangeOf(scope, jobId),
-      needs: await jobNeeds(scope, jobId),
-    }));
+    const { guide, needs, version } = await scoped(async (scope) => {
+      const guide = await guideRangeOf(scope, jobId);
+      return {
+        guide,
+        needs: await jobNeeds(scope, jobId),
+        version: guide && (await loadQuoteVersion(scope, guide.versionId)),
+      };
+    });
+    // His pay already holds the route band the booking charged, net of its VAT (`payOf`).
+    const premiumPence = version ? dateRoutePayPence(version.pricing) : 0;
     const dates = (booking.days as Array<string | Date>).map((d) =>
       typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10),
     );
@@ -675,8 +722,8 @@ export async function playMonth(input: {
         place: { latitude: job.latitude, longitude: job.longitude },
         minutes: needs.minutes / dates.length,
         overrun: job.overrun,
-        payPence: Math.round((guide!.handyPayPence + premiumPence) / dates.length),
-        premiumPence,
+        payPence: Math.round(guide!.handyPayPence / dates.length),
+        premiumPence: Math.round(premiumPence / dates.length),
         jobIndex: job.index,
       });
   }
