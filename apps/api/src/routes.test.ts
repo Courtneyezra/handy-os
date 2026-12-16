@@ -3569,8 +3569,14 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       await (await ask('/v1/founder/bookkeeping-export/2026-01-01/2026-03-31', { as: 'owner' })).json(),
     );
     expect(book.csv.split('\r\n')[0]).toBe(
-      'Date,Type,Reference,Cash,"Booked, no cash moved",VAT charged,VAT owed to HMRC,VAT reclaimed,Reverse charge VAT',
+      'Date,Type,Reference,Cash,"Booked, no cash moved",CIS withheld,VAT charged,VAT owed to HMRC,VAT reclaimed,Reverse charge VAT',
     );
+    for (const path of [
+      '/v1/founder/vat-returns/2026-01-01',
+      '/v1/founder/bookkeeping-export/2026-01-01/2026-03-31',
+    ])
+      for (const as of ['operator', 'handyman', 'customer'] as const)
+        expect((await ask(path, { as })).status, `${path} as ${as}`).toBe(403);
     for (const path of [
       '/v1/founder/vat-returns/2026-01-15',
       '/v1/founder/vat-returns/2026-02-30',

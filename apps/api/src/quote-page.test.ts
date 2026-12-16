@@ -1926,6 +1926,34 @@ describe('the payment provider’s webhook', () => {
     expect([after!.pence - before!.pence, after!.entries - before!.entries]).toEqual([29, 1]);
   });
 
+  // Intent: the captain chose to record fees, and a failed fee lookup must not cost the customer their booking.
+  it('books the deposit when the fee lookup fails, and books the fee once on the redelivery', async () => {
+    const { token, jobId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(1));
+    payments.setFee(reference, 31);
+    now = minutesOn(2);
+    const fees = `select count(distinct e.id)::int as entries
+      from ledger_postings p join ledger_entries e on e.business_id = p.business_id and e.id = p.entry_id
+      where e.kind = 'provider_fee' and p.account = 'payment_fees' and p.business_id = $1`;
+    const before = (await one<{ entries: number }>(fees, [seeded.first.businessId]))!.entries;
+    const lookup = payments.getPayment.bind(payments);
+    payments.getPayment = async () => {
+      throw new Error('provider unavailable');
+    };
+    let failed: Response;
+    try {
+      failed = await webhook(reference);
+    } finally {
+      payments.getPayment = lookup;
+    }
+    expect([failed.status, (await failed.json()).outcome]).toEqual([503, 'booked']);
+    expect(await one('select 1 as one from bookings where job_id=$1', [jobId])).toEqual({ one: 1 });
+    expect((await one<{ entries: number }>(fees, [seeded.first.businessId]))!.entries).toBe(before);
+    expect((await webhook(reference)).status).toBe(200);
+    expect((await one<{ entries: number }>(fees, [seeded.first.businessId]))!.entries).toBe(before + 1);
+  });
+
   it('settles the deposit: the invoice, the ledger postings, the booked date, the job moved on', async () => {
     const { token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);

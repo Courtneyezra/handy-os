@@ -160,13 +160,13 @@ describe('standard accounting across a quarter end, a refund and a payout', () =
     const book = await first((scope) => bookkeepingExportFor(scope, '2026-03-01', '2026-05-31'));
     expect(book.csv.replaceAll(jobId, 'JOB')).toBe(
       [
-        'Date,Type,Reference,Cash,"Booked, no cash moved",VAT charged,VAT owed to HMRC,VAT reclaimed,Reverse charge VAT',
-        '2026-03-28,Sale,JOB,36.00,0.00,6.00,6.00,0.00,0.00',
-        '2026-04-01,Sale,JOB,84.00,0.00,14.00,14.00,0.00,0.00',
-        '2026-04-10,Refund,JOB,-12.00,0.00,0.00,-2.00,0.00,0.00',
-        '2026-05-20,CIS deduction booked,JOB,0.00,10.00,0.00,0.00,0.00,0.00',
-        '2026-05-20,Payout VAT,JOB,0.00,0.00,10.00,0.00,10.00,0.00',
-        '2026-05-22,Payout,JOB,-50.00,0.00,0.00,0.00,0.00,0.00',
+        'Date,Type,Reference,Cash,"Booked, no cash moved",CIS withheld,VAT charged,VAT owed to HMRC,VAT reclaimed,Reverse charge VAT',
+        '2026-03-28,Sale,JOB,36.00,0.00,0.00,6.00,6.00,0.00,0.00',
+        '2026-04-01,Sale,JOB,84.00,0.00,0.00,14.00,14.00,0.00,0.00',
+        '2026-04-10,Refund,JOB,-12.00,0.00,0.00,,-2.00,0.00,0.00',
+        '2026-05-20,CIS deduction booked,JOB,0.00,10.00,0.00,0.00,0.00,0.00,0.00',
+        '2026-05-20,Payout VAT,JOB,0.00,0.00,0.00,10.00,0.00,10.00,0.00',
+        '2026-05-22,Payout,JOB,-50.00,0.00,0.00,0.00,0.00,0.00,0.00',
         '',
       ].join('\r\n'),
     );
@@ -250,14 +250,15 @@ describe('the construction reverse charge, and its reversal in a later quarter',
         r.type,
         r.cashPence,
         r.bookedPence,
+        r.cisWithheldPence,
         r.vatChargedPence,
         r.reverseChargeVatPence,
       ]),
     ).toEqual([
-      ['2027-04-12', 'Payout VAT', 0, 0, 0, 1_240],
-      ['2027-04-13', 'Payout', -6_200, 0, 0, 0],
-      ['2027-07-15', 'Payout', 6_200, 0, 0, 0],
-      ['2027-07-15', 'Payout VAT', 0, 0, 0, -1_240],
+      ['2027-04-12', 'Payout VAT', 0, 0, 0, 0, 1_240],
+      ['2027-04-13', 'Payout', -6_200, 0, 0, 0, 0],
+      ['2027-07-15', 'Payout', 6_200, 0, 0, 0, 0],
+      ['2027-07-15', 'Payout VAT', 0, 0, 0, 0, -1_240],
     ]);
   });
 });
@@ -300,6 +301,8 @@ describe('money paid for nothing, and a fee', () => {
     const q4 = await first((scope) => vatReturnFor(scope, '2025-10-01'));
     expect(q4.boxes.salesPence).toBe(0);
     expect(q4.boxes.vatDueOnSalesPence).toBe(0);
+    // The refund has no payment of its job before it to say which scheme it was under.
+    expect(q4.schemeBasis).toBe('current_fallback');
   });
 });
 
@@ -366,5 +369,98 @@ describe('unregistered, then the Flat Rate Scheme, beside the first business', (
     expect(secondBook.rows.map((r) => [r.type, r.cashPence, r.vatChargedPence, r.vatLiabilityPence])).toEqual(
       [['Sale', 12_000, 2_000, 1_140]],
     );
+  });
+});
+
+describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout and its reversal', () => {
+  // Hand-worked, April 2028 (second business at 9.5%): £120 paid 5 Apr owes £11.40 and all £120 is turnover.
+  // An ordinary £50 handyman's payout is no Box 7 purchase on this scheme. The VAT-registered handyman's
+  // £50 + £12 reverse-charge job adds £12.40 to boxes 1 and 4 and £62 to Box 7, and its reversal in July takes all three back.
+  beforeAll(async () => {
+    await second(async (scope) => {
+      await useVat(scope, 'flat_rate');
+      await setMoneySetting(scope, 'cis.employer_reference', '000/XX00001', TEST);
+      const ordinary = await signedOffJob(scope, seeded.second, {
+        paidAt: new Date('2028-04-05T12:00:00Z'),
+      });
+      const plain = await approvePayout(scope, {
+        jobId: ordinary.jobId,
+        contractorPartyId: seeded.second.parties.contractor,
+        labourPence: 5_000,
+        materialsPence: 0,
+        signedOffAt: new Date('2028-04-28T10:00:00Z'),
+        by: TEST,
+      });
+      await markPayoutPaid(scope, {
+        payoutId: plain.payoutId,
+        paidAt: new Date('2028-05-03T10:00:00Z'),
+        provider: 'manual_bank_transfer',
+        providerReference: `Handy payout ${plain.payoutId.slice(0, 8)}`,
+        by: TEST,
+      });
+      const { jobId } = await signedOffJob(scope, seeded.second, {
+        contractorPartyId: seeded.second.parties.vatContractor,
+        paidAt: new Date('2028-04-07T12:00:00Z'),
+      });
+      const payout = await approvePayout(scope, {
+        jobId,
+        contractorPartyId: seeded.second.parties.vatContractor,
+        labourPence: 5_000,
+        materialsPence: 1_200,
+        signedOffAt: new Date('2028-04-12T10:00:00Z'),
+        by: TEST,
+      });
+      await markPayoutPaid(scope, {
+        payoutId: payout.payoutId,
+        paidAt: new Date('2028-04-13T10:00:00Z'),
+        provider: 'manual_bank_transfer',
+        providerReference: `Handy payout ${payout.payoutId.slice(0, 8)}`,
+        by: TEST,
+      });
+      await reversePayout(scope, {
+        payoutId: payout.payoutId,
+        reason: 'paid_in_error',
+        by: partyActor(seeded.second.parties.operator),
+        at: new Date('2028-07-15T10:00:00Z'),
+      });
+    });
+  });
+
+  it('counts only the reverse-charge purchase in box 7', async () => {
+    const q2 = await second((scope) => vatReturnFor(scope, '2028-04-01'));
+    expect(q2.scheme).toBe('flat_rate');
+    expect(q2.boxes.purchasesPence).toBe(6_200);
+    expect(q2.boxes.vatReclaimedPence).toBe(1_240);
+  });
+
+  // CIS is booked when the payout is approved (28 April) but withheld, as the monthly return counts it,
+  // when it is paid (3 May): £50 labour at 20% is £10, in the May row and not the April one.
+  it('shows CIS withheld in the month the payout is paid, apart from when it was booked', async () => {
+    const book = await second((scope) => bookkeepingExportFor(scope, '2028-04-28', '2028-05-03'));
+    expect(
+      book.rows
+        .filter((r) => r.type === 'CIS deduction booked' || r.type === 'Payout')
+        .map((r) => [r.date, r.type, r.bookedPence, r.cisWithheldPence, r.cashPence]),
+    ).toEqual([
+      ['2028-04-28', 'CIS deduction booked', 1_000, 0, 0],
+      ['2028-05-03', 'Payout', 0, 1_000, -4_000],
+    ]);
+  });
+
+  it('takes the purchase and its reverse charge back out in the quarter of the reversal', async () => {
+    const q3 = await second((scope) => vatReturnFor(scope, '2028-07-01'));
+    expect([q3.boxes.purchasesPence, q3.boxes.vatDueOnSalesPence, q3.boxes.vatReclaimedPence]).toEqual([
+      -6_200, -1_240, -1_240,
+    ]);
+  });
+
+  // The reversal quarter has no payment, so the reclaim it takes back is read as registered by the payout
+  // itself: deregistering afterwards must not drop it.
+  it('still takes the reversed reclaim back out after the business deregisters', async () => {
+    await second((scope) => useVat(scope, 'not_registered'));
+    const q3 = await second((scope) => vatReturnFor(scope, '2028-07-01'));
+    expect([q3.boxes.vatDueOnSalesPence, q3.boxes.vatReclaimedPence, q3.boxes.purchasesPence]).toEqual([
+      -1_240, -1_240, -6_200,
+    ]);
   });
 });

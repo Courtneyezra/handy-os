@@ -35,6 +35,10 @@ interface DatedEntry {
   jobScheme: VatScheme | null;
   /** Construction reverse-charge VAT this payout entry accounts for: negative when it is undone. */
   reverseChargePence: number;
+  /** CIS actually withheld when this entry paid a payout (negative on a reversal), as the monthly return counts it. */
+  cisWithheldPence: number;
+  /** The instant the money moved. */
+  at: number;
 }
 
 const DAY_MS = 86_400_000;
@@ -91,6 +95,8 @@ async function entriesBetween(scope: BusinessScope, from: string, to: string): P
         payment: null,
         jobScheme: null,
         reverseChargePence: 0,
+        cisWithheldPence: 0,
+        at: row.occurredAt.getTime(),
       };
       byEntry.set(row.entryId, entry);
     }
@@ -104,8 +110,9 @@ async function entriesBetween(scope: BusinessScope, from: string, to: string): P
 
 /**
  * What the payment rows and payout rows recorded at the time: the scheme and VAT charged on each
- * payment, and the reverse-charge VAT of each payout, which the ledger does not post because the
- * business accounts for it on both sides of the return.
+ * payment, the reverse-charge VAT of each payout (which the ledger does not post, because the
+ * business accounts for it on both sides of the return) and the CIS actually withheld when a payout
+ * is paid. Only the rows behind the selected entries are read.
  */
 async function attachSnapshots(scope: BusinessScope, found: DatedEntry[]): Promise<void> {
   const jobIds = [...new Set(found.flatMap((e) => (e.jobId ? [e.jobId] : [])))];
@@ -120,42 +127,74 @@ async function attachSnapshots(scope: BusinessScope, found: DatedEntry[]): Promi
       })
       .from(payments)
       .where(and(eq(payments.businessId, scope.businessId), inArray(payments.jobId, jobIds)));
-    const latest = new Map<string, { scheme: VatScheme; at: number }>();
-    for (const p of taken) {
-      const at = p.receivedAt.getTime();
-      if (at >= (latest.get(p.jobId)?.at ?? -Infinity)) latest.set(p.jobId, { scheme: p.scheme, at });
-    }
+    const byEntry = new Map(taken.map((p) => [p.ledgerEntryId, p]));
+    const byJob = new Map<string, typeof taken>();
+    for (const p of taken) byJob.set(p.jobId, [...(byJob.get(p.jobId) ?? []), p]);
     for (const entry of found) {
-      const own = taken.find((p) => p.ledgerEntryId === entry.id);
+      const own = byEntry.get(entry.id);
       if (own) entry.payment = { scheme: own.scheme, vatChargedPence: own.vatPence };
-      entry.jobScheme = (entry.jobId && latest.get(entry.jobId)?.scheme) || null;
+      // A refund is read under the scheme of the job's latest payment up to then, never a later one.
+      let latest: { scheme: VatScheme; at: number } | null = null;
+      for (const p of byJob.get(entry.jobId ?? '') ?? []) {
+        const at = p.receivedAt.getTime();
+        if (at <= entry.at && at >= (latest?.at ?? -Infinity)) latest = { scheme: p.scheme, at };
+      }
+      entry.jobScheme = latest?.scheme ?? null;
     }
   }
-  const reverse = await scope.tx
+  const byId = new Map(found.map((e) => [e.id, e]));
+  // A payout names no entry once it is reversed (its paid entry is cleared), so a paid or reversal entry is
+  // tied to its payout by the key it was posted under.
+  const keyed = found.filter(
+    (e) => e.kind === 'contractor_payout_paid' || e.kind === 'contractor_payout_reversed',
+  );
+  const undone = keyed.length
+    ? await scope.tx
+        .select({ entryId: events.subjectId, key: events.idempotencyKey })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            inArray(
+              events.subjectId,
+              keyed.map((e) => e.id),
+            ),
+          ),
+        )
+    : [];
+  const reversalPrefix = `ledger.entry_posted:${payoutReversalEntryKey('')}`;
+  const paidPrefix = 'ledger.entry_posted:contractor_payout_paid:';
+  const reversedBy = new Map<string, string>();
+  const paidBy = new Map<string, string>();
+  for (const row of undone) {
+    if (row.key.startsWith(reversalPrefix)) reversedBy.set(row.key.slice(reversalPrefix.length), row.entryId);
+    else if (row.key.startsWith(paidPrefix)) paidBy.set(row.key.slice(paidPrefix.length), row.entryId);
+  }
+  const dueIds = found.filter((e) => e.kind === 'contractor_payout_due').map((e) => e.id);
+  const named = [...new Set([...reversedBy.keys(), ...paidBy.keys()])];
+  const behind = [
+    ...(dueIds.length ? [inArray(payouts.dueEntryId, dueIds)] : []),
+    ...(named.length ? [inArray(payouts.id, named)] : []),
+  ];
+  if (!behind.length) return;
+  const rows = await scope.tx
     .select({
       id: payouts.id,
       dueEntryId: payouts.dueEntryId,
-      status: payouts.status,
-      pence: payouts.reverseChargeVatPence,
+      reverseCharge: payouts.reverseCharge,
+      reverseChargePence: payouts.reverseChargeVatPence,
+      cisPence: payouts.cisDeductionPence,
     })
     .from(payouts)
-    .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.reverseCharge, true)));
-  const byId = new Map(found.map((e) => [e.id, e]));
-  for (const payout of reverse) {
+    .where(and(eq(payouts.businessId, scope.businessId), or(...behind)));
+  for (const payout of rows) {
+    const reversalEntry = byId.get(reversedBy.get(payout.id) ?? '');
+    const paid = byId.get(paidBy.get(payout.id) ?? '');
     const due = byId.get(payout.dueEntryId);
-    if (due) due.reverseChargePence += payout.pence;
-    if (payout.status !== 'reversed') continue;
-    const [undone] = await scope.tx
-      .select({ entryId: events.subjectId })
-      .from(events)
-      .where(
-        and(
-          eq(events.businessId, scope.businessId),
-          eq(events.idempotencyKey, `ledger.entry_posted:${payoutReversalEntryKey(payout.id)}`),
-        ),
-      );
-    const entry = undone && byId.get(undone.entryId);
-    if (entry) entry.reverseChargePence -= payout.pence;
+    if (payout.reverseCharge && due) due.reverseChargePence += payout.reverseChargePence;
+    if (payout.reverseCharge && reversalEntry) reversalEntry.reverseChargePence -= payout.reverseChargePence;
+    if (paid) paid.cisWithheldPence += payout.cisPence;
+    if (reversalEntry) reversalEntry.cisWithheldPence -= payout.cisPence;
   }
 }
 
@@ -220,21 +259,32 @@ export function vatQuarterEnd(periodStart: string): string {
  * business's quarters follow its own VAT stagger). The scheme of each payment is the one recorded
  * on it, so standard accounting, the Flat Rate Scheme and an unregistered stretch each read as they
  * were taxed; the VAT amounts are the ones posted. A quarter with no payment in it is read under
- * today's setting and says so.
+ * today's setting, and so is one with a sale or refund no payment explains; both say so.
  */
 export async function vatReturnFor(scope: BusinessScope, periodStart: string): Promise<VatReturn> {
   const periodEnd = vatQuarterEnd(periodStart);
   const current = await loadVatAccounting(scope);
   const entries = await entriesBetween(scope, periodStart, periodEnd);
   const recorded = new Set<VatScheme>();
+  // A sale or refund no payment of the job explains (a landlord's plan fee, say) has no recorded scheme.
+  let unresolved = false;
   for (const entry of entries) {
+    if (!entry.hasTaxPoint) continue;
     const scheme = entry.payment?.scheme ?? entry.jobScheme;
-    if (entry.hasTaxPoint && scheme) recorded.add(scheme);
+    if (scheme) recorded.add(scheme);
+    else unresolved = true;
   }
-  const schemeBasis = recorded.size ? 'recorded' : 'current_fallback';
+  const schemeBasis = recorded.size && !unresolved ? 'recorded' : 'current_fallback';
   const schemes: VatScheme[] = recorded.size ? [...recorded].sort() : [current.scheme];
   const fallback = schemes.length === 1 ? schemes[0]! : current.scheme;
-  const registered = schemes.some((s) => s !== 'not_registered');
+  // A payout that reclaimed or reverse-charged VAT is itself evidence the business was registered then.
+  const registered =
+    schemes.some((s) => s !== 'not_registered') ||
+    entries.some(
+      (e) => isPayoutAccrual(e.kind) && (net(e, 'vat_control') !== 0 || e.reverseChargePence !== 0),
+    );
+  // Notice 700/12: on the Flat Rate Scheme only reverse-charge purchases are counted in Box 7.
+  const flatRateOnly = schemes.includes('flat_rate') && !schemes.includes('standard');
 
   let vatDue = 0;
   let sales = 0;
@@ -251,7 +301,8 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
       else if (scheme === 'standard') sales += taken + net(entry, 'vat_control');
     } else if (isPayoutAccrual(entry.kind) && registered) {
       reclaimed += net(entry, 'vat_control');
-      purchases += net(entry, 'subcontract_labour') + net(entry, 'materials');
+      if (!flatRateOnly || entry.reverseChargePence !== 0)
+        purchases += net(entry, 'subcontract_labour') + net(entry, 'materials');
       reverseCharge += entry.reverseChargePence;
     }
   }
@@ -325,8 +376,10 @@ export interface BookkeepingRow {
   cashPence: number;
   /** A booking that moved no cash: the CIS deducted from a payout when it is approved, owed to HMRC. */
   bookedPence: number;
-  /** VAT on the invoice a payment was taken against, or VAT a handyman charged. */
-  vatChargedPence: number;
+  /** VAT on the invoice a payment was taken against, or VAT a handyman charged. Null when no payment explains it, such as a refund. */
+  vatChargedPence: number | null;
+  /** CIS actually withheld, as the monthly return counts it: when the payout is paid. It moves no cash of its own. */
+  cisWithheldPence: number;
   /** What the business owes HMRC for a sale or refund: the same as the VAT charged except on the Flat Rate Scheme. */
   vatLiabilityPence: number;
   /** VAT reclaimed on a handyman's charge. */
@@ -346,7 +399,8 @@ export interface BookkeepingExport {
 const EMPTY_AMOUNTS = {
   cashPence: 0,
   bookedPence: 0,
-  vatChargedPence: 0,
+  cisWithheldPence: 0,
+  vatChargedPence: 0 as number | null,
   vatLiabilityPence: 0,
   vatReclaimedPence: 0,
   reverseChargeVatPence: 0,
@@ -374,14 +428,15 @@ export async function bookkeepingExportFor(
     const reference = entry.jobId ?? entry.id;
     const push = (type: BookkeepingRowType, amounts: Partial<typeof EMPTY_AMOUNTS>) => {
       const row = { ...EMPTY_AMOUNTS, ...amounts };
-      if (Object.values(row).some((v) => v !== 0)) rows.push({ date: entry.date, type, reference, ...row });
+      if (Object.values(row).some((v) => v !== 0 && v !== null))
+        rows.push({ date: entry.date, type, reference, ...row });
     };
     if (entry.hasTaxPoint) {
       const unallocated = net(entry, 'unallocated_receipts');
       const saleCash = cash(entry) + unallocated;
       push(saleCash >= 0 ? 'Sale' : 'Refund', {
         cashPence: saleCash,
-        vatChargedPence: entry.payment?.vatChargedPence ?? 0,
+        vatChargedPence: entry.payment ? entry.payment.vatChargedPence : null,
         vatLiabilityPence: -net(entry, 'vat_control'),
       });
       push('Unallocated refund', { cashPence: -unallocated });
@@ -390,7 +445,7 @@ export async function bookkeepingExportFor(
     }
     if (entry.kind === 'contractor_payout_paid' || entry.kind === 'contractor_payout_reversed') {
       // A reversal mirrors the due entry as well as the paid one; only its cash belongs on this row.
-      push('Payout', { cashPence: cash(entry) });
+      push('Payout', { cashPence: cash(entry), cisWithheldPence: entry.cisWithheldPence });
     }
     if (isPayoutAccrual(entry.kind)) {
       push('CIS deduction booked', { bookedPence: -net(entry, 'cis_control') });
@@ -410,6 +465,7 @@ export async function bookkeepingExportFor(
       'Reference',
       'Cash',
       'Booked, no cash moved',
+      'CIS withheld',
       'VAT charged',
       'VAT owed to HMRC',
       'VAT reclaimed',
@@ -421,7 +477,8 @@ export async function bookkeepingExportFor(
       r.reference,
       pounds(r.cashPence),
       pounds(r.bookedPence),
-      pounds(r.vatChargedPence),
+      pounds(r.cisWithheldPence),
+      r.vatChargedPence === null ? '' : pounds(r.vatChargedPence),
       pounds(r.vatLiabilityPence),
       pounds(r.vatReclaimedPence),
       pounds(r.reverseChargeVatPence),

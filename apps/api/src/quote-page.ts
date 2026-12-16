@@ -3027,18 +3027,19 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               );
             return balance?.id ?? null;
           });
-    const succeeded = event.type === 'payment.succeeded' ? await payments.getPayment(event.reference) : null;
+    // The lookup only supplies the fee and a balance payment's details: a provider outage on it must not
+    // stop the deposit being booked, and the fee is posted on the redelivery that follows.
+    let feeUnread = false;
+    const succeeded =
+      event.type === 'payment.succeeded'
+        ? await payments.getPayment(event.reference).catch((error) => {
+            feeUnread = true;
+            deps.onError?.(error, 'payments/webhook');
+            return null;
+          })
+        : null;
     const balancePayment = balanceId ? succeeded : null;
     const outcome = await withBusiness(deps.db, { businessId }, async (scope) => {
-      // The provider's fee is booked in the transaction that settles the payment, so the two stand or fall together.
-      if (succeeded?.feePence)
-        await recordProviderFee(scope, {
-          provider: payments.name,
-          providerReference: event.reference,
-          feePence: succeeded.feePence,
-          at: event.occurredAt,
-          by: PROVIDER_ACTOR,
-        });
       if (event.type === 'payment.refunded') {
         if (!refund?.ledgerKey || !confirmed) return 'ignored';
         if (confirmed.status !== 'succeeded') return 'refund_pending';
@@ -3289,6 +3290,25 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
     // A payment that is no checkout of this business's: said so, so it shows in the provider's log and is retried.
     if (outcome === null) return json(404, { error: 'unknown_payment' });
+    // The provider's fee is booked apart from the payment: a failure here never undoes a booking. A 503
+    // asks the provider to deliver again, and everything above is safe to repeat.
+    let feeFailed = feeUnread;
+    if (succeeded?.feePence) {
+      try {
+        await withBusiness(deps.db, { businessId }, (scope) =>
+          recordProviderFee(scope, {
+            provider: payments.name,
+            providerReference: event.reference,
+            feePence: succeeded.feePence!,
+            at: event.occurredAt,
+            by: PROVIDER_ACTOR,
+          }),
+        );
+      } catch (error) {
+        feeFailed = true;
+        deps.onError?.(error, 'payments/webhook');
+      }
+    }
     // The quote page's own record of the payment, beside the variation its link was shown, for the
     // A/B tests. After the money is recorded and apart from it: failing here loses a reading, never
     // a payment.
@@ -3315,6 +3335,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         deps.onError?.(error, 'payments/webhook');
       }
     }
+    if (feeFailed) return json(503, { error: 'fee_not_recorded', outcome });
     return json(200, { ok: true, outcome });
   }
 
