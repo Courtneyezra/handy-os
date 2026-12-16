@@ -16,6 +16,7 @@ import { useRoute } from '../api/hooks';
 import { dayTimeLabel } from '../lib/format';
 import { PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
+import { FounderAccounts } from './FounderAccounts';
 import { FounderSettingEditor } from './FounderSettingEditor';
 import { SettingProposalCard } from './SettingProposal';
 
@@ -139,6 +140,7 @@ export function FounderSettings() {
           </ul>
         </section>
       ))}
+      <FounderAccounts />
     </div>
   );
 }

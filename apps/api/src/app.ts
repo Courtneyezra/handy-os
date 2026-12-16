@@ -89,6 +89,9 @@ import {
   type PaymentProvider,
   invoicePdfTokenOfJob,
   loadInvoicePdf,
+  bookkeepingExportFor,
+  isoDate,
+  vatReturnFor,
 } from '@handy-os/money';
 import {
   correctLetRooms,
@@ -445,6 +448,16 @@ class RouteRefusal extends Error {
   ) {
     super(code);
     this.name = 'RouteRefusal';
+  }
+}
+
+/** Whether a path segment is a real calendar date: a bad one is a 404, never a thrown 500. */
+function isCalendarDate(value: string): boolean {
+  try {
+    isoDate(value);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -1457,6 +1470,24 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('founderView', ({ scope, now }) => founderView(scope, now));
   serve('deskVitals', ({ scope, now }) => deskVitals(scope, now));
   serve('founderBookings', ({ scope, now }) => founderBookings(scope, now));
+  serve('founderVatReturn', async ({ scope, params }) => {
+    const quarterStart = params.quarterStart ?? '';
+    if (!isCalendarDate(quarterStart) || !quarterStart.endsWith('-01')) return null;
+    return vatReturnFor(scope, quarterStart);
+  });
+  serve('founderBookkeepingExport', async ({ scope, params }) => {
+    const from = params.from ?? '';
+    const to = params.to ?? '';
+    if (!isCalendarDate(from) || !isCalendarDate(to) || to < from) return null;
+    const book = await bookkeepingExportFor(scope, from, to);
+    return {
+      periodStart: book.periodStart,
+      periodEnd: book.periodEnd,
+      rowCount: book.rows.length,
+      adviserNote: book.adviserNote,
+      csv: book.csv,
+    };
+  });
   serve('measuringAgent', ({ scope }) => measuringAgentView(scope));
   app.post(API_ROUTES.measuringAgentEdit.path, async (c) => {
     const principal = c.get('principal');

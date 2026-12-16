@@ -445,6 +445,35 @@ export const CisReturnView = z.object({
 });
 export type CisReturnView = z.infer<typeof CisReturnView>;
 
+/** A quarter's VAT return figures, worked from the ledger. Nothing here is filed with HMRC. */
+export const VatReturnView = z.object({
+  scheme: z.enum(['not_registered', 'standard', 'flat_rate']),
+  flatRateBps: z.number().int().min(0).max(10_000).nullable(),
+  periodStart: z.iso.date(),
+  periodEnd: z.iso.date(),
+  boxes: z.object({
+    vatDueOnSalesPence: z.number().int(),
+    vatReclaimedPence: z.number().int(),
+    netVatPence: z.number().int(),
+    salesPence: z.number().int(),
+    purchasesPence: z.number().int(),
+  }),
+  /** Says the figures are unfiled and that an adviser checks them first. */
+  adviserNote: z.string(),
+  csv: z.string(),
+});
+export type VatReturnView = z.infer<typeof VatReturnView>;
+
+/** Sales, refunds, payouts, CIS deductions, fees and VAT for a period, as a plain CSV. */
+export const BookkeepingExportView = z.object({
+  periodStart: z.iso.date(),
+  periodEnd: z.iso.date(),
+  rowCount: z.number().int().nonnegative(),
+  adviserNote: z.string(),
+  csv: z.string(),
+});
+export type BookkeepingExportView = z.infer<typeof BookkeepingExportView>;
+
 /** HMRC's answer to verifying a handyman, as Ben records it. */
 export const CisVerificationRequest = z.object({
   utr: z.string().regex(/^\d{10}$/),
@@ -4916,6 +4945,18 @@ export const API_ROUTES = {
     path: '/v1/founder/evals',
     anyOf: ['business.manage', 'desk.view_all'],
     response: EvalScoreboardView,
+  },
+  /** A quarter's VAT return figures, from the ledger under the business's VAT scheme. `:quarterStart` is its first day. The owner. */
+  founderVatReturn: {
+    path: '/v1/founder/vat-returns/:quarterStart',
+    anyOf: ['business.manage'],
+    response: VatReturnView,
+  },
+  /** The bookkeeping export for a period, `:from` to `:to` both included. The owner. */
+  founderBookkeepingExport: {
+    path: '/v1/founder/bookkeeping-export/:from/:to',
+    anyOf: ['business.manage'],
+    response: BookkeepingExportView,
   },
   /** The founder's settings as they stand, read only: whoever may change settings. */
   founderSettings: {
