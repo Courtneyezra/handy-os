@@ -26,8 +26,8 @@ import {
   type QueueJobType,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { addressesOfParty, repairAuthority } from '@handy-os/identity';
-import { blockFinishedNotice, openRepair, repairActorOf } from '@handy-os/desk';
+import { addressesOfParty, repairAuthority, repairAuthorityForSend } from '@handy-os/identity';
+import { blockFinishedNotice, handOffGeneration, openRepair, repairActorOf } from '@handy-os/desk';
 import { owedCharge, planCharges } from '@handy-os/money';
 import {
   findQuoteLinkForJob,
@@ -273,7 +273,7 @@ export async function sendLandlordFinishedNotice(
       )
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
     if (!job?.tenantPartyId || job.closedAt || job.confirmedAt) return null;
-    await openRepair(scope, jobId, notifier);
+    const record = await openRepair(scope, jobId, notifier);
     // The person who holds the sign-off: the one the desk handed it to, else the recorded payer.
     const recipient = (await repairActorOf(scope, jobId)) ?? job.payerPartyId;
     // The link opens the photos and the sign-off, so it goes only to someone who may see them now:
@@ -296,15 +296,15 @@ export async function sendLandlordFinishedNotice(
     );
     // Thrown, not skipped: without this message nobody asks the landlord to confirm.
     if (!message) throw new Error('the landlord has no link to confirm the finished work on');
-    return { ...message, recipient, payerPartyId: job.payerPartyId };
+    return { ...message, recipient, generation: await handOffGeneration(scope, record.id) };
   });
   if (!due) return 'not_due';
-  const { recipient, payerPartyId, ...message } = due;
-  // The recorded payer's tries keep the key they always had, so sends made before this change are still recognised.
-  const noticeKey =
-    recipient === payerPartyId
-      ? `${FINISHED_NOTICE_KEY}${jobId}`
-      : `${FINISHED_NOTICE_KEY}${jobId}:${recipient}`;
+  const { recipient, generation, ...message } = due;
+  // A repair never handed on keeps the key its sends always had, so those made before this change are
+  // still recognised; each transfer after that has keys of its own, even back to the same person.
+  const noticeKey = generation
+    ? `${FINISHED_NOTICE_KEY}${jobId}:${generation}`
+    : `${FINISHED_NOTICE_KEY}${jobId}`;
   let outcome: Awaited<ReturnType<typeof sendInSlots>>;
   try {
     outcome = await sendInSlots(
@@ -326,7 +326,7 @@ export async function sendLandlordFinishedNotice(
             // message was prepared still stops the initial send and any immediate fallback.
             assertCurrent: async (scope) => {
               await deps.assertCurrent?.(scope);
-              if (!(await repairAuthority(scope, recipient, jobId, 'see_evidence')).allowed)
+              if (!(await repairAuthorityForSend(scope, recipient, jobId, 'see_evidence')).allowed)
                 throw new FinishedNoticeRevokedError();
             },
           },

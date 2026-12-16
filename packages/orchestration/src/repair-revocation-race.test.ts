@@ -1,0 +1,248 @@
+/**
+ * HAO-1260 over a real PostgreSQL with two sessions: a manager's role revoked while the
+ * finished-work notice is on its way. The embedded database has one connection, so only this file can
+ * show that a revocation committing between the gate's reads is seen, and that one arriving at the
+ * last read waits for the send's transaction. Everyone is invented, on Ofcom's drama numbers.
+ */
+import { deliveryReported, receiveMessage } from '@handy-os/comms';
+import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  realPostgres,
+  seedTestBusinesses,
+  type RealPostgres,
+  type SeededBusiness,
+} from '@handy-os/db/testing';
+import { openRepair } from '@handy-os/desk';
+import { addHome, addLandlord, addTenant, revokeRole } from '@handy-os/identity';
+import { createQuoteLink } from '@handy-os/quoting';
+import { draftTestQuote } from '@handy-os/quoting/testing';
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sendLandlordFinishedNotice } from './landlord-notice';
+
+const BY = systemActor('repair-revocation-test');
+const writing = { by: BY, createdFrom: 'staff' as const };
+
+let pg: RealPostgres;
+let a: SeededBusiness;
+let providers: FakeProviders;
+let serial = 300;
+let phoneSerial = 300;
+const drama = () => `+447700900${phoneSerial++}`;
+
+beforeAll(async () => {
+  pg = await realPostgres('repair_revocation');
+  a = (await seedTestBusinesses(pg.db)).first;
+  providers = createFakeProviders();
+}, 300_000);
+afterAll(async () => {
+  if (pg) await pg.close();
+});
+
+interface Repair {
+  jobId: string;
+  managerId: string;
+  managerPhone: string;
+  tenantId: string;
+  propertyId: string;
+}
+
+const as = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(pg.db, a, work);
+const options = () => ({
+  providers,
+  now: () => new Date('2026-12-18T10:00:00Z'),
+  publicSiteOrigin: 'https://app.example.invalid',
+});
+const told = (phone: string) => providers.messaging.sent.filter((m) => m.to.endsWith(phone.slice(-9)));
+
+/** A manager's home with a tenant in it and a repair the tenant reported that the manager pays for. */
+async function aRepair(): Promise<Repair> {
+  const n = serial++;
+  const managerPhone = drama();
+  return as(async (scope) => {
+    const manager = await addLandlord(scope, {
+      ...writing,
+      name: 'Robin Example',
+      phone: managerPhone,
+      kind: 'manager',
+    });
+    const home = await addHome(scope, {
+      ...writing,
+      landlordId: manager.landlordId,
+      address: `${n} Test Road, Beeston, NG9 2AB`,
+      tenants: [],
+    });
+    const tenant = await addTenant(scope, {
+      ...writing,
+      landlordId: manager.landlordId,
+      propertyId: home.propertyId,
+      name: 'Sam Lowe',
+      phone: drama(),
+    });
+    const [tenancy] = await scope.tx
+      .select({ tenantPartyId: schema.tenancies.tenantPartyId })
+      .from(schema.tenancies)
+      .where(eq(schema.tenancies.id, tenant.tenancyId));
+    const objectiveId = randomUUID();
+    await scope.tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId: scope.businessId,
+      title: 'Leaking kitchen sink',
+      requestedByPartyId: manager.partyId,
+      propertyId: home.propertyId,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: BY,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `test:objective.created:${objectiveId}`,
+    });
+    const jobId = randomUUID();
+    await scope.tx.insert(schema.jobs).values({
+      id: jobId,
+      businessId: scope.businessId,
+      objectiveId,
+      propertyId: home.propertyId,
+      customerPartyId: manager.partyId,
+      tenantPartyId: tenancy!.tenantPartyId,
+      stage: 'in_progress',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: BY,
+      subjectId: jobId,
+      payload: { objectiveId, stage: 'in_progress' },
+      idempotencyKey: `test:job.created:${jobId}`,
+      jobId,
+    });
+    return {
+      jobId,
+      managerId: manager.partyId,
+      managerPhone,
+      tenantId: tenancy!.tenantPartyId,
+      propertyId: home.propertyId,
+    };
+  });
+}
+
+async function finished(repair: Repair) {
+  await as(async (scope) => {
+    // The link the notice would carry exists, so only the authority check keeps it from going.
+    const drafted = await draftTestQuote(scope, repair.jobId, [
+      { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+    ]);
+    await createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY });
+    const completionId = randomUUID();
+    await scope.tx.insert(schema.jobCompletions).values({
+      id: completionId,
+      businessId: scope.businessId,
+      jobId: repair.jobId,
+      verdict: 'happy',
+      nothingToReport: true,
+      completedBy: BY,
+      completedAt: new Date(),
+    });
+    await appendEvent(scope, {
+      type: 'job.completed',
+      actor: BY,
+      subjectId: completionId,
+      payload: { jobId: repair.jobId, signOff: 'happy' },
+      idempotencyKey: `test:job.completed:${completionId}`,
+      jobId: repair.jobId,
+    });
+  });
+}
+
+/** How many sessions are waiting on a lock another holds. */
+async function lockWaiters(): Promise<number> {
+  const [row] = await pg.admin<{ n: number }>(
+    "select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()",
+  );
+  return row!.n;
+}
+
+describe('a revocation racing the finished-work notice, on two sessions', () => {
+  it('sends nothing when the revocation commits on another session before the send’s first read', async () => {
+    const repair = await aRepair();
+    await finished(repair);
+    let calls = 0;
+    expect(
+      await sendLandlordFinishedNotice(pg.db, a, repair.jobId, {
+        ...options(),
+        assertCurrent: async () => {
+          calls += 1;
+          if (calls === 1)
+            await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+        },
+      }),
+    ).toBe('not_due');
+    expect(told(repair.managerPhone)).toEqual([]);
+    expect(await as((scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
+      finishedNotice: 'blocked',
+      signOffOwner: 'desk',
+    });
+  });
+
+  it('makes a revocation that starts at the last read wait for the send, so the send is not stale', async () => {
+    const repair = await aRepair();
+    await finished(repair);
+    let calls = 0;
+    let revoking: Promise<unknown> | null = null;
+    let revoked = false;
+    const outcome = await sendLandlordFinishedNotice(pg.db, a, repair.jobId, {
+      ...options(),
+      assertCurrent: async () => {
+        calls += 1;
+        if (calls !== 3) return;
+        revoking = as((scope) =>
+          revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }),
+        ).then(() => {
+          revoked = true;
+        });
+        // The revocation is queued behind the lock the send's check took, not committed ahead of it.
+        for (let i = 0; i < 100 && (await lockWaiters()) === 0; i += 1)
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(await lockWaiters()).toBeGreaterThan(0);
+        expect(revoked).toBe(false);
+      },
+    });
+    await revoking;
+    expect(outcome).toBe('sent');
+    expect(told(repair.managerPhone)).toHaveLength(1);
+    expect(revoked).toBe(true);
+  });
+
+  it('makes no SMS fallback when the revocation committed before the failed WhatsApp report', async () => {
+    const repair = await aRepair();
+    await finished(repair);
+    await receiveMessage(
+      pg.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    expect(await sendLandlordFinishedNotice(pg.db, a, repair.jobId, options())).toBe('sent');
+    const [turn] = await pg.admin<{ id: string }>(
+      'select delivery_id as id from turns where business_id = $1 and job_id = $2 and delivery_id is not null',
+      [a.businessId, repair.jobId],
+    );
+    const before = providers.messaging.sent.length;
+    await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+    await deliveryReported(pg.db, a, { deliveryId: turn!.id, status: 'failed', code: 63024 }, options());
+    expect(providers.messaging.sent.length).toBe(before);
+    expect(await as((scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
+      finishedNotice: 'blocked',
+      signOffOwner: 'desk',
+    });
+  });
+});

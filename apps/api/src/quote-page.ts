@@ -46,6 +46,7 @@
  *
  * Like the channel routes these are plain `Request` to `Response` functions; `createApp` mounts them.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { GateDeps } from '@handy-os/comms';
 import {
@@ -153,6 +154,7 @@ import {
   widenJobCustomerTimeframe,
   linkMayAct as repairLinkMayAct,
   repairActorOf,
+  payerHoldsLink,
 } from '@handy-os/desk';
 import {
   customerWindow,
@@ -2254,6 +2256,9 @@ const ROUTES = {
   webhook: /^\/webhooks\/payments\/([0-9a-f-]{36})$/,
 };
 
+/** The repair right the request in flight takes; `inBusinessOf` reads it at each protected read and command. */
+const repairActionInRequest = new AsyncLocalStorage<RepairAction>();
+
 /**
  * What a retained link does to a repair, as the right it takes (`REPAIR_ACTIONS`). A link names no
  * person, so each press is checked against who holds the repair now (`linkMayAct`): a manager whose
@@ -2384,18 +2389,37 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return true;
   };
 
-  /** Run a read or a command in the token's own business. Null when the token is not one. */
+  /**
+   * Run a read or a command in the token's own business. Null when the token is not one, or when the
+   * route is a repair action (`repairActionOf`) its holder may not take now: the right is read here, in
+   * the transaction that reads or writes, so each protected read and command is checked where it
+   * happens and not only at the door. A provider call made after this transaction commits is not
+   * covered by it.
+   */
   const inBusinessOf = async <T>(token: string, work: (scope: BusinessScope) => Promise<T | null>) => {
     const businessId = businessOfQuoteLinkToken(token);
-    return businessId ? withQuoteEconomics(deps.db, { businessId }, work) : null;
+    if (!businessId) return null;
+    const action = repairActionInRequest.getStore();
+    return withQuoteEconomics(deps.db, { businessId }, async (scope) => {
+      if (action) {
+        const link = await findQuoteLink(scope, token);
+        if (link && !(await repairLinkMayAct(scope, link.jobId, action))) return null;
+      }
+      return work(scope);
+    });
   };
 
   /** False only for a repair whose holder may not do this now. An unknown token is the handler's own 404. */
-  const linkMayActOnRepair = async (token: string, action: RepairAction): Promise<boolean> =>
-    (await inBusinessOf(token, async (scope) => {
-      const link = await findQuoteLink(scope, token);
-      return link ? await repairLinkMayAct(scope, link.jobId, action) : null;
-    })) !== false;
+  const linkMayActOnRepair = async (token: string, action: RepairAction): Promise<boolean> => {
+    const businessId = businessOfQuoteLinkToken(token);
+    if (!businessId) return true;
+    return (
+      (await withQuoteEconomics(deps.db, { businessId }, async (scope) => {
+        const link = await findQuoteLink(scope, token);
+        return link ? await repairLinkMayAct(scope, link.jobId, action) : null;
+      })) !== false
+    );
+  };
 
   async function view(token: string, opening: boolean): Promise<Response> {
     const now = clock();
@@ -4052,7 +4076,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             at: clock(),
             deliver: (notices) => sendBalanceNotices(deps.db, { businessId }, notices, deps.notices!),
             // Back to her quote page once she has paid, as the deposit's checkout comes back.
-            returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
+            // Not after a hand-off: this link is then the successor's, and the payer gets no way into it.
+            ...((await inBusinessOf(token, (scope) => payerHoldsLink(scope, standing.jobId)))
+              ? { returnUrl: `${webBase}${quotePagePath(token)}?paid=1` }
+              : {}),
           },
         );
       }
@@ -4260,7 +4287,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         ? await inBusinessOf(token, async (scope) => {
             const standing = await standingOf(scope, token);
             if (!standing) return null;
-            // Read in the transaction that signs, so a revocation cannot fall between the two.
+            // Read in the same transaction as the signing, so the check and the signed link are one reading; a
+            // revocation committing after this read is not prevented, only a short-lived link's reach.
             if (!(await repairLinkMayAct(scope, standing.jobId, 'see_evidence'))) return null;
             const [file] = await customerMediaOfJob(scope, standing, documentId);
             const [video] = file ? [] : await extraWorkVideosOfJob(scope, standing.jobId, documentId);
@@ -4484,6 +4512,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
         const needed = repairActionOf(pathname);
         if (needed && !(await linkMayActOnRepair(token, needed))) return json(404, NOT_FOUND, cors);
+        if (needed) repairActionInRequest.enterWith(needed);
         if (ROUTES.view.test(pathname)) {
           name = 'quotes/view';
           return method === 'GET'

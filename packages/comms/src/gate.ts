@@ -115,7 +115,7 @@ import {
   hasMarketingConsent,
   marketingNeedsConsent,
   type PartyIdentifier,
-  repairAuthority,
+  repairAuthorityForSend,
   repairLandlordStands,
 } from '@handy-os/identity';
 import {
@@ -1643,6 +1643,17 @@ async function contactMayDeliver(
 ): Promise<boolean> {
   await assertCurrent?.(scope);
   const may = await contactMayDeliverLocked(scope, plan, now, channel);
+  // A callback's fallback has no guard of its own: its notice check is made here, once the rest is read.
+  if (
+    may &&
+    plan.fallback &&
+    !(await finishedNoticeAllowed(
+      scope,
+      plan,
+      (await recordedSend(scope, plan.turnId)).idempotencyKey ?? undefined,
+    ))
+  )
+    return false;
   // Read again once every lock above is held and the last read is done: a role or home change that
   // committed while those locks were awaited is seen here, so nothing leaves on a stale yes.
   if (may) await assertCurrent?.(scope);
@@ -2701,6 +2712,26 @@ async function noteReport(
   };
 }
 
+/**
+ * The finished-work notice's link opens the evidence and the sign-off: a try made after the
+ * recipient lost the right to see them, such as a text sent in place of a WhatsApp that failed, is
+ * not made, and the sign-off goes to the desk. Read last, with the role and home rows share-locked.
+ */
+async function finishedNoticeAllowed(
+  scope: BusinessScope,
+  plan: Plan,
+  key: string | undefined,
+): Promise<boolean> {
+  if (!plan.jobId || !key?.startsWith(FINISHED_NOTICE_KEY)) return true;
+  if ((await repairAuthorityForSend(scope, plan.partyId, plan.jobId, 'see_evidence')).allowed) return true;
+  await blockFinishedNotice(scope, {
+    jobId: plan.jobId,
+    recipientPartyId: plan.partyId,
+    by: systemActor('notification'),
+  });
+  return false;
+}
+
 async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolean> {
   const recorded = await recordedSend(scope, plan.turnId);
   if (recorded.seq === undefined || !recorded.sender || !recorded.idempotencyKey) return false;
@@ -2719,21 +2750,7 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
     (!job || recorded.scopeVersion === undefined || job.scopeVersion !== recorded.scopeVersion)
   )
     return false;
-  // The finished-work notice's link opens the evidence and the sign-off: a try made after the
-  // recipient lost the right to see them, such as a text sent in place of a WhatsApp that failed, is
-  // not made, and the sign-off goes to the desk.
-  if (
-    plan.jobId &&
-    recorded.idempotencyKey?.startsWith(FINISHED_NOTICE_KEY) &&
-    !(await repairAuthority(scope, plan.partyId, plan.jobId, 'see_evidence')).allowed
-  ) {
-    await blockFinishedNotice(scope, {
-      jobId: plan.jobId,
-      recipientPartyId: plan.partyId,
-      by: systemActor('notification'),
-    });
-    return false;
-  }
+  if (!(await finishedNoticeAllowed(scope, plan, recorded.idempotencyKey))) return false;
   if (recorded.sender === 'system.quote' && !recorded.quoteVersionId) return false;
   if (recorded.sender === 'system.handyman_notice' && !job) return false;
   if (recorded.quoteVersionId) {

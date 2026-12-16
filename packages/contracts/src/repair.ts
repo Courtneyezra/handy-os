@@ -28,9 +28,10 @@ export const REPAIR_ACTION_CAPABILITY: Readonly<Record<RepairAction, Capability>
 };
 
 /**
- * Who owes the customer's sign-off on finished work. `payer` is the person who pays for the repair
- * while they may still see its evidence; `desk` is Ben's queue, which holds it when the payer may
- * not (a manager whose access ended) so the duty is never left without an owner.
+ * Who owes the customer's sign-off on finished work. `payer` means a person who may sign it off holds
+ * it: the job's payer, or the person the desk handed it to, who signs while the person who pays may be
+ * someone else. `desk` is Ben's queue, which holds it when that person may not see the evidence (a
+ * manager whose access ended) so the duty is never left without an owner.
  */
 export const SIGN_OFF_OWNERS = ['payer', 'desk'] as const;
 export type SignOffOwner = (typeof SIGN_OFF_OWNERS)[number];

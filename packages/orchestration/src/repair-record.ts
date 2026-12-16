@@ -22,12 +22,13 @@ import {
   repairAuthority,
 } from '@handy-os/identity';
 import { loadPaidCheckout } from '@handy-os/money';
-import { findQuoteLinkForJob, lastSentQuote, shownPrice } from '@handy-os/quoting';
+import { findQuoteLinkForJob, lastSentQuote, loadQuoteForJob, shownPrice } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
 import { and, eq, inArray } from 'drizzle-orm';
 import { liveLead } from './assignments';
+import { paidJobMoney } from './job-progress';
 
-const { documents, invoices, jobs, objectives, parties, properties } = schema;
+const { documents, jobs, objectives, parties, properties } = schema;
 
 /** The proof of work a landlord signs off on. */
 const EVIDENCE_KINDS = ['before', 'after', 'extra_work_photo', 'extra_work_video'] as const;
@@ -68,17 +69,18 @@ async function repairFactsOf(scope: BusinessScope, jobId: string): Promise<Repai
     : [];
 
   const link = await findQuoteLinkForJob(scope, jobId);
-  // What was agreed is the total of the invoice the payment issued, which holds the lines chosen
-  // and any work added since; before payment, the price they were sent.
+  // What was agreed is what the customer's page states: the paid job's money (the invoice, or the
+  // approved version once extra work was accepted); before payment, the price they were sent.
   const paid = await loadPaidCheckout(scope, jobId);
-  const [agreed] = paid?.invoiceId
-    ? await scope.tx
-        .select({ total: invoices.totalGrossPence })
-        .from(invoices)
-        .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, paid.invoiceId)))
-    : [];
-  const sent = !paid && link ? await lastSentQuote(scope, link.quoteId) : null;
-  const pricePence = agreed ? agreed.total : sent ? (await shownPrice(scope, sent)).totalPence : null;
+  let pricePence: number | null = null;
+  if (paid?.invoiceId) {
+    const quote = await loadQuoteForJob(scope, jobId);
+    const standing = quote?.current?.status === 'approved' ? quote.current : null;
+    pricePence = (await paidJobMoney(scope, { jobId, invoiceId: paid.invoiceId, standing })).totalPence;
+  } else if (!paid && link) {
+    const sent = await lastSentQuote(scope, link.quoteId);
+    pricePence = sent ? (await shownPrice(scope, sent)).totalPence : null;
+  }
 
   const people = [job.job.customerPartyId, job.job.tenantPartyId].filter((id): id is string => !!id);
   const names = new Map(

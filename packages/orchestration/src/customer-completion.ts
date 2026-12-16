@@ -82,11 +82,8 @@ async function validateCustomerCompletion(
       if (!input) return null;
       throw new JobCommandError('not_found');
     }
-    if (
-      input &&
-      job.customerPartyId !== input.byPartyId &&
-      (await repairActorOf(scope, job.id)) !== input.byPartyId
-    )
+    // Only the one who holds the sign-off confirms: the recorded payer, unless the desk handed it on.
+    if (input && (await repairActorOf(scope, job.id)) !== input.byPartyId)
       throw new JobCommandError('not_found');
     // A repair is signed off by whoever holds it now; a former manager's retained link is no right.
     if (input && !(await linkMayAct(scope, job.id, 'sign_off'))) throw new JobCommandError('not_found');

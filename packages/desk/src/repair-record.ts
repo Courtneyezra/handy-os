@@ -17,7 +17,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { repairAuthority } from '@handy-os/identity';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { raiseException, resolveException } from './exceptions';
 
 const { jobs, properties, repairs } = schema;
@@ -121,6 +121,26 @@ export async function linkMayAct(
 }
 
 /**
+ * How many times the desk has handed this repair's sign-off on. It names the transfer in force: sends,
+ * blocks and notices of one transfer are told apart from the same person's under another, and 0 is a
+ * repair never handed on, whose keys stay what they were before hand-offs existed.
+ */
+export async function handOffGeneration(scope: BusinessScope, recordId: string): Promise<number> {
+  const [row] = await scope.tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, recordId),
+        eq(schema.events.type, 'repair.sign_off_owner_changed'),
+        sql`${schema.events.payload}->>'reason' = 'handed_off'`,
+      ),
+    );
+  return row?.n ?? 0;
+}
+
+/**
  * Hold the finished-work notice back from a recipient who may not see the evidence, and give the
  * sign-off to the desk with a card that stays until a person who may sign off holds it. Safe to repeat.
  */
@@ -146,7 +166,7 @@ export async function blockFinishedNotice(
       actor: input.by,
       subjectId: record.id,
       payload: { recipientPartyId: input.recipientPartyId, reason: 'no_evidence_rights' },
-      idempotencyKey: `repair.finished_notice_blocked:${record.id}:${input.recipientPartyId}`,
+      idempotencyKey: `repair.finished_notice_blocked:${record.id}:${input.recipientPartyId}:${await handOffGeneration(scope, record.id)}`,
       jobId: input.jobId,
     });
     if (from !== 'desk')
@@ -155,7 +175,7 @@ export async function blockFinishedNotice(
         actor: input.by,
         subjectId: record.id,
         payload: { from, to: 'desk', reason: 'no_evidence_rights' },
-        idempotencyKey: `repair.sign_off_owner_changed:${record.id}:desk:${input.recipientPartyId}`,
+        idempotencyKey: `repair.sign_off_owner_changed:${record.id}:desk:${input.recipientPartyId}:${await handOffGeneration(scope, record.id)}`,
         jobId: input.jobId,
       });
   }
@@ -168,6 +188,14 @@ export async function blockFinishedNotice(
     by: input.by,
   });
   return (await repairRecordOf(scope, input.jobId))!;
+}
+
+/**
+ * Whether the payer's own page may be the place their balance payment returns to. After a hand-off the
+ * page's link is the successor's, so the payer is not sent back to it.
+ */
+export async function payerHoldsLink(scope: BusinessScope, jobId: string): Promise<boolean> {
+  return !(await repairRecordOf(scope, jobId))?.signOffPartyId;
 }
 
 /** Who the home's record names to manage it now, else its owner: the person the desk would hand a sign-off to. */
@@ -202,7 +230,15 @@ export async function handOffSignOff(
 ): Promise<void> {
   if (!(await repairAuthority(scope, input.toPartyId, input.jobId, 'sign_off')).allowed)
     throw new SignOffHandOffRefusedError();
-  const record = await openRepair(scope, input.jobId, input.by);
+  await openRepair(scope, input.jobId, input.by);
+  // One hand-off at a time: a second request waits here, then finds the sign-off no longer the desk's.
+  const [record] = await scope.tx
+    .select()
+    .from(repairs)
+    .where(and(eq(repairs.businessId, scope.businessId), eq(repairs.jobId, input.jobId)))
+    .for('update');
+  if (!record || record.signOffOwner !== 'desk') throw new SignOffHandOffRefusedError();
+  const generation = (await handOffGeneration(scope, record.id)) + 1;
   const [job] = await scope.tx
     .select({ customer: jobs.customerPartyId })
     .from(jobs)
@@ -222,14 +258,14 @@ export async function handOffSignOff(
     actor: input.by,
     subjectId: record.id,
     payload: { from: record.signOffOwner, to: 'payer', reason: 'handed_off', ownerPartyId: input.toPartyId },
-    idempotencyKey: `repair.sign_off_owner_changed:${record.id}:handed_off:${input.toPartyId}:${(input.at ?? new Date()).toISOString()}`,
+    idempotencyKey: `repair.sign_off_owner_changed:${record.id}:handed_off:${generation}`,
     jobId: input.jobId,
   });
   // The notice to the new holder is a fresh one; the earlier try was held back.
   await enqueueJob(scope, {
     type: 'landlord.finished_notice',
     payload: { jobId: input.jobId },
-    dedupeKey: `landlord.finished_notice:${input.jobId}:${input.toPartyId}:${record.updatedAt.getTime()}`,
+    dedupeKey: `landlord.finished_notice:${input.jobId}:${generation}`,
   });
   await resolveException(scope, {
     key: signOffHoldKey(input.jobId),

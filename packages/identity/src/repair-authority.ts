@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import { can } from './permissions';
 import { loadPrincipal } from './roles';
 
-const { jobs, properties } = schema;
+const { jobs, properties, roleAssignments } = schema;
 
 export type RepairAuthority =
   | { allowed: true }
@@ -38,4 +38,34 @@ export async function repairAuthority(
   // A home with a manager is run by the manager; the owner acts through them.
   const holder = home.manager ?? home.owner;
   return holder === partyId ? { allowed: true } : { allowed: false, reason: 'not_their_home' };
+}
+
+/**
+ * `repairAuthority` for a send that is about to leave: the person's role rows and the home's row are
+ * share-locked first, so a revocation or a change of manager still in flight finishes before this
+ * reads, and one that comes after waits for this transaction. Use it only at that last step: it
+ * holds the locks to the end of the transaction.
+ */
+export async function repairAuthorityForSend(
+  scope: BusinessScope,
+  partyId: string,
+  jobId: string,
+  action: RepairAction,
+): Promise<RepairAuthority> {
+  await scope.tx
+    .select({ id: roleAssignments.id })
+    .from(roleAssignments)
+    .where(and(eq(roleAssignments.businessId, scope.businessId), eq(roleAssignments.partyId, partyId)))
+    .orderBy(roleAssignments.id)
+    .for('share');
+  await scope.tx
+    .select({ id: properties.id })
+    .from(jobs)
+    .innerJoin(
+      properties,
+      and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
+    )
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
+    .for('share', { of: properties });
+  return repairAuthority(scope, partyId, jobId, action);
 }

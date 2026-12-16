@@ -13,7 +13,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { isUuid, type Actor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { priceLockExpiry, priceLockState, type PriceLockState } from '@handy-os/domain';
-import { hasPendingQuoteInput, quoteHeldForPerson } from '@handy-os/desk';
+import { hasPendingQuoteInput, isRepairJob, openRepair, quoteHeldForPerson } from '@handy-os/desk';
 import { and, desc, eq } from 'drizzle-orm';
 import { awaitsRelease } from './review';
 
@@ -87,6 +87,9 @@ export async function createQuoteLink(
     idempotencyKey: `quote.link_created:${quote.id}`,
     jobId: quote.jobId,
   });
+  // A let-home repair has its record before its link can leave, while the home still names its
+  // manager, so a later change of manager cannot make it look like an ordinary quote.
+  if (await isRepairJob(scope, quote.jobId)) await openRepair(scope, quote.jobId, input.by);
   return { linkId, quoteId: quote.id, jobId: quote.jobId, token, created: true };
 }
 
