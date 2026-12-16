@@ -200,12 +200,16 @@ const resolvedLevel = (
 };
 
 /**
- * An action pooling is open to: one that starts at approve (the only level a lift to auto exists
- * from), is not the per-catalogue-item auto-send, and is not a logged `turn.*` outcome, which no
- * runtime caller reads a level for. The one rule the picker, the counts and the command share.
+ * An action pooling is open to: one the ladder enforces (it is named in `LAUNCH_AUTONOMY`, so its
+ * level is read where it runs, which the logged outcomes such as `turn.*` and
+ * `send_message.refused` are not), that starts at approve (the only level a lift to auto exists
+ * from), and that is not the per-catalogue-item auto-send. The one rule the picker, the counts and
+ * the command share. A new action that starts at approve joins by being named in `LAUNCH_AUTONOMY`.
  */
 export const poolable = (action: string): boolean =>
-  launchAutonomy(action) === 'approve' && action !== SKU_AUTO_SEND_ACTION && !action.startsWith('turn.');
+  Object.hasOwn(LAUNCH_AUTONOMY, action) &&
+  launchAutonomy(action) === 'approve' &&
+  action !== SKU_AUTO_SEND_ACTION;
 
 /**
  * Whether the all-categories row of an action stands as a pooled level: it is `auto` above the

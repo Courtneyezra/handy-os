@@ -7,7 +7,7 @@ import { createCaseFile, openEnquiryJob } from './database-store';
  * 8). Decisions and verdicts are written through the decision log; the ladder reads them back.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { autonomySettingKey, partyActor, type DecisionVerdict } from '@handy-os/contracts';
+import { autonomySettingKey, LAUNCH_AUTONOMY, partyActor, type DecisionVerdict } from '@handy-os/contracts';
 import { withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -27,7 +27,18 @@ let start: number;
 const minute = 60_000;
 let n = 0;
 
+// Stand-ins for actions a runtime caller reads at approve first: today none exists but catalogue
+// auto-send, which pools per item, so pooled promotion is exercised on named stand-ins.
+const POOL_STAND_INS = [
+  'pool_action',
+  'pool_action_more',
+  'pool_action_legacy',
+  'pool_action_blocked',
+  'segment_only',
+];
+
 beforeAll(async () => {
+  for (const action of POOL_STAND_INS) (LAUNCH_AUTONOMY as Record<string, string>)[action] = 'approve';
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
   const [decision] = await t.admin<{ at: string }>(
@@ -36,7 +47,10 @@ beforeAll(async () => {
   );
   start = Date.parse(decision!.at);
 });
-afterAll(() => t.close());
+afterAll(async () => {
+  for (const action of POOL_STAND_INS) delete (LAUNCH_AUTONOMY as Record<string, string>)[action];
+  await t.close();
+});
 
 const inFirst = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
 const ben = () => partyActor(seeded.first.parties.operator);
@@ -441,19 +455,39 @@ describe('the autonomy ladder, read from the decision log', () => {
       ).rejects.toMatchObject({ code: 'already_there' });
     });
 
-    it('offers pooled promotion only for an action a lift to auto exists for', async () => {
-      // A launch-auto action, and a logged turn outcome no runtime caller reads a level for.
-      await spread('fencing', 2, 0, 'turn.date_picker');
-      for (const action of ['nudge', 'turn.date_picker']) {
+    it('offers pooled promotion only for an action the ladder enforces and starts at approve', async () => {
+      // A launch-auto action and logged outcomes no runtime caller reads a level for, each with
+      // unreviewed named-category decisions, so an empty result proves the filter, not a lack of work.
+      const logged = ['nudge', 'turn.date_picker', 'send_message.refused'];
+      for (const action of logged)
+        await inFirst((scope) =>
+          decide(scope, {
+            count: 2,
+            action,
+            distinct: true,
+            segment: 'fencing',
+            verdicts: () => 'unreviewed',
+          }),
+        );
+      for (const action of logged) {
         expect(await inFirst((scope) => readReviewByAction(scope, action))).toEqual([]);
         expect((await row(null, action)).toward).toBeUndefined();
         expect(await row(null, action)).toMatchObject({ canPromote: false });
+        await expect(
+          inFirst((scope) => promoteAction(scope, { action, segment: null, by: founder() })),
+        ).rejects.toMatchObject({ code: action === 'nudge' ? 'already_there' : 'not_a_segment' });
       }
-      await expect(
-        inFirst((scope) =>
-          promoteAction(scope, { action: 'turn.date_picker', segment: null, by: founder() }),
-        ),
-      ).rejects.toMatchObject({ code: 'not_a_segment' });
+      // The same decisions on an action it does enforce at approve are offered.
+      await inFirst((scope) =>
+        decide(scope, {
+          count: 2,
+          action: 'pool_action_more',
+          distinct: true,
+          segment: 'fencing',
+          verdicts: () => 'unreviewed',
+        }),
+      );
+      expect(await inFirst((scope) => readReviewByAction(scope, 'pool_action_more'))).not.toHaveLength(0);
     });
 
     it('shows no count toward promotion where there is no promotion path', async () => {
