@@ -1178,12 +1178,6 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       idempotencyKey: v.idempotencyKey,
       ...about,
     });
-    await reviseAgreedPay(scope, {
-      jobId: v.jobId,
-      quoteVersionId: v.id,
-      by: v.approvedBy ?? v.createdBy,
-      at: v.at ?? new Date(),
-    });
   } else if (v.status === 'offered') {
     // Extra work inside his time steps. Offered, not approved: the customer accepts it first.
     await appendEvent(scope, {
@@ -1313,6 +1307,14 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     }
   }
   if (totals.guardrails.marginCheckPassed) await clearQuoteEconomics(scope, v.jobId, v.id, v.createdBy);
+  // After the lines and their materials exist: his pay is worked out from the whole approved version.
+  if (v.status === 'approved')
+    await reviseAgreedPay(scope, {
+      jobId: v.jobId,
+      quoteVersionId: v.id,
+      by: v.approvedBy ?? v.createdBy,
+      at: v.at ?? new Date(),
+    });
 }
 
 /**
@@ -4662,6 +4664,13 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
     occurredAt: now,
   });
   await flagReceiptsOnVersion(scope, versionId, current.jobId, PICKS_APPROVER);
+  // Ben may have placed a lead before this first approval: his pay is agreed on it.
+  await reviseAgreedPay(scope, {
+    jobId: current.jobId,
+    quoteVersionId: versionId,
+    by: PICKS_APPROVER,
+    at: now,
+  });
   // Its lines stay proposed: no handyman stood behind them. Whoever is picked does the job as priced.
   return true;
 }
@@ -6200,6 +6209,14 @@ export async function addServiceOptionLinesAfterBooking(
     idempotencyKey: `quote.service_options_chosen:${version.id}:${priced.map((option) => option.option).join(',')}`,
     jobId: version.jobId,
   });
+  // A payable extra changes what the version works out to for the lead who already holds the job.
+  if (priced.length)
+    await reviseAgreedPay(scope, {
+      jobId: version.jobId,
+      quoteVersionId: version.id,
+      by: input.by,
+      at: input.at,
+    });
   return priced;
 }
 

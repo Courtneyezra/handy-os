@@ -33,7 +33,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { loadPaidCheckout } from './checkout';
 
-const { agreedPay, assignments } = schema;
+const { agreedPay, assignments, jobs } = schema;
 
 /** What a version's own pay rule works out for a lead, before it is written. */
 export interface WorkedOutPay {
@@ -173,7 +173,9 @@ export async function agreePay(
   const pay = workOutPay(version, gift);
   if (!version || !pay) return null;
   const before = await newestRow(scope, input.assignmentId);
-  if (before?.quoteVersionId === version.id) return { row: before, changePence: 0, written: false };
+  // The same version can work out differently once the customer adds a payable extra to it after booking.
+  if (before?.quoteVersionId === version.id && before.totalPence === totalOf(pay))
+    return { row: before, changePence: 0, written: false };
   const id = crypto.randomUUID();
   await scope.tx.insert(agreedPay).values({
     id,
@@ -207,7 +209,7 @@ export async function agreePay(
       giftPence: pay.giftPence,
       changePence,
     },
-    idempotencyKey: `pay.agreed:${input.assignmentId}:${version.id}`,
+    idempotencyKey: `pay.agreed:${input.assignmentId}:${version.id}:${totalOf(pay)}`,
     occurredAt: input.at,
     jobId: input.jobId,
     partyId: input.contractorPartyId,
@@ -239,11 +241,13 @@ export async function reviseAgreedPay(
       ),
     );
   if (!lead) return null;
+  const held = await newestRow(scope, lead.id);
   return agreePay(scope, {
     assignmentId: lead.id,
     jobId: input.jobId,
     contractorPartyId: lead.partyId,
-    basis: 'quote_revised',
+    // The first row after placing him on a job quoted later is the one he takes the job at.
+    basis: held ? 'quote_revised' : 'assigned',
     by: input.by,
     at: input.at,
     ...(input.quoteVersionId ? { quoteVersionId: input.quoteVersionId } : {}),
@@ -327,17 +331,27 @@ export async function backfillAgreedPay(scope: BusinessScope, at: Date): Promise
       ),
     )
     .orderBy(asc(assignments.assignedAt), asc(assignments.id));
-  const have = new Set(
-    (
-      await scope.tx
-        .select({ assignmentId: agreedPay.assignmentId })
-        .from(agreedPay)
-        .where(eq(agreedPay.businessId, scope.businessId))
-    ).map((row) => row.assignmentId),
-  );
   let written = 0;
   for (const lead of leads) {
-    if (have.has(lead.id)) continue;
+    // The job's row is held while its lead is read again: a release, a new lead or a revision that
+    // landed since the list was read is seen, and a lead who already has a row is left alone.
+    await scope.tx
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, lead.jobId)))
+      .for('no key update');
+    const [live] = await scope.tx
+      .select({ id: assignments.id })
+      .from(assignments)
+      .where(
+        and(
+          eq(assignments.businessId, scope.businessId),
+          eq(assignments.id, lead.id),
+          eq(assignments.role, 'lead'),
+          isNull(assignments.releasedAt),
+        ),
+      );
+    if (!live || (await newestRow(scope, lead.id))) continue;
     const result = await agreePay(scope, {
       assignmentId: lead.id,
       jobId: lead.jobId,

@@ -150,7 +150,7 @@ an open question (PRD section 11). Proved by `payout-reversal.test.ts` and
 
 **Anomaly breaks** (`anomalies.ts`, `checkJobMoney`) put an `anomaly` card on Ben's queue when a
 refund is posted on a job whose handyman has been paid (`refund_after_payout`), or a payout is paid
-above what the customer has paid net of refunds (`payout_exceeds_receipts`). Checked by
+above what the customer has paid net of refunds (`payout_exceeds_receipts`). Sign-off that approves the live agreed pay row while the job's current version works out differently raises `pay_differs_from_agreed`; the payout still stands at the row. Checked by
 `refundCustomer` and `markPayoutPaid`; open cards retain their identity and raised time while their
 figures refresh through `exception.context_changed`. Nothing is reversed on its own. Proved by
 `payout-reversal.test.ts` ("anomaly breaks").
@@ -393,6 +393,12 @@ invoice collection and its stricter opt-out rules are owned by
   so it never increases the handyman's labour or materials. A later accepted extra-work quote keeps
   it. A paid invoice reopens for the fee; the existing balance-payment path collects it. Holding a
   proposed date charges nothing and leaves the original booking in place.
+- **Agreed pay** (`agreed-pay.ts`, table `agreed_pay`): a row is written when a handyman becomes a
+  job's lead (`assignLead`), when the customer approves a new version or adds a payable extra while he
+  holds it, and when a gift is paid for after Ben placed him. A lead with none gets one at sign-off. The
+  Feed after claim, Work, Day, the desk, statements and sign-off read the live row (`liveAgreedPay`);
+  before a claim the Feed shows the quote's figure. A one-off `agreed_pay.backfill` job, queued by the
+  worker at start (never by a migration), writes a `backfilled` row for each live lead without one.
 - The production desk derives the handyman's pay from his approved quote through
   [`payOf`](../quoting/README.md#the-quote-agents-draft-wp5). Legacy versions preserve their approved
   labour share rather than applying a later pricing setting. Revisions with answered lines retain

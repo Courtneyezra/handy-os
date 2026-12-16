@@ -73,6 +73,7 @@ import {
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raisePaidWithoutDate, raiseUnassigned, transitionJobStage } from '@handy-os/desk';
 import { landlordOwnJobOf } from '@handy-os/identity';
+import { liveAgreedPayOf, reviseAgreedPay } from '@handy-os/money';
 import {
   flexibleSaleAllowed,
   flexOptionsOf,
@@ -1226,6 +1227,8 @@ export async function instantBookingPaid(
     // Booking the day sends her its dated confirmation, so no booked message goes besides.
     dated = (await bookForLead(scope, claim, lead, now)) !== null;
   }
+  // The lead Ben placed while she paid holds a row worked out before her gift was paid for.
+  if (lead) await reviseAgreedPay(scope, { jobId: input.jobId, by: PICKS, at: now });
   if (!dated) {
     if (claim.status === 'awaiting_payment')
       await setClaim(
@@ -1819,7 +1822,10 @@ export async function feedPicksOf(
     why,
     urgent: !!claim?.urgent && claim.status === 'open',
     priority: paid && !!claim.priorityThrough,
-    handyPayPence: guide.handyPayPence,
+    // After the claim the figure is the one agreed on his assignment; before it, the quote's.
+    handyPayPence: yourClaim
+      ? ((await liveAgreedPayOf(scope, jobId))?.totalPence ?? guide.handyPayPence)
+      : guide.handyPayPence,
     day: dated ? claim.day : null,
     slot: dated ? claim.slot : null,
     flexible,

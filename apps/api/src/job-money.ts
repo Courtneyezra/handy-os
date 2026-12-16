@@ -25,6 +25,7 @@ import {
   flagPayDifferingFromAgreed,
   liveAgreedPay,
   liveAgreedPayOf,
+  reviseAgreedPay,
   totalOf,
   workOutPay,
   type AgreedPayRow,
@@ -258,18 +259,23 @@ async function facts(scope: BusinessScope, jobId: string, now: Date, lock = fals
   };
 }
 
-export function payView(f: {
-  payout: typeof payouts.$inferSelect | undefined;
-  approvedPayPence: number | null;
-  materialsPence: number;
-}): JobPayView {
+export function payView(
+  f: {
+    payout: typeof payouts.$inferSelect | undefined;
+    approvedPayPence: number | null;
+    materialsPence: number;
+  },
+  /** A visit is owed once he finishes it; a job only once sign-off has approved a payout. */ owedBeforePayout = false,
+): JobPayView {
   const paid = f.payout?.status === 'paid';
   // A reversed payout is neither owed nor paid (WP9): a person undid it in the books.
   const reversed = f.payout?.status === 'reversed';
   return {
     approvedPayPence: f.payout ? f.payout.labourPence + f.payout.materialsPence : f.approvedPayPence,
     materialsPence: f.payout?.materialsPence ?? f.materialsPence,
-    owedPence: paid || reversed ? 0 : (f.payout?.netPence ?? f.approvedPayPence ?? 0),
+    // Nothing is owed until sign-off approves a payout; before it the approved pay is only what he is due.
+    owedPence:
+      paid || reversed ? 0 : (f.payout?.netPence ?? (owedBeforePayout ? (f.approvedPayPence ?? 0) : 0)),
     paidPence: paid ? f.payout!.netPence : 0,
     status: paid
       ? 'paid'
@@ -395,8 +401,14 @@ export async function deskJobMoney(
 export async function signOffFromDesk(scope: BusinessScope, principal: Principal, jobId: string, now: Date) {
   if (!can(principal, 'approvals.decide'))
     throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
-  const f = await facts(scope, jobId, now, true);
+  let f = await facts(scope, jobId, now, true);
   if (!f.payout) {
+    // A lead with no row yet (placed before the record, or before the version was approved) gets the row now,
+    // so the payout always pays a stored figure.
+    if (f.lead && !(await liveAgreedPayOf(scope, jobId))) {
+      await reviseAgreedPay(scope, { jobId, by: partyActor(principal.partyId), at: now });
+      f = await facts(scope, jobId, now, true);
+    }
     if (f.blockers.length || !f.lead || f.labourPence === null)
       throw new MoneyRuleError(`payout approval is waiting: ${f.blockers.join(', ')}`);
     const signed = await signOffJob(scope, {

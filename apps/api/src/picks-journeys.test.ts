@@ -83,6 +83,7 @@ import {
   choosePicksAlerts,
   closeInstantCheckout,
   dropClaim,
+  feedMine,
   lapseGap,
   lapseOffer,
   memoryObjectStore,
@@ -1155,7 +1156,16 @@ describe('the offer’s gift under customer picks', () => {
     const handyman = booking!.handyman;
     const agreed = await scoped((scope) => liveAgreedPayOf(scope, jobId));
     expect(agreed).toMatchObject({ contractorPartyId: handyman, basis: 'assigned' });
-    expect(agreed!.giftPence).toBeGreaterThan(0);
+    // The gift is £65 with £10.83 VAT inside, paid at 100% of his share: half of the £54.17 left, to the whole pound.
+    expect(
+      await t.admin(
+        `select welcome_gift->>'listPricePence' as list, welcome_gift->>'vatPence' as vat from checkouts where job_id = $1`,
+        [jobId],
+      ),
+    ).toEqual([{ list: '6500', vat: '1083' }]);
+    expect(agreed!.giftPence).toBe(2_700);
+    expect(agreed!.labourPence).toBe(8_800);
+    expect(agreed!.totalPence).toBe(11_500);
     expect(agreed!.totalPence).toBe(agreed!.labourPence + agreed!.routeBandPence + agreed!.giftPence);
     const now = new Date();
     expect((await scoped((scope) => quoteForHandyman(scope, handyman, jobId)))?.payPence).toBe(
@@ -1171,6 +1181,9 @@ describe('the offer’s gift under customer picks', () => {
     expect(onWork?.pay?.approvedPayPence).toBe(agreed!.totalPence);
     const day = await scoped((scope) => suggestedDay(scope, handyman, now));
     expect(day.stops.find((stop) => stop.jobId === jobId)?.payPence).toBe(agreed!.totalPence);
+    // The Feed after the booking shows the same figure, not the quote's.
+    const mine = await scoped((scope) => feedMine(scope, handyman, now));
+    expect(mine.items.map((item) => item.picks.handyPayPence)).toContain(11_500);
   }, 300_000);
 });
 
