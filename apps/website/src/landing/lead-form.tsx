@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, Camera, Loader2 } from 'lucide-react';
-import { useLanding, whatsappUrl } from './context';
+import { firstTouch, useLanding, whatsappUrl } from './context';
 import { BUTTON, SUBMIT_BUTTON } from './parts';
 
 const FIELD =
@@ -75,6 +75,7 @@ export function LeadForm() {
           ...(isPostcode ? { postcode: place } : {}),
           ...(trap ? { honeypot: trap } : {}),
           ...(currentOffer ? { offer: currentOffer.key } : {}),
+          ...(firstTouch() ? { touch: firstTouch() } : {}),
           elapsedMs: Date.now() - opened.current,
         }),
       });

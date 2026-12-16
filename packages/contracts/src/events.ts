@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import { COPY_NAMES, type CopyName } from './image-variants';
+import { TouchPayload } from './touch';
 import {
   AGENT_TOOLS,
   AUTONOMY_CHANGE_CAUSES,
@@ -325,6 +326,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ recorded: z.boolean() }),
   },
+  /** The party's first touch: the page and campaign tags of the contact that first carried any. Once per party. */
+  'party.first_touch_recorded': { subject: 'parties', version: 1, payload: TouchPayload },
   'party.created': {
     subject: 'parties',
     version: 1,
@@ -591,6 +594,8 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ objectiveId: id, stage: z.enum(JOB_STAGES) }),
   },
   'job.customer_timeframe_recorded': { subject: 'jobs', version: 1, payload: none },
+  /** The job took its customer's first touch. Once per job. */
+  'job.touch_tagged': { subject: 'jobs', version: 1, payload: TouchPayload },
   /** The job came from a seasonal offer: its key and how the desk learned it. One per job. */
   'job.offer_tagged': {
     subject: 'jobs',
