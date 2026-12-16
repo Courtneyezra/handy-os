@@ -169,7 +169,7 @@ function Member({ member }: { member: StaffMemberView }) {
             size="sm"
             block={false}
             disabled={revoke.isPending}
-            onClick={() => act({ what: 'invitation' })}
+            onClick={() => act({ what: 'invitation', invitationId: member.invitationId })}
           >
             Cancel {member.name}’s invitation as {ROLE_LABEL[member.invitedAs].toLowerCase()}
           </Button>

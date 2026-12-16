@@ -18,6 +18,7 @@ const staff: StaffView = {
       contact: 'dana@example.invalid',
       roles: ['admin'],
       invitedAs: null,
+      invitationId: null,
       login: 'signed_in',
       inviteExpiresAt: null,
     },
@@ -27,6 +28,7 @@ const staff: StaffView = {
       contact: '+447700900123',
       roles: [],
       invitedAs: 'operator',
+      invitationId: '00000000-0000-4000-8000-000000000a01',
       login: 'invited',
       inviteExpiresAt: '2026-11-02T10:00:00.000Z',
     },
@@ -134,6 +136,8 @@ describe('the staff page', () => {
     await userEvent.click(
       within(list).getByRole('button', { name: 'Cancel Eli Example’s invitation as operator' }),
     );
-    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ what: 'invitation' }]);
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+      { what: 'invitation', invitationId: '00000000-0000-4000-8000-000000000a01' },
+    ]);
   });
 });

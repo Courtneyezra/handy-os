@@ -79,23 +79,9 @@ export async function inviteStaff(
     throw new StaffRefusedError('not_allowed_in_staging');
 
   let partyId: string;
-  let signsIn = false;
   if ('partyId' in invitation) {
     partyId = invitation.partyId;
     if (!(await listStaff(scope, now, partyId)).length) throw new StaffRefusedError('not_staff');
-    const [linked] = await scope.tx
-      .select({ id: loginIdentities.id })
-      .from(loginIdentities)
-      .where(
-        and(
-          eq(loginIdentities.businessId, scope.businessId),
-          eq(loginIdentities.partyId, partyId),
-          isNull(loginIdentities.revokedAt),
-          isNotNull(loginIdentities.linkedAt),
-        ),
-      );
-    signsIn = Boolean(linked);
-    if (!signsIn && !to) throw new StaffRefusedError('contact_needed');
     if (to) {
       const holder = await findPartyByAddress(scope, to);
       if (holder && holder.partyId !== partyId) throw new StaffRefusedError('contact_taken');
@@ -110,6 +96,20 @@ export async function inviteStaff(
       (await createParty(scope, { displayName: invitation.name, createdFrom: 'staff', by: invitation.by }));
     if (!held) await addIdentifier(scope, { partyId, address: to, source: 'staff', by: invitation.by });
   }
+  // Who proves a claim follows the party as it stands now, whichever form named them.
+  const [linked] = await scope.tx
+    .select({ id: loginIdentities.id })
+    .from(loginIdentities)
+    .where(
+      and(
+        eq(loginIdentities.businessId, scope.businessId),
+        eq(loginIdentities.partyId, partyId),
+        isNull(loginIdentities.revokedAt),
+        isNotNull(loginIdentities.linkedAt),
+      ),
+    );
+  const signsIn = Boolean(linked);
+  if (!signsIn && !to) throw new StaffRefusedError('contact_needed');
   await revokeLoginsOf(scope, { partyId, by: invitation.by, linked: false, purpose: 'staff' }, now);
   const made = await inviteLogin(
     scope,
@@ -132,6 +132,8 @@ export interface StaffMember {
   roles: StaffRole[];
   /** The role a live, unclaimed staff invitation will give them, whatever else their sign-in is. */
   invitedAs: StaffRole | null;
+  /** The live invitation `invitedAs` and `inviteExpiresAt` describe. */
+  invitationId: string | null;
   login: HandymanLoginState;
   inviteExpiresAt: Date | null;
 }
@@ -160,6 +162,7 @@ export async function listStaff(
     );
   const invites = await scope.tx
     .select({
+      id: loginIdentities.id,
       partyId: loginIdentities.partyId,
       role: loginIdentities.inviteRole,
       expiresAt: loginIdentities.inviteExpiresAt,
@@ -195,6 +198,7 @@ export async function listStaff(
       contact: addresses.get(person.id)?.[0]?.value ?? null,
       roles: STAFF_ROLES.filter((r) => roles.includes(r)),
       invitedAs: pending?.role && isStaffRole(pending.role) ? pending.role : null,
+      invitationId: pending?.id ?? null,
       login: states.get(person.id)!.state,
       inviteExpiresAt: pending?.expiresAt ?? null,
     };
@@ -230,7 +234,7 @@ async function otherOwnerCanSignIn(scope: BusinessScope, partyId: string): Promi
 }
 
 export type StaffRevocation = { partyId: string; by: Actor } & (
-  { what: 'role'; role: StaffRole } | { what: 'logins' } | { what: 'invitation' }
+  { what: 'role'; role: StaffRole } | { what: 'logins' } | { what: 'invitation'; invitationId: string }
 );
 
 /**
@@ -249,7 +253,9 @@ export async function revokeStaff(
   if (!standing) throw new StaffRefusedError('not_staff');
   if (change.what === 'role' && !standing.roles.includes(change.role))
     throw new StaffRefusedError('not_staff');
-  if (change.what === 'invitation' && !standing.invitedAs) throw new StaffRefusedError('not_staff');
+  // A request made about an invitation that has since been replaced or withdrawn touches nothing.
+  if (change.what === 'invitation' && standing.invitationId !== change.invitationId)
+    throw new StaffRefusedError('not_staff');
   const losesOwner = change.what === 'logins' || (change.what === 'role' && change.role === 'owner');
   if (losesOwner && standing.roles.includes('owner') && !(await otherOwnerCanSignIn(scope, change.partyId)))
     throw new StaffRefusedError('last_owner');

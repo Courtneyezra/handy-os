@@ -109,4 +109,42 @@ describe('staff and ordinary invitations stay apart', () => {
     ).not.toBe('refused');
     expect((await inFirst((scope) => loadPrincipal(scope, made.partyId)))?.roles).toEqual(['operator']);
   });
+
+  it('naming an existing person by their contact keeps their own login as the only claimant', async () => {
+    const by = partyActor(seeded.first.parties.owner);
+    const first = await inFirst((scope) =>
+      inviteStaff(scope, { name: 'Quin Example', email: 'quin@example.invalid', role: 'operator', by }, NOW),
+    );
+    const own = subject();
+    await inFirst((scope) =>
+      linkLogin(scope, { partyId: first.partyId, provider: 'clerk', subject: own, by }),
+    );
+    // The same person named again by the same address, through the new-person form.
+    const again = await inFirst((scope) =>
+      inviteStaff(scope, { name: 'Quin E', email: 'quin@example.invalid', role: 'admin', by }, NOW),
+    );
+    expect(again.partyId).toBe(first.partyId);
+    const other = subject();
+    expect(
+      await inFirst((scope) =>
+        claimInvitation(
+          scope,
+          {
+            token: again.token,
+            provider: 'clerk',
+            subject: other,
+            by: WEBHOOK,
+            verifiedContacts: ['quin@example.invalid'],
+          },
+          NOW,
+        ),
+      ),
+    ).toBe('refused');
+    expect(
+      await inFirst((scope) =>
+        claimInvitation(scope, { token: again.token, provider: 'clerk', subject: own, by: WEBHOOK }, NOW),
+      ),
+    ).not.toBe('refused');
+    expect((await inFirst((scope) => loadPrincipal(scope, first.partyId)))?.roles).toEqual(['admin']);
+  });
 });

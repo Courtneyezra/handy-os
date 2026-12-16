@@ -64,6 +64,8 @@ export const StaffMemberView = z.object({
   roles: z.array(StaffRoleName),
   /** The role a live, unclaimed invitation will give them. */
   invitedAs: StaffRoleName.nullable(),
+  /** The live invitation `invitedAs` describes, to name it when cancelling. */
+  invitationId: id.nullable(),
   login: z.enum(HANDYMAN_LOGIN_STATES),
   inviteExpiresAt: at.nullable(),
 });
@@ -81,7 +83,7 @@ export const StaffRevokeRequest = z.discriminatedUnion('what', [
   z.object({ what: z.literal('role'), role: StaffRoleName }),
   z.object({ what: z.literal('logins') }),
   /** Cancel the live invitation the page shows, leaving every role they hold and every login. */
-  z.object({ what: z.literal('invitation') }),
+  z.object({ what: z.literal('invitation'), invitationId: id }),
 ]);
 export type StaffRevokeRequest = z.infer<typeof StaffRevokeRequest>;
 

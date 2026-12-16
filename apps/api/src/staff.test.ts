@@ -32,6 +32,7 @@ const LOGINS = [
   'gus',
   'stranger',
   'jo',
+  'kay',
   'adminlogin',
   'elsewhere',
 ] as const;
@@ -44,6 +45,7 @@ const VERIFIED: Partial<Record<(typeof LOGINS)[number], string[]>> = {
   thief: ['dana@example.invalid'],
   gus: ['gus@example.invalid'],
   jo: ['jo@example.invalid'],
+  kay: ['kay@example.invalid'],
   adminlogin: ['+447700900199'],
   // Verified another address of the person's, not the one the invitation went to.
   elsewhere: ['other@example.invalid'],
@@ -204,28 +206,51 @@ describe('inviting staff and claiming the link', () => {
     expect((await revoke('owner', owner, { what: 'role', role: 'admin' })).status).toBe(200);
   });
 
-  it('cancelling the invitation shown withdraws its link and keeps the role the person holds', async () => {
+  it('cancelling binds to the invitation shown: a replacement and a held role stay', async () => {
     const owner = seeded.first.parties.owner;
-    const made = (await (
-      await invite('owner', { partyId: owner, role: 'admin' })
+    await invite('owner', { partyId: owner, role: 'owner' });
+    const shown = (await member(owner))!.invitationId!;
+    // The page's invitation is replaced before its cancel arrives: the stale request touches nothing.
+    const replacement = (await (
+      await invite('owner', { partyId: owner, role: 'owner' })
     ).json()) as ApiResponse<'founderStaffInvite'>;
-    expect((await revoke('owner', owner, { what: 'invitation' })).status).toBe(200);
+    expect((await revoke('owner', owner, { what: 'invitation', invitationId: shown })).status).toBe(422);
+    const current = (await member(owner))!;
+    expect(current).toMatchObject({ roles: ['owner'], invitedAs: 'owner' });
+    expect(current.invitationId).not.toBe(shown);
+    // Cancelling the one shown, for a role already held, withdraws its link and removes nothing.
+    expect(
+      (await revoke('owner', owner, { what: 'invitation', invitationId: current.invitationId })).status,
+    ).toBe(200);
     expect(await member(owner)).toMatchObject({ roles: ['owner'], invitedAs: null, login: 'signed_in' });
-    expect((await claim(tokenOf(made), 'owner')).status).toBe(409);
+    expect((await claim(tokenOf(replacement), 'owner')).status).toBe(409);
     expect(await member(owner)).toMatchObject({ roles: ['owner'] });
-    // With nothing to cancel it is refused.
-    expect((await revoke('owner', owner, { what: 'invitation' })).status).toBe(422);
   });
 
-  it('taking a role away also withdraws a link sent for it', async () => {
+  it('cancelling a first invitation withdraws its link', async () => {
     const made = (await (
       await invite('owner', { name: 'Jo Example', email: 'jo@example.invalid', role: 'operator' })
     ).json()) as ApiResponse<'founderStaffInvite'>;
-    expect((await revoke('owner', made.partyId, { what: 'invitation' })).status).toBe(200);
-    // jo verified the invited contact: the link is refused because it was withdrawn, nothing else.
+    const shown = (await member(made.partyId))!.invitationId!;
+    expect((await revoke('owner', made.partyId, { what: 'invitation', invitationId: shown })).status).toBe(
+      200,
+    );
     expect((await claim(tokenOf(made), 'jo')).status).toBe(409);
-    expect((await call('GET', API_ROUTES.founderStaff.path, 'jo')).status).toBe(401);
     expect((await staff('owner')).members.find((m) => m.partyId === made.partyId)).toBeUndefined();
+  });
+
+  it('taking a held role away also withdraws a pending link for the same role', async () => {
+    const first = (await (
+      await invite('owner', { name: 'Kay Example', email: 'kay@example.invalid', role: 'operator' })
+    ).json()) as ApiResponse<'founderStaffInvite'>;
+    expect((await claim(tokenOf(first), 'kay')).status).toBe(200);
+    const again = (await (
+      await invite('owner', { partyId: first.partyId, role: 'operator' })
+    ).json()) as ApiResponse<'founderStaffInvite'>;
+    expect((await revoke('owner', first.partyId, { what: 'role', role: 'operator' })).status).toBe(200);
+    // kay is the established login and would be allowed: the link is refused because it was withdrawn.
+    expect((await claim(tokenOf(again), 'kay')).status).toBe(409);
+    expect((await call('GET', API_ROUTES.founderStaff.path, 'kay')).status).not.toBe(200);
   });
 
   it('a staff record with no login and no contact is refused an invitation until it is given a destination', async () => {

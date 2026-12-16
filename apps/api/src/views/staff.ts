@@ -12,6 +12,7 @@ export async function staffView(scope: BusinessScope, now: Date): Promise<StaffV
       contact: m.contact,
       roles: m.roles,
       invitedAs: m.invitedAs,
+      invitationId: m.invitationId,
       login: m.login,
       inviteExpiresAt: m.inviteExpiresAt?.toISOString() ?? null,
     })),

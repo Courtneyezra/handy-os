@@ -14,6 +14,7 @@ import {
   claimLogin,
   inviteStaff,
   linkLogin,
+  lockStaff,
   listStaff,
   loadPrincipal,
   revokeStaff,
@@ -110,33 +111,52 @@ it('stopping a handyman leaves a staff invitation to him standing', async () => 
   expect(standing).toMatchObject({ invitedAs: 'owner' });
 });
 
-it('stopping a handyman while his owner invitation is claimed never leaves an owner with no login', async () => {
-  for (let round = 0; round < 6; round += 1) {
-    const { partyId, subject, principal, loginId, contact } = await handymanInvitedAsOwner();
-    await Promise.allSettled([
-      withBusiness(t.db, seeded.first, (scope) =>
-        claimLogin(scope, { loginId, provider: 'clerk', subject, by, verifiedContacts: [contact] }),
-      ),
-      setHandymanActive(t.db, principal, partyId, false, {}),
-    ]);
-    const outcome = await withBusiness(t.db, seeded.first, async (scope) => {
-      const holdsOwner = (await loadPrincipal(scope, partyId))?.roles.includes('owner') ?? false;
-      const logins = await scope.tx
-        .select({ id: schema.loginIdentities.id })
-        .from(schema.loginIdentities)
-        .where(
-          and(
-            eq(schema.loginIdentities.businessId, scope.businessId),
-            eq(schema.loginIdentities.partyId, partyId),
-            isNull(schema.loginIdentities.revokedAt),
-            isNotNull(schema.loginIdentities.linkedAt),
-          ),
-        );
-      return { holdsOwner, signsIn: logins.length > 0 };
-    });
-    if (outcome.holdsOwner) expect(outcome.signsIn).toBe(true);
-    await withBusiness(t.db, seeded.first, async (scope) => {
-      await revokeStaff(scope, { partyId, by, what: 'logins' }).catch(() => undefined);
-    });
+it('a handyman stop waits for a staff change in progress, then sees the owner role it gave', async () => {
+  const { partyId, subject, principal, loginId, contact } = await handymanInvitedAsOwner();
+  let release!: () => void;
+  const mayFinish = new Promise<void>((resolve) => (release = resolve));
+  let holding!: () => void;
+  const holds = new Promise<void>((resolve) => (holding = resolve));
+  // A staff change takes the lock and keeps it while the stop is started.
+  const claim = withBusiness(t.db, seeded.first, async (scope) => {
+    await lockStaff(scope);
+    holding();
+    await mayFinish;
+    return claimLogin(scope, { loginId, provider: 'clerk', subject, by, verifiedContacts: [contact] });
+  });
+  await holds;
+  let stopped = false;
+  const stop = setHandymanActive(t.db, principal, partyId, false, {}).finally(() => {
+    stopped = true;
+  });
+  // Wait until the stop is queued on the lock, not for a fixed time.
+  let waiting = 0;
+  for (let tries = 0; tries < 200 && !waiting; tries += 1) {
+    const [row] = await t.admin<{ n: number }>(
+      "select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted",
+    );
+    waiting = row!.n;
+    if (!waiting) await new Promise((resolve) => setTimeout(resolve, 25));
   }
+  expect(waiting).toBeGreaterThan(0);
+  expect(stopped).toBe(false);
+  release();
+  expect(await claim).toBe('already_linked');
+  await expect(stop).resolves.toMatchObject({ active: false });
+  const outcome = await withBusiness(t.db, seeded.first, async (scope) => {
+    const logins = await scope.tx
+      .select({ id: schema.loginIdentities.id })
+      .from(schema.loginIdentities)
+      .where(
+        and(
+          eq(schema.loginIdentities.businessId, scope.businessId),
+          eq(schema.loginIdentities.partyId, partyId),
+          isNull(schema.loginIdentities.revokedAt),
+          isNotNull(schema.loginIdentities.linkedAt),
+        ),
+      );
+    return { roles: (await loadPrincipal(scope, partyId))?.roles, signsIn: logins.length > 0 };
+  });
+  // The stop ran after the claim, saw the owner role, and so left the login he needs.
+  expect(outcome).toEqual({ roles: ['owner'], signsIn: true });
 });

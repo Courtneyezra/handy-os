@@ -43,6 +43,13 @@ export function businessOfInvitationToken(token: unknown): string | null {
 }
 
 /** What is kept of a link's token: its hash, never the token. */
+/**
+ * What an invitation keeps of the contact it was sent to: a digest bound to the business and the
+ * invitation, so the address itself is not held in login history and a claim can still be checked.
+ */
+export const contactDigest = (businessId: string, loginId: string, contact: string): string =>
+  createHash('sha256').update(`${businessId}:${loginId}:${contact.trim().toLowerCase()}`).digest('hex');
+
 export const hashLinkToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
 const isProvider = (value: unknown): value is LoginProvider =>
@@ -122,7 +129,9 @@ export async function inviteLogin(
     inviteExpiresAt: expiresAt,
     inviteTokenHash: hashLinkToken(token),
     ...(invitation.role ? { inviteRole: invitation.role } : {}),
-    ...(invitation.contact ? { inviteContact: invitation.contact } : {}),
+    ...(invitation.contact
+      ? { inviteContact: contactDigest(scope.businessId, loginId, invitation.contact) }
+      : {}),
   });
   await appendEvent(scope, {
     type: 'login.invited',
@@ -153,7 +162,7 @@ const STAFF_ROLE_VALUES = ['owner', 'admin', 'operator'];
  */
 async function mayClaim(
   scope: BusinessScope,
-  invitation: { partyId: string; role: string | null; contact: string | null },
+  invitation: { id: string; partyId: string; role: string | null; contact: string | null },
   claim: { provider: LoginProvider; subject: string; verifiedContacts?: readonly string[] | undefined },
 ): Promise<boolean> {
   if (invitation.role) {
@@ -175,7 +184,9 @@ async function mayClaim(
       return linked.some((login) => login.provider === claim.provider && login.subject === claim.subject);
     }
     const verified = new Set((claim.verifiedContacts ?? []).map((c) => c.trim().toLowerCase()));
-    return verified.has(invitation.contact.toLowerCase());
+    return [...verified].some(
+      (contact) => contactDigest(scope.businessId, invitation.id, contact) === invitation.contact,
+    );
   }
   const holds = await scope.tx
     .select({ id: roleAssignments.id })
@@ -231,6 +242,7 @@ export async function claimLogin(
   await lockStaff(scope);
   const [pending] = await scope.tx
     .select({
+      id: loginIdentities.id,
       partyId: loginIdentities.partyId,
       role: loginIdentities.inviteRole,
       contact: loginIdentities.inviteContact,

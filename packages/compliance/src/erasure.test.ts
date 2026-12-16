@@ -1052,7 +1052,10 @@ describe('erasing a person with a staff invitation not yet accepted', () => {
         'select invite_contact, revoked_at from login_identities where id = $1',
         [invited.loginId],
       );
-    expect((await held())[0]).toMatchObject({ invite_contact: 'wren@example.invalid', revoked_at: null });
+    const [before] = await held();
+    expect(before!.revoked_at).toBeNull();
+    // The login history holds a digest, never the address.
+    expect(before!.invite_contact).toMatch(/^[0-9a-f]{64}$/);
 
     await eraseParty(
       t.db,
