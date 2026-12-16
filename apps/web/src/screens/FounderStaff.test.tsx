@@ -134,8 +134,6 @@ describe('the staff page', () => {
     await userEvent.click(
       within(list).getByRole('button', { name: 'Cancel Eli Example’s invitation as operator' }),
     );
-    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
-      { what: 'role', role: 'operator' },
-    ]);
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ what: 'invitation' }]);
   });
 });

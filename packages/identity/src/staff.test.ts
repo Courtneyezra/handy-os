@@ -75,4 +75,38 @@ describe('staff and ordinary invitations stay apart', () => {
     ).toBe('refused');
     expect((await inFirst((scope) => loadPrincipal(scope, target)))?.roles).toEqual(['admin']);
   });
+
+  it('a login that appears after issue does not change what proves a first-time invitation', async () => {
+    const by = partyActor(seeded.first.parties.owner);
+    const made = await inFirst((scope) =>
+      inviteStaff(scope, { name: 'Pia Example', email: 'pia@example.invalid', role: 'operator', by }, NOW),
+    );
+    // An ordinary onboarding gives the person a login before they use the staff link.
+    const early = subject();
+    await inFirst((scope) =>
+      linkLogin(scope, { partyId: made.partyId, provider: 'clerk', subject: early, by }),
+    );
+    expect(
+      await inFirst((scope) =>
+        claimInvitation(scope, { token: made.token, provider: 'clerk', subject: early, by: WEBHOOK }, NOW),
+      ),
+    ).toBe('refused');
+    expect((await inFirst((scope) => loadPrincipal(scope, made.partyId)))?.roles).toEqual([]);
+    expect(
+      await inFirst((scope) =>
+        claimInvitation(
+          scope,
+          {
+            token: made.token,
+            provider: 'clerk',
+            subject: early,
+            by: WEBHOOK,
+            verifiedContacts: ['pia@example.invalid'],
+          },
+          NOW,
+        ),
+      ),
+    ).not.toBe('refused');
+    expect((await inFirst((scope) => loadPrincipal(scope, made.partyId)))?.roles).toEqual(['operator']);
+  });
 });

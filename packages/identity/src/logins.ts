@@ -12,7 +12,7 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { assignRole } from './roles';
 
-const { loginIdentities, parties, partyIdentifiers, roleAssignments } = schema;
+const { loginIdentities, parties, roleAssignments } = schema;
 
 /** How long an invitation can be claimed for, unless the inviter says otherwise. */
 export const INVITE_LIFETIME_DAYS = 7;
@@ -157,23 +157,25 @@ async function mayClaim(
   claim: { provider: LoginProvider; subject: string; verifiedContacts?: readonly string[] | undefined },
 ): Promise<boolean> {
   if (invitation.role) {
-    const linked = await scope.tx
-      .select({ provider: loginIdentities.provider, subject: loginIdentities.subject })
-      .from(loginIdentities)
-      .where(
-        and(
-          eq(loginIdentities.businessId, scope.businessId),
-          eq(loginIdentities.partyId, invitation.partyId),
-          isNull(loginIdentities.revokedAt),
-          isNotNull(loginIdentities.linkedAt),
-        ),
-      );
-    if (linked.length)
+    // What proves the claimant was fixed when the invitation was issued: no contact means it went to
+    // someone who already signed in, so only that login takes it; a contact means it went to someone
+    // who had no login, so only a login that verified that contact does, however they sign in since.
+    if (invitation.contact === null) {
+      const linked = await scope.tx
+        .select({ provider: loginIdentities.provider, subject: loginIdentities.subject })
+        .from(loginIdentities)
+        .where(
+          and(
+            eq(loginIdentities.businessId, scope.businessId),
+            eq(loginIdentities.partyId, invitation.partyId),
+            isNull(loginIdentities.revokedAt),
+            isNotNull(loginIdentities.linkedAt),
+          ),
+        );
       return linked.some((login) => login.provider === claim.provider && login.subject === claim.subject);
-    // First time in: the provider must have verified the exact contact the invitation was sent to,
-    // whatever the person's other addresses are now.
+    }
     const verified = new Set((claim.verifiedContacts ?? []).map((c) => c.trim().toLowerCase()));
-    return invitation.contact !== null && verified.has(invitation.contact.toLowerCase());
+    return verified.has(invitation.contact.toLowerCase());
   }
   const holds = await scope.tx
     .select({ id: roleAssignments.id })
@@ -276,7 +278,7 @@ export async function claimLogin(
 
   const [row] = await scope.tx
     .update(loginIdentities)
-    .set({ subject: claim.subject, linkedAt: now })
+    .set({ subject: claim.subject, linkedAt: now, inviteContact: null })
     .where(
       and(
         eq(loginIdentities.businessId, scope.businessId),
@@ -414,7 +416,7 @@ export async function revokeLogin(
   if (!isUuid(change.loginId)) return { revoked: false };
   const [row] = await scope.tx
     .update(loginIdentities)
-    .set({ revokedAt: now, revokedBy: change.by })
+    .set({ revokedAt: now, revokedBy: change.by, inviteContact: null })
     .where(
       and(
         eq(loginIdentities.businessId, scope.businessId),

@@ -11,7 +11,7 @@ import type { ApiResponse } from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { createStubAuthProvider, linkLogin, loadPrincipal } from '@handy-os/identity';
+import { addIdentifier, createStubAuthProvider, linkLogin, loadPrincipal } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app';
@@ -204,11 +204,24 @@ describe('inviting staff and claiming the link', () => {
     expect((await revoke('owner', owner, { what: 'role', role: 'admin' })).status).toBe(200);
   });
 
+  it('cancelling the invitation shown withdraws its link and keeps the role the person holds', async () => {
+    const owner = seeded.first.parties.owner;
+    const made = (await (
+      await invite('owner', { partyId: owner, role: 'admin' })
+    ).json()) as ApiResponse<'founderStaffInvite'>;
+    expect((await revoke('owner', owner, { what: 'invitation' })).status).toBe(200);
+    expect(await member(owner)).toMatchObject({ roles: ['owner'], invitedAs: null, login: 'signed_in' });
+    expect((await claim(tokenOf(made), 'owner')).status).toBe(409);
+    expect(await member(owner)).toMatchObject({ roles: ['owner'] });
+    // With nothing to cancel it is refused.
+    expect((await revoke('owner', owner, { what: 'invitation' })).status).toBe(422);
+  });
+
   it('taking a role away also withdraws a link sent for it', async () => {
     const made = (await (
       await invite('owner', { name: 'Jo Example', email: 'jo@example.invalid', role: 'operator' })
     ).json()) as ApiResponse<'founderStaffInvite'>;
-    expect((await revoke('owner', made.partyId, { what: 'role', role: 'operator' })).status).toBe(200);
+    expect((await revoke('owner', made.partyId, { what: 'invitation' })).status).toBe(200);
     // jo verified the invited contact: the link is refused because it was withdrawn, nothing else.
     expect((await claim(tokenOf(made), 'jo')).status).toBe(409);
     expect((await call('GET', API_ROUTES.founderStaff.path, 'jo')).status).toBe(401);
@@ -217,6 +230,15 @@ describe('inviting staff and claiming the link', () => {
 
   it('a staff record with no login and no contact is refused an invitation until it is given a destination', async () => {
     const admin = seeded.first.parties.admin;
+    // A real second contact of the same person, which is not the one the invitation will name.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: admin,
+        address: { kind: 'email', value: 'other@example.invalid' },
+        source: 'staff',
+        by,
+      }),
+    );
     const refused = await invite('owner', { partyId: admin, role: 'admin' });
     expect(refused.status).toBe(422);
     expect(await refused.json()).toMatchObject({ error: 'contact_needed' });

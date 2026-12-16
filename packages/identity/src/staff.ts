@@ -79,10 +79,11 @@ export async function inviteStaff(
     throw new StaffRefusedError('not_allowed_in_staging');
 
   let partyId: string;
+  let signsIn = false;
   if ('partyId' in invitation) {
     partyId = invitation.partyId;
     if (!(await listStaff(scope, now, partyId)).length) throw new StaffRefusedError('not_staff');
-    const [signsIn] = await scope.tx
+    const [linked] = await scope.tx
       .select({ id: loginIdentities.id })
       .from(loginIdentities)
       .where(
@@ -93,10 +94,12 @@ export async function inviteStaff(
           isNotNull(loginIdentities.linkedAt),
         ),
       );
+    signsIn = Boolean(linked);
     if (!signsIn && !to) throw new StaffRefusedError('contact_needed');
     if (to) {
       const holder = await findPartyByAddress(scope, to);
       if (holder && holder.partyId !== partyId) throw new StaffRefusedError('contact_taken');
+      // The gate records each send against a party's own identifier, so the destination is kept as one.
       if (!holder) await addIdentifier(scope, { partyId, address: to, source: 'staff', by: invitation.by });
     }
   } else {
@@ -115,7 +118,7 @@ export async function inviteStaff(
       provider: 'clerk',
       by: invitation.by,
       role: invitation.role,
-      ...(to ? { contact: to.value } : {}),
+      ...(to && !signsIn ? { contact: to.value } : {}),
     },
     now,
   );
@@ -227,11 +230,11 @@ async function otherOwnerCanSignIn(scope: BusinessScope, partyId: string): Promi
 }
 
 export type StaffRevocation = { partyId: string; by: Actor } & (
-  { what: 'role'; role: StaffRole } | { what: 'logins' }
+  { what: 'role'; role: StaffRole } | { what: 'logins' } | { what: 'invitation' }
 );
 
 /**
- * Take one staff role from a person, or withdraw every login of theirs, invitations included, so
+ * Take one staff role from a person, cancel only their live staff invitation, or withdraw every login of theirs, invitations included, so
  * their next request is refused. Taking a role also withdraws a staff invitation to that role, so
  * a link already sent cannot give it back. Refused for someone who is not staff, and for the last
  * owner who can sign in: neither removing nor demoting them is allowed.
@@ -244,12 +247,19 @@ export async function revokeStaff(
   await lockStaff(scope);
   const [standing] = await listStaff(scope, now, change.partyId);
   if (!standing) throw new StaffRefusedError('not_staff');
-  if (change.what === 'role' && !standing.roles.includes(change.role) && standing.invitedAs !== change.role)
+  if (change.what === 'role' && !standing.roles.includes(change.role))
     throw new StaffRefusedError('not_staff');
-  const losesOwner = change.what === 'logins' || change.role === 'owner';
+  if (change.what === 'invitation' && !standing.invitedAs) throw new StaffRefusedError('not_staff');
+  const losesOwner = change.what === 'logins' || (change.what === 'role' && change.role === 'owner');
   if (losesOwner && standing.roles.includes('owner') && !(await otherOwnerCanSignIn(scope, change.partyId)))
     throw new StaffRefusedError('last_owner');
-  if (change.what === 'role') {
+  if (change.what === 'invitation') {
+    await revokeLoginsOf(
+      scope,
+      { partyId: change.partyId, by: change.by, linked: false, purpose: 'staff' },
+      now,
+    );
+  } else if (change.what === 'role') {
     await revokeRole(scope, { partyId: change.partyId, role: change.role, by: change.by });
     const pending = await scope.tx
       .select({ id: loginIdentities.id })

@@ -39,7 +39,9 @@ function ClerkSignIn() {
     <Screen surface="internal" style={{ minHeight: '100dvh' }}>
       <div className="hs-body hs-stack">
         <Wordmark />
-        {invited && <p>Sign in with your mobile to accept your invitation to Handy.</p>}
+        {invited && (
+          <p>Sign in with the email address or phone number your invitation was sent to, to accept it.</p>
+        )}
         {ticket || invited ? <SignUp routing="hash" /> : <SignIn routing="hash" withSignUp={false} />}
       </div>
     </Screen>

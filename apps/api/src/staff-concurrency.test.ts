@@ -9,7 +9,17 @@ import { partyActor, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { realPostgres, seedTestBusinesses, type RealPostgres } from '@handy-os/db/testing';
-import { assignRole, linkLogin, loadPrincipal, revokeStaff, StaffRefusedError } from '@handy-os/identity';
+import {
+  assignRole,
+  claimLogin,
+  inviteStaff,
+  linkLogin,
+  listStaff,
+  loadPrincipal,
+  revokeStaff,
+  StaffRefusedError,
+} from '@handy-os/identity';
+import { setHandymanActive } from './handymen';
 
 let t: RealPostgres;
 let seeded: Awaited<ReturnType<typeof seedTestBusinesses>>;
@@ -75,4 +85,58 @@ it.each([
     return out;
   });
   expect(survivors).toHaveLength(1);
+});
+
+let counter = 0;
+/** A person invited as owner who is also a handyman with a login of his own. */
+const handymanInvitedAsOwner = async () => {
+  counter += 1;
+  const phone = `07700 9003${String(counter).padStart(2, '0')}`;
+  const subject = `user_h_${randomUUID()}`;
+  const principal = { ...seeded.first, partyId: seeded.first.parties.operator };
+  const made = await withBusiness(t.db, seeded.first, async (scope) => {
+    const invited = await inviteStaff(scope, { name: 'Hal Example', phone, role: 'owner', by });
+    await assignRole(scope, { partyId: invited.partyId, role: 'contractor', by });
+    await linkLogin(scope, { partyId: invited.partyId, provider: 'clerk', subject, by });
+    return invited;
+  });
+  return { partyId: made.partyId, subject, principal, loginId: made.loginId, contact: made.to!.value };
+};
+
+it('stopping a handyman leaves a staff invitation to him standing', async () => {
+  const { partyId, principal } = await handymanInvitedAsOwner();
+  await setHandymanActive(t.db, principal, partyId, false, {});
+  const [standing] = await withBusiness(t.db, seeded.first, (scope) => listStaff(scope, new Date(), partyId));
+  expect(standing).toMatchObject({ invitedAs: 'owner' });
+});
+
+it('stopping a handyman while his owner invitation is claimed never leaves an owner with no login', async () => {
+  for (let round = 0; round < 6; round += 1) {
+    const { partyId, subject, principal, loginId, contact } = await handymanInvitedAsOwner();
+    await Promise.allSettled([
+      withBusiness(t.db, seeded.first, (scope) =>
+        claimLogin(scope, { loginId, provider: 'clerk', subject, by, verifiedContacts: [contact] }),
+      ),
+      setHandymanActive(t.db, principal, partyId, false, {}),
+    ]);
+    const outcome = await withBusiness(t.db, seeded.first, async (scope) => {
+      const holdsOwner = (await loadPrincipal(scope, partyId))?.roles.includes('owner') ?? false;
+      const logins = await scope.tx
+        .select({ id: schema.loginIdentities.id })
+        .from(schema.loginIdentities)
+        .where(
+          and(
+            eq(schema.loginIdentities.businessId, scope.businessId),
+            eq(schema.loginIdentities.partyId, partyId),
+            isNull(schema.loginIdentities.revokedAt),
+            isNotNull(schema.loginIdentities.linkedAt),
+          ),
+        );
+      return { holdsOwner, signsIn: logins.length > 0 };
+    });
+    if (outcome.holdsOwner) expect(outcome.signsIn).toBe(true);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await revokeStaff(scope, { partyId, by, what: 'logins' }).catch(() => undefined);
+    });
+  }
 });

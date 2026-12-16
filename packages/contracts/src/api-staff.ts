@@ -72,7 +72,7 @@ export type StaffMemberView = z.infer<typeof StaffMemberView>;
 export const StaffView = z.object({ members: z.array(StaffMemberView) });
 export type StaffView = z.infer<typeof StaffView>;
 
-/** Take one role from a person, or withdraw every login of theirs, invitations included. */
+/** Take one role from a person, cancel their live invitation, or withdraw every login of theirs. */
 /** A revocation is done when it answers; the page reads the list again. */
 export const StaffRevokedView = z.object({ partyId: id });
 export type StaffRevokedView = z.infer<typeof StaffRevokedView>;
@@ -80,6 +80,8 @@ export type StaffRevokedView = z.infer<typeof StaffRevokedView>;
 export const StaffRevokeRequest = z.discriminatedUnion('what', [
   z.object({ what: z.literal('role'), role: StaffRoleName }),
   z.object({ what: z.literal('logins') }),
+  /** Cancel the live invitation the page shows, leaving every role they hold and every login. */
+  z.object({ what: z.literal('invitation') }),
 ]);
 export type StaffRevokeRequest = z.infer<typeof StaffRevokeRequest>;
 
