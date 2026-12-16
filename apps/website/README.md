@@ -44,8 +44,8 @@ A new brand domain is a change of these variables, not of pages.
 
 `deploy/railway/web.mjs` serves the build (`/srv/site`) to `WEBSITE_ADDRESS` and the app to every
 other address. From the website's address only the enquiry form route (`/v1/forms/…`), the landlord offer form
-and its count (`/public/v1/landlord-offer/…`) and the public
-gallery read (`/public/v1/showcase/…`) reach the API. Old customer-link paths (`/quote`, `/pay`,
+and its count (`/public/v1/landlord-offer/…`), the public
+gallery read (`/public/v1/showcase/…`) and the seasonal offer read (`/public/v1/offer/…`) reach the API. Old customer-link paths (`/quote`, `/pay`,
 `/admin`, the old shop and the rest, listed in `src/routes.ts`) pass to the old app on
 `WEBSITE_LEGACY_ORIGIN` (default `www.<WEBSITE_ADDRESS>`) with the path and query kept. Retired pages
 forward to the home page.

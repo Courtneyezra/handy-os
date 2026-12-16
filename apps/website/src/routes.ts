@@ -5,6 +5,7 @@
  * Old customer links were sent on both the bare address and `www.`, so each old path is passed to
  * the old app, with its method and query kept. The old app stays on `www.` until it is turned off.
  */
+import { PUBLIC_OFFER_PATH } from '@handy-os/contracts';
 import { site } from './config';
 
 export interface SiteRoutes {
@@ -67,6 +68,6 @@ export function siteRoutes(): SiteRoutes {
         to: '/',
       })),
     ],
-    api: ['/v1/forms/', '/public/v1/showcase/', '/public/v1/landlord-offer/'],
+    api: ['/v1/forms/', '/public/v1/showcase/', '/public/v1/landlord-offer/', `${PUBLIC_OFFER_PATH}/`],
   };
 }
