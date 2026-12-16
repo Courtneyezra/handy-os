@@ -163,7 +163,7 @@ proof('the filing proof', () => {
     const jobs: Record<string, string[]> = {
       light: ['Replace one ceiling light fitting in the hall'],
       battery_alarm: ['Replace the battery smoke alarm on the landing'],
-      tv_mount: ['Wall mount a 55 inch TV in the lounge and hide the cables in trunking'],
+      tv_mount: ['Wall mount a 55 inch TV in the lounge', 'Hide the TV cables in trunking'],
       boiler_and_tap: ['Replace a dripping kitchen tap', 'Service the gas boiler'],
       boiler_only: ['Service the gas boiler'],
     };
@@ -215,6 +215,7 @@ proof('the filing proof', () => {
     expect(lines('tv_mount')[0]!.subcategories).toEqual(expect.arrayContaining(['tv_bracket', 'tv_cables']));
     expect(lines('boiler_and_tap').length).toBe(1);
     expect(JSON.stringify(result.boiler_and_tap)).not.toMatch(/boiler/i);
+    expect((result.boiler_and_tap as { gasWork: unknown }).gasWork).toBe(true);
     expect((result.boiler_only as { stored?: unknown }).stored).toBeFalsy();
   }, 600_000);
 
