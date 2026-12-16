@@ -45,6 +45,7 @@ import {
   saveCaseFile,
   listOpenExceptions,
   raiseException,
+  recordPresentation,
   takeThread,
   releaseThread,
   threadHold,
@@ -535,6 +536,36 @@ it("shows a customer's all-contact stop on the thread, and Ben lifts it only ful
   expect((await view()).stop).toBeNull();
   expect(await (await lift({ ...named, confirmed: true })).json()).toEqual({ outcome: 'no_stop' });
 });
+
+// Regression: the desk thread returned 500 once a reply recorded the customer's comparison group.
+it.each(['standard', 'tailored'] as const)(
+  'shows the %s thread and its presentation history without the internal comparison flags',
+  async (version) => {
+    const text = 'Could you fit two shelves in the kitchen?';
+    const { conversationId, caseId, turnId } = await withBusiness(t.db, seeded.first, async (scope) => {
+      const partyId = await createParty(scope, { displayName: 'Nina Testwell', createdFrom: 'staff', by });
+      const { conversationId } = await ensureConversation(scope, partyId, by);
+      const deps = { now: () => NOW, newId: () => randomUUID() };
+      const { file, turn } = openConversation({ personId: partyId, text }, deps);
+      file.tailoring = { version, at: file.openedAt };
+      const held = await createCaseFile(scope, { file, conversationId, partyId, jobId: null, by });
+      recordPresentation(file, { purpose: 'reply', sourceTurnId: turn.id, key: 'shelves' }, deps);
+      await saveCaseFile(scope, held, { by, now: NOW });
+      return { conversationId, caseId: file.id, turnId: turn.id };
+    });
+
+    const response = await ask('deskThread', { conversationId });
+    expect(response.status).toBe(200);
+    const thread = API_ROUTES.deskThread.response.parse(await response.json());
+    expect(thread.messages).toMatchObject([{ id: turnId, body: text }]);
+    const history = thread.why?.cases[0]?.context.presentationHistory;
+    expect(history).toMatchObject([{ purpose: 'reply', sourceTurnId: turnId }]);
+    expect(history![0]).not.toHaveProperty('tailoring');
+    expect(history![0]).not.toHaveProperty('saidCue');
+    const stored = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, caseId));
+    expect(stored?.file.context?.presentations).toMatchObject([{ tailoring: version, saidCue: false }]);
+  },
+);
 
 it('projects stored decision reasons into the why view behind the existing thread permission', async () => {
   const { recordAgentDecision } = await import('@handy-os/desk');

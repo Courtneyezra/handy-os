@@ -383,7 +383,17 @@ export function customerContextView(file: CaseFile): CustomerContextView {
     caseFileId: file.id,
     ...(block?.picture ? { picture: block.picture } : {}),
     presentation: presentationOf(file),
-    presentationHistory: block?.presentations?.slice(-10) ?? [],
+    // The strict desk view excludes comparison flags kept on the case for measuring tailoring.
+    presentationHistory: (block?.presentations ?? []).slice(-10).map((receipt) => ({
+      id: receipt.id,
+      purpose: receipt.purpose,
+      sourceTurnId: receipt.sourceTurnId,
+      pictureVersion: receipt.pictureVersion,
+      directives: receipt.directives,
+      at: receipt.at,
+      replyTurnId: receipt.replyTurnId,
+      quoteVersionId: receipt.quoteVersionId,
+    })),
     callChecklist: pictureGaps(file),
     reading: reading
       ? {
