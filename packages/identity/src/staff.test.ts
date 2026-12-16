@@ -176,7 +176,7 @@ describe('staff and ordinary invitations stay apart', () => {
     expect(
       await inFirst((scope) => discardExpiredInvitationProofs(scope, WEBHOOK, later)),
     ).toBeGreaterThanOrEqual(1);
-    expect((await proof())[0]).toEqual({ invite_contact: null, revoked_at: null });
+    expect((await proof())[0]).toEqual({ invite_contact: 'discarded', revoked_at: null });
     const [shown] = await inFirst((scope) => listStaff(scope, later, made.partyId));
     expect(shown).toMatchObject({ login: 'expired' });
     expect(
@@ -194,6 +194,32 @@ describe('staff and ordinary invitations stay apart', () => {
         ),
       ),
     ).toBe('refused');
+  });
+
+  it('after cleanup a delayed claim on an earlier clock is still refused, even by an ordinary login', async () => {
+    const by = partyActor(seeded.first.parties.owner);
+    const made = await inFirst((scope) =>
+      inviteStaff(scope, { name: 'Wes Example', email: 'wes@example.invalid', role: 'operator', by }, NOW),
+    );
+    const ordinary = subject();
+    await inFirst((scope) =>
+      linkLogin(scope, { partyId: made.partyId, provider: 'clerk', subject: ordinary, by }),
+    );
+    await inFirst((scope) =>
+      discardExpiredInvitationProofs(scope, WEBHOOK, new Date(made.expiresAt.getTime() + 2 * 3_600_000)),
+    );
+    // The claim's clock was read before the invitation ended, so only the proof can refuse it.
+    const early = new Date(made.expiresAt.getTime() - 1000);
+    expect(
+      await inFirst((scope) =>
+        claimInvitation(
+          scope,
+          { token: made.token, provider: 'clerk', subject: ordinary, by: WEBHOOK },
+          early,
+        ),
+      ),
+    ).toBe('refused');
+    expect((await inFirst((scope) => loadPrincipal(scope, made.partyId)))?.roles).toEqual([]);
   });
 
   it('housekeeping leaves a claimed invitation and its login alone', async () => {

@@ -9,7 +9,7 @@ import {
   type StaffRole,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, gt, inArray, lte, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lte, ne, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { assignRole } from './roles';
 
 const { loginIdentities, parties, roleAssignments } = schema;
@@ -449,11 +449,18 @@ export async function revokeLogin(
   return { revoked: true };
 }
 
+/**
+ * What `inviteContact` holds once an expired invitation's verifier is dropped. It matches no digest,
+ * so a claim that still arrives (on a clock read before the lock) is refused, never read as an
+ * invitation that asked for no proof.
+ */
+export const PROOF_DISCARDED = 'discarded';
+
 /** How long past its end an invitation waits before its proof goes, so a claim on a slightly slow clock still meets it. */
 const PROOF_GRACE_MS = 60 * 60 * 1000;
 
 /**
- * Drop the contact verifier of every unclaimed invitation whose window ended: nothing can claim it
+ * Drop the contact verifier (leaving a marker that fails every claim) of every unclaimed invitation whose window ended: nothing can claim it
  * any more. The invitation stays as it was (not withdrawn, so it still reads as expired), and each
  * row is changed only while it is still unclaimed, under the staff lock a claim also takes.
  * Answers how many.
@@ -473,6 +480,7 @@ export async function discardExpiredInvitationProofs(
       and(
         eq(loginIdentities.businessId, scope.businessId),
         isNotNull(loginIdentities.inviteContact),
+        ne(loginIdentities.inviteContact, PROOF_DISCARDED),
         isNull(loginIdentities.subject),
         isNull(loginIdentities.revokedAt),
         lte(loginIdentities.inviteExpiresAt, cutoff),
@@ -484,12 +492,13 @@ export async function discardExpiredInvitationProofs(
   for (const { id } of stale) {
     const [row] = await scope.tx
       .update(loginIdentities)
-      .set({ inviteContact: null })
+      .set({ inviteContact: PROOF_DISCARDED })
       .where(
         and(
           eq(loginIdentities.businessId, scope.businessId),
           eq(loginIdentities.id, id),
           isNotNull(loginIdentities.inviteContact),
+          ne(loginIdentities.inviteContact, PROOF_DISCARDED),
           isNull(loginIdentities.subject),
           isNull(loginIdentities.revokedAt),
           lte(loginIdentities.inviteExpiresAt, cutoff),
