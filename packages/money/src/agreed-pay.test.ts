@@ -1,0 +1,77 @@
+/**
+ * The sum behind the agreed pay record: a version's own pay rule, the route band and the welcome
+ * gift. The journeys that write, read and pay it are in apps/api/src/agreed-pay.test.ts.
+ */
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_PAY_TIERS } from '@handy-os/domain';
+import type { QuoteVersionView } from '@handy-os/quoting';
+import { totalOf, workOutPay } from './agreed-pay';
+
+/** An invented plumbing line: £120 of labour with its VAT inside, an hour on site, and a £15 receipted part. */
+const version = (pricing: Record<string, unknown>, status = 'approved') =>
+  ({
+    id: 'version-1',
+    status,
+    approvedBy: 'agent:picks',
+    pricing,
+    lines: [
+      {
+        lineKey: 'line_1',
+        category: 'plumbing_minor',
+        labourPence: 12_000,
+        vatRateBps: 0,
+        minutes: 60,
+        status: 'proposed',
+        materials: [{ quantity: 1, unitCostPence: 1_500, receiptDocumentId: 'receipt-1' }],
+      },
+    ],
+  }) as unknown as QuoteVersionView;
+
+describe('what a version works out for a handyman', () => {
+  it('pays 55% of the plumbing labour at pay tiers version 1, above the £28 an hour floor and the £60 visit minimum (T1)', () => {
+    expect(workOutPay(version({ payTiers: DEFAULT_PAY_TIERS, handymanLabourSharePercent: 50 }))).toEqual({
+      labourPence: 6_600,
+      routeBandPence: 0,
+      giftPence: 0,
+      payRule: 'tiers',
+      payRuleVersion: 1,
+    });
+  });
+
+  it('leaves a receipted part out of the agreed figure: materials are repaid at cost from the receipt', () => {
+    const pay = workOutPay(version({ payTiers: DEFAULT_PAY_TIERS }))!;
+    expect(totalOf(pay)).toBe(6_600);
+  });
+
+  it('adds the route band net of its VAT, and the gift at his tier', () => {
+    const pay = workOutPay(
+      version({
+        payTiers: DEFAULT_PAY_TIERS,
+        dateRouteChosen: { day: '2026-11-25', band: 'new_day', bandPence: 1_200, vatPence: 200 },
+      }),
+      {
+        skuId: crypto.randomUUID(),
+        label: 'Reseal a basin',
+        category: 'silicone_sealant',
+        listPricePence: 4_000,
+        vatPence: 0,
+        minutes: 30,
+        handymanPayBps: 10_000,
+      },
+    )!;
+    expect(pay.routeBandPence).toBe(1_000);
+    expect(pay.giftPence).toBeGreaterThan(0);
+    expect(totalOf(pay)).toBe(6_600 + 1_000 + pay.giftPence);
+  });
+
+  it('pays no more for a line the customer declined', () => {
+    const declined = version({ payTiers: DEFAULT_PAY_TIERS });
+    declined.lines[0] = { ...declined.lines[0]!, status: 'declined' };
+    expect(workOutPay(declined)?.labourPence).toBe(0);
+  });
+
+  it('works out nothing for a version not yet approved, or one with no pay rule', () => {
+    expect(workOutPay(version({ payTiers: DEFAULT_PAY_TIERS }, 'draft'))).toBeNull();
+    expect(workOutPay(version({}))).toBeNull();
+  });
+});

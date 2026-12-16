@@ -1755,6 +1755,39 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId, contractorPartyId: parties.contractor, role: 'lead' },
       { jobId },
     );
+    const agreedPayId = randomUUID();
+    await tx.insert(s.agreedPay).values({
+      id: agreedPayId,
+      businessId,
+      assignmentId,
+      jobId,
+      contractorPartyId: parties.contractor,
+      quoteVersionId,
+      labourPence: 6_600,
+      routeBandPence: 0,
+      giftPence: 0,
+      basis: 'assigned',
+      payRule: 'tiers',
+      payRuleVersion: 1,
+      agreedAt: new Date('2026-10-05T09:00:00Z'),
+    });
+    await record(
+      'pay.agreed',
+      agreedPayId,
+      {
+        jobId,
+        assignmentId,
+        contractorPartyId: parties.contractor,
+        quoteVersionId,
+        basis: 'assigned',
+        payRule: 'tiers',
+        labourPence: 6_600,
+        routeBandPence: 0,
+        giftPence: 0,
+        changePence: 6_600,
+      },
+      { jobId },
+    );
 
     const heldAt = new Date('2026-10-05T10:00:00Z');
     const paidAt = new Date('2026-10-05T10:05:00Z');
