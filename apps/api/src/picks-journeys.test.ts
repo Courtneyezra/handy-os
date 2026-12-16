@@ -1318,6 +1318,47 @@ describe('nobody to take it', () => {
     },
     300_000,
   );
+
+  // STRATEGY.md: no quote goes out below the contribution floor. Ben choosing who does the job does
+  // not pass its price.
+  it('keeps a price under the floor a draft for Ben when he places the job nobody could take', async () => {
+    const { journeys } = loadJourneys();
+    // Other travel cost the drafted price's contribution cannot cover.
+    const door = picksDoor({ nobodyVetted: true, drafted: true, travelPence: 1_000_00 });
+    await door.prepare(journeys.find((j) => j.id === 'instant-booking-claimed')!);
+    const { jobId, runQueue, toHer, handymanId } = door.probe();
+    const held = async () => ({
+      cards: await t.admin(
+        `select reason from exceptions where business_id = $1 and job_id = $2 and resolved_at is null
+          order by reason`,
+        [business.businessId, jobId],
+      ),
+      versions: await t.admin(
+        `select v.status from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+          where q.business_id = $1 and q.job_id = $2`,
+        [business.businessId, jobId],
+      ),
+      links: toHer().filter((body) => body.includes(`${WEB}/q/`)).length,
+    });
+    await runQueue();
+    const drafted = { cards: [{ reason: 'quote_economics' }], versions: [{ status: 'draft' }], links: 0 };
+    expect(await held()).toEqual(drafted);
+
+    await withBusiness(t.db, business, async (scope) =>
+      assignByOperator(
+        scope,
+        {
+          jobId,
+          contractorPartyId: handymanId('Joel'),
+          by: (await loadPrincipal(scope, business.parties.operator))!,
+        },
+        new Date(),
+      ),
+    );
+    vi.setSystemTime(new Date(vi.getRealSystemTime() + 30 * 60_000));
+    await runQueue();
+    expect(await held()).toEqual(drafted);
+  }, 300_000);
 });
 
 /**
