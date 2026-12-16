@@ -281,6 +281,8 @@ async function booked(options: { gift?: boolean; alongside?: People; title?: str
     day: WED,
     slot: options.alongside ? 'pm' : 'am',
     paymentOption: 'deposit_then_balance',
+    startWithinCancellationPeriod: true,
+    earlyStartVersion: 2,
     ...(gift ? { gift: gift.id } : {}),
   });
   expect(started.status).toBe(200);
@@ -321,6 +323,8 @@ async function paidTwice(options: { olderScope?: boolean } = {}) {
       day: WED,
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
     });
     expect(started.status).toBe(200);
     return QuoteCheckoutStarted.parse(await started.json())
