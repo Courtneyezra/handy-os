@@ -661,6 +661,58 @@ describe('the quote agent', () => {
     expect(lost.error).toMatch(/left out a job/);
   });
 
+  it('flags a described boiler the model left off unflagged, words the draft without it, and charges the tap none of its parts', async () => {
+    const tap = {
+      ...ANSWER.lines[0]!,
+      line_key: 'intake-1',
+      description: 'Replace a dripping tap',
+      materials: [],
+    };
+    const answer = {
+      ...ANSWER,
+      lines: [tap],
+      gas_work: false,
+      explanation: 'We will service the boiler and replace the tap.',
+      headline: 'Boiler and tap',
+      job_top_line: 'Boiler serviced and tap replaced',
+      no_catalogue_match: [
+        { line: 'intake-2', material: 'boiler pressure valve', quantity: 1, estimated_unit_cost_pence: 4500 },
+        {
+          line: 'Replace a dripping tap',
+          material: 'tap washer',
+          quantity: 1,
+          estimated_unit_cost_pence: 300,
+        },
+      ],
+    };
+    const searched: string[][] = [];
+    const run = await runQuoteAgent(
+      {
+        brief: {},
+        handyman: 'party:h',
+        address: null,
+        intakeLines: [
+          { lineKey: 'intake-1', title: 'Replace a dripping tap', category: 'plumbing_minor' },
+          { lineKey: 'intake-2', title: 'Service the gas boiler' },
+        ],
+      },
+      {
+        ...tools(),
+        materials_search: async (terms: string[]) => {
+          searched.push(terms);
+          return [];
+        },
+      },
+      new FakeModelClient({ specialist: () => answer }),
+    );
+    expect(run.error).toBeUndefined();
+    const draft = run.draft!;
+    expect(draft.gasWork).toBe(true);
+    expect(`${draft.explanation} ${draft.headline} ${draft.jobTopLine}`).not.toMatch(/boiler|gas/i);
+    expect(draft.lines[0]!.allowances.map((a) => a.name)).toEqual(['tap washer']);
+    expect(searched.flat().join(' ')).not.toMatch(/boiler/);
+  });
+
   it('never drafts gas work as a line, and marks the draft, whatever category the model gave it', () => {
     const answer = (description: string, category: string | null) => ({
       ...ANSWER.lines[0]!,

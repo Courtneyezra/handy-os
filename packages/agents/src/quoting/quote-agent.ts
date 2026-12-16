@@ -539,13 +539,25 @@ const stillTheWork = (earlier: string, drafted: string): boolean => {
  * The words and keys of the answer's gas lines. A part listed for one of them goes with it: it is neither
  * priced nor searched for, and never put on another line.
  */
-const gasLineNames = (lines: readonly { description: string; line_key?: string | null }[]): Set<string> =>
+const gasLineNames = (
+  lines: readonly { description: string; line_key?: string | null }[],
+  intake: readonly { lineKey?: string | null; title: string }[] = [],
+): Set<string> =>
   new Set(
-    lines
-      .filter((line) => namesGasWork(line.description))
-      .flatMap((line) => [line.description.trim().toLowerCase(), (line.line_key ?? '').trim().toLowerCase()])
+    [
+      ...lines
+        .filter((line) => namesGasWork(line.description))
+        .map((line) => [line.description, line.line_key ?? ''] as const),
+      // A described gas job the model left off still has parts listed for it, under its key or its words.
+      ...intake
+        .map((line, index) => [line.title, line.lineKey ?? `intake-${index + 1}`] as const)
+        .filter(([title]) => namesGasWork(title)),
+    ]
+      .flatMap((names) => names.map((name) => name.trim().toLowerCase()))
       .filter(Boolean),
   );
+const intakeNamesGas = (intake: readonly { title: string }[]): boolean =>
+  intake.some((line) => namesGasWork(line.title));
 const gapIsGas = (gap: { line: string }, gone: ReadonlySet<string>): boolean =>
   gone.has(gap.line.trim().toLowerCase()) || namesGasWork(gap.line);
 
@@ -892,10 +904,14 @@ export function settleDraft(
   // Gas work is never a line, whatever category or flag the model gave it: the desk's own gas check takes
   // such a line out and marks the draft, leaving the work beside it to be priced.
   const gasFree = answered.lines.filter((line) => !namesGasWork(line.description));
+  // A described gas job the model left off is gas work out of the draft all the same, flagged or not.
+  const gasDescribed = intakeNamesGas(intakeLines);
   const output: QuoteAgentOutput =
-    gasFree.length === answered.lines.length ? answered : { ...answered, lines: gasFree, gas_work: true };
+    gasFree.length === answered.lines.length && !gasDescribed
+      ? answered
+      : { ...answered, lines: gasFree, gas_work: true };
   // Parts the model listed for a line taken out as gas work go with it, never onto another line.
-  const goneLines = gasLineNames(answered.lines);
+  const goneLines = gasLineNames(answered.lines, intakeLines);
   const standingPrior = prior?.lines.filter((l) => !withdrawn.includes(l.lineKey)) ?? [];
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
@@ -1222,7 +1238,7 @@ export function settleDraft(
     });
   }
   // The model's own words may promise the gas work whether it listed a line for it or only flagged it.
-  const gasOut = gasFree.length !== answered.lines.length || !!answered.gas_work;
+  const gasOut = gasFree.length !== answered.lines.length || !!answered.gas_work || gasDescribed;
   // What is priced, from the settled lines: either-or choices read as one piece of work with its other way.
   const primary = draft.lines.filter((line) => !line.insteadOf);
   const retained = primary
@@ -1316,7 +1332,9 @@ export async function runQuoteAgent(
     // The catalogue the model reads is searched by the words of the job, not the list's first rows.
     const terms = searchTermsOf([
       JSON.stringify(input.brief),
-      ...(input.intakeLines ?? []).map((l) => `${l.title} ${l.detail ?? ''}`),
+      ...(input.intakeLines ?? [])
+        .filter((l) => !namesGasWork(l.title))
+        .map((l) => `${l.title} ${l.detail ?? ''}`),
       input.foundWork?.description ?? '',
     ]);
     const searched = terms.length
@@ -1374,7 +1392,11 @@ export async function runQuoteAgent(
     // are worth one more ask before a part is left as an allowance.
     const gaps = searchTermsOf(
       (res.output?.no_catalogue_match ?? [])
-        .filter((g) => !g.customer_supplies && !gapIsGas(g, gasLineNames(res.output?.lines ?? [])))
+        .filter(
+          (g) =>
+            !g.customer_supplies &&
+            !gapIsGas(g, gasLineNames(res.output?.lines ?? [], input.intakeLines ?? [])),
+        )
         .map((g) => g.material),
     );
     // An answer that raises asbestos is never priced: a second one could leave it out.
@@ -1466,9 +1488,9 @@ export async function runQuoteAgent(
     // Found work may draft no line: it only takes agreed work off, or nothing can be priced until
     // he answers. Once he has, there is no second asking.
     // Gas lines are taken out when the draft is settled, so an answer of only gas work has none left.
-    const goneLines = gasLineNames(res.output.lines);
+    const goneLines = gasLineNames(res.output.lines, input.intakeLines ?? []);
     const gasLines = res.output.lines.filter((line) => namesGasWork(line.description)).length;
-    const gasWork = !!res.output.gas_work || gasLines > 0;
+    const gasWork = !!res.output.gas_work || gasLines > 0 || intakeNamesGas(input.intakeLines ?? []);
     const mayDraftNothing =
       input.foundWork &&
       (gasWork ||
