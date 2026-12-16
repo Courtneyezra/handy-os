@@ -1212,6 +1212,15 @@ describe('lines-refile', () => {
     // A preview never writes over a file that is there.
     await expect(run(new FakeModelClient({}), [])).rejects.toThrow(/already exists/);
 
+    // A preview limited to the first line says how many it left unread, and does not claim nothing is left to do.
+    files.clear();
+    const limited = await run(
+      new FakeModelClient({ specialist: () => ({ gas: true, category: null, subcategories: [] }) }),
+      ['--limit', '1'],
+    );
+    expect(limited.text).toMatch(/\d+ more lines were not read because of --limit/);
+    expect(limited.text).not.toMatch(/^Nothing to change\.$/m);
+
     files.clear();
     const down = await run(new FaultModelClient(new FakeModelClient({}), () => 'provider'), []);
     expect(down.code).toBe(1);

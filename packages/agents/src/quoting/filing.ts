@@ -1,6 +1,6 @@
 /**
  * How the AI files a line of work: to one job category, which sets its price, and to the
- * sub-categories inside it, which only decide who is offered the job. One guide serves the quote
+ * sub-categories inside it, which are meant to decide who is offered the job once matching reads them. One guide serves the quote
  * prompt, the filing eval and the re-file of the moved-over lines, so they cannot drift apart.
  */
 import {

@@ -60,8 +60,9 @@ function mergedJob(mine: ManualQuoteJob, typed: ManualQuoteJob, handys: ManualQu
   if (mine.category !== typed.category) {
     delete merged.extraMinutes;
     delete merged.unitCount;
-    delete merged.subcategories;
   }
+  // Handy's skills were filed to the words and category it was asked about, not to the ones Ben has typed since.
+  if (mine.category !== typed.category || mine.title !== typed.title) delete merged.subcategories;
   for (const key of Object.keys(mine) as (keyof ManualQuoteJob)[])
     if (JSON.stringify(mine[key]) !== JSON.stringify(typed[key])) merged[key] = mine[key];
   return merged as ManualQuoteJob;

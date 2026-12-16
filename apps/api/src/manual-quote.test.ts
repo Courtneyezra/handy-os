@@ -389,7 +389,7 @@ it('brings a job’s Feed post to the work Ben has just quoted, and back again',
   expect(await posted()).not.toContain('kitchen tap');
 });
 
-// Intent: the approved plan's line carry-over: the skills Handy filed a job to stay with the same work
+// Intent: the skills Handy filed a job to stay with the same work
 // through Ben's check and send, and go when he moves the job to another category.
 it('keeps the skills a job was filed to through the desk, and drops them when Ben changes its category', async () => {
   await vettedHandyman();

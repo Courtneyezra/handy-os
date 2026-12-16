@@ -205,7 +205,12 @@ function Details({
           className="hs-field"
           maxLength={MAX_TITLE_LENGTH}
           value={job.title}
-          onChange={(event) => onChange({ ...job, title: event.target.value })}
+          onChange={(event) => {
+            // Handy filed the skills to the words it read; new words are other work until it files them again.
+            const next = { ...job, title: event.target.value };
+            delete next.subcategories;
+            onChange(next);
+          }}
         />
       </label>
       <label className="hq-field">

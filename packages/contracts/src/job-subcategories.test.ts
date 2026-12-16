@@ -1,5 +1,5 @@
 /**
- * The closed list of sub-categories (HAO-869's plan, approved: 81 sub-categories under 27 categories,
+ * The closed list of sub-categories (81 sub-categories under 27 categories,
  * 20 of them split where the skills differ and 7 narrow ones with a single answer).
  */
 import { describe, expect, it } from 'vitest';

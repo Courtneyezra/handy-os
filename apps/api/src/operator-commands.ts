@@ -91,6 +91,8 @@ A command that writes prints what it would change and changes nothing until it i
   handyman-add --name <name> --mobile <number> --base <postcode> --skills <a,b> --radius <miles> [--email <address>] [--confirm]
       Add a handyman as the desk does and print his invitation link. Nothing is sent to him, and he
       is offered no work until he sets his working days. The skills: ${HANDYMAN_SKILLS.join(', ')}
+      A quote for windows, appliances, paving and decking, or garden buildings is also offered to a
+      handyman with the old Other skill until he answers for each of those trades.
   feed-backfill [--confirm]
       Queue every job that has a quote and no post for the handymen's Feed, as a new quote queues
       one. The worker posts them; a job whose customer was erased is left out.
@@ -654,6 +656,8 @@ async function linesRefile(
   say: (line: string) => void,
 ): Promise<number> {
   let decided: z.infer<typeof RefileDecisions>['lines'];
+  // Lines the preview's --limit left unread, and so not in the file it saved.
+  let unread = 0;
   if (request.confirm) {
     if (!deps.readFile) throw new OperatorRefusal('lines-refile cannot read the decisions file here');
     let parsed;
@@ -684,6 +688,7 @@ async function linesRefile(
       return importedLinesToRefile(scope);
     });
     const read = request.limit === null ? lines : lines.slice(0, request.limit);
+    unread = lines.length - read.length;
     decided = [];
     for (const line of read) {
       const filed = await fileLine(client, line.description);
@@ -744,14 +749,17 @@ async function linesRefile(
     );
     return 1;
   }
+  if (unread > 0)
+    say(`  ${unread} more lines were not read because of --limit: run the preview again for them`);
+  const nothing = unread > 0 ? 'Nothing to change in the lines read.' : 'Nothing to change.';
   say(
     request.confirm
       ? tally.refiled + tally.unchanged > 0
         ? 'Done.'
-        : 'Nothing to change.'
+        : nothing
       : tally.refiled + tally.unchanged > 0
         ? `Nothing was changed. Run again with --confirm --decisions ${request.decisions} to make this change.`
-        : 'Nothing to change.',
+        : nothing,
   );
   return 0;
 }

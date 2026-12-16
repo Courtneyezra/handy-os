@@ -74,7 +74,7 @@ import {
 } from '@handy-os/domain';
 import { z } from 'zod';
 import { QUOTE_MODEL, type ModelClient } from '../models/clients';
-import { namesAsbestos, type ApprovedKnowledge, type ModelCallRecord } from '@handy-os/desk';
+import { namesAsbestos, namesGasWork, type ApprovedKnowledge, type ModelCallRecord } from '@handy-os/desk';
 import { knowledgeReference } from '../tools/lead/business-facts';
 import {
   findProductPrice,
@@ -679,6 +679,20 @@ function userPrompt(
 }
 
 /**
+ * One handyman does the whole mount, so the mount takes the skills of the work folded into it. Skills
+ * that are not the mount's own trade, or none at all, leave the mount the whole category: the wider and
+ * safer reading.
+ */
+function mountTakesSkills(mount: DraftLine, extra: readonly string[]): void {
+  if (!mount.subcategories.length) return;
+  const carried = subcategoriesFor(mount.category, extra);
+  mount.subcategories =
+    carried.length && carried.length === extra.length
+      ? [...new Set([...mount.subcategories, ...carried])]
+      : [];
+}
+
+/**
  * A TV mount's cable work and bracket put on its own line (`tvExtraLines`), under the mount's key.
  * A line of an either-or pair is never folded away: the customer keeps it or the other. A mount's
  * extras go on its either-or option too, so keeping that one keeps them. Extra work kept unchanged,
@@ -715,16 +729,7 @@ function foldTvExtras(lines: DraftLine[], inherited: Set<string>, held: Set<stri
       if (inherited.delete(mount.lineKey)) delete mount.extraMinutes;
       mount.extraMinutes = (mount.extraMinutes ?? 0) + extra.minutes;
     }
-    // One handyman does the whole mount, so the mount takes the skills of the work folded into it. Skills
-    // that are not the mount's own trade, or none at all, leave the mount the whole category: the wider
-    // and safer reading.
-    if (mount.subcategories.length) {
-      const carried = subcategoriesFor(mount.category, extra.subcategories);
-      mount.subcategories =
-        carried.length && carried.length === extra.subcategories.length
-          ? [...new Set([...mount.subcategories, ...carried])]
-          : [];
-    }
+    mountTakesSkills(mount, extra.subcategories);
     mount.foldedKeys = [...(mount.foldedKeys ?? []), extra.lineKey];
     delete mount.unchanged;
     mount.hours = mount.quantity = mount.minutes / 60;
@@ -847,7 +852,7 @@ function sameTimeAndParts(line: DraftLine, was: PriorAttemptLine): boolean {
  * attempt. `leftAlone` names the quoted lines the reading of the thread listed under their own titles.
  */
 export function settleDraft(
-  output: QuoteAgentOutput,
+  answered: QuoteAgentOutput,
   catalogue: readonly CatalogueItem[],
   prior: PriorAttempt | null,
   intakeLines: QuoteAgentInput['intakeLines'] = [],
@@ -868,6 +873,11 @@ export function settleDraft(
   | 'surveyNeeded'
   | 'gasWork'
 > {
+  // Gas work is never a line, whatever category or flag the model gave it: the desk's own gas check takes
+  // such a line out and marks the draft, leaving the work beside it to be priced.
+  const gasFree = answered.lines.filter((line) => !namesGasWork(line.description));
+  const output: QuoteAgentOutput =
+    gasFree.length === answered.lines.length ? answered : { ...answered, lines: gasFree, gas_work: true };
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
     string,
@@ -958,7 +968,13 @@ export function settleDraft(
     // An earlier line keeps its skills while it is still that work, whatever sibling the model offers
     // now; a line the model has changed to other work is filed afresh. Held skills never carry to
     // other work just because the model named no category.
-    const keptSkills = sameWork ? subcategoriesAcross(source?.subcategories) : [];
+    // Several trades' skills stay only while the line keeps the category it was filed under; one corrected
+    // to another category keeps just the skills that belong to it.
+    const keptSkills = !sameWork
+      ? []
+      : held === category
+        ? subcategoriesAcross(source?.subcategories)
+        : subcategoriesFor(category, source?.subcategories);
     const subcategories = keptSkills.length ? keptSkills : subcategoriesFor(category, [line.subcategory]);
     // A redraft that says nothing of the extras keeps the ones its line had. The mount itself always
     // takes at least a quarter hour.
@@ -1119,6 +1135,19 @@ export function settleDraft(
     const was = leftAlone.includes(line.lineKey) ? quoted.get(line.lineKey) : undefined;
     if (was && sameTimeAndParts(line, was)) line.unchanged = true;
   }
+  // The prompt makes a TV mount one line, so the cable work the intake listed on its own is covered by the
+  // mount without a line of its own to fold: the mount takes that work's skills too.
+  for (const mount of lines.filter((line) => line.category === 'tv_mounting' && mountsTv(line.description)))
+    for (const [index, intake] of intakeLines.entries()) {
+      if (used.has(intake.lineKey ?? `intake-${index + 1}`)) continue;
+      if (
+        tvExtraLines([
+          { category: 'tv_mounting', description: mount.description },
+          { category: intake.category ?? '', description: intake.title },
+        ]).has(1)
+      )
+        mountTakesSkills(mount, intake.subcategories ?? []);
+    }
   // Trade details are settled first: the question asked below quotes a line's words, which are not a
   // question about a trade detail.
   const draft = assumeTradeDetails({

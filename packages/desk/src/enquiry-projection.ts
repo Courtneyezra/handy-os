@@ -22,6 +22,8 @@ export interface EnquiryWork {
   title: string;
   detail?: string | null;
   category?: string | null;
+  /** The sub-categories the intake filed the line to, kept for the quote agent that drafts it. */
+  subcategories?: readonly string[];
   quantity?: number;
   assumptions?: readonly string[];
   notIncluded?: readonly string[];
@@ -206,6 +208,7 @@ export function projectedWork(work: readonly EnquiryWork[]) {
     lines: work.map((line) => ({
       lineId: line.lineId,
       category: line.category ?? null,
+      ...(line.subcategories?.length ? { subcategories: [...line.subcategories] } : {}),
       title: line.title,
       detail: line.detail ?? null,
       assumptions: line.assumptions ?? [],

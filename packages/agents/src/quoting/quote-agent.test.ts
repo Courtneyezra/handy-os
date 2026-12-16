@@ -242,6 +242,102 @@ describe('the quote agent', () => {
     expect([other.category, other.subcategories]).toEqual(['bathroom_fitting', []]);
   });
 
+  it('keeps a moved-over line’s several trades only while its category stands, not after a correction', () => {
+    const prior = (category: 'electrical_minor' | 'bathroom_fitting', subcategories: string[]) => ({
+      versionNo: 1,
+      lines: [
+        {
+          lineKey: 'line-1',
+          description: 'Replace smoke alarm',
+          category,
+          subcategories,
+          hours: 1,
+          materials: [],
+        },
+      ],
+      openQuestions: [],
+      clarification: null,
+    });
+    const redraft = (answered: string | null, subcategory: string | null) =>
+      settleDraft(
+        {
+          ...ANSWER,
+          lines: [
+            {
+              ...ANSWER.lines[0]!,
+              line_key: 'line-1',
+              description: 'Replace the battery smoke alarm',
+              category: answered,
+              subcategory,
+              materials: [],
+            },
+          ],
+        },
+        [],
+        prior('electrical_minor', ['mains_alarms_doorbells']),
+      ).lines[0]!;
+    // The words now name a battery alarm, which is no longer electrical work: the mains skill goes with the old category.
+    const corrected = redraft('general_fixing', 'hooks_rails');
+    expect([corrected.category, corrected.subcategories]).toEqual(['general_fixing', ['hooks_rails']]);
+  });
+
+  it('gives a one-line TV mount the skills of the cable work the intake listed beside it', () => {
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            line_key: 'intake-1',
+            description: 'Wall mount 55in TV and hide the cables',
+            category: 'tv_mounting',
+            subcategory: 'tv_bracket',
+            materials: [],
+          },
+        ],
+      },
+      [],
+      null,
+      [
+        {
+          lineKey: 'intake-1',
+          title: 'Wall mount 55in TV',
+          category: 'tv_mounting',
+          subcategories: ['tv_bracket'],
+        },
+        {
+          lineKey: 'intake-2',
+          title: 'Hide the TV cables in trunking',
+          category: 'tv_mounting',
+          subcategories: ['tv_cables'],
+        },
+      ],
+    );
+    expect(settled.lines).toHaveLength(1);
+    expect(settled.lines[0]!.subcategories).toEqual(['tv_bracket', 'tv_cables']);
+  });
+
+  it('never drafts gas work as a line, and marks the draft, whatever category the model gave it', () => {
+    const answer = (description: string, category: string | null) => ({
+      ...ANSWER.lines[0]!,
+      line_key: null,
+      description,
+      category,
+      subcategory: null,
+      materials: [],
+    });
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [answer('Service the gas boiler', null), answer('Replace a kitchen tap', 'plumbing_minor')],
+      },
+      [],
+      null,
+    );
+    expect(settled.lines.map((line) => line.description)).toEqual(['Replace a kitchen tap']);
+    expect(settled.gasWork).toBe(true);
+  });
+
   it('keeps the skills the intake filed a line to, so the first draft is not refiled from nothing', () => {
     const settled = settleDraft(
       {

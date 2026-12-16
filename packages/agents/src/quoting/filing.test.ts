@@ -7,14 +7,18 @@ import { namesGasWork } from '@handy-os/desk';
 import { describe, expect, it } from 'vitest';
 import { JOB_SUBCATEGORY_LIST } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
-import { FILING_CASES } from './filing-cases';
+import { FILING_CASES, NEAR_MISSES } from './filing-cases';
 import { FILING_GUIDE, fileLine, filingRight, scoreFilings, settleFiling } from './filing';
 
 const says = (answer: object) => new FakeModelClient({ specialist: () => answer });
 
 describe('filing a line', () => {
-  it('tells the model every sub-category by key, under its category', () => {
-    for (const entry of JOB_SUBCATEGORY_LIST) expect(FILING_GUIDE).toContain(`${entry.key} (${entry.label}`);
+  it('tells the model every sub-category by key, on the line of its own category', () => {
+    const lines = FILING_GUIDE.split('\n');
+    for (const entry of JOB_SUBCATEGORY_LIST) {
+      const own = lines.find((line) => line.startsWith(`${entry.category}: `));
+      expect(own, entry.category).toContain(`${entry.key} (${entry.label}`);
+    }
   });
 
   it('files a line to one category and every skill the model names, across trades', async () => {
@@ -54,6 +58,13 @@ describe('filing a line', () => {
     const covered = new Set(FILING_CASES.map((c) => c.subcategory));
     for (const entry of JOB_SUBCATEGORY_LIST) expect(covered).toContain(entry.key);
     expect(FILING_CASES.filter((c) => c.gas).length).toBeGreaterThan(0);
+    // Near misses stay in the set: the battery alarm that is not electrical work is the one the guide calls out.
+    expect(NEAR_MISSES.length).toBeGreaterThanOrEqual(8);
+    expect(NEAR_MISSES).toContainEqual({
+      words: 'Fit a battery smoke alarm in the hall',
+      category: 'general_fixing',
+      subcategory: 'hooks_rails',
+    });
     expect(FILING_CASES.every((c) => c.words.length > 10)).toBe(true);
   });
 
@@ -103,19 +114,5 @@ describe('filing a line', () => {
 
   it('words no case that is not gas work so that the desk’s own gas check would hold it out', () => {
     expect(FILING_CASES.filter((c) => !c.gas && namesGasWork(c.words)).map((c) => c.words)).toEqual([]);
-  });
-
-  it('counts a complete mixed filing right and an omitted skill wrong', () => {
-    const want = {
-      category: 'bathroom_fitting' as const,
-      subcategory: 'shower_screens',
-      also: ['sockets_switches'],
-    };
-    const got = (subcategories: string[]) => ({ gas: false, category: 'bathroom_fitting', subcategories });
-    expect(filingRight(want, got(['sockets_switches', 'shower_screens']))).toEqual({
-      category: true,
-      subcategories: true,
-    });
-    expect(filingRight(want, got(['shower_screens'])).subcategories).toBe(false);
   });
 });

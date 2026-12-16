@@ -440,6 +440,10 @@ function HandymanForm({
             {tradeWords(skill)}
           </label>
         ))}
+        <Muted>
+          Until he answers for each, a quote for windows, appliances, paving and decking, or garden buildings
+          is also offered to a handyman who has Unplaced work ticked, even with that trade unticked.
+        </Muted>
       </fieldset>
       <label className="hs-stack">
         Base postcode
