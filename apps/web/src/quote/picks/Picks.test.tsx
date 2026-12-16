@@ -450,8 +450,7 @@ describe('Priority on the instant price', () => {
 });
 
 // The captain: "implement a same day booking feature if we have the capacity". Today is the API's
-// own offer on the instant price, at Priority's price, with the part of today picked and Priority's
-// early-start request.
+// own offer on the instant price, at Priority's price, with the part of today picked.
 describe('today on the instant price', () => {
   const PRIORITY = { totalPence: 23_700, depositPence: 7_100, premiumPence: 3_800, through: '2026-10-08' };
   const TODAY = {

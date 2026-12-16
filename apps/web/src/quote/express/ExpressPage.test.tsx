@@ -18,6 +18,8 @@ import {
   type QuotePageLine,
   type QuotePagePresentation,
   type QuotePageVariation,
+  CANCELLATION_PERIOD_DETAIL,
+  CANCELLATION_PERIOD_TITLE,
   CANCELLATION_PERIOD_WORDS,
 } from '@handy-os/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -280,8 +282,13 @@ describe('the Handy Guarantee', () => {
   });
 
   // The page's two halves are the one sentence the confirmation repeats.
-  it('says the 14 days in the words the confirmation repeats', () => {
-    expect(`${PROMISES.changed_mind.title} ${PROMISES.changed_mind.detail}`).toBe(CANCELLATION_PERIOD_WORDS);
+  it('shows the 14 days on the page in the words the confirmation repeats', async () => {
+    show(expressView({ trust }, { presentation: { fears: 'home' } }));
+    await ready();
+    const row = guarantee().textContent!;
+    expect(row).toContain(CANCELLATION_PERIOD_TITLE);
+    expect(row).toContain(CANCELLATION_PERIOD_DETAIL);
+    expect(`${CANCELLATION_PERIOD_TITLE} ${CANCELLATION_PERIOD_DETAIL}`).toBe(CANCELLATION_PERIOD_WORDS);
   });
 
   it('keeps the 14 days out of the pay sheet', async () => {
