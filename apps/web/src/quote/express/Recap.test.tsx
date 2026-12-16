@@ -209,6 +209,30 @@ describe('the recap’s words', () => {
       'Ready to send to whoever approves and pays',
     ]);
   });
+  // Intent: card-e63af4b7-cue-plan part 3 - the loading screen adds one step for the cue the page
+  // leads with, only where the page shows the same fact, and none in the standard version.
+  it('adds one step for the cue the page leads with, and none for the standard version', () => {
+    const asked = {
+      presentation: { leadWith: 'scope_certainty' as const, concernAnswers: ['reliability' as const] },
+    };
+    expect(recapOf(expressView({}, asked)).steps.at(-1)).toBe('Listed exactly the work your price covers');
+    expect(
+      recapOf(expressView({}, { presentation: { leadWith: 'standard', concernAnswers: [], showProof: [] } }))
+        .steps,
+    ).toEqual(recapOf(expressView({}, {})).steps);
+  });
+  it('says the lower Let us pick price only when the page offers it cheaper', () => {
+    const price = { presentation: { leadWith: 'inclusions' as const } };
+    expect(recapOf(expressView({}, price)).steps.at(-1)).toBe(
+      'Found a lower price if you let us pick the day',
+    );
+    const base = expressView({}, price);
+    const noSaving = {
+      ...base,
+      quote: { ...base.quote!, dateTiers: base.quote!.dateTiers.map((t) => ({ ...t, discountBps: 0 })) },
+    };
+    expect(recapOf(noSaving).steps).not.toContain('Found a lower price if you let us pick the day');
+  });
   it('counts the days it is given, not the quote’s own list', () => {
     const view = expressView();
     expect(recapOf(view, view.dates.slice(0, 1)).steps).toContain('Checked 1 open day');

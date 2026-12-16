@@ -1,4 +1,5 @@
 import type { QuotePageView } from '@handy-os/contracts';
+import { CUE_LINES, cuesOf } from '@handy-os/domain';
 import { dayLabel } from '../format';
 
 /** What the screen before a first-opened quote says, each part read from the quote's own record. */
@@ -27,7 +28,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 /**
  * `dates` are the days the page itself offers (Handy's price brings its own list), so the count
  * agrees with the page that follows. Only things the record shows are said, so a quote with no photos or no payer note simply has fewer
- * steps. It never says who or what priced the quote, nor that anyone is still looking.
+ * steps, and one more for a cue the customer stated. It never says who or what priced the quote, nor that anyone is still looking.
  */
 export function recapOf(view: QuotePageView, dates: QuotePageView['dates'] = view.dates): Recap {
   const window = view.window;
@@ -56,6 +57,22 @@ export function recapOf(view: QuotePageView, dates: QuotePageView['dates'] = vie
   if (dates.length) steps.push(`Checked ${count(dates.length, 'open day', 'open days')}`);
   const payer = view.quote?.presentation.payerNote ?? 'none';
   if (payer !== 'none') steps.push(PAYER_STEP[payer]);
+  // One step for the cue the page leads with, only where the page shows the same fact; none for a
+  // customer in the standard version, whose directives carry no cue.
+  const lines = view.quote?.lines ?? [];
+  const jobs = lines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined).length;
+  const relax = view.quote?.dateTiers.find((tier) => tier.tier === 'relax');
+  const cue = view.quote
+    ? cuesOf(view.quote.presentation, {
+        vetting: Boolean(view.proof?.vetting ?? view.trust?.identity),
+        invoiceRecords: Boolean(view.proof?.invoice_records),
+        proofOfWork: Boolean(view.proof?.proof_of_work),
+        oneVisit: jobs >= 2 && dates.length > 0 && dates.every((day) => !day.slots.includes('full_day')),
+        materialsListed: lines.some((line) => line.materials?.length),
+        lowerPrice: Boolean(relax && relax.discountBps > 0),
+      })[0]
+    : undefined;
+  if (cue) steps.push(CUE_LINES[cue].recap);
   return {
     title: view.customerFirstName ? `${view.customerFirstName}, your quote is ready` : 'Your quote is ready',
     line,

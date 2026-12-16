@@ -95,6 +95,8 @@ import {
   transitionJobStage,
 } from '@handy-os/desk';
 import { loadPaidCheckout } from '@handy-os/money';
+import { CUE_LINES } from '@handy-os/domain';
+import { cueKeysOfVersion } from './cue-lines';
 import { addressesOfParty, isUkNonMobile, repairLandlordStands } from '@handy-os/identity';
 import {
   enqueueJob,
@@ -178,6 +180,12 @@ export interface QuoteMessageFacts {
    * figures and all (the guarantee's "within 12 months", ruling 140).
    */
   approvedWords?: readonly string[];
+  /**
+   * The one fixed line for a cue the customer stated that their quote page answers (`CUE_LINES` in
+   * @handy-os/domain): the composed message says it as written, once. Absent for a customer in the
+   * standard version. The short fixed message, the email and the text carry none.
+   */
+  cueLine?: string;
   /**
    * The last few messages of the chat in the last 24 hours (WhatsApp's window), oldest first, so the message reads
    * as the next one in it. Absent or empty where the chat is not going.
@@ -939,6 +947,7 @@ async function tryQuoteLink(
       approvedWords: input.answer?.trim()
         ? (await approvedKnowledge(scope, input.now ?? new Date())).map((entry) => entry.words)
         : [],
+      cueLine: await cueLineOfVersion(scope, version),
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
       chat: conversation
         ? await recentChat(scope, conversation.conversationId, input.now ?? new Date())
@@ -969,6 +978,7 @@ async function tryQuoteLink(
     updated: prepared.updated,
     answer: input.answer ?? null,
     ...(prepared.approvedWords.length ? { approvedWords: prepared.approvedWords } : {}),
+    ...(prepared.cueLine ? { cueLine: prepared.cueLine } : {}),
     chat: prepared.chat.chat,
     greeted: prepared.chat.greeted,
   };
@@ -1248,4 +1258,13 @@ export async function unsentApprovedVersion(
   if (standing.reissueKind && standing.createdBy === partyActor(standing.customerPartyId)) return null;
   if (await quoteLinkWasSent(scope, standing.id)) return null;
   return { quoteId: standing.quoteId, versionId: standing.id };
+}
+
+/** The message line for the cue the quote page leads with, or undefined where it has none. */
+async function cueLineOfVersion(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+): Promise<string | undefined> {
+  const [lead] = await cueKeysOfVersion(scope, version);
+  return lead ? CUE_LINES[lead].message : undefined;
 }

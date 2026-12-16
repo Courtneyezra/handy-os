@@ -170,9 +170,15 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
   for (const sentence of approved)
     if (!approvedSentencePattern(sentence, '').test(body))
       problems.push(`say the approved words exactly as written: "${sentence}"`);
+  // The cue line is the business's fixed wording, said once as written like the approved words.
+  const cue = facts.cueLine?.trim() ?? '';
+  if (cue) {
+    const said = [...body.matchAll(approvedSentencePattern(cue, 'g'))].length;
+    if (said !== 1) problems.push(`say, as a sentence of its own, once and exactly as written: "${cue}"`);
+  }
   // What the message may say is read from the composer's own words: the call line and the approved
   // words are the business's, said as written.
-  const prose = approved.reduce(
+  const prose = [...approved, ...(cue ? [cue] : [])].reduce(
     (rest, sentence) => rest.replace(approvedSentencePattern(sentence, 'g'), ' '),
     withoutLink
       .replace(facts.callLine ?? '\u0000', ' ')
@@ -261,6 +267,7 @@ Facts the message must carry, in whatever order and words read best:
 - Only when "spoke" is true (they have already spoken to us on the phone): on its own line, "${QUOTE_SPOKE_LINE}" word for word, and nothing else about the call.
 - Only when "callLine" is given: that line, word for word, after the link.
 - A short last line (before any sign-off) inviting questions, in your own words, such as "Any questions, just ask: we're happy to help." Never "don't hesitate".
+- Only when "cueLine" is given: that sentence word for word, as a sentence of its own, once, in a short line after the link. Never reword it, never add to it.
 - Only when "nameQuestion" is given: it is the one question we already asked them for their first name. Keep it as one short question on its own line after the link and the call line, as given or in fresh words, and do not answer it for them.
 When "answer" is given, it is what we had already written on this turn: if it answers a question they asked, keep that answer in a line, in its own words; drop anything else in it (a thanks, "that's everything we need", any word about the quote coming). When "approvedWords" is given, those sentences of the answer are the business's approved words: keep each one exactly as written, as a sentence of its own, figures and all.
 
@@ -283,6 +290,7 @@ function quoteMessageUser(facts: QuoteMessageFacts, problems: readonly string[])
     ...(facts.spoke && !facts.greeted ? { spoke: true } : {}),
     answer: facts.answer?.trim() || null,
     ...(approved.length ? { approvedWords: approved } : {}),
+    ...(facts.cueLine ? { cueLine: facts.cueLine } : {}),
     greeted: facts.greeted ?? false,
     chat: facts.chat ?? [],
     ...(nameAskIn(facts) ? { nameQuestion: nameAskIn(facts) } : {}),
@@ -340,6 +348,7 @@ export async function composeQuoteMessage(
       facts.callLine ?? '',
       facts.spoke && !facts.greeted ? QUOTE_SPOKE_LINE : '',
       ...approvedSentencesIn(facts),
+      ...(facts.cueLine ? [facts.cueLine] : []),
     ])
       .replace(/\r\n/g, '\n')
       .trim();

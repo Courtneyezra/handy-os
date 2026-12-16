@@ -214,6 +214,48 @@ describe("approved words the desk's answer says", () => {
   });
 });
 
+// Intent: card-e63af4b7-cue-plan part 3 - the quote message carries one fixed cue line, said once as
+// written, and the short fixed message carries none.
+describe('the cue line in the quote message', () => {
+  const cue = "If you're happy for us to choose the day, Let us pick on your quote costs less.";
+  const withCue: QuoteMessageFacts = { ...facts, cueLine: cue };
+  const saying = good.replace(`👉 See your quote: ${link}`, `${cue}\n\n👉 See your quote: ${link}`);
+
+  it('lets the line go as written, though it hints at the cost the rest may not', () => {
+    expect(quoteMessageProblems(saying, withCue)).toEqual([]);
+  });
+
+  it('refuses a message that leaves it out, rewords it or says it twice', () => {
+    const missing = `say, as a sentence of its own, once and exactly as written: "${cue}"`;
+    expect(quoteMessageProblems(good, withCue)).toEqual([missing]);
+    expect(quoteMessageProblems(saying.replace('costs less', 'is cheaper'), withCue)).toContain(missing);
+    expect(quoteMessageProblems(`${saying}\n\n${cue}`, withCue)).toContain(missing);
+  });
+
+  it('still refuses a hint at cost in the words around the line', () => {
+    expect(quoteMessageProblems(saying.replace('is ready.', 'is ready and cheap.'), withCue)).not.toEqual([]);
+    expect(quoteMessageProblems(saying.replace('is ready.', 'is ready, only £120.'), withCue)).not.toEqual(
+      [],
+    );
+  });
+
+  it('hands the model the line and sends it as written; the fixed message carries none', async () => {
+    const users: string[] = [];
+    const client = new FakeModelClient({
+      composer: (call) => {
+        users.push(call.user);
+        return { message: saying };
+      },
+    });
+    expect(await composeQuoteMessage(client, withCue)).toMatchObject({ text: saying, composed: true });
+    expect(JSON.parse(users[0]!).cueLine).toBe(cue);
+    const failing = new FakeModelClient({ composer: () => ({ message: good }) });
+    const out = await composeQuoteMessage(failing, withCue);
+    expect(out.composed).toBe(false);
+    expect(out.text).not.toContain(cue);
+  });
+});
+
 // The captain, 4 Dec 2026: the quote arrives in the agent's own words, following the chat.
 describe('a quote message inside a chat already going', () => {
   const chatting: QuoteMessageFacts = {
