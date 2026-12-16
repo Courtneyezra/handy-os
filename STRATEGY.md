@@ -2,7 +2,7 @@
 
 ## Vision
 
-<!-- vision: author-approved 2026-12-09 -->
+<!-- vision: author-approved 2026-12-16 -->
 
 `handy-os` exists so that a home gets fixed at a fixed price, by a named handyman, on a day that suits, without anyone chasing anyone.
 It serves Handy Services and the people around a repair: the homeowner, the landlord and their tenant, the handyman, Ben who runs operations, and the founder who sets the rules.
@@ -77,6 +77,7 @@ Out of hours, a handyman on call makes a plan home safe in an emergency, at the 
 For a landlord on the plan, the property record also keeps the home's safety papers and reminds them before any run out.
 It serves Nottingham first and opens a new town only when enough handymen there can keep its promises, vetting outside tradesmen on the Feed first.
 Other firms may run on Handy OS once Handy Services runs itself; until then nothing is built only for them.
+The agent drafts the website's pages and dated offers from the paid jobs they bring, and none reaches a customer until the founder approves it.
 Every number the founder sees opens the jobs behind it.
 
 A change aligns when it names the person it serves and what they see, leaves the pounds to the price card, keeps contact on the job, keeps Ben's queue to decisions, raises the share of jobs nobody touches, and is proved by a journey or an eval.
@@ -123,6 +124,7 @@ New people, places and kinds of work.
 - Derby, with outside tradesmen vetted on the Feed first.
 - Multi-trade projects as staged jobs with staged payments, after the landlord service.
 - Other firms running on Handy OS, once Handy Services runs itself.
+- The growth skill: website pages and dated offers drafted for the founder's yes.
 
 ### Where we stand
 
