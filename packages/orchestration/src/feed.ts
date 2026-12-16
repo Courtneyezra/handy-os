@@ -108,7 +108,11 @@ const CUSTOMER_MEDIA = ['customer_photo', 'customer_video'] as const;
 
 // ---------------------------------------------------------------- posting
 
-/** The real time of a finished job: his `arrived` tap to his `complete` tap. Null while it is not finished. */
+/**
+ * The real time of a finished job: the `arrived` tap of whoever finished it to his `complete` tap. A
+ * handyman who gave it back arrived before him, so the last arrival is the one. Null while it is not
+ * finished.
+ */
 async function realTime(
   scope: BusinessScope,
   jobId: string,
@@ -116,16 +120,20 @@ async function realTime(
 ): Promise<{ minutes: number; at: Date } | null> {
   if (progressStep !== 'complete') return null;
   const taps = await scope.tx
-    .select({ key: events.idempotencyKey, at: events.occurredAt })
+    .select({ payload: events.payload, at: events.occurredAt })
     .from(events)
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        inArray(events.idempotencyKey, [`progress:${jobId}:arrived`, `progress:${jobId}:complete`]),
+        eq(events.type, 'job.progress_reported'),
+        eq(events.subjectId, jobId),
       ),
-    );
-  const arrived = taps.find((tap) => tap.key.endsWith(':arrived'))?.at;
-  const complete = taps.find((tap) => tap.key.endsWith(':complete'))?.at;
+    )
+    .orderBy(asc(events.seq));
+  const at = (step: string) =>
+    taps.filter((tap) => (tap.payload as { step: string }).step === step).at(-1)?.at;
+  const arrived = at('arrived');
+  const complete = at('complete');
   if (!arrived || !complete) return null;
   const minutes = Math.round((complete.getTime() - arrived.getTime()) / 60_000);
   return minutes > 0 ? { minutes, at: complete } : null;

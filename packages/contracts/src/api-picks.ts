@@ -57,6 +57,7 @@ export const PICKS_UNAVAILABLE_WHY = [
  *   day_unavailable  his diary cannot take the job that day
  *   closed           the job is not up to claim
  *   not_yours        a drop of a job he does not hold
+ *   finished         a drop of a job he has marked complete: putting it right stays his
  *   asked_today      the customer has already been asked about an earlier time today
  *   outside_hours    customers are asked about an earlier time only in the day
  */
@@ -67,6 +68,7 @@ export const PICKS_HANDYMAN_REFUSALS = [
   'day_unavailable',
   'closed',
   'not_yours',
+  'finished',
   'asked_today',
   'outside_hours',
 ] as const;

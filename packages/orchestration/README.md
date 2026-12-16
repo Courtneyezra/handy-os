@@ -120,7 +120,12 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   `apps/api/src/picks-journeys.test.ts` ("a free time inside 48 hours").
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours he is barred from claiming for a week (`dropClaim`).
-  `dropped-claim`.
+  `dropped-claim`. A job given back after he tapped on my way or arrived stays in progress without
+  his tap (`job.progress_cleared`): another handyman's claim, Ben's assign from its card or Ben's
+  placement gives it to someone else, who taps on my way and arrived for himself. A job he has marked
+  complete is refused as `finished`: putting it right stays his. Proved by
+  `apps/api/src/picks-journeys.test.ts` ("a paid instant job keeps its day") and
+  `apps/api/src/desk-team.test.ts` ("a finished job").
 - **A paid job shows him his pay**, never the price the customer paid (`feedPicksOf`).
 - **The extras a customer added** (key collection, an arrival window) are read from the job's newest
   quote version each time the post is shown (`extrasOf`, `extras` on the post), as their own line. They
