@@ -33,6 +33,18 @@ describe('scrubProperties', () => {
       page_name: '/quote/:token',
     });
   });
+  it('removes the recap link credential from analytics addresses (HAO-568)', () => {
+    const token = 'A'.repeat(44);
+    expect(
+      scrubProperties({
+        $current_url: `https://app.example.invalid/landlord-recap/${token}`,
+        $pathname: `/landlord-recap/${token}`,
+      }),
+    ).toEqual({
+      $current_url: 'https://app.example.invalid/landlord-recap/:token',
+      $pathname: '/landlord-recap/:token',
+    });
+  });
   it('drops an address it cannot read', () => {
     expect(scrubProperties({ $referrer: 'not a url', $browser: 'Safari' })).toEqual({ $browser: 'Safari' });
   });

@@ -4,6 +4,7 @@ import { Card, Chip } from '@handy-os/ui';
 import { Link } from 'wouter';
 import { usePost } from '../../api/hooks';
 import { dateWords, visitDayWords } from '../../visits/words';
+import { RecapStories } from '../RecapStories';
 import { Address } from './Address';
 import { SortedPanel } from './Issues';
 import { money } from './money';
@@ -171,6 +172,7 @@ export function Home({ view }: { view: MyLandlordView }) {
           <p className="hs-mine-sub">Nothing is booked yet.</p>
         )}
       </section>
+      {view.recap && <RecapStories view={view.recap} />}
       <SortedPanel view={view} />
     </div>
   );

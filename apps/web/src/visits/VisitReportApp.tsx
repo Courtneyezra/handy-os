@@ -7,6 +7,7 @@ import { Button, Card, Chip, CustomerPage } from '@handy-os/ui';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
+import { VisitRecapCard } from './VisitRecapCard';
 import { dateWords, monthWords, reportStateWords, STATE_TONE } from './words';
 
 export interface VisitReportAppProps {
@@ -116,6 +117,7 @@ function VisitReport({ token, api }: VisitReportAppProps) {
         )}
         {toPrice && <p>We will send you a price for anything marked as needing work.</p>}
       </header>
+      <VisitRecapCard checks={view.checks} />
       <ul aria-label="What was checked" className="hs-stack">
         {view.checks.map((line, index) => (
           <Row key={index} line={line} />

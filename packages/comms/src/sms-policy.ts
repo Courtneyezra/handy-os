@@ -25,6 +25,7 @@ import {
   LANDLORD_LINK_WORDS,
   HOME_PAPER_WORDS,
   LANDLORD_PLAN_WORDS,
+  LANDLORD_PLAN_RECAP_WORDS,
   LANDLORD_REMINDER_WORDS,
   LANDLORD_VISIT_WORDS,
   TENANT_BOOKED_WORDS,
@@ -176,7 +177,10 @@ export const APPROVED_SMS_TEMPLATES = {
   /** The landlord plan: money taken or not, and leaving, must reach a landlord who is not on WhatsApp. */
   landlord_plan: {
     sender: 'system.notification',
-    matches: (body: string) => Object.values(LANDLORD_PLAN_WORDS).some((words) => renderedFrom(words, body)),
+    matches: (body: string) =>
+      [...Object.values(LANDLORD_PLAN_WORDS), LANDLORD_PLAN_RECAP_WORDS].some((words) =>
+        renderedFrom(words, body),
+      ),
   },
   /** A paper kept for a plan home runs out, or its rental-database entry needs updating. */
   landlord_paper: {

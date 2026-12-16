@@ -6,10 +6,12 @@ import { Link } from 'wouter';
 import { refusalOf, usePost } from '../../api/hooks';
 import { phoneWords } from '../../screens/DeskHandymen';
 import { dateWords } from '../../visits/words';
+import { VisitRecapCard } from '../../visits/VisitRecapCard';
 import { Empty } from '../../ui/states';
 import { AddHomeForm, PasteHomesForm, refusalWords } from '../HomeForms';
 import { HomeFileEditor } from '../HomeFileEditor';
 import { HomeAccess } from '../HomeFileRead';
+import { RecapStories } from '../RecapStories';
 import { Address } from './Address';
 import { HomeIssues } from './Issues';
 import { TodoRepair, TodoVisit, needsYou } from './Home';
@@ -120,7 +122,13 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
           <p className="hs-mine-sub">No other repairs here.</p>
         )}
       </section>
+      {view.recap && (
+        <RecapStories
+          view={{ ...view.recap, homes: view.recap.homes.filter((item) => item.propertyId === propertyId) }}
+        />
+      )}
       <section aria-label="Home visits here" className="hs-stack">
+        {visit?.last && <VisitRecapCard checks={visit.last.checks} />}
         <h2>Home visits</h2>
         {!visit ? (
           <p className="hs-mine-sub">Visits are part of the landlord plan. Add this home under Plan.</p>
