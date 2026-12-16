@@ -165,6 +165,9 @@ export {
   DEFAULT_OFFER_TIMEOUT_MINUTES,
   HAND_BACK_SETTING,
   HAND_BACK_MINUTES_RANGE,
+  readUpkeepScoreEnabled,
+  setUpkeepScoreEnabled,
+  UPKEEP_SCORE_SETTING,
   readHandBackMinutes,
   setHandBackMinutes,
   MatchingSettingError,
@@ -376,15 +379,23 @@ export {
 export { videoForReading } from './video-poster';
 export {
   addVisitRoom,
+  attachRoomVideo,
+  confirmRoomDraft,
   confirmVisitPhoto,
   doVisitWish,
+  confirmVisitVideo,
   finishHomeVisit,
   handymanVisitView,
   openFindingRepair,
   prepareVisitPhoto,
+  prepareVisitVideo,
+  recordRoomDraft,
+  roomClipToRead,
   saveVisitCheck,
+  setVisitUpkeep,
   startHomeVisit,
   visitReport,
+  type RoomClipToRead,
 } from './home-visits';
 export {
   addPaper,

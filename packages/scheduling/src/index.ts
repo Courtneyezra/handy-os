@@ -142,6 +142,7 @@ export {
   planHomeVisit,
   planHomeVisits,
   unbookHomeVisit,
+  clearVisitUpkeep,
   type HomeVisitDay,
   type HomeVisitRow,
 } from './home-visits';

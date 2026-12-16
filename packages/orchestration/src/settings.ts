@@ -202,3 +202,27 @@ export async function readMatchingSettings(scope: BusinessScope): Promise<Matchi
     ),
   };
 }
+
+/** The tenant's upkeep score: off until the business switches it on. A missing or unreadable row is off. */
+export const UPKEEP_SCORE_SETTING = 'visits.upkeep_score_enabled';
+
+export async function readUpkeepScoreEnabled(scope: BusinessScope): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, UPKEEP_SCORE_SETTING)),
+    );
+  return row?.value === true;
+}
+
+export async function setUpkeepScoreEnabled(
+  scope: BusinessScope,
+  enabled: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  if (typeof enabled !== 'boolean')
+    throw new MatchingSettingError(`${UPKEEP_SCORE_SETTING} is true or false`);
+  const { changed } = await writeSetting(scope, { key: UPKEEP_SCORE_SETTING, value: enabled, by });
+  return { changed };
+}

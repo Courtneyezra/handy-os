@@ -9,6 +9,7 @@ import {
   nextHomeVisitDue,
   noticeInTime,
   roomsForLetRooms,
+  suggestedUpkeep,
   visitLineGaps,
   type VisitChecklistLine,
 } from './home-visit';
@@ -85,5 +86,18 @@ describe('a home let room by room (HAO-1043 part 2)', () => {
       'Let room 2',
     ]);
     expect(roomsForLetRooms(['Kitchen', 'Bedroom'], null)).toEqual(['Kitchen', 'Bedroom']);
+  });
+});
+
+describe("the upkeep score a visit suggests (the captain's pick on the landlord plan: the tenant's upkeep, 1 to 5, for the landlord)", () => {
+  it.each<[string, (number | null)[], number | null]>([
+    ['no room gave one', [null, null], null],
+    ['no rooms', [], null],
+    ['one room of 4', [4, null], 4],
+    ['4, 5 and 3 average to 4', [4, 5, 3], 4],
+    ['2 and 3 round up to 3', [2, 3], 3],
+    ['1 and 2 round up to 2', [1, 2], 2],
+  ])('%s', (_, rooms, score) => {
+    expect(suggestedUpkeep(rooms)).toBe(score);
   });
 });

@@ -179,14 +179,21 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   // It replaced `area.districts` (a bare district list) on 26 Nov 2026; nothing reads that key.
   'area.coverage': value('desk'),
 
+  // Off until the business switches it on: the tenant's upkeep score is an evaluation of a person.
+  'visits.upkeep_score_enabled': flag('orchestration'),
   'compliance.marketing_requires_consent': flag('identity'),
   'compliance.retention_enabled': flag('compliance'),
   'compliance.privacy_contact': value('compliance'),
   ...Object.fromEntries(
-    ['call_recording', 'transcript', 'customer_media', 'conversation', 'transient', 'fixture'].map((kind) => [
-      `compliance.retention.${kind}_days`,
-      value('compliance'),
-    ]),
+    [
+      'call_recording',
+      'transcript',
+      'customer_media',
+      'conversation',
+      'transient',
+      'visit_video',
+      'fixture',
+    ].map((kind) => [`compliance.retention.${kind}_days`, value('compliance')]),
   ),
 };
 

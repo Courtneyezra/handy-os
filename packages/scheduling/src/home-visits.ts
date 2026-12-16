@@ -18,7 +18,7 @@ import {
   homeVisitMinutes,
   HOME_VISIT_PLAN_AHEAD_DAYS,
 } from '@handy-os/domain';
-import { and, asc, desc, eq, isNull, lte, sql, type SQLWrapper } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lte, sql, type SQLWrapper } from 'drizzle-orm';
 import { lockDiary } from './bookings';
 import { distanceMiles } from './distance';
 import { capacityOverDays, heldHomeVisits } from './resolver';
@@ -295,6 +295,35 @@ export async function bookHomeVisit(
     idempotencyKey: `home_visit.booked:${visit.id}:${bookingNo}`,
     occurredAt: now,
   });
+}
+
+/** Takes the tenant's score off a visit when they are erased: an evaluation of a person is theirs to have removed. */
+export async function clearVisitUpkeep(
+  scope: BusinessScope,
+  input: { visitId: string; by: Actor },
+  now: Date,
+): Promise<boolean> {
+  const [cleared] = await scope.tx
+    .update(homeVisits)
+    .set({ upkeepScore: null })
+    .where(
+      and(
+        eq(homeVisits.businessId, scope.businessId),
+        eq(homeVisits.id, input.visitId),
+        isNotNull(homeVisits.upkeepScore),
+      ),
+    )
+    .returning({ id: homeVisits.id });
+  if (!cleared) return false;
+  await appendEvent(scope, {
+    type: 'home_visit.upkeep_cleared',
+    actor: input.by,
+    subjectId: input.visitId,
+    payload: {},
+    idempotencyKey: `home_visit.upkeep_cleared:${input.visitId}`,
+    occurredAt: now,
+  });
+  return true;
 }
 
 /** Take a booked visit out of the diary: it waits for a day again. */

@@ -118,6 +118,7 @@ import {
   escalateUnpricedIssue,
   priceVisitFinding,
 } from './home-visit-findings';
+import { readRoomClip } from './home-visit-room';
 import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
@@ -338,6 +339,8 @@ export function queueHandlers({
         throw new Error(`the running-late notice has not gone (${outcome})`);
       return outcome;
     },
+    'home_visit.room_read': (work) =>
+      readRoomClip(db, { businessId: work.businessId }, work.payload, { describe: describeMedia }),
     'home_visit.finding': (work, now) => {
       if (!quoteAgent) throw new Error('the quote agent is not configured');
       return priceVisitFinding(db, { businessId: work.businessId }, work.payload, now, {

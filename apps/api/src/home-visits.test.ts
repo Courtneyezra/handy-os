@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { HOME_VISIT_WALK } from '@handy-os/domain';
 import { eraseParty } from '@handy-os/compliance';
 import {
   API_ROUTES,
@@ -29,10 +30,18 @@ import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore, setMoneySetting } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
-import { sendHomeVisitLateNotice, setContractorProfile, vetHandyman } from '@handy-os/orchestration';
+import {
+  attachRoomVideo,
+  recordRoomDraft,
+  setUpkeepScoreEnabled,
+  sendHomeVisitLateNotice,
+  setContractorProfile,
+  vetHandyman,
+} from '@handy-os/orchestration';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
   bookDueHomeVisits,
+  HomeVisitNotFoundError,
   planHomeVisits,
   sendHomeVisitNotices,
   sendHomeVisitReport,
@@ -225,6 +234,33 @@ async function photo(visitId: string): Promise<string> {
   return granted.documentId;
 }
 
+let clipNo = 0;
+/** A clip up through the three steps the app takes: asked for, put, and put on the room. */
+async function clip(visitId: string, checkId: string, contentType = 'video/mp4'): Promise<string> {
+  const bytes = Uint8Array.from(Buffer.from(`a clip ${clipNo++}`));
+  const granted = await ok<ApiResponse<'handymanVisitVideo'>>(
+    post(
+      'handymanVisitVideo',
+      { visitId },
+      {
+        contentType,
+        byteLength: bytes.byteLength,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      },
+    ),
+  );
+  if (!('uploadUrl' in granted)) throw new Error('a new clip is not stored yet');
+  const put = await built.request(granted.uploadUrl, {
+    method: 'PUT',
+    headers: granted.headers,
+    body: bytes,
+  });
+  expect(put.status).toBeLessThan(300);
+  await ok(post('handymanVisitVideoStored', { visitId, documentId: granted.documentId }));
+  await ok(post('handymanVisitCheckVideo', { visitId, checkId }, { videoId: granted.documentId }));
+  return granted.documentId;
+}
+
 const blank: SaveVisitCheckRequest = {
   state: 'good',
   note: '',
@@ -313,6 +349,8 @@ describe('a home’s visits', () => {
       'Bedroom',
       'Hall and stairs',
       'Outside',
+      // The first visit adds a walk that films where the stopcock, meters, fuse box and boiler are.
+      HOME_VISIT_WALK,
       'Smoke alarms',
       'Carbon monoxide alarm',
       'Signs of damp',
@@ -422,6 +460,7 @@ describe('a home’s visits', () => {
 
     expect(missingNames(await visit(visitId))).toEqual({
       Kitchen: ['answer'],
+      [HOME_VISIT_WALK]: ['answer'],
       Bathroom: ['after_photo'],
       'Signs of damp': ['answer'],
     });
@@ -444,6 +483,7 @@ describe('a home’s visits', () => {
       }),
     );
     await ok(save(visitId, at('Signs of damp'), {}));
+    await ok(save(visitId, at(HOME_VISIT_WALK), { state: 'not_here' }));
     await ok(post('handymanVisitFinish', { visitId }));
 
     const after = await homeOf(home.landlordId);
@@ -494,7 +534,7 @@ describe('a home’s visits', () => {
 });
 
 /** A first visit on the morning of `day`, finished with every room photographed and all found good. */
-async function aFinishedVisit(line: string, day: string, homes?: { alsoEmpty: boolean }) {
+async function aFinishedVisit(line: string, day: string, homes?: { alsoEmpty?: boolean; scored?: boolean }) {
   clock = NOW;
   const home = await aLetHome(line, homes);
   const { visitId } = (await homeOf(home.landlordId)).visits.open!;
@@ -506,7 +546,38 @@ async function aFinishedVisit(line: string, day: string, homes?: { alsoEmpty: bo
   for (const check of (await visit(visitId)).checks) {
     const photoId = check.kind === 'room' ? await photo(visitId) : null;
     if (photoId) taken.push(photoId);
+    // The first room is filmed twice: both clips go when someone is erased, the replaced one too, and so
+    // does Handy's reading of the second.
+    if (check.name === 'Kitchen') {
+      taken.push(await clip(visitId, check.checkId));
+      const second = await clip(visitId, check.checkId);
+      taken.push(second);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        recordRoomDraft(
+          scope,
+          {
+            checkId: check.checkId,
+            draft: {
+              videoId: second,
+              state: 'good',
+              note: '',
+              said: 'Said: all fine.',
+              upkeep: 4,
+              items: [],
+              places: [],
+            },
+          },
+          systemActor('home-visits-test'),
+        ),
+      );
+    }
     await ok(save(visitId, check.checkId, { note: `Seen by the handyman at ${line}`, photoId }));
+  }
+  if (homes?.scored) {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setUpkeepScoreEnabled(scope, true, systemActor('home-visits-test')),
+    );
+    await ok(post('handymanVisitUpkeep', { visitId }, { score: 3 }));
   }
   await ok(post('handymanVisitFinish', { visitId }));
   return { ...home, visitId, taken };
@@ -637,7 +708,9 @@ describe('erasing someone whose home was visited', () => {
   ])(
     'removes the photos and words of a visit when its $who is erased',
     async ({ who, line, day, next: nextDay }) => {
-      const done = await aFinishedVisit(line, day, { alsoEmpty: who === 'landlord' });
+      // Someone else's finished visit, with its clips and photos, is not touched by this erasure.
+      const bystander = await aFinishedVisit(`${line}9`, who === 'landlord' ? '2026-11-11' : '2026-11-13');
+      const done = await aFinishedVisit(line, day, { alsoEmpty: who === 'landlord', scored: true });
       const dueLater = (await homeOf(done.landlordId)).visits.open!.visitId;
       // Booked ahead: the landlord's second home's first visit, or the visited home's next one.
       let booked = dueLater;
@@ -653,6 +726,17 @@ describe('erasing someone whose home was visited', () => {
       );
       const report = `${ORIGIN}${VISIT_REPORT_API_PATH}/${link.url.split('/').at(-1)}`;
       expect(await storedFiles(done.taken)).toBe(done.taken.length);
+      const drafts = () =>
+        t.admin<{ draft: unknown }>(
+          'select draft from home_visit_checks where visit_id = $1 and draft is not null',
+          [done.visitId],
+        );
+      expect(await drafts()).toHaveLength(1);
+      const scores = () =>
+        t.admin<{ upkeep_score: number | null }>('select upkeep_score from home_visits where id = $1', [
+          done.visitId,
+        ]);
+      expect(await scores()).toEqual([{ upkeep_score: 3 }]);
 
       const [person] = await t.admin<{ id: string }>(
         "select party_id as id from party_identifiers where kind = 'phone_e164' and value = $1",
@@ -668,6 +752,10 @@ describe('erasing someone whose home was visited', () => {
       ).toMatchObject({ outcome: 'erased' });
 
       expect(await storedFiles(done.taken)).toBe(0);
+      expect(await storedFiles(bystander.taken)).toBe(bystander.taken.length);
+      expect(await drafts()).toEqual([]);
+      // The tenant's upkeep score goes with them, and a landlord's visit keeps none of it either.
+      expect(await scores()).toEqual([{ upkeep_score: null }]);
       expect(await notesOn(done.visitId)).toEqual([]);
       const statusOf = async (visitId: string) =>
         (await t.admin<{ status: string }>('select status from home_visits where id = $1', [visitId]))[0]!
@@ -798,5 +886,192 @@ describe('a finished visit’s pay', () => {
       404,
       'not_found',
     ]);
+  });
+});
+
+/**
+ * Piece 5 of the approved landlord offer plan (video visit): a clip of each room up to 20 MiB,
+ * Handy's draft confirmed in one tap, and the captain's pick "the tenant's upkeep, 1 to 5, shown to the
+ * landlord". Handy's reading of a clip is the worker's (apps/worker home-visit-room.test.ts): here it
+ * is written as the worker writes it.
+ */
+describe('a room’s clip', () => {
+  it('is drafted, confirmed with one tap and shown with the tenant’s upkeep in the landlord’s report', async () => {
+    clock = NOW;
+    // Off is how a business starts: an earlier test here switched it on.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setUpkeepScoreEnabled(scope, false, systemActor('home-visits-test')),
+    );
+    const home = await aLetHome('91');
+    const { visitId } = (await homeOf(home.landlordId)).visits.open!;
+    await ok(call('ben', 'POST', path('deskBookVisit', { visitId }), { day: '2026-11-17', slot: 'am' }));
+    await notices();
+    clock = new Date('2026-11-17T09:00:00Z');
+    await ok(post('handymanVisitStart', { visitId }));
+    const checks = (await visit(visitId)).checks;
+    const kitchen = checks.find((check) => check.name === 'Kitchen')!;
+
+    // A clip over 20 MiB or not a video is refused before anything is stored; one on an alarm, when attached.
+    expect(
+      (
+        await post(
+          'handymanVisitVideo',
+          { visitId },
+          { contentType: 'video/mp4', byteLength: 20 * 1024 * 1024 + 1, sha256: 'a'.repeat(64) },
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      await refused(
+        post(
+          'handymanVisitVideo',
+          { visitId },
+          { contentType: 'image/jpeg', byteLength: 10, sha256: 'a'.repeat(64) },
+        ),
+      ),
+    ).toEqual([422, 'video_missing']);
+    const alarm = checks.find((check) => check.kind === 'smoke_alarm')!;
+    await expect(clip(visitId, alarm.checkId)).rejects.toThrow();
+
+    const videoId = await clip(visitId, kitchen.checkId);
+    // A draft is nothing until Handy has read the clip, and nothing is filed until it is confirmed.
+    expect(
+      await refused(post('handymanVisitConfirmRoom', { visitId, checkId: kitchen.checkId }, {})),
+    ).toEqual([422, 'no_draft']);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordRoomDraft(
+        scope,
+        {
+          checkId: kitchen.checkId,
+          draft: {
+            videoId,
+            state: 'good',
+            note: '',
+            said: 'Said: all fine.',
+            upkeep: 4,
+            items: [{ item: 'Hob', make: 'Bosch', model: '', year: null }],
+            places: [],
+          },
+        },
+        systemActor('home-visits-test'),
+      ),
+    );
+    expect((await visit(visitId)).checks.find((check) => check.checkId === kitchen.checkId)!).toMatchObject({
+      state: null,
+      draft: { state: 'good', upkeep: 4 },
+    });
+    await ok(post('handymanVisitConfirmRoom', { visitId, checkId: kitchen.checkId }, {}));
+    // The business has not switched the score on: nothing is suggested and none can be set.
+    expect((await visit(visitId)).upkeep).toEqual({ enabled: false, score: null, suggested: null });
+    expect(await refused(post('handymanVisitUpkeep', { visitId }, { score: 3 }))).toEqual([
+      422,
+      'upkeep_off',
+    ]);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setUpkeepScoreEnabled(scope, true, systemActor('home-visits-test')),
+    );
+    expect((await visit(visitId)).upkeep).toEqual({ enabled: true, score: null, suggested: 4 });
+    expect(await refused(post('handymanVisitUpkeep', { visitId }, { score: 6 }))).toEqual([400, 'invalid']);
+
+    for (const check of checks.filter((each) => each.checkId !== kitchen.checkId))
+      await ok(
+        save(visitId, check.checkId, { photoId: check.kind === 'room' ? await photo(visitId) : null }),
+      );
+    await ok(post('handymanVisitFinish', { visitId }));
+
+    await sendHomeVisitReport(
+      t.db,
+      seeded.first,
+      { visitId, attempt: 1 },
+      { providers, now: () => clock, publicSiteOrigin: APP_ORIGIN },
+    );
+    const token = /\/visit-report\/([A-Za-z0-9_-]{44})/.exec(textsTo(home.landlordPhone).at(-1)!)![1]!;
+    const report = await ok<VisitReportView>(built.request(`${ORIGIN}${VISIT_REPORT_API_PATH}/${token}`));
+    expect(report.upkeep).toBe(4);
+    // Switched off again, the landlord is shown no score, though one was kept.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setUpkeepScoreEnabled(scope, false, systemActor('home-visits-test')),
+    );
+    expect(
+      (await ok<VisitReportView>(built.request(`${ORIGIN}${VISIT_REPORT_API_PATH}/${token}`))).upkeep,
+    ).toBeNull();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setUpkeepScoreEnabled(scope, true, systemActor('home-visits-test')),
+    );
+    const shown = report.checks.find((check) => check.name === 'Kitchen')!;
+    expect((await built.request(shown.video!)).status).toBe(200);
+    // A room with no clip has none to show.
+    expect(report.checks.find((check) => check.name === 'Bedroom')!.video).toBeNull();
+    // The tenant's own text names no score.
+    expect(textsTo(home.tenantPhone).join(' ')).not.toMatch(/upkeep|score/i);
+    expect(textsTo(home.tenantPhone).join(' ')).toContain('We film the rooms, never the people.');
+    const stored = await t.admin<{ kind: string; retention_class: string }>(
+      'select kind, retention_class from documents where id = $1',
+      [videoId],
+    );
+    expect(stored).toEqual([{ kind: 'visit_video', retention_class: 'job_record' }]);
+  });
+
+  it('is filed on a room only when it is this visit’s own clip, uploaded, and the handyman’s own visit', async () => {
+    clock = NOW;
+    const [first, second] = [await aLetHome('93'), await aLetHome('94')];
+    const visits = [] as { visitId: string; kitchen: string }[];
+    for (const [home, slot] of [
+      [first, 'am'],
+      [second, 'pm'],
+    ] as const) {
+      const { visitId } = (await homeOf(home.landlordId)).visits.open!;
+      await ok(call('ben', 'POST', path('deskBookVisit', { visitId }), { day: '2026-11-19', slot }));
+      visits.push({ visitId, kitchen: '' });
+    }
+    await notices();
+    for (const [index, hour] of ['09', '13'].entries()) {
+      clock = new Date(`2026-11-19T${hour}:00:00Z`);
+      await ok(post('handymanVisitStart', { visitId: visits[index]!.visitId }));
+      visits[index]!.kitchen = (await visit(visits[index]!.visitId)).checks.find(
+        (check) => check.name === 'Kitchen',
+      )!.checkId;
+    }
+    const [mine, other] = visits as [(typeof visits)[number], (typeof visits)[number]];
+    const attach = (on: (typeof visits)[number], videoId: string) =>
+      refused(post('handymanVisitCheckVideo', { visitId: on.visitId, checkId: on.kitchen }, { videoId }));
+
+    // A clip asked for and never put is not a clip.
+    const asked = await ok<ApiResponse<'handymanVisitVideo'>>(
+      post(
+        'handymanVisitVideo',
+        { visitId: mine.visitId },
+        { contentType: 'video/mp4', byteLength: 5, sha256: 'b'.repeat(64) },
+      ),
+    );
+    expect(await attach(mine, (asked as { documentId: string }).documentId)).toEqual([422, 'video_missing']);
+    // Nor is a photo of the visit, nor a file that is not there at all.
+    expect(await attach(mine, await photo(mine.visitId))).toEqual([422, 'video_missing']);
+    expect(await attach(mine, '00000000-0000-4000-8000-000000000999')).toEqual([422, 'photo_missing']);
+    // Another visit's clip is not this visit's.
+    const theirs = await clip(other.visitId, other.kitchen);
+    expect(await attach(mine, theirs)).toEqual([422, 'video_missing']);
+    // And the visit of another handyman is not his to film, even with a clip this visit would take:
+    // one stored on another of the visit's rooms, so only the ownership check can refuse it.
+    const spare = (await visit(mine.visitId)).checks.find(
+      (check) => check.checkId !== mine.kitchen && check.name !== HOME_VISIT_WALK,
+    )!;
+    const own = await clip(mine.visitId, spare.checkId);
+    const stranger = '00000000-0000-4000-8000-000000000998';
+    await expect(
+      withBusiness(t.db, seeded.first, (scope) =>
+        attachRoomVideo(
+          scope,
+          { visitId: mine.visitId, partyId: stranger, checkId: mine.kitchen, videoId: own },
+          photos,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(HomeVisitNotFoundError);
+    // Nothing was put on the room by any of it.
+    expect(
+      await t.admin<{ video_id: string | null }>('select video_id from home_visit_checks where id = $1', [
+        mine.kitchen,
+      ]),
+    ).toEqual([{ video_id: null }]);
   });
 });

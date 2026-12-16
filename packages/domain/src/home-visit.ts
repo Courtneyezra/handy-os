@@ -63,6 +63,12 @@ export function roomsForLetRooms(rooms: readonly string[], letRooms: number | nu
   return [...rest.slice(0, place), ...lines, ...rest.slice(place)];
 }
 
+/**
+ * The first visit adds one short walk, filmed like a room, that shows and names where the stopcock,
+ * meters, fuse box and boiler are, for the home's file. It is a room line that gives no upkeep.
+ */
+export const HOME_VISIT_WALK = 'Stopcock, meters, fuse box and boiler';
+
 /** The checks every visit makes beside its rooms, in the order they are walked. */
 export const HOME_VISIT_SAFETY_CHECKS = [
   { kind: 'smoke_alarm', name: 'Smoke alarms' },
@@ -117,4 +123,15 @@ export function nextHomeVisitDue(visited: string): string {
 /** Whether notice sent then is in time for a visit that starts then. */
 export function noticeInTime(sentAt: Date, startsAt: Date): boolean {
   return startsAt.getTime() - sentAt.getTime() >= HOME_VISIT_NOTICE_HOURS * 3_600_000;
+}
+
+/**
+ * The upkeep score a visit suggests: the rounded mean of what each confirmed room's clip showed,
+ * from 1 to 5. Null when no room gave one, so the landlord is never shown a score nobody read.
+ */
+export function suggestedUpkeep(rooms: readonly (number | null)[]): number | null {
+  const read = rooms.filter((score): score is number => score !== null);
+  if (!read.length) return null;
+  const mean = read.reduce((sum, score) => sum + score, 0) / read.length;
+  return Math.min(5, Math.max(1, Math.round(mean)));
 }

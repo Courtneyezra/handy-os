@@ -3,7 +3,10 @@
  * finish. The finish button stays shut while anything is missing, and the page says what.
  */
 import {
+  HOME_PLACE_WORDS,
   HOME_VISIT_REFUSALS,
+  HOME_VISIT_VIDEO_MAX_SECONDS,
+  UPKEEP_SCORES,
   type HandymanVisitView,
   type HomeVisitRefusal,
   type VisitCheck,
@@ -12,17 +15,18 @@ import {
 import { formatPence } from '@handy-os/domain';
 import { Button, Chip } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { uploadVisitPhoto } from '../lib/files';
+import { uploadVisitPhoto, uploadVisitVideo } from '../lib/files';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
 import { SLOT_WORDS, STATE_TONE, visitDayWords } from '../visits/words';
 import { PayAmounts } from './JobMoney';
 import { ukDay } from './handymanWords';
 import { RunningLate } from './RunningLate';
+import { VideoRecorder } from './VideoRecorder';
 
 const CHANGES = ['handymanVisit', 'handymanWork'] as const;
 
@@ -36,6 +40,10 @@ const REFUSED: Readonly<Record<HomeVisitRefusal, string>> = {
   photo_missing: 'A photo did not upload. Take it again.',
   not_finished: 'Something on the checklist is still missing.',
   name_missing: 'Give the room a name that is not on the list already.',
+  video_missing: 'The clip did not upload. Film the room again.',
+  no_draft: 'Handy has not finished reading the clip yet.',
+  no_tenant: 'Nobody lives there, so there is no upkeep to score.',
+  upkeep_off: 'Scoring how a home is kept is not switched on.',
 };
 
 const refusedWords = (error: unknown): string => {
@@ -122,6 +130,87 @@ function PhotoField({
   );
 }
 
+/** A room's narrated clip, and what Handy read in it, for the handyman to confirm in one tap. */
+function RoomClip({ view, check }: { view: HandymanVisitView; check: VisitCheck }) {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  const confirm = usePost(
+    'handymanVisitConfirmRoom',
+    { visitId: view.visitId, checkId: check.checkId },
+    CHANGES,
+  );
+  const [said, setSaid] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const send = (file: File | null) => {
+    if (!file) return;
+    setSending(true);
+    setSaid('Sending the clip');
+    uploadVisitVideo(client, view.visitId, check.checkId, file)
+      .then(
+        () => {
+          setSaid(null);
+          return Promise.all(CHANGES.map((key) => queries.invalidateQueries({ queryKey: [key] })));
+        },
+        () => setSaid('That clip could not be filed. Film the room again.'),
+      )
+      .finally(() => setSending(false));
+  };
+  const { draft, video } = check;
+  return (
+    <div className="hs-stack">
+      <p className="hs-tiny">
+        Film the room and say what you see, up to {HOME_VISIT_VIDEO_MAX_SECONDS} seconds. Film the room, not
+        the people.
+      </p>
+      <VideoRecorder
+        label={`Film ${check.name}`}
+        describedBy={`clip-${check.checkId}`}
+        busy={sending}
+        maxSeconds={HOME_VISIT_VIDEO_MAX_SECONDS}
+        onStart={() => setSaid(null)}
+        onEnd={send}
+      />
+      <span id={`clip-${check.checkId}`} role="status">
+        {said}
+      </span>
+      {video?.url && (
+        <video src={video.url} controls playsInline preload="metadata" aria-label={`Clip of ${check.name}`} />
+      )}
+      {video && !draft && !check.state && <p className="hs-tiny">Handy is reading the clip.</p>}
+      {draft && (
+        <section aria-label={`Handy’s reading of ${check.name}`} className="hs-card hs-stack">
+          <b>Handy’s reading</b>
+          <p>
+            {stateWords('room', draft.state)}
+            {draft.note && `: ${draft.note}`}
+          </p>
+          {draft.places.length > 0 && (
+            <p className="hs-tiny">
+              Where things are:{' '}
+              {draft.places.map((place) => `${HOME_PLACE_WORDS[place.kind]}, ${place.where}`).join('; ')}
+            </p>
+          )}
+          {draft.items.length > 0 && (
+            <p className="hs-tiny">
+              For the home’s file:{' '}
+              {draft.items
+                .map((item) => [item.item, item.make, item.model].filter(Boolean).join(' '))
+                .join(', ')}
+            </p>
+          )}
+          <Button busy={confirm.isPending} onClick={() => confirm.mutate({})}>
+            Confirm {check.name}
+          </Button>
+          {confirm.isError && <p role="alert">{refusedWords(confirm.error)}</p>}
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** How often a clip's reading is looked for while it is awaited. */
+const CLIP_READING_POLL_MS = 4000;
+
 const MINUTE_CHOICES = [5, 10, 15, 20, 30, 45, 60] as const;
 
 function CheckForm({
@@ -158,6 +247,7 @@ function CheckForm({
   };
   return (
     <div className="hs-stack">
+      {check.kind === 'room' && <RoomClip view={view} check={check} />}
       <div role="group" aria-label={`How is ${check.name}`} className="hs-visit-states">
         {statesOf(check.kind).map((each) => (
           <Button
@@ -253,6 +343,36 @@ function WishLine({ visitId, wish }: { visitId: string; wish: HandymanVisitView[
   );
 }
 
+/** How well the tenant looked after the home, 1 to 5. Only the landlord is shown it. */
+function Upkeep({ view }: { view: HandymanVisitView }) {
+  const set = usePost('handymanVisitUpkeep', { visitId: view.visitId }, CHANGES);
+  const chosen = view.upkeep.score ?? view.upkeep.suggested;
+  return (
+    <section aria-label="Tenant upkeep" className="hs-card hs-stack">
+      <b>How well is the home kept?</b>
+      <p className="hs-tiny">
+        1 is poor, 5 is excellent. The landlord sees this score; the tenant does not.
+        {view.upkeep.score === null &&
+          view.upkeep.suggested !== null &&
+          ` Handy suggests ${view.upkeep.suggested}.`}
+      </p>
+      <div role="group" aria-label="Upkeep score" className="hs-visit-states">
+        {UPKEEP_SCORES.map((score) => (
+          <Button
+            key={score}
+            variant={chosen === score ? 'amber' : 'ghost'}
+            aria-pressed={chosen === score}
+            onClick={() => set.mutate({ score })}
+          >
+            {score}
+          </Button>
+        ))}
+      </div>
+      {set.isError && <p role="alert">{refusedWords(set.error)}</p>}
+    </section>
+  );
+}
+
 function Checklist({ view }: { view: HandymanVisitView }) {
   const params = { visitId: view.visitId };
   const room = usePost('handymanVisitRoom', params, CHANGES);
@@ -285,7 +405,12 @@ function Checklist({ view }: { view: HandymanVisitView }) {
               </Chip>
             </button>
             {open === check.checkId && (
-              <CheckForm view={view} check={check} onSaved={() => after(check.checkId)} />
+              <CheckForm
+                key={`${check.checkId}:${check.state}:${check.note}:${check.video?.documentId}`}
+                view={view}
+                check={check}
+                onSaved={() => after(check.checkId)}
+              />
             )}
           </li>
         ))}
@@ -300,6 +425,7 @@ function Checklist({ view }: { view: HandymanVisitView }) {
           </ul>
         </section>
       )}
+      {view.tenants.length > 0 && view.upkeep.enabled && <Upkeep view={view} />}
       <details className="hs-card">
         <summary>Add a room</summary>
         <div className="hs-stack">
@@ -388,6 +514,7 @@ function Finished({ view }: { view: HandymanVisitView }) {
     <>
       <p role="status">Visit finished. The landlord is being sent the report.</p>
       <PayAmounts pay={view.pay} label="This visit pays you" />
+      {view.upkeep.score !== null && <p>Home upkeep scored {view.upkeep.score} of 5 for the landlord.</p>}
       <ul aria-label="Checklist" className="hs-stack">
         {view.checks.map((check) => (
           <li key={check.checkId} className="hs-card hs-stack">
@@ -425,6 +552,14 @@ function VisitRunningLate({ visitId }: { visitId: string }) {
 export function HomeVisit({ visitId }: { visitId: string }) {
   const now = useNow();
   const read = useRoute('handymanVisit', { visitId });
+  const reading = read.data?.checks.some((check) => check.video && !check.draft && !check.state) ?? false;
+  const { refetch } = read;
+  // Handy's reading arrives from the worker, so a clip with no reading and no answer is looked at again.
+  useEffect(() => {
+    if (!reading) return;
+    const timer = setInterval(() => void refetch(), CLIP_READING_POLL_MS);
+    return () => clearInterval(timer);
+  }, [reading, refetch]);
   if (read.isPending) return <Loading label="Loading the visit" />;
   if (read.isError) return <Failed what="this visit" onRetry={() => void read.refetch()} />;
   const view = read.data;

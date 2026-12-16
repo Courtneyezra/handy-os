@@ -952,3 +952,41 @@ describe('what tenants put right or asked for', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('hour is full');
   });
 });
+
+/** The captain's pick for piece 5 of the landlord offer plan: the tenant's upkeep, 1 to 5, shown to the landlord. */
+describe('the last visit on a landlord’s page', () => {
+  const visited = (upkeep: number | null): MyLandlordView => ({
+    ...view,
+    visits: [
+      {
+        propertyId: HOME,
+        address: ADDRESS,
+        open: null,
+        last: {
+          finishedAt: '2026-12-01T10:00:00.000Z',
+          upkeep,
+          checks: [{ kind: 'room', name: 'Kitchen', state: 'good', note: '' }],
+        },
+      },
+    ],
+  });
+
+  it('shows the tenant’s upkeep score, out of five', async () => {
+    renderApp({
+      answers: { ...answer('me', meAs('landlord')), ...answer('myLandlord', visited(4)) },
+      at: '/my-homes/visits',
+    });
+    const list = await screen.findByRole('list', { name: 'Home visits' });
+    expect(within(list).getByText('Upkeep 4 of 5')).toBeInTheDocument();
+  });
+
+  it('shows no score where there is none to show', async () => {
+    renderApp({
+      answers: { ...answer('me', meAs('landlord')), ...answer('myLandlord', visited(null)) },
+      at: '/my-homes/visits',
+    });
+    const list = await screen.findByRole('list', { name: 'Home visits' });
+    expect(within(list).getByText(/Visited/)).toBeInTheDocument();
+    expect(within(list).queryByText(/Upkeep/)).not.toBeInTheDocument();
+  });
+});

@@ -35,6 +35,7 @@ import {
   invoiceOf,
   type Held,
   type JobRow,
+  readUpkeepScoreEnabled,
   signDocumentRead,
   type ObjectStore,
 } from '@handy-os/orchestration';
@@ -280,6 +281,7 @@ async function visitsOf(scope: BusinessScope, held: Held, now: Date): Promise<My
       last: last
         ? {
             finishedAt: last.finishedAt!.toISOString(),
+            upkeep: (await readUpkeepScoreEnabled(scope)) ? last.upkeepScore : null,
             checks: checks.flatMap(({ kind, name, state, note }) =>
               state && state !== 'not_here' ? [{ kind, name, state, note }] : [],
             ),
