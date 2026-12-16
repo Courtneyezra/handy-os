@@ -286,8 +286,10 @@ keeps every request it was asked. It refuses to exist on the production host.
 - **Nothing is filed with HMRC.** No verification call (Ben records HMRC's answer), no monthly
   return (its figures are exported from `cisReturnFor`), no VAT return. The figures those need are in
   the ledger (`vat_control`, `cis_control`) and on the payouts.
-- A refund Ben resolves, or the founder once the job's refunds together pass £250, goes back through
-  the provider's `refundPayment` first. Only when the provider confirms it is it one ledger adjustment
+- A refund Ben resolves, or the founder once a refund Ben chooses to give takes the job's refunds
+  together past £250, goes back through the provider's `refundPayment` first. A refund for a job the
+  desk cancelled has no limit: it asks for what the job was paid and has not had back when it is
+  tried. Only when the provider confirms it is it one ledger adjustment
   (`refundCustomer`): income already taken is reversed first, then anything still held unallocated.
   A refund the provider refuses, or has not yet confirmed, posts nothing.
   The invoice is not voided or reissued. Money that arrives for a checkout already closed is held
