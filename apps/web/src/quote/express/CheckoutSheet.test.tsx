@@ -293,6 +293,24 @@ describe('no press does nothing', () => {
     expect(reported(api, 'book_blocked')).toEqual([]);
   });
 
+  // Intent: HAO-1285, a wallet payment for Priority is sent with no early-start flag.
+  it('books Priority by wallet with no tick and no early-start flag', async () => {
+    const { user, api, wallet } = await onWallet();
+    await user.click(priority());
+    await waitFor(() => expect(footerSum()).toContain('£71'));
+    act(() => {
+      wallet.handlers!.onClick('apple');
+    });
+    await act(async () => {
+      await wallet.handlers!.onApprove(undefined);
+    });
+    expect(api.walletCheckouts).toEqual([
+      expect.objectContaining({ tier: 'priority', day: '2026-10-07', slot: 'am' }),
+    ]);
+    expect(api.walletCheckouts[0]).not.toHaveProperty('startWithinCancellationPeriod');
+    expect(reported(api, 'book_blocked')).toEqual([]);
+  });
+
   it('where only Priority is free, chooses nothing, shows no tick and quotes Priority’s amount', async () => {
     const only = sheetView({
       dates: [],

@@ -9,7 +9,10 @@
  */
 import { EARLY_START_REQUEST, EARLY_START_YES, type Actor, type EarlyStartHow } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, inArray } from 'drizzle-orm';
+import { loadJobBooking } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
+
+import { liveClaimOf, lockJob } from './picks';
 
 const { bookings, jobClaims } = schema;
 
@@ -27,7 +30,7 @@ export interface EarlyStartRecorded {
 /**
  * Keeps the yes on every live booking and claim of the job that holds none, and records an event for
  * each row it writes. A yes said twice, or after an older page's tick, is kept once, as first said.
- * The rows are locked while read, so two requests at once cannot both write.
+ * The job is locked first, so two requests at once cannot both write.
  */
 export async function recordEarlyStartRequest(
   scope: BusinessScope,
@@ -35,22 +38,13 @@ export async function recordEarlyStartRequest(
   now: Date,
 ): Promise<EarlyStartRecorded> {
   const request = { ...earlyStartFor(input.how), requestedAt: now.toISOString() };
-  // A yes already on a row stays as first said, whichever version it is: nothing later may rewrite what she agreed to.
-  const kept = (held: unknown) => !held;
   const done: EarlyStartRecorded = { bookings: 0, claims: 0 };
 
-  const held = await scope.tx
-    .select({ id: bookings.id, earlyStartRequest: bookings.earlyStartRequest })
-    .from(bookings)
-    .where(
-      and(
-        eq(bookings.businessId, scope.businessId),
-        eq(bookings.jobId, input.jobId),
-        inArray(bookings.status, ['held', 'confirmed']),
-      ),
-    )
-    .for('update');
-  for (const booking of held.filter((row) => kept(row.earlyStartRequest))) {
+  // The job lock first, so that a claim or booking being replaced cannot be read stale; then the
+  // one booking and the one live claim the job stands on (change and offer holds are not it).
+  await lockJob(scope, input.jobId);
+  const booking = await loadJobBooking(scope, input.jobId);
+  if (booking && !booking.earlyStartRequest) {
     await scope.tx
       .update(bookings)
       .set({ earlyStartRequest: request })
@@ -67,18 +61,8 @@ export async function recordEarlyStartRequest(
     done.bookings += 1;
   }
 
-  const claims = await scope.tx
-    .select({ id: jobClaims.id, earlyStartRequest: jobClaims.earlyStartRequest })
-    .from(jobClaims)
-    .where(
-      and(
-        eq(jobClaims.businessId, scope.businessId),
-        eq(jobClaims.jobId, input.jobId),
-        inArray(jobClaims.status, ['awaiting_payment', 'open', 'claimed']),
-      ),
-    )
-    .for('update');
-  for (const claim of claims.filter((row) => kept(row.earlyStartRequest))) {
+  const claim = await liveClaimOf(scope, input.jobId);
+  if (claim && !claim.earlyStartRequest) {
     await scope.tx
       .update(jobClaims)
       .set({ earlyStartRequest: request })

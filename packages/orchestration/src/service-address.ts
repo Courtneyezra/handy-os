@@ -46,7 +46,7 @@ import {
   ukDay,
   ukInstant,
 } from '@handy-os/scheduling';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { liveClaimOf, lockJob } from './picks';
 
 const BY = systemActor('service_address');
@@ -182,9 +182,10 @@ async function cardDue(
   const booking = await loadJobBooking(scope, jobId);
   if (
     claim?.priorityThrough ||
-    claim?.earlyStartRequest ||
-    booking?.earlyStartRequest ||
-    (await paidAsPriority(scope, checkoutId))
+    // Only an older page's tick (version 1) says Priority; the later yes comes after paying, to any way.
+    claim?.earlyStartRequest?.version === 1 ||
+    booking?.earlyStartRequest?.version === 1 ||
+    (await paidAsPriority(scope, jobId, checkoutId))
   )
     return now;
   const today = ukDay(now);
@@ -199,7 +200,7 @@ async function cardDue(
  * page's `way_chosen` record kept it. A held Priority booking asks for the address at once, though
  * checkout no longer records an early-start request to say so.
  */
-async function paidAsPriority(scope: BusinessScope, checkoutId: string): Promise<boolean> {
+async function paidAsPriority(scope: BusinessScope, jobId: string, checkoutId: string): Promise<boolean> {
   const [chosen] = await scope.tx
     .select({ id: schema.events.id })
     .from(schema.events)
@@ -207,6 +208,22 @@ async function paidAsPriority(scope: BusinessScope, checkoutId: string): Promise
       and(
         eq(schema.events.businessId, scope.businessId),
         eq(schema.events.type, 'quote_page.interaction'),
+        eq(schema.events.subjectTable, 'quote_versions'),
+        // Only this job's versions, by the subject index, never the business's whole record of the page.
+        inArray(
+          schema.events.subjectId,
+          scope.tx
+            .select({ id: schema.quoteVersions.id })
+            .from(schema.quoteVersions)
+            .innerJoin(
+              schema.quotes,
+              and(
+                eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+                eq(schema.quotes.id, schema.quoteVersions.quoteId),
+              ),
+            )
+            .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, jobId))),
+        ),
         sql`${schema.events.payload}->>'name' = 'way_chosen'`,
         sql`${schema.events.payload}->>'way' = 'priority'`,
         sql`${schema.events.payload}->>'checkoutId' = ${checkoutId}`,

@@ -1065,6 +1065,33 @@ describe('Priority', () => {
     });
   });
 
+  // Intent: HAO-1285, a retry of the same checkout from an older page keeps its tick as version 1.
+  it('keeps an older page’s flag sent on a retry of the checkout already open', async () => {
+    const fixture = await quoted();
+    const priority = (await page(fixture.token)).quote!.dateTiers.find((tier) => tier.tier === 'priority')!;
+    const day = priority.days[0]!;
+    const body = {
+      tier: 'priority',
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    };
+    const first = QuoteCheckoutStarted.parse(
+      await (await post(routes, path('checkout', fixture.token), body)).json(),
+    );
+    expect((await bookingOf(fixture.jobId))!.earlyStartRequest).toBeNull();
+    const retry = QuoteCheckoutStarted.parse(
+      await (
+        await post(routes, path('checkout', fixture.token), { ...body, startWithinCancellationPeriod: true })
+      ).json(),
+    );
+    expect(retry.payUrl).toBe(first.payUrl);
+    expect((await bookingOf(fixture.jobId))!.earlyStartRequest).toMatchObject({
+      version: 1,
+      how: 'older_page',
+    });
+  });
+
   it('keeps the flag of a page opened before checkout stopped asking as version 1', async () => {
     const fixture = await quoted();
     const view = await page(fixture.token);
