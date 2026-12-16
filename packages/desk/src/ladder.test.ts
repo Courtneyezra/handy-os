@@ -389,6 +389,16 @@ describe('the autonomy ladder, read from the decision log', () => {
           verdicts: () => 'unreviewed',
         }),
       );
+      // Cases with no category cannot count toward the pooled window, so they are not offered.
+      await inFirst((scope) =>
+        decide(scope, {
+          count: 2,
+          action: MORE,
+          distinct: true,
+          segment: null,
+          verdicts: () => 'unreviewed',
+        }),
+      );
       await inFirst((scope) =>
         decide(scope, {
           count: 2,

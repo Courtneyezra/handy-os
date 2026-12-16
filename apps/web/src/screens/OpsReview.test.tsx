@@ -142,11 +142,31 @@ it('lets the founder pull up unreviewed threads of one action', async () => {
             canPromote: false,
             canDemote: true,
           },
+          {
+            action: 'quote.auto_send',
+            segment: null,
+            level: 'approve',
+            launchLevel: 'approve',
+            decisions: 5,
+            reviewed: 5,
+            agreementRate: null,
+            uneditedRate: null,
+            editRate: null,
+            rejectRate: null,
+            approvalMinutesMedian: null,
+            highSeverityFailures: 0,
+            promotion: { holds: false, reason: 'Promoted one catalogue item at a time' },
+            canPromote: false,
+            canDemote: true,
+          },
         ],
       }),
       ...answer('opsReviewAction', more, { action: 'propose_close' }),
     },
   });
+  // An action whose all-categories row has no pooled count (catalogue auto-send) is not offered.
+  expect(await screen.findByRole('option', { name: 'propose_close' })).toBeVisible();
+  expect(screen.queryByRole('option', { name: 'quote.auto_send' })).toBeNull();
   await userEvent.selectOptions(await screen.findByLabelText('Action'), 'propose_close');
   expect(await screen.findByRole('button', { name: /fencing · 0 of 2 reviewed/ })).toBeVisible();
   expect(calls.some((call) => call.path.includes('/v1/ops/review/action/propose_close'))).toBe(true);
