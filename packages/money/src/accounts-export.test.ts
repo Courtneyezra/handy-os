@@ -63,6 +63,23 @@ async function pricedInvoice(scope: BusinessScope, business: SeededBusiness) {
 }
 
 const ukDateOf = (at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(at);
+/** Dated `vat.scheme` history, written straight to the record so a switch can sit at a chosen date. */
+async function seedSchemeHistory(businessId: string, changes: [at: string, scheme: string][]) {
+  await t.admin('SET session_replication_role = replica');
+  const [setting] = await t.admin<{ id: string; version: number }>(
+    `SELECT s.id, coalesce(max(v.version), 0)::int AS version FROM settings s
+     LEFT JOIN setting_versions v ON v.business_id = s.business_id AND v.setting_id = s.id
+     WHERE s.business_id = $1 AND s.key = 'vat.scheme' GROUP BY s.id`,
+    [businessId],
+  );
+  for (const [i, [at, scheme]] of changes.entries())
+    await t.admin(
+      `INSERT INTO setting_versions (id, business_id, setting_id, key, version, value, changed_by, changed_at)
+       VALUES ($1, $2, $3, 'vat.scheme', $4, $5::jsonb, 'system:test', $6)`,
+      [randomUUID(), businessId, setting!.id, setting!.version + i + 1, JSON.stringify(scheme), at],
+    );
+  await t.admin('SET session_replication_role = origin');
+}
 const csvRows = (csv: string) => csv.trimEnd().split('\r\n');
 const ben = () => partyActor(seeded.first.parties.operator);
 
@@ -492,26 +509,30 @@ describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout 
     expect(q2.boxes.purchasesPence).toBe(6_200);
   });
 
-  // The job's customer paid under standard accounting; the ordinary £50 payout was approved after the switch to
-  // Flat Rate, so Notice 700/12 keeps it out of Box 7, and so is its reversal in the next quarter.
-  it('judges an ordinary payout by the scheme when it was approved, not the one the customer paid under', async () => {
+  // The customer paid under standard accounting; the ordinary £50 payout is approved on Flat Rate (1 Jan to 31 May
+  // 2031) and reversed after the switch to standard accounting. Notice 700/12 keeps both legs out of Box 7,
+  // because both follow the scheme at the purchase, not the customer's payment and not the reversal's date.
+  it('judges an ordinary payout and its later reversal by the scheme when it was approved', async () => {
+    await seedSchemeHistory(seeded.second.businessId, [
+      ['2031-01-01T00:00:00Z', 'flat_rate'],
+      ['2031-06-01T00:00:00Z', 'standard'],
+    ]);
     await second(async (scope) => {
       await useVat(scope, 'standard');
       const { jobId } = await signedOffJob(scope, seeded.second, {
-        paidAt: new Date('2029-01-05T12:00:00Z'),
+        paidAt: new Date('2031-02-05T12:00:00Z'),
       });
-      await useVat(scope, 'flat_rate');
       const payout = await approvePayout(scope, {
         jobId,
         contractorPartyId: seeded.second.parties.contractor,
         labourPence: 5_000,
         materialsPence: 0,
-        signedOffAt: new Date('2029-01-20T10:00:00Z'),
+        signedOffAt: new Date('2031-03-20T10:00:00Z'),
         by: TEST,
       });
       await markPayoutPaid(scope, {
         payoutId: payout.payoutId,
-        paidAt: new Date('2029-01-25T10:00:00Z'),
+        paidAt: new Date('2031-03-25T10:00:00Z'),
         provider: 'manual_bank_transfer',
         providerReference: `Handy payout ${payout.payoutId.slice(0, 8)}`,
         by: TEST,
@@ -520,32 +541,30 @@ describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout 
         payoutId: payout.payoutId,
         reason: 'paid_in_error',
         by: partyActor(seeded.second.parties.operator),
-        at: new Date('2029-04-10T10:00:00Z'),
+        at: new Date('2031-08-15T10:00:00Z'),
       });
+      await useVat(scope, 'flat_rate');
     });
-    const q1 = await second((scope) => vatReturnFor(scope, '2029-01-01'));
-    const q2 = await second((scope) => vatReturnFor(scope, '2029-04-01'));
-    expect([q1.boxes.purchasesPence, q2.boxes.purchasesPence]).toEqual([0, 0]);
+    const q1 = await second((scope) => vatReturnFor(scope, '2031-01-01'));
+    const q3 = await second((scope) => vatReturnFor(scope, '2031-07-01'));
+    expect([q1.boxes.purchasesPence, q3.boxes.purchasesPence]).toEqual([0, 0]);
   });
 
-  // Between two real moments the scheme goes flat rate -> standard. A £120 plan receipt is taken in the first and
-  // given back in the second: the refund follows its receipt (-£120 turnover, VAT blank as unknown), not the
-  // scheme on the day it is paid back.
+  // A £120 plan receipt is taken on Flat Rate (10 March 2032) and given back after the switch to standard
+  // accounting (10 August 2032). The refund follows its receipt: -£120 turnover and -£11.40 VAT, with the VAT
+  // charged left blank as unknown for both rows.
   it('takes a plan refund under the scheme of the receipt it gives back', async () => {
-    const sleep = () => new Promise((resolve) => setTimeout(resolve, 15));
-    const before = await second((scope) => vatReturnFor(scope, '2026-10-01'));
-    await second((scope) => useVat(scope, 'flat_rate'));
-    await sleep();
-    const receiptAt = new Date();
-    await sleep();
-    await second((scope) => setMoneySetting(scope, 'vat.scheme', 'standard', TEST));
-    await sleep();
-    const refundAt = new Date();
+    await seedSchemeHistory(seeded.second.businessId, [
+      ['2032-01-01T00:00:00Z', 'flat_rate'],
+      ['2032-06-01T00:00:00Z', 'standard'],
+    ]);
+    const receiptAt = new Date('2032-03-10T10:00:00Z');
+    const refundAt = new Date('2032-08-10T10:00:00Z');
     const ids = await second(async (scope) => {
       const receipt = await postEntry(scope, {
         kind: 'plan_fee',
         occurredAt: receiptAt,
-        taxPoint: ukDateOf(receiptAt),
+        taxPoint: '2032-03-10',
         postings: [debit('provider_clearing', 12_000), credit('vat_control', 1_140), credit('sales', 10_860)],
         by: TEST,
         idempotencyKey: 'plan-receipt-switch',
@@ -553,7 +572,7 @@ describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout 
       const refund = await postEntry(scope, {
         kind: 'plan_fee_refund',
         occurredAt: refundAt,
-        taxPoint: ukDateOf(refundAt),
+        taxPoint: '2032-08-10',
         postings: [credit('provider_clearing', 12_000), debit('vat_control', 1_140), debit('sales', 10_860)],
         by: TEST,
         idempotencyKey: 'plan-refund-switch',
@@ -569,28 +588,27 @@ describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout 
     );
     await t.admin(
       `INSERT INTO landlord_charges (id, business_id, plan_id, period_number, period_start, pence, homes, home_pence, status, provider, provider_reference, paid_at, ledger_entry_id, refund_reference, refunded_at, refund_entry_id)
-       VALUES ($1, $2, $3, 0, '2026-10-01', 12000, '{}', '{}', 'refunded', 'fake', 'plan-ref-1', $4, $5, 'refund-1', $6, $7)`,
+       VALUES ($1, $2, $3, 0, '2032-03-10', 12000, '{}', '{}', 'refunded', 'fake', 'plan-ref-1', $4, $5, 'refund-1', $6, $7)`,
       [randomUUID(), seeded.second.businessId, plan, receiptAt, ids.receipt, refundAt, ids.refund],
     );
     await t.admin('SET session_replication_role = origin');
-    const after = await second((scope) => vatReturnFor(scope, '2026-10-01'));
-    expect([
-      after.boxes.salesPence - before.boxes.salesPence,
-      after.boxes.vatDueOnSalesPence - before.boxes.vatDueOnSalesPence,
-    ]).toEqual([0, 0]);
-    const day = ukDateOf(refundAt);
-    const book = await second((scope) => bookkeepingExportFor(scope, day, day));
-    expect(
-      book.rows
-        .filter((r) => r.type === 'Sale' || r.type === 'Refund')
-        .map((r) => [r.cashPence, r.vatChargedPence]),
-    ).toEqual(
-      expect.arrayContaining([
-        [12_000, null],
-        [-12_000, null],
-      ]),
+    const received = await second((scope) => vatReturnFor(scope, '2032-01-01'));
+    const given = await second((scope) => vatReturnFor(scope, '2032-07-01'));
+    expect([received.boxes.salesPence, received.boxes.vatDueOnSalesPence]).toEqual([12_000, 1_140]);
+    expect([given.boxes.salesPence, given.boxes.vatDueOnSalesPence]).toEqual([-12_000, -1_140]);
+    const book = await second((scope) => bookkeepingExportFor(scope, '2032-03-10', '2032-08-10'));
+    expect(book.rows.map((r) => [r.date, r.type, r.cashPence, r.vatChargedPence])).toEqual([
+      ['2032-03-10', 'Sale', 12_000, null],
+      ['2032-08-10', 'Refund', -12_000, null],
+    ]);
+  });
+
+  it('says in the downloaded return when a scheme could not be proved from the records', async () => {
+    const q = await first((scope) => vatReturnFor(scope, '2025-10-01'));
+    expect(q.schemeBasis).toBe('current_fallback');
+    expect(csvRows(q.csv).at(-1)).toBe(
+      `2025-10-01,2025-12-31,${q.scheme},Warning: some entries have no provable scheme and are read under today's setting,`,
     );
-    await second((scope) => useVat(scope, 'flat_rate'));
   });
 
   // The reversal quarter has no payment, so the reclaim it takes back is read as registered by the payout

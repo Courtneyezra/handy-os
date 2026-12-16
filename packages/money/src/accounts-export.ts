@@ -343,7 +343,7 @@ export interface VatReturn {
   /** The scheme the quarter's payments were taken under, or `mixed` when it changed inside the quarter. */
   scheme: VatScheme | 'mixed';
   schemes: VatScheme[];
-  /** `recorded`: read from the payments of the quarter. `current_fallback`: none recorded, today's setting. */
+  /** `recorded`: every entry's scheme is proved by its payment, its job's payments or the dated history. `current_fallback`: some are not, and are read under today's setting. */
   schemeBasis: 'recorded' | 'current_fallback';
   /** Today's Flat Rate percentage when any of the quarter was on the scheme; the scheme's rate by quarter is not recorded. */
   flatRateBps: number | null;
@@ -442,6 +442,14 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
     ['Box 6 Total value of sales', pounds(boxes.salesPence)],
     ['Box 7 Total value of purchases', pounds(boxes.purchasesPence)],
     ...VAT_RETURN_UNAVAILABLE_BOXES.map((box): [string, string] => [`${box} not supplied`, '']),
+    ...(schemeBasis === 'current_fallback'
+      ? [
+          ["Warning: some entries have no provable scheme and are read under today's setting", ''] as [
+            string,
+            string,
+          ],
+        ]
+      : []),
   ];
   const csv = csvOf([
     ['Period start', 'Period end', 'Scheme', 'Box', 'Pounds'],

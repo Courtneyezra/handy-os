@@ -297,7 +297,7 @@ keeps every request it was asked. It refuses to exist on the production host.
   setting and says so. Box 7 leaves out a purchase approved while on the Flat Rate Scheme unless it
   was reverse-charged, judged by the payout's own reclaim or the scheme when it was approved, and its
   reversal follows it. VAT charged is the invoice's VAT, signed (a standard-rate refund shows the VAT
-  given back) and is blank where only a Flat Rate liability is known. Their limits: quarters are picked by first-of-month start, the Flat Rate percentage is
+  given back) and is blank where only a Flat Rate liability is known. Their limits: a refund of a job paid under two schemes reverses pooled VAT, so it is read under one scheme and VAT charged can carry that pooled amount; a plan receipt is read under the scheme at its provider date, which can differ from the one used when it settled; a payout with no history behind it is read under the quarter's scheme or today's, and the downloaded return carries a warning line whenever any entry is read that way; quarters are picked by first-of-month start, the Flat Rate percentage is
   today's setting, and fees are the ones the provider reported (`recordProviderFee`, read and booked after
   the webhook settles the payment, apart from it: a failed or slow lookup still books the payment and the
   webhook answers 503 so the provider delivers again; a payment taken before that, a fee that
