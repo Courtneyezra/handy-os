@@ -35,7 +35,13 @@ import {
   SignOffHandOffRefusedError,
 } from '@handy-os/desk';
 import { deliveryReported, receiveMessage } from '@handy-os/comms';
-import { createQuoteLink, findQuoteLink, findQuoteLinkForJob } from '@handy-os/quoting';
+import {
+  createQuoteLink,
+  findQuoteLink,
+  findQuoteLinkForJob,
+  newQuoteLinkToken,
+  reissueHeldLink,
+} from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { sendLandlordFinishedNotice } from './landlord-notice';
 import { loadRepairView } from './repair-record';
@@ -826,8 +832,9 @@ describe('who the desk may hand a sign-off to', () => {
 
 describe('a link made before links were checked', () => {
   // Intent: the captain's choice to hold unclear older links until they are checked or reissued.
-  it('is held when its repair cannot be told from an ordinary quote, and renewed once the quote is deliberately sent again', async () => {
+  it('is held when its repair cannot be told from an ordinary quote, and reissued on the desk’s word', async () => {
     const repair = await aRepair(a);
+    let legacyToken = '';
     const quoteId = await as(a, async (scope) => {
       await scope.tx
         .update(schema.jobs)
@@ -846,11 +853,12 @@ describe('a link made before links were checked', () => {
       ]);
       // A link as one made before the check existed: no classification event.
       const linkId = randomUUID();
+      legacyToken = newQuoteLinkToken(scope.businessId);
       await scope.tx.insert(schema.quoteLinks).values({
         id: linkId,
         businessId: scope.businessId,
         quoteId: drafted.quoteId,
-        token: `legacy${linkId.replaceAll('-', '')}`,
+        token: legacyToken,
         createdBy: BY,
       });
       await appendEvent(scope, {
@@ -889,10 +897,17 @@ describe('a link made before links were checked', () => {
     expect(await as(a, (scope) => linkMayAct(scope, repair.jobId, 'sign_off'))).toBe(false);
     // A routine call (a date change, a reply being prepared) neither checks the link nor renews it.
     const routine = await as(a, (scope) => createQuoteLink(scope, { quoteId, by: BY }));
-    expect(routine.token).toMatch(/^legacy/);
+    expect(routine.token).toBe(legacyToken);
     expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(true);
-    // A deliberate send checks it and replaces the token, so a copy sent earlier opens nothing.
-    const sent = await as(a, (scope) => createQuoteLink(scope, { quoteId, by: BY, reissue: true }));
+    // A quote sent again is no check either: the hold stays.
+    expect((await as(a, (scope) => createQuoteLink(scope, { quoteId, by: BY }))).token).toBe(routine.token);
+    expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(true);
+    // Checking it on the desk's word replaces the token, so a copy sent earlier opens nothing.
+    const reissued = await as(a, (scope) =>
+      reissueHeldLink(scope, { jobId: repair.jobId, repair: true, by: BY }),
+    );
+    expect(reissued).not.toBeNull();
+    const sent = { token: reissued! };
     expect(sent.token).not.toBe(routine.token);
     expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(false);
     expect(await as(a, (scope) => findQuoteLink(scope, routine.token))).toBeNull();

@@ -2,7 +2,7 @@ import type { DeskDeps } from '@handy-os/agents';
 import { and, eq } from 'drizzle-orm';
 import { isTenantsRepair, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { loadPaidCheckout } from '@handy-os/money';
-import { createQuoteLink, loadQuoteForJob, quoteLink } from '@handy-os/quoting';
+import { createQuoteLink, findQuoteLinkForJob, loadQuoteForJob, quoteLink } from '@handy-os/quoting';
 import { BookingNotConfirmedError, dateChangePicker } from '@handy-os/scheduling';
 import { jobIdOf } from './quote-draft';
 
@@ -43,7 +43,10 @@ export function dateChangeLane(
         );
       const origin = publicBaseUrl ?? (typeof setting?.value === 'string' ? setting.value : undefined);
       if (!origin) return null;
-      const link = await createQuoteLink(scope, { quoteId: quote.quoteId, by: 'agent:desk' });
+      await createQuoteLink(scope, { quoteId: quote.quoteId, by: 'agent:desk' });
+      // The customer asked: a link that is a successor's after a hand-off is not theirs to be sent.
+      const link = await findQuoteLinkForJob(scope, jobId);
+      if (!link) return null;
       return {
         url: `${quoteLink(link.token, origin)}#change-date`,
         feePence: picker.feePence,

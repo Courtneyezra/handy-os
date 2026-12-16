@@ -269,6 +269,7 @@ export {
   BEFORE_BOOKING,
   businessOfQuoteLinkToken,
   createQuoteLink,
+  reissueHeldLink,
   rotateJobQuoteLinks,
   findQuoteLink,
   findQuoteLinkForJob,

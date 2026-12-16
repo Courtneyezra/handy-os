@@ -2264,17 +2264,23 @@ const repairActionInRequest = new AsyncLocalStorage<RepairAction>();
 /** What `withRepairRight` answers when the request's holder may not take the action now. */
 const REPAIR_DENIED = Symbol('repair_denied');
 
-/** What it answers when the right could not be held in time, so nothing was started: the press can be made again. */
+/** What it answers when no place among the held rights came free in time: nothing was started, so the press can be made again. */
 const REPAIR_BUSY = Symbol('repair_busy');
+
+/** Thrown inside a send's transaction when the request's right has gone; the route answers it as a denial. */
+class RepairRightGoneError extends Error {
+  constructor(readonly refused: typeof REPAIR_DENIED | typeof REPAIR_BUSY = REPAIR_DENIED) {
+    super('the repair right is gone');
+  }
+}
 
 const refusedRight = (refused: typeof REPAIR_DENIED | typeof REPAIR_BUSY, headers: Record<string, string>) =>
   refused === REPAIR_BUSY ? json(503, { error: 'try_again' }, headers) : json(404, NOT_FOUND, headers);
 
 /** Held rights open at once, so they cannot take the whole connection pool from the transactions their work opens. */
 const HELD_RIGHTS_AT_ONCE = 4;
-/** How long a request waits for a place among them, and how long a right is held for one effect, in milliseconds. */
+/** How long a request waits for a place among them, in milliseconds. */
 const HELD_RIGHT_WAIT_MS = 3_000;
-const HELD_RIGHT_FOR_MS = 15_000;
 
 /**
  * What a retained link does to a repair, as the right it takes (`REPAIR_ACTIONS`). A link names no
@@ -2419,7 +2425,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const action = repairActionInRequest.getStore();
     return withQuoteEconomics(deps.db, { businessId }, async (scope) => {
       if (action) {
-        const link = await findQuoteLink(scope, token);
+        const link = await findQuoteLink(scope, token, 'share');
         if (link && !(await repairLinkMayActForSend(scope, link.jobId, action))) return null;
       }
       return work(scope);
@@ -2445,7 +2451,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       heldRights += 1;
       return true;
     }
-    const turn = await new Promise<boolean>((resolve) => {
+    return new Promise<boolean>((resolve) => {
       const wake = () => {
         clearTimeout(timer);
         resolve(true);
@@ -2455,8 +2461,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         resolve(false);
       }, HELD_RIGHT_WAIT_MS);
       waitingForRight.push(wake);
-    });
-    return turn; // a woken waiter inherits the place its predecessor gave up
+    }); // a woken waiter inherits the place its predecessor gave up
   };
   const givePlace = () => {
     const next = waitingForRight.shift();
@@ -2465,52 +2470,60 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   };
 
   /**
-   * Runs an effect that leaves this server (a provider call, an outbound message, a command in a
-   * transaction of its own) while the request's repair right is held: the holder's role rows and the
-   * home's row are share-locked in a transaction kept open for the effect, so a revocation that has
-   * already committed stops the effect and one still to commit waits for it. The wait is bounded three
-   * ways: at most `HELD_RIGHTS_AT_ONCE` rights are held at once, so the pool keeps room for what their
-   * work opens; a request waits `HELD_RIGHT_WAIT_MS` for a place and is then told to try again with
-   * nothing started; and a right is let go after `HELD_RIGHT_FOR_MS` while the effect runs on to its
-   * own recorded outcome, which a retry reads (an unknown provider outcome stays unknown, never
-   * repeated). A token that no longer opens a link is denied, not passed. A request that is no repair
-   * action just runs.
+   * Whether the request's holder may act now, read in `scope`'s transaction with the presented link,
+   * the repair's record (the transfer) and the holder's role and home rows share-locked together, so
+   * a hand-off, a link renewal or a revocation waits for the transaction. A token that opens no link
+   * is denied. A request that is no repair action is allowed.
+   */
+  const repairRightIn = async (scope: BusinessScope, token: string): Promise<boolean> => {
+    const action = repairActionInRequest.getStore();
+    if (!action) return true;
+    await scope.tx.execute(sql`set local lock_timeout = '5s'`);
+    const link = await findQuoteLink(scope, token, 'share');
+    return Boolean(link && (await repairLinkMayActForSend(scope, link.jobId, action)));
+  };
+
+  /** A send's own transaction read the right before sending, and it had gone: the send and what it was part of stop. */
+  const sendGuardedBy = (token: string): GateDeps | null =>
+    deps.notices
+      ? {
+          ...deps.notices,
+          assertCurrent: async (scope) => {
+            await deps.notices?.assertCurrent?.(scope);
+            if (!(await repairRightIn(scope, token))) throw new RepairRightGoneError();
+          },
+        }
+      : null;
+
+  /**
+   * Runs a call that leaves this server and opens no transaction of its own (the payment provider's
+   * initiation, withdrawal or secret) while the request's right is held: the right is read in a
+   * transaction kept open for the call, so a revocation that has already committed stops it and one
+   * still to commit waits for it. At most `HELD_RIGHTS_AT_ONCE` rights are held at once, so the pool
+   * keeps room, and a request that cannot get a place in `HELD_RIGHT_WAIT_MS` gets `REPAIR_BUSY` with
+   * nothing started. A started call is never cut short here: its own timeout ends it, and the caller
+   * records what it returned. A denied or unknown token is `REPAIR_DENIED`. A request that is no
+   * repair action just runs.
    */
   const withRepairRight = async <T>(
     token: string,
     work: () => Promise<T>,
   ): Promise<T | typeof REPAIR_DENIED | typeof REPAIR_BUSY> => {
-    const action = repairActionInRequest.getStore();
-    if (!action) return work();
+    if (!repairActionInRequest.getStore()) return work();
     const businessId = businessOfQuoteLinkToken(token);
     if (!businessId) return REPAIR_DENIED;
-    const check = async (scope: BusinessScope) => {
-      await scope.tx.execute(sql`set local lock_timeout = '5s'`);
-      const link = await findQuoteLink(scope, token);
-      return Boolean(link && (await repairLinkMayActForSend(scope, link.jobId, action)));
-    };
     // One shared connection (the embedded test database) cannot hold a transaction while `work`
     // opens its own; there the right is read once, just before.
     if (sharesOneConnection(deps.db)) {
-      if (!(await withQuoteEconomics(deps.db, { businessId }, check))) return REPAIR_DENIED;
+      if (!(await withQuoteEconomics(deps.db, { businessId }, (scope) => repairRightIn(scope, token))))
+        return REPAIR_DENIED;
       return work();
     }
     if (!(await takePlace())) return REPAIR_BUSY;
     try {
-      return await withQuoteEconomics(deps.db, { businessId }, async (scope) => {
-        if (!(await check(scope))) return REPAIR_DENIED;
-        const running = work();
-        let timer: NodeJS.Timeout | undefined;
-        const outcome = await Promise.race([
-          running,
-          new Promise<typeof REPAIR_BUSY>((resolve) => {
-            timer = setTimeout(() => resolve(REPAIR_BUSY), HELD_RIGHT_FOR_MS);
-          }),
-        ]);
-        clearTimeout(timer);
-        if (outcome === REPAIR_BUSY) running.catch(() => undefined);
-        return outcome;
-      });
+      return await withQuoteEconomics(deps.db, { businessId }, async (scope) =>
+        (await repairRightIn(scope, token)) ? work() : REPAIR_DENIED,
+      );
     } finally {
       givePlace();
     }
@@ -3118,9 +3131,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (found.lapsed) return json(409, { error: 'price_expired' }, cors);
     if (!found.hasCard) return json(409, { error: 'no_saved_card' }, cors);
     if (found.ownJob && !tenantPicks && !(day && slot)) return json(409, { error: 'pick_a_day' }, cors);
-    const outcome = await withRepairRight(token, () =>
-      approveWithSavedCard(
-        { db: deps.db, context: { businessId }, provider: payments },
+    // The right is held around the charge itself, the one call here that spends money, so a revocation
+    // that has committed stops it and one still to commit waits for it; the booking before and after it
+    // run on their own transactions.
+    const cards = payments.cards;
+    const guarded = cards && {
+      ...cards,
+      charge: async (input: Parameters<typeof cards.charge>[0]) => {
+        const held = await withRepairRight(token, () => cards.charge(input));
+        if (held === REPAIR_DENIED || held === REPAIR_BUSY) throw new RepairRightGoneError(held);
+        return held;
+      },
+    };
+    let outcome: Awaited<ReturnType<typeof approveWithSavedCard>>;
+    try {
+      outcome = await approveWithSavedCard(
+        { db: deps.db, context: { businessId }, provider: { ...payments, cards: guarded } },
         {
           jobId: found.jobId,
           versionId: found.versionId,
@@ -3128,9 +3154,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...(found.ownJob && day && slot ? { place: { day, slot } } : {}),
         },
         now,
-      ),
-    );
-    if (outcome === REPAIR_DENIED || outcome === REPAIR_BUSY) return refusedRight(outcome, cors);
+      );
+    } catch (error) {
+      if (error instanceof RepairRightGoneError) return refusedRight(error.refused, cors);
+      throw error;
+    }
     if (outcome === 'declined') return json(402, { error: 'card_declined' }, cors);
     if (outcome === 'slot_unavailable') return json(409, { error: 'slot_unavailable' }, cors);
     // Waiting: the card has been asked and the provider's notice will settle it.
@@ -4036,27 +4064,25 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       const template = APPROVED_TEMPLATES.quote_accepted_ack_v1!;
       const name = greetingFirstName(standing.customerName) ?? 'there';
       try {
-        const result = await withRepairRight(token, () =>
-          sendMessage(
-            deps.db,
-            { businessId },
-            {
-              sender: 'system.notification',
-              preparedThrough,
-              approver: systemActor('notification'),
-              toPartyId: standing.customerPartyId,
-              channel: 'whatsapp',
-              body: template.body.replace('{{1}}', name).replace('{{2}}', standing.jobTitle),
-              template: { id: 'quote_accepted_ack_v1', variables: { '1': name, '2': standing.jobTitle } },
-              idempotencyKey: `quote.message_us:${standing.jobId}:${ukDay(now)}`,
-              jobId: standing.jobId,
-            },
-            notices,
-          ),
+        const result = await sendMessage(
+          deps.db,
+          { businessId },
+          {
+            sender: 'system.notification',
+            preparedThrough,
+            approver: systemActor('notification'),
+            toPartyId: standing.customerPartyId,
+            channel: 'whatsapp',
+            body: template.body.replace('{{1}}', name).replace('{{2}}', standing.jobTitle),
+            template: { id: 'quote_accepted_ack_v1', variables: { '1': name, '2': standing.jobTitle } },
+            idempotencyKey: `quote.message_us:${standing.jobId}:${ukDay(now)}`,
+            jobId: standing.jobId,
+          },
+          sendGuardedBy(token) ?? notices,
         );
-        if (result === REPAIR_DENIED || result === REPAIR_BUSY) return refusedRight(result, cors);
         sent = result.outcome === 'sent';
       } catch (error) {
+        if (error instanceof RepairRightGoneError) return refusedRight(error.refused, cors);
         deps.onError?.(error, 'quotes/message-us');
       }
     }
@@ -4126,21 +4152,19 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!standing || !businessId) return json(404, NOT_FOUND, cors);
     const answer = decision === 'accept' ? acceptOrRaiseBelowPaid : declineExtraWork;
     try {
-      const done = await withRepairRight(token, () =>
-        answer(
-          deps.db,
-          { businessId },
-          {
-            jobId: standing.jobId,
-            byPartyId: standing.customerPartyId,
-            extraWorkId: parsed.data.extraWorkId,
-            ...(decision === 'accept' ? { shownLater: parsed.data.later ?? null } : {}),
-          },
-          deps.notices,
-        ),
+      await answer(
+        deps.db,
+        { businessId },
+        {
+          jobId: standing.jobId,
+          byPartyId: standing.customerPartyId,
+          extraWorkId: parsed.data.extraWorkId,
+          ...(decision === 'accept' ? { shownLater: parsed.data.later ?? null } : {}),
+        },
+        sendGuardedBy(token) ?? deps.notices,
       );
-      if (done === REPAIR_DENIED || done === REPAIR_BUSY) return refusedRight(done, cors);
     } catch (error) {
+      if (error instanceof RepairRightGoneError) return refusedRight(error.refused, cors);
       const refused = commandFailure(error);
       if (refused) return json(refused.status, await refused.json(), cors);
       throw error;
@@ -4404,9 +4428,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         ? await inBusinessOf(token, async (scope) => {
             const standing = await standingOf(scope, token);
             if (!standing) return null;
-            // Read in the same transaction as the signing, so the check and the signed link are one reading; a
-            // revocation committing after this read is not prevented, only a short-lived link's reach.
-            if (!(await repairLinkMayAct(scope, standing.jobId, 'see_evidence'))) return null;
+            // `inBusinessOf` has just read the right with the holder's rows share-locked, in this transaction,
+            // so a revocation waits for the signing. The signed address outlives it for its short expiry.
             const [file] = await customerMediaOfJob(scope, standing, documentId);
             const [video] = file ? [] : await extraWorkVideosOfJob(scope, standing.jobId, documentId);
             const found = file ?? video;
@@ -4773,6 +4796,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = 'quotes/customer-media';
         if (!(await linkMayActOnRepair(mine[1]!, 'see_evidence'))) return json(404, NOT_FOUND);
+        repairActionInRequest.enterWith('see_evidence');
         return await customerMedia(mine[1]!, mine[2]!.toLowerCase());
       }
       const member = ROUTES.teamPhoto.exec(pathname);

@@ -47,6 +47,8 @@ import {
 } from '@handy-os/db';
 import {
   isRepairJob,
+  linkNeedsReview,
+  blockFinishedNotice,
   openRepair,
   raiseBelowPaid,
   resolveException,
@@ -354,7 +356,11 @@ export async function completeJob(
     const words = progressWords(job, 'complete');
     // A repair with no tenant is told of its finished work only by the guarded finished-work notice,
     // which a former manager does not receive; this message would go to the job's recorded payer.
-    const guarded = !job.tenantsRepair && (await isRepairJob(scope, input.jobId));
+    const unresolved =
+      !job.tenantsRepair &&
+      !(await isRepairJob(scope, input.jobId)) &&
+      (await linkNeedsReview(scope, input.jobId));
+    const guarded = !job.tenantsRepair && ((await isRepairJob(scope, input.jobId)) || unresolved);
     if (job.progressStep === 'complete' || job.stage === 'done')
       return {
         words,
@@ -493,6 +499,14 @@ export async function completeJob(
         type: 'landlord.finished_notice',
         payload: { jobId: input.jobId },
         dedupeKey: `landlord.finished_notice:${input.jobId}`,
+      });
+    } else if (unresolved) {
+      // A job whose link is held cannot be told apart from a repair whose home changed hands: it is told
+      // nothing, and its sign-off is the desk's until the link is checked.
+      await blockFinishedNotice(scope, {
+        jobId: input.jobId,
+        recipientPartyId: job.customerPartyId,
+        by: systemActor('notification'),
       });
     }
     return {

@@ -887,7 +887,6 @@ async function tryQuoteLink(
     const link = await createQuoteLink(scope, {
       quoteId: input.quoteId,
       by: systemActor('quote'),
-      reissue: true,
     });
     const rules = await houseRulesOf(scope);
     const spoke = await spokeToUs(scope, job.customerPartyId);

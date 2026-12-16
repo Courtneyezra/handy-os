@@ -26,7 +26,12 @@ import { jobContactPartyId, schema, withBusiness, type BusinessScope, type Datab
 import { openException } from '@handy-os/desk';
 import { can, type Principal } from '@handy-os/identity';
 import { paidDayPicker } from '@handy-os/orchestration';
-import { createQuoteLink, loadQuoteForJob, requeueQuoteFollowUps } from '@handy-os/quoting';
+import {
+  createQuoteLink,
+  findQuoteLinkForJob,
+  loadQuoteForJob,
+  requeueQuoteFollowUps,
+} from '@handy-os/quoting';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 
@@ -59,7 +64,10 @@ async function quoteLinkToken(
   quoteLinkUrl: DeskWritingDeps['quoteLinkUrl'],
 ) {
   const quote = quoteLinkUrl && (await loadQuoteForJob(scope, jobId));
-  return quote ? (await createQuoteLink(scope, { quoteId: quote.quoteId, by })).token : null;
+  if (!quote) return null;
+  await createQuoteLink(scope, { quoteId: quote.quoteId, by });
+  // The reply goes to the job's payer: a link that is a successor's after a hand-off is not theirs to be sent.
+  return (await findQuoteLinkForJob(scope, jobId))?.token ?? null;
 }
 
 /** The job of the conversation's case his words land on when no job is named: its latest, open first. */

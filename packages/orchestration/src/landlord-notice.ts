@@ -339,6 +339,8 @@ export async function sendLandlordFinishedNotice(
     if (!job || job.closedAt || job.confirmedAt) return null;
     if (!job.tenantPartyId && !(await isRepairJob(scope, jobId))) return null;
     const record = await openRepair(scope, jobId, notifier);
+    // Held for the whole preparation: the recipient, the denial and the generation are one transfer's, since a hand-off waits.
+    await repairRecordOf(scope, jobId, 'update');
     // The person who holds the sign-off: the one the desk handed it to, else the recorded payer.
     const recipient = (await repairActorOf(scope, jobId)) ?? job.payerPartyId;
     // The link opens the photos and the sign-off, so it goes only to someone who may see them now:

@@ -134,14 +134,17 @@ export function linkMayActForSend(
   jobId: string,
   action: RepairAction,
 ): Promise<boolean> {
-  return linkMayActWith(scope, jobId, action, repairAuthorityForSend);
+  // The transfer (the repair's record) is held with the rows below, so a hand-off waits as a revocation does.
+  return repairRecordOf(scope, jobId, 'share').then(() =>
+    linkMayActWith(scope, jobId, action, repairAuthorityForSend),
+  );
 }
 
 /**
  * A link no one has checked as a repair's, at a home that is not its customer's: made before links
  * were checked, for a landlord-record customer with no tenant and no record, at a home someone else
  * holds. It could be a repair whose home changed hands or an ordinary quote at another's home, and
- * guessing either way is wrong, so it is held until a deliberate send of the quote checks it and renews its token.
+ * guessing either way is wrong, so it is held, however often the quote is sent, until `reissueHeldLink` checks it on the desk's word and renews its token.
  */
 export async function linkNeedsReview(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
