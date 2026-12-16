@@ -306,9 +306,11 @@ import {
   namesAnotherGuaranteePeriod,
 } from '@handy-os/quoting';
 import {
+  addressesOfParty,
   landlordOwnJobOf,
   accessTenantOf,
   noteAccessTenant,
+  recordMarketingConsent,
   recordTenantAtJobHome,
   LandlordRefusedError,
   payerNameOfJob,
@@ -2510,8 +2512,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(409, { error: 'wallet_unavailable' satisfies QuoteCheckoutRefusal }, cors);
 
     const now = clock();
-    return pay(token, inWallet, async (scope) =>
-      withTenantAtHome(
+    return pay(token, inWallet, async (scope) => {
+      const started = await withTenantAtHome(
         scope,
         parsed.data,
         await startCheckout(
@@ -2524,8 +2526,24 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           payments.name === 'stripe',
         ),
         now,
-      ),
-    );
+      );
+      // Recorded in the transaction that holds the date, so a refused checkout records no consent.
+      if (started && parsed.data.marketingConsent)
+        await recordConsentFromPage(scope, started.standing.customerPartyId, started.by);
+      return started;
+    });
+  }
+
+  /** The box ticked on the page: consent on the customer's best address, given on the web form. */
+  async function recordConsentFromPage(scope: BusinessScope, partyId: string, by: Actor): Promise<void> {
+    const [address] = await addressesOfParty(scope, partyId);
+    if (address)
+      await recordMarketingConsent(scope, {
+        identifierId: address.identifierId,
+        partyId,
+        channel: 'form',
+        by,
+      });
   }
 
   /**

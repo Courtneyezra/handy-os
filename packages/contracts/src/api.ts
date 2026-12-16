@@ -3270,6 +3270,11 @@ export const QuoteCheckoutRequest = z
      * provider's script confirms the payment with, in place of a pay page.
      */
     wallet: z.literal(true).optional(),
+    /**
+     * The customer ticked the unticked box that asks for offers and news from Handy Services: their
+     * marketing consent. Absent unless ticked; the box is never ticked for them.
+     */
+    marketingConsent: z.literal(true).optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {
     message: 'a date and a part of the day, or a tier',

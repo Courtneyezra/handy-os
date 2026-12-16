@@ -142,7 +142,7 @@ describe('the sheet opens ready to pay', () => {
     expect(within(pays).getByRole('radio', { name: /today/ })).toBeChecked();
     expect(within(pays).getByRole('radio', { name: /in full/ })).not.toBeChecked();
     expect(priority()).toHaveAttribute('aria-pressed', 'false');
-    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
+    expect(within(sheet()).queryByRole('checkbox', { name: /start within the 14-day/i })).toBeNull();
     // One suggested extra, not ticked; the rest are not offered before paying.
     const adds = within(sheet()).getAllByRole('button', { name: /^(Add|Remove) / });
     expect(adds.map((b) => b.getAttribute('aria-label'))).toEqual(['Add Photo report']);
@@ -245,6 +245,23 @@ describe('the footer pays', () => {
     await user.click(pay);
     await waitFor(() => expect(paid).toEqual([PAY_URL]));
     expect(api.checkouts).toHaveLength(1);
+  });
+
+  it('offers an unticked box for offers and news, and sends consent only when it is ticked', async () => {
+    for (const ticked of [false, true]) {
+      cleanup();
+      const { user, api } = show(sheetView(), { wallet: fakeWallet(null), card: fakeCard('broken') });
+      await ready();
+      await book();
+      const box = within(sheet()).getByRole('checkbox', { name: /offers and news from/ });
+      expect(box).not.toBeChecked();
+      expect(box.closest('label')!.textContent).not.toMatch(/\bAI\b/);
+      if (ticked) await user.click(box);
+      await user.click(await within(sheet()).findByRole('button', { name: `Pay ${PRESET_TODAY} by card` }));
+      await waitFor(() => expect(api.checkouts).toHaveLength(1));
+      if (ticked) expect(api.checkouts[0]).toMatchObject({ marketingConsent: true });
+      else expect(api.checkouts[0]).not.toHaveProperty('marketingConsent');
+    }
   });
 
   it('takes an address first, where paying still needs one', async () => {

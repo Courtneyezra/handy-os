@@ -258,6 +258,8 @@ export interface ChoiceExtras {
   options: readonly ServiceOption[];
   /** The two hours picked for the arrival window extra, when it is added. */
   arrivalWindow?: ArrivalWindowStart | null;
+  /** The customer ticked the box asking for offers and news: sent only when ticked. */
+  marketingConsent?: boolean;
 }
 
 /**
@@ -298,6 +300,7 @@ export function checkoutRequestFor(
     ...(extras.gift ? { gift: extras.gift } : {}),
     ...(extras.options.length ? { options: [...extras.options] } : {}),
     ...(windowFor(choice, extras) ? { arrivalWindow: windowFor(choice, extras)! } : {}),
+    ...(extras.marketingConsent ? { marketingConsent: true as const } : {}),
   };
 }
 

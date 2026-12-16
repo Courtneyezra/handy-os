@@ -62,6 +62,7 @@ import {
   addIdentifier,
   addLandlord,
   createStubAuthProvider,
+  hasMarketingConsent,
   linkLogin,
   loadPrincipal,
 } from '@handy-os/identity';
@@ -1441,6 +1442,33 @@ describe('the price lock', () => {
 });
 
 describe('book and pay in one step', () => {
+  let newcomers = 0;
+  it('records marketing consent only from the ticked box', async () => {
+    const book = async (marketingConsent: true | undefined) => {
+      const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+      const customer = await seedFixtureCustomer(t.db, seeded.first);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        addIdentifier(scope, {
+          partyId: customer,
+          address: { kind: 'phone_e164', value: `+4477009008${String(++newcomers).padStart(2, '0')}` },
+          source: 'test',
+          by: TEST,
+        }),
+      );
+      const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+      await checkout(fixture.token, { ...DEPOSIT, ...(marketingConsent ? { marketingConsent } : {}) });
+      return withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, customer));
+    };
+    expect(await book(undefined)).toBe(false);
+    expect(await book(true)).toBe(true);
+    expect(
+      await one(
+        `select count(*)::int as n, min(c.channel) as channel from consents c where c.kind = 'consent' and c.scope = 'marketing' and c.business_id = $1`,
+        [seeded.first.businessId],
+      ),
+    ).toEqual({ n: 1, channel: 'form' });
+  });
+
   it('holds the date and starts one payment for the deposit', async () => {
     const { handyman, token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);

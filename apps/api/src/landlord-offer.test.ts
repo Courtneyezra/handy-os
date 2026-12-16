@@ -28,6 +28,7 @@ import {
   addLandlord,
   createStubAuthProvider,
   issueLandlordLink,
+  hasMarketingConsent,
   landlordWithPhone,
 } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
@@ -295,6 +296,29 @@ describe('the landlord offer form', () => {
     expect(await answered.json()).toEqual({ ok: true, callFirst: true });
     expect(await landlords()).toBe(before + 1);
     expect(sentTo('+447700900305')).toHaveLength(0);
+  });
+
+  // The unticked box on the sign-up form: consent is recorded only from a tick, never for a bot.
+  describe('the marketing box', () => {
+    const consented = (phone: string, source = seeded.first) =>
+      withBusiness(t.db, source, async (scope) => {
+        const landlord = await landlordWithPhone(scope, phone);
+        return landlord ? hasMarketingConsent(scope, landlord.partyId) : null;
+      });
+
+    it('records consent when ticked and none when not', async () => {
+      await post(form({ mobile: '07700 900381', marketingConsent: true }));
+      await post(form({ mobile: '07700 900382' }));
+      expect(await consented('+447700900381')).toBe(true);
+      expect(await consented('+447700900382')).toBe(false);
+    });
+
+    it('records none from a bot, and none in the other business', async () => {
+      await post(form({ mobile: '07700 900383', marketingConsent: true, elapsedMs: 10 }));
+      expect(await consented('+447700900383')).toBeNull();
+      await post(form({ mobile: '07700 900384', marketingConsent: true }));
+      expect(await consented('+447700900384', seeded.second)).toBeNull();
+    });
   });
 
   it('refuses what is not a phone number, and a business that does not exist', async () => {

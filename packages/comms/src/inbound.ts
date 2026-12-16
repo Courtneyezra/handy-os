@@ -53,6 +53,7 @@ import {
   parsePhone,
   partyArrivedFrom,
   recordFirstTouch,
+  recordMarketingConsent,
   recordOptOut,
   type Address,
   type PartyIdentifier,
@@ -63,6 +64,7 @@ import { officeVoicemailAnswered } from './call-bridge';
 import { callContentAllowed } from './call-content';
 import { conversationOfReplyKey, deskMailboxKey, ensureConversation, noteEmailThread } from './conversations';
 import { MAX_CUSTOMER_MEDIA_BYTES } from './inbound-media';
+import { detectMarketingYes } from './marketing-yes';
 import { detectOptOut } from './opt-out-detect';
 import { liveJobsOf } from './live-jobs';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
@@ -292,13 +294,24 @@ export async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTu
   };
 }
 
-/** Record an opt-out the turn's words were, on the address they arrived on. */
+/** Record an opt-out the turn's words were, or a clear yes to offers, on the address they arrived on. */
 async function recordOptOutIfAsked(
   scope: BusinessScope,
   said: { text: string | null | undefined; from: PartyIdentifier; channel: Channel; turnId: string },
 ): Promise<ConsentScope | null> {
   const match = detectOptOut(said.text);
-  if (!match) return null;
+  if (!match) {
+    // A clear yes to offers is consent, recorded from the turn that gave it (the stop above withdraws it).
+    if (detectMarketingYes(said.text))
+      await recordMarketingConsent(scope, {
+        identifierId: said.from.identifierId,
+        partyId: said.from.partyId,
+        channel: said.channel,
+        turnId: said.turnId,
+        by: partyActor(said.from.partyId),
+      });
+    return null;
+  }
   await recordOptOut(scope, {
     identifierId: said.from.identifierId,
     partyId: said.from.partyId,

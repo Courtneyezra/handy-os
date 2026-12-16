@@ -27,7 +27,7 @@ beforeAll(async () => {
 afterAll(() => vi.unstubAllEnvs());
 
 /** Open the page at this address, fill the form in and send it. */
-async function sendFrom(address: string) {
+async function sendFrom(address: string, ticked = false) {
   const sent: unknown[] = [];
   const counted: unknown[] = [];
   const window = new JSDOM(markup, {
@@ -48,6 +48,8 @@ async function sendFrom(address: string) {
   find('input[name=name]').setAttribute('value', 'Jo Example');
   find('input[name=phone]').setAttribute('value', '07700 900871');
   find('input[name=callFirst]').checked = true;
+  // The box asking for offers starts unticked.
+  if (ticked) find('input[name=marketingConsent]').checked = true;
   find('form').requestSubmit();
   await vi.waitFor(() => expect(counted).toHaveLength(2));
   window.close();
@@ -72,4 +74,13 @@ it('leaves out a from that is no tag, such as a phone number, and counts it as n
     ['landlord_page_view', { variant: 'landlords', from: 'none' }],
     ['landlord_form_sent', { variant: 'landlords', from: 'none' }],
   ]);
+});
+
+it('asks for marketing consent with an unticked box, and sends it only when ticked', async () => {
+  expect(markup).toMatch(/<input type="checkbox" name="marketingConsent" style="width:auto">/);
+  expect(markup).toContain('offers and news from Handy Services. You can stop any time by replying STOP.');
+  expect(markup.toLowerCase()).not.toMatch(/\bai\b/);
+
+  expect((await sendFrom('/landlords')).body).not.toHaveProperty('marketingConsent');
+  expect((await sendFrom('/landlords', true)).body.marketingConsent).toBe(true);
 });

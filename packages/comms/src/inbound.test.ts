@@ -731,6 +731,55 @@ describe('a STOP', () => {
   });
 });
 
+describe('a clear yes to offers in a chat', () => {
+  const live = (partyId: string, business = seeded.first) =>
+    withBusiness(t.db, business, (scope) => hasMarketingConsent(scope, partyId));
+  const consentTurn = (partyId: string) =>
+    t.admin<{ recorded_from_turn_id: string; channel: string }>(
+      `select c.recorded_from_turn_id, c.channel from consents c join party_identifiers i on i.id = c.party_identifier_id where i.party_id = $1 and c.kind = 'consent' and c.scope = 'marketing' and c.lifted_at is null`,
+      [partyId],
+    );
+
+  it('records consent from the turn that said it, and a later stop withdraws it', async () => {
+    const phone = mobile();
+    const yes = await receive(
+      whatsapp(phone, { body: 'Yes please, send me your offers and updates by WhatsApp' }),
+    );
+    if (yes.outcome !== 'recorded') throw Error(yes.outcome);
+    expect(await live(yes.partyId)).toBe(true);
+    expect(await consentTurn(yes.partyId)).toEqual([
+      { recorded_from_turn_id: yes.turnId, channel: 'whatsapp' },
+    ]);
+
+    const stop = await receive(whatsapp(phone, { body: 'STOP' }));
+    if (stop.outcome !== 'recorded') throw Error(stop.outcome);
+    expect(await live(yes.partyId)).toBe(false);
+  });
+
+  it.each([
+    'Yes',
+    'Yes please',
+    'Can you send me your offers?',
+    'Please do not send me offers',
+    'Send me offers but not at weekends',
+    'Maybe send me offers later',
+    'my tap is dripping, please send me an update on the quote',
+  ])('records nothing for %j', async (body) => {
+    const sent = await receive(whatsapp(mobile(), { body }));
+    if (sent.outcome !== 'recorded') throw Error(sent.outcome);
+    expect(await live(sent.partyId)).toBe(false);
+  });
+
+  it('does not reach the same number in the other business', async () => {
+    const phone = mobile();
+    const yes = await receive(whatsapp(phone, { body: 'Yes, keep me posted with your latest offers' }));
+    const other = await receive(whatsapp(phone, {}, seeded.second), seeded.second);
+    if (yes.outcome !== 'recorded' || other.outcome !== 'recorded') throw Error('not recorded');
+    expect(await live(yes.partyId)).toBe(true);
+    expect(await live(other.partyId, seeded.second)).toBe(false);
+  });
+});
+
 describe('an inbound email', () => {
   const email = (over: Partial<ReceivedEmail> = {}): ReceivedEmail => {
     const id = randomUUID();

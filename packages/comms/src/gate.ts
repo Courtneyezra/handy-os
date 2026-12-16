@@ -886,7 +886,7 @@ async function decide(
     );
   if (
     purpose === 'marketing' &&
-    (await marketingNeedsConsent(scope)) &&
+    (entry.requiresMarketingConsent || (await marketingNeedsConsent(scope))) &&
     !(await hasMarketingConsent(scope, message.toPartyId))
   )
     return refuse(

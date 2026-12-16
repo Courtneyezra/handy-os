@@ -613,6 +613,19 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
             </div>
           )}
 
+          {!view.checkout && (
+            <label className="ex-consent ex-marketing">
+              <input
+                type="checkbox"
+                checked={state.marketingConsent}
+                onChange={(event) => state.setMarketingConsent(event.target.checked)}
+              />
+              <span>
+                Send me offers and news from {view.business.name}. You can stop any time by replying STOP.
+              </span>
+            </label>
+          )}
+
           {fieldsDrawn && props.cardPath === 'fields' && !props.address && (
             <section
               ref={cardSection}

@@ -44,6 +44,7 @@ ${field('How many homes?', '<input name="homes" type="number" inputmode="numeric
 ${kind}
 </div>
 <label class="field" style="grid-auto-flow:column;justify-content:start;align-items:center;gap:10px"><input type="checkbox" name="callFirst" style="width:auto"><span>Call me first, before you text me anything</span></label>
+<label class="field" style="grid-auto-flow:column;justify-content:start;align-items:center;gap:10px"><input type="checkbox" name="marketingConsent" style="width:auto"><span>Send me offers and news from Handy Services. You can stop any time by replying STOP.</span></label>
 ${HONEYPOT}
 <button class="btn btn-amber" type="submit">Join the plan</button>
 <p data-status role="status" class="form-status"></p>
@@ -103,6 +104,7 @@ if(!name)return say('Add your name.',true);
 if(!phone)return say('Add your WhatsApp number.',true);
 if(!(homes>=1&&homes<=500))return say('Say how many homes, from 1 to 500.',true);
 var body={submissionId:sid,name:name,mobile:phone,kind:el.kind.value,homes:homes,callFirst:el.callFirst.checked,elapsedMs:Date.now()-opened};
+if(el.marketingConsent.checked)body.marketingConsent=true;
 if(el.hp.value)body.honeypot=el.hp.value;
 if(from)body.from=from;
 button.disabled=true;say('Sending...',false);
