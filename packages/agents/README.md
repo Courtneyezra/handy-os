@@ -439,7 +439,7 @@ below names the test or journey that proves it.
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **The tools and their guards, in code.** `update_brief`, `offer_call`,
   `business_facts`, `check_area`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
-  `record_response`, `propose_slots`, `flag_human`, `escalate`, `record_home_issue` (a tenant's sorted, wish or returned issue, kept on their home; needs a proven contact); no price tool and no media tool:
+  `record_response`, `propose_slots`, `flag_human`, `escalate`, `record_home_issue` (a tenant's sorted, wish or returned issue, kept on their home; needs a proven contact); `set_quote_name` (a name on the quote and invoice that the customer asked for, once a quote exists: their own name replaces the one we hold, any other goes through `setPayerName`, which refuses a tenant's repair and an issued invoice; needs a proven contact); no price tool and no media tool:
   the desk describes each photo or video before the turn and the thread carries the description
   beside its message. Each refuses with a
   reason the model receives: one reply per turn, of at most three bubbles, which a second or third

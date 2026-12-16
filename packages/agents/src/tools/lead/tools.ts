@@ -3195,6 +3195,65 @@ const recordHomeIssue: LeadToolDef<{
   },
 };
 
+const QUOTE_NAME_WHOSE = ['mine', 'someone_elses'] as const;
+
+/** What the customer is told when a name cannot go on the quote: the quote and its link stand as they are. */
+const QUOTE_NAME_REFUSALS: Readonly<Record<string, string>> = {
+  tenant_repair:
+    "this repair's quote is their landlord's, so no name goes on it from here: say we have noted it and the landlord's link stands as it is",
+  invoiced:
+    'the invoice has already been issued with the name it carries, so it cannot change from here: say we have noted it and that Ben can look at it',
+  not_a_name: 'that is not a name: ask what name to put on the quote',
+  not_found: 'there is no job to put it on yet',
+};
+
+const setQuoteName: LeadToolDef<{
+  name: string;
+  whose: (typeof QUOTE_NAME_WHOSE)[number];
+  organisation: boolean;
+  evidence: number;
+}> = {
+  name: 'set_quote_name',
+  description:
+    "Change the name on the customer's quote, when they ask for it (to share it with the owner, a partner or a company). name is exactly as they typed it, evidence the number of their message that gives it. whose is mine when it is their own name (it replaces the name we hold for them) and someone_elses for anyone else's (it becomes the name the quote page greets and the invoice prints; we still talk to the customer, and their own name stays theirs). organisation is true for a company, false for a person. Never ask whose name it is: a name that is not theirs is someone else's. Say it is done only when this returns changed or kept, and point them to the same link they already have, in a sentence of your own: the link does not change.",
+  input: z.strictObject({
+    name: z.string(),
+    whose: z.enum(QUOTE_NAME_WHOSE),
+    organisation: z.boolean(),
+    evidence: z.number().int().positive(),
+  }),
+  precondition: 'contact_identity',
+  async run(args, ctx) {
+    const name = knownName(args.name);
+    if (!name || name.length > 120 || RE_CONTACT_DETAIL.test(name))
+      return refuse('name: the name as the customer typed it, never a placeholder, a number or an address');
+    const source = ctx.leadCase.thread.find((m) => m.n === args.evidence);
+    if (!source || (source.from !== 'customer' && source.from !== 'call'))
+      return refuse('evidence: cite a message the customer said or a call heard, never one of ours');
+    if (!source.text.toLowerCase().includes(name.toLowerCase()))
+      return refuse('name: the cited message must contain the name exactly as typed');
+    if (!ctx.leadCase.quote || !ctx.leadCase.jobId)
+      return refuse(
+        'there is no quote yet: a name asked for before it is quoted is recorded with update_brief',
+      );
+    if (ctx.leadCase.tenantRepair) return refuse(QUOTE_NAME_REFUSALS.tenant_repair!);
+    if (args.whose === 'mine') {
+      ctx.effects.push({ kind: 'customer_name', name });
+      return ok({
+        kept: 'their own name',
+        note: 'say it is done and point them to the same link they already have; the quote page greets by it',
+      });
+    }
+    if (!ctx.ports.nameQuote) return refuse('no name can be put on a quote on this desk');
+    const done = await ctx.ports.nameQuote({ name, organisation: args.organisation });
+    if (!done.ok) return refuse(QUOTE_NAME_REFUSALS[done.reason] ?? QUOTE_NAME_REFUSALS.not_a_name!);
+    return ok({
+      changed: done.changed,
+      note: 'say it is done and point them to the same link they already have, in a sentence of your own: it shows the new name now and needs no new link. We still write to them as before',
+    });
+  },
+};
+
 /** Every lead tool, by name. */
 export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
   update_brief: updateBrief,
@@ -3211,5 +3270,6 @@ export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
   escalate,
   record_home_issue: recordHomeIssue,
   send_homes_link: sendHomesLink,
+  set_quote_name: setQuoteName,
   ...LANDLORD_CHANGE_TOOLS,
 } as unknown as Readonly<Record<LeadTool, LeadToolDef<never>>>;
