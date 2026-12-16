@@ -27,7 +27,8 @@ import { withBusiness } from '@handy-os/db';
 import { ensureBusiness } from '@handy-os/db/production';
 import { createTestDatabase, seedTestBusinesses, type TestDatabase } from '@handy-os/db/testing';
 import { beginGuard, noSpendFlags } from '@handy-os/evals';
-import { cisDeduction, jobWithinCis, pricedLinesOfQuote } from '@handy-os/money';
+import { handymanPayPence, vatWithin } from '@handy-os/domain';
+import { cisDeduction, jobWithinCis, payoutLines, pricedLinesOfQuote } from '@handy-os/money';
 import { quoteAgentTools } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { loadQuoteVersion, recordImportedQuote } from '@handy-os/quoting';
@@ -126,6 +127,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (MODE !== 'live' && MODE !== 'dry') return;
   note('calls', {
+    scope: 'this run only; earlier runs are in their own files',
     count: calls.length,
     pence: calls.reduce((sum, c) => sum + (c.costPence ?? 0), 0),
     errors: calls.filter((c) => c.error).map((c) => c.error),
@@ -147,9 +149,9 @@ proof('the filing proof', () => {
       misses: FILING_CASES.map((c, i) => ({
         words: c.words,
         read: filed[i],
-        right: filingRight(c, filed[i]!),
+        right: c.gas ? { category: filed[i]!.gas, subcategories: filed[i]!.gas } : filingRight(c, filed[i]!),
       }))
-        .filter((m) => (m.right ? !(m.right.category && m.right.subcategories) : true))
+        .filter((m) => !(m.right.category && m.right.subcategories))
         .slice(0, 40),
     });
     expect(score.categoryRight / score.total).toBeGreaterThanOrEqual(0.9);
@@ -213,8 +215,11 @@ proof('the filing proof', () => {
     }
     note('production-prompt', result);
     if (MODE === 'dry') return;
+    for (const [name, got] of Object.entries(result))
+      expect(got, `${name} must draft without an exception`).not.toHaveProperty('failed');
     const lines = (name: string) =>
-      (result[name] as { stored?: { category: string; subcategories: string[] }[] }).stored ?? [];
+      (result[name] as { stored?: { description: string; category: string; subcategories: string[] }[] })
+        .stored ?? [];
     expect(lines('light')[0]).toMatchObject({ category: 'electrical_minor' });
     expect(lines('light')[0]!.subcategories).toContain('light_fittings');
     expect(lines('battery_alarm')[0]!.category).toBe('general_fixing');
@@ -222,6 +227,14 @@ proof('the filing proof', () => {
     // rewrites a combined line and names none, the whole category stands (the wider, safer reading), and
     // a mount is never left holding the bracket skill alone.
     const tvSkills = lines('tv_mount').flatMap((line) => line.subcategories);
+    // A real draft is required: the mount and the cable work must both be there, however many lines carry them.
+    expect(lines('tv_mount').length).toBeGreaterThan(0);
+    expect(lines('tv_mount').some((line) => /mount/i.test(line.description))).toBe(true);
+    expect(
+      lines('tv_mount')
+        .map((line) => line.description)
+        .join(' '),
+    ).toMatch(/cable/i);
     expect(lines('tv_mount').every((line) => line.category === 'tv_mounting')).toBe(true);
     expect(tvSkills.length === 0 || (tvSkills.includes('tv_bracket') && tvSkills.includes('tv_cables'))).toBe(
       true,
@@ -230,6 +243,8 @@ proof('the filing proof', () => {
     expect(JSON.stringify(result.boiler_and_tap)).not.toMatch(/boiler/i);
     expect((result.boiler_and_tap as { gasWork: unknown }).gasWork).toBe(true);
     expect((result.boiler_only as { stored?: unknown }).stored).toBeFalsy();
+    // No draft because the work is gas only, not because a request failed.
+    expect((result.boiler_only as { error: string | null }).error).toMatch(/gas work only/);
   }, 600_000);
 
   it('re-files moved-over lines, leaves every pound and the withholding as it was, and does nothing twice', async () => {
@@ -293,8 +308,24 @@ proof('the filing proof', () => {
       const view = (await withBusiness(t.db, business as never, (scope) => loadQuoteVersion(scope, id)))!;
       const priced = pricedLinesOfQuote(view.lines);
       const labour = priced.filter((p) => p.kind === 'labour').reduce((s, p) => s + p.grossPence, 0);
+      // What the contractor is paid at the agreed 60% share, VAT inside the labour taken out, as the payout reads it.
+      const split = payoutLines(priced);
+      const contractorPay = handymanPayPence({
+        labourPence: split.labourPence,
+        vatPence: priced
+          .filter((p) => p.kind === 'labour')
+          .reduce((sum, p) => sum + vatWithin(p.grossPence, p.vatRateBps), 0),
+        sharePercent: 60,
+        receiptCostPence: 0,
+      });
       return {
         totalPence: view.totalPence,
+        contractorPay,
+        contractorDeduction: cisDeduction({
+          labourPence: contractorPay,
+          cisInScope: jobWithinCis(priced),
+          cisStatus: 'registered_net',
+        }),
         priced,
         within: jobWithinCis(priced),
         deduction: cisDeduction({
@@ -367,6 +398,8 @@ proof('the filing proof', () => {
     expect(preview.code).toBe(0);
     expect(afterPreview).toEqual(before);
     expect(confirmed.code).toBe(0);
+    expect(secondPreview.code).toBe(0);
+    expect(secondConfirm.code).toBe(0);
     expect(moneyAfter).toEqual(moneyBefore);
     expect(afterTwice).toEqual(after);
     expect(events[0]!.n).toBe(after.filter((l, i) => l.category !== before[i]!.category).length);
