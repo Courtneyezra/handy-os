@@ -1506,7 +1506,7 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
     // Intent (a reported defect: a still-issued day-pick link outlived the tenancy it was made for).
     it('refuses a former tenant their link on both read and write, reveals nothing and keeps the booked day', async () => {
       vi.setSystemTime(NOW);
-      const repair = await planned(59);
+      const repair = await planned(23);
       const opened = await openedView(repair.token);
       await post(
         'approveSavedCard',
