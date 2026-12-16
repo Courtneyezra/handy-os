@@ -152,8 +152,10 @@ const skillsFit = (line: StoredLine) =>
  * skills or none: one handyman must be able to do all of it, and none is the whole-category fallback.
  */
 export function tvFilingProblem(lines: readonly StoredLine[]): string | null {
+  // A combined line may name only the mount and carry the cable work as its trunking or cable parts.
+  const work = (l: StoredLine) => [l.description, ...(l.allowances ?? [])].join(' ');
   const mounts = (l: StoredLine) => /mount|bracket/i.test(l.description);
-  const cables = (l: StoredLine) => /\b(cables?|cabling|wires?|wiring|trunking)\b/i.test(l.description);
+  const cables = (l: StoredLine) => /\b(cables?|cabling|wires?|wiring|trunking)\b/i.test(work(l));
   if (!lines.some(mounts) || !lines.some(cables)) return 'the draft lacks the mount or the cable work';
   for (const line of lines) {
     if (!mounts(line) && !cables(line)) return `"${line.description}" is not TV mount or cable work`;
@@ -208,6 +210,32 @@ describe('the TV filing check of the proof', () => {
         { description: 'Fit TV bracket and conceal wiring', category: 'tv_mounting', subcategories: [] },
       ]),
     ).toBeNull();
+  });
+  it('accepts the combined line the real model drafted, whose cable work is its trunking part', () => {
+    expect(
+      tvFilingProblem([
+        {
+          description: 'Fit one wall-mounted TV on bracket',
+          category: 'tv_mounting',
+          subcategories: ['tv_bracket', 'tv_cables'],
+          allowances: [
+            'Tilting TV bracket, up to 55 inch',
+            'Plastic cable trunking, 50mm x 25mm, 1.5m length',
+          ],
+        },
+      ]),
+    ).toBeNull();
+    // The same words with no cable part drafted are a draft lacking the cable work.
+    expect(
+      tvFilingProblem([
+        {
+          description: 'Fit one wall-mounted TV on bracket',
+          category: 'tv_mounting',
+          subcategories: ['tv_bracket', 'tv_cables'],
+          allowances: ['Tilting TV bracket, up to 55 inch'],
+        },
+      ]),
+    ).toMatch(/lacks/);
   });
   it('rejects swapped skills, a missing draft and a missing piece of work', () => {
     expect(
