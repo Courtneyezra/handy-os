@@ -130,6 +130,17 @@ describe('Stripe wallet payments (no network)', () => {
     expect(provider.wallet!.owns('cs_invented')).toBe(false);
   });
 
+  // A second window on the same quote must not confirm a payment the first already confirmed.
+  it('gives no secret while the bank checks the card it was confirmed with, or while it processes', async () => {
+    const { provider, retrieve } = setup();
+    retrieve.mockResolvedValue({ ...intent, status: 'requires_action' });
+    expect(await provider.wallet!.secretFor('pi_invented')).toBeNull();
+    retrieve.mockResolvedValue({ ...intent, status: 'processing' });
+    expect(await provider.wallet!.secretFor('pi_invented')).toBeNull();
+    retrieve.mockResolvedValue({ ...intent, status: 'requires_confirmation' });
+    expect(await provider.wallet!.secretFor('pi_invented')).toBe('pi_invented_secret_invented');
+  });
+
   it('cancels a waiting intent and leaves a paid one alone', async () => {
     const { provider, retrieve, cancel } = setup();
     expect((await provider.cancelPayment('pi_invented'))?.status).toBe('cancelled');

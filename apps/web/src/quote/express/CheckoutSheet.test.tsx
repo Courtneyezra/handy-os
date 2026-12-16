@@ -479,6 +479,45 @@ describe('what the server refuses, and a card that is declined', () => {
     await waitFor(() => expect(footerButton()).toBeEnabled());
   });
 
+  // A quote open in two windows is paid once: this window presses Pay while the other's payment
+  // waits on the bank, and is told so rather than left with a press that did nothing.
+  it('says a payment is already under way, withdraws nothing, leads to its status, and drops the reason once it is cancelled', async () => {
+    const seen = broughtIntoView();
+    const card = fakeCard();
+    const { user, api } = await onCardFields(card);
+    api.refuse = 'payment_in_progress';
+    api.page = sheetView({
+      checkout: {
+        day: '2026-10-14',
+        slot: 'am',
+        paymentOption: 'deposit_then_balance',
+        amountPence: PRESET.deposit.duePence,
+        payUrl: PAY_URL,
+        holdExpiresAt: '2026-10-06T10:31:00.000Z',
+        wallet: true,
+      },
+    });
+    await user.click(footerButton()!);
+    expect(
+      await within(sheet()).findByText(
+        'A payment for this quote is already under way, perhaps in another window or tab, so we have not started another. Finish it there, or see its status to cancel it and choose again.',
+      ),
+    ).toBeVisible();
+    expect(seen.at(-1)).toContain('already under way');
+    expect(card.confirmed).toEqual([]);
+    expect(api.cancels).toBe(0);
+    await waitFor(() => expect(footerButton()).toHaveTextContent('See payment status'));
+    await user.click(footerButton()!);
+    const payment = await screen.findByRole('region', { name: 'Your payment' });
+    // Cancelling withdraws that payment, so the page answers without it and the reason goes too.
+    api.page = sheetView();
+    await user.click(within(payment).getByRole('button', { name: 'Cancel this payment and choose again' }));
+    await waitFor(() => expect(api.cancels).toBe(1));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Your payment' })).toBeNull());
+    expect(within(bar()).getByRole('button', { name: 'Book' })).toBeVisible();
+    expect(screen.queryAllByText(/already under way/)).toEqual([]);
+  });
+
   it('keeps the sheet and says why when the card is declined, and lets the held date go', async () => {
     const seen = broughtIntoView();
     const card = fakeCard();

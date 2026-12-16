@@ -2624,7 +2624,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (row.status !== 'open')
       return json(409, { error: 'quote_changed' satisfies QuoteCheckoutRefusal }, cors);
     if (inWallet) {
-      // The same wallet payment asked for again is answered with its secret while it still waits.
+      // The same wallet payment asked for again is answered with its secret only while nobody is
+      // confirming it: one the bank is checking, from this window or another, is refused.
       clientSecret ??= row.providerReference
         ? await askProvider(payments.wallet!.secretFor(row.providerReference))
         : null;
