@@ -15,8 +15,8 @@ const MINUTE = 60_000;
 export const CHECKS = {
   lint: { command: [process.execPath, 'tools/lint.mjs'], limitMs: 20 * MINUTE, narrows: true },
   typecheck: { command: [process.execPath, 'tools/typecheck.mjs'], limitMs: 20 * MINUTE, narrows: false },
-  // The full test run takes 36 to 49 minutes on GitHub's checks, so 20 minutes would stop every
-  // healthy one.
+  // A full test run takes over an hour on a two-processor machine (GitHub's checks split it into
+  // parts), so 20 minutes would stop every healthy one.
   test: { command: ['vitest', 'run', '--maxWorkers=2'], limitMs: 75 * MINUTE, narrows: true },
 };
 
