@@ -295,16 +295,19 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           happened: (
             <>
               <p>
-                We cancelled the job, so the Handy Guarantee gives back {poundsLabel(item.amountPence)}, what
-                is left of what the customer paid.
+                {item.amountPence
+                  ? `We cancelled the job, so the Handy Guarantee gives back ${poundsLabel(item.amountPence)}, what is left of what the customer paid.`
+                  : 'We cancelled the job. Earlier refunds have given back everything the customer paid, so nothing is left to give back.'}
               </p>
               {item.refundFailed && (
                 <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} />
               )}
             </>
           ),
-          stopped: 'The payment provider has not confirmed the refund. It is owed at any amount.',
-          options: ['Refund it'],
+          stopped: item.amountPence
+            ? 'The payment provider has not confirmed the refund. It is owed at any amount.'
+            : 'Nothing more goes back. Closing it checks that again first.',
+          options: [item.amountPence ? 'Refund it' : 'Close it'],
         };
       return {
         happened: (
@@ -322,6 +325,17 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         options: item.assignee === 'founder' ? ['Leave it with the founder'] : ['Refund it', 'Decline it'],
       };
     case 'unallocated_payment':
+      if (item.returned)
+        return {
+          happened: (
+            <p>
+              {poundsLabel(item.amountPence)} arrived for a version of the quote whose scope has changed
+              since. It has been refunded.
+            </p>
+          ),
+          stopped: 'Nothing is left to place. The quote’s scope still needs checking.',
+          options: ['Check the scope'],
+        };
       return {
         happened: <p>{poundsLabel(item.amountPence)} arrived and is not on a job yet.</p>,
         stopped: 'The money is received. It needs placing.',
@@ -1124,7 +1138,7 @@ function RefundFailed({ reason, pendingPence }: { reason: string; pendingPence?:
       {pendingPence !== undefined
         ? `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`
         : reason === EARLIER_REFUND_OUTSTANDING
-          ? 'It waits for an earlier refund on this job that the payment provider has not settled. Try it once that one has gone through.'
+          ? 'The last try waited for an earlier refund on this job that the payment provider had not settled. Trying again gives back only what is left.'
           : `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`}
     </p>
   );
@@ -1500,7 +1514,9 @@ function saidOf(item: ExceptionItem, next: Action): string {
   if (item.kind === 'refund' && carries(next, 'refunded'))
     // A guarantee refund gives back what is left when it is pressed, which may be less than shown.
     return item.guarantee
-      ? `What was left of what ${payer} paid is going back to their card.`
+      ? item.amountPence
+        ? `What was left of what ${payer} paid is going back to their card.`
+        : `Nothing was left of what ${payer} paid to give back. It is off your list.`
       : `${poundsLabel(item.amountPence)} is on its way back to ${payer}.`;
   if ('reoffer' in next.body) return 'It is being offered round again.';
   if (next.needs === 'handyman') return 'The job has a handyman now, and they have been told.';
@@ -1555,7 +1571,7 @@ export function ExceptionCard({
   onWrite?: (ask: WriteAsk) => void;
   now: Date;
   canManage: boolean;
-  /** The business's refund limit: past it on the job, a refund is the founder's. */
+  /** The business's refund limit: past it on the job, a refund Ben chooses is the founder's. */
   refundLimitPence?: number;
 }) {
   const kind = EXCEPTION_KIND_WORDS[item.kind];

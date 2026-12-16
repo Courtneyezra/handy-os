@@ -58,7 +58,7 @@ import {
   landlordQuoteOf,
   loadQuoteVersion,
 } from '@handy-os/quoting';
-import { invoiceBalance, paidAndNotRefunded } from '@handy-os/money';
+import { accountBalance, invoiceBalance, paidAndNotRefunded } from '@handy-os/money';
 import { and, count, desc, eq, inArray, isNotNull, isNull, like, lt, max, ne, sql } from 'drizzle-orm';
 import {
   foundWorkForOperator,
@@ -438,6 +438,16 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
   for (const row of open)
     if (row.kind === 'refund' && row.context.guarantee && row.jobId && !owed.has(row.jobId))
       owed.set(row.jobId, await paidAndNotRefunded(scope, row.jobId));
+  // Held money goes back only by a refund: a card still open for its scope check asks only for that.
+  const returned = new Set<string>();
+  for (const row of open)
+    if (
+      row.kind === 'unallocated_payment' &&
+      row.context.needsScopeReview &&
+      row.jobId &&
+      (await accountBalance(scope, 'unallocated_receipts', { jobId: row.jobId })) <= 0
+    )
+      returned.add(row.jobId);
   const trails = await loadOfferTrails(
     scope,
     open.flatMap((row) => (row.kind === 'unassigned' && row.jobId ? [row.jobId] : [])),
@@ -521,6 +531,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
           handymen,
           refunded,
           owed,
+          returned,
           payoutById,
         );
         const homeVisit = row.kind === 'held' && homes.get(row.context.homeVisitId ?? '');
@@ -539,6 +550,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
               handymen,
               refunded,
               owed,
+              returned,
               payoutById,
               completion,
             ),
@@ -712,6 +724,7 @@ function toItem(
   handymen: Handyman[],
   refunded: ReadonlyMap<string, number>,
   owed: ReadonlyMap<string, number>,
+  returned: ReadonlySet<string>,
   payoutById: ReadonlyMap<string, { netPence: number; partyId: string }>,
   completion?: typeof jobCompletions.$inferSelect,
 ): ExceptionItem {
@@ -776,7 +789,13 @@ function toItem(
         ...(row.context.guarantee ? { guarantee: true as const } : {}),
       };
     case 'unallocated_payment':
-      return { ...shared, kind: 'unallocated_payment', amountPence: row.context.amountPence };
+      return {
+        ...shared,
+        kind: 'unallocated_payment',
+        amountPence: row.context.amountPence,
+        ...(row.context.needsScopeReview ? { needsScopeReview: true as const } : {}),
+        ...(row.jobId && returned.has(row.jobId) ? { returned: true as const } : {}),
+      };
     case 'paid_without_date':
       return { ...shared, kind: 'paid_without_date' };
     case 'receipt_to_check':

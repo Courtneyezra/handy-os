@@ -4,8 +4,9 @@
  * assignment stay with the packages that own them. This file only chooses which, and says no when
  * the person may not. A refund goes back through the payment provider only when someone allowed to
  * decide closes it as refunded, and is posted and closed only once the provider confirms it. Ben's
- * £250 is for all the refunds on a job together: one that would take the job past it is the
- * founder's. Every refund carries a closed reason word (`REFUND_REASONS`), recorded on the card
+ * £250 is for all the refunds he chooses to give on a job together: one that would take the job past
+ * it is the founder's. A refund the Handy Guarantee owes because the desk cancelled the job is
+ * outside it. Every refund carries a closed reason word (`REFUND_REASONS`), recorded on the card
  * when it is raised and on the event that closes it as refunded. A reply the autonomy ladder held
  * for a person is sent through the gate in their name when they approve it, and only then closed;
  * declined, it never goes. A quote drafted and never sent is sent or closed on his word alone, and
@@ -39,6 +40,7 @@ import {
   reassignException,
   isRefundReason,
   REFUND_PENDING,
+  lockedRefundCard,
   prepareRefundAttempt,
   refundAttemptKey,
   refundedOnJob,
@@ -681,31 +683,37 @@ export async function refundThroughProvider(
     db,
     principal,
     async (scope) => {
-      const pending = open.context.pendingPence;
-      if (pending !== undefined && pending !== amountPence) throw new DeskActionError(400, 'bad_request');
-      // A retry of this card's own attempt whose answer never came asks after that same refund.
-      const unanswered = open.context.refundAttempt?.key === (await refundAttemptKey(scope, open.id));
+      // The card as it is now: another session may have asked the provider for a refund on it since.
+      const card = await lockedRefundCard(scope, { jobId, key: open.key });
+      if (!card) throw new DeskActionError(404, 'not_found');
+      const asked = card.kind === 'refund' ? card.context.amountPence : amountPence;
+      const pending = card.context.pendingPence;
+      // A retry of this card's own attempt whose answer never came asks after that same refund, for
+      // the amount it asked: another amount, or a hand-over to the founder, could leave that refund
+      // out and uncounted.
+      const attempt = card.context.refundAttempt;
+      const unanswered = attempt?.key === (await refundAttemptKey(scope, card.id));
+      const bound = pending ?? (unanswered ? attempt?.amountPence : undefined);
+      if (bound !== undefined && bound !== asked) throw new DeskActionError(400, 'bad_request');
       if (
         pending === undefined &&
         !unanswered &&
-        (await refundOutstandingOnJob(scope, { jobId, besides: open.id }))
+        (await refundOutstandingOnJob(scope, { jobId, besides: card.id }))
       ) {
         await noteRefundFailed(scope, {
-          key: open.key,
+          key: card.key,
           reason: EARLIER_REFUND_OUTSTANDING,
-          amountPence,
+          amountPence: asked,
           by,
           at: now,
         });
         return { outstanding: true as const };
       }
-      const guarantee = open.kind === 'refund' && open.context.guarantee === true;
+      const guarantee = card.kind === 'refund' && card.context.guarantee === true;
       // A guarantee refund gives back what is left when it is tried, so money an earlier refund returned
       // is not asked for twice; a retry of an attempt not yet answered keeps that attempt's amount.
       const amount =
-        guarantee && pending === undefined && !unanswered
-          ? await paidAndNotRefunded(scope, jobId)
-          : amountPence;
+        guarantee && pending === undefined && !unanswered ? await paidAndNotRefunded(scope, jobId) : asked;
       if (guarantee && !amount) {
         const cleared = await resolveException(scope, {
           key: open.key,
@@ -720,18 +728,19 @@ export async function refundThroughProvider(
       const refunded = await refundedOnJob(scope, jobId);
       if (
         pending === undefined &&
+        !unanswered &&
         !guarantee &&
         !can(principal, 'business.manage') &&
         refundAssignee(amount, refunded, await readRefundLimit(scope)) === 'founder'
       ) {
-        if (open.kind === 'refund') {
+        if (card.kind === 'refund') {
           await reassignException(scope, { key: open.key, to: 'founder', by, at: now });
           return { outcome: 'reassigned' as const };
         }
         await raiseRefund(scope, {
           jobId,
           subjectId: randomUUID(),
-          amountPence,
+          amountPence: asked,
           refundedPence: refunded,
           reason,
           by,
@@ -776,7 +785,7 @@ export async function refundThroughProvider(
           reason,
           by,
           at: now,
-          ...(amount !== amountPence ? { amountPence: amount } : {}),
+          amountPence: amount,
         }),
         paymentReferences: [
           ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),

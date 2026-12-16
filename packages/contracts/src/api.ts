@@ -1051,6 +1051,10 @@ export const UnallocatedPaymentException = z.object({
   ...exception,
   kind: z.literal('unallocated_payment'),
   amountPence: z.number().int().nonnegative(),
+  /** Paid for a version of the quote whose scope has changed since: the scope needs checking. */
+  needsScopeReview: z.literal(true).optional(),
+  /** A refund gave back all the money held on the job, so only the scope check is left to do. */
+  returned: z.literal(true).optional(),
 });
 export type UnallocatedPaymentException = z.infer<typeof UnallocatedPaymentException>;
 
@@ -1357,7 +1361,10 @@ export const exceptionTitle = (item: ExceptionItem): string | undefined =>
  */
 export const ExceptionsView = z.object({
   items: z.array(ExceptionItem),
-  /** What Ben may refund on a job without the founder: the business's refund limit. */
+  /**
+   * What Ben may choose to refund on a job without the founder: the business's refund limit. A refund
+   * the Handy Guarantee owes because the desk cancelled the job is outside it.
+   */
   refundLimitPence: z.number().int().nonnegative().optional(),
   runningFine: z.number().int().nonnegative().optional(),
   leads: z
@@ -2102,10 +2109,14 @@ export type FounderBookings = z.infer<typeof FounderBookings>;
 
 /**
  * The founder's week and month. The week is the last one that has closed, against the week before.
- * The month is the same. Refunds past £250 on the job are the open ones, not tied to the week.
+ * The month is the same. Refunds Ben chose past the limit on the job are the open ones, not tied to
+ * the week.
  */
 export const FounderView = z.object({
-  /** What Ben may refund on a job without the founder: the business's refund limit. */
+  /**
+   * What Ben may choose to refund on a job without the founder: the business's refund limit. A refund
+   * the Handy Guarantee owes because the desk cancelled the job is outside it.
+   */
   refundLimitPence: z.number().int().nonnegative().optional(),
   week: FounderWeek,
   previousWeek: FounderWeek,

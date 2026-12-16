@@ -51,6 +51,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import {
+  clearAddressCards,
   raiseMessageUnsent,
   raiseRefund,
   refundedOnJob,
@@ -205,6 +206,7 @@ export async function cancelJob(
     ...placing.map((card) => card.key),
   ])
     await resolveException(scope, { key, resolution: 'cleared', by, at: now });
+  await clearAddressCards(scope, { jobId: job.id, by, at: now });
   await transitionJobStage(scope, {
     jobId: job.id,
     to: 'cancelled',

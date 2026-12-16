@@ -671,13 +671,33 @@ export async function refundOutstandingOnJob(
 }
 
 /**
- * Record the refund about to be asked of the provider on this card, under its attempt key. A new
- * attempt on a refund card may carry a new `amountPence`: a guarantee refund gives back what is left
- * when it is tried. A retry of the same attempt keeps its amount, as the provider's key does.
+ * A refund or complaint card as it stands now, read under its job's lock, the lock a refund on the
+ * job and a closing of its card take: a press read before another session's refund on it sees that
+ * refund here. Null once it is closed.
+ */
+export async function lockedRefundCard(
+  scope: BusinessScope,
+  input: { jobId: string; key: string },
+): Promise<OpenException<'complaint' | 'refund'> | null> {
+  await scope.tx
+    .select({ id: schema.jobs.id })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)))
+    .for('update');
+  const open = await findOpen(scope, input.key);
+  if (!open || (open.kind !== 'refund' && open.kind !== 'complaint')) return null;
+  return toOpen(open) as OpenException<'complaint' | 'refund'>;
+}
+
+/**
+ * Record the refund about to be asked of the provider on this card, under its attempt key, with the
+ * amount it asks for. A new attempt on a refund card may carry a new amount: a guarantee refund gives
+ * back what is left when it is tried. A retry of the same attempt keeps its amount, as the provider's
+ * key does.
  */
 export async function prepareRefundAttempt(
   scope: BusinessScope,
-  input: { key: string; reason: RefundReason; by: Actor; at: Date; amountPence?: number },
+  input: { key: string; reason: RefundReason; by: Actor; at: Date; amountPence: number },
 ): Promise<string> {
   await scope.tx
     .select({ id: exceptions.id })
@@ -692,8 +712,8 @@ export async function prepareRefundAttempt(
   if (context.refundAttempt?.key === attempt) return attempt;
   const updated = {
     ...context,
-    ...(input.amountPence !== undefined && open.kind === 'refund' ? { amountPence: input.amountPence } : {}),
-    refundAttempt: { key: attempt, reason: input.reason },
+    ...(open.kind === 'refund' ? { amountPence: input.amountPence } : {}),
+    refundAttempt: { key: attempt, reason: input.reason, amountPence: input.amountPence },
   };
   await scope.tx
     .update(exceptions)

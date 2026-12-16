@@ -47,6 +47,7 @@ import {
 } from '@handy-os/scheduling';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { isJobOpen, lockJobRow } from './assignments';
 import { pickerUrl } from './day-move';
 import { askForAnotherDayAutomatically, JobMoveRefusedError } from './job-move';
 import { assignedJob, JobCommandError, lockJob, requireBooked } from './job-progress';
@@ -168,6 +169,9 @@ export async function sendLateNotice(
   const prepared = await withBusiness(db, context, async (scope): Promise<Prepared | null> => {
     if (work.day !== ukDay(now)) return null;
     if ((await lastLateReport(scope, work.handymanPartyId, work.day))?.round !== work.round) return null;
+    // The job first, as the desk's cancel locks it: a cancel that lands first has released the visit,
+    // and nobody is told of a visit that is off or asked to pick another day for it.
+    if (!isJobOpen(await lockJobRow(scope, work.jobId))) return null;
     const [standing] = await lateDay(
       scope,
       { contractorPartyId: work.handymanPartyId, jobId: work.jobId, lateMinutes: work.lateMinutes },
