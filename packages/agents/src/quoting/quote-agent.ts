@@ -870,6 +870,7 @@ export function settleDraft(
   intakeLines: QuoteAgentInput['intakeLines'] = [],
   agreed: NonNullable<QuoteAgentInput['foundWork']>['agreed'] = [],
   leftAlone: readonly string[] = [],
+  withdrawn: readonly string[] = [],
 ): Pick<
   QuoteAgentDraft,
   | 'lines'
@@ -892,6 +893,7 @@ export function settleDraft(
     gasFree.length === answered.lines.length ? answered : { ...answered, lines: gasFree, gas_work: true };
   // Parts the model listed for a line taken out as gas work go with it, never onto another line.
   const goneLines = gasLineNames(answered.lines);
+  const standingPrior = prior?.lines.filter((l) => !withdrawn.includes(l.lineKey)) ?? [];
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
     string,
@@ -905,9 +907,10 @@ export function settleDraft(
     }
   >([
     ...intakeLines.map((l, i) => [l.lineKey ?? `intake-${i + 1}`, { ...l, words: l.title }] as const),
-    ...(prior?.lines.map((l) => [l.lineKey, { ...l, words: l.description }] as const) ?? []),
+    ...standingPrior.map((l) => [l.lineKey, { ...l, words: l.description }] as const),
   ]);
-  const priorKeys = new Set(sourceLines.keys());
+  // A withdrawn line is no source of skills or words, but its key stays taken.
+  const priorKeys = new Set([...sourceLines.keys(), ...(prior?.lines.map((l) => l.lineKey) ?? [])]);
   // The intake's count is read before an earlier draft's: it is of the work as it now stands.
   const counts = new Map<string, number | null | undefined>([
     ...(prior?.lines.map((l) => [l.lineKey, l.quantity] as const) ?? []),
@@ -988,7 +991,7 @@ export function settleDraft(
     // ways, so two similar jobs never take each other's skills.
     // The earlier line is looked for by its words before the intake's, which only knows the skills the
     // intake filed it to: a moved-over line's own filing is the full one.
-    const renumbered = prior?.lines.filter(
+    const renumbered = standingPrior.filter(
       (l) => asCategory(l.category) === category && stillTheWork(clamp(l.description, 120), description),
     );
     const uniquePrior =
@@ -998,12 +1001,23 @@ export function settleDraft(
       ).length === 1
         ? renumbered[0]
         : undefined;
-    const filedBefore = uniquePrior ?? (sameWork ? source : undefined);
-    const keptSkills = !filedBefore
-      ? []
-      : asCategory(filedBefore.category) === category
-        ? subcategoriesAcross(filedBefore.subcategories)
-        : subcategoriesFor(category, filedBefore.subcategories);
+    // A standing filing with skills comes first, then the intake's for the same work; an empty filing
+    // (every line from before filing existed) gives way to the intake rather than to a fresh guess.
+    const intakeFiled = intakeLines.find((l, i) => (l.lineKey ?? `intake-${i + 1}`) === lineKey);
+    const keptFrom = (filed: { category?: string | null; subcategories?: string[] } | undefined) =>
+      !filed
+        ? []
+        : asCategory(filed.category) === category
+          ? subcategoriesAcross(filed.subcategories)
+          : subcategoriesFor(category, filed.subcategories);
+    const keptSkills =
+      [
+        uniquePrior,
+        sameWork ? source : undefined,
+        intakeFiled && stillTheWork(clamp(intakeFiled.title, 120), description) ? intakeFiled : undefined,
+      ]
+        .map(keptFrom)
+        .find((skills) => skills.length) ?? [];
     const subcategories = keptSkills.length ? keptSkills : subcategoriesFor(category, [line.subcategory]);
     // A redraft that says nothing of the extras keeps the ones its line had. The mount itself always
     // takes at least a quarter hour.
@@ -1490,6 +1504,7 @@ export async function runQuoteAgent(
       input.intakeLines,
       input.foundWork?.agreed,
       input.standingKeys,
+      input.withdrawnKeys,
     );
     // Ben reads where each figure came from; the customer's page never carries a line of it.
     for (const [name, price] of found)

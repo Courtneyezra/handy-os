@@ -642,6 +642,81 @@ describe('the quote agent', () => {
     expect(settled.gasWork).toBe(true);
   });
 
+  it('takes no skills from a withdrawn line', () => {
+    const socket = (lineKey: string | null) => ({
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          line_key: lineKey,
+          description: 'Replace a socket outdoors',
+          category: 'electrical_minor',
+          subcategory: 'outdoor_electrics',
+          materials: [],
+        },
+      ],
+    });
+    const earlier = prior(
+      priorLine({
+        description: 'Replace a socket',
+        category: 'electrical_minor',
+        subcategories: ['sockets_switches'],
+      }),
+    );
+    for (const key of [null, 'imported-0']) {
+      expect(settleDraft(socket(key), [], earlier).lines[0]!.subcategories).toEqual(['sockets_switches']);
+      const withdrawn = settleDraft(socket(key), [], earlier, [], [], [], ['imported-0']);
+      expect(withdrawn.lines[0]!.subcategories).toEqual(['outdoor_electrics']);
+    }
+  });
+
+  it('prefers a standing filing, then the intake’s for the same work, to the model’s guess', () => {
+    const light = (lineKey: string) => ({
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          line_key: lineKey,
+          description: 'Replace one ceiling light fitting',
+          category: 'electrical_minor',
+          subcategory: 'sockets_switches',
+          materials: [],
+        },
+      ],
+    });
+    const intake = (lineKey: string) => [
+      {
+        lineKey,
+        title: 'Replace one ceiling light fitting',
+        category: 'electrical_minor',
+        subcategories: ['light_fittings'],
+      },
+    ];
+    // Lines from before filing existed hold an empty list: it gives way to the intake, not to the guess.
+    const empty = (lineKey: string) =>
+      prior(
+        priorLine({
+          lineKey,
+          description: 'Replace one ceiling light fitting',
+          category: 'electrical_minor',
+          subcategories: [],
+        }),
+      );
+    for (const key of ['line_1', 'imported-0'])
+      expect(settleDraft(light(key), [], empty('imported-0'), intake(key)).lines[0]!.subcategories).toEqual([
+        'light_fittings',
+      ]);
+    // A different work under the intake's key takes the model's reading.
+    expect(
+      settleDraft(
+        { ...light('line_1'), lines: [{ ...light('line_1').lines[0]!, description: 'Replace a socket' }] },
+        [],
+        empty('imported-0'),
+        intake('line_1'),
+      ).lines[0]!.subcategories,
+    ).toEqual(['sockets_switches']);
+  });
+
   it('keeps the skills the intake filed a line to, so the first draft is not refiled from nothing', () => {
     const settled = settleDraft(
       {
