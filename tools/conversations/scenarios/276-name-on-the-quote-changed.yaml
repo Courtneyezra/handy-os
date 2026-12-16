@@ -1,0 +1,25 @@
+# 276-name-on-the-quote-changed: HAO-670 (15 Dec 2026). After the quote, a customer asks for a different name on it, to
+# share it with the owner. The desk puts the name on the quote and invoice, says it is done, and points to the same link.
+# It never says it cannot, never raises a card, and keeps writing to the customer.
+id: 276-name-on-the-quote-changed
+title: A different name on the quote, asked for after it was sent, is put on it and the same link is pointed to
+rulings: [268, 269]
+sources: ['plan:HAO-667 piece 2']
+setup:
+  clock: '2026-12-15T10:15:00+00:00'
+  customer: {name: Priya Nair, phone: '+447700900276'}
+  open_cases:
+  - kind: quote
+    state: sent
+    job: fix a loose front door handle
+    postcode: NG7 2AB
+  handyman_claimed: false
+turns:
+- customer: ['Can you update the name in this quote to Ravi Asati as needed to share it with the owner']
+  media: []
+  expect:
+    sample: ['Done, the quote is now in the name Ravi Asati. The same link shows it, so you can send it on to the owner as it is: [link]']
+    checks: [quote_named:"Ravi Asati", has_quote_link, no_escalation, 'no_phrase:"can''t change"', 'no_phrase:"cannot change"', 'max_bubbles:2']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. The request is done, not noted. The name is on the quote, and the same link is pointed to inside a sentence, never a new one.

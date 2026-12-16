@@ -128,7 +128,14 @@ import {
   weekdayOf,
   priorityWithheldOn,
 } from '@handy-os/scheduling';
-import { confirmPartyName, issueLandlordLink, knownLandlordOf } from '@handy-os/identity';
+import {
+  confirmPartyName,
+  issueLandlordLink,
+  knownLandlordOf,
+  payerNameLockOf,
+  payerNameOfJob,
+  setPayerName,
+} from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql, type AnyColumn } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
@@ -777,6 +784,8 @@ export function leadAgentFor(
           : null;
         const checking = !!quote && !sent && (await jobAwaitsReview(scope, jobId));
         const tenantsRepair = await isTenantsRepair(scope, jobId, owner.partyId);
+        const payer = quote && !tenantsRepair ? await payerNameOfJob(scope, jobId) : null;
+        const nameLocked = quote && !tenantsRepair ? await payerNameLockOf(scope, jobId) : null;
         return {
           ...leadCase,
           state,
@@ -791,6 +800,9 @@ export function leadAgentFor(
                   ? { link: link.standing }
                   : {}),
                 ...(revising && sent ? { revising: true } : {}),
+                ...(payer || nameLocked
+                  ? { nameOnQuote: { name: payer?.name ?? '', ...(nameLocked ? { locked: true } : {}) } }
+                  : {}),
                 ...(checking ? { checking: true as const } : {}),
               }
             : leadCase.quote,
@@ -906,6 +918,18 @@ export function leadAgentFor(
           withBusiness(db, context, (scope) =>
             recordKnowledgeGap(scope, { question, note }, systemActor('lead'), now()).then(() => undefined),
           ),
+        nameQuote: async ({ name, organisation }) => {
+          if (!c.jobId) return { ok: false, reason: 'not_found' };
+          return withBusiness(db, context, (scope) =>
+            setPayerName(scope, {
+              jobId: c.jobId!,
+              name,
+              kind: organisation ? 'org' : 'person',
+              createdFrom: 'whatsapp',
+              by: systemActor('lead'),
+            }),
+          );
+        },
         recordHomeIssue: ({ issue, title, propertyId, issueId, alone }) =>
           withBusiness(db, context, async (scope) => {
             const by = systemActor('lead');
