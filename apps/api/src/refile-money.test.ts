@@ -1,28 +1,61 @@
-// Intent: re-filing a moved-over line changes no pound. A plumbing-only moved-over job, read from its
-// stored rows before and after it is re-filed, gives the same invoice, VAT, contractor pay, withholding
-// and net payout; an ordinary plumbing job (no cutover flag) keeps its own treatment, with no withholding.
+// Intent: re-filing a moved-over line changes no pound. Two equal plumbing-only moved-over jobs, one
+// re-filed and one not, are invoiced, paid for and signed off through the real writers; the stored
+// invoice and payout rows (VAT, contractor pay, withholding, net) are the same. A job the cutover did
+// not write keeps its own treatment, with no withholding.
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses, type TestDatabase } from '@handy-os/db/testing';
-import { vatWithin } from '@handy-os/domain';
-import { jobWithinCis, payoutAmounts, pricedLinesOfQuote } from '@handy-os/money';
-import { addTestJob } from '@handy-os/orchestration/testing';
+import { transitionJobStage } from '@handy-os/desk';
+import {
+  acceptContractorAgreement,
+  issueInvoice,
+  pricedLinesOfQuote,
+  setContractorTaxProfile,
+  setMoneySetting,
+  signOffJob,
+} from '@handy-os/money';
+import { pay } from '@handy-os/money/testing';
+import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
   importedLinesToRefile,
   loadQuoteVersion,
   recordImportedQuote,
   refileImportedLine,
 } from '@handy-os/quoting';
+import { createHash, randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { appendEvent, schema } from '@handy-os/db';
 import { payAmounts } from './job-money';
 
+const NOW = new Date('2026-11-30T10:00:00Z');
 let t: TestDatabase;
+let contractor: string;
 let seeded: Awaited<ReturnType<typeof seedTestBusinesses>>;
 const by = systemActor('test');
 
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  contractor = await addTestHandyman(t.db, seeded.first, { skills: ['general'], now: NOW, days: [] });
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', by);
+    await setContractorTaxProfile(scope, {
+      partyId: contractor,
+      legalName: 'Ravi Example',
+      address: { line1: '3 Test Street', town: 'Nottingham', postcode: 'NG5 2BB' },
+      cisStatus: 'registered_net',
+      utr: '1234567890',
+      cisVerificationReference: 'V0000000001',
+      cisVerifiedAt: NOW,
+      by,
+    });
+    await acceptContractorAgreement(scope, {
+      partyId: contractor,
+      acceptedAt: NOW,
+      by: partyActor(contractor),
+    });
+  });
 });
 afterAll(() => t.close());
 
@@ -50,40 +83,94 @@ async function importedJob(words: string) {
   return { jobId, versionId };
 }
 
-/** What the invoice and the payout read from the stored version, with every figure the handyman is paid. */
-async function moneyOf(versionId: string) {
-  const version = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId)))!;
-  const priced = pricedLinesOfQuote(version.lines);
-  const invoicePence = priced.reduce((sum, line) => sum + line.grossPence, 0);
-  const vatPence = priced.reduce((sum, line) => sum + vatWithin(line.grossPence, line.vatRateBps), 0);
-  const cisInScope = jobWithinCis(priced);
-  const pay = payAmounts(version, []);
-  const payout = (cisStatus: 'registered_net' | 'unverified') =>
-    payoutAmounts({
-      labourPence: pay.labourPence!,
-      materialsPence: pay.materialsPence,
-      cisInScope,
-      cisStatus,
-      contractorVatRegistered: false,
-      businessVatRegistered: false,
+/**
+ * The job invoiced from its stored version, paid in full, finished and signed off through the real
+ * writers, then read back from the rows they wrote.
+ */
+async function storedMoney(jobId: string, versionId: string) {
+  return withBusiness(t.db, seeded.first, async (scope) => {
+    const version = (await loadQuoteVersion(scope, versionId))!;
+    const invoice = await issueInvoice(scope, {
+      jobId,
+      lines: pricedLinesOfQuote(version.lines),
+      paymentOption: 'pay_in_full',
+      by,
     });
-  return {
-    invoicePence,
-    vatPence,
-    cisInScope,
-    contractorLabourPence: pay.labourPence,
-    net: payout('registered_net'),
-    netUnverified: payout('unverified'),
-  };
+    await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, NOW);
+    if (invoice.balancePence > 0) await pay(scope, invoice.invoiceId, invoice.balancePence, NOW);
+    for (const to of ['quoted', 'accepted', 'scheduled', 'in_progress', 'verifying', 'done'] as const)
+      await transitionJobStage(scope, { jobId, to, by, evidence: 'fixture', at: NOW });
+    // The two facts sign-off asks of the job besides its money: who it was assigned to, and the photos.
+    const assignmentId = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id: assignmentId,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId: contractor,
+      role: 'lead',
+      assignedAt: NOW,
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: by,
+      subjectId: assignmentId,
+      payload: { jobId, contractorPartyId: contractor, role: 'lead' },
+      idempotencyKey: `refile-money:assignment:${assignmentId}`,
+      jobId,
+    });
+    const photoId = randomUUID();
+    await scope.tx.insert(schema.documents).values({
+      id: photoId,
+      businessId: scope.businessId,
+      kind: 'after',
+      storageKey: `test/${photoId}.jpg`,
+      contentHash: createHash('sha256').update(photoId).digest('hex'),
+      durability: 'stored',
+      retentionClass: 'job_record',
+      jobId,
+    });
+    await appendEvent(scope, {
+      type: 'document.recorded',
+      actor: by,
+      subjectId: photoId,
+      payload: { kind: 'after' },
+      idempotencyKey: `refile-money:document:${photoId}`,
+      jobId,
+    });
+    const amounts = payAmounts(version, []);
+    await signOffJob(scope, {
+      jobId,
+      contractorPartyId: contractor,
+      labourPence: amounts.labourPence!,
+      materialsPence: amounts.materialsPence,
+      signedOffAt: NOW,
+      by,
+    });
+    const [stored] = await scope.tx.select().from(schema.invoices).where(eq(schema.invoices.jobId, jobId));
+    const [paid] = await scope.tx.select().from(schema.payouts).where(eq(schema.payouts.jobId, jobId));
+    return {
+      invoice: {
+        totalGrossPence: stored!.totalGrossPence,
+        vatPence: stored!.vatPence,
+        cisInScope: stored!.cisInScope,
+      },
+      payout: {
+        labourPence: paid!.labourPence,
+        materialsPence: paid!.materialsPence,
+        cisInScope: paid!.cisInScope,
+        cisDeductionPence: paid!.cisDeductionPence,
+        vatPence: paid!.vatPence,
+        netPence: paid!.netPence,
+      },
+    };
+  });
 }
 
-it('leaves the invoice, VAT, contractor pay, withholding and net payout as they were once the line is re-filed', async () => {
-  const moved = await importedJob('Fix the dripping kitchen tap');
-  const before = await moneyOf(moved.versionId);
+async function refile(words: string) {
   const [line] = (await withBusiness(t.db, seeded.first, importedLinesToRefile)).filter(
-    (l) => l.description === 'Fix the dripping kitchen tap',
+    (l) => l.description === words,
   );
-  const done = await withBusiness(t.db, seeded.first, (scope) =>
+  return withBusiness(t.db, seeded.first, (scope) =>
     refileImportedLine(scope, {
       lineId: line!.lineId,
       category: 'plumbing_minor',
@@ -91,27 +178,24 @@ it('leaves the invoice, VAT, contractor pay, withholding and net payout as they 
       by,
     }),
   );
-  expect(done).toBe('refiled');
-  const after = await moneyOf(moved.versionId);
-  // The old job was inside the scheme, so the withholding was real money, not a zero that matches by chance.
-  expect(before.cisInScope).toBe(true);
-  expect(before.net.cisDeductionPence).toBeGreaterThan(0);
-  expect(after).toEqual(before);
+}
+
+it('stores the same invoice and payout, withholding included, for a re-filed moved-over job as for one left as it was', async () => {
+  const left = await importedJob('Fix the dripping kitchen tap');
+  const moved = await importedJob('Fix the dripping bathroom tap');
+  const leftMoney = await storedMoney(left.jobId, left.versionId);
+  expect(await refile('Fix the dripping bathroom tap')).toBe('refiled');
+  const movedMoney = await storedMoney(moved.jobId, moved.versionId);
+  // The job was inside the scheme, so the withholding is real money, not a zero that matches by chance.
+  expect(leftMoney.payout.cisInScope).toBe(true);
+  expect(leftMoney.payout.cisDeductionPence).toBeGreaterThan(0);
+  expect(leftMoney.payout.labourPence).toBe(9000); // 18,000 with VAT inside is 15,000 net, at the agreed 60%
+  expect(movedMoney).toEqual(leftMoney);
 });
 
-it('keeps an ordinary plumbing job outside the scheme, whatever flag the model wrote on it', async () => {
+it('keeps a job the cutover did not write outside the scheme, with no withholding', async () => {
   const ordinary = await importedJob('Fix the dripping utility tap');
-  const [line] = (await withBusiness(t.db, seeded.first, importedLinesToRefile)).filter(
-    (l) => l.description === 'Fix the dripping utility tap',
-  );
-  await withBusiness(t.db, seeded.first, (scope) =>
-    refileImportedLine(scope, {
-      lineId: line!.lineId,
-      category: 'plumbing_minor',
-      subcategories: ['taps'],
-      by,
-    }),
-  );
+  await refile('Fix the dripping utility tap');
   // A version no cutover wrote: the database's event guard is lifted for this one statement.
   await t.admin('set session_replication_role = replica');
   await t.admin(
@@ -119,7 +203,7 @@ it('keeps an ordinary plumbing job outside the scheme, whatever flag the model w
     [ordinary.versionId],
   );
   await t.admin('reset session_replication_role');
-  const control = await moneyOf(ordinary.versionId);
-  expect(control.cisInScope).toBe(false);
-  expect(control.net.cisDeductionPence).toBe(0);
+  const control = await storedMoney(ordinary.jobId, ordinary.versionId);
+  expect(control.payout.cisInScope).toBe(false);
+  expect(control.payout.cisDeductionPence).toBe(0);
 });
