@@ -2,7 +2,7 @@
  * For tests only: invented handymen and jobs to match. Nobody here is real.
  */
 import { randomUUID } from 'node:crypto';
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type JobCategory } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { assignRole } from '@handy-os/identity';
