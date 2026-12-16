@@ -83,7 +83,9 @@ export {
 } from './night-make-safe';
 export { arrivalClock, sendNightVisitNotices } from './night-notices';
 export {
+  assertLinkStillTheirs,
   landlordLinkMessage,
+  StaleLinkError,
   sendLandlordBookedNotice,
   sendLandlordFinishedNotice,
   sendLandlordPlanNotice,

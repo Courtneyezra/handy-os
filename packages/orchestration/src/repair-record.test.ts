@@ -595,6 +595,67 @@ describe('the delayed finished-work notice to a former manager', () => {
   });
 });
 
+describe('a finished-work notice prepared before a hand-off', () => {
+  // Intent: finding "one transfer identity": an attempt prepared for an earlier transfer sends nothing,
+  // and the current transfer's own notice still goes.
+  it('sends nothing when the sign-off was handed on between preparing and sending, and the new transfer’s notice goes', async () => {
+    const repair = await aRepair(a);
+    await as(a, async (scope) => {
+      const drafted = await draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      await createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY });
+      const completionId = randomUUID();
+      await scope.tx.insert(schema.jobCompletions).values({
+        id: completionId,
+        businessId: scope.businessId,
+        jobId: repair.jobId,
+        verdict: 'happy',
+        nothingToReport: true,
+        completedBy: BY,
+        completedAt: new Date(),
+      });
+      await appendEvent(scope, {
+        type: 'job.completed',
+        actor: BY,
+        subjectId: completionId,
+        payload: { jobId: repair.jobId, signOff: 'happy' },
+        idempotencyKey: `test:job.completed:${completionId}`,
+        jobId: repair.jobId,
+      });
+    });
+    const before = providers.messaging.sent.length;
+    let handed = false;
+    const options = {
+      providers,
+      now: () => new Date('2026-12-18T10:00:00Z'),
+      publicSiteOrigin: 'https://app.example.invalid',
+    };
+    expect(
+      await sendLandlordFinishedNotice(t.db, a, repair.jobId, {
+        ...options,
+        assertCurrent: async (scope) => {
+          if (handed) return;
+          handed = true;
+          await blockFinishedNotice(scope, {
+            jobId: repair.jobId,
+            recipientPartyId: repair.managerId,
+            by: BY,
+          });
+          await handOffSignOff(scope, { jobId: repair.jobId, toPartyId: repair.managerId, by: BY });
+        },
+      }),
+    ).toBe('not_due');
+    expect(providers.messaging.sent.length).toBe(before);
+    expect(await as(a, (scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
+      signOffOwner: 'payer',
+      finishedNotice: 'pending',
+    });
+    expect(await sendLandlordFinishedNotice(t.db, a, repair.jobId, options)).toBe('sent');
+    expect(providers.messaging.sent.length).toBe(before + 1);
+  });
+});
+
 describe('the sign-off while the desk owns it', () => {
   it('is handed on only to someone who may sign off now, and the card then closes', async () => {
     const repair = await aRepair(a);

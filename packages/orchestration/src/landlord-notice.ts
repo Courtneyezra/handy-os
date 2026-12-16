@@ -48,12 +48,39 @@ const { jobs, jobCompletions, landlordPlans, landlords, parties } = schema;
 
 /**
  * The job's quote link for a recipient, or null when the repair's link now belongs to someone else:
- * after a hand-off the link is the successor's, and the payer is never sent it.
+ * after a hand-off the link is the successor's, and the payer is never sent it. The record is read
+ * under a share lock, so the holder and the token come from one state.
  */
 async function linkForRecipient(scope: BusinessScope, jobId: string, partyId: string) {
-  const holder = (await repairRecordOf(scope, jobId))?.signOffPartyId;
+  const holder = (await repairRecordOf(scope, jobId, 'share'))?.signOffPartyId;
   if (holder && holder !== partyId) return null;
   return findQuoteLinkForJob(scope, jobId);
+}
+
+/** A message was prepared with a link that no longer belongs to its recipient. */
+export class StaleLinkError extends Error {
+  constructor() {
+    super('the repair link in this message is no longer its recipient’s');
+    this.name = 'StaleLinkError';
+  }
+}
+
+/**
+ * Checked inside a send's own transaction: `token` is still the job's link and still the
+ * recipient's, with the transfer held against a hand-off until the send commits. Throws
+ * `StaleLinkError` otherwise.
+ */
+export async function assertLinkStillTheirs(
+  scope: BusinessScope,
+  jobId: string,
+  partyId: string,
+  token: string,
+): Promise<void> {
+  if (
+    !(await linkForRecipient(scope, jobId, partyId)) ||
+    (await findQuoteLinkForJob(scope, jobId))?.token !== token
+  )
+    throw new StaleLinkError();
 }
 
 /**
@@ -73,11 +100,17 @@ export async function landlordLinkMessage(
     .select({ name: parties.displayName })
     .from(parties)
     .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, input.landlordPartyId)));
-  return toLandlord(
-    scope,
-    { ...input, slots: [greetingFirstName(landlord?.name ?? '') ?? 'there', quoteLink(link.token, origin)] },
-    now,
-  );
+  return {
+    ...(await toLandlord(
+      scope,
+      {
+        ...input,
+        slots: [greetingFirstName(landlord?.name ?? '') ?? 'there', quoteLink(link.token, origin)],
+      },
+      now,
+    )),
+    linkToken: link.token,
+  };
 }
 
 /** Fixed words to a landlord on the channel that can carry them, filled from `slots`. */
@@ -105,27 +138,40 @@ export async function toLandlord(
 export async function sendToLandlord(
   db: Database,
   context: BusinessContext,
-  message: Awaited<ReturnType<typeof toLandlord>> & { jobId?: string },
+  { linkToken, ...message }: Awaited<ReturnType<typeof toLandlord>> & { jobId?: string; linkToken?: string },
   key: string,
   job: QueueJobType,
   deps: GateDeps,
 ): Promise<'sent' | 'not_due'> {
-  const outcome = await sendInSlots(
-    queueMaxAttempts(job),
-    (slot) =>
-      sendMessage(
-        db,
-        context,
-        {
-          ...message,
-          sender: 'system.notification',
-          approver: systemActor('notification'),
-          idempotencyKey: slotKey(key, slot),
-        },
-        deps,
-      ),
-    { everyTry: true },
-  );
+  let outcome: Awaited<ReturnType<typeof sendInSlots>>;
+  try {
+    outcome = await sendInSlots(
+      queueMaxAttempts(job),
+      (slot) =>
+        sendMessage(
+          db,
+          context,
+          {
+            ...message,
+            sender: 'system.notification',
+            approver: systemActor('notification'),
+            idempotencyKey: slotKey(key, slot),
+          },
+          {
+            ...deps,
+            assertCurrent: async (scope) => {
+              await deps.assertCurrent?.(scope);
+              if (linkToken && message.jobId)
+                await assertLinkStillTheirs(scope, message.jobId, message.toPartyId, linkToken);
+            },
+          },
+        ),
+      { everyTry: true },
+    );
+  } catch (error) {
+    if (error instanceof StaleLinkError) return 'not_due';
+    throw error;
+  }
   if (outcome === 'retry' || outcome === 'exhausted')
     throw new Error(`the landlord has not been told of their plan (${outcome})`);
   return outcome === 'sent' ? 'sent' : 'not_due';
@@ -245,7 +291,7 @@ export async function sendLandlordBookedNotice(
       },
       now,
     );
-    return { ...message, jobId: input.jobId };
+    return { ...message, jobId: input.jobId, linkToken: link.token };
   });
   if (!message) return 'not_due';
   return sendToLandlord(
@@ -316,10 +362,11 @@ export async function sendLandlordFinishedNotice(
     );
     // Thrown, not skipped: without this message nobody asks the landlord to confirm.
     if (!message) throw new Error('the landlord has no link to confirm the finished work on');
-    return { ...message, recipient, generation: await handOffGeneration(scope, record.id) };
+    const { linkToken, ...rest } = message;
+    return { ...rest, linkToken, recipient, generation: await handOffGeneration(scope, record.id) };
   });
   if (!due) return 'not_due';
-  const { recipient, generation, ...message } = due;
+  const { recipient, generation, linkToken, ...message } = due;
   // A repair never handed on keeps the key its sends always had, so those made before this change are
   // still recognised; each transfer after that has keys of its own, even back to the same person.
   const noticeKey = generation
@@ -346,6 +393,16 @@ export async function sendLandlordFinishedNotice(
             // message was prepared still stops the initial send and any immediate fallback.
             assertCurrent: async (scope) => {
               await deps.assertCurrent?.(scope);
+              // The transfer, recipient and link this notice was prepared for, held against a
+              // hand-off until the attempt commits; any other is a stale attempt that sends nothing.
+              const record = await repairRecordOf(scope, jobId, 'share');
+              if (
+                !record ||
+                (await handOffGeneration(scope, record.id)) !== generation ||
+                (await repairActorOf(scope, jobId)) !== recipient
+              )
+                throw new StaleLinkError();
+              await assertLinkStillTheirs(scope, jobId, recipient, linkToken);
               if (!(await repairAuthorityForSend(scope, recipient, jobId, 'see_evidence')).allowed)
                 throw new FinishedNoticeRevokedError();
             },
@@ -354,6 +411,7 @@ export async function sendLandlordFinishedNotice(
       { everyTry: true },
     );
   } catch (error) {
+    if (error instanceof StaleLinkError) return 'not_due';
     if (!(error instanceof FinishedNoticeRevokedError)) throw error;
     await withBusiness(db, context, (scope) =>
       blockFinishedNotice(scope, { jobId, recipientPartyId: recipient, generation, by: notifier }),

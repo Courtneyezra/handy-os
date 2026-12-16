@@ -26,12 +26,20 @@ export type RepairRecord = typeof repairs.$inferSelect;
 
 export { FINISHED_NOTICE_KEY };
 
-/** The job's repair record, if it has one. */
-export async function repairRecordOf(scope: BusinessScope, jobId: string): Promise<RepairRecord | null> {
-  const [row] = await scope.tx
+/**
+ * The job's repair record, if it has one. `lock` holds the row to the end of the transaction: a
+ * hand-off (which takes it `update`) waits for a reader that must act on the transfer it read.
+ */
+export async function repairRecordOf(
+  scope: BusinessScope,
+  jobId: string,
+  lock?: 'share' | 'update',
+): Promise<RepairRecord | null> {
+  const query = scope.tx
     .select()
     .from(repairs)
     .where(and(eq(repairs.businessId, scope.businessId), eq(repairs.jobId, jobId)));
+  const [row] = await (lock ? query.for(lock) : query);
   return row ?? null;
 }
 
@@ -119,8 +127,8 @@ export async function linkMayAct(
   action: RepairAction,
 ): Promise<boolean> {
   if (!(await isRepairJob(scope, jobId))) return true;
-  // A new link has its record from `createQuoteLink`; this is for a link that left before records
-  // existed, whose repair is recognised by `isRepairJob` however the home has since changed hands.
+  // A new link has its record from `createQuoteLink`. Only a link made before records existed is
+  // opened here, and then only if `isRepairJob` still sees a repair in today's holder of the home.
   const record = await openRepair(scope, jobId, systemActor('repair_record'));
   const actor =
     record.signOffPartyId && (action === 'sign_off' || action === 'see_evidence')
@@ -157,7 +165,9 @@ export async function blockFinishedNotice(
   scope: BusinessScope,
   input: { jobId: string; recipientPartyId: string; by: Actor; generation?: number },
 ): Promise<RepairRecord> {
-  const record = await openRepair(scope, input.jobId, input.by);
+  await openRepair(scope, input.jobId, input.by);
+  // Read under the hand-off's own lock, so the transfer compared below is the one this block changes.
+  const record = (await repairRecordOf(scope, input.jobId, 'update'))!;
   // A failure of an earlier transfer's notice is no news of this one.
   if (input.generation !== undefined && input.generation !== (await handOffGeneration(scope, record.id)))
     return record;

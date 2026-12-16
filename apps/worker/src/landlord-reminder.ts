@@ -32,7 +32,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { addressLine, liveTenanciesOf } from '@handy-os/identity';
-import { landlordLinkMessage } from '@handy-os/orchestration';
+import { assertLinkStillTheirs, landlordLinkMessage, StaleLinkError } from '@handy-os/orchestration';
 import {
   customerWroteAfter,
   LANDLORD_REMINDERS_OVER_MS,
@@ -71,12 +71,26 @@ export async function sendLandlordReminder(
     return reminderDue(scope, work.payload, now, deps.publicSiteOrigin);
   });
   if (!due) return 'not_due';
-  const result = await sendMessage(
-    db,
-    context,
-    { ...due, ...SENDER, jobId: work.payload.jobId, idempotencyKey: key },
-    { ...deps.gate, now: () => now, assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) },
-  );
+  const { linkToken, ...message } = due;
+  let result: Awaited<ReturnType<typeof sendMessage>>;
+  try {
+    result = await sendMessage(
+      db,
+      context,
+      { ...message, ...SENDER, jobId: work.payload.jobId, idempotencyKey: key },
+      {
+        ...deps.gate,
+        now: () => now,
+        assertCurrent: async (scope: BusinessScope) => {
+          await claim.assertCurrent(scope);
+          await assertLinkStillTheirs(scope, work.payload.jobId, message.toPartyId, linkToken);
+        },
+      },
+    );
+  } catch (error) {
+    if (error instanceof StaleLinkError) return 'not_due';
+    throw error;
+  }
   if (result.outcome !== 'sent') return 'not_due';
   await withBusiness(db, context, (scope) => record(scope, work.payload, result.turnId, now));
   return 'sent';

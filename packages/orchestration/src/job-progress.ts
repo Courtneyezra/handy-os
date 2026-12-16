@@ -352,12 +352,15 @@ export async function completeJob(
     await lockJob(scope, input.jobId);
     const job = await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
     const words = progressWords(job, 'complete');
+    // A repair with no tenant is told of its finished work only by the guarded finished-work notice,
+    // which a former manager does not receive; this message would go to the job's recorded payer.
+    const guarded = !job.tenantsRepair && (await isRepairJob(scope, input.jobId));
     if (job.progressStep === 'complete' || job.stage === 'done')
       return {
         words,
         preparedThrough: await customerInputSequence(scope, job.customerPartyId),
         toPartyId: job.customerPartyId,
-        send: true as const,
+        send: !guarded,
       };
     requireBooked(job);
     if (job.progressStep !== 'arrived') throw new JobCommandError('out_of_order');
@@ -496,22 +499,23 @@ export async function completeJob(
       words,
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
       toPartyId: job.customerPartyId,
-      send: true as const,
+      send: !guarded,
     };
   });
   if (!notices) throw new JobCommandError('notices_not_configured');
-  await send(
-    db,
-    context,
-    {
-      toPartyId: plan.toPartyId,
-      preparedThrough: plan.preparedThrough,
-      jobId: input.jobId,
-      body: plan.words,
-      idempotencyKey: `progress:${input.jobId}:complete`,
-    },
-    notices,
-  );
+  if (plan.send)
+    await send(
+      db,
+      context,
+      {
+        toPartyId: plan.toPartyId,
+        preparedThrough: plan.preparedThrough,
+        jobId: input.jobId,
+        body: plan.words,
+        idempotencyKey: `progress:${input.jobId}:complete`,
+      },
+      notices,
+    );
   return { step: 'complete', words: plan.words };
 }
 

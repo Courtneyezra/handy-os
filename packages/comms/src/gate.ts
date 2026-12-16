@@ -2731,7 +2731,7 @@ async function finishedNoticeAllowed(
   // changes nothing, since the current transfer has its own.
   const [, generation] = key.slice(FINISHED_NOTICE_KEY.length).split(':');
   const attempt = generation && /^\d+$/.test(generation) ? Number(generation) : 0;
-  const record = await repairRecordOf(scope, plan.jobId);
+  const record = await repairRecordOf(scope, plan.jobId, 'share');
   if (record && attempt !== (await handOffGeneration(scope, record.id))) return false;
   if ((await repairAuthorityForSend(scope, plan.partyId, plan.jobId, 'see_evidence')).allowed) return true;
   await blockFinishedNotice(scope, {
