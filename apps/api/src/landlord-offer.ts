@@ -18,7 +18,7 @@ import {
   LandlordOfferRequest,
   LandlordOfferView,
   LANDLORD_OFFER_API_PATH,
-  systemActor,
+  landlordTag,
 } from '@handy-os/contracts';
 import { landlordFormUrl, sendLandlordLink, senderIdentityFor } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
@@ -26,6 +26,7 @@ import {
   issueLandlordLinkUnlessRecent,
   landlordAwaiting,
   landlordConfirmationState,
+  keepLandlordTag,
   landlordForPhone,
   LandlordRefusedError,
   noteLandlord,
@@ -37,11 +38,11 @@ import { eq } from 'drizzle-orm';
 import type { Env, Hono } from 'hono';
 import { jsonBody, LANDLORD_LINK_REPEAT_AFTER_MS } from './landlord-session';
 import type { LandlordDeps } from './landlords';
+import { LANDLORD_OFFER_ACTOR as BY } from './views/landlords';
 
 const MAX_BYTES = 8 * 1024;
 /** A person cannot fill in five boxes faster than this; a script can. */
 const MIN_OPEN_MS = 1500;
-const BY = systemActor('landlord_offer');
 
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -161,9 +162,11 @@ export function mountLandlordOffer<E extends Env>(app: Hono<E>, db: Database, de
           phone: request.mobile,
           kind: request.kind,
         });
+        const tag = landlordTag(request.from);
+        if (tag) await keepLandlordTag(scope, { landlordId: landlord.landlordId, tag, by: BY, at: now });
         await noteLandlord(scope, {
           landlordId: landlord.landlordId,
-          text: `${landlord.created ? 'Joined' : 'Asked again'} from the offer page (${request.submissionId}): ${request.homes} ${request.homes === 1 ? 'home' : 'homes'}, ${request.kind}${request.callFirst ? ', wants a call before any text' : ''}.`,
+          text: `${landlord.created ? 'Joined' : 'Asked again'} from the offer page (${request.submissionId}): ${request.homes} ${request.homes === 1 ? 'home' : 'homes'}, ${request.kind}${request.callFirst ? ', wants a call before any text' : ''}${tag ? `, from ${tag}` : ''}.`,
           spoke: false,
           by: BY,
           at: now,
