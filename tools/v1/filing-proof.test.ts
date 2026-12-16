@@ -6,7 +6,7 @@
  *
  * It files invented jobs through the production quote prompt, re-files an invented moved-over quote with
  * `lines-refile` (preview, apply, apply again), compares what money would charge and withhold before and
- * after, then redrafts moved-over lines through the worker's drafting path.
+ * after, then redrafts moved-over lines through the quote agent's drafting path.
  */
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -60,9 +60,7 @@ let t: TestDatabase;
 let client: ModelClient;
 let finish: (outcome: string) => void = () => {};
 const calls: CallRecord[] = [];
-const seen: Record<string, unknown> = {};
 const note = (name: string, value: unknown) => {
-  seen[name] = value;
   writeFileSync(join(OUT, `${name}.json`), JSON.stringify(value, null, 2));
 };
 
@@ -148,6 +146,7 @@ export function tvFilingProblem(lines: readonly StoredLine[]): string | null {
   const cables = (l: StoredLine) => /\b(cables?|cabling|wires?|wiring|trunking)\b/i.test(l.description);
   if (!lines.some(mounts) || !lines.some(cables)) return 'the draft lacks the mount or the cable work';
   for (const line of lines) {
+    if (!mounts(line) && !cables(line)) return `"${line.description}" is not TV mount or cable work`;
     if (line.category !== 'tv_mounting') return `"${line.description}" is not filed to tv_mounting`;
     const allowed = [
       ...(mounts(line) || !cables(line) ? ['tv_bracket'] : []),
@@ -217,6 +216,13 @@ describe('the TV filing check of the proof', () => {
     expect(tvFilingProblem([{ ...mount, subcategories: ['tv_bracket'] }])).toMatch(/lacks/);
     expect(
       tvFilingProblem([
+        { ...mount, subcategories: [] },
+        { ...cable, subcategories: [] },
+        { description: 'Paint the hallway', category: 'tv_mounting', subcategories: [] },
+      ]),
+    ).toMatch(/not TV mount or cable work/);
+    expect(
+      tvFilingProblem([
         { ...mount, category: 'other', subcategories: [] },
         { ...cable, subcategories: [] },
       ]),
@@ -249,17 +255,25 @@ type Drafted = {
 export function productionProblem(result: Record<string, Drafted>): string | null {
   for (const [name, got] of Object.entries(result)) if (got.failed) return `${name} threw: ${got.failed}`;
   const lines = (name: string) => result[name]?.stored ?? [];
+  const only = (name: string) => (lines(name).length === 1 ? lines(name)[0]! : null);
+  const light = only('light');
   if (
-    lines('light')[0]?.category !== 'electrical_minor' ||
-    !lines('light')[0]?.subcategories.includes('light_fittings')
+    !light ||
+    !/light|fitting|pendant/i.test(light.description) ||
+    light.category !== 'electrical_minor' ||
+    !light.subcategories.includes('light_fittings')
   )
-    return 'the light fitting is not filed to electrical_minor with light_fittings';
-  if (lines('battery_alarm')[0]?.category !== 'general_fixing')
-    return 'the battery alarm is not general_fixing';
+    return 'the light fitting is not one line filed to electrical_minor with light_fittings';
+  const alarm = only('battery_alarm');
+  if (!alarm || !/alarm|battery/i.test(alarm.description) || alarm.category !== 'general_fixing')
+    return 'the battery alarm is not one general_fixing line';
   const tv = tvFilingProblem(lines('tv_mount'));
   if (tv) return tv;
-  if (lines('boiler_and_tap').length !== 1 || /boiler/i.test(JSON.stringify(result.boiler_and_tap)))
-    return 'the tap beside a boiler kept the boiler';
+  const tap = only('boiler_and_tap');
+  if (!tap || /boiler/i.test(JSON.stringify(result.boiler_and_tap)))
+    return 'the tap beside a boiler is not one line without the boiler';
+  if (!/\btap\b/i.test(tap.description) || tap.category !== 'plumbing_minor')
+    return 'the line beside a boiler is not the tap, filed to plumbing_minor';
   if (result.boiler_and_tap?.gasWork !== true) return 'the boiler beside a tap did not set the gas flag';
   if (result.boiler_only?.stored) return 'the boiler alone was drafted';
   if (!/gas work only/.test(result.boiler_only?.error ?? ''))
@@ -321,6 +335,20 @@ describe('the proof checks reject what they are there to catch', () => {
     expect(productionProblem({ ...ok, boiler_only: { error: 'the draft has no lines' } })).toMatch(
       /another reason/,
     );
+    const shelves = { description: 'Put up three shelves', category: 'shelving', subcategories: ['shelves'] };
+    expect(productionProblem({ ...ok, boiler_and_tap: { gasWork: true, stored: [shelves] } })).toMatch(
+      /not the tap/,
+    );
+    expect(productionProblem({ ...ok, light: { stored: [shelves] } })).toMatch(/light fitting/);
+    expect(
+      productionProblem({
+        ...ok,
+        battery_alarm: { stored: [{ ...shelves, category: 'general_fixing' }] },
+      }),
+    ).toMatch(/battery/);
+    expect(
+      productionProblem({ ...ok, tv_mount: { stored: [...tv, { ...shelves, category: 'tv_mounting' }] } }),
+    ).toMatch(/not TV mount or cable work/);
   });
   it('fails a repeat command that did not succeed', () => {
     expect(repeatProblem(0, 0)).toBeNull();

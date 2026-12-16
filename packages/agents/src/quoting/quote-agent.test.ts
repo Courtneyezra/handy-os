@@ -713,7 +713,7 @@ describe('the quote agent', () => {
     expect(searched.flat().join(' ')).not.toMatch(/boiler/);
   });
 
-  it('refuses a boiler-only job as gas work when the model returns no line, and an unrelated empty answer as no lines', async () => {
+  it('refuses a boiler-only job as gas work when the model returns no line, and a tap the answer leaves out as missing work', async () => {
     const ask = (title: string) =>
       runQuoteAgent(
         { brief: {}, handyman: 'party:h', address: null, intakeLines: [{ lineKey: 'intake-1', title }] },
