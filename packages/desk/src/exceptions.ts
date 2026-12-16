@@ -412,10 +412,15 @@ export async function resolveException(
      * escalation): this one is closed and the case file's item is left held, with no approver asked.
      */
     keepHold?: boolean;
+    /**
+     * The row the caller read: once that card has closed and another opened under its key, nothing
+     * closes, so a late answer about one refund never closes the next card.
+     */
+    id?: string;
   },
 ): Promise<OpenException | null> {
   const open = await findOpen(scope, input.key, true);
-  if (!open) return null;
+  if (!open || (input.id !== undefined && open.id !== input.id)) return null;
   const claim =
     open.kind === 'held'
       ? (toOpen(open) as OpenException<'held'>).context.recovery?.approvalInProgress
@@ -633,6 +638,14 @@ export async function refundAttemptKey(scope: BusinessScope, exceptionId: string
   return `refund:${exceptionId}:${(await refundFailures(scope, exceptionId)).failed}`;
 }
 
+/** The job's row lock, which a refund on the job, a closing of its card and the cancel all take first. */
+const lockJob = (scope: BusinessScope, jobId: string) =>
+  scope.tx
+    .select({ id: schema.jobs.id })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)))
+    .for('update');
+
 /**
  * Whether an open card on this job has a refund out that the provider has not settled: one it may
  * still confirm, or one asked for whose answer was never recorded. Until that is known nobody can say
@@ -644,11 +657,7 @@ export async function refundOutstandingOnJob(
   scope: BusinessScope,
   input: { jobId: string } & ({ besides: string } | { on: string }),
 ): Promise<boolean> {
-  await scope.tx
-    .select({ id: schema.jobs.id })
-    .from(schema.jobs)
-    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)))
-    .for('update');
+  await lockJob(scope, input.jobId);
   const others = await scope.tx
     .select()
     .from(exceptions)
@@ -661,51 +670,65 @@ export async function refundOutstandingOnJob(
         'besides' in input ? ne(exceptions.id, input.besides) : eq(exceptions.id, input.on),
       ),
     );
-  for (const row of others) {
-    const { pendingPence, refundAttempt } = (toOpen(row) as OpenException<'complaint' | 'refund'>).context;
-    if (pendingPence !== undefined) return true;
-    // An attempt key moves on only once the provider refused it.
-    if (refundAttempt && refundAttempt.key === (await refundAttemptKey(scope, row.id))) return true;
-  }
+  for (const row of others)
+    if (await refundOut(scope, toOpen(row) as OpenException<'complaint' | 'refund'>)) return true;
   return false;
+}
+
+/**
+ * The refund out with the provider on this card whose outcome is not known: one it may still confirm,
+ * or one asked for whose answer was never recorded (an attempt key moves on only once the provider
+ * refused it). A retry asks after that same refund, for `amountPence`; that is undefined only for a
+ * complaint's attempt asked before attempts kept their amount, which nobody can now check. Null when
+ * none is out.
+ */
+export async function refundOut(
+  scope: BusinessScope,
+  card: OpenException<'complaint' | 'refund'>,
+): Promise<{ amountPence: number | undefined } | null> {
+  const { pendingPence, refundAttempt } = card.context;
+  if (pendingPence !== undefined) return { amountPence: pendingPence };
+  if (!refundAttempt || refundAttempt.key !== (await refundAttemptKey(scope, card.id))) return null;
+  // A refund card's own amount was what any attempt on it asked, until attempts kept theirs.
+  return {
+    amountPence: refundAttempt.amountPence ?? (card.kind === 'refund' ? card.context.amountPence : undefined),
+  };
 }
 
 /**
  * A refund or complaint card as it stands now, read under its job's lock, the lock a refund on the
  * job and a closing of its card take: a press read before another session's refund on it sees that
- * refund here. Null once it is closed.
+ * refund here. Null once that card (`id`) is closed, even when another has opened under its key: a
+ * refund is posted under its own card's id.
  */
 export async function lockedRefundCard(
   scope: BusinessScope,
-  input: { jobId: string; key: string },
+  input: { jobId: string; key: string; id: string },
 ): Promise<OpenException<'complaint' | 'refund'> | null> {
-  await scope.tx
-    .select({ id: schema.jobs.id })
-    .from(schema.jobs)
-    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)))
-    .for('update');
+  await lockJob(scope, input.jobId);
   const open = await findOpen(scope, input.key);
-  if (!open || (open.kind !== 'refund' && open.kind !== 'complaint')) return null;
+  if (!open || open.id !== input.id || (open.kind !== 'refund' && open.kind !== 'complaint')) return null;
   return toOpen(open) as OpenException<'complaint' | 'refund'>;
 }
 
 /**
- * Record the refund about to be asked of the provider on this card, under its attempt key, with the
- * amount it asks for. A new attempt on a refund card may carry a new amount: a guarantee refund gives
- * back what is left when it is tried. A retry of the same attempt keeps its amount, as the provider's
- * key does.
+ * Record the refund about to be asked of the provider on this card (`id`), under its attempt key, with
+ * the amount it asks for. A new attempt on a refund card may carry a new amount: a guarantee refund
+ * gives back what is left when it is tried. A retry of the same attempt keeps its amount, as the
+ * provider's key does. Null once that card is closed.
  */
 export async function prepareRefundAttempt(
   scope: BusinessScope,
-  input: { key: string; reason: RefundReason; by: Actor; at: Date; amountPence: number },
-): Promise<string> {
+  input: { key: string; id: string; reason: RefundReason; by: Actor; at: Date; amountPence: number },
+): Promise<string | null> {
   await scope.tx
     .select({ id: exceptions.id })
     .from(exceptions)
     .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.publicKey, input.key)))
     .for('update');
   const open = await findOpen(scope, input.key);
-  if (!open || (open.kind !== 'refund' && open.kind !== 'complaint'))
+  if (!open || open.id !== input.id) return null;
+  if (open.kind !== 'refund' && open.kind !== 'complaint')
     throw new TypeError('refund attempt needs an open refund or complaint');
   const attempt = await refundAttemptKey(scope, open.id);
   const context = (toOpen(open) as OpenException<'complaint' | 'refund'>).context;
@@ -733,18 +756,37 @@ export async function prepareRefundAttempt(
 
 /**
  * The provider did not confirm a refund tried on this open card. It stays open, carrying the
- * reason, so Ben sees why and can try again. Missing is a no-op, answered as null.
+ * reason, so Ben sees why and can try again. Missing is a no-op, answered as null. With `id` and
+ * `attempt`, the provider's answer to that attempt on that card: recorded under the job's lock, and
+ * only while it is still the card's current attempt, so a late copy of an answer already recorded, or
+ * one about an attempt another has followed, never wipes the newer refund's record.
  */
 export async function noteRefundFailed(
   scope: BusinessScope,
-  input: { key: string; reason: string; amountPence: number; by: Actor; at?: Date },
+  input: {
+    key: string;
+    id?: string;
+    attempt?: string;
+    reason: string;
+    amountPence: number;
+    by: Actor;
+    at?: Date;
+  },
 ): Promise<OpenException | null> {
   if (!EXCEPTION_REASON.test(input.reason))
     throw new TypeError(`a refund failure is a word, not ${JSON.stringify(input.reason)}`);
-  const open = await findOpen(scope, input.key);
-  if (!open) return null;
+  const found = await findOpen(scope, input.key);
+  if (!found) return null;
+  if (found.jobId) await lockJob(scope, found.jobId);
+  const open = await findOpen(scope, input.key, true);
+  if (!open || (input.id !== undefined && open.id !== input.id)) return null;
   if (open.kind !== 'refund' && open.kind !== 'complaint')
     throw new TypeError(`a ${open.kind} card is not refunded`);
+  if (input.attempt !== undefined) {
+    const { refundAttempt } = (toOpen(open) as OpenException<'complaint' | 'refund'>).context;
+    if (refundAttempt?.key !== input.attempt || (await refundAttemptKey(scope, open.id)) !== input.attempt)
+      return null;
+  }
   const at = input.at ?? new Date();
   const tries = await refundFailures(scope, open.id);
   const context: Record<string, unknown> = {

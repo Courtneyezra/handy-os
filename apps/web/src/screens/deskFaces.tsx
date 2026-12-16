@@ -300,6 +300,9 @@ export const hasNoCustomer = (item: ExceptionItem): boolean =>
   (item.kind === 'held' &&
     ['withheld_call', 'desk_model_unavailable', 'call_pool_unconfigured'].includes(item.reason));
 
+/** A refund we owe with nothing left: its press closes it once that is checked again, giving nothing. */
+export const NOTHING_LEFT = 'Close it, nothing is left to refund';
+
 const done = (words: string) => (next: FaceAction) =>
   'resolution' in next.body && next.body.resolution === 'cleared' && !('reply' in next.body)
     ? words
@@ -462,7 +465,12 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     case 'refund':
       return {
         ...base,
-        decision: item.assignee === 'founder' ? 'This refund is the founder’s' : `Refund ${payer}?`,
+        decision:
+          item.assignee === 'founder'
+            ? 'This refund is the founder’s'
+            : item.guarantee && !item.amountPence
+              ? `Nothing is left to give back to ${payer}`
+              : `Refund ${payer}?`,
         facts: [
           { label: item.guarantee ? 'Owed' : 'Asked for', value: poundsLabel(item.amountPence) },
           paid,
@@ -473,7 +481,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
           if (!('resolution' in next.body)) return undefined;
           if (next.body.resolution === 'refunded')
             return item.guarantee && !item.amountPence
-              ? 'Close it, nothing is left to refund'
+              ? NOTHING_LEFT
               : `Refund ${poundsLabel(item.amountPence)}`;
           return next.body.resolution === 'declined' ? 'Refuse' : undefined;
         },

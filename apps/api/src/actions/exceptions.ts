@@ -42,8 +42,8 @@ import {
   REFUND_PENDING,
   lockedRefundCard,
   prepareRefundAttempt,
-  refundAttemptKey,
   refundedOnJob,
+  refundOut,
   refundOutstandingOnJob,
   resolveException,
   resolveCommunicationRecovery,
@@ -504,6 +504,7 @@ export async function resolveDeskException(
       throw new DeskActionError(400, 'bad_request');
     const card = await resolveException(scope, {
       key: exceptionId,
+      ...(open.kind === 'complaint' || open.kind === 'refund' ? { id: open.id } : {}),
       resolution,
       by,
       at: now,
@@ -684,22 +685,15 @@ export async function refundThroughProvider(
     principal,
     async (scope) => {
       // The card as it is now: another session may have asked the provider for a refund on it since.
-      const card = await lockedRefundCard(scope, { jobId, key: open.key });
+      const card = await lockedRefundCard(scope, { jobId, key: open.key, id: open.id });
       if (!card) throw new DeskActionError(404, 'not_found');
       const asked = card.kind === 'refund' ? card.context.amountPence : amountPence;
-      const pending = card.context.pendingPence;
-      // A retry of this card's own attempt whose answer never came asks after that same refund, for
-      // the amount it asked: another amount, or a hand-over to the founder, could leave that refund
-      // out and uncounted.
-      const attempt = card.context.refundAttempt;
-      const unanswered = attempt?.key === (await refundAttemptKey(scope, card.id));
-      const bound = pending ?? (unanswered ? attempt?.amountPence : undefined);
-      if (bound !== undefined && bound !== asked) throw new DeskActionError(400, 'bad_request');
-      if (
-        pending === undefined &&
-        !unanswered &&
-        (await refundOutstandingOnJob(scope, { jobId, besides: card.id }))
-      ) {
+      // A retry of a refund out with the provider asks after that same refund, for its amount: another
+      // amount, or a hand-over to the founder, could leave that refund out and uncounted.
+      const out = await refundOut(scope, card);
+      if (out?.amountPence !== undefined && out.amountPence !== asked)
+        throw new DeskActionError(400, 'bad_request');
+      if (!out && (await refundOutstandingOnJob(scope, { jobId, besides: card.id }))) {
         await noteRefundFailed(scope, {
           key: card.key,
           reason: EARLIER_REFUND_OUTSTANDING,
@@ -712,27 +706,30 @@ export async function refundThroughProvider(
       const guarantee = card.kind === 'refund' && card.context.guarantee === true;
       // A guarantee refund gives back what is left when it is tried, so money an earlier refund returned
       // is not asked for twice; a retry of an attempt not yet answered keeps that attempt's amount.
-      const amount =
-        guarantee && pending === undefined && !unanswered ? await paidAndNotRefunded(scope, jobId) : asked;
+      const amount = guarantee && !out ? await paidAndNotRefunded(scope, jobId) : asked;
       if (guarantee && !amount) {
         const cleared = await resolveException(scope, {
           key: open.key,
+          id: card.id,
           resolution: 'cleared',
           by,
           at: now,
           note: note ?? 'Nothing is left to refund: what was paid has been refunded already.',
         });
         if (!cleared) throw new DeskActionError(404, 'not_found');
+        await closeUnallocatedRefunded(scope, { jobId, by }, now);
         return { outcome: 'resolved' as const };
       }
       const refunded = await refundedOnJob(scope, jobId);
-      if (
-        pending === undefined &&
-        !unanswered &&
+      const overLimit =
         !guarantee &&
         !can(principal, 'business.manage') &&
-        refundAssignee(amount, refunded, await readRefundLimit(scope)) === 'founder'
-      ) {
+        refundAssignee(amount, refunded, await readRefundLimit(scope)) === 'founder';
+      // A refund out with the provider is asked after again, not handed over, which would leave it
+      // uncounted. One whose attempt never kept its amount names none that passed the limit, so a press
+      // past the limit is not sent under it.
+      if (overLimit && out && out.amountPence === undefined) throw new DeskActionError(400, 'bad_request');
+      if (overLimit && !out) {
         if (card.kind === 'refund') {
           await reassignException(scope, { key: open.key, to: 'founder', by, at: now });
           return { outcome: 'reassigned' as const };
@@ -748,6 +745,7 @@ export async function refundThroughProvider(
         });
         const cleared = await resolveException(scope, {
           key: open.key,
+          id: card.id,
           resolution: 'cleared',
           by,
           at: now,
@@ -779,14 +777,17 @@ export async function refundThroughProvider(
             isNotNull(schema.checkouts.unallocatedEntryId),
           ),
         );
+      const attempt = await prepareRefundAttempt(scope, {
+        key: open.key,
+        id: card.id,
+        reason,
+        by,
+        at: now,
+        amountPence: amount,
+      });
+      if (!attempt) throw new DeskActionError(404, 'not_found');
       return {
-        attempt: await prepareRefundAttempt(scope, {
-          key: open.key,
-          reason,
-          by,
-          at: now,
-          amountPence: amount,
-        }),
+        attempt,
         paymentReferences: [
           ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
         ],
@@ -817,7 +818,15 @@ export async function refundThroughProvider(
           ? refund.failure
           : `refund_${refund.status}`;
     await withBusiness(db, principal, (scope) =>
-      noteRefundFailed(scope, { key: open.key, reason, amountPence: step.amountPence, by, at: now }),
+      noteRefundFailed(scope, {
+        key: open.key,
+        id: open.id,
+        attempt: step.attempt,
+        reason,
+        amountPence: step.amountPence,
+        by,
+        at: now,
+      }),
     );
     throw new DeskActionError(502, 'refund_failed');
   }
@@ -831,6 +840,7 @@ export async function refundThroughProvider(
     });
     const closed = await resolveException(scope, {
       key: open.key,
+      id: open.id,
       resolution: 'refunded',
       by,
       at: now,

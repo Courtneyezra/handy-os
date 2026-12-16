@@ -1027,7 +1027,10 @@ export const ComplaintException = z.object({
   refundedPence: z.number().int().nonnegative(),
   /** Why the provider did not confirm the last refund tried on it. */
   refundFailed: reasonWord.optional(),
-  /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
+  /**
+   * A refund out with the provider whose answer is not known, one it may still confirm or one asked
+   * whose answer never came: a retry is for this amount, on this card, and nothing closes it.
+   */
   pendingPence: z.number().int().nonnegative().optional(),
 });
 export type ComplaintException = z.infer<typeof ComplaintException>;
@@ -1040,7 +1043,10 @@ export const RefundException = z.object({
   reason: reasonWord.optional(),
   /** Why the provider did not confirm the last refund tried on it. */
   refundFailed: reasonWord.optional(),
-  /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
+  /**
+   * A refund out with the provider whose answer is not known, one it may still confirm or one asked
+   * whose answer never came: a retry is for this amount, on this card, and nothing closes it.
+   */
   pendingPence: z.number().int().nonnegative().optional(),
   /** We cancelled the job: the Handy Guarantee gives back what was paid, so it is refunded, never refused. */
   guarantee: z.literal(true).optional(),

@@ -1204,6 +1204,29 @@ describe('the exceptions queue', () => {
     expect(card).not.toHaveTextContent('did not go through');
   });
 
+  // Intent: HAO-453 review, a refund Ben chose whose last try waited for an earlier one asks for its
+  // amount in full when tried again, so its card never promises that a retry gives back only the rest.
+  it('says a retry of a refund Ben chose asks for its amount in full after waiting for an earlier one', async () => {
+    const item: ExceptionItem = {
+      id: 'refund:raised:job-8',
+      kind: 'refund',
+      job: job(8, { title: 'Re-grout the bathroom tiles' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 80,
+      assignee: 'desk',
+      amountPence: 5_000,
+      reason: 'goodwill',
+      refundFailed: 'earlier_refund_outstanding',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    const [card] = await findCards();
+    expect(card).toHaveTextContent(
+      'The last try waited for an earlier refund on this job that the payment provider had not settled. Trying again asks for the amount in full, and is refused if less than that is left to give back.',
+    );
+    expect(card).not.toHaveTextContent('gives back only what is left');
+  });
+
   // Intent: HAO-453 review, once earlier refunds gave back everything paid, a refund we owe says nothing
   // is left and offers to close it, never a refund of nothing.
   it('says a refund we owe has nothing left once earlier refunds gave it all back', async () => {
@@ -1225,6 +1248,8 @@ describe('the exceptions queue', () => {
       'We cancelled the job. Earlier refunds have given back everything the customer paid, so nothing is left to give back.',
     );
     expect(card).not.toHaveTextContent('£0.00');
+    expect(within(card!).getByRole('button', { name: 'Close it, nothing is left to refund' })).toBeVisible();
+    expect(within(card!).queryByRole('button', { name: /^Refund/ })).toBeNull();
   });
 
   // Intent: HAO-453 review, money paid on an older scope that a refund gave back asks only for the scope

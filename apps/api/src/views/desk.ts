@@ -45,6 +45,7 @@ import {
   readCommunicationRecovery,
   readRefundLimit,
   refundedOnJob,
+  refundOut,
   WHICH_JOB_QUESTION_START,
   upgradeCaseFile,
   type CaseFile,
@@ -448,6 +449,14 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       (await accountBalance(scope, 'unallocated_receipts', { jobId: row.jobId })) <= 0
     )
       returned.add(row.jobId);
+  // A refund out with the provider, its answer not yet known, is asked after again for its own amount,
+  // and nothing closes its card: shown as one that may still go back.
+  const asking = new Map<string, number>();
+  for (const row of open)
+    if (row.kind === 'complaint' || row.kind === 'refund') {
+      const out = await refundOut(scope, row as OpenException<'complaint' | 'refund'>);
+      if (out?.amountPence !== undefined) asking.set(row.id, out.amountPence);
+    }
   const trails = await loadOfferTrails(
     scope,
     open.flatMap((row) => (row.kind === 'unassigned' && row.jobId ? [row.jobId] : [])),
@@ -532,6 +541,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
           refunded,
           owed,
           returned,
+          asking,
           payoutById,
         );
         const homeVisit = row.kind === 'held' && homes.get(row.context.homeVisitId ?? '');
@@ -551,6 +561,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
               refunded,
               owed,
               returned,
+              asking,
               payoutById,
               completion,
             ),
@@ -725,9 +736,11 @@ function toItem(
   refunded: ReadonlyMap<string, number>,
   owed: ReadonlyMap<string, number>,
   returned: ReadonlySet<string>,
+  asking: ReadonlyMap<string, number>,
   payoutById: ReadonlyMap<string, { netPence: number; partyId: string }>,
   completion?: typeof jobCompletions.$inferSelect,
 ): ExceptionItem {
+  const outPence = asking.get(row.id);
   const shared = {
     id: row.key,
     conversationId: row.conversationId,
@@ -772,20 +785,20 @@ function toItem(
         reason: row.reason,
         refundedPence: row.jobId ? (refunded.get(row.jobId) ?? 0) : 0,
         ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
-        ...(row.context.pendingPence !== undefined ? { pendingPence: row.context.pendingPence } : {}),
+        ...(outPence !== undefined ? { pendingPence: outPence } : {}),
       };
     case 'refund':
       return {
         ...shared,
         kind: 'refund',
-        // One the provider may still confirm is asked after again for its own amount.
+        // One out with the provider is asked after again for its own amount.
         amountPence:
-          row.context.guarantee && row.context.pendingPence === undefined && row.jobId
+          row.context.guarantee && outPence === undefined && row.jobId
             ? (owed.get(row.jobId) ?? row.context.amountPence)
             : row.context.amountPence,
         reason: row.reason,
         ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
-        ...(row.context.pendingPence !== undefined ? { pendingPence: row.context.pendingPence } : {}),
+        ...(outPence !== undefined ? { pendingPence: outPence } : {}),
         ...(row.context.guarantee ? { guarantee: true as const } : {}),
       };
     case 'unallocated_payment':

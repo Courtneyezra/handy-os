@@ -3035,9 +3035,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           .where(
             and(eq(schema.exceptions.businessId, businessId), eq(schema.exceptions.id, refund.ledgerKey)),
           );
+        // That card alone: one opened since under its key is about another refund.
         if (exception)
           await resolveException(scope, {
             key: exception.publicKey,
+            id: exception.id,
             resolution: 'refunded',
             by: PROVIDER_ACTOR,
             at: event.occurredAt,

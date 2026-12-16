@@ -35,6 +35,7 @@ import {
   faceOf,
   firstName,
   hasNoCustomer,
+  NOTHING_LEFT,
   unsentToHandyman,
   useCardData,
   type Way,
@@ -300,7 +301,7 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
                   : 'We cancelled the job. Earlier refunds have given back everything the customer paid, so nothing is left to give back.'}
               </p>
               {item.refundFailed && (
-                <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} />
+                <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} guarantee />
               )}
             </>
           ),
@@ -1132,13 +1133,26 @@ export const CALL_CARDS: Readonly<Record<string, { happened: string; stopped: st
   };
 
 /** Why the last refund tried on a card did not go back to the customer, or why it waits. */
-function RefundFailed({ reason, pendingPence }: { reason: string; pendingPence?: number }) {
+function RefundFailed({
+  reason,
+  pendingPence,
+  guarantee = false,
+}: {
+  reason: string;
+  pendingPence?: number;
+  /** A refund we owe, which gives back what is left when tried; any other asks for its amount in full. */
+  guarantee?: boolean;
+}) {
   return (
     <p className="hs-alert">
       {pendingPence !== undefined
         ? `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`
         : reason === EARLIER_REFUND_OUTSTANDING
-          ? 'The last try waited for an earlier refund on this job that the payment provider had not settled. Trying again gives back only what is left.'
+          ? `The last try waited for an earlier refund on this job that the payment provider had not settled. ${
+              guarantee
+                ? 'Trying again gives back only what is left.'
+                : 'Trying again asks for the amount in full, and is refused if less than that is left to give back.'
+            }`
           : `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`}
     </p>
   );
@@ -1336,7 +1350,8 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
     return [
       { label: 'Close, no refund', key: 'resolveException', body: { resolution: 'cleared' }, needs: 'note' },
     ];
-  if (item.kind === 'refund' && item.guarantee) return [done(item)];
+  if (item.kind === 'refund' && item.guarantee)
+    return [item.amountPence ? done(item) : { ...done(item), label: NOTHING_LEFT }];
   if (item.kind === 'refund')
     return [
       done(item),
@@ -1916,7 +1931,11 @@ export function ExceptionCard({
         <Facts facts={face.facts} />
         {item.assignee === 'founder' && <Chip tone="s">With the founder</Chip>}
         {(item.kind === 'complaint' || item.kind === 'refund') && item.refundFailed && (
-          <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} />
+          <RefundFailed
+            reason={item.refundFailed}
+            pendingPence={item.pendingPence}
+            guarantee={item.kind === 'refund' && item.guarantee === true}
+          />
         )}
         {face.panels}
         {inputs}

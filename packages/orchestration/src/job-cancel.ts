@@ -228,6 +228,8 @@ export async function cancelJob(
         at: now,
       })
     : null;
+  // Earlier refunds gave it all back, money held unallocated included: nobody need place that money.
+  if (!owed) await closeUnallocatedRefunded(scope, { jobId: job.id, by }, now);
 
   const facts: CancelFacts = {
     jobId: job.id,
@@ -271,10 +273,11 @@ async function cancelNoticeOf(scope: BusinessScope, facts: CancelFacts): Promise
 }
 
 /**
- * The provider confirmed a refund the Handy Guarantee owed on this job. Money it gave back that was
- * held unallocated needs nobody to place it any more, so once the job holds none, the cards asking
- * for that close as refunded. A card that also asks for the quote's scope to be checked stays for that
- * check, and while any of the money is still held every card stays.
+ * Refunds on this cancelled job have given back what it held unallocated: the Handy Guarantee's, once
+ * the provider confirms it, or earlier ones that left it nothing to give. That money needs nobody to
+ * place it any more, so once the job holds none, the cards asking for that close as refunded. A card
+ * that also asks for the quote's scope to be checked stays for that check, and while any of the money
+ * is still held every card stays.
  */
 export async function closeUnallocatedRefunded(
   scope: BusinessScope,

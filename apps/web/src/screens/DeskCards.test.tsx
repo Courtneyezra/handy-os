@@ -573,6 +573,7 @@ describe('the cards that need Ben, one layout each', () => {
     };
     open([item], answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }));
     const card = await settled(['Owed: £0.00', 'Paid: £49.00', 'With: You']);
+    expect(decision(card)).toBe('Nothing is left to give back to Priya');
     expect(buttons(card)).not.toContain('Refund £0.00');
     await userEvent.click(within(card).getByRole('button', { name: 'Close it, nothing is left to refund' }));
     expect(
