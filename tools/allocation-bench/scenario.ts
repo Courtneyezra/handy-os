@@ -39,6 +39,8 @@ const ListedJob = z.strictObject({
   /** The soonest day in the window, in place of the cheapest. */
   takesSoonest: z.boolean().default(false),
   windowDays: z.number().int().positive().default(14),
+  /** Sent a redraft of the quote, not the first draft: see `customers.redraftedShare`. */
+  redrafted: z.boolean().default(false),
 });
 
 export const Scenario = z.strictObject({
@@ -65,6 +67,12 @@ export const Scenario = z.strictObject({
       soonestShare: share.default(0),
       letUsPickShare: share.default(0),
       windowDays: z.number().int().positive().default(14),
+      /**
+       * Sent a redraft, as when the first draft's questions waited for her answers. Only a redraft is
+       * priced for a handyman, so only its Pick a day days carry route bands: a first draft matches
+       * nobody, since a job names no trade before it has a quote.
+       */
+      redraftedShare: share.default(0),
     })
     .prefault({}),
   /** The chance, per booked job unless said otherwise, of each thing that goes wrong. */
@@ -113,6 +121,7 @@ export interface PlayedJob {
   books: 'pick_a_day' | 'let_us_pick';
   takesSoonest: boolean;
   windowDays: number;
+  redrafted: boolean;
   moves: boolean;
   handsBackLate: boolean;
   runsLate: boolean;
@@ -130,8 +139,16 @@ export interface Month {
 export function drawMonth(scenario: Scenario, seed: number): Month {
   type Base = Omit<
     PlayedJob,
-    'index' | 'latitude' | 'longitude' | 'postcode' | 'moves' | 'handsBackLate' | 'runsLate' | 'overrun'
-  >;
+    | 'index'
+    | 'latitude'
+    | 'longitude'
+    | 'postcode'
+    | 'redrafted'
+    | 'moves'
+    | 'handsBackLate'
+    | 'runsLate'
+    | 'overrun'
+  > & { redrafted?: boolean };
   const base: Base[] = scenario.jobs.map((job) => ({ ...job }));
   scenario.mix.forEach((row, r) => {
     for (let week = 0; week < scenario.weeks; week += 1) {
@@ -168,6 +185,9 @@ export function drawMonth(scenario: Scenario, seed: number): Month {
       handsBackLate: next() < scenario.events.lateHandBack,
       runsLate: next() < scenario.events.runningLate,
       overrun: low + next() * (high - low),
+      // A generator of its own, so a month drawn before this trait existed is drawn the same.
+      redrafted:
+        job.redrafted ?? draws(scenario.name, seed, 'redrafted', index)() < scenario.customers.redraftedShare,
     };
   });
   const sick = new Map(
