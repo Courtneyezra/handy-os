@@ -1502,7 +1502,7 @@ export async function runQuoteAgent(
         draft: null,
         toolCalls,
         record: res.record,
-        error: gasLines ? 'the draft is gas work only, which is not priced' : 'the draft has no lines',
+        error: gasWork ? 'the draft is gas work only, which is not priced' : 'the draft has no lines',
       };
     // A branded part the model allows for is priced from the web, not from its guess: the found price
     // replaces the estimate in the answer itself, so no later step can cost the part at another figure.

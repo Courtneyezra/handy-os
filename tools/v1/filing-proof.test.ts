@@ -136,6 +136,76 @@ afterAll(async () => {
   await t?.close();
 });
 
+type StoredLine = { description: string; category: string; subcategories: string[] };
+
+/**
+ * Why a stored TV draft is wrong, or null. Each line is read by the work its own words name: a mount alone
+ * holds only the bracket skill, cable work alone only the cable skill, and a line for both holds both, or
+ * none (the whole category, the reviewed fallback). The draft must cover both pieces of work.
+ */
+export function tvFilingProblem(lines: readonly StoredLine[]): string | null {
+  const mounts = (l: StoredLine) => /mount|bracket/i.test(l.description);
+  const cables = (l: StoredLine) => /cable|wir(e|ing)|trunking/i.test(l.description);
+  if (!lines.some(mounts) || !lines.some(cables)) return 'the draft lacks the mount or the cable work';
+  for (const line of lines) {
+    if (line.category !== 'tv_mounting') return `"${line.description}" is not filed to tv_mounting`;
+    const held = [...line.subcategories].sort();
+    const want =
+      mounts(line) && cables(line)
+        ? ['tv_bracket', 'tv_cables']
+        : mounts(line)
+          ? ['tv_bracket']
+          : ['tv_cables'];
+    if (held.length && held.join() !== want.join())
+      return `"${line.description}" holds ${held.join('+')}, not ${want.join('+')}`;
+  }
+  return null;
+}
+
+describe('the TV filing check of the proof', () => {
+  const mount = { description: 'Wall mount a 55 inch TV', category: 'tv_mounting' };
+  const cable = { description: 'Hide the TV cables in trunking', category: 'tv_mounting' };
+  it('accepts two lines, a combined line, and a whole-category fallback', () => {
+    expect(
+      tvFilingProblem([
+        { ...mount, subcategories: ['tv_bracket'] },
+        { ...cable, subcategories: ['tv_cables'] },
+      ]),
+    ).toBeNull();
+    expect(
+      tvFilingProblem([
+        {
+          description: 'Fit TV bracket and conceal wiring',
+          category: 'tv_mounting',
+          subcategories: ['tv_bracket', 'tv_cables'],
+        },
+      ]),
+    ).toBeNull();
+    expect(
+      tvFilingProblem([
+        { ...mount, subcategories: [] },
+        { ...cable, subcategories: [] },
+      ]),
+    ).toBeNull();
+  });
+  it('rejects swapped skills, a missing draft and a missing piece of work', () => {
+    expect(
+      tvFilingProblem([
+        { ...mount, subcategories: ['tv_cables'] },
+        { ...cable, subcategories: ['tv_bracket'] },
+      ]),
+    ).toMatch(/holds/);
+    expect(tvFilingProblem([])).toMatch(/lacks/);
+    expect(tvFilingProblem([{ ...mount, subcategories: ['tv_bracket'] }])).toMatch(/lacks/);
+    expect(
+      tvFilingProblem([
+        { ...mount, category: 'other', subcategories: [] },
+        { ...cable, subcategories: [] },
+      ]),
+    ).toMatch(/tv_mounting/);
+  });
+});
+
 const proof = MODE === 'live' || MODE === 'dry' ? describe : describe.skip;
 
 proof('the filing proof', () => {
@@ -226,19 +296,7 @@ proof('the filing proof', () => {
     // The mount and its cables are filed as the intake filed them, as one line or two; where the model
     // rewrites a combined line and names none, the whole category stands (the wider, safer reading), and
     // a mount is never left holding the bracket skill alone.
-    const tvSkills = lines('tv_mount').flatMap((line) => line.subcategories);
-    // A real draft is required: the mount and the cable work must both be there, however many lines carry them.
-    expect(lines('tv_mount').length).toBeGreaterThan(0);
-    expect(lines('tv_mount').some((line) => /mount/i.test(line.description))).toBe(true);
-    expect(
-      lines('tv_mount')
-        .map((line) => line.description)
-        .join(' '),
-    ).toMatch(/cable/i);
-    expect(lines('tv_mount').every((line) => line.category === 'tv_mounting')).toBe(true);
-    expect(tvSkills.length === 0 || (tvSkills.includes('tv_bracket') && tvSkills.includes('tv_cables'))).toBe(
-      true,
-    );
+    expect(tvFilingProblem(lines('tv_mount'))).toBeNull();
     expect(lines('boiler_and_tap').length).toBe(1);
     expect(JSON.stringify(result.boiler_and_tap)).not.toMatch(/boiler/i);
     expect((result.boiler_and_tap as { gasWork: unknown }).gasWork).toBe(true);

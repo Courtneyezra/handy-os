@@ -713,6 +713,17 @@ describe('the quote agent', () => {
     expect(searched.flat().join(' ')).not.toMatch(/boiler/);
   });
 
+  it('refuses a boiler-only job as gas work when the model returns no line, and an unrelated empty answer as no lines', async () => {
+    const ask = (title: string) =>
+      runQuoteAgent(
+        { brief: {}, handyman: 'party:h', address: null, intakeLines: [{ lineKey: 'intake-1', title }] },
+        tools(),
+        new FakeModelClient({ specialist: () => ({ ...ANSWER, lines: [], no_catalogue_match: [] }) }),
+      );
+    expect((await ask('Service the gas boiler')).error).toMatch(/gas work only/);
+    expect((await ask('Replace a dripping tap')).error).toMatch(/no lines|left out a job/);
+  });
+
   it('never drafts gas work as a line, and marks the draft, whatever category the model gave it', () => {
     const answer = (description: string, category: string | null) => ({
       ...ANSWER.lines[0]!,
