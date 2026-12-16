@@ -30,11 +30,16 @@ const REFUSAL_WORDS: Record<string, string> = {
 const demoteWords = (level: LadderRungView['level']) =>
   level === 'auto' ? 'Hold every one for approval' : 'Stop for every segment';
 
-const SOURCE_WORDS: Record<LadderRungView['levelSource'], string> = {
+const SOURCE_WORDS: Record<NonNullable<LadderRungView['levelSource']>, string> = {
   category: 'Set for this category',
   pooled: 'Pooled across categories',
+  business_wide: 'Set business-wide',
   launch: 'Starting level',
 };
+
+/** The count toward promotion, said with whose cases it counts. */
+const towardWords = (toward: NonNullable<LadderRungView['toward']>) =>
+  `${toward.reviewed} of ${toward.of} reviewed ${toward.scope === 'pooled' ? 'across categories' : 'in this category'} toward promotion`;
 
 const percent = (rate: number | null) => (rate === null ? '–' : `${Math.round(rate * 100)}%`);
 
@@ -52,7 +57,7 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
   return (
     <li className="hs-stack" aria-label={label}>
       <p>
-        <strong>{rung.segmentLabel ?? rung.segment ?? 'Every category (pooled)'}</strong>{' '}
+        <strong>{rung.segmentLabel ?? rung.segment ?? 'Every segment'}</strong>{' '}
         <Chip tone={rung.level === 'auto' ? undefined : 'a'}>{LEVEL_WORDS[rung.level]}</Chip>
         {rung.level !== rung.launchLevel ? (
           <span className="hs-tiny hs-mut"> (initially {LEVEL_WORDS[rung.launchLevel]})</span>
@@ -64,10 +69,13 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
         {rung.approvalMinutesMedian === null ? '–' : `${Math.round(rung.approvalMinutesMedian)} min`}
         {rung.highSeverityFailures ? ` · ${rung.highSeverityFailures} high severity` : ''}
       </Muted>
-      <Muted>
-        {SOURCE_WORDS[rung.levelSource]} · {rung.toward.reviewed} of {rung.toward.of} reviewed toward
-        promotion
-      </Muted>
+      {rung.levelSource || rung.toward ? (
+        <Muted>
+          {[rung.levelSource && SOURCE_WORDS[rung.levelSource], rung.toward && towardWords(rung.toward)]
+            .filter(Boolean)
+            .join(' · ')}
+        </Muted>
+      ) : null}
       <Muted>Promotion: {rung.promotion.reason}</Muted>
       {canChange && (rung.segment !== null || rung.canPromote || rung.canDemote) ? (
         <div className="hs-row">

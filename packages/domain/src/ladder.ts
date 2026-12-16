@@ -82,9 +82,9 @@ export const PROMOTION = { uneditedRate: 0.9, consecutiveReviewed: 100 } as cons
 /**
  * Promotion to auto holds when the last `consecutiveReviewed` reviewed cases of the action in
  * the segment were unedited at or above the rate, with no high-severity failure among them.
- * A null segment pools every category (and uncategorised decisions): the same threshold over the
- * last cases of the action wherever they fell, for an action too rare in any one category to
- * reach it. `reviewedCases` is the count toward the window, at most `window` once it is full.
+ * A null segment pools every named job category: the same threshold over the last cases of the
+ * action wherever in a category they fell, for an action too rare in any one category to reach it.
+ * A decision with no category is not a job category and neither counts nor blocks. `reviewedCases` is the count toward the window, at most `window` once it is full.
  */
 export function promotionHolds(
   decisions: readonly LadderDecision[],
@@ -104,7 +104,7 @@ export function promotionHolds(
   for (const d of decisions) {
     if (
       d.action !== o.action ||
-      (o.segment !== null && d.segment !== o.segment) ||
+      (o.segment === null ? d.segment === null : d.segment !== o.segment) ||
       d.verdict === 'unreviewed'
     )
       continue;

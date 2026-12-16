@@ -17,7 +17,7 @@ import {
 } from '@handy-os/db/testing';
 import { readDecisionLog, recordAgentDecision, reviewAgentDecision } from './decision-log';
 import { autonomyLevel, demoteAction, promoteAction, readLadder, readLadderDecisions } from './ladder';
-import { readReviewSample, readReviewThread, recordReview } from './review-capture';
+import { readReviewByAction, readReviewSample, readReviewThread, recordReview } from './review-capture';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -48,7 +48,7 @@ async function decide(
   o: {
     count: number;
     action?: string;
-    segment: string;
+    segment: string | null;
     verdicts: (i: number) => DecisionVerdict;
     distinct?: boolean;
   },
@@ -80,7 +80,7 @@ async function decide(
       caseFileId,
       agent: 'lead',
       action: o.action ?? ACTION,
-      arguments: { category: o.segment },
+      arguments: o.segment === null ? {} : { category: o.segment },
       rationale: 'The job is outside what the business does.',
       autonomy: 'approve',
       at,
@@ -274,26 +274,37 @@ describe('the autonomy ladder, read from the decision log', () => {
   });
 
   describe('pooled promotion of the all-categories row', () => {
-    // Hand-worked: 40 + 40 + 20 = 100 reviewed cases, 4 + 4 + 2 = 10 edited, so 90 of 100 unedited.
+    // Hand-worked: 40 + 39 + 21 = 100 reviewed cases in named categories, 4 + 4 + 2 = 10 edited,
+    // so 90 of 100 unedited, which no one category reaches the 100 cases for.
     const POOLED = 'pool_action';
     const row = async (segment: string | null, action = POOLED) =>
       (await inFirst(readLadder)).find((r) => r.action === action && r.segment === segment)!;
+    const spread = (segment: string | null, count: number, edited: number, action = POOLED) =>
+      inFirst((scope) =>
+        decide(scope, {
+          count,
+          action,
+          distinct: true,
+          segment,
+          verdicts: (i) => (i < edited ? 'edited' : 'approved'),
+        }),
+      );
+    const reject = async (segment: string | null, action = POOLED) => {
+      const [eventId] = await inFirst((scope) =>
+        decide(scope, { count: 1, action, distinct: true, segment, verdicts: () => 'unreviewed' }),
+      );
+      return inFirst((scope) =>
+        recordReview(scope, { decisionEventId: eventId!, verdict: 'rejected', by: ben() }),
+      );
+    };
 
-    it('lifts the all-categories row on 100 reviewed cases across categories, which no one category has', async () => {
-      const spread = (segment: string, count: number, edited: number) =>
-        inFirst((scope) =>
-          decide(scope, {
-            count,
-            action: POOLED,
-            distinct: true,
-            segment,
-            verdicts: (i) => (i < edited ? 'edited' : 'approved'),
-          }),
-        );
+    it('promotes on cases across categories, then a rare category rides the pool until its first rejection', async () => {
       await spread('plumbing_minor', 40, 4);
       await spread('tv_mounting', 39, 4);
+      // Cases with no category are no job category: they neither count toward the pool nor block it.
+      await spread(null, 30, 0);
       expect(await row(null)).toMatchObject({
-        toward: { reviewed: 79, of: 100 },
+        toward: { reviewed: 79, of: 100, scope: 'pooled' },
         promotion: { holds: false, reason: '79 of 100 consecutive reviewed cases' },
         canPromote: false,
         levelSource: 'launch',
@@ -302,10 +313,12 @@ describe('the autonomy ladder, read from the decision log', () => {
         inFirst((scope) => promoteAction(scope, { action: POOLED, segment: null, by: founder() })),
       ).rejects.toMatchObject({ code: 'promotion_not_held', reason: '79 of 100 consecutive reviewed cases' });
       await spread('fencing', 21, 2);
-      expect(await row('fencing')).toMatchObject({ toward: { reviewed: 21, of: 100 }, canPromote: false });
+      expect(await row('fencing')).toMatchObject({
+        toward: { reviewed: 21, of: 100, scope: 'category' },
+        canPromote: false,
+      });
       expect(await row(null)).toMatchObject({
-        toward: { reviewed: 100, of: 100 },
-        uneditedRate: 0.9,
+        toward: { reviewed: 100, of: 100, scope: 'pooled' },
         promotion: { holds: true, reason: 'unedited 90% over the last 100 reviewed cases' },
         canPromote: true,
       });
@@ -323,66 +336,82 @@ describe('the autonomy ladder, read from the decision log', () => {
         cause: 'promoted',
       });
       await inFirst(async (scope) => {
-        // Categories without a row of their own, seen or never seen, ride the pooled level.
         expect(await autonomyLevel(scope, POOLED, 'fencing')).toBe('auto');
         expect(await autonomyLevel(scope, POOLED, 'roofing')).toBe('auto');
-        expect(await autonomyLevel(scope, POOLED, null)).toBe('auto');
+        // A case with no category rides nothing: it stays at launch.
+        expect(await autonomyLevel(scope, POOLED, null)).toBe('approve');
       });
       expect(await row('fencing')).toMatchObject({ level: 'auto', levelSource: 'pooled' });
       expect(await row(null)).toMatchObject({ level: 'auto', levelSource: 'pooled', canPromote: false });
-    });
 
-    it('demotes a category riding the pool at its first rejection, and the pool does not lift it again', async () => {
-      const [eventId] = await inFirst((scope) =>
-        decide(scope, {
-          count: 1,
-          action: POOLED,
-          distinct: true,
-          segment: 'fencing',
-          verdicts: () => 'unreviewed',
-        }),
-      );
-      const result = await inFirst((scope) =>
-        recordReview(scope, { decisionEventId: eventId!, verdict: 'rejected', by: ben() }),
-      );
-      expect(result.demoted).toBe(true);
+      // A rejection on a case with no category moves no level: not the pool, not a category.
+      expect((await reject(null)).demoted).toBe(false);
+      expect(await row(null)).toMatchObject({ level: 'auto' });
+      expect(await row('plumbing_minor')).toMatchObject({ level: 'auto' });
+
+      // The rare category's first rejection demotes that category alone, and the pool does not lift it.
+      expect((await reject('fencing')).demoted).toBe(true);
       await inFirst(async (scope) => {
         expect(await autonomyLevel(scope, POOLED, 'fencing')).toBe('approve');
         expect(await autonomyLevel(scope, POOLED, 'plumbing_minor')).toBe('auto');
-        expect(await autonomyLevel(scope, POOLED, null)).toBe('auto');
       });
       expect(await row('fencing')).toMatchObject({ level: 'approve', levelSource: 'category' });
       expect(await row('plumbing_minor')).toMatchObject({ level: 'auto', levelSource: 'pooled' });
-    });
 
-    it('holds every category for approval when a person demotes the pooled row, as any business-wide demotion does', async () => {
-      await inFirst((scope) =>
-        writeSetting(scope, {
-          key: autonomySettingKey(POOLED, 'tv_mounting'),
-          value: 'auto',
-          by: founder(),
-        }),
-      );
+      // A person demoting the pooled row is the business-wide hold: every category goes to approve.
       expect(
         await inFirst((scope) => demoteAction(scope, { action: POOLED, segment: null, by: founder() })),
       ).toEqual({ from: 'auto', to: 'approve' });
       await inFirst(async (scope) => {
-        expect(await autonomyLevel(scope, POOLED, 'tv_mounting')).toBe('approve');
         expect(await autonomyLevel(scope, POOLED, 'plumbing_minor')).toBe('approve');
       });
+      // With no row of its own the category is simply back at launch; the wildcard row holds nothing above it.
+      expect(await row('plumbing_minor')).toMatchObject({ level: 'approve', levelSource: 'launch' });
+    });
+
+    it("lets Ben pull up one action's unreviewed threads beyond the first-50 sample, to build its 100 cases", async () => {
+      const MORE = 'pool_action_more';
+      await inFirst((scope) =>
+        decide(scope, {
+          count: 2,
+          action: MORE,
+          distinct: true,
+          segment: 'fencing',
+          verdicts: () => 'approved',
+        }),
+      );
+      const open = await inFirst((scope) =>
+        decide(scope, {
+          count: 3,
+          action: MORE,
+          distinct: true,
+          segment: 'tiling',
+          verdicts: () => 'unreviewed',
+        }),
+      );
+      await inFirst((scope) =>
+        decide(scope, {
+          count: 2,
+          action: 'pool_action_other',
+          distinct: true,
+          segment: 'tiling',
+          verdicts: () => 'unreviewed',
+        }),
+      );
+      const threads = await inFirst((scope) => readReviewByAction(scope, MORE));
+      // Only the three threads with an unreviewed decision of this action, oldest first.
+      expect(threads).toHaveLength(3);
+      expect(threads.every((th) => th.segment === 'tiling' && th.reviewed === 0)).toBe(true);
+      const events = await t.admin<{ id: string; subject_id: string }>(
+        `select id, subject_id from events where id = any($1::uuid[])`,
+        [open],
+      );
+      expect(new Set(threads.map((th) => th.caseFileId))).toEqual(new Set(events.map((e) => e.subject_id)));
     });
 
     it('is blocked by a high-severity mark in any one category', async () => {
       const BLOCKED = 'pool_action_blocked';
-      await inFirst((scope) =>
-        decide(scope, {
-          count: 60,
-          action: BLOCKED,
-          distinct: true,
-          segment: 'plumbing_minor',
-          verdicts: () => 'approved',
-        }),
-      );
+      await spread('plumbing_minor', 60, 0, BLOCKED);
       const ids = await inFirst((scope) =>
         decide(scope, {
           count: 40,
@@ -397,7 +426,7 @@ describe('the autonomy ladder, read from the decision log', () => {
           recordReview(scope, { decisionEventId: id, verdict: 'approved', highSeverity: i === 0, by: ben() }),
         );
       expect(await row(null, BLOCKED)).toMatchObject({
-        toward: { reviewed: 100, of: 100 },
+        toward: { reviewed: 100, of: 100, scope: 'pooled' },
         promotion: { holds: false, reason: '1 high-severity failures in the window' },
         canPromote: false,
       });
@@ -406,13 +435,23 @@ describe('the autonomy ladder, read from the decision log', () => {
       ).rejects.toMatchObject({ code: 'promotion_not_held' });
     });
 
-    it('refuses a never action, and the per-catalogue-item auto-send action', async () => {
+    it('refuses a never action and catalogue auto-send, and ignores a saved wildcard no founder promotion made', async () => {
       await expect(
         inFirst((scope) => promoteAction(scope, { action: 'price.set', segment: null, by: founder() })),
       ).rejects.toMatchObject({ code: 'never_agentic' });
       await expect(
         inFirst((scope) => promoteAction(scope, { action: 'quote.auto_send', segment: null, by: founder() })),
       ).rejects.toMatchObject({ code: 'not_a_segment' });
+      expect(await row(null, 'price.set')).toMatchObject({ canPromote: false });
+      expect((await row(null, 'price.set')).toward).toBeUndefined();
+      expect((await row(null, 'quote.auto_send')).toward).toBeUndefined();
+      // A wildcard written straight into settings (not by the founder's promotion) lifts nothing.
+      await inFirst((scope) =>
+        writeSetting(scope, { key: autonomySettingKey('price.set', null), value: 'auto', by: founder() }),
+      );
+      await inFirst(async (scope) => {
+        expect(await autonomyLevel(scope, 'price.set', 'fencing')).toBe('never');
+      });
     });
   });
 
@@ -568,11 +607,11 @@ it('keeps each category on its own cases while the pooled row reads the newest c
   });
 });
 
-it('reads a stored all-categories auto as the pooled level and still permits its demotion', async () => {
+it('does not inherit a stored global auto setting and still permits global demotion', async () => {
   await inFirst(async (scope) => {
     const key = autonomySettingKey('legacy_global', null);
     await writeSetting(scope, { key, value: 'auto', by: founder() });
-    expect(await autonomyLevel(scope, 'legacy_global', 'fencing')).toBe('auto');
+    expect(await autonomyLevel(scope, 'legacy_global', 'fencing')).toBe('approve');
     await decide(scope, {
       count: 1,
       action: 'legacy_global',
@@ -581,7 +620,7 @@ it('reads a stored all-categories auto as the pooled level and still permits its
     });
     expect(
       (await readLadder(scope)).find((r) => r.action === 'legacy_global' && r.segment === 'fencing'),
-    ).toMatchObject({ level: 'auto', levelSource: 'pooled' });
+    ).toMatchObject({ level: 'approve' });
     expect(await demoteAction(scope, { action: 'legacy_global', segment: null, by: founder() })).toEqual({
       from: 'auto',
       to: 'approve',

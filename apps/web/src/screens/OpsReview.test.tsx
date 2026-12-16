@@ -111,3 +111,42 @@ it('says when there is nothing to review yet', async () => {
   });
   expect(await screen.findByText('No threads to review yet')).toBeInTheDocument();
 });
+
+it('lets the founder pull up unreviewed threads of one action', async () => {
+  const more: ReviewSampleView = {
+    sample: 100,
+    threads: [{ ...sample.threads[0]!, segment: 'fencing', decisions: 2 }],
+  };
+  const { calls } = renderApp({
+    at: '/desk/review',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsReview', { sample: 50, threads: [] }),
+      ...answer('opsLadder', {
+        rungs: [
+          {
+            action: 'propose_close',
+            segment: null,
+            level: 'approve',
+            launchLevel: 'approve',
+            decisions: 3,
+            reviewed: 1,
+            agreementRate: null,
+            uneditedRate: null,
+            editRate: null,
+            rejectRate: null,
+            approvalMinutesMedian: null,
+            highSeverityFailures: 0,
+            promotion: { holds: false, reason: '1 of 100 consecutive reviewed cases' },
+            canPromote: false,
+            canDemote: true,
+          },
+        ],
+      }),
+      ...answer('opsReviewAction', more, { action: 'propose_close' }),
+    },
+  });
+  await userEvent.selectOptions(await screen.findByLabelText('Action'), 'propose_close');
+  expect(await screen.findByRole('button', { name: /fencing · 0 of 2 reviewed/ })).toBeVisible();
+  expect(calls.some((call) => call.path.includes('/v1/ops/review/action/propose_close'))).toBe(true);
+});

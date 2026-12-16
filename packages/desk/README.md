@@ -274,7 +274,14 @@ A person lifts a business-wide level one rung with a promotion that names no seg
 towards the action's launch level: that is how approval mode, a business-wide demotion of the lead
 agent's sends, is switched off again, with no threshold
 (“lifts a business-wide hold back to the launch level without the threshold, and no further”).
-Above its launch level an action is promoted per segment. The switching steps are in the
+Above its launch level an action is promoted per segment, or, for an action too rare in any one
+category, on its all-categories row once the last 100 reviewed cases across named job categories
+meet the same threshold (cases with no category neither count nor block). Never-agentic actions
+and catalogue auto-send do not pool. Categories without a row of their own then ride the pooled
+level and a case with no category stays at launch; a rejection or high-severity mark demotes only
+its own category, by writing its row at approve. Demoting the pooled row is the business-wide hold.
+A saved all-categories value no founder promotion recorded is not read as a pooled level. The
+switching steps are in the
 [soft launch checklist](../../docs/soft-launch-checklist.md#4-approval-mode).
 This package records levels and computes promotions and demotions from the decision log. The lead
 agent uses `autonomyLevel` in the segment `caseSegment` files the case's decisions under;
@@ -299,7 +306,7 @@ worker preserves that classification when reloading the thread. Proved by
 
 `src/review-capture.ts` is Ben's after-the-fact review (PRD.md confirmed tension 1):
 `readReviewSample` lists the first 50 threads the agents worked, oldest first, with how much of each
-is reviewed, plus the selected [catalogue auto-send samples](../../docs/sku-auto-send.md); `recordReview` writes his verdict (approved, edited, rejected), a high-severity flag and
+is reviewed, plus the selected [catalogue auto-send samples](../../docs/sku-auto-send.md); `readReviewByAction` pulls up up to 100 threads with an unreviewed decision of one action, beyond that sample, so a rare action can reach the 100 reviewed cases pooled promotion needs; `recordReview` writes his verdict (approved, edited, rejected), a high-severity flag and
 tags from `REVIEW_TAGS` through `reviewAgentDecision`, then demotes on a regression. Proved by the
 [ladder tests](src/ladder.test.ts) ("Ben's review of the first 50 threads") and the console's
 routes in [`apps/api/src/ops/ladder.test.ts`](../../apps/api/src/ops/ladder.test.ts).

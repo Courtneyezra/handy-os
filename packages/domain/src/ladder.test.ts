@@ -73,6 +73,14 @@ it('pools every category when no segment is named, counting the last 100 cases o
     window: 100,
   });
   expect(pooled(rows.slice(1))).toMatchObject({ holds: false, reviewedCases: 99 });
+  // Cases with no category are no job category: they neither fill the pool nor block it.
+  const uncategorised = Array.from({ length: 5 }, (_, i) => ({
+    ...decision(i + 300),
+    segment: null,
+    highSeverity: true,
+  }));
+  expect(pooled([...rows, ...uncategorised])).toMatchObject({ holds: true, reviewedCases: 100 });
+  expect(pooled(rows.slice(5).concat(uncategorised)).reviewedCases).toBe(95);
   // An 11th edit pushes it to 89%; another action's cases are not counted.
   expect(pooled(rows.map((d, i) => (i === 1 ? { ...d, verdict: 'edited' as const } : d))).holds).toBe(false);
   expect(pooled(rows.map((d) => ({ ...d, action: 'other' }))).reviewedCases).toBe(0);

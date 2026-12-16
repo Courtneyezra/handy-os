@@ -117,8 +117,10 @@ export {
 } from './ladder';
 export {
   readReviewSample,
+  readReviewByAction,
   readReviewThread,
   recordReview,
+  REVIEW_MORE,
   REVIEW_SAMPLE,
   ReviewRefusedError,
   type ReviewInput,

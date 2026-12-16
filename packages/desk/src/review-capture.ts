@@ -31,9 +31,37 @@ export interface ReviewThread {
   segment: string | null;
 }
 
+/** How many unreviewed threads of one action Ben may pull up at a time, the ladder's window. */
+export const REVIEW_MORE = 100;
+
+/**
+ * Threads with a decision of `action` that nobody has reviewed yet, oldest first, up to
+ * `REVIEW_MORE`. It lets Ben build the 100 reviewed cases a rare action needs to be lifted on the
+ * pooled ladder, beyond the first-50 sample, which stays as it is.
+ */
+export async function readReviewByAction(scope: BusinessScope, action: string): Promise<ReviewThread[]> {
+  const decisions = await readLadderDecisions(scope);
+  const open = new Set(
+    decisions.filter((d) => d.action === action && d.verdict === 'unreviewed').map((d) => d.caseId),
+  );
+  const threads = threadsOf(decisions)
+    .filter((t) => open.has(t.caseFileId))
+    .slice(0, REVIEW_MORE);
+  return withJobs(scope, threads);
+}
+
 /** The first 50 threads the agents worked, oldest first, each with how much of it Ben has reviewed. */
 export async function readReviewSample(scope: BusinessScope): Promise<ReviewThread[]> {
   const decisions = await readLadderDecisions(scope);
+  const ordered = threadsOf(decisions);
+  const ongoing = new Set(decisions.filter((d) => d.reviewSample).map((d) => d.caseId));
+  return withJobs(
+    scope,
+    ordered.filter((t, index) => index < REVIEW_SAMPLE || ongoing.has(t.caseFileId)),
+  );
+}
+
+function threadsOf(decisions: Awaited<ReturnType<typeof readLadderDecisions>>): ReviewThread[] {
   const byCase = new Map<string, ReviewThread>();
   for (const d of decisions) {
     const thread = byCase.get(d.caseId) ?? {
@@ -50,11 +78,12 @@ export async function readReviewSample(scope: BusinessScope): Promise<ReviewThre
     if (d.verdict === 'rejected' || d.highSeverity) thread.failures += 1;
     byCase.set(d.caseId, thread);
   }
-  const ongoing = new Set(decisions.filter((d) => d.reviewSample).map((d) => d.caseId));
-  const ordered = [...byCase.values()].sort(
+  return [...byCase.values()].sort(
     (a, b) => a.firstDecidedAt.localeCompare(b.firstDecidedAt) || a.caseFileId.localeCompare(b.caseFileId),
   );
-  const sample = ordered.filter((t, index) => index < REVIEW_SAMPLE || ongoing.has(t.caseFileId));
+}
+
+async function withJobs(scope: BusinessScope, sample: ReviewThread[]): Promise<ReviewThread[]> {
   if (!sample.length) return sample;
   const files = await scope.tx
     .select({ id: caseFiles.id, jobId: caseFiles.jobId })
