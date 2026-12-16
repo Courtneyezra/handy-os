@@ -2,7 +2,7 @@
 /**
  * The ready-to-pay sheet, by what the approved checkout plan says is done: Book and Change open one
  * sheet already chosen, the footer pays by wallet or card fields, the day choices open in place,
- * Priority waits for its tick, nothing dearer arrives chosen, and no press does nothing. The client
+ * Priority has no tick, nothing dearer arrives chosen unless it is the only visit, and no press does nothing. The client
  * is the fixture's, which prices as the API does; the wallet and the card fields are stand-ins.
  */
 import '@testing-library/jest-dom/vitest';
@@ -92,7 +92,6 @@ const footerButton = () => footer().querySelector<HTMLElement>('.ex-book');
 const footerSum = () => footer().querySelector('.ex-foot-sum')!.textContent;
 const visit = () => within(sheet()).getByRole('region', { name: 'Your visit' });
 const priority = () => within(sheet()).getByRole('button', { name: /^Priority/ });
-const tick = () => within(sheet()).getByRole('checkbox');
 /** The screen a payment lands on, confirming until the API has the booking. */
 const PAID = 'Confirming your payment';
 const paidScreen = () => screen.findByRole('dialog', { name: PAID });
@@ -276,42 +275,25 @@ describe('no press does nothing', () => {
     expect(reported(api, 'book_blocked')).toEqual([expect.objectContaining({ reason: 'card' })]);
   });
 
-  it('moves to the missing Priority tick and marks it, from the wallet and from the card', async () => {
-    const { user, api, wallet } = await onWallet();
+  // Intent: HAO-1285, the pay sheet asks no early-start tick; Priority is chosen as it is, then paid.
+  it('books Priority with no tick, by card', async () => {
+    const { user, api } = await onWallet();
     await user.click(priority());
     await waitFor(() => expect(footerSum()).toContain('£71'));
-    expect(tick()).not.toBeChecked();
-    let opened: unknown = 'not asked';
-    act(() => void (opened = wallet.handlers!.onClick('apple')));
-    expect(opened).toBeNull();
-    expect(await within(sheet()).findByText('Tick the box to book Priority.')).toHaveAttribute(
-      'role',
-      'alert',
-    );
-    await waitFor(() => expect(tick()).toHaveFocus());
+    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
+    expect(within(sheet()).queryByText(/Tick the box/)).toBeNull();
     await user.click(within(footer()).getByRole('button', { name: 'Pay by card instead' }));
     await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
-    priority().focus();
-    await user.click(footerButton()!);
-    await waitFor(() => expect(tick()).toHaveFocus());
-    expect(api.walletCheckouts).toEqual([]);
-    expect(reported(api, 'book_blocked')).toEqual([expect.objectContaining({ reason: 'early_start' })]);
-    // Ticked, the same button pays for Priority.
-    await user.click(tick());
-    expect(within(sheet()).queryByText('Tick the box to book Priority.')).toBeNull();
     await user.click(footerButton()!);
     await paidScreen();
     expect(api.walletCheckouts).toEqual([
-      expect.objectContaining({
-        tier: 'priority',
-        day: '2026-10-07',
-        slot: 'am',
-        startWithinCancellationPeriod: true,
-      }),
+      expect.objectContaining({ tier: 'priority', day: '2026-10-07', slot: 'am' }),
     ]);
+    expect(api.walletCheckouts[0]).not.toHaveProperty('startWithinCancellationPeriod');
+    expect(reported(api, 'book_blocked')).toEqual([]);
   });
 
-  it('where only Priority is free, chooses nothing, shows the tick and quotes Priority’s amount', async () => {
+  it('where only Priority is free, chooses nothing, shows no tick and quotes Priority’s amount', async () => {
     const only = sheetView({
       dates: [],
       quote: {
@@ -326,16 +308,16 @@ describe('no press does nothing', () => {
     await book();
     expect(visit()).toHaveTextContent('Priority is the only visit free just now');
     expect(priority()).toHaveAttribute('aria-pressed', 'false');
-    expect(tick()).not.toBeChecked();
+    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
     expect(footerSum()).toBe('Reserve today£71+£166 after the job');
     await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
+    // A press before choosing points at the Priority row, as it does for a missing day.
     await user.click(footerButton()!);
-    expect(await within(sheet()).findByText('Tick the box to book Priority.')).toBeVisible();
-    await waitFor(() => expect(tick()).toHaveFocus());
+    expect(await within(sheet()).findByText('Choose Priority to book.')).toBeVisible();
+    await waitFor(() => expect(priority()).toHaveFocus());
     expect(api.walletCheckouts).toEqual([]);
-    await user.click(tick());
+    await user.click(priority());
     expect(priority()).toHaveAttribute('aria-pressed', 'true');
-    expect(tick()).toBeChecked();
     await waitFor(() => expect(footerSum()).toContain('£71'));
     await user.click(footerButton()!);
     await paidScreen();

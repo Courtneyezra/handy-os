@@ -167,6 +167,7 @@ import {
   type RoomDraft,
   type WelcomeGiftGrant,
   type ArrivalTold,
+  type EarlyStartHow,
   type SendLine,
   LANDLORD_CHARGE_STATUSES,
   LANDLORD_PLAN_END_REASONS,
@@ -2882,12 +2883,14 @@ export const quotePriceLocks = pgTable(
 
 /**
  * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
- * Priority books it: the version and the words shown, and when she made it.
+ * Priority books it: the version and the words shown, and when she made it. `how` says how it came;
+ * a request kept before that was recorded has none.
  */
 export interface EarlyStartRequest {
   version: number;
   wording: string;
   requestedAt: string;
+  how?: EarlyStartHow;
 }
 
 /**

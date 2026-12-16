@@ -108,12 +108,7 @@ export function ExpressBar(props: ExpressBarProps) {
       ? showLater
         ? 'Later dates'
         : 'Pick a day'
-      : state.blocker === 'early_start' &&
-          (state.choice.kind === 'priority' ||
-            state.choice.kind === 'priority_48h' ||
-            state.choice.kind === 'today')
-        ? 'Tick to confirm'
-        : `Book · ${today}`
+      : `Book · ${today}`
     : props.wayName
       ? `Book ${props.wayName}`
       : 'Book';

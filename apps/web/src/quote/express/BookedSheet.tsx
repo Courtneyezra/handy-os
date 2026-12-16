@@ -7,12 +7,12 @@
  * the screen says it is confirming, and it says so plainly if that takes longer than it should.
  * Nothing on it names a channel the customer may not have: the steps are what this link shows.
  */
-import type { QuotePageView } from '@handy-os/contracts';
+import { CANCELLATION_PERIOD_WORDS, type QuotePageView } from '@handy-os/contracts';
 import { Check, MessageCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useClock } from '../../lib/clock';
 import { bookingLabel, pounds, ukDayOf, whatsappLink } from '../format';
-import { calendarLink, skinOf } from '../Sections';
+import { calendarLink, showsCancellationWords, skinOf } from '../Sections';
 import '../tailwind.css';
 import './express.css';
 import type { WalletBillingAddress } from './wallet';
@@ -125,6 +125,9 @@ export function BookedSheet({
                 </span>
               </li>
             </ol>
+          )}
+          {booking && showsCancellationWords(view.quote?.presentation.fears ?? 'neutral') && (
+            <p className="ex-booked-cancel">{CANCELLATION_PERIOD_WORDS}</p>
           )}
           <div className="ex-booked-actions">
             {calendar && (
