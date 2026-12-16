@@ -196,7 +196,7 @@ export const QUOTE_SERVER_FAILURES = [
 ] as const;
 
 /** Refusals no route answers any more, kept so that one on record still reads. */
-const QUOTE_RETIRED_REFUSALS = ['offer_gone'] as const;
+const QUOTE_RETIRED_REFUSALS = ['offer_gone', 'early_start_required'] as const;
 
 /** Every reason a `refused` can carry: a route's own refusal, or a failure. */
 export const QuoteRefusalReason = z.union([
