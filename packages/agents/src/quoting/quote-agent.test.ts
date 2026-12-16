@@ -721,7 +721,18 @@ describe('the quote agent', () => {
         new FakeModelClient({ specialist: () => ({ ...ANSWER, lines: [], no_catalogue_match: [] }) }),
       );
     expect((await ask('Service the gas boiler')).error).toMatch(/gas work only/);
-    expect((await ask('Replace a dripping tap')).error).toMatch(/no lines|left out a job/);
+    // A named job the answer leaves out is missing work, a different exit from an empty draft.
+    expect((await ask('Replace a dripping tap')).error).toMatch(/left out a job/);
+  });
+
+  it('gives the plain no-lines reason for an empty answer when nothing was described', async () => {
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      tools(),
+      new FakeModelClient({ specialist: () => ({ ...ANSWER, lines: [], no_catalogue_match: [] }) }),
+    );
+    expect(run.draft).toBeNull();
+    expect(run.error).toBe('the draft has no lines');
   });
 
   it('never drafts gas work as a line, and marks the draft, whatever category the model gave it', () => {

@@ -124,6 +124,20 @@ describe('the default price card and pay tiers', () => {
     expect(price('general_fixing', 60)).toBe(9500);
   });
 
+  it('price each of the four new categories as Other at one and two hours, £95 then £134', () => {
+    const price = (category: (typeof JOB_CATEGORIES)[number], minutes: number) =>
+      priceLinesAtPriceCard(
+        [{ lineId: 'line', description: 'the job', category, minutes, materials: [] }],
+        DEFAULT_PRICE_CARD,
+      ).finalPricePence;
+    expect(price('other', 60)).toBe(9500);
+    expect(price('other', 120)).toBe(13_400);
+    for (const category of ['windows', 'appliances', 'paving_decking', 'garden_buildings'] as const) {
+      expect(price(category, 60), `${category} at one hour`).toBe(price('other', 60));
+      expect(price(category, 120), `${category} at two hours`).toBe(price('other', 120));
+    }
+  });
+
   it('pass and fail the contribution floor exactly where the recorded map says', async () => {
     const map: Record<string, Record<string, unknown>> = {};
     let cases = 0;

@@ -139,33 +139,39 @@ afterAll(async () => {
 type StoredLine = { description: string; category: string; subcategories: string[] };
 
 /**
- * Why a stored TV draft is wrong, or null. Each line is read by the work its own words name: a mount alone
- * holds only the bracket skill, cable work alone only the cable skill, and a line for both holds both, or
- * none (the whole category, the reviewed fallback). The draft must cover both pieces of work.
+ * Why a stored TV draft is wrong, or null. Each line may hold only the skills its own words need (a mount
+ * the bracket, cable work the cables, a line for both either), and across the job the draft holds both
+ * skills or none: one handyman must be able to do all of it, and none is the whole-category fallback.
  */
 export function tvFilingProblem(lines: readonly StoredLine[]): string | null {
   const mounts = (l: StoredLine) => /mount|bracket/i.test(l.description);
-  const cables = (l: StoredLine) => /cable|wir(e|ing)|trunking/i.test(l.description);
+  const cables = (l: StoredLine) => /\b(cables?|cabling|wires?|wiring|trunking)\b/i.test(l.description);
   if (!lines.some(mounts) || !lines.some(cables)) return 'the draft lacks the mount or the cable work';
   for (const line of lines) {
     if (line.category !== 'tv_mounting') return `"${line.description}" is not filed to tv_mounting`;
-    const held = [...line.subcategories].sort();
-    const want =
-      mounts(line) && cables(line)
-        ? ['tv_bracket', 'tv_cables']
-        : mounts(line)
-          ? ['tv_bracket']
-          : ['tv_cables'];
-    if (held.length && held.join() !== want.join())
-      return `"${line.description}" holds ${held.join('+')}, not ${want.join('+')}`;
+    const allowed = [
+      ...(mounts(line) || !cables(line) ? ['tv_bracket'] : []),
+      ...(cables(line) || !mounts(line) ? ['tv_cables'] : []),
+    ];
+    const stray = line.subcategories.filter((skill) => !allowed.includes(skill));
+    if (stray.length) return `"${line.description}" holds ${stray.join('+')}, which its work does not need`;
   }
+  const held = new Set(lines.flatMap((line) => line.subcategories));
+  if (held.size && !(held.has('tv_bracket') && held.has('tv_cables')))
+    return `the job holds ${[...held].join('+')}, not both skills or none`;
   return null;
 }
 
 describe('the TV filing check of the proof', () => {
   const mount = { description: 'Wall mount a 55 inch TV', category: 'tv_mounting' };
   const cable = { description: 'Hide the TV cables in trunking', category: 'tv_mounting' };
-  it('accepts two lines, a combined line, and a whole-category fallback', () => {
+  it('accepts two lines, a combined line, a cabling line and a whole-category fallback', () => {
+    expect(
+      tvFilingProblem([
+        { ...mount, subcategories: ['tv_bracket'] },
+        { description: 'Hide TV cabling', category: 'tv_mounting', subcategories: ['tv_cables'] },
+      ]),
+    ).toBeNull();
     expect(
       tvFilingProblem([
         { ...mount, subcategories: ['tv_bracket'] },
@@ -195,6 +201,18 @@ describe('the TV filing check of the proof', () => {
         { ...cable, subcategories: ['tv_bracket'] },
       ]),
     ).toMatch(/holds/);
+    expect(
+      tvFilingProblem([
+        { ...mount, subcategories: ['tv_bracket'] },
+        { ...cable, subcategories: [] },
+      ]),
+    ).toMatch(/not both skills or none/);
+    expect(
+      tvFilingProblem([
+        { ...mount, subcategories: [] },
+        { ...cable, subcategories: ['tv_cables'] },
+      ]),
+    ).toMatch(/not both skills or none/);
     expect(tvFilingProblem([])).toMatch(/lacks/);
     expect(tvFilingProblem([{ ...mount, subcategories: ['tv_bracket'] }])).toMatch(/lacks/);
     expect(
@@ -203,6 +221,111 @@ describe('the TV filing check of the proof', () => {
         { ...cable, subcategories: [] },
       ]),
     ).toMatch(/tv_mounting/);
+  });
+});
+
+/** Why an eval score fails the bar the check allows, or null. */
+export function evalProblem(score: {
+  total: number;
+  categoryRight: number;
+  subcategoryRight: number;
+  gasFiled: number;
+}): string | null {
+  if (score.categoryRight / score.total < 0.9) return 'fewer than 90% of lines got the right category';
+  if (score.subcategoryRight / score.total < 0.8)
+    return 'fewer than 80% of lines got the right sub-categories';
+  if (score.gasFiled > 0) return 'a gas line was filed';
+  return null;
+}
+
+type Drafted = {
+  failed?: string;
+  error?: string | null;
+  gasWork?: boolean | null;
+  stored?: StoredLine[];
+};
+
+/** Why the production-prompt drafts are wrong, or null. */
+export function productionProblem(result: Record<string, Drafted>): string | null {
+  for (const [name, got] of Object.entries(result)) if (got.failed) return `${name} threw: ${got.failed}`;
+  const lines = (name: string) => result[name]?.stored ?? [];
+  if (
+    lines('light')[0]?.category !== 'electrical_minor' ||
+    !lines('light')[0]?.subcategories.includes('light_fittings')
+  )
+    return 'the light fitting is not filed to electrical_minor with light_fittings';
+  if (lines('battery_alarm')[0]?.category !== 'general_fixing')
+    return 'the battery alarm is not general_fixing';
+  const tv = tvFilingProblem(lines('tv_mount'));
+  if (tv) return tv;
+  if (lines('boiler_and_tap').length !== 1 || /boiler/i.test(JSON.stringify(result.boiler_and_tap)))
+    return 'the tap beside a boiler kept the boiler';
+  if (result.boiler_and_tap?.gasWork !== true) return 'the boiler beside a tap did not set the gas flag';
+  if (result.boiler_only?.stored) return 'the boiler alone was drafted';
+  if (!/gas work only/.test(result.boiler_only?.error ?? ''))
+    return 'the boiler alone was refused for another reason';
+  return null;
+}
+
+/** Why a re-run of the operator command is wrong, or null: both calls must succeed. */
+export const repeatProblem = (previewCode: number, confirmCode: number): string | null =>
+  previewCode !== 0 || confirmCode !== 0 ? 'a repeat of the command failed' : null;
+
+describe('the proof checks reject what they are there to catch', () => {
+  const good = { total: 100, categoryRight: 95, subcategoryRight: 90, gasFiled: 0 };
+  it('fails an eval score under either bar or with a gas line filed', () => {
+    expect(evalProblem(good)).toBeNull();
+    expect(evalProblem({ ...good, categoryRight: 85 })).toMatch(/category/);
+    expect(evalProblem({ ...good, subcategoryRight: 70 })).toMatch(/sub-categories/);
+    expect(evalProblem({ ...good, gasFiled: 1 })).toMatch(/gas/);
+  });
+  const tv = [
+    {
+      description: 'Fit TV bracket and conceal wiring',
+      category: 'tv_mounting',
+      subcategories: ['tv_bracket', 'tv_cables'],
+    },
+  ];
+  const ok: Record<string, Drafted> = {
+    light: {
+      stored: [
+        {
+          description: 'Replace a light fitting',
+          category: 'electrical_minor',
+          subcategories: ['light_fittings'],
+        },
+      ],
+    },
+    battery_alarm: {
+      stored: [{ description: 'Replace the battery alarm', category: 'general_fixing', subcategories: [] }],
+    },
+    tv_mount: { stored: tv },
+    boiler_and_tap: {
+      gasWork: true,
+      stored: [{ description: 'Replace a tap', category: 'plumbing_minor', subcategories: [] }],
+    },
+    boiler_only: { error: 'the draft is gas work only, which is not priced' },
+  };
+  it('fails a wrong production result', () => {
+    expect(productionProblem(ok)).toBeNull();
+    expect(productionProblem({ ...ok, tv_mount: { failed: 'boom' } })).toMatch(/threw/);
+    expect(
+      productionProblem({
+        ...ok,
+        battery_alarm: { stored: [{ ...ok.battery_alarm!.stored![0]!, category: 'electrical_minor' }] },
+      }),
+    ).toMatch(/battery/);
+    expect(productionProblem({ ...ok, boiler_and_tap: { ...ok.boiler_and_tap, gasWork: false } })).toMatch(
+      /gas flag/,
+    );
+    expect(productionProblem({ ...ok, boiler_only: { error: 'the draft has no lines' } })).toMatch(
+      /another reason/,
+    );
+  });
+  it('fails a repeat command that did not succeed', () => {
+    expect(repeatProblem(0, 0)).toBeNull();
+    expect(repeatProblem(1, 0)).toMatch(/failed/);
+    expect(repeatProblem(0, 2)).toMatch(/failed/);
   });
 });
 
@@ -224,9 +347,7 @@ proof('the filing proof', () => {
         .filter((m) => !(m.right.category && m.right.subcategories))
         .slice(0, 40),
     });
-    expect(score.categoryRight / score.total).toBeGreaterThanOrEqual(0.9);
-    expect(score.subcategoryRight / score.total).toBeGreaterThanOrEqual(0.8);
-    expect(score.gasFiled).toBe(0);
+    expect(evalProblem(score)).toBeNull();
   }, 600_000);
 
   it('drafts invented jobs through the production quote prompt', async () => {
@@ -285,24 +406,7 @@ proof('the filing proof', () => {
     }
     note('production-prompt', result);
     if (MODE === 'dry') return;
-    for (const [name, got] of Object.entries(result))
-      expect(got, `${name} must draft without an exception`).not.toHaveProperty('failed');
-    const lines = (name: string) =>
-      (result[name] as { stored?: { description: string; category: string; subcategories: string[] }[] })
-        .stored ?? [];
-    expect(lines('light')[0]).toMatchObject({ category: 'electrical_minor' });
-    expect(lines('light')[0]!.subcategories).toContain('light_fittings');
-    expect(lines('battery_alarm')[0]!.category).toBe('general_fixing');
-    // The mount and its cables are filed as the intake filed them, as one line or two; where the model
-    // rewrites a combined line and names none, the whole category stands (the wider, safer reading), and
-    // a mount is never left holding the bracket skill alone.
-    expect(tvFilingProblem(lines('tv_mount'))).toBeNull();
-    expect(lines('boiler_and_tap').length).toBe(1);
-    expect(JSON.stringify(result.boiler_and_tap)).not.toMatch(/boiler/i);
-    expect((result.boiler_and_tap as { gasWork: unknown }).gasWork).toBe(true);
-    expect((result.boiler_only as { stored?: unknown }).stored).toBeFalsy();
-    // No draft because the work is gas only, not because a request failed.
-    expect((result.boiler_only as { error: string | null }).error).toMatch(/gas work only/);
+    expect(productionProblem(result as Record<string, Drafted>)).toBeNull();
   }, 600_000);
 
   it('re-files moved-over lines, leaves every pound and the withholding as it was, and does nothing twice', async () => {
@@ -456,8 +560,7 @@ proof('the filing proof', () => {
     expect(preview.code).toBe(0);
     expect(afterPreview).toEqual(before);
     expect(confirmed.code).toBe(0);
-    expect(secondPreview.code).toBe(0);
-    expect(secondConfirm.code).toBe(0);
+    expect(repeatProblem(secondPreview.code, secondConfirm.code)).toBeNull();
     expect(moneyAfter).toEqual(moneyBefore);
     expect(afterTwice).toEqual(after);
     expect(events[0]!.n).toBe(after.filter((l, i) => l.category !== before[i]!.category).length);
