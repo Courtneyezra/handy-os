@@ -558,6 +558,69 @@ describe('the quote agent', () => {
     expect(plain.draft!.gasWork).toBe(true);
   });
 
+  it('prefers the unique earlier line’s full filing to the intake’s own for a renumbered import', () => {
+    const settled = settleDraft(
+      showerAnswer('Replace the electric shower in the bathroom'),
+      [],
+      prior(priorLine({ subcategories: ['shower_screens', 'sockets_switches'] })),
+      [
+        {
+          lineKey: 'line_1',
+          title: 'Replace the electric shower',
+          category: 'bathroom_fitting',
+          subcategories: ['shower_screens'],
+        },
+      ],
+    );
+    expect(settled.lines[0]!.subcategories).toEqual(['shower_screens', 'sockets_switches']);
+  });
+
+  it('words a flagged gas draft and an either-or pair from the work that is priced', () => {
+    const tap = { ...ANSWER.lines[0]!, line_key: 'a', description: 'Replace a kitchen tap', materials: [] };
+    const option = {
+      ...tap,
+      line_key: 'b',
+      description: 'Replace a kitchen tap, chrome',
+      instead_of: 'Replace a kitchen tap',
+    };
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [tap, option],
+        gas_work: true,
+        explanation: 'We will service the boiler and replace the tap.',
+        headline: 'Boiler and tap',
+        job_top_line: 'Boiler serviced and tap replaced',
+      },
+      [],
+      null,
+    );
+    expect(settled.gasWork).toBe(true);
+    expect(`${settled.explanation} ${settled.headline} ${settled.jobTopLine}`).not.toMatch(/boiler|gas/i);
+    expect(settled.jobTopLine).toBe('Replace a kitchen tap or Replace a kitchen tap, chrome');
+  });
+
+  it('refuses a draft that leaves a described job out for a gas line, rather than pricing the gas line as a spare', async () => {
+    const answer = (...lines: QuoteAgentOutput['lines']) => ({ ...ANSWER, lines, no_catalogue_match: [] });
+    const door = { ...ANSWER.lines[0]!, line_key: null, description: 'Rehang the back door', materials: [] };
+    const boiler = { ...door, description: 'Service the gas boiler', category: null };
+    const run = await runQuoteAgent(
+      {
+        brief: {},
+        handyman: 'party:h',
+        address: null,
+        intakeLines: [
+          { lineKey: 'intake-1', title: 'Rehang the back door', category: 'door_fitting' },
+          { lineKey: 'intake-2', title: 'Put up two shelves in the alcove', category: 'shelving' },
+        ],
+      },
+      tools(),
+      new FakeModelClient({ specialist: () => answer(door, boiler) }),
+    );
+    expect(run.draft).toBeNull();
+    expect(run.error).toMatch(/left out a job/);
+  });
+
   it('never drafts gas work as a line, and marks the draft, whatever category the model gave it', () => {
     const answer = (description: string, category: string | null) => ({
       ...ANSWER.lines[0]!,

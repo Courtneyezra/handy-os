@@ -222,19 +222,32 @@ it('drafts for Ben what Handy would draft by itself, and saves and sends nothing
 // Intent: Handy does not price gas work, so nothing Ben or the customer reads speaks of a gas line that was left out.
 it('words the draft for the work kept when the model also drafted a gas line', async () => {
   const jobId = await askedJob();
-  const draft = await ask(
-    jobId,
-    model(() => ({
-      ...DRAFT,
-      lines: [DRAFT.lines[0]!, line({ line_key: 'line_3', description: 'Service the gas boiler', hours: 1 })],
-      explanation: 'The back door is rehung and we will service the boiler.',
-      headline: 'Back door fixed and boiler serviced',
-      job_top_line: 'Door rehung and boiler serviced',
-    })),
-  );
-  expect(draft.jobs.map((job) => job.title)).toEqual(['Rehang the back door so it closes freely']);
+  const gasDraft = (lines: QuoteAgentOutput['lines']) => () => ({
+    ...DRAFT,
+    lines,
+    explanation: 'The back door is rehung, the shelves go up and we will service the boiler.',
+    headline: 'Door fixed and boiler serviced',
+    job_top_line: 'Door rehung, shelves up and boiler serviced',
+  });
+  const boiler = line({ line_key: 'line_3', description: 'Service the gas boiler', hours: 1 });
+  const draft = await ask(jobId, model(gasDraft([...DRAFT.lines, boiler])));
+  // The shelves stay on the quote with their own parts, and the boiler is the only work left out.
+  expect(draft.jobs.map((job) => job.title)).toEqual([
+    'Rehang the back door so it closes freely',
+    'Put up two shelves in the alcove',
+  ]);
+  expect(draft.jobs[0]!.materials).toEqual([]);
+  expect(draft.jobs[1]!.materials).toContainEqual(expect.objectContaining({ name: 'Shelf boards' }));
   expect(draft.notes.map((note) => note.text)).toContain('Handy does not price gas work. Check these jobs.');
-  expect(JSON.stringify(draft.words)).not.toMatch(/boiler|gas/i);
+  expect(draft.words).toEqual({
+    headline: 'Rehang the back door so it closes freely',
+    jobTopLine: 'Rehang the back door so it closes freely; Put up two shelves in the alcove',
+    summary: 'The work: Rehang the back door so it closes freely; Put up two shelves in the alcove.',
+  });
+  // A draft that leaves the shelves out for a boiler is refused, never priced with the boiler as a spare line.
+  await expect(ask(jobId, model(gasDraft([DRAFT.lines[0]!, boiler])))).rejects.toThrow(
+    'Handy could not answer. Try again.',
+  );
 });
 
 it('tells Ben when Handy cannot answer, and leaves the job as it was', async () => {

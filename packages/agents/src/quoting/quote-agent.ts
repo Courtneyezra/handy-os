@@ -986,19 +986,19 @@ export function settleDraft(
     // to another category keeps just the skills that belong to it.
     // Work the model renumbered finds its earlier line by its words: only one that is the single match both
     // ways, so two similar jobs never take each other's skills.
-    const renumbered = sameWork
-      ? undefined
-      : prior?.lines.filter(
-          (l) => asCategory(l.category) === category && stillTheWork(clamp(l.description, 120), description),
-        );
-    const filedBefore = sameWork
-      ? source
-      : renumbered?.length === 1 &&
-          output.lines.filter((other) =>
-            stillTheWork(clamp(renumbered[0]!.description, 120), clamp(other.description, 120)),
-          ).length === 1
+    // The earlier line is looked for by its words before the intake's, which only knows the skills the
+    // intake filed it to: a moved-over line's own filing is the full one.
+    const renumbered = prior?.lines.filter(
+      (l) => asCategory(l.category) === category && stillTheWork(clamp(l.description, 120), description),
+    );
+    const uniquePrior =
+      renumbered?.length === 1 &&
+      output.lines.filter((other) =>
+        stillTheWork(clamp(renumbered[0]!.description, 120), clamp(other.description, 120)),
+      ).length === 1
         ? renumbered[0]
         : undefined;
+    const filedBefore = uniquePrior ?? (sameWork ? source : undefined);
     const keptSkills = !filedBefore
       ? []
       : asCategory(filedBefore.category) === category
@@ -1204,8 +1204,16 @@ export function settleDraft(
       field: null,
     });
   }
-  const gasOut = gasFree.length !== answered.lines.length;
-  const retained = lines.map((line) => line.description).join('; ');
+  // The model's own words may promise the gas work whether it listed a line for it or only flagged it.
+  const gasOut = gasFree.length !== answered.lines.length || !!answered.gas_work;
+  // What is priced, from the settled lines: either-or choices read as one piece of work with its other way.
+  const primary = draft.lines.filter((line) => !line.insteadOf);
+  const retained = primary
+    .map((line) => {
+      const other = draft.lines.find((option) => option.insteadOf === line.lineKey);
+      return other ? `${line.description} or ${other.description}` : line.description;
+    })
+    .join('; ');
   const off = new Set([...redone, ...(output.removed_lines ?? []).flatMap((ref) => agreedKey(ref) ?? [])]);
   return {
     ...draft,
@@ -1219,7 +1227,7 @@ export function settleDraft(
     })),
     // Words the model wrote with the gas work in mind are not the customer's to read once it is out.
     explanation: gasOut ? clamp(`The work: ${retained}.`, 600) : clamp(output.explanation, 600),
-    headline: gasOut ? '' : clamp(output.headline ?? '', 60),
+    headline: gasOut ? clamp(primary[0]?.description ?? '', 60) : clamp(output.headline ?? '', 60),
     jobTopLine: gasOut ? clamp(retained, 120) : clamp(output.job_top_line ?? '', 120),
     removedItems,
     scopeConfident: output.scope_confident ?? null,
@@ -1336,11 +1344,14 @@ export async function runQuoteAgent(
     // options. A line break in JSON is \n, which would join the n to the word after it.
     const raisesAsbestos = (answer: QuoteAgentOutput) =>
       !!input.foundWork && namesAsbestos(JSON.stringify(answer).replace(/\\[nrt]/g, ' '));
+    // Gas lines are taken out of the draft, so they neither answer a standing line nor cover a job.
+    const eligible = (output: QuoteAgentOutput) =>
+      output.lines.filter((line) => !namesGasWork(line.description));
     const unanswered = (output: QuoteAgentOutput) =>
-      (input.standingKeys ?? []).filter((key) => !output.lines.some((line) => line.line_key === key));
+      (input.standingKeys ?? []).filter((key) => !eligible(output).some((line) => line.line_key === key));
     // The handyman's clarification may rule work out, and the drafter is told to drop it then.
     const dropped = (output: QuoteAgentOutput) =>
-      prior?.clarification ? [] : droppedJobs(input.intakeLines ?? [], output.lines, input.standingKeys);
+      prior?.clarification ? [] : droppedJobs(input.intakeLines ?? [], eligible(output), input.standingKeys);
     let res = await ask();
     // The parts it could not match are searched by their own names, once; items it has not seen
     // are worth one more ask before a part is left as an allowance.
