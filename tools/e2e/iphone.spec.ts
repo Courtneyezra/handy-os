@@ -316,6 +316,19 @@ test('a quote with no Priority shows two ways, and one Book where the ways are o
   const ways = page.getByRole('radiogroup', { name: 'How would you like to book?' });
   await expect(ways.getByRole('radio')).toHaveCount(2);
   await expect(ways.getByRole('radio', { name: /Priority/ })).toHaveCount(0);
+  // Two ways fill the card's width between them, leaving no empty column.
+  const radios = await ways.getByRole('radio').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const box = node.getBoundingClientRect();
+      return { left: box.left, right: box.right };
+    }),
+  );
+  const group = await ways.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    return { left: box.left, right: box.right };
+  });
+  expect(radios[0]!.left).toBeCloseTo(group.left, 0);
+  expect(radios[1]!.right).toBeCloseTo(group.right, 0);
   await ways.scrollIntoViewIfNeeded();
   await shot(page, info, 'ways-06-no-priority');
   const set = (value: 'one_book' | 'three_ways') => request.post('/__e2e/ways', { data: { ways: value } });

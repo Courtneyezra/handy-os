@@ -2499,7 +2499,9 @@ a.ex-book {
 .ex-ways {
   margin-top: 14px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* One equal column per way on offer: a quote without Priority shows two, filling the card. */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
   text-align: center;
 }
