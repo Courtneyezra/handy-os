@@ -299,12 +299,17 @@ it('refuses a typed gas job at the preview and the send, whatever work stands be
   const gas = { jobs: [shelves, { ...shelves, lineKey: 'gas', title: 'Service the gas boiler' }] };
   const { previewKey } = await previewOf(api, jobId, inputs);
   const before = await t.admin<{ count: number }>('select count(*)::int as count from events');
-  // The refusal is the writer's, so it is read from the writer: the route answers any rejection alike.
   for (const [route, body] of [
     ['deskManualQuotePreview', gas],
     ['deskManualQuoteSend', { ...gas, previewKey }],
-  ] as const)
-    expect((await api.fetch(request(route, jobId, body))).status).toBe(400);
+  ] as const) {
+    const refused = await api.fetch(request(route, jobId, body));
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({
+      error: 'rejected',
+      reason: '"Service the gas boiler" is gas work, which Handy does not price.',
+    });
+  }
   expect(await t.admin('select count(*)::int as count from events')).toEqual(before);
 });
 

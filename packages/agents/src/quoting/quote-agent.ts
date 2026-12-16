@@ -459,19 +459,17 @@ export const quoteAgentOutputSchema = z.object({
   scope_confidence_reason: z.string().optional(),
   /** Whether someone must see the job on site first. Optional so an older recorded answer still reads. */
   survey_needed: z.boolean().optional(),
-});
-/** Found work's answer. Apart, so a customer's quote is asked for in the shape it always was. */
-const foundWorkOutputSchema = quoteAgentOutputSchema.extend({
-  /** What was shown or said is gas work, which is never priced. */
+  /** The work, or work left out of the lines, is gas work, which is never priced. */
   gas_work: z.boolean().optional(),
 });
-export type QuoteAgentOutput = z.infer<typeof foundWorkOutputSchema>;
+export type QuoteAgentOutput = z.infer<typeof quoteAgentOutputSchema>;
 
 export const QUOTE_AGENT_SYSTEM = [
   'You are the quote agent for a handyman business. You draft the quote for one scoped job; the assigned handyman approves or edits it before the customer sees it.',
   'You never set a price. You are shown no money, and you write none: no figures in pounds, no discounts, no dates. Prices and dates are worked out after you, by the business’s own rules. The one figure you give is the estimated trade cost of a part the catalogue does not hold (no_catalogue_match).',
   'lines: one per kind of work the brief supports. Two different jobs are two lines even on one visit (fence panels and a fence post; patching a wall and repainting it). Write each description as a handyman writes a quote line: a verb, how many, and the thing, in at most eight words ("Replace two fence panels", "Replace kitchen mixer tap"). Name the work by what is fitted, as the catalogue names it ("Replace one concrete fence post"), not by what is wrong with the old one; a repaint of a repaired patch is "Repaint patched area to match". When a new part is fitted the verb is Replace, not Repair. When the customer supplies the item, the description says so ("Fit three customer-supplied shelves"). No sizes, brands or method in the description; they belong in assumptions.',
   'instead_of: when the customer asks for the price of the same work two ways, only one of which will be done (with or without something, one method or the other), write each way as a complete line of its own, and on the second give the first line’s description, word for word. The customer keeps one of the two. Do the same when the brief leaves open which of two ways the work is done, either could be done and they differ in time or materials (an electric or a mixer shower; a bath panel or tiles), or the customer asked which is cheaper or said who supplies a part depends on our price: price both ways as an either-or pair rather than assume one, so the customer picks on their quote. Supply either way is the pair: the first line fits the part the customer supplies (the part listed with customer_supplies true, no charge), the second, with instead_of naming it, supplies and fits it (the part priced from the catalogue or as an allowance). Work that would be done as well as another line is never an option: set null.',
+  'Gas work (anything done to a gas appliance, a boiler, a gas pipe, valve or meter) is never a line and needs a Gas Safe registered engineer: leave it out, set gas_work true, and write the explanation, headline and job_top_line about the remaining work only.',
   'hours: time on site for that line, in quarter hours, as an experienced handyman would quote it, setting up and clearing away included; touching up a small repaired area is about an hour. When a similar past quote has a line for the same work, use its description and its time unless the brief says the job is bigger or smaller.',
   'A TV mount is one line, though its brief names more than one kind of work: fitting its bracket and hiding or tidying its cables are part of that line’s time, materials and steps and never a line of their own; carry any assumption or exclusion of theirs onto it. The one exception: cable or bracket work the prior attempt holds as a line of its own stays a line of its own, under its line_key. On that line set extra_minutes to the minutes of its hours spent on cable work or on taking down an old mount or bracket, 0 when there is none; hanging the TV and fitting its bracket are not extra. On every other line it is null. A new socket, aerial or network cable is separate work.',
   'Identical items (chairs, flat-pack pieces, shelves, doors): when one line covers two or more, set item_count to how many and minutes_each to the minutes one of them takes, setting up included; hours is then item_count times minutes_each. Otherwise both are null.',
@@ -536,6 +534,20 @@ const stillTheWork = (earlier: string, drafted: string): boolean => {
   const kept = new Set(wordsOf(drafted));
   return wordsOf(earlier).every((word) => kept.has(word));
 };
+
+/**
+ * The words and keys of the answer's gas lines. A part listed for one of them goes with it: it is neither
+ * priced nor searched for, and never put on another line.
+ */
+const gasLineNames = (lines: readonly { description: string; line_key?: string | null }[]): Set<string> =>
+  new Set(
+    lines
+      .filter((line) => namesGasWork(line.description))
+      .flatMap((line) => [line.description.trim().toLowerCase(), (line.line_key ?? '').trim().toLowerCase()])
+      .filter(Boolean),
+  );
+const gapIsGas = (gap: { line: string }, gone: ReadonlySet<string>): boolean =>
+  gone.has(gap.line.trim().toLowerCase()) || namesGasWork(gap.line);
 
 /** Lines of the prior attempt as a drafter is told them: each by its key and its words. */
 const named = (prior: PriorAttempt | null, keys: readonly string[]): string =>
@@ -879,12 +891,7 @@ export function settleDraft(
   const output: QuoteAgentOutput =
     gasFree.length === answered.lines.length ? answered : { ...answered, lines: gasFree, gas_work: true };
   // Parts the model listed for a line taken out as gas work go with it, never onto another line.
-  const goneLines = new Set(
-    answered.lines
-      .filter((line) => namesGasWork(line.description))
-      .flatMap((line) => [line.description.trim().toLowerCase(), (line.line_key ?? '').trim().toLowerCase()])
-      .filter(Boolean),
-  );
+  const goneLines = gasLineNames(answered.lines);
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
     string,
@@ -977,11 +984,26 @@ export function settleDraft(
     // other work just because the model named no category.
     // Several trades' skills stay only while the line keeps the category it was filed under; one corrected
     // to another category keeps just the skills that belong to it.
-    const keptSkills = !sameWork
+    // Work the model renumbered finds its earlier line by its words: only one that is the single match both
+    // ways, so two similar jobs never take each other's skills.
+    const renumbered = sameWork
+      ? undefined
+      : prior?.lines.filter(
+          (l) => asCategory(l.category) === category && stillTheWork(clamp(l.description, 120), description),
+        );
+    const filedBefore = sameWork
+      ? source
+      : renumbered?.length === 1 &&
+          output.lines.filter((other) =>
+            stillTheWork(clamp(renumbered[0]!.description, 120), clamp(other.description, 120)),
+          ).length === 1
+        ? renumbered[0]
+        : undefined;
+    const keptSkills = !filedBefore
       ? []
-      : held === category
-        ? subcategoriesAcross(source?.subcategories)
-        : subcategoriesFor(category, source?.subcategories);
+      : asCategory(filedBefore.category) === category
+        ? subcategoriesAcross(filedBefore.subcategories)
+        : subcategoriesFor(category, filedBefore.subcategories);
     const subcategories = keptSkills.length ? keptSkills : subcategoriesFor(category, [line.subcategory]);
     // A redraft that says nothing of the extras keeps the ones its line had. The mount itself always
     // takes at least a quarter hour.
@@ -1097,7 +1119,7 @@ export function settleDraft(
     );
   };
   for (const gap of output.no_catalogue_match) {
-    if (goneLines.has(gap.line.trim().toLowerCase()) || namesGasWork(gap.line)) continue;
+    if (gapIsGas(gap, goneLines)) continue;
     const name = clamp(gap.material, 80);
     const line = lineOf(gap.line);
     if (!name || !line) continue;
@@ -1150,6 +1172,8 @@ export function settleDraft(
     for (const [index, intake] of intakeLines.entries()) {
       const key = intake.lineKey ?? `intake-${index + 1}`;
       if (used.has(key) && key !== mount.lineKey) continue;
+      // The mount's own intake line adds nothing when it names no skill: that is no news of cable work.
+      if (key === mount.lineKey && !intake.subcategories?.length) continue;
       const coveredCables = tvExtraLines([
         { category: 'tv_mounting', description: mount.description },
         { category: intake.category ?? '', description: intake.title },
@@ -1180,6 +1204,8 @@ export function settleDraft(
       field: null,
     });
   }
+  const gasOut = gasFree.length !== answered.lines.length;
+  const retained = lines.map((line) => line.description).join('; ');
   const off = new Set([...redone, ...(output.removed_lines ?? []).flatMap((ref) => agreedKey(ref) ?? [])]);
   return {
     ...draft,
@@ -1191,9 +1217,10 @@ export function settleDraft(
       other: otherAnswerLine(q.other_answer, index),
       unchanging: q.other_answer === null && q.choice !== true,
     })),
-    explanation: clamp(output.explanation, 600),
-    headline: clamp(output.headline ?? '', 60),
-    jobTopLine: clamp(output.job_top_line ?? '', 120),
+    // Words the model wrote with the gas work in mind are not the customer's to read once it is out.
+    explanation: gasOut ? clamp(`The work: ${retained}.`, 600) : clamp(output.explanation, 600),
+    headline: gasOut ? '' : clamp(output.headline ?? '', 60),
+    jobTopLine: gasOut ? clamp(retained, 120) : clamp(output.job_top_line ?? '', 120),
     removedItems,
     scopeConfident: output.scope_confident ?? null,
     scopeNote: clamp(output.scope_confidence_reason ?? '', 300),
@@ -1294,7 +1321,7 @@ export async function runQuoteAgent(
           ? `${QUOTE_AGENT_SYSTEM}\n\n${knowledgeReference(input.knowledge)}`
           : QUOTE_AGENT_SYSTEM,
         user: correction ? `${user}\n\n${correction}` : user,
-        schema: input.foundWork ? foundWorkOutputSchema : quoteAgentOutputSchema,
+        schema: quoteAgentOutputSchema,
         // The cap holds the model's thinking as well as its answer: over the gateway, medium effort
         // gives Claude half of it to think in. An answer cut off at the cap is unreadable and drafts
         // nothing, and a re-price writes every job on the standing quote again.
@@ -1318,7 +1345,9 @@ export async function runQuoteAgent(
     // The parts it could not match are searched by their own names, once; items it has not seen
     // are worth one more ask before a part is left as an allowance.
     const gaps = searchTermsOf(
-      (res.output?.no_catalogue_match ?? []).filter((g) => !g.customer_supplies).map((g) => g.material),
+      (res.output?.no_catalogue_match ?? [])
+        .filter((g) => !g.customer_supplies && !gapIsGas(g, gasLineNames(res.output?.lines ?? [])))
+        .map((g) => g.material),
     );
     // An answer that raises asbestos is never priced: a second one could leave it out.
     if (res.output && gaps.length && !raisesAsbestos(res.output)) {
@@ -1409,6 +1438,7 @@ export async function runQuoteAgent(
     // Found work may draft no line: it only takes agreed work off, or nothing can be priced until
     // he answers. Once he has, there is no second asking.
     // Gas lines are taken out when the draft is settled, so an answer of only gas work has none left.
+    const goneLines = gasLineNames(res.output.lines);
     const gasLines = res.output.lines.filter((line) => namesGasWork(line.description)).length;
     const gasWork = !!res.output.gas_work || gasLines > 0;
     const mayDraftNothing =
@@ -1432,7 +1462,7 @@ export async function runQuoteAgent(
       for (const gap of res.output.no_catalogue_match) {
         const name = clamp(gap.material, 80);
         if (!name || gap.customer_supplies || priced.size >= PRICE_SEARCHES_PER_DRAFT) continue;
-        if (namesGasWork(gap.line)) continue;
+        if (gapIsGas(gap, goneLines)) continue;
         if (priced.has(name.toLowerCase()) || !priceQueryFor(name)) continue;
         priced.add(name.toLowerCase());
         const price = await findProductPrice(client, name, MAX_ALLOWANCE_UNIT_PENCE);

@@ -219,6 +219,24 @@ it('drafts for Ben what Handy would draft by itself, and saves and sends nothing
   });
 });
 
+// Intent: Handy does not price gas work, so nothing Ben or the customer reads speaks of a gas line that was left out.
+it('words the draft for the work kept when the model also drafted a gas line', async () => {
+  const jobId = await askedJob();
+  const draft = await ask(
+    jobId,
+    model(() => ({
+      ...DRAFT,
+      lines: [DRAFT.lines[0]!, line({ line_key: 'line_3', description: 'Service the gas boiler', hours: 1 })],
+      explanation: 'The back door is rehung and we will service the boiler.',
+      headline: 'Back door fixed and boiler serviced',
+      job_top_line: 'Door rehung and boiler serviced',
+    })),
+  );
+  expect(draft.jobs.map((job) => job.title)).toEqual(['Rehang the back door so it closes freely']);
+  expect(draft.notes.map((note) => note.text)).toContain('Handy does not price gas work. Check these jobs.');
+  expect(JSON.stringify(draft.words)).not.toMatch(/boiler|gas/i);
+});
+
 it('tells Ben when Handy cannot answer, and leaves the job as it was', async () => {
   const jobId = await askedJob();
   const before = await written();
