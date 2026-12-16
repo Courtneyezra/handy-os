@@ -2611,6 +2611,13 @@ function readManualRequest(body: unknown): ManualQuoteRequest {
     notIncluded,
     parts: materials.map((part) => ('name' in part ? part.name : '')),
   }));
+  // Handy does not price gas work, and a typed job is no way round that: it is refused by name so Ben
+  // takes it out, rather than priced as the placeholder the card showed while Handy read it.
+  const gas = entries.filter((entry) => namesGasWork(entry.title));
+  if (gas.length)
+    throw new QuoteEditRejectedError(
+      gas.map((entry) => `"${entry.title}" is gas work, which Handy does not price.`),
+    );
   if (findMoneyInText([words, parsed.data.words ?? []]).length)
     throw new QuoteEditRejectedError([
       'Leave amounts of money out of the words: a price goes in its own field.',

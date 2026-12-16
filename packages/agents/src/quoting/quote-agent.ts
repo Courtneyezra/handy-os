@@ -336,7 +336,7 @@ export interface QuoteAgentDraft {
   scopeNote: string;
   /** The job must be seen on site first: its price is checked by a person before it goes. */
   surveyNeeded: boolean;
-  /** On found work: the model read gas work in it. */
+  /** The model read gas work in the answer, or a line of it named gas work and was taken out. */
   gasWork?: boolean;
   /** On found work: the model's answer names asbestos, in a question nobody is asked or anywhere else. */
   asbestos?: boolean;
@@ -878,6 +878,13 @@ export function settleDraft(
   const gasFree = answered.lines.filter((line) => !namesGasWork(line.description));
   const output: QuoteAgentOutput =
     gasFree.length === answered.lines.length ? answered : { ...answered, lines: gasFree, gas_work: true };
+  // Parts the model listed for a line taken out as gas work go with it, never onto another line.
+  const goneLines = new Set(
+    answered.lines
+      .filter((line) => namesGasWork(line.description))
+      .flatMap((line) => [line.description.trim().toLowerCase(), (line.line_key ?? '').trim().toLowerCase()])
+      .filter(Boolean),
+  );
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
     string,
@@ -1090,6 +1097,7 @@ export function settleDraft(
     );
   };
   for (const gap of output.no_catalogue_match) {
+    if (goneLines.has(gap.line.trim().toLowerCase()) || namesGasWork(gap.line)) continue;
     const name = clamp(gap.material, 80);
     const line = lineOf(gap.line);
     if (!name || !line) continue;
@@ -1135,17 +1143,18 @@ export function settleDraft(
     const was = leftAlone.includes(line.lineKey) ? quoted.get(line.lineKey) : undefined;
     if (was && sameTimeAndParts(line, was)) line.unchanged = true;
   }
-  // The prompt makes a TV mount one line, so the cable work the intake listed on its own is covered by the
-  // mount without a line of its own to fold: the mount takes that work's skills too.
+  // The prompt makes a TV mount one line, so the mount and cable work the intake listed on its own are
+  // covered by it without a line of their own to fold: the mount takes the skills of all of that work,
+  // whichever of their keys it took.
   for (const mount of lines.filter((line) => line.category === 'tv_mounting' && mountsTv(line.description)))
     for (const [index, intake] of intakeLines.entries()) {
-      if (used.has(intake.lineKey ?? `intake-${index + 1}`)) continue;
-      if (
-        tvExtraLines([
-          { category: 'tv_mounting', description: mount.description },
-          { category: intake.category ?? '', description: intake.title },
-        ]).has(1)
-      )
+      const key = intake.lineKey ?? `intake-${index + 1}`;
+      if (used.has(key) && key !== mount.lineKey) continue;
+      const coveredCables = tvExtraLines([
+        { category: 'tv_mounting', description: mount.description },
+        { category: intake.category ?? '', description: intake.title },
+      ]).has(1);
+      if (coveredCables || intake.category === 'tv_mounting')
         mountTakesSkills(mount, intake.subcategories ?? []);
     }
   // Trade details are settled first: the question asked below quotes a line's words, which are not a
@@ -1399,14 +1408,22 @@ export async function runQuoteAgent(
     const asbestos = raisesAsbestos(res.output);
     // Found work may draft no line: it only takes agreed work off, or nothing can be priced until
     // he answers. Once he has, there is no second asking.
+    // Gas lines are taken out when the draft is settled, so an answer of only gas work has none left.
+    const gasLines = res.output.lines.filter((line) => namesGasWork(line.description)).length;
+    const gasWork = !!res.output.gas_work || gasLines > 0;
     const mayDraftNothing =
       input.foundWork &&
-      (res.output.gas_work ||
+      (gasWork ||
         asbestos ||
         res.output.removed_lines?.length ||
         (!input.foundWork.replies && res.output.open_questions.some((q) => q.impact === 'high')));
-    if (!res.output.lines.length && !mayDraftNothing)
-      return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };
+    if (res.output.lines.length === gasLines && !mayDraftNothing)
+      return {
+        draft: null,
+        toolCalls,
+        record: res.record,
+        error: gasLines ? 'the draft is gas work only, which is not priced' : 'the draft has no lines',
+      };
     // A branded part the model allows for is priced from the web, not from its guess: the found price
     // replaces the estimate in the answer itself, so no later step can cost the part at another figure.
     const found = new Map<string, FoundPrice>();
@@ -1415,6 +1432,7 @@ export async function runQuoteAgent(
       for (const gap of res.output.no_catalogue_match) {
         const name = clamp(gap.material, 80);
         if (!name || gap.customer_supplies || priced.size >= PRICE_SEARCHES_PER_DRAFT) continue;
+        if (namesGasWork(gap.line)) continue;
         if (priced.has(name.toLowerCase()) || !priceQueryFor(name)) continue;
         priced.add(name.toLowerCase());
         const price = await findProductPrice(client, name, MAX_ALLOWANCE_UNIT_PENCE);

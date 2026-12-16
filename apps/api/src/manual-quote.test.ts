@@ -290,6 +290,24 @@ it('previews without writes, rejects a total and money in the words, and sends o
   expect(await startOf(api, jobId)).toMatchObject({ available: true, versionId: created.versionId });
 });
 
+// Intent: Handy does not price gas work, so a job Ben typed for it is refused by name, not priced as the
+// placeholder the card showed while Handy read it.
+it('refuses a typed gas job at the preview and the send, whatever work stands beside it', async () => {
+  await vettedHandyman();
+  const jobId = await newJob();
+  const api = app();
+  const gas = { jobs: [shelves, { ...shelves, lineKey: 'gas', title: 'Service the gas boiler' }] };
+  const { previewKey } = await previewOf(api, jobId, inputs);
+  const before = await t.admin<{ count: number }>('select count(*)::int as count from events');
+  // The refusal is the writer's, so it is read from the writer: the route answers any rejection alike.
+  for (const [route, body] of [
+    ['deskManualQuotePreview', gas],
+    ['deskManualQuoteSend', { ...gas, previewKey }],
+  ] as const)
+    expect((await api.fetch(request(route, jobId, body))).status).toBe(400);
+  expect(await t.admin('select count(*)::int as count from events')).toEqual(before);
+});
+
 // Intent: the approved plan's "If the customer writes while Ben is working, the check step shows the
 // new message before he sends."
 it('refuses a send checked before the customer’s latest message, writing nothing', async () => {

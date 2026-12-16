@@ -65,6 +65,9 @@ describe('filing a line', () => {
       category: 'general_fixing',
       subcategory: 'hooks_rails',
     });
+    // What the live eval plays is FILING_CASES, so the near misses count only where that list holds them.
+    for (const miss of NEAR_MISSES) expect(FILING_CASES).toContain(miss);
+    expect(FILING_CASES.some((c) => (c.also?.length ?? 0) > 0)).toBe(true);
     expect(FILING_CASES.every((c) => c.words.length > 10)).toBe(true);
   });
 

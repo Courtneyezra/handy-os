@@ -317,6 +317,95 @@ describe('the quote agent', () => {
     expect(settled.lines[0]!.subcategories).toEqual(['tv_bracket', 'tv_cables']);
   });
 
+  it('gives a one-line TV mount the skills of the mount and cable work whichever key the mount took', () => {
+    const intake = [
+      {
+        lineKey: 'intake-1',
+        title: 'Wall mount 55in TV',
+        category: 'tv_mounting',
+        subcategories: ['tv_bracket'],
+      },
+      {
+        lineKey: 'intake-2',
+        title: 'Hide the TV cables in trunking',
+        category: 'tv_mounting',
+        subcategories: ['tv_cables'],
+      },
+    ];
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            line_key: 'intake-2',
+            description: 'Wall mount 55in TV and hide the TV cables in trunking',
+            category: 'tv_mounting',
+            subcategory: null,
+            materials: [],
+          },
+        ],
+      },
+      [],
+      null,
+      intake,
+    );
+    expect(settled.lines).toHaveLength(1);
+    expect(settled.lines[0]!.subcategories).toEqual(['tv_cables', 'tv_bracket']);
+  });
+
+  it('leaves a gas line’s parts off every other line and refuses a draft of gas work alone', async () => {
+    const gasLine = {
+      ...ANSWER.lines[0]!,
+      line_key: null,
+      description: 'Service the gas boiler',
+      category: null,
+      subcategory: null,
+      materials: [],
+    };
+    const tap = { ...gasLine, description: 'Replace a kitchen tap', category: 'plumbing_minor' };
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [tap, gasLine],
+        no_catalogue_match: [
+          {
+            line: 'Replace a kitchen tap',
+            material: 'tap washer',
+            quantity: 1,
+            estimated_unit_cost_pence: 100,
+          },
+          {
+            line: 'Service the gas boiler',
+            material: 'boiler pump',
+            quantity: 1,
+            estimated_unit_cost_pence: 9000,
+          },
+        ],
+      },
+      [],
+      null,
+    );
+    expect(settled.lines).toHaveLength(1);
+    expect(settled.lines[0]!.allowances.map((a) => a.name)).toEqual(['tap washer']);
+
+    const slots: string[] = [];
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      {
+        ...tools(),
+        suggest_slots: async (_h, _a, tier) => {
+          slots.push(tier);
+          return { tier, days: [] };
+        },
+      },
+      new FakeModelClient({ specialist: () => ({ ...ANSWER, lines: [gasLine], no_catalogue_match: [] }) }),
+    );
+    expect(run.draft).toBeNull();
+    expect(run.error).toMatch(/gas work only/);
+    expect(slots).toEqual([]);
+  });
+
   it('never drafts gas work as a line, and marks the draft, whatever category the model gave it', () => {
     const answer = (description: string, category: string | null) => ({
       ...ANSWER.lines[0]!,

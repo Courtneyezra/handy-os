@@ -1087,56 +1087,58 @@ describe('lines-refile', () => {
 
   it('keeps a gas line out even when the model says it is not gas, and fails when the model cannot answer', async () => {
     const seededConfig = { ...config, businessId: seeded.first.businessId };
-    const quoted = await withBusiness(t.db, seeded.first, async (scope) => {
-      const objectiveId = randomUUID();
-      await scope.tx.insert(schema.objectives).values({
-        id: objectiveId,
-        businessId: scope.businessId,
-        title: 'Moved-over gas quote',
-        requestedByPartyId: seeded.first.parties.customer,
+    const movedOver = (description: string, title: string) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const objectiveId = randomUUID();
+        await scope.tx.insert(schema.objectives).values({
+          id: objectiveId,
+          businessId: scope.businessId,
+          title: title,
+          requestedByPartyId: seeded.first.parties.customer,
+        });
+        await appendEvent(scope, {
+          type: 'objective.created',
+          actor: OPERATOR_ACTOR,
+          subjectId: objectiveId,
+          payload: {},
+          idempotencyKey: `test:objective:${objectiveId}`,
+        });
+        const jobId = randomUUID();
+        await scope.tx.insert(schema.jobs).values({
+          id: jobId,
+          businessId: scope.businessId,
+          objectiveId,
+          customerPartyId: seeded.first.parties.customer,
+          stage: 'scoping',
+        });
+        await appendEvent(scope, {
+          type: 'job.created',
+          actor: OPERATOR_ACTOR,
+          subjectId: jobId,
+          payload: { objectiveId, stage: 'scoping' },
+          idempotencyKey: `test:job:${jobId}`,
+          jobId,
+        });
+        return recordImportedQuote(scope, {
+          jobId,
+          sourceKey: `test:refile-gas:${jobId}`,
+          standing: 'approved',
+          approvedByPartyId: seeded.first.parties.contractor,
+          agreedLabourSharePercent: 60,
+          lines: [
+            {
+              description,
+              category: 'other',
+              minutes: 60,
+              labourPence: 9000,
+              materialsPence: 0,
+            },
+          ],
+          depositPence: 0,
+          by: OPERATOR_ACTOR,
+        });
       });
-      await appendEvent(scope, {
-        type: 'objective.created',
-        actor: OPERATOR_ACTOR,
-        subjectId: objectiveId,
-        payload: {},
-        idempotencyKey: `test:objective:${objectiveId}`,
-      });
-      const jobId = randomUUID();
-      await scope.tx.insert(schema.jobs).values({
-        id: jobId,
-        businessId: scope.businessId,
-        objectiveId,
-        customerPartyId: seeded.first.parties.customer,
-        stage: 'scoping',
-      });
-      await appendEvent(scope, {
-        type: 'job.created',
-        actor: OPERATOR_ACTOR,
-        subjectId: jobId,
-        payload: { objectiveId, stage: 'scoping' },
-        idempotencyKey: `test:job:${jobId}`,
-        jobId,
-      });
-      return recordImportedQuote(scope, {
-        jobId,
-        sourceKey: `test:refile-gas:${jobId}`,
-        standing: 'approved',
-        approvedByPartyId: seeded.first.parties.contractor,
-        agreedLabourSharePercent: 60,
-        lines: [
-          {
-            description: 'Service the gas boiler and its radiators',
-            category: 'other',
-            minutes: 60,
-            labourPence: 9000,
-            materialsPence: 0,
-          },
-        ],
-        depositPence: 0,
-        by: OPERATOR_ACTOR,
-      });
-    });
+    const quoted = await movedOver('Service the gas boiler and its radiators', 'Moved-over gas quote');
     const files = new Map<string, string>();
     const run = async (client: ModelClient, extra: string[]) => {
       const out: string[] = [];
@@ -1213,12 +1215,18 @@ describe('lines-refile', () => {
     await expect(run(new FakeModelClient({}), [])).rejects.toThrow(/already exists/);
 
     // A preview limited to the first line says how many it left unread, and does not claim nothing is left to do.
+    // Two lines are waiting, and the first read is a gas line, so the preview has a line it did not examine.
+    await movedOver('Hang a mirror in the hall', 'Moved-over mirror quote');
+    const allGas = new FakeModelClient({
+      specialist: () => ({ gas: true, category: null, subcategories: [] }),
+    });
     files.clear();
-    const limited = await run(
-      new FakeModelClient({ specialist: () => ({ gas: true, category: null, subcategories: [] }) }),
-      ['--limit', '1'],
-    );
-    expect(limited.text).toMatch(/\d+ more lines were not read because of --limit/);
+    const everyLine = await run(allGas, ['--limit', '100000']);
+    const waiting = Number(/leaves (\d+) gas lines/.exec(everyLine.text)![1]);
+    expect(waiting).toBeGreaterThanOrEqual(2);
+    files.clear();
+    const limited = await run(allGas, ['--limit', '1']);
+    expect(limited.text).toContain(`${waiting - 1} more lines were not read because of --limit`);
     expect(limited.text).not.toMatch(/^Nothing to change\.$/m);
 
     files.clear();
