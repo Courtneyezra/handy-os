@@ -2636,7 +2636,6 @@ it('leaves an edited copy of a moved-over line alone: only the cutover version i
       jobId,
       sourceKey: `test:cutover-only:${jobId}`,
       standing: 'draft',
-      approvedByPartyId: null,
       agreedLabourSharePercent: 60,
       lines: [
         {
