@@ -101,6 +101,13 @@ describe('a quote nobody is rung over', () => {
     expect(stateAt('2026-12-08T09:00:00Z', { totalPence: 100_000 }).state).toBe('due');
   });
 
+  it('is under the line and complex: still rung (captain on HAO-1136), unless the line is 0', () => {
+    expect(stateAt('2026-12-08T09:00:00Z', { totalPence: 30_000, complex: true }).state).toBe('due');
+    expect(stateAt('2026-12-08T09:00:00Z', { totalPence: 30_000, complex: true, ringLinePence: 0 })).toEqual({
+      state: 'off',
+    });
+  });
+
   it('has no ring line: 0 is off', () => {
     expect(stateAt('2026-12-08T09:00:00Z', { ringLinePence: 0 })).toEqual({ state: 'off' });
   });

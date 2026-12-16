@@ -19,6 +19,8 @@ import { hasRung, readHouseRules, upgradeCaseFile, type CaseFile } from '@handy-
 import { optOutBarring } from '@handy-os/identity';
 import { callCalendar } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, min, sql } from 'drizzle-orm';
+import { quoteReviewReasons } from './review';
+import { loadQuoteVersion } from './quotes';
 import { quotePageStepsOf } from './follow-up-record';
 import { unbookedQuotesSent } from './quiet-quotes';
 
@@ -94,6 +96,15 @@ async function closedRings(scope: BusinessScope, versionIds: readonly string[]) 
       ),
     );
   return new Map(rows.map((row) => [row.subjectId, (row.payload as { outcome: QuoteRingOutcome }).outcome]));
+}
+
+/** Complex as the desk's badge reads it (rule H7): any reason but size, a tenant's home or a restart. */
+async function isComplexQuote(scope: BusinessScope, versionId: string): Promise<boolean> {
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version) return false;
+  return (await quoteReviewReasons(scope, version)).some(
+    (reason) => !['over_money_line', 'tenant_home', 'restarted'].includes(reason),
+  );
 }
 
 /**
@@ -175,7 +186,6 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
       and(
         eq(quoteVersions.businessId, scope.businessId),
         isNull(jobs.tenantPartyId),
-        gte(quoteVersions.totalPence, ringLinePence),
         inArray(
           quoteVersions.id,
           unbooked.map((quote) => quote.versionId),
@@ -191,6 +201,8 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
   for (const quote of unbooked) {
     const fact = facts.get(quote.versionId);
     if (!fact) continue;
+    const complex = fact.totalPence < ringLinePence && (await isComplexQuote(scope, quote.versionId));
+    if (fact.totalPence < ringLinePence && !complex) continue;
     const { firstOpenedAt, bookTappedAt } = await quotePageStepsOf(scope, quote.versionId);
     const files = (
       await scope.tx
@@ -205,6 +217,7 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
       {
         totalPence: fact.totalPence,
         ringLinePence,
+        complex,
         firstOpenedAt,
         bookTappedAt,
         askedAt,

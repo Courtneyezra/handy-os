@@ -645,6 +645,36 @@ describe("Ben's answer on a ring", () => {
     });
   });
 
+  it('also rings a stalled complex quote under the line (captain on HAO-1136), and still none at line 0', async () => {
+    const asksFor = (jobs: number) =>
+      withBusiness(t.db, business, async (scope) => {
+        await scope.tx
+          .update(schema.jobs)
+          .set({ scope: { lines: Array.from({ length: jobs }, (_, i) => ({ title: `Job ${i}` })) } })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, patio.jobId)));
+        await appendEvent(scope, {
+          type: 'job.enquiry_projected',
+          actor: BY,
+          subjectId: patio.jobId,
+          payload: { scopeVersion: 1 },
+          idempotencyKey: `ring:complex:${jobs}`,
+          jobId: patio.jobId,
+        });
+      });
+    // The patio's customer tapped Book at 10:00 and left, so a ring is owed at 11:00 only if it is complex.
+    expect(await ringsAt('2026-12-07T11:00:00Z')).not.toContain('Patio sealing');
+    await asksFor(5);
+    expect(await ringsAt('2026-12-07T11:00:00Z')).toContain('Patio sealing');
+    await withBusiness(t.db, business, (scope) =>
+      setHouseRule(scope, 'calls.ring_line_pence', 0, { by: BY, reason: 'test' }),
+    );
+    expect(await ringsAt('2026-12-07T11:00:00Z')).toEqual([]);
+    await withBusiness(t.db, business, (scope) =>
+      setHouseRule(scope, 'calls.ring_line_pence', line, { by: BY, reason: 'test' }),
+    );
+    await asksFor(1);
+  });
+
   it('rings nobody when the founder sets the ring line to 0', async () => {
     await withBusiness(t.db, business, (scope) =>
       setHouseRule(scope, 'calls.ring_line_pence', 0, { by: BY, reason: 'test' }),
