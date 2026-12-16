@@ -621,6 +621,46 @@ describe('the quote agent', () => {
     expect(run.error).toMatch(/left out a job/);
   });
 
+  it('does not call a described gas job missing when the model leaves it off and flags it', async () => {
+    const tap = {
+      ...ANSWER.lines[0]!,
+      line_key: 'intake-1',
+      description: 'Replace a dripping tap',
+      materials: [],
+    };
+    const intakeLines = [
+      { lineKey: 'intake-1', title: 'Replace a dripping tap', category: 'plumbing_minor' },
+      { lineKey: 'intake-2', title: 'Service the gas boiler' },
+    ];
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines },
+      tools(),
+      new FakeModelClient({
+        specialist: () => ({ ...ANSWER, lines: [tap], gas_work: true, no_catalogue_match: [] }),
+      }),
+    );
+    expect(run.error).toBeUndefined();
+    expect(run.draft!.lines.map((line) => line.description)).toEqual(['Replace a dripping tap']);
+    expect(run.draft!.gasWork).toBe(true);
+    // Other work missing is still caught beside a gas job the model left off.
+    const lost = await runQuoteAgent(
+      {
+        brief: {},
+        handyman: 'party:h',
+        address: null,
+        intakeLines: [
+          ...intakeLines,
+          { lineKey: 'intake-3', title: 'Put up two shelves in the alcove', category: 'shelving' },
+        ],
+      },
+      tools(),
+      new FakeModelClient({
+        specialist: () => ({ ...ANSWER, lines: [tap], gas_work: true, no_catalogue_match: [] }),
+      }),
+    );
+    expect(lost.error).toMatch(/left out a job/);
+  });
+
   it('never drafts gas work as a line, and marks the draft, whatever category the model gave it', () => {
     const answer = (description: string, category: string | null) => ({
       ...ANSWER.lines[0]!,

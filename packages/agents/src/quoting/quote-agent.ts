@@ -589,13 +589,16 @@ function droppedJobs(
   lines: QuoteAgentOutput['lines'],
   standingKeys: readonly string[] = [],
 ): Array<{ lineKey: string; title: string }> {
-  const jobs = intake.map((line, index) => ({
-    lineKey: line.lineKey ?? `intake-${index + 1}`,
-    title: line.title,
-    category: line.category ?? '',
-    // A title that names no work ("General repairs") is read with its detail, as `lostLines` reads it.
-    work: jobWords(line.title).size ? line.title : `${line.title} ${line.detail ?? ''}`,
-  }));
+  // A described gas job is never drafted, so its absence is no missing work.
+  const jobs = intake
+    .map((line, index) => ({
+      lineKey: line.lineKey ?? `intake-${index + 1}`,
+      title: line.title,
+      category: line.category ?? '',
+      // A title that names no work ("General repairs") is read with its detail, as `lostLines` reads it.
+      work: jobWords(line.title).size ? line.title : `${line.title} ${line.detail ?? ''}`,
+    }))
+    .filter((job) => !namesGasWork(job.title));
   const keys = new Set(jobs.map((job) => job.lineKey));
   // On a re-price a quoted line kept as it was never names work she added: the kitchen tap's line does
   // not carry a tap in the utility room.
