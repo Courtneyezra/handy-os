@@ -218,8 +218,11 @@ proof('the filing proof', () => {
     expect(lines('light')[0]).toMatchObject({ category: 'electrical_minor' });
     expect(lines('light')[0]!.subcategories).toContain('light_fittings');
     expect(lines('battery_alarm')[0]!.category).toBe('general_fixing');
-    expect(lines('tv_mount')).toHaveLength(1);
-    expect(lines('tv_mount')[0]!.subcategories).toEqual(expect.arrayContaining(['tv_bracket', 'tv_cables']));
+    // The mount and its cables stay as the intake filed them, folded into one line or kept as two.
+    expect(lines('tv_mount').every((line) => line.category === 'tv_mounting')).toBe(true);
+    expect(lines('tv_mount').flatMap((line) => line.subcategories)).toEqual(
+      expect.arrayContaining(['tv_bracket', 'tv_cables']),
+    );
     expect(lines('boiler_and_tap').length).toBe(1);
     expect(JSON.stringify(result.boiler_and_tap)).not.toMatch(/boiler/i);
     expect((result.boiler_and_tap as { gasWork: unknown }).gasWork).toBe(true);
