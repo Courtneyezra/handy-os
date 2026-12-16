@@ -26,6 +26,7 @@ import { DeskQuotePage } from './screens/DeskQuotePage';
 import { DeskOverview } from './screens/DeskOverview';
 import { FounderScoreboard } from './screens/FounderScoreboard';
 import { FounderSettings } from './screens/FounderSettings';
+import { FounderStaff } from './screens/FounderStaff';
 import { FounderBookings } from './screens/FounderBookings';
 import { FounderView } from './screens/FounderView';
 import { OpsConfig } from './screens/OpsConfig';
@@ -366,6 +367,11 @@ function ScreenRoutes({
       <Route path="/founder/settings">
         <Gate me={me} route="founderSettings">
           <FounderSettings />
+        </Gate>
+      </Route>
+      <Route path="/founder/staff">
+        <Gate me={me} route="founderStaff">
+          <FounderStaff />
         </Gate>
       </Route>
       <Route path="/founder/bookings">

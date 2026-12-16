@@ -6,9 +6,11 @@ import {
   type Actor,
   type HandymanLoginState,
   type LoginProvider,
+  type StaffRole,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { assignRole } from './roles';
 
 const { loginIdentities, parties } = schema;
 
@@ -82,6 +84,8 @@ export interface LoginInvitation {
   by: Actor;
   /** When the invitation stops being claimable; seven days from now when not given. */
   expiresAt?: Date;
+  /** The staff role claiming the invitation gives the person. Nothing is given before it is claimed. */
+  role?: StaffRole;
 }
 
 /**
@@ -114,6 +118,7 @@ export async function inviteLogin(
     invitedAt: now,
     inviteExpiresAt: expiresAt,
     inviteTokenHash: hashLinkToken(token),
+    ...(invitation.role ? { inviteRole: invitation.role } : {}),
   });
   await appendEvent(scope, {
     type: 'login.invited',
@@ -162,7 +167,7 @@ export async function claimLogin(
   if (held) {
     if (held.id === claim.loginId) return 'already_linked';
     const [invitation] = await scope.tx
-      .select({ id: loginIdentities.id })
+      .select({ id: loginIdentities.id, role: loginIdentities.inviteRole })
       .from(loginIdentities)
       .where(
         and(
@@ -176,6 +181,9 @@ export async function claimLogin(
         ),
       );
     if (!invitation) return 'refused';
+    // The person already signs in here: the invitation's role still reaches them, and the invitation is spent.
+    if (invitation.role)
+      await assignRole(scope, { partyId: held.partyId, role: invitation.role, by: claim.by });
     await revokeLogin(scope, { loginId: invitation.id, by: claim.by }, now);
     return 'already_linked';
   }
@@ -193,7 +201,7 @@ export async function claimLogin(
         gt(loginIdentities.inviteExpiresAt, now),
       ),
     )
-    .returning({ partyId: loginIdentities.partyId });
+    .returning({ partyId: loginIdentities.partyId, role: loginIdentities.inviteRole });
   if (!row) return 'refused';
   await appendEvent(scope, {
     type: 'login.linked',
@@ -203,6 +211,7 @@ export async function claimLogin(
     idempotencyKey: `login.linked:${claim.loginId}`,
     partyId: row.partyId,
   });
+  if (row.role) await assignRole(scope, { partyId: row.partyId, role: row.role, by: claim.by });
   return 'linked';
 }
 

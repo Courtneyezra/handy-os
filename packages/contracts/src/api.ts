@@ -102,6 +102,7 @@ import {
   HandymanRates,
   HandymanSavedView,
 } from './api-handymen';
+import { StaffInviteRequest, StaffInviteView, StaffRevokeRequest, StaffView } from './api-staff';
 import {
   BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
@@ -4987,6 +4988,24 @@ export const API_ROUTES = {
     path: '/v1/founder/settings',
     anyOf: ['settings.manage'],
     response: FounderSettingsView,
+  },
+  /** Who holds a staff role, and where each person's sign-in stands: whoever may manage roles. */
+  founderStaff: { path: '/v1/founder/staff', anyOf: ['roles.manage'], response: StaffView },
+  /** Invite a person by email or phone to hold one staff role; they hold it once they sign in with the link. */
+  founderStaffInvite: {
+    path: '/v1/founder/staff/invite',
+    method: 'POST',
+    anyOf: ['roles.manage'],
+    body: StaffInviteRequest,
+    response: StaffInviteView,
+  },
+  /** Take a staff role from a person, or withdraw every login of theirs at once. */
+  founderStaffRevoke: {
+    path: '/v1/founder/staff/:partyId/revoke',
+    method: 'POST',
+    anyOf: ['roles.manage'],
+    body: StaffRevokeRequest,
+    response: StaffView,
   },
   /** What changing a setting to this would do, with nothing written. */
   founderSettingPreview: {
