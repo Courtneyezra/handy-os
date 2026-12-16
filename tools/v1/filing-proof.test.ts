@@ -181,7 +181,14 @@ proof('the filing proof', () => {
         {
           jobId,
           handymanPartyId: handyman,
-          intakeLines: titles.map((title, i) => ({ lineKey: `line_${i + 1}`, title })),
+          // The desk's reading files the TV job's two lines as it goes; the other jobs reach the agent unfiled.
+          intakeLines: titles.map((title, i) => ({
+            lineKey: `line_${i + 1}`,
+            title,
+            ...(name === 'tv_mount'
+              ? { category: 'tv_mounting', subcategories: [i === 0 ? 'tv_bracket' : 'tv_cables'] }
+              : {}),
+          })),
         },
         { client, vroom: null, now: () => NOW },
       ).catch((error: unknown) => ({ failed: String(error) }));
