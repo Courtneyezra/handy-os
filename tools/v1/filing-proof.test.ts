@@ -139,7 +139,7 @@ const proof = MODE === 'live' || MODE === 'dry' ? describe : describe.skip;
 proof('the filing proof', () => {
   it('files the invented eval lines to the right category and sub-categories', async () => {
     if (MODE === 'dry') return;
-    const filed = [];
+    const filed: Awaited<ReturnType<typeof fileLine>>[] = [];
     for (const c of FILING_CASES) filed.push(await fileLine(client, c.words));
     const score = scoreFilings(FILING_CASES, filed);
     note('eval', {
