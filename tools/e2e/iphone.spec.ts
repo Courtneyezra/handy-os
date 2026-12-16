@@ -282,7 +282,11 @@ test('customer adds an extra before Book, switches way, and Book opens the sheet
   await shot(page, info, 'ways-04-extra-added');
   for (const way of ['Priority', 'Let us pick', 'Pick a day']) {
     await ways.scrollIntoViewIfNeeded();
-    await ways.getByRole('radio', { name: new RegExp(way) }).tap();
+    const radio = ways.getByRole('radio', { name: new RegExp(way) });
+    // The figure on the way, with the extra already added, is what the total reads once it is tapped.
+    const shown = Number(/£([\d,]+)/.exec((await radio.innerText()) ?? '')![1]!.replace(',', ''));
+    await radio.tap();
+    await expect.poll(totalOf).toBe(shown);
     await expect(bookBar(page).getByRole('button', { name: new RegExp(`^Book ${way}`) })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Remove / }).first()).toHaveAttribute(
       'aria-pressed',
@@ -619,7 +623,12 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await shot(page, info, 'wp7-03-flex-dates');
   // One yellow button in the sheet, and it names the amount.
   await expect(sheet.locator('.ex-book')).toHaveCount(1);
+  const checkout = page.waitForResponse(
+    (r) => r.url().endsWith('/checkout') && r.request().method() === 'POST',
+  );
   await sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  // The photo report added on the price card is in the booking the customer pays for.
+  expect((await checkout).request().postDataJSON()).toMatchObject({ options: ['photo_report'] });
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const bookedScreen = page.getByRole('dialog', { name: /^You’re booked/ });
   await bookedScreen.getByRole('button', { name: 'See my booking' }).tap();
