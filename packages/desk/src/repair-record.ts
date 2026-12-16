@@ -16,7 +16,7 @@ import {
   type RepairAction,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { repairAuthority } from '@handy-os/identity';
+import { repairAuthority, repairAuthorityForSend } from '@handy-os/identity';
 import { and, eq, sql } from 'drizzle-orm';
 import { raiseException, resolveException } from './exceptions';
 
@@ -121,12 +121,79 @@ async function payerOf(scope: BusinessScope, jobId: string): Promise<string | nu
 }
 
 /** Whether what a retained link does on a repair is allowed now. A job that is no repair is allowed. */
-export async function linkMayAct(
+export function linkMayAct(scope: BusinessScope, jobId: string, action: RepairAction): Promise<boolean> {
+  return linkMayActWith(scope, jobId, action, repairAuthority);
+}
+
+/**
+ * `linkMayAct` for an effect about to leave: the holder's role rows and the home's row are share-locked
+ * to the end of the transaction, so a revocation committing meanwhile waits for the effect or is seen.
+ */
+export function linkMayActForSend(
   scope: BusinessScope,
   jobId: string,
   action: RepairAction,
 ): Promise<boolean> {
-  if (!(await isRepairJob(scope, jobId))) return true;
+  return linkMayActWith(scope, jobId, action, repairAuthorityForSend);
+}
+
+/**
+ * A link no one has checked as a repair's, at a home that is not its customer's: made before links
+ * were checked, for a landlord-record customer with no tenant and no record, at a home someone else
+ * holds. It could be a repair whose home changed hands or an ordinary quote at another's home, and
+ * guessing either way is wrong, so it is held until the desk sends the quote again, which checks it.
+ */
+export async function linkNeedsReview(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({
+      tenant: jobs.tenantPartyId,
+      customer: jobs.customerPartyId,
+      landlord: schema.landlords.partyId,
+      managing: properties.managingPartyId,
+      owner: properties.ownerPartyId,
+      record: repairs.id,
+    })
+    .from(jobs)
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .leftJoin(repairs, and(eq(repairs.businessId, jobs.businessId), eq(repairs.jobId, jobs.id)))
+    .leftJoin(
+      schema.landlords,
+      and(
+        eq(schema.landlords.businessId, jobs.businessId),
+        eq(schema.landlords.partyId, jobs.customerPartyId),
+      ),
+    )
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const holder = job?.managing ?? job?.owner ?? null;
+  if (!job || job.tenant || job.record || !job.landlord || !holder || holder === job.customer) return false;
+  const [unchecked] = await scope.tx
+    .select({ id: schema.quoteLinks.id })
+    .from(schema.quoteLinks)
+    .innerJoin(
+      schema.quotes,
+      and(
+        eq(schema.quotes.businessId, schema.quoteLinks.businessId),
+        eq(schema.quotes.id, schema.quoteLinks.quoteId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.quoteLinks.businessId, scope.businessId),
+        eq(schema.quotes.jobId, jobId),
+        sql`not exists (select 1 from events e where e.business_id = ${schema.quoteLinks.businessId} and e.subject_id = ${schema.quoteLinks.id} and e.type = 'quote.link_classified')`,
+      ),
+    )
+    .limit(1);
+  return !!unchecked;
+}
+
+async function linkMayActWith(
+  scope: BusinessScope,
+  jobId: string,
+  action: RepairAction,
+  authority: typeof repairAuthority,
+): Promise<boolean> {
+  if (!(await isRepairJob(scope, jobId))) return !(await linkNeedsReview(scope, jobId));
   // A new link has its record from `createQuoteLink`. Only a link made before records existed is
   // opened here, and then only if `isRepairJob` still sees a repair in today's holder of the home.
   const record = await openRepair(scope, jobId, systemActor('repair_record'));
@@ -134,7 +201,7 @@ export async function linkMayAct(
     record.signOffPartyId && (action === 'sign_off' || action === 'see_evidence')
       ? record.signOffPartyId
       : await payerOf(scope, jobId);
-  return !!actor && (await repairAuthority(scope, actor, jobId, action)).allowed;
+  return !!actor && (await authority(scope, actor, jobId, action)).allowed;
 }
 
 /**

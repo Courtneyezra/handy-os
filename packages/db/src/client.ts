@@ -23,6 +23,17 @@ export interface BusinessScope {
   readonly tx: Transaction;
 }
 
+/**
+ * Whether every transaction of `db` runs on one shared connection, as the embedded test database
+ * does: a second transaction opened while one is held waits for it forever, so work that holds a
+ * lock across another transaction cannot run there.
+ */
+export function sharesOneConnection(db: Database): boolean {
+  // PGlite's class name is minified in its bundle, so it is told by `waitReady`, which no `pg` pool has.
+  const client = (db as { $client?: object }).$client;
+  return client !== undefined && 'waitReady' in client;
+}
+
 export class InvalidBusinessContextError extends Error {
   constructor(value: unknown) {
     super(`a business context needs a business id (a uuid), not ${JSON.stringify(value)}`);

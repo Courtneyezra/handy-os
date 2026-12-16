@@ -39,7 +39,7 @@ import { createQuoteLink } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { sendLandlordFinishedNotice } from './landlord-notice';
 import { loadRepairView } from './repair-record';
-import { isRepairJob } from '@handy-os/desk';
+import { isRepairJob, linkMayAct, linkNeedsReview } from '@handy-os/desk';
 
 const BY = systemActor('repair-record-test');
 const writing = { by: BY, createdFrom: 'staff' as const };
@@ -757,6 +757,74 @@ describe('who the desk may hand a sign-off to', () => {
       );
     }
     expect(generations).toEqual([1, 2]);
+  });
+});
+
+describe('a link made before links were checked', () => {
+  // Intent: the captain's choice to hold unclear older links until they are checked or reissued.
+  it('is held when its repair cannot be told from an ordinary quote, and released once the desk sends the quote again', async () => {
+    const repair = await aRepair(a);
+    const quoteId = await as(a, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ tenantPartyId: null })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, repair.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: repair.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:job.enquiry_projected:${repair.jobId}:legacy`,
+        jobId: repair.jobId,
+      });
+      const drafted = await draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      // A link as one made before the check existed: no classification event.
+      const linkId = randomUUID();
+      await scope.tx.insert(schema.quoteLinks).values({
+        id: linkId,
+        businessId: scope.businessId,
+        quoteId: drafted.quoteId,
+        token: `legacy${linkId.replaceAll('-', '')}`,
+        createdBy: BY,
+      });
+      await appendEvent(scope, {
+        type: 'quote.link_created',
+        actor: BY,
+        subjectId: linkId,
+        payload: { quoteId: drafted.quoteId },
+        idempotencyKey: `quote.link_created:${drafted.quoteId}`,
+        jobId: repair.jobId,
+      });
+      const next = await addLandlord(scope, {
+        ...writing,
+        name: 'Alex Example',
+        phone: drama(),
+        kind: 'manager',
+      });
+      await scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: next.partyId })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.landlord_recorded',
+        actor: BY,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:legacy`,
+      });
+      return drafted.quoteId;
+    });
+    expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(true);
+    expect(await as(a, (scope) => linkMayAct(scope, repair.jobId, 'sign_off'))).toBe(false);
+    await as(a, (scope) => createQuoteLink(scope, { quoteId, by: BY }));
+    expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(false);
   });
 });
 

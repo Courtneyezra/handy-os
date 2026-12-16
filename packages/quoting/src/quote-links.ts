@@ -54,6 +54,35 @@ export interface QuoteLink {
   token: string;
 }
 
+async function classifyLink(
+  scope: BusinessScope,
+  link: { id: string; jobId: string },
+  repair: boolean,
+  by: Actor,
+): Promise<void> {
+  // Once: a repeated ask finds the link already checked and leaves that answer.
+  const [done] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, link.id),
+        eq(schema.events.type, 'quote.link_classified'),
+      ),
+    )
+    .limit(1);
+  if (done) return;
+  await appendEvent(scope, {
+    type: 'quote.link_classified',
+    actor: by,
+    subjectId: link.id,
+    payload: { repair },
+    idempotencyKey: `quote.link_classified:${link.id}`,
+    jobId: link.jobId,
+  });
+}
+
 /** The link a quote is opened at. A quote has one: asked again, it answers the one it made. */
 export async function createQuoteLink(
   scope: BusinessScope,
@@ -71,10 +100,15 @@ export async function createQuoteLink(
     .select({ id: quoteLinks.id, token: quoteLinks.token })
     .from(quoteLinks)
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.quoteId, quote.id)));
-  // Asked again for a link already made, the repair is still given its record.
-  if (await isRepairJob(scope, quote.jobId)) await openRepair(scope, quote.jobId, input.by);
-  if (held)
+  // A link is checked once, as a repair's or not, when it is made or when the desk sends it again, and
+  // a repair has its record before the link can leave; a link made before this check existed is
+  // checked the first time it is sent again (`linkNeedsReview` holds it until then).
+  const repair = await isRepairJob(scope, quote.jobId);
+  if (repair) await openRepair(scope, quote.jobId, input.by);
+  if (held) {
+    await classifyLink(scope, { id: held.id, jobId: quote.jobId }, repair, input.by);
     return { linkId: held.id, quoteId: quote.id, jobId: quote.jobId, token: held.token, created: false };
+  }
 
   const linkId = randomUUID();
   const token = newQuoteLinkToken(scope.businessId);
@@ -89,6 +123,7 @@ export async function createQuoteLink(
     idempotencyKey: `quote.link_created:${quote.id}`,
     jobId: quote.jobId,
   });
+  await classifyLink(scope, { id: linkId, jobId: quote.jobId }, repair, input.by);
   return { linkId, quoteId: quote.id, jobId: quote.jobId, token, created: true };
 }
 

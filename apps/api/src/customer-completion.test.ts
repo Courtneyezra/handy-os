@@ -812,7 +812,7 @@ it('returns a completion that fails only on his evidence to the handyman first, 
     await confirmCustomerCompletion(
       t.db,
       f.business,
-      { jobId: f.jobId, byPartyId: customer, verdict: 'happy' },
+      { jobId: f.jobId, byPartyId: customer, verdict: 'happy', linkToken: f.token },
       empty,
     ),
   ).toEqual({ status: 'failed' });
@@ -861,7 +861,7 @@ it('completes the job at the backstop when his evidence is there by then, with n
   await confirmCustomerCompletion(
     t.db,
     f.business,
-    { jobId: f.jobId, byPartyId: customer, verdict: 'happy' },
+    { jobId: f.jobId, byPartyId: customer, verdict: 'happy', linkToken: f.token },
     memoryObjectStore(),
   );
   expect(

@@ -10,6 +10,7 @@ export * as queueSchema from './queue-schema';
 export {
   APP_ROLE,
   InvalidBusinessContextError,
+  sharesOneConnection,
   withBusiness,
   type BusinessContext,
   type BusinessScope,

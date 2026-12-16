@@ -130,6 +130,7 @@ import {
   schema,
   withBusiness,
   type BusinessScope,
+  sharesOneConnection,
   type Database,
   isTenantsRepair,
 } from '@handy-os/db';
@@ -153,6 +154,7 @@ import {
   transitionJobStage,
   widenJobCustomerTimeframe,
   linkMayAct as repairLinkMayAct,
+  linkMayActForSend as repairLinkMayActForSend,
   repairActorOf,
   payerHoldsLink,
 } from '@handy-os/desk';
@@ -2259,6 +2261,9 @@ const ROUTES = {
 /** The repair right the request in flight takes; `inBusinessOf` reads it at each protected read and command. */
 const repairActionInRequest = new AsyncLocalStorage<RepairAction>();
 
+/** What `withRepairRight` answers when the request's holder may not take the action now. */
+const REPAIR_DENIED = Symbol('repair_denied');
+
 /**
  * What a retained link does to a repair, as the right it takes (`REPAIR_ACTIONS`). A link names no
  * person, so each press is checked against who holds the repair now (`linkMayAct`): a manager whose
@@ -2422,13 +2427,35 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   };
 
   /**
-   * The repair right of the request in flight, read again just before an effect that runs outside the
-   * transaction that checked it (a provider call, a command in a transaction of its own, an outbound
-   * message). True for a request that is no repair action.
+   * Runs an effect that leaves this server (a provider call, an outbound message, a command in a
+   * transaction of its own) while the request's repair right is held: the holder's role rows and the
+   * home's row are share-locked in a transaction kept open for the call, so a revocation that has
+   * already committed stops the effect and one still to commit waits for it, for at most the lock
+   * timeout. A token that no longer opens a link is denied, not passed. A request that is no repair
+   * action just runs.
    */
-  const mayStillAct = async (token: string): Promise<boolean> => {
+  const withRepairRight = async <T>(
+    token: string,
+    work: () => Promise<T>,
+  ): Promise<T | typeof REPAIR_DENIED> => {
     const action = repairActionInRequest.getStore();
-    return !action || (await linkMayActOnRepair(token, action));
+    if (!action) return work();
+    const businessId = businessOfQuoteLinkToken(token);
+    if (!businessId) return REPAIR_DENIED;
+    const check = async (scope: BusinessScope) => {
+      await scope.tx.execute(sql`set local lock_timeout = '5s'`);
+      const link = await findQuoteLink(scope, token);
+      return Boolean(link && (await repairLinkMayActForSend(scope, link.jobId, action)));
+    };
+    // One shared connection (the embedded test database) cannot hold a transaction while `work`
+    // opens its own; there the right is read once, just before.
+    if (sharesOneConnection(deps.db)) {
+      if (!(await withQuoteEconomics(deps.db, { businessId }, check))) return REPAIR_DENIED;
+      return work();
+    }
+    return withQuoteEconomics(deps.db, { businessId }, async (scope) =>
+      (await check(scope)) ? work() : REPAIR_DENIED,
+    );
   };
 
   async function view(token: string, opening: boolean): Promise<Response> {
@@ -2691,21 +2718,23 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // A choice this one replaced was closed with it, and the queue withdraws its payment.
     if (!row.payUrl) {
       // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
-      if (!(await mayStillAct(token))) return json(404, NOT_FOUND, cors);
-      const asked = await askProvider(
-        payments.requestPayment({
-          idempotencyKey: row.id,
-          businessId,
-          checkoutId: row.id,
-          amountPence: row.amountPence,
-          currency: 'GBP',
-          jobId: standing.jobId,
-          returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
-          expiresAt: row.expiresAt,
-          // A wallet has no card page to leave.
-          ...(inWallet ? { wallet: true } : { cancelUrl: `${webBase}${quotePagePath(token)}?paid=0` }),
-        }),
+      const asked = await withRepairRight(token, () =>
+        askProvider(
+          payments.requestPayment({
+            idempotencyKey: row.id,
+            businessId,
+            checkoutId: row.id,
+            amountPence: row.amountPence,
+            currency: 'GBP',
+            jobId: standing.jobId,
+            returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
+            expiresAt: row.expiresAt,
+            // A wallet has no card page to leave.
+            ...(inWallet ? { wallet: true } : { cancelUrl: `${webBase}${quotePagePath(token)}?paid=0` }),
+          }),
+        ),
       );
+      if (asked === REPAIR_DENIED) return json(404, NOT_FOUND, cors);
       clientSecret = asked.clientSecret ?? null;
       row = await withBusiness(deps.db, { businessId }, (scope) =>
         recordPaymentRequested(
@@ -2724,6 +2753,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // The quote changed while the provider was being asked: that payment is being withdrawn.
     if (row.status !== 'open')
       return json(409, { error: 'quote_changed' satisfies QuoteCheckoutRefusal }, cors);
+    // A payment page or secret handed back again is access too: a resumed checkout is checked as a new one is.
+    if ((await withRepairRight(token, async () => true)) === REPAIR_DENIED) return json(404, NOT_FOUND, cors);
     if (inWallet) {
       // The same wallet payment asked for again is answered with its secret only while nobody is
       // confirming it: one the bank is checking, from this window or another, is refused.
@@ -3025,17 +3056,19 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (found.lapsed) return json(409, { error: 'price_expired' }, cors);
     if (!found.hasCard) return json(409, { error: 'no_saved_card' }, cors);
     if (found.ownJob && !tenantPicks && !(day && slot)) return json(409, { error: 'pick_a_day' }, cors);
-    if (!(await mayStillAct(token))) return json(404, NOT_FOUND, cors);
-    const outcome = await approveWithSavedCard(
-      { db: deps.db, context: { businessId }, provider: payments },
-      {
-        jobId: found.jobId,
-        versionId: found.versionId,
-        ...(tenantPicks ? { tenantPicks: true } : {}),
-        ...(found.ownJob && day && slot ? { place: { day, slot } } : {}),
-      },
-      now,
+    const outcome = await withRepairRight(token, () =>
+      approveWithSavedCard(
+        { db: deps.db, context: { businessId }, provider: payments },
+        {
+          jobId: found.jobId,
+          versionId: found.versionId,
+          ...(tenantPicks ? { tenantPicks: true } : {}),
+          ...(found.ownJob && day && slot ? { place: { day, slot } } : {}),
+        },
+        now,
+      ),
     );
+    if (outcome === REPAIR_DENIED) return json(404, NOT_FOUND, cors);
     if (outcome === 'declined') return json(402, { error: 'card_declined' }, cors);
     if (outcome === 'slot_unavailable') return json(409, { error: 'slot_unavailable' }, cors);
     // Waiting: the card has been asked and the provider's notice will settle it.
@@ -3562,8 +3595,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!open || !businessId) return json(404, NOT_FOUND, cors);
     const { checkout: row, standing } = open;
     if (payments && row?.providerReference && row.provider === payments.name) {
-      if (!(await mayStillAct(token))) return json(404, NOT_FOUND, cors);
-      const withdrawn = await askProvider(payments.cancelPayment(row.providerReference));
+      const withdrawn = await withRepairRight(token, () =>
+        askProvider(payments.cancelPayment(row.providerReference!)),
+      );
+      if (withdrawn === REPAIR_DENIED) return json(404, NOT_FOUND, cors);
       if (withdrawn?.status === 'cancelled' || withdrawn?.status === 'failed') {
         const now = clock();
         const by = partyActor(standing.customerPartyId);
@@ -3934,27 +3969,30 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!paid) return json(409, { error: 'not_ready' }, cors);
     const now = clock();
     let sent = false;
-    if (!(await mayStillAct(token))) return json(404, NOT_FOUND, cors);
-    if (deps.notices && standing.business.whatsapp) {
+    const notices = deps.notices;
+    if (notices && standing.business.whatsapp) {
       const template = APPROVED_TEMPLATES.quote_accepted_ack_v1!;
       const name = greetingFirstName(standing.customerName) ?? 'there';
       try {
-        const result = await sendMessage(
-          deps.db,
-          { businessId },
-          {
-            sender: 'system.notification',
-            preparedThrough,
-            approver: systemActor('notification'),
-            toPartyId: standing.customerPartyId,
-            channel: 'whatsapp',
-            body: template.body.replace('{{1}}', name).replace('{{2}}', standing.jobTitle),
-            template: { id: 'quote_accepted_ack_v1', variables: { '1': name, '2': standing.jobTitle } },
-            idempotencyKey: `quote.message_us:${standing.jobId}:${ukDay(now)}`,
-            jobId: standing.jobId,
-          },
-          deps.notices,
+        const result = await withRepairRight(token, () =>
+          sendMessage(
+            deps.db,
+            { businessId },
+            {
+              sender: 'system.notification',
+              preparedThrough,
+              approver: systemActor('notification'),
+              toPartyId: standing.customerPartyId,
+              channel: 'whatsapp',
+              body: template.body.replace('{{1}}', name).replace('{{2}}', standing.jobTitle),
+              template: { id: 'quote_accepted_ack_v1', variables: { '1': name, '2': standing.jobTitle } },
+              idempotencyKey: `quote.message_us:${standing.jobId}:${ukDay(now)}`,
+              jobId: standing.jobId,
+            },
+            notices,
+          ),
         );
+        if (result === REPAIR_DENIED) return json(404, NOT_FOUND, cors);
         sent = result.outcome === 'sent';
       } catch (error) {
         deps.onError?.(error, 'quotes/message-us');
@@ -4025,19 +4063,21 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const standing = await inBusinessOf(token, (scope) => standingOf(scope, token));
     if (!standing || !businessId) return json(404, NOT_FOUND, cors);
     const answer = decision === 'accept' ? acceptOrRaiseBelowPaid : declineExtraWork;
-    if (!(await mayStillAct(token))) return json(404, NOT_FOUND, cors);
     try {
-      await answer(
-        deps.db,
-        { businessId },
-        {
-          jobId: standing.jobId,
-          byPartyId: standing.customerPartyId,
-          extraWorkId: parsed.data.extraWorkId,
-          ...(decision === 'accept' ? { shownLater: parsed.data.later ?? null } : {}),
-        },
-        deps.notices,
+      const done = await withRepairRight(token, () =>
+        answer(
+          deps.db,
+          { businessId },
+          {
+            jobId: standing.jobId,
+            byPartyId: standing.customerPartyId,
+            extraWorkId: parsed.data.extraWorkId,
+            ...(decision === 'accept' ? { shownLater: parsed.data.later ?? null } : {}),
+          },
+          deps.notices,
+        ),
       );
+      if (done === REPAIR_DENIED) return json(404, NOT_FOUND, cors);
     } catch (error) {
       const refused = commandFailure(error);
       if (refused) return json(refused.status, await refused.json(), cors);
@@ -4066,9 +4106,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!deps.payments || !deps.notices) return json(503, { error: 'notices_not_configured' }, cors);
     // Whoever holds the sign-off now signs, and is the one the record names: the desk's hand-off
     // changes the signer, never the payer.
-    const signer =
-      (await inBusinessOf(token, (scope) => repairActorOf(scope, standing.jobId))) ??
-      standing.customerPartyId;
+    const signer = await inBusinessOf(token, (scope) => repairActorOf(scope, standing.jobId));
+    if (!signer) return json(404, NOT_FOUND, cors);
     try {
       const confirmed = await confirmCustomerCompletion(
         deps.db,
@@ -4077,6 +4116,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...parsed.data,
           jobId: standing.jobId,
           byPartyId: signer,
+          linkToken: token,
         },
         deps.photos ?? objectStoreFromEnv(),
       );

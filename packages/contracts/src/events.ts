@@ -2424,6 +2424,12 @@ export const EVENT_REGISTRY = {
   },
   'quote.link_created': { subject: 'quote_links', version: 1, payload: z.strictObject({ quoteId: id }) },
   'quote.link_rotated': { subject: 'quote_links', version: 1, payload: z.strictObject({ quoteId: id }) },
+  /** A link was checked for being a repair's, when it was made or reissued: later reads need not guess. */
+  'quote.link_classified': {
+    subject: 'quote_links',
+    version: 1,
+    payload: z.strictObject({ repair: z.boolean() }),
+  },
   /** The customer first opened a version of their quote: its price is held until `lockedUntil`. */
   'quote.price_locked': {
     subject: 'quote_price_locks',

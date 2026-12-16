@@ -34,6 +34,7 @@ import {
 } from '@handy-os/desk';
 import { completionGate, validateCompletion } from '@handy-os/domain';
 import type { Principal } from '@handy-os/identity';
+import { findQuoteLink } from '@handy-os/quoting';
 import { CONTACT_HOURS } from '@handy-os/scheduling';
 import { randomUUID } from 'node:crypto';
 import { and, count, eq, ne } from 'drizzle-orm';
@@ -47,7 +48,7 @@ const { jobs, jobCompletions, documents, tasks, exceptions } = schema;
 export async function confirmCustomerCompletion(
   db: Database,
   context: BusinessContext,
-  input: CustomerCompletionRequest & { jobId: string; byPartyId: string },
+  input: CustomerCompletionRequest & { jobId: string; byPartyId: string; linkToken: string },
   store: DocumentStore,
 ): Promise<{ status: 'passed' | 'failed' }> {
   const result = await validateCustomerCompletion(db, context, input.jobId, store, input, {
@@ -63,7 +64,7 @@ async function validateCustomerCompletion(
   context: BusinessContext,
   jobId: string,
   store: DocumentStore,
-  input?: CustomerCompletionRequest & { byPartyId: string },
+  input?: CustomerCompletionRequest & { byPartyId: string; linkToken: string },
   options: { handymanFirst?: boolean; raise?: boolean } = {},
 ): Promise<{
   status: 'passed' | 'failed';
@@ -82,6 +83,10 @@ async function validateCustomerCompletion(
       if (!input) return null;
       throw new JobCommandError('not_found');
     }
+    // The link presented is still this job's link, read in the transaction that signs: a copy retired
+    // by a rotation after the request was admitted signs nothing, whoever the signer is.
+    if (input && (await findQuoteLink(scope, input.linkToken))?.jobId !== job.id)
+      throw new JobCommandError('not_found');
     // Only the one who holds the sign-off confirms: the recorded payer, unless the desk handed it on.
     if (input && (await repairActorOf(scope, job.id)) !== input.byPartyId)
       throw new JobCommandError('not_found');
