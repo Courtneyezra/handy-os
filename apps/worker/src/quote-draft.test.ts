@@ -281,9 +281,11 @@ describe('the worker drafts a scoped job', () => {
       },
       { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving', subcategories: ['shelves'] },
     ];
+    const storedVersion = (versionId: string) =>
+      withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId));
     const storedFiling = async (versionId: string) =>
-      (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId)))!.lines.map(
-        (l) => [l.description, l.category, l.subcategories] as const,
+      (await storedVersion(versionId))!.lines.map(
+        (l) => [l.lineKey, l.description, l.category, l.subcategories] as const,
       );
     const answer = (...lines: [key: string, words: string, category: string, subcategory?: string][]) => ({
       lines: lines.map(([line_key, description, category, subcategory]) => ({
@@ -317,9 +319,10 @@ describe('the worker drafts a scoped job', () => {
     it('stay with the work through the pricing engine', async () => {
       const jobId = await newJob(seeded.first);
       const drafted = await draftScopedQuote(t.db, seeded.first, { jobId, lines: filed }, engine());
+      expect((await storedVersion(drafted.versionId))!.createdBy).toBe('agent:pricing-engine');
       expect(await storedFiling(drafted.versionId)).toEqual([
-        ['Fix the dripping kitchen tap', 'plumbing_minor', ['taps']],
-        ['Put up three shelves', 'shelving', ['shelves']],
+        ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', ['taps']],
+        ['line_2', 'Put up three shelves', 'shelving', ['shelves']],
       ]);
     });
 
@@ -336,52 +339,79 @@ describe('the worker drafts a scoped job', () => {
         { ...engine(), quoteAgent: { client } },
       );
       expect(client.calls.length).toBeGreaterThan(0);
-      expect(drafted.createdBy).not.toBe('agent:quote-agent');
+      expect((await storedVersion(drafted.versionId))!.createdBy).toBe('agent:pricing-engine');
       expect(await storedFiling(drafted.versionId)).toEqual([
-        ['Fix the dripping kitchen tap', 'plumbing_minor', ['taps']],
-        ['Put up three shelves', 'shelving', ['shelves']],
+        ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', ['taps']],
+        ['line_2', 'Put up three shelves', 'shelving', ['shelves']],
       ]);
     });
 
-    const viaAgent = async (reply: ReturnType<typeof answer>) => {
+    const agentOnly = (reply: ReturnType<typeof answer>) => ({
+      llm: createFakeModel(),
+      runner: createFakeRunner(async () => {}),
+      quoteAgent: { client: new FakeModelClient({ specialist: () => reply }) },
+    });
+    const viaAgent = async (reply: ReturnType<typeof answer>, jobId?: string, reprice?: string) => {
       await withBusiness(t.db, seeded.first, (scope) =>
         setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', TEST),
       );
-      const jobId = await newJob(seeded.first);
+      const job = jobId ?? (await newJob(seeded.first));
       const drafted = await draftScopedQuote(
         t.db,
         seeded.first,
-        { jobId, lines: filed },
-        {
-          llm: createFakeModel(),
-          runner: createFakeRunner(async () => {}),
-          quoteAgent: { client: new FakeModelClient({ specialist: () => reply }) },
-        },
+        { jobId: job, lines: filed, ...(reprice ? { reprice: { sourceVersionId: reprice } } : {}) },
+        agentOnly(reply),
       );
-      return storedFiling(drafted.versionId);
+      expect((await storedVersion(drafted.versionId))!.createdBy).toBe('agent:quote-agent');
+      return { jobId: job, versionId: drafted.versionId, stored: await storedFiling(drafted.versionId) };
     };
 
     it('stay with each line by its key when the agent answers in another order, and refuse a skill of another trade', async () => {
       // A light fitting is not a plumbing skill, so it cannot be the tap's: the intake's own filing stands.
-      const stored = await viaAgent(
+      const { stored } = await viaAgent(
         answer(
           ['line_2', 'Put up three shelves', 'shelving', 'shelves'],
           ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', 'light_fittings'],
         ),
       );
-      expect(stored).toContainEqual(['Fix the dripping kitchen tap', 'plumbing_minor', ['taps']]);
-      expect(stored).toContainEqual(['Put up three shelves', 'shelving', ['shelves']]);
+      expect(stored).toContainEqual(['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', ['taps']]);
+      expect(stored).toContainEqual(['line_2', 'Put up three shelves', 'shelving', ['shelves']]);
+    });
+
+    it('stay with both lines of a stored two-line draft when its replacement is drafted from it', async () => {
+      const first = await viaAgent(
+        answer(
+          ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', 'taps'],
+          ['line_2', 'Put up three shelves', 'shelving', 'shelves'],
+        ),
+      );
+      const reply = answer(
+        ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', 'light_fittings'],
+        ['line_2', 'Put up three shelves', 'shelving'],
+      );
+      // More time on each line, so the replacement is a new version rather than the same one.
+      const second = await viaAgent(
+        { ...reply, lines: reply.lines.map((line) => ({ ...line, hours: 2 })) },
+        first.jobId,
+        first.versionId,
+      );
+      expect(second.versionId).not.toBe(first.versionId);
+      expect(second.stored).toEqual(first.stored);
     });
 
     it('give the whole category, never another trade’s skill, to a line the agent renumbers', async () => {
-      const stored = await viaAgent(
+      const { stored } = await viaAgent(
         answer(
           ['x_1', 'Put up three shelves', 'shelving', 'shelves'],
           ['x_2', 'Fix the dripping kitchen tap', 'plumbing_minor', 'light_fittings'],
         ),
       );
-      expect(stored).toContainEqual(['Fix the dripping kitchen tap', 'plumbing_minor', []]);
-      expect(stored).toContainEqual(['Put up three shelves', 'shelving', ['shelves']]);
+      expect(stored.map(([, words, category, skills]) => [words, category, skills])).toEqual(
+        expect.arrayContaining([
+          ['Fix the dripping kitchen tap', 'plumbing_minor', []],
+          ['Put up three shelves', 'shelving', ['shelves']],
+        ]),
+      );
     });
   });
 
