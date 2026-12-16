@@ -56,7 +56,7 @@ change.
 | `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                                                                                                                                                       |
 | `provider.ts`                                     | The payment-provider seam, its signed fake webhook, and its in-memory fake                                                                                                                                                                                                         |
 | `stripe.ts`                                       | Live Stripe card Checkout for deposits, single-payment links for balances, wallet payments (a card-only PaymentIntent the quote page confirms), verified webhooks (a declined card attempt on a booking is read as `payment.declined`, which moves nothing) and job-scoped refunds |
-| `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received                                                                                                                                             |
+| `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received; `paidAndNotRefunded`: what the provider took for a job, less refunds, with no welcome gift                                                 |
 | `payout-reversal.ts`                              | `reversePayout`: a person undoes a paid payout with a reason, as the mirror of its entries                                                                                                                                                                                         |
 | `anomalies.ts`                                    | `checkJobMoney`: the anomaly breaks over a job's money, raised on Ben's queue                                                                                                                                                                                                      |
 
@@ -286,8 +286,10 @@ keeps every request it was asked. It refuses to exist on the production host.
 - **Nothing is filed with HMRC.** No verification call (Ben records HMRC's answer), no monthly
   return (its figures are exported from `cisReturnFor`), no VAT return. The figures those need are in
   the ledger (`vat_control`, `cis_control`) and on the payouts.
-- A refund Ben resolves, or the founder once the job's refunds together pass £250, goes back through
-  the provider's `refundPayment` first. Only when the provider confirms it is it one ledger adjustment
+- A refund Ben resolves, or the founder once a refund Ben chooses to give takes the job's refunds
+  together past £250, goes back through the provider's `refundPayment` first. A refund for a job the
+  desk cancelled has no limit: it asks for what the job was paid and has not had back when it is
+  tried. Only when the provider confirms it is it one ledger adjustment
   (`refundCustomer`): income already taken is reversed first, then anything still held unallocated.
   A refund the provider refuses, or has not yet confirmed, posts nothing.
   The invoice is not voided or reissued. Money that arrives for a checkout already closed is held

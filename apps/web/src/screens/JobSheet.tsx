@@ -37,6 +37,7 @@ import { DeskJobMoney, JobPay } from './JobMoney';
 import { MarkScoped } from './MarkScoped';
 import { MoveJob } from './MoveJob';
 import { QuoteName } from './QuoteName';
+import { CancelJob } from './CancelJob';
 import { CustomerContextBadge } from './CustomerContextBadge';
 import { ScopeChecks } from './ScopeChecks';
 import { ThreadControl } from './ThreadControl';
@@ -265,6 +266,7 @@ export function JobSheet({
     putRight,
     checkFirst,
     booking,
+    cancel,
     offers,
     timeline,
   } = sheet.data;
@@ -449,6 +451,14 @@ export function JobSheet({
               booking={booking}
               handymanName={lead?.name ?? null}
               now={now}
+            />
+          )}
+          {canDecide && (
+            <CancelJob
+              key={`cancel-${job.jobId}`}
+              jobId={job.jobId}
+              cancel={cancel ?? null}
+              handymanName={lead?.name ?? null}
             />
           )}
           <Section title="For Ben">

@@ -3,6 +3,7 @@ import { LANDLORD_PLAN_NOTICES } from './landlord-plan';
 import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import {
   CALL_ALERT_KINDS,
+  DIARY_SLOTS,
   HOME_PAPER_NOTICES,
   PICKS_ALERT_KINDS,
   PICKS_CUSTOMER_NOTICE_KINDS,
@@ -89,6 +90,8 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'work_changed',
   /** A customer complained about the work he did: her words are on his job thread (the founder, 26 Nov 2026). */
   'complaint',
+  /** The desk cancelled a job he held before the work started: his day is free. He no longer holds it. */
+  'job_cancelled',
 ] as const;
 export type HandymanNotifyKind = (typeof HANDYMAN_NOTIFY_KINDS)[number];
 
@@ -501,6 +504,20 @@ export const QUEUE_REGISTRY = {
    * nothing once that has gone.
    */
   'booking.confirm_notice': { payload: z.strictObject({ bookingId: id, moveId: id.optional() }) },
+  /**
+   * The customer's word that the desk cancelled their job, sent until it has gone: queued with the
+   * cancel and due a little after the desk's own first try, sending nothing that try sent. What the
+   * cancel gave up and what it refunds are kept here as they stood, since the cancel changed both.
+   */
+  'job.cancelled_notice': {
+    payload: z.strictObject({
+      jobId: id,
+      refundPence: z.number().int().nonnegative(),
+      /** Earlier refunds gave some of it back: the refund is the rest of what was paid. */
+      refundedBefore: z.boolean(),
+      booked: z.strictObject({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) }).nullable(),
+    }),
+  },
   /** The tenant's link to pick their day, after their landlord paid and left it to them. Sent once. */
   'tenant_picks.link_notice': { payload: z.strictObject({ jobId: id }) },
   /** The days a tenant may pick have passed: the day we named stands and the booking is no longer asked to move. */

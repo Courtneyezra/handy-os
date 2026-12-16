@@ -149,6 +149,7 @@ import {
   measuringAgentView,
 } from '@handy-os/quoting';
 import { Hono } from 'hono';
+import { cancelDeskJob, JobCancelError } from './actions/job-cancel';
 import { JobMoveError, moveDeskJob } from './actions/job-move';
 import { mountDeskWriting } from './desk-writing';
 import {
@@ -2010,6 +2011,27 @@ export function createApp(options: AppOptions): Hono<Env> {
       return c.json(move.response.parse(answer));
     } catch (error) {
       if (error instanceof JobMoveError) return refuse(error.status, error.code);
+      throw error;
+    }
+  });
+  // Ben cancels a job before its work starts: the day freed, everything paid refunded, both told.
+  const cancel = API_ROUTES.deskCancelJob;
+  app.post(cancel.path, async (c) => {
+    const principal = c.get('principal');
+    if (!cancel.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const jobId = c.req.param('jobId') ?? '';
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    if (!cancel.body.safeParse(await c.req.json().catch(() => null)).success)
+      return refuse(400, 'bad_request');
+    const now = auth.now?.() ?? new Date();
+    try {
+      const answer = await cancelDeskJob(auth.db, principal, jobId, now, {
+        notices,
+        payments: payments ?? null,
+      });
+      return c.json(cancel.response.parse(answer));
+    } catch (error) {
+      if (error instanceof JobCancelError) return refuse(error.status, error.code);
       throw error;
     }
   });

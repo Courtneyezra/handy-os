@@ -2,9 +2,10 @@
  * Ben's exceptions: the one queue of what needs a person, and nothing else.
  *
  * A lane raises one through `raiseException` (@handy-os/desk). The queue ranks by how much is at
- * stake, then by how long it has waited. A refund that would take a job's refunds past the business's
- * refund limit (`policy.refund_limit_pence`, £250 until it sets one) is the founder's: Ben sees it and
- * does not decide it.
+ * stake, then by how long it has waited. A refund Ben chooses to give that would take a job's refunds
+ * past the business's refund limit (`policy.refund_limit_pence`, £250 until it sets one) is the
+ * founder's: Ben sees it and does not decide it. A refund the Handy Guarantee owes because the desk
+ * cancelled the job is Ben's at any amount.
  *
  * A payload and a context carry ids and state, never a person's words or a price the handyman must
  * not see. The customer's price stays on the quote; this record says that something needs a person.
@@ -21,7 +22,7 @@ import { systemActor } from './actors';
  *   outside_guardrails   a handyman changed a quote beyond the steps he may take himself
  *   found_work           extra work a handyman found on site is the operator's to price
  *   complaint            a customer complained
- *   refund               a refund was asked for; above £250 it is the founder's
+ *   refund               a refund was asked for; one Ben chooses above £250 is the founder's
  *   unallocated_payment  money arrived and is not on a job yet (the checkout lane raises it)
  *   paid_without_date    a job was paid and has no date (the checkout lane raises it)
  *   receipt_to_check     a receipt is waiting to be looked at; it does not hold the job up
@@ -265,6 +266,12 @@ export const REFUND_REASONS = [
 ] as const;
 export type RefundReason = (typeof REFUND_REASONS)[number];
 
+/**
+ * A card's `refundFailed` when its refund was not tried: another on the same job is still out with
+ * the payment provider. Not a failure; it is tried once that one is settled.
+ */
+export const EARLIER_REFUND_OUTSTANDING = 'earlier_refund_outstanding';
+
 /** Why a paid payout is reversed (PRD 25: nothing reverses without a human). A closed word. */
 export const PAYOUT_REVERSAL_REASONS = [
   'paid_in_error',
@@ -339,6 +346,16 @@ const id = z.uuid();
 const minutes = z.number().int().min(0);
 const pence = z.number().int().min(0);
 const reasonWord = z.string().regex(EXCEPTION_REASON);
+/**
+ * The refund last asked of the provider on a card, under its idempotency key. `amountPence` is what it
+ * asked for, so a retry while its answer has not come asks for that again; absent on one asked
+ * before it was kept.
+ */
+const refundAttempt = z.strictObject({
+  key: z.string(),
+  reason: z.enum(REFUND_REASONS),
+  amountPence: pence.optional(),
+});
 
 /** References and state only. The conversation keeps the request and failure evidence. */
 export const CommunicationRecovery = z.strictObject({
@@ -410,13 +427,21 @@ export const EXCEPTION_CONTEXT = {
   complaint: z.strictObject({
     refundFailed: reasonWord.optional(),
     pendingPence: pence.optional(),
-    refundAttempt: z.strictObject({ key: z.string(), reason: z.enum(REFUND_REASONS) }).optional(),
+    refundAttempt: refundAttempt.optional(),
   }),
   refund: z.strictObject({
     amountPence: pence,
-    refundAttempt: z.strictObject({ key: z.string(), reason: z.enum(REFUND_REASONS) }).optional(),
+    refundAttempt: refundAttempt.optional(),
     refundFailed: reasonWord.optional(),
     pendingPence: pence.optional(),
+    /**
+     * What the customer paid and has not had back, owed because the desk cancelled the job (the Handy
+     * Guarantee): refunded, never refused, and its amount worked out again when it is tried. It is
+     * Ben's at any amount: the founder's refund limit is for refunds Ben chooses to give, not this one
+     * (the founder, 10 Dec 2026), since it returns only what the record says was paid, to the card it
+     * came from.
+     */
+    guarantee: z.literal(true).optional(),
   }),
   unallocated_payment: z.strictObject({
     amountPence: pence,
@@ -608,9 +633,10 @@ export type ExceptionContext<K extends ExceptionKind = ExceptionKind> = z.infer<
 export const QUOTE_UNSENT_AFTER_HOURS = 48;
 
 /**
- * Ben decides refunds on a job up to this, all of them together, until the business sets its own
- * limit (`policy.refund_limit_pence`, read by `readRefundLimit` in @handy-os/desk). Beyond it, the
- * founder does. £250.
+ * Ben decides the refunds he chooses to give on a job up to this, all of them together, until the
+ * business sets its own limit (`policy.refund_limit_pence`, read by `readRefundLimit` in
+ * @handy-os/desk). Beyond it, the founder does. £250. A refund the Handy Guarantee owes because the
+ * desk cancelled the job is outside the limit.
  */
 export const BEN_REFUND_LIMIT_PENCE = 25_000;
 /** The most a business may let Ben refund on a job without the founder: £1,000. */
@@ -618,8 +644,9 @@ export const MAX_REFUND_LIMIT_PENCE = 100_000;
 export const REFUND_LIMIT_SETTING = 'policy.refund_limit_pence';
 
 /**
- * Who decides a refund of this size, on a job that has had `refundedPence` back already. Past the
- * business's limit on the job, the founder; Ben sees it labelled and does not decide.
+ * Who decides a refund Ben chooses to give, of this size, on a job that has had `refundedPence` back
+ * already. Past the business's limit on the job, the founder; Ben sees it labelled and does not
+ * decide. Not asked of a refund the Handy Guarantee owes, which is Ben's.
  */
 export function refundAssignee(
   amountPence: number,

@@ -1212,6 +1212,13 @@
       "when": 1797402513456,
       "tag": "0172_video_visit",
       "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1797407798289,
+      "tag": "0173_booking_job_cancelled",
+      "breakpoints": true
     }
   ]
 }

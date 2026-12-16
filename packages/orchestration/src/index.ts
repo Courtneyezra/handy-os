@@ -110,6 +110,20 @@ export {
   releaseLead,
 } from './assignments';
 export {
+  cancelJob,
+  cancelledJob,
+  cancelWords,
+  closeUnallocatedRefunded,
+  JOB_CANCELLED_RETRY_DELAY_MS,
+  jobCancelState,
+  JobCancelRefusedError,
+  retellCustomerOfCancel,
+  tellCustomerOfCancel,
+  type CancelFacts,
+  type CancelNotice,
+  type JobCancelled,
+} from './job-cancel';
+export {
   askCustomerForAnotherDay,
   askForAnotherDayAutomatically,
   jobBookingState,

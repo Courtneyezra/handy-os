@@ -64,7 +64,8 @@ async function prepare(scope: BusinessScope, visitId: string, phase: Phase, now:
     .select()
     .from(nightVisits)
     .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visitId)));
-  if (!visit?.handymanPartyId || !visit.arrivalAt) return null;
+  // A visit called off after he accepted is not coming: nobody is told it is.
+  if (!visit?.handymanPartyId || !visit.arrivalAt || visit.status === 'off') return null;
   if (phase === 'safe' && !visit.safeAt) return null;
   const [handyman] = await scope.tx
     .select({ name: parties.displayName })

@@ -4410,8 +4410,8 @@ export const spamTags = pgTable(
 /**
  * One thing that needs a person (@handy-os/desk, `raiseException`). Open rows are Ben's queue,
  * ranked by urgency and then by age. Resolving closes the row; the same public key may be raised
- * again afterwards. A refund that takes a job past £250 has assignee `founder`: Ben sees it and does
- * not decide it.
+ * again afterwards. A refund Ben chooses to give that takes a job past £250 has assignee `founder`:
+ * Ben sees it and does not decide it. A refund the Handy Guarantee owes is his at any amount.
  */
 export const exceptions = pgTable(
   'exceptions',

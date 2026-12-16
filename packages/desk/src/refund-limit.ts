@@ -1,7 +1,8 @@
 /**
- * The business's refund limit: Ben decides refunds on a job up to it, all of them together, and the
- * founder decides past it. One typed row, `policy.refund_limit_pence`; with none, or one that is not
- * a whole number of pence from nothing to £1,000, the limit is £250.
+ * The business's refund limit: Ben decides the refunds he chooses to give on a job up to it, all of
+ * them together, and the founder decides past it. A refund the Handy Guarantee owes because the desk
+ * cancelled the job is outside it. One typed row, `policy.refund_limit_pence`; with none, or one that
+ * is not a whole number of pence from nothing to £1,000, the limit is £250.
  */
 import {
   BEN_REFUND_LIMIT_PENCE,

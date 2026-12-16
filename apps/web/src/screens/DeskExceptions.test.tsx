@@ -1146,6 +1146,136 @@ describe('the exceptions queue', () => {
     ]);
   });
 
+  // Intent: HAO-453 review, a refund the Handy Guarantee owes because we cancelled goes back at any
+  // amount, so Ben is offered only to refund it: no refusal, and no £250 limit.
+  it('offers only to refund what we owe because we cancelled, at any amount', async () => {
+    const item: ExceptionItem = {
+      id: 'refund:cancelled:job-4',
+      kind: 'refund',
+      job: job(4, { title: 'Re-grout the bathroom tiles' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 80,
+      assignee: 'desk',
+      amountPence: 32_000,
+      refundFailed: 'insufficient_funds',
+      guarantee: true,
+    };
+    const { calls } = renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+      },
+    });
+    const [card] = await findCards();
+    expect(card).toHaveTextContent(
+      'We cancelled the job, so the Handy Guarantee gives back £320.00, what is left of what the customer paid.',
+    );
+    expect(card).toHaveTextContent('The last refund did not go through (insufficient funds).');
+    expect(card).not.toHaveTextContent('£250');
+    expect(within(card!).queryByRole('button', { name: 'Refuse the refund' })).toBeNull();
+    await userEvent.click(within(card!).getByRole('button', { name: 'Refund the customer' }));
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([
+      { resolution: 'refunded' },
+    ]);
+  });
+
+  // Intent: HAO-453 review, a refund we owe whose last try waited for an earlier refund on the job says
+  // that try waited, not that it failed, nor that the earlier refund is still unsettled now.
+  it('says the last try of a refund we owe waited for an earlier one, and that a retry gives back the rest', async () => {
+    const item: ExceptionItem = {
+      id: 'refund:cancelled:job-5',
+      kind: 'refund',
+      job: job(5, { title: 'Re-grout the bathroom tiles' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 80,
+      assignee: 'desk',
+      amountPence: 32_000,
+      refundFailed: 'earlier_refund_outstanding',
+      guarantee: true,
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    const [card] = await findCards();
+    expect(card).toHaveTextContent(
+      'The last try waited for an earlier refund on this job that the payment provider had not settled. Trying again gives back only what is left.',
+    );
+    expect(card).not.toHaveTextContent('did not go through');
+  });
+
+  // Intent: HAO-453 review, a refund Ben chose whose last try waited for an earlier one asks for its
+  // amount in full when tried again, so its card never promises that a retry gives back only the rest.
+  it('says a retry of a refund Ben chose asks for its amount in full after waiting for an earlier one', async () => {
+    const item: ExceptionItem = {
+      id: 'refund:raised:job-8',
+      kind: 'refund',
+      job: job(8, { title: 'Re-grout the bathroom tiles' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 80,
+      assignee: 'desk',
+      amountPence: 5_000,
+      reason: 'goodwill',
+      refundFailed: 'earlier_refund_outstanding',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    const [card] = await findCards();
+    expect(card).toHaveTextContent(
+      'The last try waited for an earlier refund on this job that the payment provider had not settled. Trying again asks for the amount in full, and is refused if less than that is left to give back.',
+    );
+    expect(card).not.toHaveTextContent('gives back only what is left');
+  });
+
+  // Intent: HAO-453 review, once earlier refunds gave back everything paid, a refund we owe says nothing
+  // is left and offers to close it, never a refund of nothing.
+  it('says a refund we owe has nothing left once earlier refunds gave it all back', async () => {
+    const item: ExceptionItem = {
+      id: 'refund:cancelled:job-6',
+      kind: 'refund',
+      job: job(6, { title: 'Re-grout the bathroom tiles' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 80,
+      assignee: 'desk',
+      amountPence: 0,
+      refundFailed: 'earlier_refund_outstanding',
+      guarantee: true,
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    const [card] = await findCards();
+    expect(card).toHaveTextContent(
+      'We cancelled the job. Earlier refunds have given back everything the customer paid, so nothing is left to give back.',
+    );
+    expect(card).not.toHaveTextContent('£0.00');
+    expect(within(card!).getByRole('button', { name: 'Close it, nothing is left to refund' })).toBeVisible();
+    expect(within(card!).queryByRole('button', { name: /^Refund/ })).toBeNull();
+  });
+
+  // Intent: HAO-453 review, money paid on an older scope that a refund gave back asks only for the scope
+  // check, never for the money to be placed.
+  it('says money paid on an older scope was refunded and only the scope needs checking', async () => {
+    const item: ExceptionItem = {
+      id: 'unallocated_payment:older-scope:job-7',
+      kind: 'unallocated_payment',
+      job: job(7, { title: 'Re-grout the bathroom tiles' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 60,
+      assignee: 'desk',
+      amountPence: 2_500,
+      needsScopeReview: true,
+      returned: true,
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    const [card] = await findCards();
+    expect(card).toHaveTextContent(
+      '£25.00 arrived for a version of the quote whose scope has changed since. It has been refunded.',
+    );
+    expect(card).toHaveTextContent('Nothing is left to place. The quote’s scope still needs checking.');
+    expect(card).not.toHaveTextContent('It needs placing');
+  });
+
   it('opens a quote outside the limits on its own screen', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [outside] }) } });
     expect(await screen.findByRole('link', { name: 'Open and decide' })).toHaveAttribute(

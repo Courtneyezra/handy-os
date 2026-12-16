@@ -626,9 +626,15 @@ const refundLimit: Editable<'refund_limit'> = {
           gte(exceptions.raisedAt, since),
         ),
       );
+    // A guarantee refund, for a job we cancelled, goes back at any amount: no limit would have moved it.
     const requests = rows.flatMap((row) => {
-      const amount = (row.context as { amountPence?: unknown }).amountPence;
-      return typeof amount === 'number' && row.jobId ? [{ ...row, amount, jobId: row.jobId }] : [];
+      const { amountPence: amount, guarantee } = row.context as {
+        amountPence?: unknown;
+        guarantee?: unknown;
+      };
+      return typeof amount === 'number' && row.jobId && guarantee !== true
+        ? [{ ...row, amount, jobId: row.jobId }]
+        : [];
     });
     const refunds: { amount: number; prior: number }[] = [];
     for (const request of requests)

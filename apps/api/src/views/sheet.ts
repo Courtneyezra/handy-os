@@ -29,6 +29,7 @@ import {
   extraWorkForHandyman,
   homeFileOf,
   jobBookingState,
+  jobCancelState,
   signDocumentRead,
   wordsToPutRight,
   type ObjectStore,
@@ -46,7 +47,7 @@ import { extraVisitsOfJob } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { absoluteObjectUrl, photoSigner } from '../object-url';
 import { agreedWorkOf } from './agreed-work';
-import { FROM_OLD_APP, quoteRows } from './customer-records';
+import { cancelledOf, FROM_OLD_APP, quoteRows } from './customer-records';
 import { loadJobs, PHOTO_KINDS } from './jobs';
 import { loadOfferTrails } from './offers';
 
@@ -125,7 +126,11 @@ async function deskFacts(scope: BusinessScope, jobId: string, now: Date): Promis
       : null,
     paidPence: invoice?.paidPence ?? 0,
     refundedPence: await refundedOnJob(scope, jobId),
-    leftPence: invoice?.outstandingPence ?? null,
+    leftPence: !invoice
+      ? null
+      : (await cancelledOf(scope, [jobId])).has(jobId)
+        ? 0
+        : invoice.outstandingPence,
   };
 }
 
@@ -359,6 +364,7 @@ export async function jobSheet(
           : null,
       }
     : null;
+  sheet.cancel = await jobCancelState(scope, jobId);
   sheet.desk = await deskFacts(scope, jobId, now);
   const payer = await payerNameOfJob(scope, jobId);
   sheet.quoteName = {

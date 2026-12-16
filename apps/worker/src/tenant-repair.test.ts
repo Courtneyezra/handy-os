@@ -62,6 +62,7 @@ import {
   endTenancy,
   handRepairToLandlord,
   liveTenanciesOf,
+  loadPrincipal,
   partyForTypedPhone,
 } from '@handy-os/identity';
 import {
@@ -84,6 +85,7 @@ import { joinedPlan } from '@handy-os/money/testing';
 import {
   acceptNightVisit,
   assignLead,
+  cancelJob,
   escalateNightVisitRest,
   makeNightVisitSafe,
   nightVisitForHandyman,
@@ -2145,6 +2147,57 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       .toLowerCase();
     expect(sentTo(repair.tenantPhone).join('\n')).toContain(`expects to arrive at ${clock}`);
     expect(sentTo(repair.landlordPhone).join('\n')).toContain('The make-safe visit is £90');
+  }, 120_000);
+
+  // Intent: HAO-453 review, a night visit Ben cancels after a handyman accepted it is off: nobody is
+  // told he is coming, he is no longer given the door, and the repair is booked as it would have been.
+  it('calls the visit off when Ben cancels it after a handyman accepted, and books the repair', async () => {
+    goTo(Date.parse('2027-08-19T21:30:00Z'));
+    await mark('2027-08-19');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    const handyman = visit.offered_to!;
+    expect(
+      await acceptNightVisit(
+        plan(),
+        { visitJobId: visit.visit_job_id, partyId: handyman, arrivalAt: new Date(Date.now() + 45 * MIN) },
+        now(),
+      ),
+    ).toBe('accepted');
+    expect(await liveDaysOf(repair.jobId)).toEqual([]);
+
+    const ben = (await withBusiness(t.db, business, (scope) =>
+      loadPrincipal(scope, business.parties.operator),
+    ))!;
+    const cancelled = await withBusiness(t.db, business, (scope) =>
+      cancelJob(scope, { jobId: visit.visit_job_id, by: ben }, now()),
+    );
+    // What the landlord's card was charged is owed back under the Handy Guarantee.
+    expect(cancelled.refund?.context).toMatchObject({ amountPence: 9_000, guarantee: true });
+
+    expect((await visitOf(repair.jobId))?.status).toBe('off');
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        nightVisitForHandyman(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now()),
+      ),
+    ).rejects.toMatchObject({ refusal: 'not_found' });
+    // Intent: HAO-453 review, his arrival marked after the cancel is refused as for any visit off, and
+    // the visit's job stays cancelled.
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        reachNightVisit(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now()),
+      ),
+    ).rejects.toMatchObject({ refusal: 'wrong_state' });
+    expect(await t.admin(`select stage from jobs where id = $1`, [visit.visit_job_id])).toEqual([
+      { stage: 'cancelled' },
+    ]);
+
+    await runUntil(new Date(Date.now() + 5 * MIN));
+    expect(sentTo(repair.tenantPhone).join('\n')).not.toContain('expects to arrive');
+    expect(sentTo(repair.landlordPhone).join('\n')).not.toContain('expects to arrive');
+    // The repair is booked as it would have been with no visit.
+    expect(await liveDaysOf(repair.jobId)).toHaveLength(1);
   }, 120_000);
 
   it('refuses a handyman who was not asked, and one who answers after his ten minutes', async () => {

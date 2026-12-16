@@ -333,6 +333,11 @@ tracker and the web form:
   the same day or another day, reads what will happen and confirms. See
   [moving a booked job](../../packages/orchestration/README.md#moving-a-booked-job) for the rule;
   `MoveJob.test.tsx` covers the control.
+  A job paid for or booked, before its work starts, has **Cancel this job** (`CancelJob.tsx`): Ben
+  reads what one press does (the job closed, the handyman told and his day freed, everything the
+  customer paid refunded at once, the customer texted) and confirms. See
+  [cancelling a job](../../packages/orchestration/README.md#cancelling-a-job) for the rule;
+  `CancelJob.test.tsx` covers the control.
   Refunds require a reason selection. Paid payouts can be reversed from job money or an anomaly
   card, also with a reason; [the money guide](../../packages/money/README.md#the-rules)
   owns the accounting effect and separate bank recovery requirement.
@@ -429,8 +434,9 @@ tracker and the web form:
   the figures and the funnel on the left and what stands outside them on the right (refunds past the
   limit, then the two lists); a phone shows one column, figures first. The week's funnel, and the same one for each channel, runs Enquiries,
   Scoped, Quote sent, Opened, Book tapped, Accepted and Booked. A figure this record cannot count says
-  it is not available. A refund that takes the job past Ben's configured limit, or one Ben moved
-  there, is listed there; paying it stays with the provider. **Flexible bookings** counts the jobs
+  it is not available. A refund Ben chooses to give that takes the job past his configured limit, or
+  one Ben moved there, is listed there; paying it stays with the provider. A refund for a job we
+  cancelled has no limit and is never listed. **Flexible bookings** counts the jobs
   booked with Let us pick and the days handymen picked. **Waiting for a handyman** lists the jobs
   whose price nobody fits yet or whose price page has no free day, and **Honoured below the floor**
   the prices of the last seven days that were agreed before and fall under it; neither is a card, and

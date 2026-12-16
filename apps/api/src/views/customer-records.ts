@@ -56,6 +56,22 @@ export async function leadNames(
   return new Map(rows.map((row) => [row.jobId, row.name]));
 }
 
+/**
+ * Of these jobs, the ones cancelled. Nothing is left to collect on a cancelled job's invoice, though the
+ * invoice stays open in the books: what was paid and refunded on it is shown as it stands, and what was
+ * never paid is shown as nothing left.
+ */
+export async function cancelledOf(scope: BusinessScope, jobIds: readonly string[]): Promise<Set<string>> {
+  if (!jobIds.length) return new Set();
+  const rows = await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(
+      and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, [...jobIds]), eq(jobs.stage, 'cancelled')),
+    );
+  return new Set(rows.map((row) => row.id));
+}
+
 async function titlesOf(scope: BusinessScope, jobIds: readonly string[]): Promise<Map<string, string>> {
   if (!jobIds.length) return new Map();
   const rows = await scope.tx
@@ -118,6 +134,7 @@ export async function quoteRows(
   const titles = await titlesOf(scope, jobIds);
   const handymen = await leadNames(scope, jobIds);
   const invoiceOf = new Map<string, DeskQuoteRow['invoice']>();
+  const cancelled = await cancelledOf(scope, jobIds);
   for (const jobId of jobIds) {
     const invoiceId = await liveInvoiceId(scope, jobId);
     if (!invoiceId) continue;
@@ -130,7 +147,7 @@ export async function quoteRows(
       number: invoice!.number,
       totalPence: balance.totalGrossPence,
       paidPence: balance.paidPence,
-      leftPence: balance.outstandingPence,
+      leftPence: cancelled.has(jobId) ? 0 : balance.outstandingPence,
     });
   }
 
@@ -212,6 +229,10 @@ export async function invoiceRows(
     scope,
     theirs.map((invoice) => invoice.jobId),
   );
+  const cancelled = await cancelledOf(
+    scope,
+    theirs.map((invoice) => invoice.jobId),
+  );
 
   const rows: DeskInvoiceRow[] = [];
   for (const invoice of theirs) {
@@ -239,7 +260,7 @@ export async function invoiceRows(
       })),
       paidPence,
       refundedPence: live ? await refundedOnJob(scope, invoice.jobId) : 0,
-      leftPence: live ? invoice.totalGrossPence - paidPence : 0,
+      leftPence: live && !cancelled.has(invoice.jobId) ? invoice.totalGrossPence - paidPence : 0,
       balanceAskedAt: invoice.balancePresentedAt?.toISOString() ?? null,
       balanceDueOn: invoice.balanceDueOn,
       balanceUndeliveredAt: invoice.balanceUndeliveredAt?.toISOString() ?? null,
