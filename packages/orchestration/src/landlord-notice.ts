@@ -30,6 +30,7 @@ import { addressesOfParty, repairAuthority, repairAuthorityForSend } from '@hand
 import {
   blockFinishedNotice,
   handOffGeneration,
+  transferHeldBy,
   isRepairJob,
   openRepair,
   repairActorOf,
@@ -52,9 +53,7 @@ const { jobs, jobCompletions, landlordPlans, landlords, parties } = schema;
  * under a share lock, so the holder and the token come from one state.
  */
 async function linkForRecipient(scope: BusinessScope, jobId: string, partyId: string) {
-  const holder = (await repairRecordOf(scope, jobId, 'share'))?.signOffPartyId;
-  if (holder && holder !== partyId) return null;
-  return findQuoteLinkForJob(scope, jobId);
+  return findQuoteLinkForJob(scope, jobId, partyId);
 }
 
 /** A message was prepared with a link that no longer belongs to its recipient. */
@@ -78,7 +77,7 @@ export async function assertLinkStillTheirs(
 ): Promise<void> {
   if (
     !(await linkForRecipient(scope, jobId, partyId)) ||
-    (await findQuoteLinkForJob(scope, jobId))?.token !== token
+    (await findQuoteLinkForJob(scope, jobId, partyId))?.token !== token
   )
     throw new StaleLinkError();
 }
@@ -346,7 +345,12 @@ export async function sendLandlordFinishedNotice(
     // a manager whose access has ended is no longer one, whoever still pays. The sign-off is the
     // desk's until a person who may give it holds it.
     if (!(await repairAuthority(scope, recipient, jobId, 'see_evidence')).allowed) {
-      await blockFinishedNotice(scope, { jobId, recipientPartyId: recipient, by: notifier });
+      await blockFinishedNotice(scope, {
+        jobId,
+        recipientPartyId: recipient,
+        generation: await handOffGeneration(scope, record.id),
+        by: notifier,
+      });
       return null;
     }
     const message = await landlordLinkMessage(
@@ -395,13 +399,7 @@ export async function sendLandlordFinishedNotice(
               await deps.assertCurrent?.(scope);
               // The transfer, recipient and link this notice was prepared for, held against a
               // hand-off until the attempt commits; any other is a stale attempt that sends nothing.
-              const record = await repairRecordOf(scope, jobId, 'share');
-              if (
-                !record ||
-                (await handOffGeneration(scope, record.id)) !== generation ||
-                (await repairActorOf(scope, jobId)) !== recipient
-              )
-                throw new StaleLinkError();
+              if ((await transferHeldBy(scope, jobId, recipient)) !== generation) throw new StaleLinkError();
               await assertLinkStillTheirs(scope, jobId, recipient, linkToken);
               if (!(await repairAuthorityForSend(scope, recipient, jobId, 'see_evidence')).allowed)
                 throw new FinishedNoticeRevokedError();

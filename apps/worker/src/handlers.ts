@@ -95,7 +95,6 @@ import { startApprovedReplyNudges } from './lead-agent';
 import { sendLandlordEmergencyNotice, sendLandlordReminder } from './landlord-reminder';
 import { sendQuoteFollowUp } from './quote-follow-up';
 import {
-  payerHoldsLink,
   raiseDeadRetryRecovery,
   raiseLateVisit,
   releaseForDraftRetry,
@@ -780,11 +779,7 @@ export function queueHandlers({
       );
       if (validated?.status !== 'passed') return { outcome: 'completion_held' };
       const link = webBaseUrl
-        ? await withBusiness(db, context, async (scope) =>
-            (await payerHoldsLink(scope, work.payload.jobId))
-              ? findQuoteLinkForJob(scope, work.payload.jobId)
-              : null,
-          )
+        ? await withBusiness(db, context, (scope) => findQuoteLinkForJob(scope, work.payload.jobId))
         : null;
       return presentBalance(
         db,

@@ -13,11 +13,18 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { isUuid, type Actor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { priceLockExpiry, priceLockState, type PriceLockState } from '@handy-os/domain';
-import { hasPendingQuoteInput, isRepairJob, openRepair, quoteHeldForPerson } from '@handy-os/desk';
+import {
+  hasPendingQuoteInput,
+  isRepairJob,
+  linkIsFor,
+  linkNeedsReview,
+  openRepair,
+  quoteHeldForPerson,
+} from '@handy-os/desk';
 import { and, desc, eq } from 'drizzle-orm';
 import { awaitsRelease } from './review';
 
-const { quoteLinks, quotePriceLocks, quotes } = schema;
+const { jobs, quoteLinks, quotePriceLocks, quotes } = schema;
 
 /** The bytes of the random part of a token: 96 bits. */
 const SECRET_BYTES = 12;
@@ -86,7 +93,7 @@ async function classifyLink(
 /** The link a quote is opened at. A quote has one: asked again, it answers the one it made. */
 export async function createQuoteLink(
   scope: BusinessScope,
-  input: { quoteId: string; by: Actor },
+  input: { quoteId: string; by: Actor; reissue?: boolean },
 ): Promise<QuoteLink & { created: boolean }> {
   const [quote] = isUuid(input.quoteId)
     ? await scope.tx
@@ -102,10 +109,32 @@ export async function createQuoteLink(
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.quoteId, quote.id)));
   // A link is checked once, as a repair's or not, when it is made or when the desk sends it again, and
   // a repair has its record before the link can leave; a link made before this check existed is
-  // checked the first time it is sent again (`linkNeedsReview` holds it until then).
+  // checked, and its token renewed, when the quote is next sent on purpose (`linkNeedsReview` holds it until then).
   const repair = await isRepairJob(scope, quote.jobId);
   if (repair) await openRepair(scope, quote.jobId, input.by);
   if (held) {
+    // A link made before links were checked, whose customer may no longer hold the home, is checked
+    // only by a deliberate send (`reissue`), which also replaces its token so every copy sent earlier
+    // stops opening it. A routine call (a date change, a reply being prepared) leaves it held.
+    if (await linkNeedsReview(scope, quote.jobId)) {
+      if (!input.reissue)
+        return { linkId: held.id, quoteId: quote.id, jobId: quote.jobId, token: held.token, created: false };
+      const renewed = newQuoteLinkToken(scope.businessId);
+      await scope.tx
+        .update(quoteLinks)
+        .set({ token: renewed })
+        .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.id, held.id)));
+      await appendEvent(scope, {
+        type: 'quote.link_rotated',
+        actor: input.by,
+        subjectId: held.id,
+        payload: { quoteId: quote.id },
+        idempotencyKey: `quote.link_rotated:${held.id}:reissued`,
+        jobId: quote.jobId,
+      });
+      await classifyLink(scope, { id: held.id, jobId: quote.jobId }, repair, input.by);
+      return { linkId: held.id, quoteId: quote.id, jobId: quote.jobId, token: renewed, created: false };
+    }
     await classifyLink(scope, { id: held.id, jobId: quote.jobId }, repair, input.by);
     return { linkId: held.id, quoteId: quote.id, jobId: quote.jobId, token: held.token, created: false };
   }
@@ -232,8 +261,16 @@ export async function recordQuoteOpened(
   return { state: 'live', openedAt: now, lockedUntil };
 }
 
-/** The link a job's quote is opened at, in this business. Null while the job has no quote link. */
-export async function findQuoteLinkForJob(scope: BusinessScope, jobId: string): Promise<QuoteLink | null> {
+/**
+ * The link a job's quote is opened at, in this business, as `forParty` (the job's customer unless
+ * named) may be sent or shown it. Null while the job has no quote link, and for a repair whose link
+ * now belongs to someone the sign-off was handed to: the payer is never given a successor's credential.
+ */
+export async function findQuoteLinkForJob(
+  scope: BusinessScope,
+  jobId: string,
+  forParty?: string,
+): Promise<QuoteLink | null> {
   if (!isUuid(jobId)) return null;
   const [row] = await scope.tx
     .select({
@@ -241,11 +278,14 @@ export async function findQuoteLinkForJob(scope: BusinessScope, jobId: string): 
       quoteId: quoteLinks.quoteId,
       jobId: quotes.jobId,
       token: quoteLinks.token,
+      customer: jobs.customerPartyId,
     })
     .from(quoteLinks)
     .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
+    .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quotes.jobId, jobId)));
-  return row ?? null;
+  if (!row || !(await linkIsFor(scope, jobId, forParty ?? row.customer))) return null;
+  return { linkId: row.linkId, quoteId: row.quoteId, jobId: row.jobId, token: row.token };
 }
 
 /**

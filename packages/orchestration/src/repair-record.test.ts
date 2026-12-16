@@ -35,7 +35,7 @@ import {
   SignOffHandOffRefusedError,
 } from '@handy-os/desk';
 import { deliveryReported, receiveMessage } from '@handy-os/comms';
-import { createQuoteLink } from '@handy-os/quoting';
+import { createQuoteLink, findQuoteLink, findQuoteLinkForJob } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { sendLandlordFinishedNotice } from './landlord-notice';
 import { loadRepairView } from './repair-record';
@@ -596,7 +596,7 @@ describe('the delayed finished-work notice to a former manager', () => {
 });
 
 describe('a finished-work notice prepared before a hand-off', () => {
-  // Intent: finding "one transfer identity": an attempt prepared for an earlier transfer sends nothing,
+  // Intent: the plan keeps the sign-off owned through a hand-off: an attempt prepared for an earlier transfer sends nothing,
   // and the current transfer's own notice still goes.
   it('sends nothing when the sign-off was handed on between preparing and sending, and the new transfer’s notice goes', async () => {
     const repair = await aRepair(a);
@@ -710,8 +710,72 @@ describe('the sign-off while the desk owns it', () => {
   });
 });
 
+describe('a link after the desk takes the sign-off back from a successor', () => {
+  // Intent: the plan keeps the payer unchanged through a hand-off: the new link is the successor's.
+  // With the desk owning the sign-off again it acts as nobody, and the payer is never sent it.
+  it('opens nothing and signs nothing, though the payer holds the home again, and goes to no one but the successor', async () => {
+    const repair = await aRepair(a);
+    const setHolder = (scope: Parameters<Parameters<typeof as>[1]>[0], partyId: string, tag: string) =>
+      scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: partyId })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        )
+        .then(() =>
+          appendEvent(scope, {
+            type: 'property.landlord_recorded',
+            actor: BY,
+            subjectId: repair.propertyId,
+            payload: {},
+            idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:${tag}`,
+          }),
+        );
+    const successor = await as(a, async (scope) => {
+      const drafted = await draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      await createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY });
+      await revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY });
+      await blockFinishedNotice(scope, { jobId: repair.jobId, recipientPartyId: repair.managerId, by: BY });
+      const next = await addLandlord(scope, {
+        ...writing,
+        name: 'Alex Example',
+        phone: drama(),
+        kind: 'manager',
+      });
+      await setHolder(scope, next.partyId, 'successor');
+      await handOffSignOff(scope, { jobId: repair.jobId, toPartyId: next.partyId, by: BY });
+      return next;
+    });
+    await as(a, async (scope) => {
+      expect(await findQuoteLinkForJob(scope, repair.jobId, successor.partyId)).not.toBeNull();
+      expect(await findQuoteLinkForJob(scope, repair.jobId)).toBeNull();
+      await revokeRole(scope, { partyId: successor.partyId, role: 'landlord', by: BY });
+      await blockFinishedNotice(scope, {
+        jobId: repair.jobId,
+        recipientPartyId: successor.partyId,
+        generation: 1,
+        by: BY,
+      });
+      // The payer's access and the home come back.
+      await assignRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY });
+      await setHolder(scope, repair.managerId, 'restored');
+      expect((await repairAuthority(scope, repair.managerId, repair.jobId, 'see_evidence')).allowed).toBe(
+        true,
+      );
+      for (const action of ['see_evidence', 'sign_off', 'approve'] as const)
+        expect(await linkMayAct(scope, repair.jobId, action)).toBe(false);
+      expect(await findQuoteLinkForJob(scope, repair.jobId)).toBeNull();
+    });
+  });
+});
+
 describe('who the desk may hand a sign-off to', () => {
-  // Intent: HAO-1279 round 3 and rule L13: the desk never signs for the customer's side.
+  // Intent: rule L13: the desk never signs for the customer's side.
   it('refuses a desk operator, who passes authority for every repair, and a second request after one succeeded', async () => {
     const repair = await aRepair(a);
     await as(a, (scope) =>
@@ -739,7 +803,7 @@ describe('who the desk may hand a sign-off to', () => {
     ).rejects.toBeInstanceOf(SignOffHandOffRefusedError);
   });
 
-  // Intent: finding "one transfer identity": back to the same person is a new transfer with its own keys.
+  // Intent: the plan keeps the sign-off owned through a hand-off: back to the same person is a new transfer with its own keys.
   it('counts each hand-off as a transfer of its own, even back to the same person', async () => {
     const repair = await aRepair(a);
     const generations: number[] = [];
@@ -762,7 +826,7 @@ describe('who the desk may hand a sign-off to', () => {
 
 describe('a link made before links were checked', () => {
   // Intent: the captain's choice to hold unclear older links until they are checked or reissued.
-  it('is held when its repair cannot be told from an ordinary quote, and released once the desk sends the quote again', async () => {
+  it('is held when its repair cannot be told from an ordinary quote, and renewed once the quote is deliberately sent again', async () => {
     const repair = await aRepair(a);
     const quoteId = await as(a, async (scope) => {
       await scope.tx
@@ -823,8 +887,16 @@ describe('a link made before links were checked', () => {
     });
     expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(true);
     expect(await as(a, (scope) => linkMayAct(scope, repair.jobId, 'sign_off'))).toBe(false);
-    await as(a, (scope) => createQuoteLink(scope, { quoteId, by: BY }));
+    // A routine call (a date change, a reply being prepared) neither checks the link nor renews it.
+    const routine = await as(a, (scope) => createQuoteLink(scope, { quoteId, by: BY }));
+    expect(routine.token).toMatch(/^legacy/);
+    expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(true);
+    // A deliberate send checks it and replaces the token, so a copy sent earlier opens nothing.
+    const sent = await as(a, (scope) => createQuoteLink(scope, { quoteId, by: BY, reissue: true }));
+    expect(sent.token).not.toBe(routine.token);
     expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(false);
+    expect(await as(a, (scope) => findQuoteLink(scope, routine.token))).toBeNull();
+    expect((await as(a, (scope) => findQuoteLink(scope, sent.token)))?.jobId).toBe(repair.jobId);
   });
 });
 

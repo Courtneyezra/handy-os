@@ -25,7 +25,7 @@ import {
 import { handymanOf, holdForHandyman, isHandymanCompletionFailure } from '@handy-os/comms';
 import {
   holdingExceptions,
-  linkMayAct,
+  linkMayActForSend,
   openException,
   repairActorOf,
   raiseException,
@@ -91,7 +91,8 @@ async function validateCustomerCompletion(
     if (input && (await repairActorOf(scope, job.id)) !== input.byPartyId)
       throw new JobCommandError('not_found');
     // A repair is signed off by whoever holds it now; a former manager's retained link is no right.
-    if (input && !(await linkMayAct(scope, job.id, 'sign_off'))) throw new JobCommandError('not_found');
+    if (input && !(await linkMayActForSend(scope, job.id, 'sign_off')))
+      throw new JobCommandError('not_found');
     const [completion] = await scope.tx
       .select()
       .from(jobCompletions)

@@ -884,7 +884,11 @@ async function tryQuoteLink(
         and(eq(schema.objectives.businessId, jobs.businessId), eq(schema.objectives.id, jobs.objectiveId)),
       )
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
-    const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
+    const link = await createQuoteLink(scope, {
+      quoteId: input.quoteId,
+      by: systemActor('quote'),
+      reissue: true,
+    });
     const rules = await houseRulesOf(scope);
     const spoke = await spokeToUs(scope, job.customerPartyId);
     const spokeRecently =

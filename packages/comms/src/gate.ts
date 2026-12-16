@@ -122,7 +122,7 @@ import {
   clearCallCardsOnPersonReply,
   raiseCommunicationRecovery,
   blockFinishedNotice,
-  handOffGeneration,
+  transferHeldBy,
   raiseMessageUnsent,
   repairRecordOf,
   resolveException,
@@ -1643,6 +1643,11 @@ async function contactMayDeliver(
   channel: MessageChannel,
   assertCurrent?: GateDeps['assertCurrent'],
 ): Promise<boolean> {
+  // The repair's record before the job row below, as the notices' own checks take them.
+  if (plan.fallback && plan.jobId && !assertCurrent) {
+    const key = (await recordedSend(scope, plan.turnId)).idempotencyKey;
+    if (key?.startsWith(FINISHED_NOTICE_KEY)) await repairRecordOf(scope, plan.jobId, 'update');
+  }
   await assertCurrent?.(scope);
   const may = await contactMayDeliverLocked(scope, plan, now, channel);
   // A callback's fallback has no guard of its own: its notice check is made here, once the rest is read.
@@ -2731,8 +2736,9 @@ async function finishedNoticeAllowed(
   // changes nothing, since the current transfer has its own.
   const [, generation] = key.slice(FINISHED_NOTICE_KEY.length).split(':');
   const attempt = generation && /^\d+$/.test(generation) ? Number(generation) : 0;
-  const record = await repairRecordOf(scope, plan.jobId, 'share');
-  if (record && attempt !== (await handOffGeneration(scope, record.id))) return false;
+  // The transfer must still give the sign-off to this recipient: a send for anyone else, or one the
+  // desk has taken back, goes nowhere and changes nothing.
+  if ((await transferHeldBy(scope, plan.jobId, plan.partyId)) !== attempt) return false;
   if ((await repairAuthorityForSend(scope, plan.partyId, plan.jobId, 'see_evidence')).allowed) return true;
   await blockFinishedNotice(scope, {
     jobId: plan.jobId,

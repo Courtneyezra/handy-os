@@ -141,7 +141,7 @@ export function linkMayActForSend(
  * A link no one has checked as a repair's, at a home that is not its customer's: made before links
  * were checked, for a landlord-record customer with no tenant and no record, at a home someone else
  * holds. It could be a repair whose home changed hands or an ordinary quote at another's home, and
- * guessing either way is wrong, so it is held until the desk sends the quote again, which checks it.
+ * guessing either way is wrong, so it is held until a deliberate send of the quote checks it and renews its token.
  */
 export async function linkNeedsReview(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
@@ -165,7 +165,7 @@ export async function linkNeedsReview(scope: BusinessScope, jobId: string): Prom
     )
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   const holder = job?.managing ?? job?.owner ?? null;
-  if (!job || job.tenant || job.record || !job.landlord || !holder || holder === job.customer) return false;
+  if (!job || job.tenant || job.record || !job.landlord || holder === job.customer) return false;
   const [unchecked] = await scope.tx
     .select({ id: schema.quoteLinks.id })
     .from(schema.quoteLinks)
@@ -197,6 +197,14 @@ async function linkMayActWith(
   // A new link has its record from `createQuoteLink`. Only a link made before records existed is
   // opened here, and then only if `isRepairJob` still sees a repair in today's holder of the home.
   const record = await openRepair(scope, jobId, systemActor('repair_record'));
+  // A desk-owned sign-off is no customer's to give. After a hand-off every live link was made for a
+  // successor, so once the desk has taken the sign-off back none of them acts as the payer, who
+  // holds a link again only when the desk hands the sign-off on and links are renewed.
+  if (
+    record.signOffOwner === 'desk' &&
+    (action === 'sign_off' || (await handOffGeneration(scope, record.id)) > 0)
+  )
+    return false;
   const actor =
     record.signOffPartyId && (action === 'sign_off' || action === 'see_evidence')
       ? record.signOffPartyId
@@ -277,6 +285,35 @@ export async function blockFinishedNotice(
     by: input.by,
   });
   return (await repairRecordOf(scope, input.jobId))!;
+}
+
+/**
+ * The transfer in force for `partyId`: its generation while the sign-off is held by that person (the
+ * one the desk handed it to, else the payer), null when the desk holds it or someone else does. The
+ * record is locked exclusively, so a block made on the answer is made against the same transfer.
+ */
+export async function transferHeldBy(
+  scope: BusinessScope,
+  jobId: string,
+  partyId: string,
+): Promise<number | null> {
+  const record = await repairRecordOf(scope, jobId, 'update');
+  if (!record || record.signOffOwner !== 'payer') return null;
+  if ((record.signOffPartyId ?? (await payerOf(scope, jobId))) !== partyId) return null;
+  return handOffGeneration(scope, record.id);
+}
+
+/**
+ * Whether the job's quote link, as it stands, is `partyId`'s to be sent or shown: false once the desk
+ * has handed the sign-off to someone else, whose link it then is, and while the desk holds the
+ * sign-off back from a successor. The record is share-locked, so the answer holds against a
+ * hand-off until the transaction ends. A job with no repair record is nobody's to withhold.
+ */
+export async function linkIsFor(scope: BusinessScope, jobId: string, partyId: string): Promise<boolean> {
+  const record = await repairRecordOf(scope, jobId, 'share');
+  if (!record) return true;
+  if (record.signOffPartyId && record.signOffPartyId !== partyId) return false;
+  return !(record.signOffOwner === 'desk' && (await handOffGeneration(scope, record.id)) > 0);
 }
 
 /**

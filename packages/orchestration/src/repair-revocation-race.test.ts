@@ -14,7 +14,7 @@ import {
   type RealPostgres,
   type SeededBusiness,
 } from '@handy-os/db/testing';
-import { openRepair } from '@handy-os/desk';
+import { blockFinishedNotice, handOffSignOff, openRepair } from '@handy-os/desk';
 import { addHome, addLandlord, addTenant, revokeRole } from '@handy-os/identity';
 import { createQuoteLink } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
@@ -214,6 +214,34 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     expect(outcome).toBe('sent');
     expect(told(repair.managerPhone)).toHaveLength(1);
     expect(revoked).toBe(true);
+  });
+
+  // Intent: the plan keeps the sign-off owned through a hand-off: a hand-off that has committed on another session since the
+  // notice was prepared leaves that attempt sending nothing, and the transfer's own notice goes once.
+  it('sends nothing for a transfer that another session has since handed on, and the new transfer’s notice goes', async () => {
+    const repair = await aRepair();
+    await finished(repair);
+    let calls = 0;
+    expect(
+      await sendLandlordFinishedNotice(pg.db, a, repair.jobId, {
+        ...options(),
+        assertCurrent: async () => {
+          calls += 1;
+          if (calls !== 1) return;
+          await as(async (scope) => {
+            await blockFinishedNotice(scope, {
+              jobId: repair.jobId,
+              recipientPartyId: repair.managerId,
+              by: BY,
+            });
+            await handOffSignOff(scope, { jobId: repair.jobId, toPartyId: repair.managerId, by: BY });
+          });
+        },
+      }),
+    ).toBe('not_due');
+    expect(told(repair.managerPhone)).toEqual([]);
+    expect(await sendLandlordFinishedNotice(pg.db, a, repair.jobId, options())).toBe('sent');
+    expect(told(repair.managerPhone)).toHaveLength(1);
   });
 
   it('makes no SMS fallback when the revocation committed before the failed WhatsApp report', async () => {
