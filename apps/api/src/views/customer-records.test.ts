@@ -176,7 +176,12 @@ async function payDeposit(token: string) {
   const started = await ask(QUOTE_PAGE_ROUTES.checkout.replace(':token', token), null, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ day: '2026-10-08', slot: 'am', paymentOption: 'deposit_then_balance' }),
+    body: JSON.stringify({
+      day: '2026-10-08',
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+    }),
   });
   expect(started.status).toBe(200);
   const reference = QuoteCheckoutStarted.parse(await started.json())

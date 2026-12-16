@@ -218,6 +218,7 @@ describe('the priced service options', () => {
             day: day.day,
             slot: day.slots[0],
             paymentOption: 'deposit_then_balance',
+            startWithinCancellationPeriod: true,
             options: ['key_collection'],
           },
         ],
@@ -246,6 +247,7 @@ describe('the priced service options', () => {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
       declined: [door],
       options,
       arrivalWindow: arrivalWindowStartsIn(day.slots[0]!)[0],
@@ -375,6 +377,8 @@ describe('the priced service options', () => {
       day: day.day,
       slot,
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
       declined: [doorOf(view)],
     };
     const book = (extra: Record<string, unknown>) =>
@@ -413,6 +417,8 @@ describe('the priced service options', () => {
       day: partDay.day,
       slot: partDay.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
       declined: [doorOf(partView)],
     });
     expect(plain.status).toBe(200);
@@ -433,6 +439,8 @@ describe('the priced service options', () => {
       tier: 'flex',
       days: [pickADayOf(flexView).day],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
     });
     expect(flexible.status).toBe(200);
     expect(await t.admin('select arrival from checkouts where job_id = $1', [flex.jobId])).toEqual([
@@ -454,6 +462,7 @@ describe('the priced service options', () => {
       tier: 'flex',
       days: [pickADayOf(view).day],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
       options: ['key_collection'],
     });
     expect(started.status).toBe(200);
@@ -503,6 +512,8 @@ describe('the priced service options', () => {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
     });
     expect(started.status).toBe(200);
     await pay(QuoteCheckoutStarted.parse(await started.json()).payUrl);
@@ -552,6 +563,7 @@ describe('the priced service options', () => {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
       options: ['alarm_check'],
     });
     expect(started.status).toBe(200);

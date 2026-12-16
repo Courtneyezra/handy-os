@@ -136,6 +136,7 @@ async function fixture() {
     day: '2026-10-07',
     slot: 'am',
     paymentOption: 'deposit_then_balance',
+    startWithinCancellationPeriod: true,
   });
   expect(opened.status).toBe(200);
   const checkout = QuoteCheckoutStarted.parse(await opened.json());

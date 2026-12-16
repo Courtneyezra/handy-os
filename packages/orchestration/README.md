@@ -66,7 +66,7 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   the customer's one message about it. Whoever books it books what she chose at checkout, as a
   booking with a named handyman does (`bookPaidDay`): no task for a line she declined, a task for the
   gift she took (the welcome gift or the offer's; `the offer’s gift under customer picks` in
-  `apps/api/src/picks-journeys.test.ts` proves it), and Priority's
+  `apps/api/src/picks-journeys.test.ts` proves it), and her
   express request to start inside the cancellation period, which the claim keeps
   (`job_claims.early_start_request`) on every day it holds and on a repost.
   Proved by the picks journeys ("a paid instant job keeps its day").

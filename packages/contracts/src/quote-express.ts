@@ -140,8 +140,8 @@ export const QUOTE_WALLET_KINDS = ['apple', 'google', 'card'] as const;
 export type QuoteWalletKind = (typeof QUOTE_WALLET_KINDS)[number];
 
 /**
- * Why a tap on Book, or on a way to pay, did not go on to paying: no day to book, no day chosen, a
- * Priority day without the early start request, a price that is not in, or card fields unfinished.
+ * Why a tap did not go on to paying. Keep `early_start` for records from pages that required a tick;
+ * newer pages ask for an early start on the payment button itself.
  */
 export const QUOTE_BOOK_BLOCKS = ['no_days', 'day', 'early_start', 'window', 'pricing', 'card'] as const;
 export type QuoteBookBlock = (typeof QUOTE_BOOK_BLOCKS)[number];

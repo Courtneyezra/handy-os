@@ -909,6 +909,7 @@ function picksDoor(
             day: '2026-11-25',
             slot: 'am',
             paymentOption: 'deposit_then_balance',
+            startWithinCancellationPeriod: true,
           }),
         );
         await runQueue();
@@ -943,6 +944,7 @@ function picksDoor(
                 ? { tier: 'relax', notDays: (beat.notDays ?? []).map(ahead) }
                 : { day: ahead(beat.daysAhead ?? 1), slot: 'am' }),
               paymentOption: 'deposit_then_balance',
+              startWithinCancellationPeriod: true,
             }),
           );
           break;
@@ -1023,6 +1025,7 @@ describe('a payment that books her day', () => {
         day: '2026-11-25',
         slot: 'am',
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
       }),
     );
     await runQueue();
@@ -1119,6 +1122,7 @@ describe('the offer’s gift under customer picks', () => {
       day: '2026-11-25',
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
       gift,
     });
     expect(started.status).toBe(200);
@@ -1198,6 +1202,7 @@ describe('fast-track', () => {
       day: '2026-11-25',
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(started.status).toBe(200);
     const [checkout] = await t.admin<{ lines: PricedLine[]; due: number }>(
@@ -1401,6 +1406,7 @@ describe('check first', () => {
       day: '2026-11-25',
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(started.status).toBe(200);
     const [checkout] = await t.admin<{ lines: PricedLine[]; due: number }>(
@@ -1478,6 +1484,7 @@ describe('the picks view on the kept jobs', () => {
       day: open.day,
       slot: open.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
       declined: [crossed],
     });
     expect([started.status, started.status === 200 ? null : await started.clone().text()]).toEqual([
@@ -1504,7 +1511,12 @@ describe('a paid instant job keeps its day', () => {
   /** Her one message when a day is booked: the dated confirmation. */
   const confirmationWith = (name: string, day = 'Wednesday 25 November 2026') =>
     `Hi Hannah, you're booked with ${name} on ${day}, arriving between 9am and 1pm. We'll message you when he sets off.`;
-  const HER_CHOICE = { day: DAY_BOOKED, slot: 'am', paymentOption: 'deposit_then_balance' };
+  const HER_CHOICE = {
+    day: DAY_BOOKED,
+    slot: 'am',
+    paymentOption: 'deposit_then_balance',
+    startWithinCancellationPeriod: true,
+  };
   const wait = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
   const ELIGIBLE = ['Callum', 'Dev', 'Joel', 'Tariq'];
 
@@ -2112,6 +2124,10 @@ describe('a paid instant job keeps its day', () => {
     const first = await referenceOf(await book());
     expect(await referenceOf(await book())).toBe(first);
 
+    // A retry cannot use the original hold for different early-start words.
+    const changed = await book({ ...HER_CHOICE, earlyStartVersion: 2 });
+    expect([changed.status, await changed.json()]).toEqual([409, { error: 'payment_in_progress' }]);
+    expect(await referenceOf(await book())).toBe(first);
     const other = await book({ ...HER_CHOICE, day: '2026-11-26' });
     expect([other.status, await other.json()]).toEqual([409, { error: 'payment_in_progress' }]);
     expect(await claimsOf(jobId)).toEqual([{ status: 'awaiting_payment', urgent: false, booking: null }]);
@@ -2480,7 +2496,12 @@ describe('a paid instant job keeps its day', () => {
     const DONE_BY = '2026-12-07';
     /** Let us pick books any weekday, with none crossed out: the weekend is never offered. */
     const NOT_DAYS = ['2026-11-28', '2026-11-29', '2026-12-05', '2026-12-06'];
-    const FLEXIBLE = { tier: 'relax', paymentOption: 'deposit_then_balance' };
+    const FLEXIBLE = {
+      tier: 'relax',
+      paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
+    };
     /** What the drafted quote's three lines pay a handyman: her saving is never taken from it. */
     const PAY = 146_00;
     const TRAVEL_THAT_REFUSES_THE_SAVING = 10_00;
@@ -2523,6 +2544,30 @@ describe('a paid instant job keeps its day', () => {
         days.push(new Date(at).toISOString().slice(0, 10));
       return days;
     };
+
+    // The business picks her day, and it can fall inside her cancellation period.
+    it('is booked only with her request to start inside the cancellation period, which the claim keeps', async () => {
+      const job = await herJob({ drafted: true });
+      const unasked = await job.book({ ...FLEXIBLE, startWithinCancellationPeriod: undefined });
+      expect([unasked.status, await unasked.json()]).toEqual([409, { error: 'early_start_required' }]);
+      expect(await claimsOf(job.jobId)).toEqual([]);
+
+      await job.pay(await job.book(FLEXIBLE));
+      await job.runQueue();
+      expect(
+        await t.admin<{ request: unknown }>(
+          `select early_start_request as request from job_claims where business_id = $1 and job_id = $2`,
+          [business.businessId, job.jobId],
+        ),
+      ).toEqual([
+        {
+          request: expect.objectContaining({
+            version: EARLY_START_REQUEST.version,
+            wording: EARLY_START_REQUEST.wording,
+          }),
+        },
+      ]);
+    }, 300_000);
 
     // Intent: HAO-611 piece 7, the who-books screen counts a paid flexible booking under Let us pick.
     it('shows on the who-books screen as one Let us pick booking, paid', async () => {
@@ -3097,6 +3142,8 @@ describe('a paid instant job keeps its day', () => {
         day: '2026-11-27',
         slot: 'am',
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
         options: ['arrival_window'],
         arrivalWindow: '10:00',
       }),
@@ -3439,7 +3486,7 @@ describe('a paid instant job keeps its day', () => {
    */
   describe('with what she chose at checkout', () => {
     type Job = Awaited<ReturnType<typeof herJob>>;
-    /** Priority, the back door crossed off, the express request ticked. Answers when she asked. */
+    /** Priority, the back door crossed off, the express request made on payment. Answers when she asked. */
     async function bookPriorityWithoutDoor(job: Job) {
       const page = QuotePageView.parse(
         await (await job.app.request(`${API}${job.quotePath('view')}`)).json(),
@@ -3451,6 +3498,7 @@ describe('a paid instant job keeps its day', () => {
         paymentOption: 'deposit_then_balance',
         declined: [door.key],
         startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
       });
       expect(started.status).toBe(200);
       return { started, askedAt };

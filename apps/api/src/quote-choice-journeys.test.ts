@@ -271,7 +271,12 @@ it('plays the WP7 journeys under customer picks: lines kept, a date tier, her da
             });
             const tier = beat.tier ? quote.dateTiers.find((option) => option.tier === beat.tier) : undefined;
             if (beat.tier && !tier) throw new Error(`the page offers no ${beat.tier} tier`);
-            let request: Record<string, unknown> = { paymentOption: 'deposit_then_balance', declined };
+            // Every tier offers dates inside the cancellation period, so each booking needs the request.
+            let request: Record<string, unknown> = {
+              paymentOption: 'deposit_then_balance',
+              declined,
+              startWithinCancellationPeriod: true,
+            };
             if (!tier || tier.chooser === 'exact_date') {
               const earliest = addDays(ukDay(NOW), beat.daysAhead ?? 0);
               // No tier named is Pick a Day: its own days, which begin past Priority's reach.

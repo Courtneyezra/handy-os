@@ -209,7 +209,12 @@ async function checkout(token: string, request: QuoteCheckoutRequest): Promise<Q
   return QuoteCheckoutStarted.parse(await response.json());
 }
 
-const DEPOSIT: QuoteCheckoutRequest = { day: WED, slot: 'am', paymentOption: 'deposit_then_balance' };
+const DEPOSIT: QuoteCheckoutRequest = {
+  day: WED,
+  slot: 'am',
+  paymentOption: 'deposit_then_balance',
+  startWithinCancellationPeriod: true,
+};
 
 /** The provider's webhook about a payment as it stands, signed as the provider signs it. */
 function webhook(
@@ -1478,6 +1483,23 @@ describe('book and pay in one step', () => {
     expect([taken.status, await taken.json()]).toEqual([409, { error: 'slot_unavailable' }]);
   });
 
+  it('asks for the request to start early only for a visit inside the cancellation period', async () => {
+    const { token, jobId } = await quoted();
+    const view = await page(token);
+    expect(view.earlyStartThrough).toBe('2026-10-21');
+    const unasked: QuoteCheckoutRequest = { day: WED, slot: 'am', paymentOption: 'deposit_then_balance' };
+    const inside = await post(path('checkout', token), unasked);
+    expect([inside.status, await inside.json()]).toEqual([409, { error: 'early_start_required' }]);
+    expect(await t.admin(`select 1 from bookings where job_id = $1`, [jobId])).toEqual([]);
+
+    // A day past it is booked without the request, and the booking keeps none.
+    const later = view.dates.find((date) => date.day > view.earlyStartThrough!)!;
+    await checkout(token, { ...unasked, day: later.day, slot: later.slots[0]! });
+    expect(
+      await one(`select days::text[] as days, early_start_request from bookings where job_id = $1`, [jobId]),
+    ).toEqual({ days: [later.day], early_start_request: null });
+  });
+
   it('is the same payment when pressed twice, and takes no other date or way to pay while it is in progress', async () => {
     const { token, jobId } = await quoted();
     const first = await checkout(token, DEPOSIT);
@@ -1488,7 +1510,8 @@ describe('book and pay in one step', () => {
     // They try to change their mind: Thursday afternoon, and all of it now.
     now = minutesOn(3);
     for (const choice of [
-      { day: THU, slot: 'pm' as const, paymentOption: 'pay_in_full' as const },
+      { ...DEPOSIT, earlyStartVersion: 2 as const },
+      { ...DEPOSIT, day: THU, slot: 'pm' as const, paymentOption: 'pay_in_full' as const },
       { ...DEPOSIT, paymentOption: 'pay_in_full' as const },
     ]) {
       const refused = await post(path('checkout', token), choice);
@@ -1512,7 +1535,7 @@ describe('book and pay in one step', () => {
     // The provider refuses it: the payment has ended, and they can choose again.
     payments.failPayment(referenceOf(first.payUrl));
     expect(await (await webhook(referenceOf(first.payUrl))).json()).toEqual({ ok: true, outcome: 'failed' });
-    const second = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
+    const second = await checkout(token, { ...DEPOSIT, day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
     expect(second).toMatchObject({ amountPence: 19_303, holdExpiresAt: minutesOn(35).toISOString() });
     expect(second.payUrl).not.toBe(first.payUrl);
   });
@@ -1559,7 +1582,7 @@ describe('book and pay in one step', () => {
       status: 'abandoned',
     });
 
-    const second = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
+    const second = await checkout(token, { ...DEPOSIT, day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
     expect(second).toMatchObject({ amountPence: 19_303 });
     expect((await page(token)).quote?.totalPence).toBe(19_900);
   });
@@ -2116,7 +2139,7 @@ describe('the payment provider’s webhook', () => {
 
   it('takes it all at once for the discount, and the invoice is paid', async () => {
     const { token, jobId } = await quoted();
-    const started = await checkout(token, { day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
+    const started = await checkout(token, { ...DEPOSIT, day: THU, slot: 'pm', paymentOption: 'pay_in_full' });
     expect(started.amountPence).toBe(19_303);
     payments.settlePayment(referenceOf(started.payUrl), minutesOn(1));
     now = minutesOn(2);
@@ -2444,7 +2467,8 @@ describe('the payment provider’s webhook', () => {
     // Meanwhile the window passes, and they choose another day and pay all of it.
     now = minutesOn(25);
     const second = referenceOf(
-      (await checkout(token, { day: '2026-10-09', slot: 'pm', paymentOption: 'pay_in_full' })).payUrl,
+      (await checkout(token, { ...DEPOSIT, day: '2026-10-09', slot: 'pm', paymentOption: 'pay_in_full' }))
+        .payUrl,
     );
     payments.settlePayment(second, minutesOn(26));
 
@@ -3968,6 +3992,7 @@ describe('the welcome gift', () => {
           paymentOption,
           ...(rateCard ? { tier: 'pick_a_day' } : {}),
           gift,
+          startWithinCancellationPeriod: true,
         });
         const answer: unknown = await response.json();
         expect([response.status, answer]).toEqual([

@@ -44,7 +44,12 @@ const NOW = new Date('2026-10-06T10:00:00Z');
 const SECRET = 'whsec_address_after_payment_test_only';
 /** The day after tomorrow, so the day before the visit is still ahead at payment. */
 const THU = '2026-10-08';
-const DEPOSIT: QuoteCheckoutRequest = { day: THU, slot: 'am', paymentOption: 'deposit_then_balance' };
+const DEPOSIT: QuoteCheckoutRequest = {
+  day: THU,
+  slot: 'am',
+  paymentOption: 'deposit_then_balance',
+  startWithinCancellationPeriod: true,
+};
 const ADDRESS = { line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' };
 
 let t: TestDatabase;

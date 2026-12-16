@@ -630,6 +630,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
         slot: day.slots[0],
         paymentOption: 'deposit_then_balance',
         ...(pickADay ? { tier: pickADay.tier } : {}),
+        startWithinCancellationPeriod: true,
       }),
       'checkout',
     ),

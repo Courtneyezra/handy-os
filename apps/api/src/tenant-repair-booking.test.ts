@@ -350,7 +350,11 @@ const pageOf = async (link = token) =>
  * what the provider took.
  */
 async function payFor(link: string, day: string, slot: 'am' | 'pm'): Promise<number> {
-  const started = await post('bookInstant', { day, slot, paymentOption: 'deposit_then_balance' }, link);
+  const started = await post(
+    'bookInstant',
+    { day, slot, paymentOption: 'deposit_then_balance', startWithinCancellationPeriod: true },
+    link,
+  );
   expect(started.status).toBe(200);
   const reference = QuoteCheckoutStarted.parse(await started.json())
     .payUrl.split('/')
@@ -483,6 +487,7 @@ describe("a tenant's repair on the landlord's quote page", () => {
       day: '2026-12-09',
       slot: 'am',
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect([409, 422]).toContain(other.status);
 
@@ -637,7 +642,12 @@ describe("a tenant's repair that cannot go as it stands", () => {
     expect(view.customerMedia).toBeUndefined();
     const started = await post(
       'bookInstant',
-      { day: '2026-12-14', slot: 'am', paymentOption: 'deposit_then_balance' },
+      {
+        day: '2026-12-14',
+        slot: 'am',
+        paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
+      },
       repair.token,
     );
     // Nothing about the quote changed, so the page must not say it did: our team will be in touch.
@@ -692,7 +702,12 @@ describe("a tenant's repair that cannot go as it stands", () => {
 
     const started = await post(
       'bookInstant',
-      { day: '2026-12-15', slot: 'am', paymentOption: 'deposit_then_balance' },
+      {
+        day: '2026-12-15',
+        slot: 'am',
+        paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
+      },
       repair.token,
     );
     expect(started.status).not.toBe(200);
@@ -1224,7 +1239,12 @@ describe('a paid tenant’s repair whose day was lost', () => {
     await post('open', {}, lost.token);
     const started = await post(
       'checkout',
-      { day: '2026-12-21', slot: 'am', paymentOption: 'deposit_then_balance' },
+      {
+        day: '2026-12-21',
+        slot: 'am',
+        paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
+      },
       lost.token,
     );
     expect(started.status).toBe(200);
@@ -1242,7 +1262,12 @@ describe('a paid tenant’s repair whose day was lost', () => {
       await post('open', {}, quick.token);
       const taken = await post(
         'checkout',
-        { day: '2026-12-21', slot: 'am', paymentOption: 'deposit_then_balance' },
+        {
+          day: '2026-12-21',
+          slot: 'am',
+          paymentOption: 'deposit_then_balance',
+          startWithinCancellationPeriod: true,
+        },
         quick.token,
       );
       expect(taken.status).toBe(200);

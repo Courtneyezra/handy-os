@@ -276,6 +276,8 @@ describe('the quote page with lines to answer and date tiers', () => {
         tier: 'flex',
         declined: ['line_3'],
         days: ['2026-10-07', '2026-10-12', '2026-10-13'],
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
       },
     ]);
     expect(asked.paid).toEqual(['https://pay.example.invalid/abc']);
@@ -346,13 +348,11 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(screen.getByText(/within 48 hours, for £30 more \(\+20% on labour\)/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct, Priority' }));
     await user.click(screen.getByRole('button', { name: /Morning/ }));
-    // Not bookable until they ask us to start inside the cancellation period.
-    expect(screen.queryByRole('button', { name: /Book Wed 7 Oct/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Wed 7 Oct, Priority' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await user.click(screen.getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
+    expect(screen.getByText(/^By paying,/).parentElement).toHaveTextContent(EARLY_START_REQUEST.wording);
     await user.click(screen.getByRole('button', { name: 'Book Wed 7 Oct · pay £97 deposit' }));
     expect(asked.checkouts).toEqual([
       {
@@ -361,6 +361,7 @@ describe('the quote page with lines to answer and date tiers', () => {
         day: '2026-10-07',
         slot: 'am',
         startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
       },
     ]);
   });
@@ -374,7 +375,14 @@ describe('the quote page with lines to answer and date tiers', () => {
     await user.click(screen.getByRole('button', { name: /Afternoon/ }));
     await user.click(screen.getByRole('button', { name: 'Book Wed 7 Oct · pay £88 deposit' }));
     expect(asked.checkouts).toEqual([
-      { paymentOption: 'deposit_then_balance', tier: 'pick_a_day', day: '2026-10-07', slot: 'pm' },
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'pick_a_day',
+        day: '2026-10-07',
+        slot: 'pm',
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
+      },
     ]);
   });
 
@@ -411,7 +419,14 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('£284');
     await user.click(screen.getByRole('button', { name: 'Book Thu 8 Oct · pay £94 deposit' }));
     expect(asked.checkouts).toEqual([
-      { paymentOption: 'deposit_then_balance', tier: 'pick_a_day', day: '2026-10-08', slot: 'am' },
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'pick_a_day',
+        day: '2026-10-08',
+        slot: 'am',
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
+      },
     ]);
   });
 
@@ -452,6 +467,8 @@ describe('the quote page with lines to answer and date tiers', () => {
         declined: ['line_3'],
         day: '2026-10-08',
         slot: 'am',
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
       },
     ]);
   });
@@ -496,6 +513,8 @@ describe('the quote page with lines to answer and date tiers', () => {
         declined: ['line_3'],
         day: '2026-10-08',
         slot: 'am',
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
       },
     ]);
   });
@@ -508,8 +527,16 @@ describe('the quote page with lines to answer and date tiers', () => {
       screen.getByText(/we pick the one on Sam's round and confirm it 24 hours ahead/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Wed 7 Oct' })).not.toBeInTheDocument();
+    // The business picks the day, and it can fall inside the cancellation period.
     await user.click(screen.getByRole('button', { name: 'Hold my place · pay £76 deposit' }));
-    expect(asked.checkouts).toEqual([{ paymentOption: 'deposit_then_balance', tier: 'relax' }]);
+    expect(asked.checkouts).toEqual([
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'relax',
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
+      },
+    ]);
   });
 
   it('refreshes selection dates and prices again when checkout reveals a revised quote', async () => {
@@ -605,6 +632,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(screen.queryByRole('button', { name: /Fri 9 Oct/ })).not.toBeInTheDocument();
     expect(screen.getByText(/Pick your dates to hold and pay/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Mon 12 Oct/ }));
+    // With the taken date gone nothing was picked, and the request went with it.
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
     expect(checkouts.at(-1)?.days).toEqual(['2026-10-12']);
     expect(asked.paid).toEqual(['https://pay.example.invalid/retry']);
@@ -669,6 +697,8 @@ describe('the quote page with lines to answer and date tiers', () => {
       tier: 'flex',
       declined: ['line_2'],
       days: ['2026-10-09'],
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
     });
     expect(asked.paid).toEqual(['https://pay.example.invalid/retry']);
   });
@@ -699,7 +729,14 @@ describe('the quote page with lines to answer and date tiers', () => {
     await user.click(await screen.findByRole('button', { name: /Fri 9 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
     expect(asked.checkouts).toEqual([
-      { paymentOption: 'deposit_then_balance', tier: 'flex', declined: ['line_3'], days: ['2026-10-09'] },
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'flex',
+        declined: ['line_3'],
+        days: ['2026-10-09'],
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
+      },
     ]);
     expect(asked.paid).toEqual(['https://pay.example.invalid/abc']);
   });
@@ -731,6 +768,8 @@ describe('the quote page with lines to answer and date tiers', () => {
       tier: 'flex',
       declined: ['line_3', 'patch'],
       days: ['2026-10-09'],
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
     });
   });
 

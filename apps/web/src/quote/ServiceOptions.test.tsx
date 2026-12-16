@@ -218,7 +218,14 @@ describe('the service options on the quote', () => {
     expect(screen.getByRole('button', { name: 'Fri 9 Oct' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(await screen.findByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
     expect(asked.checkouts).toEqual([
-      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'pm', options: ['photo_report'] },
+      {
+        paymentOption: 'deposit_then_balance',
+        day: '2026-10-09',
+        slot: 'pm',
+        options: ['photo_report'],
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
+      },
     ]);
   });
 
@@ -424,6 +431,8 @@ describe("the tenant's day picker on a landlord's own job", () => {
     expect(asked.checkouts).toEqual([
       {
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
         day: '2026-10-09',
         slot: 'pm',
         options: ['tenant_liaison'],
@@ -441,7 +450,14 @@ describe("the tenant's day picker on a landlord's own job", () => {
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
     await user.click(await screen.findByRole('button', { name: /Book Fri 9 Oct/ }));
     expect(asked.checkouts).toEqual([
-      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'pm', options: ['tenant_liaison'] },
+      {
+        paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
+        day: '2026-10-09',
+        slot: 'pm',
+        options: ['tenant_liaison'],
+      },
     ]);
   });
 });

@@ -75,7 +75,6 @@ import {
   tierNamed,
   WAY_NAMES,
   waysToBook,
-  advisedChoice,
   recommendedWayId,
   wayNote,
   wayOfChoice,
@@ -87,7 +86,7 @@ import {
 import { FlexibleDetail } from './Choosing';
 import { ExtrasBeforeBook, extrasOnCard, WaysToBook } from './Ways';
 import { CardFields } from './CardFields';
-import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from './CheckoutSheet';
+import { CheckoutSheet, type BlockedPress, type CardPath } from './CheckoutSheet';
 import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
@@ -260,16 +259,12 @@ export function ExpressPage({
     null;
   // Read from the offers, so the way advised is one that can be booked. With the ways off the page
   // shows no Recommended way to explain a dearer one, so it picks none.
-  const advised =
-    view.express?.ways !== 'three_ways'
+  const wayOffers =
+    !picks || view.express?.ways !== 'three_ways'
       ? null
-      : picks && declined.length > 0 && !kept.data
+      : declined.length > 0 && !kept.data
         ? undefined
-        : advisedChoice(
-            view.wayAdvice,
-            quote.dateTiers,
-            picks ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer } : null,
-          );
+        : { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer };
   const state = useExpressChoice({
     view: offer ? view : { ...view, welcomeGift: undefined },
     quote,
@@ -279,7 +274,7 @@ export function ExpressPage({
     picked,
     presetDay: variation.defaultDay === 'preset',
     ...(sheetSettings ? { dayPreset: sheetSettings.dayPreset } : {}),
-    advised,
+    wayOffers,
     onGiftRefused: dropGift,
     onOptionRefused: dropOptions,
   });
@@ -525,8 +520,6 @@ export function ExpressPage({
   /** What stands between a tap and paying, when something does. */
   const blockedBy = (): QuoteBookBlock => {
     if (noDays) return 'no_days';
-    // With only Priority free, what a customer who has chosen nothing is missing is its tick.
-    if (sheetSettings && choice.kind === 'none' && onlyPriority(state, handyPrice)) return 'early_start';
     return state.blocker ?? 'pricing';
   };
   /** A press in the sheet that could not pay: on the record, and handed back to the sheet to show. */
@@ -548,9 +541,7 @@ export function ExpressPage({
       if (noDays) return track({ name: 'book_blocked', reason: 'no_days' });
       return openSheet('book');
     }
-    // Priority on Handy's price, and today, take the early start request on the sheet, which paying
-    // waits for.
-    const toSheet = state.ready || ((priorityChosen || todayChosen) && state.blocker === 'early_start');
+    const toSheet = state.ready;
     if (noDays || !toSheet) track({ name: 'book_blocked', reason: blockedBy() });
     // With no day on offer there is nothing to choose: the bar's button is the message instead.
     if (noDays) return;
@@ -675,6 +666,8 @@ export function ExpressPage({
         rowsFor: (c, tier) => rowsAtTier(state.parts, c, tier),
       }).flatMap((option) => {
         const request = checkoutRequestFor(option.choice, tiers, state.extras);
+        // A wallet cannot show or withdraw the note if the customer crosses the cutoff inside it.
+        if (Boolean(request?.startWithinCancellationPeriod) !== state.askEarlyStart) return [];
         return request ? [structuredClone({ ...option, request, when: choiceLong(option.choice, who) })] : [];
       });
       return { lineItems, visitDays: sheetOptions.current };
@@ -776,13 +769,7 @@ export function ExpressPage({
     (kind: WalletKind) => track({ name: 'wallet_shown', wallet: kind }),
     [track],
   );
-  const walletOnReview =
-    !sheetSettings &&
-    review &&
-    !addressNeeded &&
-    walletOffered &&
-    Boolean(walletKind) &&
-    !((priorityChosen || todayChosen) && !state.earlyStart);
+  const walletOnReview = !sheetSettings && review && !addressNeeded && walletOffered && Boolean(walletKind);
   useEffect(() => {
     if (walletOnReview && walletKind) countWallet(walletKind);
   }, [walletOnReview, walletKind, countWallet]);

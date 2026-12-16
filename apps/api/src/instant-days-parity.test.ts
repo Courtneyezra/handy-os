@@ -195,7 +195,12 @@ async function offeredAndAccepted(token: string) {
       new Request(path(QUOTE_PAGE_ROUTES.bookInstant), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ day, slot, paymentOption: 'deposit_then_balance' }),
+        body: JSON.stringify({
+          day,
+          slot,
+          paymentOption: 'deposit_then_balance',
+          startWithinCancellationPeriod: true,
+        }),
       }),
     );
     if (response.status === 200) {
@@ -420,6 +425,7 @@ describe('Handy’s price on an either-or quote', () => {
             tier: 'pick_a_day',
             declined,
             paymentOption: 'deposit_then_balance',
+            startWithinCancellationPeriod: true,
           });
           expect([day, slot, booked.status]).toEqual([day, slot, 200]);
           const claims = await t.admin<{ slot: string; minutes: number }>(

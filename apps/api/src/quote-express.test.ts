@@ -56,7 +56,12 @@ const SECRET = 'whsec_quote_express_test_only';
 const WED = '2026-10-07';
 const KEY = 'pk_test_invented';
 const TEST = systemActor('test');
-const DEPOSIT: QuoteCheckoutRequest = { day: WED, slot: 'am', paymentOption: 'deposit_then_balance' };
+const DEPOSIT: QuoteCheckoutRequest = {
+  day: WED,
+  slot: 'am',
+  paymentOption: 'deposit_then_balance',
+  startWithinCancellationPeriod: true,
+};
 /** The ready-to-pay sheet as the approved plan sends it out: on, with the settings submitted with it. */
 const SHEET = { extrasOffered: 'one_then_after', dayPreset: 'soonest_cheaper', priorityRow: true } as const;
 const ALL_RUNNING: QuotePageConfig = {

@@ -2712,6 +2712,12 @@ export const QuotePageView = z.object({
   /** The days the customer can pick, soonest first, and the parts of each. Empty unless the page is `open`. */
   dates: z.array(z.object({ day, slots: z.array(slot).min(1) })),
   /**
+   * The last day a visit booked now can start inside the customer's 14-day cancellation period: a
+   * booking that can start on or before it asks for `EARLY_START_REQUEST`, as does one with no day
+   * named. Absent unless the page is `open` and can be paid; a page without it asks on every booking.
+   */
+  earlyStartThrough: day.optional(),
+  /**
    * The window the dates were looked for in, as the desk inferred it at scoping (the founder's
    * decision of 18 Nov 2026): "we looked for dates this week". `dates` stay inside it. `wider` is the
    * window the customer is offered to widen to (`QUOTE_PAGE_ROUTES.widenWindow`): the first one out
@@ -3110,15 +3116,24 @@ export type QuoteConcernRequest = z.infer<typeof QuoteConcernRequest>;
 
 /**
  * The customer's express request to start inside the 14-day cancellation period (Consumer
- * Contracts Regulations 2013, reg 36), as the page shows it beside the Priority tier. Booking
- * Priority asks for it (`startWithinCancellationPeriod`), and the booking keeps the version and the
- * words shown. Change the words only with a new version.
+ * Contracts Regulations 2013, reg 36), as the page shows it before payment. Any booking whose visit
+ * can start inside the period asks for it (`startWithinCancellationPeriod`): Priority, a day the
+ * customer did not name, or any of their days up to the page's `earlyStartThrough`. The hold or claim
+ * keeps the version and the words shown. Change the words only with a new version.
  */
-export const EARLY_START_REQUEST = {
-  version: 1,
-  wording:
-    'I ask for the work to start within the 14-day cancellation period. I understand that if I cancel after the work has started I will pay for the work done up to then, and that once the work is finished I can no longer cancel.',
+export const EARLY_START_REQUESTS = {
+  1: {
+    version: 1,
+    wording:
+      'I ask for the work to start within the 14-day cancellation period. I understand that if I cancel after the work has started I will pay for the work done up to then, and that once the work is finished I can no longer cancel.',
+  },
+  2: {
+    version: 2,
+    wording:
+      'By paying, you ask us to start within your 14-day cancellation period. If you cancel after we start, you pay for the work done. Once it is finished, you can no longer cancel.',
+  },
 } as const;
+export const EARLY_START_REQUEST = EARLY_START_REQUESTS[2];
 
 /**
  * Book and pay in one step: the date and the part of the day, and the deposit or all of it.
@@ -3138,8 +3153,10 @@ export const QuoteCheckoutRequest = z
     declined: z.array(lineKey).max(50).optional(),
     /** The welcome gift the customer picked: one of `welcomeGift.options`, by id. */
     gift: z.uuid().optional(),
-    /** The customer ticked `EARLY_START_REQUEST`: Priority is booked only with it. */
+    /** Pressing pay with the early-start note makes the request for a visit inside the cancellation period. */
     startWithinCancellationPeriod: z.literal(true).optional(),
+    /** A page already open with the original tick sends the flag alone (version 1). */
+    earlyStartVersion: z.union([z.literal(1), z.literal(2)]).optional(),
     /** The service options the customer adds: each one of `serviceOptions`. */
     options: ServiceOptionSet.optional(),
     /** The two hours the customer wants, when they add the arrival window: needs Pick a Day and sits inside the part of the day picked. */

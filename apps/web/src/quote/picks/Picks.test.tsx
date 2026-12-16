@@ -88,7 +88,7 @@ async function onSheet() {
   return screen.findByRole('dialog', { name: 'Review and pay' });
 }
 const payByCard = () =>
-  fireEvent.click(within(reviewSheet()).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
+  fireEvent.click(within(reviewSheet()).getByRole('button', { name: /^Book and pay £\d+(\.\d\d)?$/ }));
 /** What the page must never draw: the removed cards, their names and any naming of AI. */
 function expectNoPriceCard() {
   expect(screen.queryByText('How would you like it done?')).toBeNull();
@@ -116,7 +116,7 @@ describe('the instant price on the page', () => {
 // the address and can pay.
 describe('the job’s address on Review and pay', () => {
   const sheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
-  const pay = () => within(sheet()).queryByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
+  const pay = () => within(sheet()).queryByRole('button', { name: /^Book and pay £\d+(\.\d\d)?$/ });
   const book = async (page: { queries: QueryClient }) => {
     await bookable(page);
     await onSheet();
@@ -249,7 +249,14 @@ describe('the instant price is booked only on days the booking accepts', () => {
     payByCard();
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
-      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'am', gift: GIFT_BATH },
+      {
+        paymentOption: 'deposit_then_balance',
+        day: '2026-10-09',
+        slot: 'am',
+        gift: GIFT_BATH,
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
+      },
     ]);
   });
 
@@ -260,7 +267,12 @@ describe('the instant price is booked only on days the booking accepts', () => {
     await onSheet();
     payByCard();
     await waitFor(() => expect(page.client.fake.instantBookings).toHaveLength(1));
-    expect(page.client.fake.instantBookings[0]).toMatchObject({ tier: 'flex', days: ['2026-10-14'] });
+    expect(page.client.fake.instantBookings[0]).toMatchObject({
+      tier: 'flex',
+      days: ['2026-10-14'],
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
+    });
   });
 
   // A bug fixed: the page sent Pick a Day without the day picked, and the booking refuses that tier
@@ -292,6 +304,8 @@ describe('the instant price is booked only on days the booking accepts', () => {
         day: '2026-10-12',
         slot: 'am',
         gift: GIFT_BATH,
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
       },
     ]);
   });
@@ -357,7 +371,7 @@ describe('Priority on the instant price', () => {
     expect(bar()).toHaveTextContent('Wed 14');
   });
 
-  it('asks for the early start on Review and pay, waits for it, then books with no day', async () => {
+  it('shows the early-start note on Review and pay and books with no day', async () => {
     const page = show(offered());
     await bookable(page);
     await grow();
@@ -368,11 +382,8 @@ describe('Priority on the instant price', () => {
     const visit = within(review).getByRole('region', { name: 'Your visit' });
     expect(visit).toHaveTextContent('48h');
     expect(visit).toHaveTextContent('Priority · within 48 hours');
-    const pay = () => within(review).getByRole('button', { name: 'Pay £71 by card' });
-    const tick = within(review).getByRole('checkbox', { name: EARLY_START_REQUEST.wording });
-    expect(tick).not.toBeChecked();
-    expect(pay()).toBeDisabled();
-    fireEvent.click(tick);
+    const pay = () => within(review).getByRole('button', { name: 'Book and pay £71' });
+    expect(review).toHaveTextContent(EARLY_START_REQUEST.wording);
     fireEvent.click(pay());
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
@@ -380,6 +391,7 @@ describe('Priority on the instant price', () => {
         paymentOption: 'deposit_then_balance',
         tier: 'priority',
         startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
         gift: GIFT_BATH,
       },
     ]);
@@ -482,7 +494,7 @@ describe('today on the instant price', () => {
   };
   const done = () => fireEvent.click(within(bar()).getByRole('button', { name: 'Done' }));
 
-  it('leads the day strip at Priority’s price, and books today’s afternoon once the early start is ticked', async () => {
+  it('leads the day strip at Priority’s price, and books today’s afternoon with the early-start note', async () => {
     const page = show(picksView({ instant: instant(TODAY) }));
     await bookable(page);
     expect(screen.getByText('Earliest: today, Tue 6 Oct')).toBeInTheDocument();
@@ -496,9 +508,8 @@ describe('today on the instant price', () => {
     expect(within(review).getByRole('region', { name: 'Your visit' })).toHaveTextContent(
       'Today, Tue 6 Oct · afternoon, 2pm to 6pm',
     );
-    const pay = () => within(review).getByRole('button', { name: 'Pay £71 by card' });
-    expect(pay()).toBeDisabled();
-    fireEvent.click(within(review).getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
+    const pay = () => within(review).getByRole('button', { name: 'Book and pay £71' });
+    expect(review).toHaveTextContent(EARLY_START_REQUEST.wording);
     fireEvent.click(pay());
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
@@ -508,6 +519,7 @@ describe('today on the instant price', () => {
         day: '2026-10-06',
         slot: 'pm',
         startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
         gift: GIFT_BATH,
       },
     ]);
@@ -522,12 +534,12 @@ describe('today on the instant price', () => {
     fireEvent.click(row);
     const parts = within(bar()).getByRole('radiogroup', { name: 'Time today' });
     fireEvent.click(within(parts).getByRole('radio', { name: 'Afternoon · 2pm to 6pm' }));
-    expect(within(bar()).getByRole('button', { name: /^Tick to confirm/ })).toBeInTheDocument();
+    expect(within(bar()).getByRole('button', { name: /^Book ·/ })).toBeInTheDocument();
     done();
     expect(bar()).toHaveTextContent('Today · afternoon');
   });
 
-  it('is a row beside Priority’s on the ready-to-pay sheet, and paying waits for its tick', async () => {
+  it('is a row beside Priority’s on the ready-to-pay sheet, with the early-start note', async () => {
     const page = show(
       picksView({ instant: instant({ day: '2026-10-06', slots: ['am', 'pm'] }) }),
       expressView({}, { sheet: {} }),
@@ -544,14 +556,8 @@ describe('today on the instant price', () => {
     const visit = within(sheet).getByRole('region', { name: 'Your visit' });
     expect(visit).toHaveTextContent('Today, Tue 6 Oct · afternoon, 2pm to 6pm');
 
-    const pay = await within(sheet).findByRole('button', { name: 'Pay £71 by card' });
-    fireEvent.click(pay);
-    expect(await within(sheet).findByText('Tick the box to book today.')).toBeInTheDocument();
-    await waitFor(() =>
-      expect(within(sheet).getByRole('checkbox', { name: EARLY_START_REQUEST.wording })).toHaveFocus(),
-    );
-    expect(page.paid).toEqual([]);
-    fireEvent.click(within(sheet).getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
+    const pay = await within(sheet).findByRole('button', { name: 'Book and pay £71' });
+    expect(sheet).toHaveTextContent(EARLY_START_REQUEST.wording);
     fireEvent.click(pay);
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
@@ -561,24 +567,26 @@ describe('today on the instant price', () => {
         day: '2026-10-06',
         slot: 'pm',
         startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
         gift: GIFT_BATH,
       },
     ]);
   });
 
-  it('sits beside Priority where Priority is all else that is free, with one tick at a time', async () => {
+  it('sits beside Priority where Priority is all else that is free, with a note only once chosen', async () => {
     const quoted = expressView();
     const page = show(
       picksView({ instant: instant(TODAY) }),
       expressView(
         {
           dates: [],
+          wayAdvice: { recommend: 'priority' },
           quote: {
             ...quoted.quote!,
             dateTiers: quoted.quote!.dateTiers.filter((tier) => tier.tier === 'priority'),
           },
         },
-        { sheet: {} },
+        { sheet: {}, ways: 'three_ways' },
       ),
     );
     await bookable(page);
@@ -586,13 +594,12 @@ describe('today on the instant price', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Book your visit' });
     const visit = within(sheet).getByRole('region', { name: 'Your visit' });
     expect(visit).toHaveTextContent('Priority is the only visit free just now');
-    expect(within(sheet).getAllByRole('checkbox')).toHaveLength(1);
+    expect(sheet).not.toHaveTextContent(EARLY_START_REQUEST.wording);
 
     fireEvent.click(within(sheet).getByRole('button', { name: /^Today · afternoon, 2pm to 6pm/ }));
     expect(visit).toHaveTextContent('Today, Tue 6 Oct · afternoon, 2pm to 6pm');
-    expect(within(sheet).getAllByRole('checkbox')).toHaveLength(1);
-    fireEvent.click(within(sheet).getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
-    fireEvent.click(await within(sheet).findByRole('button', { name: 'Pay £71 by card' }));
+    expect(sheet).toHaveTextContent(EARLY_START_REQUEST.wording);
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Book and pay £71' }));
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
       expect.objectContaining({ tier: 'priority', day: '2026-10-06', slot: 'pm' }),
@@ -673,12 +680,12 @@ describe('Let us pick on the instant price', () => {
     expect(within(bar()).queryByRole('group', { name: 'Days that do not suit' })).toBeNull();
     fireEvent.click(within(bar()).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£171'));
-    const review = await onSheet();
-    const tick = within(review).queryByRole('checkbox', { name: EARLY_START_REQUEST.wording });
-    if (tick) fireEvent.click(tick);
+    await onSheet();
     payByCard();
     await waitFor(() => expect(page.paid).toHaveLength(1));
-    expect(page.client.fake.instantBookings).toEqual([expect.objectContaining({ tier: 'relax' })]);
+    expect(page.client.fake.instantBookings).toEqual([
+      expect.objectContaining({ tier: 'relax', startWithinCancellationPeriod: true, earlyStartVersion: 2 }),
+    ]);
     expect(page.client.fake.instantBookings[0]).not.toHaveProperty('day');
     expect(page.client.fake.instantBookings[0]).not.toHaveProperty('notDays');
   });
@@ -693,9 +700,7 @@ describe('Let us pick on the instant price', () => {
     fireEvent.click(await row());
     fireEvent.click(within(bar()).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£171'));
-    const review = await onSheet();
-    const tick = within(review).queryByRole('checkbox', { name: EARLY_START_REQUEST.wording });
-    if (tick) fireEvent.click(tick);
+    await onSheet();
     payByCard();
     await waitFor(() =>
       expect(document.body).toHaveTextContent(

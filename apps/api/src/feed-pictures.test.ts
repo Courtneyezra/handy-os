@@ -179,6 +179,7 @@ async function paid(daysAhead = 2): Promise<string> {
         day: addDays(ukDay(NOW), daysAhead),
         slot: 'am',
         paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
       }),
     }),
   );

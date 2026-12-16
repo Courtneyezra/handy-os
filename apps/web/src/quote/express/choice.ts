@@ -8,6 +8,7 @@
  */
 import {
   DATE_CHANGE_FREE_HOURS,
+  EARLY_START_REQUEST,
   arrivalWindowStartsIn,
   type ArrivalWindowStart,
   type DiarySlot,
@@ -256,6 +257,7 @@ export interface ChoiceExtras {
   declined: readonly string[];
   gift: string | null;
   options: readonly ServiceOption[];
+  earlyStartThrough: string | null;
   /** The two hours picked for the arrival window extra, when it is added. */
   arrivalWindow?: ArrivalWindowStart | null;
 }
@@ -275,9 +277,31 @@ export function windowFor(choice: VisitChoice, extras: ChoiceExtras): ArrivalWin
 }
 
 /**
- * What the API is asked to book for a choice. Null while nothing is chosen. Priority carries the
- * customer's express request to start inside the cancellation period, which the page takes before
- * this is ever built for it.
+ * Whether booking a choice asks for the customer's express request to start inside the 14-day
+ * cancellation period: it can start inside it. Priority and today always can, and so can Relax,
+ * whose day the business picks; a day of the customer's can when it falls on or before `through`
+ * (the page's `earlyStartThrough`). A page that does not say how far the period reaches asks on
+ * every booking.
+ */
+export function asksEarlyStart(choice: VisitChoice, through: string | null): boolean {
+  switch (choice.kind) {
+    case 'none':
+      return false;
+    case 'day':
+      return through === null || choice.day <= through;
+    case 'nearby':
+      return through === null || choice.days.some((day) => day <= through);
+    case 'priority':
+    case 'priority_48h':
+    case 'today':
+    case 'relax':
+      return true;
+  }
+}
+
+/**
+ * What the API is asked to book for a choice. Null while nothing is chosen. It carries the
+ * customer's express request when they pay with the note above the button.
  */
 export function checkoutRequestFor(
   choice: VisitChoice,
@@ -296,7 +320,9 @@ export function checkoutRequestFor(
     ...(choice.kind === 'relax' && choice.notDays?.length ? { notDays: [...choice.notDays].sort() } : {}),
     ...(extras.declined.length ? { declined: [...extras.declined] } : {}),
     ...(extras.gift ? { gift: extras.gift } : {}),
-    ...(tier === 'priority' ? { startWithinCancellationPeriod: true as const } : {}),
+    ...(asksEarlyStart(choice, extras.earlyStartThrough)
+      ? { startWithinCancellationPeriod: true as const, earlyStartVersion: EARLY_START_REQUEST.version }
+      : {}),
     ...(extras.options.length ? { options: [...extras.options] } : {}),
     ...(windowFor(choice, extras) ? { arrivalWindow: windowFor(choice, extras)! } : {}),
   };
@@ -585,8 +611,18 @@ export function advisedChoice(
   advice: Advice | undefined,
   dateTiers: readonly Tier[],
   offers: WayOffers | null,
+  dates: readonly PlainDay[] = [],
 ): VisitChoice | null {
   if (advice?.recommend === 'priority') {
+    // A recommendation can choose between ways, but cannot accept a sole premium visit for the customer.
+    const flexible = offers ? offers.flexible : tierNamed(dateTiers, 'relax');
+    if (
+      !flexible &&
+      !(dateTiers.length
+        ? dateTiers.some((t) => (t.tier === 'flex' || t.tier === 'pick_a_day') && t.days.length)
+        : dates.length)
+    )
+      return null;
     if (offers) return offers.priorityPence !== null ? { kind: 'priority_48h' } : null;
     const day = tierNamed(dateTiers, 'priority')?.days[0];
     return day ? { kind: 'priority', day: day.day, slot: day.slots[0]! } : null;

@@ -286,6 +286,7 @@ async function booked(
     ...(options.declined ? { declined: options.declined } : {}),
     ...(gift ? { gift: gift.id } : {}),
     ...(options.rateCard ? { tier: 'pick_a_day' } : {}),
+    startWithinCancellationPeriod: true,
   });
   expect([started.status, await started.clone().json()]).toEqual([
     200,

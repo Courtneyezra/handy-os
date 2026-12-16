@@ -93,6 +93,7 @@ async function startCheckout(quote: QuoteFixture) {
       day: date!.day,
       slot: date!.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     }),
   );
   return started.payUrl.split('/').at(-1)!;

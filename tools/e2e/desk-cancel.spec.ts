@@ -56,7 +56,7 @@ async function bookAndPay(page: Page, job: Job, options: { inFull?: boolean } = 
   await page.getByRole('region', { name: 'Book and pay' }).getByRole('button', { name: /^Book/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Book your visit' });
   if (options.inFull) await sheet.getByRole('radio', { name: /in full/ }).click();
-  await sheet.getByRole('button', { name: /^Pay £.*by card$/ }).click();
+  await sheet.getByRole('button', { name: /^Book and pay £.*$/ }).click();
   await page.getByRole('button', { name: 'Pay with fake provider' }).click();
   await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
 }

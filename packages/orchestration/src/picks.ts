@@ -966,8 +966,8 @@ export async function startInstantBooking(
   scope: BusinessScope,
   /**
    * `minutes`: the on-site time of the lines the customer kept; every line's when not given.
-   * `earlyStartRequest`: Priority's express request to start inside the cancellation period, which
-   * the claim keeps for whichever handyman's place it holds or books.
+   * `earlyStartRequest`: the customer's express request to start inside the cancellation period,
+   * which the claim keeps for whichever handyman's place it holds or books.
    * `priorityThrough`: Priority with no day picked: the last day it promises, which the claim keeps.
    * `flexible`: no day picked at all, `notDays` the ones she crossed out. A booking names this, or a
    * `day` and its `slot`.
@@ -1117,6 +1117,7 @@ export async function instantCheckoutTakes(
   scope: BusinessScope,
   input: {
     checkoutId: string;
+    earlyStartVersion: number | undefined;
     places: ReadonlyArray<{ day: string; slot: DiarySlot }>;
     flexible?: { notDays: readonly string[] };
     minutes: number;
@@ -1127,6 +1128,7 @@ export async function instantCheckoutTakes(
       day: jobClaims.day,
       slot: jobClaims.slot,
       flexThrough: jobClaims.flexThrough,
+      earlyStartRequest: jobClaims.earlyStartRequest,
       excludedDays: jobClaims.excludedDays,
     })
     .from(jobClaims)
@@ -1137,7 +1139,7 @@ export async function instantCheckoutTakes(
         eq(jobClaims.status, 'awaiting_payment'),
       ),
     );
-  if (!claim) return false;
+  if (!claim || claim.earlyStartRequest?.version !== input.earlyStartVersion) return false;
   if (input.flexible)
     return (
       claim.flexThrough !== null &&

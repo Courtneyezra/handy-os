@@ -2638,8 +2638,9 @@ export const quotePriceLocks = pgTable(
 // ---------------------------------------------------------------- the diary
 
 /**
- * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
- * Priority books it: the version and the words shown, and when she made it.
+ * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as a
+ * booking whose visit can start inside it keeps it: the version and the words shown, and when she made
+ * it.
  */
 export interface EarlyStartRequest {
   version: number;
@@ -2685,7 +2686,8 @@ export const bookings = pgTable(
     releasedReason: text('released_reason', { enum: BOOKING_RELEASE_REASONS }),
     /**
      * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
-     * a Priority booking records it: the version and the words shown, and when. Null for any other.
+     * a booking that can start inside it records it: the version and the words shown, and when. Null
+     * for a booking that cannot, and for one made before every such booking asked for it.
      */
     earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
     /**
@@ -3872,8 +3874,8 @@ export const jobClaims = pgTable(
     /** The checkout that pays for it; null on a repost after a drop. */
     checkoutId: uuid('checkout_id'),
     /**
-     * Her express request to start inside the cancellation period, made with Priority at checkout and
-     * kept on every place the claim holds or books. Null for any other.
+     * Her express request to start inside the cancellation period, made at checkout for a visit that
+     * can start inside it and kept on every place the claim holds or books. Null for any other.
      */
     earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
     /**

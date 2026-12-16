@@ -1437,6 +1437,7 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
               day: day.day,
               slot: day.slots[0],
               paymentOption: 'deposit_then_balance',
+              startWithinCancellationPeriod: true,
             }),
           }),
         );
@@ -1706,6 +1707,7 @@ it.each([false, true, 'extra'] as const)(
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
     });
     expect(checkout.status).toBe(200);
     const started = QuoteCheckoutStarted.parse(await checkout.json());

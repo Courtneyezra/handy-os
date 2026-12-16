@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  asksEarlyStart,
   calendarDays,
   checkoutRequestFor,
   choiceShort,
@@ -29,7 +30,13 @@ import { EXPRESS_VIEW } from './fixtures';
 const TIERS = EXPRESS_VIEW.quote!.dateTiers;
 const DATES = EXPRESS_VIEW.dates;
 const without = (...names: string[]) => TIERS.filter((tier) => !names.includes(tier.tier));
-const EXTRAS = { paymentOption: 'deposit_then_balance' as const, declined: [], gift: null, options: [] };
+const EXTRAS = {
+  paymentOption: 'deposit_then_balance' as const,
+  declined: [],
+  gift: null,
+  options: [],
+  earlyStartThrough: '2026-10-11',
+};
 
 describe('the visit chosen on arrival', () => {
   it('is the nearest day the handyman is nearby, by date, at the cheaper price', () => {
@@ -204,6 +211,8 @@ describe('what the API is asked to book', () => {
     expect(checkoutRequestFor({ kind: 'relax' }, TIERS, EXTRAS)).toEqual({
       paymentOption: 'deposit_then_balance',
       tier: 'relax',
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
     });
     expect(checkoutRequestFor({ kind: 'none' }, TIERS, EXTRAS)).toBeNull();
   });
@@ -225,13 +234,14 @@ describe('what the API is asked to book', () => {
       expect(unsent).not.toHaveProperty('arrivalWindow');
   });
 
-  it('carries Priority’s express request, the gift, the add-ons and the lines left out', () => {
+  it('carries the express request with the note, the gift, the add-ons and the lines left out', () => {
     expect(
       checkoutRequestFor({ kind: 'priority', day: '2026-10-07', slot: 'am' }, TIERS, {
         paymentOption: 'pay_in_full',
         declined: ['door'],
         gift: 'gift-id',
         options: ['photo_report'],
+        earlyStartThrough: '2026-10-13',
       }),
     ).toEqual({
       paymentOption: 'pay_in_full',
@@ -241,8 +251,19 @@ describe('what the API is asked to book', () => {
       declined: ['door'],
       gift: 'gift-id',
       startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
       options: ['photo_report'],
     });
+  });
+
+  it('carries the request on an ordinary day through the cutoff, and not beyond it', () => {
+    const day: VisitChoice = { kind: 'day', day: '2026-10-13', slot: 'pm' };
+    expect(checkoutRequestFor(day, TIERS, { ...EXTRAS, earlyStartThrough: '2026-10-13' })).toMatchObject({
+      tier: 'pick_a_day',
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
+    });
+    expect(checkoutRequestFor(day, TIERS, EXTRAS)).not.toHaveProperty('startWithinCancellationPeriod');
   });
 
   it('books a quote with no tiers on its day alone', () => {
@@ -251,6 +272,30 @@ describe('what the API is asked to book', () => {
       day: '2026-10-12',
       slot: 'am',
     });
+  });
+});
+
+describe('the request to start inside the cancellation period', () => {
+  const THROUGH = '2026-10-22';
+
+  it('is asked for every visit that can start inside it', () => {
+    expect(asksEarlyStart({ kind: 'priority', day: '2026-10-07', slot: 'am' }, THROUGH)).toBe(true);
+    expect(asksEarlyStart({ kind: 'priority_48h' }, THROUGH)).toBe(true);
+    expect(asksEarlyStart({ kind: 'today', day: '2026-10-07', slot: 'pm' }, THROUGH)).toBe(true);
+    expect(asksEarlyStart({ kind: 'relax' }, THROUGH)).toBe(true);
+    expect(asksEarlyStart({ kind: 'day', day: '2026-10-13', slot: 'am' }, THROUGH)).toBe(true);
+    expect(asksEarlyStart({ kind: 'day', day: THROUGH, slot: 'am' }, THROUGH)).toBe(true);
+    expect(asksEarlyStart({ kind: 'nearby', days: ['2026-10-30', '2026-10-21'] }, THROUGH)).toBe(true);
+  });
+
+  it('is not asked for a day past it, or with nothing chosen', () => {
+    expect(asksEarlyStart({ kind: 'day', day: '2026-10-23', slot: 'am' }, THROUGH)).toBe(false);
+    expect(asksEarlyStart({ kind: 'nearby', days: ['2026-10-23', '2026-10-30'] }, THROUGH)).toBe(false);
+    expect(asksEarlyStart({ kind: 'none' }, THROUGH)).toBe(false);
+  });
+
+  it('is asked for every day on a page that does not say how far the period reaches', () => {
+    expect(asksEarlyStart({ kind: 'day', day: '2026-11-30', slot: 'am' }, null)).toBe(true);
   });
 });
 

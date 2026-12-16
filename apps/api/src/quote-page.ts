@@ -73,7 +73,7 @@ import {
   isUuid,
   JOB_STAGES,
   partyActor,
-  EARLY_START_REQUEST,
+  EARLY_START_REQUESTS,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutRequest,
   QuoteConcernRequest,
@@ -153,6 +153,7 @@ import {
 } from '@handy-os/desk';
 import {
   customerWindow,
+  earlyStartThrough,
   needsSoonest,
   priceBand,
   recommendedWay,
@@ -1673,6 +1674,7 @@ async function pageBody(
     quote: tenantsRepair && quote ? { ...quote, included: [...TENANT_REPAIR_INCLUDED] } : quote,
     priceLockedUntil,
     dates,
+    ...(payable ? { earlyStartThrough: earlyStartThrough(ukDay(now)) } : {}),
     ...(windowed && payable ? { window: windowOnPage(windowed, diary) } : {}),
     ...(refreshing ? { datesRefreshing: true } : {}),
     ...gift,
@@ -1960,11 +1962,18 @@ async function startCheckout(
       commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
     },
   );
-  // Priority starts inside the 14-day cancellation period: only at the customer's express request
-  // (CCR reg 36), which the booking keeps with the words they were shown.
-  const priority = choice.tier === 'priority';
-  if (priority && request.startWithinCancellationPeriod !== true)
+  // Work starts inside the customer's 14-day cancellation period only at their express request
+  // (CCR reg 36), which the hold or claim keeps with the words they were shown. A visit can start
+  // inside it on Priority, on a day nobody has named yet (Let us pick), or on any of its places up to
+  // `earlyStartThrough`; one that cannot is booked without it, and keeps none.
+  const lastInside = earlyStartThrough(ukDay(now));
+  const startsInside =
+    wayOfChoice(choice) !== 'pick_a_day' || choice.places.some((place) => place.day <= lastInside);
+  if (startsInside && request.startWithinCancellationPeriod !== true)
     throw new CheckoutRefused('early_start_required');
+  const earlyStart = startsInside
+    ? { earlyStartRequest: EARLY_START_REQUESTS[request.earlyStartVersion ?? 1] }
+    : {};
   const arrival = arrivalTold(choice, request.options ?? [], request.arrivalWindow);
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
@@ -1973,11 +1982,13 @@ async function startCheckout(
       ? inProgress.bookingId === null &&
         (await instantCheckoutTakes(scope, {
           checkoutId: inProgress.id,
+          earlyStartVersion: earlyStart.earlyStartRequest?.version,
           places: choice.places,
           ...(choice.flexible ? { flexible: choice.flexible } : {}),
           minutes,
         }))
       : booking?.id === inProgress.bookingId &&
+        booking.earlyStartRequest?.version === earlyStart.earlyStartRequest?.version &&
         choice.places.some((place) => place.day === booking.firstDay && place.slot === booking.slot);
     const same =
       samePlace &&
@@ -2042,7 +2053,7 @@ async function startCheckout(
                 by,
                 minutes,
                 holdMinutes: (windowEnds - now.getTime()) / 60_000,
-                ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
+                ...earlyStart,
                 priorityThrough: choice.priorityThrough,
               },
               now,
@@ -2065,7 +2076,7 @@ async function startCheckout(
             minutes,
             holdMinutes: (windowEnds - now.getTime()) / 60_000,
             by,
-            ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
+            ...earlyStart,
           },
           now,
         );

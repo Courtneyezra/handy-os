@@ -46,7 +46,7 @@ import {
   ukDay,
   ukInstant,
 } from '@handy-os/scheduling';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { liveClaimOf, lockJob } from './picks';
 
 const BY = systemActor('service_address');
@@ -160,7 +160,7 @@ export async function runAddressCheck(
       await again(true, null);
       return 'watching';
     }
-    const due = await cardDue(scope, work.jobId, now);
+    const due = await cardDue(scope, work, now);
     if (due && due <= now) {
       await raiseAddressMissing(scope, { jobId: work.jobId, by: BY, at: now });
       await again(true, null);
@@ -172,10 +172,41 @@ export async function runAddressCheck(
 }
 
 /** When Ben should have the card, read from the visit as it stands now. Null while it has no day. */
-async function cardDue(scope: BusinessScope, jobId: string, now: Date): Promise<Date | null> {
+async function cardDue(
+  scope: BusinessScope,
+  { jobId, checkoutId }: QueueJobPayload<'booking.address_check'>,
+  now: Date,
+): Promise<Date | null> {
+  // The sale survives a reassignment and predates the wider early-start request. A request alone
+  // no longer distinguishes Priority from an ordinary visit inside the cancellation period.
+  const { checkouts, events } = schema;
+  const [priority] = await scope.tx
+    .select({ id: events.id })
+    .from(checkouts)
+    .innerJoin(
+      events,
+      and(
+        eq(events.businessId, checkouts.businessId),
+        eq(events.subjectId, checkouts.quoteVersionId),
+        eq(events.subjectTable, 'quote_versions'),
+      ),
+    )
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.id, checkoutId),
+        eq(checkouts.jobId, jobId),
+        eq(events.type, 'quote_page.interaction'),
+        sql`${events.payload}->>'name' = 'way_chosen'`,
+        sql`${events.payload}->>'checkoutId' = ${checkoutId}`,
+        sql`${events.payload}->>'way' = 'priority'`,
+      ),
+    )
+    .limit(1);
+  if (priority) return now;
   const claim = await liveClaimOf(scope, jobId);
   const booking = await loadJobBooking(scope, jobId);
-  if (claim?.priorityThrough || claim?.earlyStartRequest || booking?.earlyStartRequest) return now;
+  if (claim?.priorityThrough) return now;
   const today = ukDay(now);
   const booked =
     booking?.status === 'confirmed' ? [...booking.days].sort().find((day) => day >= today) : undefined;

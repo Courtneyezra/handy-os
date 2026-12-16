@@ -6,6 +6,7 @@
 import '@testing-library/jest-dom/vitest';
 import '../test/dom';
 import {
+  EARLY_START_REQUEST,
   PRIVACY_NOTICE_PATH,
   QuotePageView,
   type QuoteCheckoutRequest,
@@ -452,6 +453,8 @@ describe('the customer’s quote', () => {
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
     expect(screen.queryByRole('button', { name: /pay £\d/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Morning/ }));
+    expect(screen.getByText(/^By paying,/).parentElement).toHaveTextContent(EARLY_START_REQUEST.wording);
+    expect(screen.queryByRole('checkbox')).toBeNull();
     expect(payButton()).toHaveTextContent('Book Wed 7 Oct · pay £69 deposit');
     expect(
       screen.getByText(/Books Wed 7 Oct, morning\. We keep it for you while you pay\./),
@@ -459,9 +462,26 @@ describe('the customer’s quote', () => {
 
     await user.click(payButton());
     expect(harness.checkouts).toEqual([
-      { day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' },
+      {
+        day: '2026-10-07',
+        slot: 'am',
+        paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
+      },
     ]);
     expect(harness.paid).toEqual([PAY_URL]);
+  });
+
+  it('asks nothing of a day after the cancellation period ends', async () => {
+    const user = userEvent.setup();
+    const harness = renderQuote([view({ earlyStartThrough: '2026-10-07' })]);
+    await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct' }));
+    expect(screen.queryByText(/^By paying,/)).toBeNull();
+    await user.click(payButton());
+    expect(harness.checkouts).toEqual([
+      { day: '2026-10-08', slot: 'full_day', paymentOption: 'deposit_then_balance' },
+    ]);
   });
 
   it('needs no second tap when the day has one part, and pays the deposit', async () => {
@@ -476,7 +496,13 @@ describe('the customer’s quote', () => {
     expect(screen.getByText('Balance £135 when the work is done.')).toBeInTheDocument();
     await user.click(payButton());
     expect(harness.checkouts).toEqual([
-      { day: '2026-10-08', slot: 'full_day', paymentOption: 'deposit_then_balance' },
+      {
+        day: '2026-10-08',
+        slot: 'full_day',
+        paymentOption: 'deposit_then_balance',
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
+      },
     ]);
   });
 
@@ -1566,7 +1592,15 @@ it('charges the API pay-in-full amount when selected', async () => {
   expect(payButton()).toHaveTextContent('pay £197.88 in full');
   expect(screen.getByText('Nothing left to pay.')).toBeInTheDocument();
   await user.click(payButton());
-  expect(harness.checkouts).toEqual([{ day: '2026-10-08', slot: 'full_day', paymentOption: 'pay_in_full' }]);
+  expect(harness.checkouts).toEqual([
+    {
+      day: '2026-10-08',
+      slot: 'full_day',
+      paymentOption: 'pay_in_full',
+      startWithinCancellationPeriod: true,
+      earlyStartVersion: 2,
+    },
+  ]);
 });
 
 it('offers a calendar download, configured call number and cancellation policy', () => {

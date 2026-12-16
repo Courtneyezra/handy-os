@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { notifyCustomerOfHandyman, receiveMessage, sendPicksCustomerNotice } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
+  EARLY_START_REQUEST,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePageView,
@@ -63,6 +64,12 @@ const WEB = 'https://app.handy.example.invalid';
 const SECRET = 'whsec_landlord_own_job_test_only';
 /** Friday 4 December 2026, 10:00 in the UK. */
 const NOW = new Date('2026-12-04T10:00:00Z');
+// The first available visits here fall inside the cancellation period on the landlord pay sheet.
+const sheetDeposit = {
+  paymentOption: 'deposit_then_balance',
+  startWithinCancellationPeriod: true,
+  earlyStartVersion: EARLY_START_REQUEST.version,
+};
 const BY = systemActor('landlord-own-job');
 const writing = { by: BY, createdFrom: 'staff' as const };
 const HOME = { latitude: 52.9254, longitude: -1.2155 };
@@ -622,7 +629,7 @@ describe("a landlord's own job on its price link", () => {
     const started = await post('bookInstant', job.token, {
       day: first!.day,
       slot: first!.slots[0],
-      paymentOption: 'deposit_then_balance',
+      ...sheetDeposit,
     });
     expect(started.status).toBe(200);
     const reference = QuoteCheckoutStarted.parse(await started.json())
@@ -646,7 +653,7 @@ describe("a landlord's own job on its price link", () => {
     const started = await post('bookInstant', job.token, {
       day: first!.day,
       slot: first!.slots[0],
-      paymentOption: 'deposit_then_balance',
+      ...sheetDeposit,
     });
     const reference = QuoteCheckoutStarted.parse(await started.json())
       .payUrl.split('/')
@@ -692,7 +699,7 @@ describe("a landlord's own job on its price link", () => {
         started = await post('bookInstant', token, {
           day: offered.day,
           slot,
-          paymentOption: 'deposit_then_balance',
+          ...sheetDeposit,
           ...extras,
         });
         if (

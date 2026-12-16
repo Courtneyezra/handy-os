@@ -54,7 +54,12 @@ async function fixture(index: number) {
       new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.checkout.replace(':token', quote.token)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' }),
+        body: JSON.stringify({
+          day: '2026-10-07',
+          slot: 'am',
+          paymentOption: 'deposit_then_balance',
+          startWithinCancellationPeriod: true,
+        }),
       }),
     );
   const ask = { partyId: history.partyId, verifiedBy: 'written' as const, by: ACTOR, now: NOW };

@@ -283,7 +283,14 @@ describe('the gift on the quote', () => {
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
     await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £72 deposit/ }));
     expect(asked.checkouts).toEqual([
-      { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'pm', gift: SEALANT },
+      {
+        paymentOption: 'deposit_then_balance',
+        day: '2026-10-09',
+        slot: 'pm',
+        gift: SEALANT,
+        startWithinCancellationPeriod: true,
+        earlyStartVersion: 2,
+      },
     ]);
   });
 

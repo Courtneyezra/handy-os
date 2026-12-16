@@ -21,6 +21,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { visitLines } from '../eitherOr';
 import {
+  advisedChoice,
+  asksEarlyStart,
+  type WayOffers,
   calendarDays,
   checkoutRequestFor,
   defaultChoice,
@@ -79,8 +82,11 @@ export interface ExpressChoice {
   extras: ChoiceExtras;
   /** What the choice saves against the standard price, for "You're saving £x". */
   savingPence: number;
-  earlyStart: boolean;
-  setEarlyStart: (ticked: boolean) => void;
+  /**
+   * The visit chosen can start inside the customer's 14-day cancellation period, so paying with
+   * the note makes their express request.
+   */
+  askEarlyStart: boolean;
   /** The two hours picked for the arrival window extra, and how to change them. */
   arrivalWindow: ArrivalWindowStart | null;
   setArrivalWindow: (start: ArrivalWindowStart | null) => void;
@@ -94,10 +100,10 @@ export interface ExpressChoice {
   priceFailed: string | null;
   /** What the price request failed with, for the page's own record of it. */
   priceError: unknown;
-  /** Everything Book needs is there: a visit, its price, and Priority's request where it applies. */
+  /** Everything Book needs is there: a visit, its price and any required arrival window. */
   ready: boolean;
   /** Why Book cannot go ahead yet, in the bar's few words. Null when it can. */
-  blocker: 'day' | 'early_start' | 'window' | 'pricing' | null;
+  blocker: 'day' | 'window' | 'pricing' | null;
   /** What the API is asked to book. Null until `ready`. */
   request: QuoteCheckoutRequest | null;
   /** Ask the API again after a refusal changed what stands. */
@@ -145,11 +151,8 @@ export interface ExpressChoiceOptions {
   presetDay: boolean;
   /** Which day that is. */
   dayPreset?: QuoteDayPreset;
-  /**
-   * The advised way's choice (`advisedChoice`), picked on arrival in either arm; null for the
-   * ordinary default, and undefined while the offers it is read from are still loading.
-   */
-  advised: VisitChoice | null | undefined;
+  /** Null for a named handyman's tiers, undefined while the instant offers are still loading. */
+  wayOffers: WayOffers | null | undefined;
   onGiftRefused: () => void;
   onOptionRefused: () => void;
 }
@@ -163,19 +166,21 @@ export function useExpressChoice({
   picked,
   presetDay,
   dayPreset = 'soonest_cheaper',
-  advised,
+  wayOffers,
   onGiftRefused,
   onOptionRefused,
 }: ExpressChoiceOptions): ExpressChoice {
   const viewTiers = quote.dateTiers;
+  const advice = view.express?.ways === 'three_ways' ? view.wayAdvice : undefined;
   const [choice, setChoice] = useState<VisitChoice>(
-    () => advised ?? (presetDay ? defaultChoice(viewTiers, view.dates, dayPreset) : { kind: 'none' }),
+    () =>
+      (wayOffers === undefined ? null : advisedChoice(advice, viewTiers, wayOffers, view.dates)) ??
+      (presetDay ? defaultChoice(viewTiers, view.dates, dayPreset) : { kind: 'none' }),
   );
   /** Whether the customer has chosen for themselves: after that the page never chooses for them. */
   const touched = useRef(false);
   const [chosenPaymentOption, setPaymentOption] = useState<PaymentOption>('deposit_then_balance');
   const paymentOption = view.checkout?.paymentOption ?? chosenPaymentOption;
-  const [earlyStart, setEarlyStart] = useState(false);
   const [arrivalWindow, setArrivalWindow] = useState<ArrivalWindowStart | null>(null);
 
   // The welcome gift stays on the visit while the jobs kept come to its floor; below it, it waits.
@@ -237,6 +242,7 @@ export function useExpressChoice({
       : repriced && choicePrice.data?.dates
         ? choicePrice.data.dates
         : view.dates;
+  const advised = wayOffers === undefined ? undefined : advisedChoice(advice, tiers, wayOffers, dates);
   const liveTier = tierId ? tierNamed(tiers, tierId) : null;
 
   // A choice the diary no longer offers is no choice. Until the customer chooses for themselves the
@@ -255,8 +261,9 @@ export function useExpressChoice({
       return;
     }
     if (!touched.current && advised === undefined) return;
-    if (!touched.current && (advised || presetDay)) {
-      const standing = advised ?? defaultChoice(tiers, dates, dayPreset);
+    if (!touched.current) {
+      const standing: VisitChoice =
+        advised ?? (presetDay ? defaultChoice(tiers, dates, dayPreset) : { kind: 'none' });
       if (JSON.stringify(standing) !== JSON.stringify(choice)) setChoice(standing);
       return;
     }
@@ -411,27 +418,31 @@ export function useExpressChoice({
       : 0);
   const parts: PriceParts = { ...unstepped, stepPence };
   const rows = priceRows(parts, shownChoice);
-  const extras: ChoiceExtras = { paymentOption, declined, gift: activeGift, options, arrivalWindow };
+  const extras: ChoiceExtras = {
+    paymentOption,
+    declined,
+    gift: activeGift,
+    options,
+    earlyStartThrough: view.earlyStartThrough ?? null,
+    arrivalWindow,
+  };
   const windowOwed = options.includes('arrival_window') && windowFor(choice, extras) === null;
 
+  const askEarlyStart = asksEarlyStart(choice, extras.earlyStartThrough);
   const blocker: ExpressChoice['blocker'] =
     choice.kind === 'none'
       ? 'day'
-      : tierOfChoice(choice, viewTiers) === 'priority' && !earlyStart
-        ? 'early_start'
-        : windowOwed
-          ? 'window'
-          : due === null || pricing || failed
-            ? 'pricing'
-            : null;
+      : windowOwed
+        ? 'window'
+        : due === null || pricing || failed
+          ? 'pricing'
+          : null;
   const ready = blocker === null && !view.checkout;
   const request = ready ? checkoutRequestFor(choice, tiers, extras) : null;
 
   const choose = useCallback((next: VisitChoice) => {
     touched.current = true;
     setChoice(next);
-    if (next.kind !== 'priority' && next.kind !== 'priority_48h' && next.kind !== 'today')
-      setEarlyStart(false);
   }, []);
   const refetchChoice = choicePrice.refetch;
   const refetchDay = dayPrice.refetch;
@@ -473,8 +484,7 @@ export function useExpressChoice({
     parts,
     linePrices: pricing || failed ? null : linePrices,
     extras,
-    earlyStart,
-    setEarlyStart,
+    askEarlyStart,
     arrivalWindow,
     setArrivalWindow,
     activeGift,

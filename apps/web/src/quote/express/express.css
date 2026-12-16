@@ -1045,24 +1045,16 @@ a.ex-book {
 .ex-flex-day:disabled {
   opacity: 0.5;
 }
-.ex-consent {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 12px;
+.ex-early-start {
+  width: 100%;
+  margin: 0;
   font-size: 12px;
   line-height: 1.4;
-  background: color-mix(in srgb, var(--amber-500) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--amber-500) 40%, transparent);
-  color: var(--amber-100);
+  color: var(--slate-600);
 }
-.ex-consent input {
-  flex-shrink: 0;
-  width: 18px;
-  height: 18px;
-  margin-top: 1px;
-  accent-color: var(--quote-green);
+.ex-early-start strong {
+  color: var(--ex-ink);
+  font-weight: 600;
 }
 .ex-group {
   display: flex;
@@ -1229,7 +1221,6 @@ a.ex-book {
 .ex-sheet-main > .ex-visit {
   animation-delay: 0s;
 }
-.ex-sheet-main > .ex-consent,
 .ex-sheet-main > .ex-receipt {
   animation-delay: 0.08s;
 }
@@ -1561,10 +1552,10 @@ a.ex-book {
   font-size: 16px;
   border-radius: 14px;
 }
-/* With the device's wallet: its button first, the card beneath it as the quieter way. */
-.ex-sheet-foot[data-wallet='true'] {
+.ex-sheet-foot:not(.ex-checkout-foot) {
   flex-wrap: wrap;
 }
+/* With the device's wallet: its button first, the card beneath it as the quieter way. */
 .ex-sheet-foot[data-wallet='true'] .ex-foot-pay {
   flex-basis: 100%;
   display: flex;
