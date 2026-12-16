@@ -1,5 +1,6 @@
 import { Check, X } from 'lucide-react';
 import { useLanding } from './context';
+import { GUARANTEE_SHORT } from './guarantee';
 import type { Segment } from './segment-switcher';
 
 const COMPARISONS: Record<Segment, { title: string; rows: [without: string, withUs: string][] }> = {
@@ -9,7 +10,7 @@ const COMPARISONS: Record<Segment, { title: string; rows: [without: string, with
       ['2-3 week wait', 'Booked this week'],
       ['Left guessing', 'Photo updates as we go'],
       ['Mess left behind', "Spotless when we're done"],
-      ['No comeback if it fails', '90-day guarantee'],
+      ['No comeback if it fails', GUARANTEE_SHORT],
     ],
   },
   rentals: {

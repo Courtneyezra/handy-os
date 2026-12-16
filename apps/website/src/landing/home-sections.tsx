@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { City } from './config';
 import { useLanding, whatsappUrl } from './context';
+import { GUARANTEE_SHORT } from './guarantee';
 import afterPhoto from './images/after.webp';
 import beforePhoto from './images/before.webp';
 import bathroom from './images/craig-bathroom.webp';
@@ -77,7 +78,7 @@ export function TeamSection() {
 
         <div className="max-w-4xl mx-auto">
           <div className="flex flex-wrap justify-center gap-2.5 mb-8">
-            {['DBS-checked', '£2M insured', '90-day guarantee'].map((badge) => (
+            {['DBS-checked', '£2M insured', GUARANTEE_SHORT].map((badge) => (
               <span
                 key={badge}
                 className="inline-flex items-center gap-1.5 rounded-full bg-slate-700/70 border border-slate-600 px-3.5 py-1.5 text-sm font-medium text-white/90"
@@ -436,7 +437,7 @@ const PROMISES = [
   { Icon: Clock, title: 'We turn up when we say', text: 'Or your deposit back, no quibble.' },
   { Icon: CheckCircle, title: 'The price we quote is the price', text: 'Agreed up front. No hidden extras.' },
   { Icon: Shield, title: '£2M insured, DBS-checked', text: 'A safe, vetted pro in your home.' },
-  { Icon: Star, title: 'Not right? We come back free', text: '90-day guarantee on every job.' },
+  { Icon: Star, title: 'Not right? We come back free', text: `${GUARANTEE_SHORT} on every job.` },
 ];
 
 export function PromisesSection() {

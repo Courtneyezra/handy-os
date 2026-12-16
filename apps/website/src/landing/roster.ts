@@ -1,3 +1,4 @@
+import { GUARANTEE_SHORT } from './guarantee';
 import bezentAvatar from './images/bezent-avatar-1.webp';
 import bezentPortrait from './images/bezent-banner.webp';
 import courtneeAvatar from './images/courtnee-avatar-1.webp';
@@ -15,7 +16,12 @@ export const ROSTER = [
   { name: 'Craig', avatar: craigAvatar, portrait: craigPortrait, line: '214 jobs completed', rated: true },
   { name: 'Joe', avatar: joePortrait, portrait: joePortrait, line: 'vetted, DBS-checked', rated: true },
   { name: 'Emile', avatar: emileAvatar, portrait: emilePortrait, line: 'DBS-checked · £2M insured' },
-  { name: 'Courtnee', avatar: courtneeAvatar, portrait: courtneePortrait, line: 'Vetted · 90-day guarantee' },
+  {
+    name: 'Courtnee',
+    avatar: courtneeAvatar,
+    portrait: courtneePortrait,
+    line: `Vetted · ${GUARANTEE_SHORT}`,
+  },
   { name: 'Neil', avatar: neilAvatar, portrait: neilPortrait, line: '£2M insured · guaranteed work' },
   { name: 'Bezent', avatar: bezentAvatar, portrait: bezentPortrait, line: 'DBS-checked · fully vetted' },
 ];
