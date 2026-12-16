@@ -641,9 +641,14 @@ describe('money taken for a month no longer owed', () => {
 });
 
 describe('reminders', () => {
-  it('go in the 6th month, before the first year ends and every six months after, once each', async () => {
+  it('sends the first-year reminder seven days early, and the other reminders once each (HAO-568)', async () => {
     const plan = await aPlan(1);
     for (let month = 1; month <= 24; month += 1) {
+      if (month === 11) {
+        await clock(plan, '2027-08-30');
+        await clock(plan, '2027-08-31');
+        await clock(plan, '2027-08-31');
+      }
       const day = new Date(Date.UTC(2026, 9 + month, 7)).toISOString().slice(0, 10);
       await clock(plan, day);
       await clock(plan, day);
@@ -652,7 +657,7 @@ describe('reminders', () => {
       "select to_char(run_at, 'YYYY-MM-DD') as day from queue.jobs where business_id = $1 and type = 'landlord_plan.notice' and payload->>'notice' = 'reminder' order by run_at",
       [business.businessId],
     );
-    expect(queued.map((row) => row.day)).toEqual(['2027-04-07', '2027-09-07', '2028-04-07', '2028-10-07']);
+    expect(queued.map((row) => row.day)).toEqual(['2027-04-07', '2027-08-31', '2028-04-07', '2028-10-07']);
   });
 });
 
