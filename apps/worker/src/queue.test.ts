@@ -128,6 +128,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'checkout.cancel_payment': note,
     'invoice.remind': note,
     'feed.post_job': note,
+    'agreed_pay.backfill': note,
     'invoice.present': note,
     'call.recording.store': note,
     'call.summarise': note,

@@ -42,6 +42,7 @@ import {
   type DocumentStore,
   type PaymentProvider,
   type PayoutProvider,
+  backfillAgreedPay,
 } from '@handy-os/money';
 import {
   chaseFoundWork,
@@ -802,6 +803,8 @@ export function queueHandlers({
       weeklyMeasuringAgent(db, { businessId: work.businessId }, now, work.payload.runOn),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
+    'agreed_pay.backfill': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) => backfillAgreedPay(scope, now)),
     // A quoted job's post is made as its price page goes out: one with nothing to book there is Ben's.
     'feed.post_job': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, async (scope) => {

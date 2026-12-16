@@ -39,7 +39,9 @@ import {
   type ImageVariants,
   type HomeRecapSnapshot,
   ACTOR_PATTERN,
+  AGREED_PAY_BASES,
   ASSIGNMENT_ROLES,
+  PAY_RULES,
   BOOKING_MOVE_KINDS,
   BOOKING_MOVE_REASONS,
   BOOKING_RELEASE_REASONS,
@@ -1114,6 +1116,64 @@ export const assignments = pgTable(
       .where(sql`${t.role} = 'lead' and ${t.releasedAt} is null`),
     oneOf('assignments_role_check', t.role, ASSIGNMENT_ROLES),
     check('assignments_released_check', sql`(${t.releasedAt} is null) = (${t.releasedReason} is null)`),
+  ],
+);
+
+/**
+ * The pay a handyman agreed to take a job at, written once when the job became his and again when
+ * the customer approved a new quote version while he held it. Worked out fresh from the approved
+ * version, never copied from another handyman's row. Released rows stay as history. The state
+ * (owed, sending, paid) is read from the payout and the ledger, never stored here.
+ * Pence and the version's own pay rule only: no hourly pay, and materials are repaid at cost outside it.
+ */
+export const agreedPay = pgTable(
+  'agreed_pay',
+  {
+    id: id(),
+    businessId: businessId(),
+    assignmentId: uuid('assignment_id').notNull(),
+    jobId: uuid('job_id').notNull(),
+    contractorPartyId: uuid('contractor_party_id').notNull(),
+    quoteVersionId: uuid('quote_version_id').notNull(),
+    /** His pay for the work the customer kept, by the version's own rule, before the route band and the gift. */
+    labourPence: integer('labour_pence').notNull(),
+    /** Pick a Day's route band the booking charged, net of its VAT. */
+    routeBandPence: integer('route_band_pence').notNull().default(0),
+    /** His pay for the welcome gift's visit time. */
+    giftPence: integer('gift_pence').notNull().default(0),
+    basis: text('basis', { enum: AGREED_PAY_BASES }).notNull(),
+    /** Which rule of the version worked it out, and that rule's own version (the pay tiers' version; 0 for a card or a share). */
+    payRule: text('pay_rule', { enum: PAY_RULES }).notNull(),
+    payRuleVersion: integer('pay_rule_version').notNull().default(0),
+    agreedAt: at('agreed_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'agreed_pay_assignment_fk',
+      [t.businessId, t.assignmentId],
+      [assignments.businessId, assignments.id],
+    ),
+    within('agreed_pay_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'agreed_pay_contractor_party_fk',
+      [t.businessId, t.contractorPartyId],
+      [parties.businessId, parties.id],
+    ),
+    within(
+      'agreed_pay_quote_version_fk',
+      [t.businessId, t.quoteVersionId],
+      [quoteVersions.businessId, quoteVersions.id],
+    ),
+    unique('agreed_pay_assignment_version_key').on(t.businessId, t.assignmentId, t.quoteVersionId),
+    index('agreed_pay_job_idx').on(t.businessId, t.jobId),
+    oneOf('agreed_pay_basis_check', t.basis, AGREED_PAY_BASES),
+    oneOf('agreed_pay_rule_check', t.payRule, PAY_RULES),
+    check(
+      'agreed_pay_pence_check',
+      sql`${t.labourPence} >= 0 and ${t.routeBandPence} >= 0 and ${t.giftPence} >= 0 and ${t.payRuleVersion} >= 0`,
+    ),
   ],
 );
 

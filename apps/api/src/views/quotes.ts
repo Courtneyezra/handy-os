@@ -10,6 +10,7 @@
  */
 import { OPEN_QUESTION_IMPACTS, exceptionKey, type HandymanQuoteView } from '@handy-os/contracts';
 import { openException } from '@handy-os/desk';
+import { liveAgreedPayOf } from '@handy-os/money';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { allowedMinutes, stepMinutesFor } from '@handy-os/domain';
 import {
@@ -209,7 +210,10 @@ export async function quoteForHandyman(
     editable: draft,
     pendingDecision: quote.held !== null,
     linkSent: current.status === 'approved' && (await quoteLinkWasSent(scope, current.id)),
-    payPence: payOf(current, settings.handymanLabourSharePercent),
+    // Once a handyman holds the job his pay is the figure he agreed; before that, the quote's.
+    payPence:
+      (await liveAgreedPayOf(scope, jobId))?.totalPence ??
+      payOf(current, settings.handymanLabourSharePercent),
     customerVersion: { detail: presentation.detail, leadWith: presentation.leadWith },
     welcomeGift: gift !== null,
     withoutMedia: (await mediaAtQuote(scope, jobId, null)).withoutMedia,

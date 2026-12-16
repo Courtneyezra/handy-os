@@ -133,6 +133,7 @@ import {
 import {
   closeCheckoutsOfVersion,
   noteReplacedPaidVersion,
+  reviseAgreedPay,
   pricedLinesOfQuote,
   type PaymentTerms,
 } from '@handy-os/money';
@@ -1176,6 +1177,12 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       payload: { ...summary, depositPence: v.depositPence, envelope: v.envelope?.check ?? 'inside' },
       idempotencyKey: v.idempotencyKey,
       ...about,
+    });
+    await reviseAgreedPay(scope, {
+      jobId: v.jobId,
+      quoteVersionId: v.id,
+      by: v.approvedBy ?? v.createdBy,
+      at: v.at ?? new Date(),
     });
   } else if (v.status === 'offered') {
     // Extra work inside his time steps. Offered, not approved: the customer accepts it first.
@@ -4452,6 +4459,7 @@ async function approveOrEditInScope(
     });
     await markLinesApproved(scope, base.id, by, base.jobId);
     await reviewSkuDraft(scope, base, 'approved', by, now);
+    await reviseAgreedPay(scope, { jobId: base.jobId, quoteVersionId: base.id, by, at: now });
     const { held } = await liveVersions(scope, base.quoteId);
     if (held) {
       await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
@@ -5173,6 +5181,7 @@ export async function decideHeldQuote(
         dedupeKey: `quote.flex_refresh:${held.id}:approved`,
       });
     await markLinesApproved(scope, held.id, by, held.jobId);
+    await reviseAgreedPay(scope, { jobId: held.jobId, quoteVersionId: held.id, by, at: new Date() });
     await resolveException(scope, {
       key: exceptionKey.outsideGuardrails(held.id),
       resolution: 'approved',
@@ -5467,6 +5476,7 @@ export async function acceptOfferedWithin(
       });
     }
   }
+  await reviseAgreedPay(scope, { jobId: version.jobId, quoteVersionId: version.id, by, at: new Date() });
   return offeredDecision(version, 'approved');
 }
 

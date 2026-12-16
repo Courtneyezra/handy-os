@@ -88,6 +88,7 @@ import {
   memoryObjectStore,
   postJobToFeed,
   runDayMove,
+  suggestedDay,
   raiseIfNothingToBook,
   sendGapAsk,
   sendAvailabilityNotice,
@@ -114,7 +115,9 @@ import {
   QUOTE_LINK_RETRY_DELAY_MS,
   tagJobWithOffer,
 } from '@handy-os/quoting';
-import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
+import { liveAgreedPayOf, payoutLines, pricedLinesOfQuote } from '@handy-os/money';
+import { handymanWork } from './views/handyman';
+import { quoteForHandyman } from './views/quotes';
 import {
   capacityOverDays,
   holdSlot,
@@ -1147,6 +1150,27 @@ describe('the offer’s gift under customer picks', () => {
       [jobId],
     );
     expect(Math.abs(Number(gifts!.pence))).toBeGreaterThan(0);
+
+    // One figure for the handyman on every screen: the pay he agreed, with the gift's pay in it.
+    const handyman = booking!.handyman;
+    const agreed = await scoped((scope) => liveAgreedPayOf(scope, jobId));
+    expect(agreed).toMatchObject({ contractorPartyId: handyman, basis: 'assigned' });
+    expect(agreed!.giftPence).toBeGreaterThan(0);
+    expect(agreed!.totalPence).toBe(agreed!.labourPence + agreed!.routeBandPence + agreed!.giftPence);
+    const now = new Date();
+    expect((await scoped((scope) => quoteForHandyman(scope, handyman, jobId)))?.payPence).toBe(
+      agreed!.totalPence,
+    );
+    const work = await scoped((scope) => handymanWork(scope, handyman));
+    const onWork = [
+      ...(work.booked ?? []),
+      ...work.quoted,
+      ...(work.verifying ?? []),
+      ...(work.completed ?? []),
+    ].find((card) => card.jobId === jobId);
+    expect(onWork?.pay?.approvedPayPence).toBe(agreed!.totalPence);
+    const day = await scoped((scope) => suggestedDay(scope, handyman, now));
+    expect(day.stops.find((stop) => stop.jobId === jobId)?.payPence).toBe(agreed!.totalPence);
   }, 300_000);
 });
 

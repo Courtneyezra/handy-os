@@ -667,11 +667,21 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         decision: item.payoutId ? 'Should this payout stand?' : 'Check this job’s money',
         facts: [
           {
-            label: item.check === 'refund_after_payout' ? 'Allowed back' : 'Came in',
+            label:
+              item.check === 'refund_after_payout'
+                ? 'Allowed back'
+                : item.check === 'pay_differs_from_agreed'
+                  ? 'Agreed pay'
+                  : 'Came in',
             value: poundsLabel(item.expectedPence),
           },
           {
-            label: item.check === 'refund_after_payout' ? 'Refunded' : 'Paid out',
+            label:
+              item.check === 'refund_after_payout'
+                ? 'Refunded'
+                : item.check === 'pay_differs_from_agreed'
+                  ? 'Quote works out'
+                  : 'Paid out',
             value: poundsLabel(item.actualPence),
           },
           { label: 'Gap', value: poundsLabel(Math.abs(item.actualPence - item.expectedPence)) },

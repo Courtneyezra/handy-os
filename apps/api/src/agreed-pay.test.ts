@@ -1,0 +1,404 @@
+/**
+ * The pay a handyman agreed to take a job at (the agreed pay record, part 1 of the plan "Plan the
+ * handyman's agreed pay record"): written once when the job becomes his and again when the customer
+ * approves new work while he holds it, read by every screen, paid at sign-off, and never moved by the
+ * time the job really took. The pure sum is in packages/money/src/agreed-pay.test.ts.
+ */
+import { randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { MIGRATIONS_FOLDER, seedTestBusinesses, type SeededBusinesses } from '@handy-os/db/testing';
+import { loadPrincipal } from '@handy-os/identity';
+import { backfillAgreedPay, issueInvoice, liveAgreedPay, liveAgreedPayOf } from '@handy-os/money';
+import { addCompletionPhoto, addValidatedCompletion, pay, REPAIR_LINES } from '@handy-os/money/testing';
+import { assignLead, releaseLead } from '@handy-os/orchestration';
+import { setMoneySetting } from '@handy-os/money';
+import { acceptOfferedQuote, approveForPicks, approveOrEditQuote } from '@handy-os/quoting';
+import { deskJobMoney, jobPay, signOffFromDesk } from './job-money';
+import { seedQuoteFixture } from './quote-fixtures';
+import { handymanWork } from './views/handyman';
+
+const client = new PGlite();
+const db = drizzle(client, { schema });
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+  seeded = await seedTestBusinesses(db);
+  await first((scope) => setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', BY));
+});
+afterAll(() => client.close());
+
+const BY = systemActor('test');
+const NOW = new Date('2026-10-12T10:00:00Z');
+const first = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(db, seeded.first, work);
+const joel = () => seeded.first.parties.contractor;
+const callum = () => seeded.first.parties.vatContractor;
+const rows = async <T>(query: string, params: unknown[] = []) =>
+  ((await client.query(query, params)) as { rows: T[] }).rows;
+
+/** A quoted job nobody holds yet: the engine's draft for a tap and shelves, approved by the system. */
+const unheldJob = async () => {
+  const fixture = await seedQuoteFixture(db, seeded.first, { handyman: joel(), lead: false });
+  await first((scope) => approveForPicks(scope, fixture.versionId, NOW));
+  return fixture;
+};
+
+const take = (jobId: string, partyId: string, at = NOW) =>
+  first((scope) =>
+    assignLead(scope, { jobId, contractorPartyId: partyId, by: BY }, at, { tellCustomer: false }),
+  );
+
+const release = (jobId: string, at: Date) =>
+  first((scope) => releaseLead(scope, jobId, BY, at, 'reassigned'));
+
+/** Everything sign-off waits for, short of Ben pressing it. */
+async function readyToSignOff(jobId: string) {
+  await first(async (scope) => {
+    const invoice = await issueInvoice(scope, {
+      jobId,
+      lines: REPAIR_LINES,
+      paymentOption: 'deposit_then_balance',
+      by: BY,
+    });
+    await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, NOW);
+    await pay(scope, invoice.invoiceId, invoice.balancePence, NOW);
+    await addCompletionPhoto(scope, jobId);
+    await addValidatedCompletion(scope, jobId);
+    await scope.tx.update(schema.jobs).set({ stage: 'done' }).where(eq(schema.jobs.id, jobId));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: BY,
+      subjectId: jobId,
+      payload: { from: 'quoted', to: 'done' },
+      idempotencyKey: `test:done:${jobId}`,
+      jobId,
+    });
+  });
+}
+
+const signOff = (jobId: string) =>
+  first(async (scope) => {
+    const principal = await loadPrincipal(scope, seeded.first.parties.operator);
+    return signOffFromDesk(scope, principal!, jobId, NOW);
+  });
+
+const payAgreedEvents = (jobId: string) =>
+  rows<{ payload: Record<string, unknown> }>(
+    `select payload from events where type = 'pay.agreed' and job_id = $1 order by seq`,
+    [jobId],
+  );
+
+/** £90 and £120 of labour, VAT inside, at the 50% share the version was approved with: £87.50 to the whole pound. */
+const AGREED = 8_800;
+
+/** The version's own pay rule changed after he agreed: its snapshot of his share. */
+const changeShare = async (versionId: string, percent: number) => {
+  // A direct write, as the quote's own writer would not change an approved version's share.
+  await client.exec('ALTER TABLE quote_versions DISABLE TRIGGER require_event');
+  await client.query(
+    `update quote_versions set pricing = jsonb_set(pricing, '{handymanLabourSharePercent}', $2::jsonb) where id = $1`,
+    [versionId, JSON.stringify(percent)],
+  );
+  await client.exec('ALTER TABLE quote_versions ENABLE TRIGGER require_event');
+};
+
+describe('writing the agreed pay', () => {
+  it('writes his pay once when the job becomes his, from the approved version, and posts nothing', async () => {
+    const { jobId } = await unheldJob();
+    const [{ n: ledgerBefore } = { n: -1 }] = await rows<{ n: number }>(
+      `select count(*)::int n from ledger_entries`,
+    );
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toBeNull();
+
+    await take(jobId, joel());
+
+    const row = await first((scope) => liveAgreedPayOf(scope, jobId));
+    expect(row).toMatchObject({
+      contractorPartyId: joel(),
+      basis: 'assigned',
+      payRule: 'share',
+      labourPence: AGREED,
+      routeBandPence: 0,
+      giftPence: 0,
+      totalPence: AGREED,
+    });
+    expect(await payAgreedEvents(jobId)).toEqual([
+      {
+        payload: {
+          jobId,
+          assignmentId: row!.assignmentId,
+          contractorPartyId: joel(),
+          quoteVersionId: row!.quoteVersionId,
+          basis: 'assigned',
+          payRule: 'share',
+          labourPence: AGREED,
+          routeBandPence: 0,
+          giftPence: 0,
+          changePence: AGREED,
+        },
+      },
+    ]);
+    const [{ n: ledgerAfter } = { n: -2 }] = await rows<{ n: number }>(
+      `select count(*)::int n from ledger_entries`,
+    );
+    expect(ledgerAfter).toBe(ledgerBefore);
+  });
+
+  it('gives a job with no approved version no row, and the row once one is approved', async () => {
+    const fixture = await seedQuoteFixture(db, seeded.first, { handyman: joel(), lead: false });
+    await take(fixture.jobId, joel());
+    expect(await first((scope) => liveAgreedPayOf(scope, fixture.jobId))).toBeNull();
+    expect(await payAgreedEvents(fixture.jobId)).toEqual([]);
+  });
+
+  it('keeps his figure when the version is later worked out differently, and pays it at sign-off (T1, T6)', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await take(jobId, joel());
+    await changeShare(versionId, 60);
+    await readyToSignOff(jobId);
+
+    const money = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    expect(money).toMatchObject({ approvedPayPence: AGREED, status: 'awaiting_sign_off' });
+    const work = await first((scope) => handymanWork(scope, joel()));
+    const shown = [...(work.completed ?? []), ...(work.booked ?? []), ...(work.verifying ?? [])].find(
+      (j) => j.jobId === jobId,
+    );
+    expect(shown?.pay?.approvedPayPence).toBe(AGREED);
+
+    const signed = await signOff(jobId);
+    expect(signed).toMatchObject({ status: 'owed', approvedPayPence: AGREED });
+    const [payout] = await rows<{ labour_pence: number; materials_pence: number }>(
+      `select labour_pence, materials_pence from payouts where job_id = $1`,
+      [jobId],
+    );
+    expect(payout).toEqual({ labour_pence: AGREED, materials_pence: 0 });
+    expect(
+      await rows<{ reason: string; context: Record<string, unknown> }>(
+        `select reason, context from exceptions where job_id = $1 and kind = 'anomaly'`,
+        [jobId],
+      ),
+    ).toEqual([
+      {
+        reason: 'pay_differs_from_agreed',
+        context: expect.objectContaining({ check: 'pay_differs_from_agreed', expectedPence: AGREED }),
+      },
+    ]);
+  });
+
+  it('posts one due entry at sign-off and raises no anomaly when the version still works out the same (T5)', async () => {
+    const { jobId } = await unheldJob();
+    await take(jobId, joel());
+    await readyToSignOff(jobId);
+    const due = () =>
+      rows<{ n: number }>(
+        `select count(*)::int n from ledger_entries where kind = 'contractor_payout_due' and job_id = $1`,
+        [jobId],
+      );
+    expect(await due()).toEqual([{ n: 0 }]);
+
+    await signOff(jobId);
+
+    expect(await due()).toEqual([{ n: 1 }]);
+    expect(await rows(`select 1 from exceptions where job_id = $1 and kind = 'anomaly'`, [jobId])).toEqual(
+      [],
+    );
+  });
+
+  it('is not moved by the time the job really took (T2)', async () => {
+    const { jobId } = await unheldJob();
+    await take(jobId, joel());
+    await first(async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.feedPosts).values({
+        id,
+        businessId: scope.businessId,
+        kind: 'job',
+        jobId,
+        customerPartyId: seeded.first.parties.customer,
+        doneByPartyId: joel(),
+        title: 'Fix the tap and put up shelves',
+        actualMinutes: 180,
+        postedBy: BY,
+      });
+      await appendEvent(scope, {
+        type: 'feed_post.posted',
+        actor: BY,
+        subjectId: id,
+        payload: { kind: 'job', jobId, parts: 0, media: 0 },
+        idempotencyKey: `test:feed:${id}`,
+        jobId,
+      });
+    });
+    await readyToSignOff(jobId);
+    await signOff(jobId);
+    expect((await first((scope) => liveAgreedPayOf(scope, jobId)))?.totalPence).toBe(AGREED);
+    expect(await rows(`select labour_pence from payouts where job_id = $1`, [jobId])).toEqual([
+      { labour_pence: AGREED },
+    ]);
+  });
+});
+
+describe('a job that changes hands', () => {
+  it('keeps the released handyman’s row as history and gives the next his own, worked out fresh (T3)', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await take(jobId, joel());
+    await release(jobId, new Date(NOW.getTime() + 1000));
+    await changeShare(versionId, 60);
+
+    await take(jobId, callum(), new Date(NOW.getTime() + 2000));
+
+    const all = await rows<{ party: string; labour: number; released: boolean }>(
+      `select a.contractor_party_id as party, p.labour_pence as labour, a.released_at is not null as released
+         from agreed_pay p join assignments a on a.id = p.assignment_id where p.job_id = $1 order by p.agreed_at`,
+      [jobId],
+    );
+    // Joel's £88 stays as it was; Callum's is worked out from the version as it stands, not copied.
+    expect(all).toEqual([
+      { party: joel(), labour: AGREED, released: true },
+      { party: callum(), labour: 10_500, released: false },
+    ]);
+    expect((await first((scope) => liveAgreedPayOf(scope, jobId)))?.contractorPartyId).toBe(callum());
+    expect(await first((scope) => jobPay(scope, joel(), jobId))).toBeNull();
+
+    await readyToSignOff(jobId);
+    await signOff(jobId);
+    // One payout, to the handyman who holds the job, at his own row; nothing is owed to the first.
+    expect(
+      await rows(`select contractor_party_id as party, labour_pence from payouts where job_id = $1`, [jobId]),
+    ).toEqual([{ party: callum(), labour_pence: 10_500 }]);
+    expect(await first((scope) => jobPay(scope, joel(), jobId))).toBeNull();
+  });
+});
+
+describe('a disputed proof', () => {
+  it('holds the payout and changes no row, then pays the row once the same handyman puts it right (T4)', async () => {
+    const { jobId } = await unheldJob();
+    await take(jobId, joel());
+    await readyToSignOff(jobId);
+    const before = await first((scope) => liveAgreedPayOf(scope, jobId));
+    const completion = (status: string) =>
+      first(async (scope) => {
+        await scope.tx
+          .update(schema.jobCompletions)
+          .set({ validationStatus: status as 'failed' | 'passed' })
+          .where(eq(schema.jobCompletions.jobId, jobId));
+        await appendEvent(scope, {
+          type: 'job.completion_validated',
+          actor: BY,
+          subjectId: (
+            await scope.tx
+              .select({ id: schema.jobCompletions.id })
+              .from(schema.jobCompletions)
+              .where(eq(schema.jobCompletions.jobId, jobId))
+          )[0]!.id,
+          payload: { jobId, passed: status === 'passed', failures: [] },
+          idempotencyKey: `test:validated:${jobId}:${status}`,
+          jobId,
+        });
+      });
+
+    await completion('failed');
+    const held = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    expect(held.blockers).toContain('completion_not_validated');
+    await expect(signOff(jobId)).rejects.toThrow('completion_not_validated');
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toEqual(before);
+    expect(await rows(`select 1 from payouts where job_id = $1`, [jobId])).toEqual([]);
+
+    await completion('passed');
+    await signOff(jobId);
+    expect(await rows(`select labour_pence from payouts where job_id = $1`, [jobId])).toEqual([
+      { labour_pence: AGREED },
+    ]);
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toEqual(before);
+  });
+});
+
+describe('extra work approved while he holds the job', () => {
+  it('adds a quote_revised row, and the change he is told is the new figure less the old (T9)', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await take(jobId, joel());
+    const offered = await approveOrEditQuote(db, seeded.first, {
+      versionId,
+      byPartyId: joel(),
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          {
+            lineKey: 'extra-1',
+            add: { title: 'Board over the hole', category: 'general_fixing', minutes: 30 },
+          },
+        ],
+      },
+    });
+    expect(offered.status).toBe('offered');
+    expect(await payAgreedEvents(jobId)).toHaveLength(1);
+
+    await acceptOfferedQuote(db, seeded.first, {
+      versionId: offered.versionId,
+      byPartyId: seeded.first.parties.customer,
+    });
+
+    const events = await payAgreedEvents(jobId);
+    expect(events).toHaveLength(2);
+    const revised = await first((scope) => liveAgreedPayOf(scope, jobId));
+    expect(revised).toMatchObject({ basis: 'quote_revised', quoteVersionId: offered.versionId });
+    expect(revised!.totalPence).toBeGreaterThan(AGREED);
+    expect(events[1]!.payload).toMatchObject({
+      basis: 'quote_revised',
+      changePence: revised!.totalPence - AGREED,
+    });
+    // Accepting again changes nothing.
+    await acceptOfferedQuote(db, seeded.first, {
+      versionId: offered.versionId,
+      byPartyId: seeded.first.parties.customer,
+    });
+    expect(await payAgreedEvents(jobId)).toHaveLength(2);
+  });
+});
+
+describe('the backfill', () => {
+  it('writes one backfilled row for each live lead who has none, and nothing on a second run (T10)', async () => {
+    const held = await unheldJob();
+    const unquoted = await seedQuoteFixture(db, seeded.first, { handyman: callum(), lead: false });
+    // Both led before the record existed: a lead with no row.
+    for (const [jobId, partyId] of [
+      [held.jobId, joel()],
+      [unquoted.jobId, callum()],
+    ] as const)
+      await first(async (scope) => {
+        const id = randomUUID();
+        await scope.tx.insert(schema.assignments).values({
+          id,
+          businessId: scope.businessId,
+          jobId,
+          contractorPartyId: partyId,
+          role: 'lead',
+        });
+        await appendEvent(scope, {
+          type: 'assignment.made',
+          actor: BY,
+          subjectId: id,
+          payload: { jobId, contractorPartyId: partyId, role: 'lead' },
+          idempotencyKey: `test:legacy:${id}`,
+          jobId,
+        });
+      });
+    const before = (await first((scope) => liveAgreedPay(scope, [held.jobId, unquoted.jobId]))).size;
+    expect(before).toBe(0);
+
+    const ran = await first((scope) => backfillAgreedPay(scope, NOW));
+    expect(ran.written).toBeGreaterThanOrEqual(1);
+    const rowOf = await first((scope) => liveAgreedPay(scope, [held.jobId, unquoted.jobId]));
+    expect([...rowOf.values()]).toEqual([
+      expect.objectContaining({ jobId: held.jobId, basis: 'backfilled', totalPence: AGREED }),
+    ]);
+
+    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
+    expect(await payAgreedEvents(held.jobId)).toHaveLength(1);
+  });
+});

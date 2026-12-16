@@ -11,6 +11,7 @@
  * sells the job as principal and the handyman is its self-employed subcontractor. README.md has the
  * assumption, what rests on it, and the agent/marketplace model kept as a documented fallback.
  */
+export * from './agreed-pay';
 export * from './agreement';
 export * from './anomalies';
 export * from './balance';

@@ -38,13 +38,13 @@ import {
 } from '@handy-os/db';
 import { namesAsbestos, namesGasWork, raiseException, resolveException } from '@handy-os/desk';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
+import { loadPaidCheckout, totalOf, workOutPay } from '@handy-os/money';
 import {
   decideHeldQuote,
   foundWorkReviewReasons,
   loadQuoteForJob,
   loadQuoteVersion,
   offerFoundWorkWithin,
-  payOf,
   priceFoundWorkWithin,
   withdrawOfferWithin,
   type AgentDraftLine,
@@ -906,7 +906,9 @@ export async function extraWorkForHandyman(
   const changes = version && standing ? changesOf(version, standing, row.replacedLines) : [];
   // A price the operator has to look at is not his to read: they may change it.
   if (version && standing && changes.length && (status === 'checking' || status === 'proposed')) {
-    const share = (version.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent;
+    const gift = (await loadPaidCheckout(scope, jobId))?.welcomeGift ?? null;
+    const payWas = workOutPay(standing, gift, true);
+    const payIs = workOutPay(version, gift, true);
     const done = changes.filter((c) => c.change !== 'removed').map((c) => c.line);
     const onSite = (lines: readonly QuoteLineView[]) =>
       agreedLines({ ...version, lines: [...lines] }).reduce((sum, line) => sum + line.minutes, 0);
@@ -924,7 +926,9 @@ export async function extraWorkForHandyman(
         quantity,
         ...(customerSupplies ? { customerSupplies } : {}),
       })),
-      payChangePence: payOf(version, share) - payOf(standing, share),
+      // The change he is told is the figure he would agree to less the one he holds: the same sum the
+      // agreed pay record writes when the customer approves this version.
+      payChangePence: (payIs ? totalOf(payIs) : 0) - (payWas ? totalOf(payWas) : 0),
     };
   }
   const asked = row.status === 'asking' ? row.questions.map(({ question }) => question) : [];

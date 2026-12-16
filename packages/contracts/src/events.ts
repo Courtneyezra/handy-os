@@ -17,7 +17,9 @@ import {
   HOME_VISIT_SLOTS,
   LANDLORD_KINDS,
   AGENT_NAMES,
+  AGREED_PAY_BASES,
   ASSIGNMENT_ROLES,
+  PAY_RULES,
   BRIDGE_STATUSES,
   BALANCE_SERVICES,
   CALL_ALERT_KINDS,
@@ -156,6 +158,7 @@ export const DOMAIN_TABLES = [
   'availability_exceptions',
   'on_call_nights',
   'night_visits',
+  'agreed_pay',
   'blocked_dates',
   'settings',
   'travel_times',
@@ -1811,6 +1814,26 @@ export const EVENT_REGISTRY = {
       /** The date the payment creates a tax point for. */
       taxPoint: IsoDate,
       vatDuePence: Pence,
+    }),
+  },
+  /**
+   * A handyman's pay for a job was agreed: when it became his, or when the customer approved a new
+   * version while he held it. Pence and ids only; `changePence` is the new figure less the old.
+   */
+  'pay.agreed': {
+    subject: 'agreed_pay',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      assignmentId: id,
+      contractorPartyId: id,
+      quoteVersionId: id,
+      basis: z.enum(AGREED_PAY_BASES),
+      payRule: z.enum(PAY_RULES),
+      labourPence: Pence,
+      routeBandPence: Pence,
+      giftPence: Pence,
+      changePence: z.number().int(),
     }),
   },
   'payout.approved': {

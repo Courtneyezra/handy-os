@@ -22,6 +22,12 @@ import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import {
   addDays,
   cisReturnFor,
+  flagPayDifferingFromAgreed,
+  liveAgreedPay,
+  liveAgreedPayOf,
+  totalOf,
+  workOutPay,
+  type AgreedPayRow,
   cisStatementsFor,
   getContractorTaxProfile,
   jobStatement,
@@ -35,8 +41,6 @@ import {
   nextRunOn,
   NotFoundError,
   payoutRecords,
-  payoutLines,
-  pricedLinesOfQuote,
   payoutRecipientFor,
   previewPayout,
   recordCisVerification,
@@ -50,18 +54,11 @@ import {
   waitingPayouts,
 } from '@handy-os/money';
 import {
-  dateRoutePayPence,
   loadCurrentQuoteVersions,
   loadQuoteForJob,
-  payAtRateCard,
-  giftPayOf,
-  payAtTiers,
   labourAsPriced,
-  payRateCardOf,
-  payTiersOf,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { handymanPayPence, vatWithin } from '@handy-os/domain';
 import { loadJobs } from './views/jobs';
 import { owedVisitPay } from './visit-money';
 import { and, asc, eq, inArray, isNull, ne, notInArray, or } from 'drizzle-orm';
@@ -83,55 +80,17 @@ export function payAmounts(
   version: QuoteVersionView | null | undefined,
   checks: readonly (typeof exceptions.$inferSelect)[],
   gift: WelcomeGiftGrant | null = null,
+  /** His live agreed pay row, when he holds the job; the version's own sum stands in until then. */
+  agreed: AgreedPayRow | null = null,
 ) {
-  const share = (version?.pricing as { handymanLabourSharePercent?: unknown } | undefined)
-    ?.handymanLabourSharePercent;
-  // The lines the customer kept are the job, and his pay (WP7, PRD requirement 20), with the labour
-  // as he priced it on his own price: the figure his offer showed him (`payOf`) is the figure paid.
+  // The lines the customer kept are the job, and his pay (WP7, PRD requirement 20); materials are
+  // repaid at cost from receipts, outside his agreed figure.
   const kept = labourAsPriced(
     version?.pricing,
     version?.lines.filter((line) => line.status !== 'declined') ?? [],
   );
-  const split = version
-    ? payoutLines(pricedLinesOfQuote(kept.map((line) => ({ ...line, adjustmentPence: 0 }))))
-    : null;
-  // A version at Handy's price card pays him at his own card on the time kept (call C5a).
-  const payCard = version ? payRateCardOf(version.pricing) : null;
-  // With no hourly card it pays him by the pay tiers it was priced with (EVE's pay).
-  const payTiers = version ? payTiersOf(version.pricing) : null;
-  // Pick a Day's route band the booking charged is his, net of its VAT (the captain's Q1, 27 Oct 2026).
-  const band = version?.status === 'approved' ? dateRoutePayPence(version.pricing) : 0;
-  const workLabour =
-    version?.status === 'approved' && payCard
-      ? payAtRateCard(
-          kept.map((line) => ({
-            minutes: line.minutes,
-            allowanceMinutes: line.allowanceMinutes,
-            materials: [],
-          })),
-          payCard,
-        ) + giftPayOf(gift, 0, payCard)
-      : version?.status === 'approved' && payTiers
-        ? payAtTiers(
-            kept.map((line) => ({
-              category: line.category,
-              labourPence: line.labourPence,
-              vatRateBps: line.vatRateBps,
-              minutes: line.minutes,
-              allowanceMinutes: line.allowanceMinutes,
-              materials: [],
-            })),
-            payTiers,
-          ) + giftPayOf(gift, 0, null, payTiers)
-        : version?.status === 'approved' && typeof share === 'number' && split
-          ? handymanPayPence({
-              labourPence: split.labourPence,
-              vatPence: kept.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0),
-              sharePercent: share,
-              receiptCostPence: 0,
-            }) + giftPayOf(gift, share, null)
-          : null;
-  const approvedLabour = workLabour === null ? null : workLabour + band;
+  const worked = workOutPay(version, gift);
+  const approvedLabour = agreed ? agreed.totalPence : worked ? totalOf(worked) : null;
   const receiptCosts = new Map<string, number>();
   for (const line of kept)
     for (const material of line.materials) {
@@ -217,7 +176,12 @@ async function facts(scope: BusinessScope, jobId: string, now: Date, lock = fals
         eq(exceptions.kind, 'receipt_to_check'),
       ),
     );
-  const amounts = payAmounts(quote?.current, checks, (await loadPaidCheckout(scope, jobId))?.welcomeGift);
+  const amounts = payAmounts(
+    quote?.current,
+    checks,
+    (await loadPaidCheckout(scope, jobId))?.welcomeGift,
+    await liveAgreedPayOf(scope, jobId),
+  );
   const blockers = [...amounts.blockers];
   const invoiceQuery = scope.tx
     .select()
@@ -354,6 +318,7 @@ export async function jobPays(
   const ids = leads.map((lead) => lead.jobId);
   if (!ids.length) return result;
   const versions = await loadCurrentQuoteVersions(scope, ids);
+  const agreedOf = await liveAgreedPay(scope, ids);
   const paid = await scope.tx
     .select()
     .from(payouts)
@@ -400,7 +365,12 @@ export async function jobPays(
     result.set(
       id,
       payView({
-        ...payAmounts(versions.get(id), checksOf.get(id) ?? [], giftOf.get(id) ?? null),
+        ...payAmounts(
+          versions.get(id),
+          checksOf.get(id) ?? [],
+          giftOf.get(id) ?? null,
+          agreedOf.get(id) ?? null,
+        ),
         payout: payoutOf.get(id),
       }),
     );
@@ -429,13 +399,20 @@ export async function signOffFromDesk(scope: BusinessScope, principal: Principal
   if (!f.payout) {
     if (f.blockers.length || !f.lead || f.labourPence === null)
       throw new MoneyRuleError(`payout approval is waiting: ${f.blockers.join(', ')}`);
-    await signOffJob(scope, {
+    const signed = await signOffJob(scope, {
       jobId,
       contractorPartyId: f.lead.partyId,
       labourPence: f.labourPence,
       materialsPence: f.materialsPence,
       signedOffAt: now,
       by: partyActor(principal.partyId),
+    });
+    // The payout is the live row. A current version that works out differently goes to Ben, and holds nothing back.
+    await flagPayDifferingFromAgreed(scope, {
+      jobId,
+      payoutId: signed.payout.payoutId,
+      by: partyActor(principal.partyId),
+      at: now,
     });
   }
   return deskJobMoney(scope, jobId, now);

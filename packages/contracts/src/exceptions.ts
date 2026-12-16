@@ -287,8 +287,14 @@ export type PayoutReversalReason = (typeof PAYOUT_REVERSAL_REASONS)[number];
  *
  *   refund_after_payout      the customer was refunded on a job whose handyman has been paid
  *   payout_exceeds_receipts  a handyman was paid more for a job than the customer has paid for it, net of refunds
+ *   pay_differs_from_agreed  the current quote version works his pay out differently from the figure he agreed;
+ *                            the payout is still made at the agreed figure
  */
-export const ANOMALY_CHECKS = ['refund_after_payout', 'payout_exceeds_receipts'] as const;
+export const ANOMALY_CHECKS = [
+  'refund_after_payout',
+  'payout_exceeds_receipts',
+  'pay_differs_from_agreed',
+] as const;
 export type AnomalyCheck = (typeof ANOMALY_CHECKS)[number];
 
 /** Which payment a `payment_failed` card is about. `plan` is a landlord's monthly fee, out of tries. */

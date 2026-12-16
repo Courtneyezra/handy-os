@@ -7,6 +7,7 @@
  * only packed onto a day it does not know about, so the packer does. Travel is not capacity. A job longer than one working
  * day is left off this single-day plan; booking it across days comes later.
  */
+import { liveAgreedPay } from '@handy-os/money';
 import type { CustomerTimeframe, SuggestedDate, SuggestedDayView } from '@handy-os/contracts';
 import { JOB_STAGES } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -417,6 +418,7 @@ async function loadOpenWork(
   const ids = [...byJob.keys()];
   const minutes = await durations(scope, ids);
   const recorded = new Map<string, number>();
+  const agreedOf = await liveAgreedPay(scope, ids);
   if (ids.length) {
     const rows = await scope.tx
       .select({ jobId: payouts.jobId, netPence: payouts.netPence })
@@ -470,7 +472,14 @@ async function loadOpenWork(
   for (const job of byJob.values()) {
     job.durationMinutes = minutes.get(job.jobId) ?? 0;
     const payout = recorded.get(job.jobId);
-    job.payPence = payout === undefined ? estimatedPayPence(job.durationMinutes, aimPence) : payout;
+    // His agreed pay once the job is his; the day's estimate only for work he has not taken.
+    const agreed = agreedOf.get(job.jobId);
+    job.payPence =
+      payout !== undefined
+        ? payout
+        : agreed?.contractorPartyId === partyId
+          ? agreed.totalPence
+          : estimatedPayPence(job.durationMinutes, aimPence);
   }
   return [...byJob.values()];
 }

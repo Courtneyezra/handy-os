@@ -525,7 +525,9 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           <p>
             {item.check === 'refund_after_payout'
               ? `The customer had ${poundsLabel(item.actualPence)} back after the handyman was paid for the job.`
-              : `The handyman was sent ${poundsLabel(item.actualPence)} for the job, more than the ${poundsLabel(item.expectedPence)} the customer has paid.`}
+              : item.check === 'pay_differs_from_agreed'
+                ? `The handyman agreed to ${poundsLabel(item.expectedPence)} for the job. The current quote works out to ${poundsLabel(item.actualPence)}. He was paid the agreed figure.`
+                : `The handyman was sent ${poundsLabel(item.actualPence)} for the job, more than the ${poundsLabel(item.expectedPence)} the customer has paid.`}
           </p>
         ),
         stopped: 'Nothing is reversed or held back on its own. A person decides.',

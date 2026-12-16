@@ -36,7 +36,7 @@ import {
   requireCapability,
   type Principal,
 } from '@handy-os/identity';
-import { loadCheckout } from '@handy-os/money';
+import { agreePay, loadCheckout } from '@handy-os/money';
 import { loadQuoteForJob, loadQuoteVersion, priceDraft } from '@handy-os/quoting';
 import {
   confirmBooking,
@@ -195,6 +195,16 @@ export async function assignLead(
     occurredAt: now,
     jobId: input.jobId,
     partyId: input.contractorPartyId,
+  });
+  // The pay he takes the job at is written with the assignment, worked out fresh from the approved
+  // version; a job with no approved version yet gets its row when one is approved.
+  await agreePay(scope, {
+    assignmentId,
+    jobId: input.jobId,
+    contractorPartyId: input.contractorPartyId,
+    basis: 'assigned',
+    by: input.by,
+    at: now,
   });
   // A job the customer has already booked comes with its place: the same day, now in his diary.
   const booked = await loadJobBooking(scope, input.jobId);
