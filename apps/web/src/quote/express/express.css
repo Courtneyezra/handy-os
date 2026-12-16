@@ -620,9 +620,9 @@
   min-width: 0;
   font-size: 14px;
   font-weight: 800;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.15;
+  /* "Book Let us pick" leaves little room beside it: the day wraps rather than losing its end. */
+  overflow-wrap: anywhere;
 }
 .ex-bar-change {
   flex-shrink: 0;
