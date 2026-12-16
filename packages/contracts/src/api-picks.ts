@@ -15,6 +15,7 @@
 import { z } from 'zod';
 import { ARRIVAL_WINDOW_STARTS } from './arrival';
 import { ServiceOptionSet } from './customer-picture';
+import { PartsByMerchant } from './api-parts';
 import { PAYMENT_OPTIONS } from './money';
 import { DIARY_SLOTS, FLEX_TIERS } from './vocabulary';
 
@@ -168,6 +169,8 @@ export const FeedPicksView = z.object({
       dropBars: z.boolean(),
       /** A payment booked him the job: until then he hands it back with no bar. Null for a claim of his. */
       handBackUntil: at.nullable(),
+      /** Where to collect the parts, by merchant: never a cost. Absent until they are listed. */
+      parts: z.array(PartsByMerchant).optional(),
     })
     .nullable(),
   /** He is barred from claiming until then. Null when he is free to. */

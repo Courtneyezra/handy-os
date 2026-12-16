@@ -137,6 +137,8 @@ import {
   KB_VERSION_STATUSES,
   MATERIAL_GROUPS,
   MATERIAL_SUPPLIERS,
+  SUPPLIER_ORDER_STATES,
+  SUPPLIER_ORDER_WITHDRAWALS,
   MATERIAL_IMPORT_SOURCES,
   MATERIAL_IMPORT_OUTCOMES,
   SKU_SHAPES,
@@ -2170,6 +2172,130 @@ export const materialImports = pgTable(
       sql`${t.added} >= 0 and ${t.priced} >= 0 and ${t.skipped} >= 0 and ${t.step} >= 0 and ${t.itemsRead} >= 0 and ${t.finishedAt} >= ${t.startedAt}`,
     ),
     check('material_imports_running_check', sql`(${t.outcome} = 'running') = (${t.finishedAt} is null)`),
+  ],
+);
+
+/**
+ * A branch of a merchant where a handyman can collect a job's parts, kept by Ben on the desk. The
+ * point is what the nearest-branch choice reads; `opens_at` is the hour its counter opens on a
+ * working day, as the handyman's own start is read against.
+ */
+export const merchantBranches = pgTable(
+  'merchant_branches',
+  {
+    id: id(),
+    businessId: businessId(),
+    merchant: text('merchant', { enum: MATERIAL_SUPPLIERS }).notNull(),
+    name: text('name').notNull(),
+    postcode: text('postcode').notNull(),
+    latitude: doublePrecision('latitude').notNull(),
+    longitude: doublePrecision('longitude').notNull(),
+    opensAt: text('opens_at').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('merchant_branches_name_key').on(t.businessId, t.merchant, t.name),
+    oneOf('merchant_branches_merchant_check', t.merchant, MATERIAL_SUPPLIERS),
+    isTimeOfDay('merchant_branches_opens_check', t.opensAt),
+    check(
+      'merchant_branches_point_check',
+      sql`${t.latitude} between -90 and 90 and ${t.longitude} between -180 and 180`,
+    ),
+  ],
+);
+
+/**
+ * A job's parts for one merchant, listed by code for the day and lead that hold the job. Nothing is
+ * issued, bought or posted from it: it is what the handyman is shown he collects, and what Ben
+ * compares with the quote's allowance. A job has one prepared order for each merchant at a time; a
+ * new list replaces the old, which stays here withdrawn.
+ */
+export const supplierOrders = pgTable(
+  'supplier_orders',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    /** The lead assignment the list was made for. */
+    assignmentId: uuid('assignment_id').notNull(),
+    /** The agreed quote version the list was read from, or the latest of those it was read from. */
+    quoteVersionId: uuid('quote_version_id').notNull(),
+    merchant: text('merchant', { enum: MATERIAL_SUPPLIERS }).notNull(),
+    /** Null when no branch of the merchant is open by his start. */
+    branchId: uuid('branch_id'),
+    /** The working day he collects them. */
+    day: date('day').notNull(),
+    state: text('state', { enum: SUPPLIER_ORDER_STATES }).notNull().default('prepared'),
+    withdrawnReason: text('withdrawn_reason', { enum: SUPPLIER_ORDER_WITHDRAWALS }),
+    withdrawnAt: at('withdrawn_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('supplier_orders_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'supplier_orders_assignment_fk',
+      [t.businessId, t.assignmentId],
+      [assignments.businessId, assignments.id],
+    ),
+    within(
+      'supplier_orders_quote_version_fk',
+      [t.businessId, t.quoteVersionId],
+      [quoteVersions.businessId, quoteVersions.id],
+    ),
+    within(
+      'supplier_orders_branch_fk',
+      [t.businessId, t.branchId],
+      [merchantBranches.businessId, merchantBranches.id],
+    ),
+    uniqueIndex('supplier_orders_live_key')
+      .on(t.businessId, t.jobId, t.merchant)
+      .where(sql`${t.state} = 'prepared'`),
+    index('supplier_orders_job_idx').on(t.businessId, t.jobId),
+    oneOf('supplier_orders_merchant_check', t.merchant, MATERIAL_SUPPLIERS),
+    oneOf('supplier_orders_state_check', t.state, SUPPLIER_ORDER_STATES),
+    oneOf('supplier_orders_withdrawn_reason_check', t.withdrawnReason, SUPPLIER_ORDER_WITHDRAWALS),
+    check(
+      'supplier_orders_withdrawn_check',
+      sql`(${t.state} = 'withdrawn') = (${t.withdrawnAt} is not null) and (${t.state} = 'withdrawn') = (${t.withdrawnReason} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * One price-list material on a supplier order: the SKU, how many, its supplier's item number, and
+ * its cost before VAT when the list was made, beside what the quote allowed for the same parts.
+ * Never edited: a new list is a new order.
+ */
+export const supplierOrderLines = pgTable(
+  'supplier_order_lines',
+  {
+    id: id(),
+    businessId: businessId(),
+    orderId: uuid('order_id').notNull(),
+    skuId: uuid('sku_id').notNull(),
+    /** The SKU's name and the supplier's number for it, as they stood when the list was made. */
+    name: text('name').notNull(),
+    supplierItemNumber: text('supplier_item_number').notNull(),
+    quantity: integer('quantity').notNull(),
+    unitCostPence: integer('unit_cost_pence').notNull(),
+    /** What the quote's materials for this SKU cost the business at its own prices, `lineMaterialsCost`. */
+    allowancePence: integer('allowance_pence').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'supplier_order_lines_order_fk',
+      [t.businessId, t.orderId],
+      [supplierOrders.businessId, supplierOrders.id],
+    ),
+    within('supplier_order_lines_sku_fk', [t.businessId, t.skuId], [skus.businessId, skus.id]),
+    unique('supplier_order_lines_sku_key').on(t.businessId, t.orderId, t.skuId),
+    check('supplier_order_lines_quantity_check', sql`${t.quantity} >= 1`),
+    check('supplier_order_lines_pence_check', sql`${t.unitCostPence} >= 0 and ${t.allowancePence} >= 0`),
   ],
 );
 

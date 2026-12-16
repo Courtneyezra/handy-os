@@ -96,7 +96,15 @@ export function SuggestedDay() {
                 time: timeLabel(stop.startAt, now),
                 title: stop.title,
                 pay: `Your pay ${formatPence(stop.payPence)}`,
-                meta: [minutesLabel(stop.durationMinutes), stop.area].filter(Boolean).join(' · '),
+                meta: [
+                  minutesLabel(stop.durationMinutes),
+                  stop.area,
+                  stop.parts?.length
+                    ? `Parts: ${stop.parts.map((part) => part.merchantName).join(', ')}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
                 chip:
                   stop.state === 'offer'
                     ? movedOn

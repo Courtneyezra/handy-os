@@ -511,3 +511,14 @@ export { LANDLORD_HOMES_IN_FULL, landlordSummary } from './landlord-summary';
 
 export { landlordRecapFacts, type HomeRecapFacts } from './landlord-recap';
 export { issueLandlordRecap, landlordRecapOfLink, latestLandlordRecap } from './landlord-recap-link';
+export {
+  listMerchantBranches,
+  MerchantBranchError,
+  nearestBranch,
+  prepareSupplierOrders,
+  saveMerchantBranch,
+  supplierCostingOf,
+  supplierPartsFor,
+  sweepSupplierOrders,
+  withdrawSupplierOrders,
+} from './supplier-orders';

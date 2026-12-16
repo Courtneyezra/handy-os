@@ -26,7 +26,7 @@ import {
   type PricedLine,
 } from '@handy-os/contracts';
 import { and, eq } from 'drizzle-orm';
-import { withBusiness, type Database } from './client';
+import { withBusiness, type BusinessScope, type Database } from './client';
 import { appendEvent } from './events';
 import { writeSetting } from './settings';
 import * as s from './schema';
@@ -96,6 +96,9 @@ export interface SeededBusiness {
   /** The seeded job's place in the handyman's diary, and the book-and-pay that took its deposit. */
   bookingId: string;
   checkoutId: string;
+  /** The seeded job's parts for one merchant, and the branch it names. */
+  supplierOrderId: string;
+  merchantBranchId: string;
 }
 
 export interface SeededBusinesses {
@@ -1793,6 +1796,55 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId },
     );
 
+    // The job's parts, listed for the lead and day that hold it: one Screwfix branch, one line.
+    const branchId = randomUUID();
+    await tx.insert(s.merchantBranches).values({
+      id: branchId,
+      businessId,
+      merchant: 'screwfix',
+      name: 'Test Trade Counter',
+      postcode: 'NG1 1AA',
+      latitude: 52.9548,
+      longitude: -1.1581,
+      opensAt: '07:00',
+    });
+    await record('merchant_branch.added', branchId, { merchant: 'screwfix' });
+    const supplierOrderId = randomUUID();
+    await tx.insert(s.supplierOrders).values({
+      id: supplierOrderId,
+      businessId,
+      jobId,
+      assignmentId,
+      quoteVersionId,
+      merchant: 'screwfix',
+      branchId,
+      day: '2026-10-07',
+    });
+    await record(
+      'supplier_order.prepared',
+      supplierOrderId,
+      { merchant: 'screwfix', quoteVersionId, branchId, lines: 1, costPence: 899, allowancePence: 899 },
+      { jobId },
+    );
+    const supplierOrderLineId = randomUUID();
+    await tx.insert(s.supplierOrderLines).values({
+      id: supplierOrderLineId,
+      businessId,
+      orderId: supplierOrderId,
+      skuId: sku('MAT-TAP-CART-35'),
+      name: 'Tap cartridge 35mm',
+      supplierItemNumber: '0000001',
+      quantity: 1,
+      unitCostPence: 899,
+      allowancePence: 899,
+    });
+    await record(
+      'supplier_order.line_added',
+      supplierOrderLineId,
+      { orderId: supplierOrderId, quantity: 1, unitCostPence: 899 },
+      { jobId },
+    );
+
     const [depositPayment] = await tx
       .select({ id: s.payments.id })
       .from(s.payments)
@@ -2051,6 +2103,8 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
 
     return {
       skuIds,
+      supplierOrderId,
+      merchantBranchId: branchId,
       quoteLinkId,
       quoteLinkToken,
       quotePriceLockId,
@@ -2118,4 +2172,51 @@ export async function seedTestBusinesses(db: Database): Promise<SeededBusinesses
     phoneBlock: 3,
   });
   return { first, second };
+}
+
+/**
+ * Puts one material on a line of a seeded quote and records it as the engine does. For tests that need
+ * a quote's parts to differ from the seed's: the price writer's own code cannot be reached from the
+ * packages that read parts.
+ */
+export async function addSeedQuoteMaterial(
+  scope: BusinessScope,
+  input: {
+    quoteLineId: string;
+    jobId: string;
+    skuId?: string;
+    name?: string;
+    quantity: number;
+    unitCostPence: number;
+    customerSupplies?: boolean;
+  },
+): Promise<void> {
+  const id = randomUUID();
+  const priced = input.skuId !== undefined;
+  await scope.tx.insert(s.quoteLineMaterials).values({
+    id,
+    businessId: scope.businessId,
+    quoteLineId: input.quoteLineId,
+    source: priced ? 'price_list' : 'allowance',
+    skuId: input.skuId ?? null,
+    name: priced ? null : (input.name ?? 'Part'),
+    customerSupplies: priced ? (input.customerSupplies ?? false) : false,
+    quantity: input.quantity,
+    unitCostPence: input.unitCostPence,
+  });
+  await appendEvent(scope, {
+    type: 'quote.line_material_priced',
+    actor: 'system:test-seed',
+    subjectId: id,
+    payload: {
+      source: priced ? 'price_list' : 'allowance',
+      quoteLineId: input.quoteLineId,
+      ...(priced ? { skuId: input.skuId } : {}),
+      quantity: input.quantity,
+      unitCostPence: input.unitCostPence,
+      ...(priced && input.customerSupplies ? { customerSupplies: true } : {}),
+    } as never,
+    idempotencyKey: `test-seed:material:${id}`,
+    jobId: input.jobId,
+  });
 }

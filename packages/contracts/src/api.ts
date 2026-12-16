@@ -78,6 +78,7 @@ import { HomeFileView } from './api-home-file';
 import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
 import { LANDLORD_PLAN_ROUTES } from './landlord-plan';
 import { GAS_CARD_ROUTES } from './api-gas-card';
+import { DeskSupplierOrders, MerchantBranchesView, MerchantBranchSave, PartsByMerchant } from './api-parts';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES, TenantAtHome } from './api-picks';
 import {
   AddHandymanRequest,
@@ -766,6 +767,8 @@ export const JobDeskFacts = z.object({
   leftPence: z.number().int().nullable(),
   /** Where the job is, so its address opens the home record; null while the job has no home on file. */
   home: z.object({ propertyId: id, address: z.string() }).nullable().optional(),
+  /** The parts listed by merchant, with their cost before VAT beside the quote's allowance. */
+  supplierOrders: DeskSupplierOrders.optional(),
 });
 export type JobDeskFacts = z.infer<typeof JobDeskFacts>;
 
@@ -829,6 +832,8 @@ export const JobSheet = z.object({
   extraWork: JobSheetExtraWork.optional(),
   /** For the job's lead alone, once there is a quote the customer has agreed or been given. */
   agreed: HandymanAgreedWork.optional(),
+  /** For the job's lead alone: where to collect the parts, by merchant. Never a cost. */
+  parts: z.array(PartsByMerchant).optional(),
   /** Where things are in the home and what is in it. With `visit`: the desk, and the handyman once the job is his. */
   homeFile: HomeFileView.optional(),
   /** The later visits accepted extra work was given. Shown with `progress`; absent when there is none. */
@@ -3562,6 +3567,8 @@ export const SuggestedDayStop = z.object({
    * deposit, `confirmed` once paid. Absent or null when nothing is booked.
    */
   booking: z.enum(['held', 'confirmed']).nullable().optional(),
+  /** Where to collect the job's parts, by merchant: never a cost. Absent until they are listed. */
+  parts: z.array(PartsByMerchant).optional(),
 });
 export type SuggestedDayStop = z.infer<typeof SuggestedDayStop>;
 
@@ -4509,6 +4516,19 @@ export const API_ROUTES = {
     path: '/v1/jobs/:jobId/quote',
     anyOf: ['quotes.approve_within_guardrails', 'jobs.view_assigned'],
     response: HandymanQuoteView,
+  },
+  /** Ben's merchant branches: where each merchant's parts can be collected. */
+  deskMerchantBranches: {
+    path: '/v1/desk/merchant-branches',
+    anyOf: ['desk.view_all'],
+    response: MerchantBranchesView,
+  },
+  deskMerchantBranchSave: {
+    path: '/v1/desk/merchant-branches',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: MerchantBranchSave,
+    response: MerchantBranchesView,
   },
   deskCalls: { path: '/v1/desk/calls', anyOf: ['desk.view_all'], response: BenCallsView },
   /** Whether the job's quote is sold at Handy's price at once, and why. */
