@@ -14,7 +14,15 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { claimInvitation, inviteLogin, linkLogin, loginStates, resolveLogin, revokeLoginsOf } from './logins';
+import {
+  claimInvitation,
+  discardExpiredInvitationProofs,
+  inviteLogin,
+  linkLogin,
+  loginStates,
+  resolveLogin,
+  revokeLoginsOf,
+} from './logins';
 import { assignRole, loadPrincipal } from './roles';
 import { inviteStaff, listStaff } from './staff';
 
@@ -146,5 +154,75 @@ describe('staff and ordinary invitations stay apart', () => {
       ),
     ).not.toBe('refused');
     expect((await inFirst((scope) => loadPrincipal(scope, first.partyId)))?.roles).toEqual(['admin']);
+  });
+
+  it('an expired invitation loses its contact proof, still reads as expired, and cannot be claimed', async () => {
+    const by = partyActor(seeded.first.parties.owner);
+    const made = await inFirst((scope) =>
+      inviteStaff(scope, { name: 'Ula Example', email: 'ula@example.invalid', role: 'operator', by }, NOW),
+    );
+    const later = new Date(made.expiresAt.getTime() + 2 * 3_600_000);
+    const proof = () =>
+      t.admin<{ invite_contact: string | null; revoked_at: Date | null }>(
+        'select invite_contact, revoked_at from login_identities where id = $1',
+        [made.loginId],
+      );
+    // Just past its end it is kept a while longer, so a slow clock still meets it.
+    expect(
+      await inFirst((scope) =>
+        discardExpiredInvitationProofs(scope, WEBHOOK, new Date(made.expiresAt.getTime() + 1000)),
+      ),
+    ).toBe(0);
+    expect(
+      await inFirst((scope) => discardExpiredInvitationProofs(scope, WEBHOOK, later)),
+    ).toBeGreaterThanOrEqual(1);
+    expect((await proof())[0]).toEqual({ invite_contact: null, revoked_at: null });
+    const [shown] = await inFirst((scope) => listStaff(scope, later, made.partyId));
+    expect(shown).toMatchObject({ login: 'expired' });
+    expect(
+      await inFirst((scope) =>
+        claimInvitation(
+          scope,
+          {
+            token: made.token,
+            provider: 'clerk',
+            subject: subject(),
+            by: WEBHOOK,
+            verifiedContacts: ['ula@example.invalid'],
+          },
+          later,
+        ),
+      ),
+    ).toBe('refused');
+  });
+
+  it('housekeeping leaves a claimed invitation and its login alone', async () => {
+    const by = partyActor(seeded.first.parties.owner);
+    const made = await inFirst((scope) =>
+      inviteStaff(scope, { name: 'Vic Example', email: 'vic@example.invalid', role: 'operator', by }, NOW),
+    );
+    const login = subject();
+    expect(
+      await inFirst((scope) =>
+        claimInvitation(
+          scope,
+          {
+            token: made.token,
+            provider: 'clerk',
+            subject: login,
+            by: WEBHOOK,
+            verifiedContacts: ['vic@example.invalid'],
+          },
+          NOW,
+        ),
+      ),
+    ).toBe('linked');
+    await inFirst((scope) =>
+      discardExpiredInvitationProofs(scope, WEBHOOK, new Date(made.expiresAt.getTime() + 86_400_000)),
+    );
+    expect(
+      await inFirst((scope) => resolveLogin(scope, { provider: 'clerk', subject: login })),
+    ).not.toBeNull();
+    expect((await inFirst((scope) => loadPrincipal(scope, made.partyId)))?.roles).toEqual(['operator']);
   });
 });

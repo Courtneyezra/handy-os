@@ -12,8 +12,6 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { claimLogin, inviteStaff } from '@handy-os/identity';
-import { partyActor } from '@handy-os/contracts';
 import { sweepRetention } from './retention';
 import {
   DEFAULT_RETENTION_DAYS,
@@ -651,51 +649,5 @@ describe('a retention pass over a business where everything is old', () => {
         seeded.second.businessId,
       ]),
     ).toEqual(otherBefore.turns);
-  });
-});
-
-describe('an invitation past its window', () => {
-  // Review finding: nothing can claim it any more, so the proof derived from its contact goes too,
-  // even with the retention policy switched off.
-  it('loses the verifier of its contact and can no longer be claimed', async () => {
-    const t = await createTestDatabase();
-    try {
-      const seeded = await seedTestBusinesses(t.db);
-      const by = partyActor(seeded.first.parties.operator);
-      const issued = new Date('2026-10-01T10:00:00Z');
-      const invited = await withBusiness(t.db, seeded.first, (scope) =>
-        inviteStaff(
-          scope,
-          { name: 'Tess Example', email: 'tess@example.invalid', role: 'admin', by },
-          issued,
-        ),
-      );
-      const held = () =>
-        t.admin<{ invite_contact: string | null; invite_expires_at: Date }>(
-          'select invite_contact, invite_expires_at from login_identities where id = $1',
-          [invited.loginId],
-        );
-      expect((await held())[0]!.invite_contact).toMatch(/^[0-9a-f]{64}$/);
-      await sweepRetention(t.db, seeded.first, {
-        files: new Files(),
-        now: new Date(issued.getTime() + 8 * DAY),
-        policy: { enabled: false, days: { ...DEFAULT_RETENTION_DAYS } },
-      });
-      const [row] = await held();
-      expect(row!.invite_contact).toBeNull();
-      expect(row!.invite_expires_at).toEqual(invited.expiresAt);
-      const outcome = await withBusiness(t.db, seeded.first, (scope) =>
-        claimLogin(scope, {
-          loginId: invited.loginId,
-          provider: 'clerk',
-          subject: 'user_tess',
-          by,
-          verifiedContacts: ['tess@example.invalid'],
-        }),
-      );
-      expect(outcome).toBe('refused');
-    } finally {
-      await t.close();
-    }
   });
 });

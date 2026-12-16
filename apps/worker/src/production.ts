@@ -57,12 +57,14 @@ import {
   videoForReading,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
+import { discardExpiredInvitationProofs } from '@handy-os/identity';
 import { raiseRingItems, screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
   loadProductionConfig,
   DIRECT_MEDIA_CONFIRMED_ENV,
   MODELS_DIRECT_ENV,
   reportFailure,
+  systemActor,
   type ProductionConfig,
 } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
@@ -430,6 +432,17 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     RETENTION_INTERVAL_MS,
   );
+  // An invitation past its window loses the verifier of its contact: housekeeping, whatever the retention setting.
+  const invitationProofs = startDeskLoop(
+    () =>
+      withBusiness(handle.db, context, (scope) =>
+        discardExpiredInvitationProofs(scope, systemActor('invitation-housekeeping'), new Date()),
+      ).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'invitation proofs' }, error),
+      ),
+    RETENTION_INTERVAL_MS,
+  );
   // The stall watch on its own clock: a desk pass that hangs cannot hide the turns it hangs on.
   const stallWatch = startDeskLoop(
     () =>
@@ -533,6 +546,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const deskStopped = desk.stop();
     const lostRetriesStopped = lostRetries.stop();
     const retentionStopped = retention.stop();
+    const invitationProofsStopped = invitationProofs.stop();
     const tenantWelcomesStopped = tenantWelcomes.stop();
     const homeVisitsStopped = homeVisits.stop();
     const landlordPlansStopped = landlordPlans.stop();
@@ -553,6 +567,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         worker.stop(),
         deskStopped,
         retentionStopped,
+        invitationProofsStopped,
         tenantWelcomesStopped,
         landlordPlansStopped,
         homePapersStopped,

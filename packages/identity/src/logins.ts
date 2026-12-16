@@ -449,16 +449,23 @@ export async function revokeLogin(
   return { revoked: true };
 }
 
+/** How long past its end an invitation waits before its proof goes, so a claim on a slightly slow clock still meets it. */
+const PROOF_GRACE_MS = 60 * 60 * 1000;
+
 /**
- * Drop the contact proof of every unclaimed invitation whose window has ended: nothing can claim it
- * any more, so the verifier derived from the contact goes, and the invitation is withdrawn (its
- * expiry and events stay). Answers how many.
+ * Drop the contact verifier of every unclaimed invitation whose window ended: nothing can claim it
+ * any more. The invitation stays as it was (not withdrawn, so it still reads as expired), and each
+ * row is changed only while it is still unclaimed, under the staff lock a claim also takes.
+ * Answers how many.
  */
 export async function discardExpiredInvitationProofs(
   scope: BusinessScope,
   by: Actor,
   now: Date,
+  limit = 200,
 ): Promise<number> {
+  await lockStaff(scope);
+  const cutoff = new Date(now.getTime() - PROOF_GRACE_MS);
   const stale = await scope.tx
     .select({ id: loginIdentities.id })
     .from(loginIdentities)
@@ -468,13 +475,39 @@ export async function discardExpiredInvitationProofs(
         isNotNull(loginIdentities.inviteContact),
         isNull(loginIdentities.subject),
         isNull(loginIdentities.revokedAt),
-        lte(loginIdentities.inviteExpiresAt, now),
+        lte(loginIdentities.inviteExpiresAt, cutoff),
       ),
     )
-    .orderBy(loginIdentities.id);
-  let revoked = 0;
-  for (const { id } of stale) if ((await revokeLogin(scope, { loginId: id, by }, now)).revoked) revoked += 1;
-  return revoked;
+    .orderBy(loginIdentities.id)
+    .limit(limit);
+  let cleared = 0;
+  for (const { id } of stale) {
+    const [row] = await scope.tx
+      .update(loginIdentities)
+      .set({ inviteContact: null })
+      .where(
+        and(
+          eq(loginIdentities.businessId, scope.businessId),
+          eq(loginIdentities.id, id),
+          isNotNull(loginIdentities.inviteContact),
+          isNull(loginIdentities.subject),
+          isNull(loginIdentities.revokedAt),
+          lte(loginIdentities.inviteExpiresAt, cutoff),
+        ),
+      )
+      .returning({ partyId: loginIdentities.partyId, provider: loginIdentities.provider });
+    if (!row) continue;
+    await appendEvent(scope, {
+      type: 'login.proof_discarded',
+      actor: by,
+      subjectId: id,
+      payload: { partyId: row.partyId, provider: row.provider },
+      idempotencyKey: `login.proof_discarded:${id}`,
+      partyId: row.partyId,
+    });
+    cleared += 1;
+  }
+  return cleared;
 }
 
 /**
