@@ -670,6 +670,35 @@ describe('the quote agent', () => {
     }
   });
 
+  it('files a reprice from the work that stands, not a withdrawn earlier line', async () => {
+    const earlier = prior(
+      priorLine({
+        description: 'Replace a socket',
+        category: 'electrical_minor',
+        subcategories: ['sockets_switches'],
+      }),
+    );
+    const answer = {
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          line_key: null,
+          description: 'Replace a socket outdoors',
+          category: 'electrical_minor',
+          subcategory: 'outdoor_electrics',
+          materials: [],
+        },
+      ],
+    };
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, withdrawnKeys: ['imported-0'] },
+      tools(earlier),
+      new FakeModelClient({ specialist: () => answer }),
+    );
+    expect(run.draft!.lines.map((l) => l.subcategories)).toEqual([['outdoor_electrics']]);
+  });
+
   it('prefers a standing filing, then the intake’s for the same work, to the model’s guess', () => {
     const light = (lineKey: string) => ({
       ...ANSWER,
