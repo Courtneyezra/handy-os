@@ -1,0 +1,1 @@
+ALTER TABLE "landlords" ADD COLUMN "from_tag" text;

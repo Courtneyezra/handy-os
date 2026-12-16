@@ -419,8 +419,12 @@ const heldSince = (now: Date) => new Date(now.getTime() - FOUNDING_HOLD_DAYS * 8
  * `FOUNDING_HOLD_DAYS` if it is only left, unless its card page is still open.
  */
 export async function foundingHomesGiven(scope: BusinessScope, now: Date): Promise<Set<string>> {
-  const rows = await scope.tx
-    .select({ propertyId: landlordPlanHomes.propertyId })
+  return new Set((await foundingRows(scope, now)).map((row) => row.propertyId));
+}
+
+function foundingRows(scope: BusinessScope, now: Date) {
+  return scope.tx
+    .select({ propertyId: landlordPlanHomes.propertyId, landlordId: landlordPlans.landlordId })
     .from(landlordPlanHomes)
     .innerJoin(
       landlordPlans,
@@ -443,11 +447,56 @@ export async function foundingHomesGiven(scope: BusinessScope, now: Date): Promi
         ),
       ),
     );
-  return new Set(rows.map((row) => row.propertyId));
 }
 
 export async function foundingHomesTaken(scope: BusinessScope, now: Date): Promise<number> {
   return (await foundingHomesGiven(scope, now)).size;
+}
+
+export interface PlanProgress {
+  joined: boolean;
+  paidMonth: boolean;
+  foundingHomes: number;
+  foundingPaying: number;
+}
+
+/**
+ * How far each landlord with a plan has come, by landlord id: for Ben's proof strip. A founding home is
+ * paying once a paid month has charged for it, which is never its free first one.
+ */
+export async function landlordPlanProgress(
+  scope: BusinessScope,
+  now: Date,
+): Promise<Map<string, PlanProgress>> {
+  const plans = await scope.tx
+    .select({ id: landlordPlans.id, landlordId: landlordPlans.landlordId, joinedOn: landlordPlans.joinedOn })
+    .from(landlordPlans)
+    .where(eq(landlordPlans.businessId, scope.businessId));
+  const paid = await scope.tx
+    .select({ planId: landlordCharges.planId, homes: landlordCharges.homes })
+    .from(landlordCharges)
+    .where(and(eq(landlordCharges.businessId, scope.businessId), eq(landlordCharges.status, 'paid')));
+  const founding = await foundingRows(scope, now);
+  return new Map(
+    plans.map(({ landlordId }) => {
+      const theirs = plans.filter((plan) => plan.landlordId === landlordId);
+      const ids = new Set(theirs.map((plan) => plan.id));
+      const months = paid.filter((charge) => ids.has(charge.planId));
+      const charged = new Set(months.flatMap((charge) => charge.homes));
+      const free = [
+        ...new Set(founding.filter((row) => row.landlordId === landlordId).map((row) => row.propertyId)),
+      ];
+      return [
+        landlordId,
+        {
+          joined: theirs.some((plan) => plan.joinedOn !== null),
+          paidMonth: months.length > 0,
+          foundingHomes: free.length,
+          foundingPaying: free.filter((propertyId) => charged.has(propertyId)).length,
+        },
+      ];
+    }),
+  );
 }
 
 /**

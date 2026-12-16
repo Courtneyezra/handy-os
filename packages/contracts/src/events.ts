@@ -392,6 +392,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, kind: z.enum(LANDLORD_KINDS) }),
   },
+  /** The landlord page's `from` tag was kept on the landlord's row, which holds it. */
+  'landlord.tag_kept': { subject: 'landlords', version: 1, payload: none },
   /** A new private link for the landlord; the one before it no longer opens. */
   'landlord.link_issued': { subject: 'landlords', version: 1, payload: none },
   'landlord.link_revoked': { subject: 'landlords', version: 1, payload: none },
