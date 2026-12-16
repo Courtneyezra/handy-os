@@ -963,6 +963,10 @@ export async function reassignDeskException(
     return { id: exceptionId, outcome: posted ? 'reoffered' : 'escalated' };
   }
   if (!body.to) throw new DeskActionError(400, 'bad_request');
+  // A refund the cancel owes has no limit to pass, so it stays Ben's until the provider confirms it:
+  // on the founder's list he could not try it again.
+  if (body.to === 'founder' && open.kind === 'refund' && open.context.guarantee)
+    throw new DeskActionError(400, 'bad_request');
   if (open.assignee === 'founder' && body.to === 'desk' && !can(principal, 'business.manage'))
     throw new DeskActionError(403, 'forbidden');
   const moved = await withBusiness(db, principal, (scope) =>

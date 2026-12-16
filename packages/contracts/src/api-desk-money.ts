@@ -49,7 +49,7 @@ export const DeskQuoteRow = z.object({
   paid: z.object({ at, amountPence: z.number().int() }).nullable(),
   /** Who holds the job now. */
   handyman: z.string().nullable(),
-  /** The job's invoice. */
+  /** The job's invoice. Nothing is left to pay on a cancelled job's. */
   invoice: z
     .object({
       number: z.number().int().positive(),
@@ -86,7 +86,7 @@ export const DeskInvoiceRow = z.object({
   paidPence: z.number().int(),
   /** Given back to the customer on this job. */
   refundedPence: z.number().int().nonnegative(),
-  /** What is still to pay. Nothing on a void invoice. */
+  /** What is still to pay. Nothing on a void invoice, nor on a cancelled job's. */
   leftPence: z.number().int(),
   /** When the balance was asked for, when it falls due, and when that message did not arrive. */
   balanceAskedAt: at.nullable(),

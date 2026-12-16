@@ -17,6 +17,7 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   CancelJobResult,
+  DeskCustomerView,
   exceptionKey,
   JobSheet,
   QUOTE_PAGE_ROUTES,
@@ -657,7 +658,9 @@ describe('Ben cancels a booked job before its work starts', () => {
     expect(await refundCards(job.jobId)).toEqual([]);
   });
 
-  it('keeps the cancel when the provider refuses the refund, and Ben refunds it once from his list', async () => {
+  // Intent: HAO-453, the cancel's refund stays on Ben's list until the provider confirms it, at any
+  // amount; review: it cannot be moved to the founder, from whose list he could not try it again.
+  it('keeps the cancel when the provider refuses the refund, and Ben refunds it once from his list, never the founder’s', async () => {
     // Past the limit too: the card stays Ben's, as the cancel's refund always is.
     await inside((scope) => setRefundLimit(scope, { pence: 0, by: TEST }));
     const job = await booked();
@@ -682,7 +685,14 @@ describe('Ben cancels a booked job before its work starts', () => {
     // The Handy Guarantee owes it, so it closes only as refunded: never refused or put away.
     for (const resolution of ['declined', 'cleared'])
       expect((await resolve(card!.id, resolution, 'Not refunding this one.')).status).toBe(400);
-    expect(await refundCards(job.jobId)).toHaveLength(1);
+    const moved = await app.request(
+      `${API}${API_ROUTES.reassignException.path.replace(':exceptionId', card!.id)}`,
+      { method: 'POST', body: JSON.stringify({ to: 'founder' }), headers: as('ben') },
+    );
+    expect(moved.status).toBe(400);
+    expect(await refundCards(job.jobId)).toEqual([
+      expect.objectContaining({ id: card!.id, assignee: 'desk' }),
+    ]);
 
     fake.failRefunds(null);
     const retried = await resolve(card!.id, 'refunded');
@@ -794,6 +804,48 @@ describe('Ben cancels a booked job before its work starts', () => {
     ]);
     expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: job.paidPence });
     expect(await clearing(first.jobId)).toEqual({ taken: first.paidPence, givenBack: 0 });
+  });
+
+  // Intent: HAO-453 review, a job we cancelled is not shown as owing the rest of its price, while what
+  // she paid and was given back on it stays, and her other job still owes its balance.
+  it('shows nothing left to pay on the job we cancelled, and her other job’s balance still owed', async () => {
+    const first = await booked();
+    const job = await booked({ alongside: first });
+    await cancelled(job.jobId);
+
+    const response = await app.request(
+      `${API}${API_ROUTES.deskCustomer.path.replace(':partyId', job.customer)}`,
+      { headers: as('ben') },
+    );
+    expect(response.status).toBe(200);
+    const view = DeskCustomerView.parse(await response.json());
+    const invoiceOf = (jobId: string) => view.invoices.find((row) => row.jobId === jobId)!;
+    const balance = invoiceOf(first.jobId).totalPence - first.paidPence;
+    expect(balance).toBeGreaterThan(0);
+    expect(invoiceOf(first.jobId)).toMatchObject({
+      status: 'open',
+      paidPence: first.paidPence,
+      leftPence: balance,
+    });
+    expect(invoiceOf(job.jobId)).toMatchObject({
+      status: 'open',
+      paidPence: job.paidPence,
+      refundedPence: job.paidPence,
+      leftPence: 0,
+    });
+    expect(view.money).toEqual({ owedPence: balance, paidPence: first.paidPence + job.paidPence });
+    const paidVersion = (jobId: string) => view.quotes.find((row) => row.jobId === jobId && row.paid)!;
+    expect(paidVersion(first.jobId).invoice).toMatchObject({
+      paidPence: first.paidPence,
+      leftPence: balance,
+    });
+    expect(paidVersion(job.jobId).invoice).toMatchObject({ paidPence: job.paidPence, leftPence: 0 });
+    expect((await sheetOf(first.jobId)).desk).toMatchObject({ leftPence: balance });
+    expect((await sheetOf(job.jobId)).desk).toMatchObject({
+      paidPence: job.paidPence,
+      refundedPence: job.paidPence,
+      leftPence: 0,
+    });
   });
 
   // Intent: HAO-453 review, a refund given before the cancel is not given back twice, and the

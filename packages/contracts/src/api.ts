@@ -741,7 +741,8 @@ export type HandymanAgreedWork = z.infer<typeof HandymanAgreedWork>;
 
 /**
  * The quote and the money on a job as the desk's opened job states them. `quote` is the version
- * standing on the job's scope, drafted or sent; `leftPence` is null until there is an invoice.
+ * standing on the job's scope, drafted or sent; `leftPence` is null until there is an invoice, and
+ * nothing once the job is cancelled.
  */
 export const JobDeskFacts = z.object({
   quote: z
