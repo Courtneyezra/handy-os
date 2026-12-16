@@ -27,7 +27,14 @@ import {
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { addressesOfParty, repairAuthority, repairAuthorityForSend } from '@handy-os/identity';
-import { blockFinishedNotice, handOffGeneration, openRepair, repairActorOf } from '@handy-os/desk';
+import {
+  blockFinishedNotice,
+  handOffGeneration,
+  isRepairJob,
+  openRepair,
+  repairActorOf,
+  repairRecordOf,
+} from '@handy-os/desk';
 import { owedCharge, planCharges } from '@handy-os/money';
 import {
   findQuoteLinkForJob,
@@ -40,6 +47,16 @@ import { and, eq } from 'drizzle-orm';
 const { jobs, jobCompletions, landlordPlans, landlords, parties } = schema;
 
 /**
+ * The job's quote link for a recipient, or null when the repair's link now belongs to someone else:
+ * after a hand-off the link is the successor's, and the payer is never sent it.
+ */
+async function linkForRecipient(scope: BusinessScope, jobId: string, partyId: string) {
+  const holder = (await repairRecordOf(scope, jobId))?.signOffPartyId;
+  if (holder && holder !== partyId) return null;
+  return findQuoteLinkForJob(scope, jobId);
+}
+
+/**
  * The message, ready for the gate, with `{{1}}` the landlord's first name and `{{2}}` their link; null
  * when the job has no link or the site no address.
  */
@@ -49,7 +66,7 @@ export async function landlordLinkMessage(
   now: Date,
   configuredOrigin: string | undefined,
 ) {
-  const link = await findQuoteLinkForJob(scope, input.jobId);
+  const link = await linkForRecipient(scope, input.jobId, input.landlordPartyId);
   const origin = await publicSiteOriginOf(scope, configuredOrigin);
   if (!link || !origin) return null;
   const [landlord] = await scope.tx
@@ -205,8 +222,10 @@ export async function sendLandlordBookedNotice(
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
     if (!job || job.closedAt) return null;
-    const link = await findQuoteLinkForJob(scope, input.jobId);
+    const link = await linkForRecipient(scope, input.jobId, job.landlordPartyId);
     const origin = await publicSiteOriginOf(scope, deps.publicSiteOrigin);
+    // The payer is not told of a booking through a link that is the successor's now.
+    if (!link && (await repairRecordOf(scope, input.jobId))?.signOffPartyId) return null;
     if (!link || !origin) throw new Error('the landlord has no link to the repair booked for them');
     const [landlord] = await scope.tx
       .select({ name: parties.displayName })
@@ -272,7 +291,8 @@ export async function sendLandlordFinishedNotice(
         and(eq(jobCompletions.businessId, jobs.businessId), eq(jobCompletions.jobId, jobs.id)),
       )
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-    if (!job?.tenantPartyId || job.closedAt || job.confirmedAt) return null;
+    if (!job || job.closedAt || job.confirmedAt) return null;
+    if (!job.tenantPartyId && !(await isRepairJob(scope, jobId))) return null;
     const record = await openRepair(scope, jobId, notifier);
     // The person who holds the sign-off: the one the desk handed it to, else the recorded payer.
     const recipient = (await repairActorOf(scope, jobId)) ?? job.payerPartyId;
@@ -336,7 +356,7 @@ export async function sendLandlordFinishedNotice(
   } catch (error) {
     if (!(error instanceof FinishedNoticeRevokedError)) throw error;
     await withBusiness(db, context, (scope) =>
-      blockFinishedNotice(scope, { jobId, recipientPartyId: recipient, by: notifier }),
+      blockFinishedNotice(scope, { jobId, recipientPartyId: recipient, generation, by: notifier }),
     );
     return 'not_due';
   }

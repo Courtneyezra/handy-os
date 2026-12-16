@@ -157,10 +157,10 @@ async function finished(repair: Repair) {
   });
 }
 
-/** How many sessions are waiting on a lock another holds. */
-async function lockWaiters(): Promise<number> {
+/** How many sessions are waiting on a lock while running the revocation's update of a role row. */
+async function roleUpdateWaiters(): Promise<number> {
   const [row] = await pg.admin<{ n: number }>(
-    "select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()",
+    "select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database() and query ilike '%role_assignments%'",
   );
   return row!.n;
 }
@@ -204,9 +204,9 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
           revoked = true;
         });
         // The revocation is queued behind the lock the send's check took, not committed ahead of it.
-        for (let i = 0; i < 100 && (await lockWaiters()) === 0; i += 1)
+        for (let i = 0; i < 100 && (await roleUpdateWaiters()) === 0; i += 1)
           await new Promise((resolve) => setTimeout(resolve, 50));
-        expect(await lockWaiters()).toBeGreaterThan(0);
+        expect(await roleUpdateWaiters()).toBeGreaterThan(0);
         expect(revoked).toBe(false);
       },
     });

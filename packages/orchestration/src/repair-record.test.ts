@@ -28,6 +28,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   blockFinishedNotice,
+  handOffGeneration,
   handOffSignOff,
   openRepair,
   signOffHeld,
@@ -645,6 +646,56 @@ describe('the sign-off while the desk owns it', () => {
     );
     expect(cards).toHaveLength(1);
     expect(cards[0]!.resolved).not.toBeNull();
+  });
+});
+
+describe('who the desk may hand a sign-off to', () => {
+  // Intent: HAO-1279 round 3 and rule L13: the desk never signs for the customer's side.
+  it('refuses a desk operator, who passes authority for every repair, and a second request after one succeeded', async () => {
+    const repair = await aRepair(a);
+    await as(a, (scope) =>
+      blockFinishedNotice(scope, { jobId: repair.jobId, recipientPartyId: repair.managerId, by: BY }),
+    );
+    const operator = await as(a, async (scope) => {
+      const person = await addLandlord(scope, {
+        ...writing,
+        name: 'Dee Desk',
+        phone: drama(),
+        kind: 'manager',
+      });
+      await assignRole(scope, { partyId: person.partyId, role: 'operator', by: BY });
+      return person.partyId;
+    });
+    await expect(
+      as(a, (scope) => handOffSignOff(scope, { jobId: repair.jobId, toPartyId: operator, by: BY })),
+    ).rejects.toBeInstanceOf(SignOffHandOffRefusedError);
+    // The manager still holds the home, so they may be handed it; a second request finds it no longer the desk's.
+    await as(a, (scope) =>
+      handOffSignOff(scope, { jobId: repair.jobId, toPartyId: repair.managerId, by: BY }),
+    );
+    await expect(
+      as(a, (scope) => handOffSignOff(scope, { jobId: repair.jobId, toPartyId: repair.managerId, by: BY })),
+    ).rejects.toBeInstanceOf(SignOffHandOffRefusedError);
+  });
+
+  // Intent: finding "one transfer identity": back to the same person is a new transfer with its own keys.
+  it('counts each hand-off as a transfer of its own, even back to the same person', async () => {
+    const repair = await aRepair(a);
+    const generations: number[] = [];
+    for (let round = 0; round < 2; round += 1) {
+      await as(a, (scope) =>
+        blockFinishedNotice(scope, { jobId: repair.jobId, recipientPartyId: repair.managerId, by: BY }),
+      );
+      await as(a, (scope) =>
+        handOffSignOff(scope, { jobId: repair.jobId, toPartyId: repair.managerId, by: BY }),
+      );
+      generations.push(
+        await as(a, async (scope) =>
+          handOffGeneration(scope, (await openRepair(scope, repair.jobId, BY)).id),
+        ),
+      );
+    }
+    expect(generations).toEqual([1, 2]);
   });
 });
 

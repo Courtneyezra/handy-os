@@ -2421,6 +2421,16 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     );
   };
 
+  /**
+   * The repair right of the request in flight, read again just before an effect that runs outside the
+   * transaction that checked it (a provider call, a command in a transaction of its own, an outbound
+   * message). True for a request that is no repair action.
+   */
+  const mayStillAct = async (token: string): Promise<boolean> => {
+    const action = repairActionInRequest.getStore();
+    return !action || (await linkMayActOnRepair(token, action));
+  };
+
   async function view(token: string, opening: boolean): Promise<Response> {
     const now = clock();
     const page = await inBusinessOf(token, async (scope) => {
@@ -2681,6 +2691,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // A choice this one replaced was closed with it, and the queue withdraws its payment.
     if (!row.payUrl) {
       // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
+      if (!(await mayStillAct(token))) return json(404, NOT_FOUND, cors);
       const asked = await askProvider(
         payments.requestPayment({
           idempotencyKey: row.id,
@@ -3014,6 +3025,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (found.lapsed) return json(409, { error: 'price_expired' }, cors);
     if (!found.hasCard) return json(409, { error: 'no_saved_card' }, cors);
     if (found.ownJob && !tenantPicks && !(day && slot)) return json(409, { error: 'pick_a_day' }, cors);
+    if (!(await mayStillAct(token))) return json(404, NOT_FOUND, cors);
     const outcome = await approveWithSavedCard(
       { db: deps.db, context: { businessId }, provider: payments },
       {
@@ -3550,6 +3562,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!open || !businessId) return json(404, NOT_FOUND, cors);
     const { checkout: row, standing } = open;
     if (payments && row?.providerReference && row.provider === payments.name) {
+      if (!(await mayStillAct(token))) return json(404, NOT_FOUND, cors);
       const withdrawn = await askProvider(payments.cancelPayment(row.providerReference));
       if (withdrawn?.status === 'cancelled' || withdrawn?.status === 'failed') {
         const now = clock();
@@ -3921,6 +3934,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!paid) return json(409, { error: 'not_ready' }, cors);
     const now = clock();
     let sent = false;
+    if (!(await mayStillAct(token))) return json(404, NOT_FOUND, cors);
     if (deps.notices && standing.business.whatsapp) {
       const template = APPROVED_TEMPLATES.quote_accepted_ack_v1!;
       const name = greetingFirstName(standing.customerName) ?? 'there';
@@ -4011,6 +4025,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const standing = await inBusinessOf(token, (scope) => standingOf(scope, token));
     if (!standing || !businessId) return json(404, NOT_FOUND, cors);
     const answer = decision === 'accept' ? acceptOrRaiseBelowPaid : declineExtraWork;
+    if (!(await mayStillAct(token))) return json(404, NOT_FOUND, cors);
     try {
       await answer(
         deps.db,
@@ -4677,6 +4692,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       }
       if ((token = tokenOf(ROUTES.preview)) || (token = tokenOf(ROUTES.link))) {
         if (!(await linkMayActOnRepair(token, 'see_evidence'))) return json(404, NOT_FOUND);
+        repairActionInRequest.enterWith('see_evidence');
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = ROUTES.preview.test(pathname) ? 'quotes/preview' : 'quotes/link';
         return ROUTES.preview.test(pathname) ? await previewImage(token) : await link(token);

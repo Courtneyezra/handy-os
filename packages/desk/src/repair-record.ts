@@ -58,16 +58,18 @@ export async function openRepair(scope: BusinessScope, jobId: string, by: Actor)
 }
 
 /**
- * Whether a job is a repair the contract covers: one a tenant reported, one at a home its customer
- * is recorded as managing or owning, or one that already has its record. The record is what keeps a
- * repair covered once the home changes hands, so a former manager's link stays the case to stop. An
- * ordinary job of a customer who merely has a landlord record is not a repair.
+ * Whether a job is a repair the contract covers: one a tenant reported, one that already has its
+ * record, or work a landlord asked for at a home they hold, which is how the landlord's quote page
+ * already tells a let home's repair from an enquiry (`landlordOwnJobOf`, L6). The record is what keeps
+ * a repair covered once the home changes hands, so it is opened when the link is made; a link made
+ * before records existed is covered from its first use, and cannot be told from an ordinary quote
+ * once its home has changed hands unopened.
  */
 export async function isRepairJob(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
     .select({
       tenant: jobs.tenantPartyId,
-      customer: jobs.customerPartyId,
+      landlord: schema.landlords.partyId,
       managing: properties.managingPartyId,
       owner: properties.ownerPartyId,
       record: repairs.id,
@@ -75,12 +77,19 @@ export async function isRepairJob(scope: BusinessScope, jobId: string): Promise<
     .from(jobs)
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .leftJoin(repairs, and(eq(repairs.businessId, jobs.businessId), eq(repairs.jobId, jobs.id)))
+    .leftJoin(
+      schema.landlords,
+      and(
+        eq(schema.landlords.businessId, jobs.businessId),
+        eq(schema.landlords.partyId, jobs.customerPartyId),
+      ),
+    )
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job) return false;
   return !!(
     job.tenant ||
     job.record ||
-    (job.customer && (job.managing === job.customer || job.owner === job.customer))
+    (job.landlord && (job.managing === job.landlord || (job.managing === null && job.owner === job.landlord)))
   );
 }
 
@@ -110,8 +119,8 @@ export async function linkMayAct(
   action: RepairAction,
 ): Promise<boolean> {
   if (!(await isRepairJob(scope, jobId))) return true;
-  // The record is made on the first use of a repair's link, while its manager still holds it, so a
-  // home that later changes hands leaves the repair covered.
+  // A new link has its record from `createQuoteLink`; this is for a link that left before records
+  // existed, whose repair is recognised by `isRepairJob` however the home has since changed hands.
   const record = await openRepair(scope, jobId, systemActor('repair_record'));
   const actor =
     record.signOffPartyId && (action === 'sign_off' || action === 'see_evidence')
@@ -146,9 +155,12 @@ export async function handOffGeneration(scope: BusinessScope, recordId: string):
  */
 export async function blockFinishedNotice(
   scope: BusinessScope,
-  input: { jobId: string; recipientPartyId: string; by: Actor },
+  input: { jobId: string; recipientPartyId: string; by: Actor; generation?: number },
 ): Promise<RepairRecord> {
   const record = await openRepair(scope, input.jobId, input.by);
+  // A failure of an earlier transfer's notice is no news of this one.
+  if (input.generation !== undefined && input.generation !== (await handOffGeneration(scope, record.id)))
+    return record;
   // A late failure for someone the sign-off has since passed from is no news: it must not undo the hand-off.
   if (
     record.signOffOwner === 'payer' &&
@@ -219,8 +231,8 @@ export class SignOffHandOffRefusedError extends Error {
 }
 
 /**
- * The desk names the person who may now sign the repair off: the job's payer after their access was
- * restored, or whoever manages the home now. It is refused unless that person may sign off, read now.
+ * The desk names the person who may now sign the repair off: whoever holds the home now, the job's
+ * payer once their access is restored or a new manager. Never a desk operator. It is refused unless that person may sign off, read now.
  * The finished-work notice is queued to them, and the desk's card closes, only here. The desk never
  * signs on anyone's behalf.
  */
@@ -228,7 +240,12 @@ export async function handOffSignOff(
   scope: BusinessScope,
   input: { jobId: string; toPartyId: string; by: Actor; at?: Date },
 ): Promise<void> {
-  if (!(await repairAuthority(scope, input.toPartyId, input.jobId, 'sign_off')).allowed)
+  // The customer's side signs, never the desk: only whoever holds the home now, though the desk's own
+  // role would pass `repairAuthority` for any repair.
+  if (
+    (await homeHolderOf(scope, input.jobId)) !== input.toPartyId ||
+    !(await repairAuthority(scope, input.toPartyId, input.jobId, 'sign_off')).allowed
+  )
     throw new SignOffHandOffRefusedError();
   await openRepair(scope, input.jobId, input.by);
   // One hand-off at a time: a second request waits here, then finds the sign-off no longer the desk's.

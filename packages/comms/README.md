@@ -429,7 +429,7 @@ When a tenant writes or rings, the desk records on the conversation that they re
 been repaired there (`noteTenantHome` in `@handy-os/desk`), only once they have used their own number:
 a number typed into the web form proves nothing. Proved by `apps/worker/src/tenant-intake.test.ts`.
 
-The finished-work notice (`landlord.finished:` keys) is also held to `repairAuthority` at the transport and at a delayed SMS fallback: a recipient who may no longer see the evidence gets no try, and the sign-off goes to the desk (`blockFinishedNotice`).
+The finished-work notice (`landlord.finished:` keys) is also held to `repairAuthority` at the last read before every provider attempt: the first send, an immediate SMS or email fallback, and a fallback a delivery report starts. That read share-locks the recipient's role rows and the home's row (`repairAuthorityForSend`), so a revocation committing meanwhile is seen or waits. A recipient who may no longer see the evidence gets no try, and the sign-off goes to the desk (`blockFinishedNotice`). The key's last part names the transfer (`handOffGeneration`); an attempt of an earlier transfer sends nothing and changes nothing.
 
 On a tenant's repair the landlord is the job's customer and the tenant its contact: the visit's notices,
 calls and messages go to the tenant, and money messages to the landlord. The handyman's job thread and

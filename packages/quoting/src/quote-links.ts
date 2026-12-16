@@ -71,6 +71,8 @@ export async function createQuoteLink(
     .select({ id: quoteLinks.id, token: quoteLinks.token })
     .from(quoteLinks)
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.quoteId, quote.id)));
+  // Asked again for a link already made, the repair is still given its record.
+  if (await isRepairJob(scope, quote.jobId)) await openRepair(scope, quote.jobId, input.by);
   if (held)
     return { linkId: held.id, quoteId: quote.id, jobId: quote.jobId, token: held.token, created: false };
 
@@ -87,9 +89,6 @@ export async function createQuoteLink(
     idempotencyKey: `quote.link_created:${quote.id}`,
     jobId: quote.jobId,
   });
-  // A let-home repair has its record before its link can leave, while the home still names its
-  // manager, so a later change of manager cannot make it look like an ordinary quote.
-  if (await isRepairJob(scope, quote.jobId)) await openRepair(scope, quote.jobId, input.by);
   return { linkId, quoteId: quote.id, jobId: quote.jobId, token, created: true };
 }
 

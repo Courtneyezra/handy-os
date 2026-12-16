@@ -122,7 +122,9 @@ import {
   clearCallCardsOnPersonReply,
   raiseCommunicationRecovery,
   blockFinishedNotice,
+  handOffGeneration,
   raiseMessageUnsent,
+  repairRecordOf,
   resolveException,
 } from '@handy-os/desk';
 import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
@@ -1686,7 +1688,9 @@ async function contactMayDeliverLocked(
     .from(parties)
     .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, people)))
     .orderBy(asc(parties.id))
-    .for('update');
+    // NO KEY UPDATE keeps senders exclusive of each other but not of the key-share lock an event's
+    // reference to the party takes, so a revocation (role row first, then its event) cannot deadlock with it.
+    .for('no key update');
   if (
     plan.sender === 'system.masked_handover' &&
     (!plan.jobId || (await customerContactHeld(scope, plan.jobId)))
@@ -2723,10 +2727,17 @@ async function finishedNoticeAllowed(
   key: string | undefined,
 ): Promise<boolean> {
   if (!plan.jobId || !key?.startsWith(FINISHED_NOTICE_KEY)) return true;
+  // An attempt of an earlier transfer is no longer this repair's notice: it sends nothing and
+  // changes nothing, since the current transfer has its own.
+  const [, generation] = key.slice(FINISHED_NOTICE_KEY.length).split(':');
+  const attempt = generation && /^\d+$/.test(generation) ? Number(generation) : 0;
+  const record = await repairRecordOf(scope, plan.jobId);
+  if (record && attempt !== (await handOffGeneration(scope, record.id))) return false;
   if ((await repairAuthorityForSend(scope, plan.partyId, plan.jobId, 'see_evidence')).allowed) return true;
   await blockFinishedNotice(scope, {
     jobId: plan.jobId,
     recipientPartyId: plan.partyId,
+    generation: attempt,
     by: systemActor('notification'),
   });
   return false;
