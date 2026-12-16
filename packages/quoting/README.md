@@ -292,7 +292,9 @@ Customer picks (21 Nov 2026): a scoped draft on a job nobody holds is approved b
 same transaction (`approveForPicks`, approver `agent:picks`, recorded as `pricing.picksSend`, which the
 database's `quote_versions_approver_check` requires) and its price link is queued (`quote.send_link`),
 except for an agent draft [awaiting customer answers](#the-quote-agents-draft-wp5). A held draft
-(outside the envelope) waits for Ben. When no vetted handyman covers the job's trades,
+(outside the envelope) waits for Ben. A draft under the [final contribution floor](#final-contribution-floor)
+stays a draft for its `quote_economics` card, on a job held or not, and Ben placing the job with a
+handyman does not send it. When no vetted handyman covers the job's trades,
 accreditations and area (`eligibleForJob` in `@handy-os/scheduling`, the same reading customer picks
 matches by) the draft stands unsent with no card, so no customer is sent a page nobody can be booked
 from. The [quote watch](../orchestration/README.md#a-quote-never-sent) takes a standing draft back to
@@ -300,8 +302,8 @@ AI approval (`priceDraft`) and puts on Ben's queue only one nothing will move; `
 is how he closes one. A draft on a job a handyman already holds goes out the same way; nobody asks
 them. A price already agreed below the contribution floor is honoured and recorded
 (`quote.below_floor_honoured`) as a line in the founder's week, with no card. Proved by
-`src/picks.test.ts`, `apps/api/src/unsent-quotes.test.ts` and `apps/api/src/picks-journeys.test.ts`
-(nobody vetted, nobody fits).
+`src/picks.test.ts`, `src/agent-quote.test.ts` (under the floor), `apps/api/src/unsent-quotes.test.ts`
+and `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits, placed under the floor).
 
 On approval, by Handy, Ben or the [catalogue gate](../../docs/sku-auto-send.md), `deliverApprovedQuote` attempts to send the
 quote link through the outbound gate. A failed or blocked send leaves the approval intact.

@@ -3522,10 +3522,12 @@ export async function writeMakeSafeQuote(
 
 /**
  * AI approval of a standing draft: Handy's price goes out now. The system approves it and its link is
- * queued through the quote-link sender and the one gate. On a job nobody holds it goes only while a
- * vetted handyman fits the job's trade, accreditations and area (`eligibleForJob`): nobody is asked
- * to place it, and the unsent-quote sweep asks again as handymen join. A job a handyman already
- * holds needs no such check: he does it at that price and is asked nothing. True when it was sent.
+ * queued through the quote-link sender and the one gate. A price under the contribution floor stays
+ * a draft, on a job held or not: writing it gave the operator its `quote_economics` card, which
+ * decides it. On a job nobody holds it goes only while a vetted handyman fits the job's trade,
+ * accreditations and area (`eligibleForJob`): nobody is asked to place it, and the unsent-quote sweep
+ * asks again as handymen join. A job a handyman already holds needs no such check: he does it at that
+ * price and is asked nothing. True when it was sent.
  */
 export async function priceDraft(
   scope: BusinessScope,
@@ -3534,14 +3536,12 @@ export async function priceDraft(
   now = new Date(),
   linkDelayMs: number | null = QUOTE_LINK_RETRY_DELAY_MS,
 ) {
-  if (await liveLeadPartyId(scope, jobId)) {
-    // On a job somebody holds, a price under the contribution floor stays a draft: writing it gave
-    // the operator its `quote_economics` card.
-    const { pricing } = (await loadQuoteVersion(scope, versionId))!;
-    const record = pricing as { marginCheckPassed?: boolean; economics?: { grandfathered?: boolean } };
-    if (record.marginCheckPassed === false && record.economics?.grandfathered !== true) return false;
-    // Her page's days are the eligible handymen's: with none, it would offer no day to book.
-  } else if (!(await eligibleForJob(scope, jobId, now)).length) return false;
+  const { pricing } = (await loadQuoteVersion(scope, versionId))!;
+  const record = pricing as { marginCheckPassed?: boolean; economics?: { grandfathered?: boolean } };
+  if (record.marginCheckPassed === false && record.economics?.grandfathered !== true) return false;
+  // Her page's days are the eligible handymen's: with none, it would offer no day to book.
+  if (!(await liveLeadPartyId(scope, jobId)) && !(await eligibleForJob(scope, jobId, now)).length)
+    return false;
   return sendHandyPrice(scope, versionId, now, linkDelayMs);
 }
 
