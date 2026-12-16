@@ -310,6 +310,11 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({ extraWorkId: id, round: z.number().int().min(0) }),
     maxAttempts: 3,
   },
+  /** Read a room's clip from a home visit and draft the room's state, note, file items and upkeep. */
+  'home_visit.room_read': {
+    payload: z.strictObject({ checkId: id, videoId: id }),
+    maxAttempts: 3,
+  },
   /** A finished home visit found something that needs more than it includes: open the repair and price it. */
   'home_visit.finding': { payload: z.strictObject({ checkId: id }), maxAttempts: 3 },
   /** A wish or a sorted issue whose fix did not hold became a repair: price it for the landlord. */

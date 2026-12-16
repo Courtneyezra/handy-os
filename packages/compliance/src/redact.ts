@@ -12,7 +12,7 @@
  */
 import type { Actor, EventType, RedactionReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { HOME_VISIT_ROOMS } from '@handy-os/domain';
+import { HOME_VISIT_ROOMS, HOME_VISIT_WALK } from '@handy-os/domain';
 import { redactQuoteVersionWords } from '@handy-os/quoting';
 import { and, eq, isNotNull, isNull, notLike } from 'drizzle-orm';
 
@@ -307,11 +307,16 @@ export async function redactHomeVisitCheck(
     )
     .for('update');
   if (!held) return false;
-  const added = held.kind === 'room' && !HOME_VISIT_ROOMS.some((room) => room === held.name);
+  const added =
+    held.kind === 'room' &&
+    held.name !== HOME_VISIT_WALK &&
+    !HOME_VISIT_ROOMS.some((room) => room === held.name);
   await scope.tx
     .update(homeVisitChecks)
     .set({
       note: held.note ? ERASED_WORDS : '',
+      // What was said on a room's clip is the occupant's words as much as the note is.
+      draft: null,
       ...(added ? { name: ERASED_WORDS } : {}),
       redactedAt: how.now,
     })

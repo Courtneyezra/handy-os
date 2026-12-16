@@ -546,6 +546,37 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ visitId: id, state: z.enum(HOME_CHECK_STATES) }),
   },
+  /** The handyman filmed a room: the clip is on the check and Handy is to read it. */
+  'home_visit_check.video_added': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id }),
+  },
+  /** Handy's reading of the room's clip is on the check, for the handyman to confirm or change. */
+  'home_visit_check.drafted': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, items: z.number().int().min(0) }),
+  },
+  /** The handyman confirmed Handy's reading of the room as it stands, with `items` added to the home's file. */
+  'home_visit_check.draft_confirmed': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, items: z.number().int().min(0) }),
+  },
+  /** The score was taken off the visit when an erasure reached it. */
+  'home_visit.upkeep_cleared': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({}),
+  },
+  /** How well the tenant looked after the home, as the handyman scored it for the landlord. */
+  'home_visit.upkeep_scored': {
+    subject: 'home_visits',
+    version: 1,
+    // The score is personal data about a tenant: it stays in home_visits.upkeep_score, never in the record.
+    payload: z.strictObject({}),
+  },
   /** Something that needs more than the visit includes became a repair job to be priced. */
   'home_visit_check.repair_opened': {
     subject: 'home_visit_checks',

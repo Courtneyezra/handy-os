@@ -18,15 +18,20 @@ import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { businessOfInvitationToken, can, type Principal } from '@handy-os/identity';
 import {
   addVisitRoom,
+  attachRoomVideo,
+  confirmRoomDraft,
   confirmVisitPhoto,
   doVisitWish,
   HomeIssueRefused,
+  confirmVisitVideo,
   finishHomeVisit,
   handymanVisitView,
   JobCommandError,
   prepareVisitPhoto,
+  prepareVisitVideo,
   reportRunningLate,
   saveVisitCheck,
+  setVisitUpkeep,
   startHomeVisit,
   visitReport,
   type ObjectStore,
@@ -94,6 +99,7 @@ export function mountVisitReport<E extends Env>(
         checks: view.checks.map((check) => ({
           ...check,
           photos: check.photos.map((photo) => ({ ...photo, url: absoluteObjectUrl(c.req.url, photo.url) })),
+          video: check.video && absoluteObjectUrl(c.req.url, check.video),
         })),
       }),
     );
@@ -144,6 +150,7 @@ export function mountHomeVisits<E extends Env & { Variables: { principal: Princi
           photo: check.photo && signed(ask.url, check.photo),
           before: check.before && signed(ask.url, check.before),
           after: check.after && signed(ask.url, check.after),
+          video: check.video && signed(ask.url, check.video),
         })),
       };
     },
@@ -180,6 +187,46 @@ export function mountHomeVisits<E extends Env & { Variables: { principal: Princi
           store(),
         ),
       ),
+    handymanVisitVideo: async (ask: Ask) => {
+      const body = API_ROUTES.handymanVisitVideo.body.parse(ask.body);
+      const prepared = await prepareVisitVideo(db, ask.principal, { ...mine(ask), ...body }, store());
+      return 'uploadUrl' in prepared
+        ? { ...prepared, uploadUrl: absoluteObjectUrl(ask.url, prepared.uploadUrl) }
+        : signed(ask.url, prepared);
+    },
+    handymanVisitVideoStored: async (ask: Ask) =>
+      signed(
+        ask.url,
+        await confirmVisitVideo(
+          db,
+          ask.principal,
+          { ...mine(ask), documentId: ask.params.documentId! },
+          store(),
+        ),
+      ),
+    handymanVisitCheckVideo: async (ask: Ask) => {
+      const body = API_ROUTES.handymanVisitCheckVideo.body.parse(ask.body);
+      await inScope(ask.principal, (scope) =>
+        attachRoomVideo(
+          scope,
+          { ...mine(ask), checkId: ask.params.checkId!, videoId: body.videoId, stillId: body.stillId },
+          store(),
+        ),
+      );
+      return done;
+    },
+    handymanVisitConfirmRoom: async (ask: Ask) => {
+      const body = API_ROUTES.handymanVisitConfirmRoom.body.parse(ask.body);
+      await inScope(ask.principal, (scope) =>
+        confirmRoomDraft(scope, { ...mine(ask), checkId: ask.params.checkId!, ...body }, now()),
+      );
+      return done;
+    },
+    handymanVisitUpkeep: async (ask: Ask) => {
+      const body = API_ROUTES.handymanVisitUpkeep.body.parse(ask.body);
+      await inScope(ask.principal, (scope) => setVisitUpkeep(scope, { ...mine(ask), ...body }, now()));
+      return done;
+    },
     handymanVisitFinish: async (ask: Ask) => {
       await inScope(ask.principal, (scope) => finishHomeVisit(scope, mine(ask), now()));
       return done;

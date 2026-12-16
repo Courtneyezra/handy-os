@@ -106,14 +106,23 @@ const VISIT_REPORT = VisitReportView.parse({
   address: '14 Elm Road, Nottingham, NG5 1AA',
   visitedOn: '2026-10-06',
   nextVisitDue: '2027-04-06',
+  upkeep: null,
   checks: [
-    { kind: 'smoke_alarm', name: 'Smoke alarm in the hall', state: 'good', note: '', photos: [] },
+    {
+      kind: 'smoke_alarm',
+      name: 'Smoke alarm in the hall',
+      state: 'good',
+      note: '',
+      photos: [],
+      video: null,
+    },
     {
       kind: 'co_alarm',
       name: 'Carbon monoxide alarm',
       state: 'fixed',
       note: 'New batteries fitted.',
       photos: [],
+      video: null,
     },
     {
       kind: 'damp',
@@ -121,9 +130,10 @@ const VISIT_REPORT = VisitReportView.parse({
       state: 'needs_work',
       note: 'Mould on the grout by the bath.',
       photos: [{ of: 'photo', url: MOULD }],
+      video: null,
     },
-    { kind: 'room', name: 'Kitchen', state: 'good', note: '', photos: [] },
-    { kind: 'room', name: 'Loft', state: 'not_here', note: '', photos: [] },
+    { kind: 'room', name: 'Kitchen', state: 'good', note: '', photos: [], video: null },
+    { kind: 'room', name: 'Loft', state: 'not_here', note: '', photos: [], video: null },
   ],
 });
 

@@ -269,6 +269,11 @@ export const DOCUMENT_KINDS = [
   'email_attachment',
   /** A photo of one side of a handyman's Gas Safe card, sent by him. It belongs to his party. */
   'gas_safe_card',
+  /**
+   * A handyman's narrated clip of one room of a let home on a visit. It shows rooms, not people, and
+   * is kept for its own period (`visit_video` in @handy-os/compliance's retention policy).
+   */
+  'visit_video',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
@@ -344,6 +349,13 @@ export const HOME_ISSUE_STATUSES = [
 export type HomeIssueStatus = (typeof HOME_ISSUE_STATUSES)[number];
 /** The longest title an issue keeps. */
 export const HOME_ISSUE_TITLE_MAX = 120;
+/** The longest clip of a room a visit takes, and the most bytes it may be: the phone's recording rate fits the one in the other. */
+export const HOME_VISIT_VIDEO_MAX_SECONDS = 60;
+export const HOME_VISIT_VIDEO_MAX_BYTES = 20 * 1024 * 1024;
+export const HOME_VISIT_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'] as const;
+
+/** How well a tenant looked after the home over a visit: 1 is poor, 5 is excellent. Seen by the landlord only. */
+export const UPKEEP_SCORES = [1, 2, 3, 4, 5] as const;
 
 /** A paper kept for a let home, each with the date it runs out. `licence` is a council licence. */
 export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy', 'licence'] as const;

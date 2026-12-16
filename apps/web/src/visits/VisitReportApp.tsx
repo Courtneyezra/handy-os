@@ -29,6 +29,15 @@ function Row({ line }: { line: Line }) {
           <Chip tone={STATE_TONE[line.state]}>{reportStateWords(line)}</Chip>
         </div>
         {line.note && <p>{line.note}</p>}
+        {line.video && (
+          <video
+            src={line.video}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label={`Video of ${line.name}`}
+          />
+        )}
         {line.photos.length > 0 && (
           <div className="hs-report-photos">
             {line.photos.map((photo) => (
@@ -99,6 +108,12 @@ function VisitReport({ token, api }: VisitReportAppProps) {
         <p>
           Checked by {view.business}.{view.nextVisitDue && ` Next visit: ${monthWords(view.nextVisitDue)}.`}
         </p>
+        {view.upkeep !== null && (
+          <p>
+            <Chip tone="a">Upkeep {view.upkeep} of 5</Chip> How well the home has been kept since the last
+            visit.
+          </p>
+        )}
         {toPrice && <p>We will send you a price for anything marked as needing work.</p>}
       </header>
       <ul aria-label="What was checked" className="hs-stack">

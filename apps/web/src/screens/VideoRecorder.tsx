@@ -14,8 +14,8 @@ import { minutesAndSeconds } from '../lib/format';
 const TYPES = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
 
 /** Bits a second. At these the longest recording stays well under the largest video taken. */
-const VIDEO_BITRATE = 2_500_000;
-const AUDIO_BITRATE = 96_000;
+export const VIDEO_BITRATE = 2_500_000;
+export const AUDIO_BITRATE = 96_000;
 
 const CAMERA: MediaStreamConstraints = {
   video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -34,6 +34,7 @@ export function VideoRecorder({
   label,
   describedBy,
   busy,
+  maxSeconds = FOUND_WORK_VIDEO_MAX_SECONDS,
   onStart,
   onEnd,
 }: {
@@ -41,6 +42,8 @@ export function VideoRecorder({
   describedBy: string;
   /** The last clip is still on its way: nothing new is recorded over it. */
   busy: boolean;
+  /** The longest clip; the recording stops itself there. */
+  maxSeconds?: number;
   onStart: () => void;
   /** The clip, or null when nothing was recorded. */
   onEnd: (video: File | null) => void;
@@ -80,8 +83,8 @@ export function VideoRecorder({
     const began = Date.now();
     const tick = setInterval(() => {
       const passed = Math.floor((Date.now() - began) / 1000);
-      setSeconds(Math.min(passed, FOUND_WORK_VIDEO_MAX_SECONDS));
-      if (passed >= FOUND_WORK_VIDEO_MAX_SECONDS) stop();
+      setSeconds(Math.min(passed, maxSeconds));
+      if (passed >= maxSeconds) stop();
     }, 250);
     return () => clearInterval(tick);
   }, [state]);
@@ -162,7 +165,7 @@ export function VideoRecorder({
             playsInline
           />
           <p role="status">
-            Recording {minutesAndSeconds(seconds)} of {minutesAndSeconds(FOUND_WORK_VIDEO_MAX_SECONDS)}
+            Recording {minutesAndSeconds(seconds)} of {minutesAndSeconds(maxSeconds)}
           </p>
           <Button type="button" onClick={stop}>
             Stop recording
