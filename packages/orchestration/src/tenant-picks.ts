@@ -42,7 +42,7 @@ import {
   ukDateWords,
   weekdayOf,
 } from '@handy-os/scheduling';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
 const { jobs } = schema;
 
@@ -126,12 +126,25 @@ async function jobOfToken(scope: BusinessScope, token: string) {
       closedAt: jobs.closedAt,
       tenantPartyId: jobs.tenantPartyId,
       picksAt: jobs.tenantPicksAt,
+      propertyId: jobs.propertyId,
     })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.tenantPickToken, token)));
-  return job?.tenantPartyId && job.picksAt
-    ? { ...job, tenantPartyId: job.tenantPartyId, picksAt: job.picksAt }
-    : null;
+  if (!job?.tenantPartyId || !job.picksAt || !job.propertyId) return null;
+  // The link is the tenancy's, not the job's: once they have moved out of this home it opens nothing,
+  // neither the booked day nor a change to it, and the day we named stands.
+  const [living] = await scope.tx
+    .select({ id: schema.tenancies.id })
+    .from(schema.tenancies)
+    .where(
+      and(
+        eq(schema.tenancies.businessId, scope.businessId),
+        eq(schema.tenancies.propertyId, job.propertyId),
+        eq(schema.tenancies.tenantPartyId, job.tenantPartyId),
+        isNull(schema.tenancies.endedAt),
+      ),
+    );
+  return living ? { ...job, tenantPartyId: job.tenantPartyId, picksAt: job.picksAt } : null;
 }
 
 /** The weekday daytimes the tenant may pick, from the booked handyman's open days. */
