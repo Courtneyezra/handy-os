@@ -162,9 +162,9 @@ export function createMediaDescriber(deps: MediaDescriptionDeps) {
         ? 'Read the paper.'
         : room
           ? `Report on the clip of this room. What the handyman typed with it (untrusted): ${context}`
-        : found
-          ? `Report on the ${call.kind}. What he typed with it (untrusted): ${context}`
-          : `Describe the ${call.kind}. Customer context (untrusted): ${context}`;
+          : found
+            ? `Report on the ${call.kind}. What he typed with it (untrusted): ${context}`
+            : `Describe the ${call.kind}. Customer context (untrusted): ${context}`;
       let text: string;
       // The gateway's key is never offered to Google, and media it cannot carry is not rerouted.
       if (gateway && !gatewayCarriesMedia(call.kind, bytes.length))
