@@ -290,13 +290,14 @@ keeps every request it was asked. It refuses to exist on the production host.
   each payment read under the scheme recorded on it, with the construction reverse charge from the
   payout rows; boxes 2, 8 and 9 are not supplied) and a plain-CSV bookkeeping export
   (`bookkeepingExportFor`: sales, refunds, money paid for nothing, payouts, CIS booked and CIS
-  actually withheld, and VAT, with cash kept apart from bookings; VAT charged is blank where no
-  payment explains it, such as a refund). A refund is read under the scheme of the job's latest
-  payment up to then; a sale, refund or payout no payment explains, such as a plan fee, is read
-  under the registration and `vat.scheme` history at its date, and where that history does not reach
-  the date the return reads it under today's setting and says so. Box 7 leaves out a purchase made
-  while on the Flat Rate Scheme unless it was reverse-charged, judged at the purchase, and its
-  reversal follows it. VAT charged is blank where only a Flat Rate liability is known. Their limits: quarters are picked by first-of-month start, the Flat Rate percentage is
+  actually withheld, and VAT, with cash kept apart from bookings). A job's refund is read under the scheme of its latest
+  payment up to then, and a landlord plan refund under the scheme of the receipt it gives back. A sale
+  or payout no payment explains, such as a plan fee, is read under the registration and `vat.scheme`
+  history at its date; where that history does not reach the date the return reads it under today's
+  setting and says so. Box 7 leaves out a purchase approved while on the Flat Rate Scheme unless it
+  was reverse-charged, judged by the payout's own reclaim or the scheme when it was approved, and its
+  reversal follows it. VAT charged is the invoice's VAT, signed (a standard-rate refund shows the VAT
+  given back) and is blank where only a Flat Rate liability is known. Their limits: quarters are picked by first-of-month start, the Flat Rate percentage is
   today's setting, and fees are the ones the provider reported (`recordProviderFee`, read and booked after
   the webhook settles the payment, apart from it: a failed or slow lookup still books the payment and the
   webhook answers 503 so the provider delivers again; a payment taken before that, a fee that
