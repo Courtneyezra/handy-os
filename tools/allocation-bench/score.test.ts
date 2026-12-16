@@ -21,6 +21,7 @@ it('scores a Monday of two jobs worked by hand', () => {
     enquiries: 3,
     booked: 2,
     nobodyCouldTake: ['tiling NG16'],
+    heldForBen: [],
     noDayInWindow: 0,
     paidWithoutHandyman: 0,
     daysToFirstDate: [2, 4],

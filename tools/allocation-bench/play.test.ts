@@ -1,7 +1,9 @@
 /**
  * Intent: the bench's quotes carry the route bands the real quote page shows, so a customer who takes
  * the cheapest day can book another day than one who takes the soonest, and the lone-visit premium
- * can be scored. A first draft carries none, as the quote agent's first draft carries none.
+ * can be scored. A first draft carries none, as the quote agent's first draft carries none. A banded
+ * price the contribution floor holds for Ben is counted as held, as the app sends the customer nothing,
+ * not played as a booking the page refuses.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { openBench, type Bench } from './run';
@@ -63,4 +65,36 @@ it('books a cheaper later day for a cheapest-day customer on a redraft, and pays
   // The same work on another day pays the same, but for the band.
   expect(monday!.payPence - monday!.premiumPence).toBe(unbanded.outcome.visits[0]!.payPence);
   expect(cheapest.scores.loneVisitPremiumPounds).toBeGreaterThan(0);
+}, 120_000);
+
+/** A short plumbing job, priced just over the contribution floor before any band. */
+const shortJob = (redrafted: boolean) =>
+  bench.play(
+    Scenario.parse({
+      name: 'one-short-job',
+      start: '2027-03-01',
+      weeks: 2,
+      handymen: [{ name: 'Bea', district: 'NG5', does: ['plumbing_minor'] }],
+      jobs: [
+        {
+          arrives: '2027-03-05',
+          district: 'NG5',
+          lines: [{ category: 'plumbing_minor', minutes: 60 }],
+          redrafted,
+        },
+      ],
+    }),
+    1,
+    BASELINE,
+  );
+
+it('counts a redraft whose banded days fall under the contribution floor as held for Ben, and books nothing', async () => {
+  const unbanded = await shortJob(false);
+  const banded = await shortJob(true);
+  expect(unbanded.outcome.heldForBen).toEqual([]);
+  expect(unbanded.outcome.visits).toHaveLength(1);
+  expect(banded.outcome.heldForBen).toEqual(['plumbing_minor NG5']);
+  expect(banded.scores.heldForBen).toBe(1);
+  expect(banded.outcome.visits).toEqual([]);
+  expect(banded.outcome.problems.filter((problem) => problem.startsWith('booking'))).toEqual([]);
 }, 120_000);

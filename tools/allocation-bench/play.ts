@@ -92,6 +92,7 @@ export async function playMonth(input: {
     enquiries: 0,
     booked: 0,
     nobodyCouldTake: [],
+    heldForBen: [],
     noDayInWindow: 0,
     paidWithoutHandyman: 0,
     daysToFirstDate: [],
@@ -377,10 +378,15 @@ export async function playMonth(input: {
       });
     });
 
-    const nobody = () =>
-      outcome.nobodyCouldTake.push(`${job.lines.map((l) => l.category).join('+')} ${job.district}`);
+    const label = `${job.lines.map((l) => l.category).join('+')} ${job.district}`;
     const first = await draftQuote(job, jobId);
     const drafted = job.redrafted ? await draftQuote(job, jobId, first.versionId) : first;
+    // A price under the contribution floor waits on Ben's card, and the customer is sent nothing.
+    const [held] = await t.admin(
+      `select 1 from exceptions where job_id = $1 and reason = 'quote_economics' and resolved_at is null`,
+      [jobId],
+    );
+    if (held) return void outcome.heldForBen.push(label);
     await scoped((scope) =>
       judgeInstantPrice(scope, {
         quoteId: drafted.quoteId,
@@ -398,7 +404,8 @@ export async function playMonth(input: {
     const { token } = await scoped((scope) =>
       createQuoteLink(scope, { quoteId: drafted.quoteId, by: BENCH }),
     );
-    if (await scoped((scope) => nobodyEligible(scope, jobId, new Date()))) return void nobody();
+    if (await scoped((scope) => nobodyEligible(scope, jobId, new Date())))
+      return void outcome.nobodyCouldTake.push(label);
     // The link goes, and the customer reads it some hours later.
     const later = draws(scenario.name, seed, 'reads', job.index)();
     schedule(new Date(Date.now() + (1 + later * 24) * HOUR), () => book(job, jobId, token));

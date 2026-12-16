@@ -36,6 +36,8 @@ export interface Outcome {
   booked: number;
   /** `category district`, once for each job no handyman fits. */
   nobodyCouldTake: string[];
+  /** `category district`, once for each price held for Ben under the contribution floor: she is sent none. */
+  heldForBen: string[];
   /** Quoted, and the page offered nothing in the customer's window. */
   noDayInWindow: number;
   /** Paid, and nobody holds it at the end. */
@@ -55,6 +57,7 @@ export interface Outcome {
 export interface Scores {
   jobsBooked: number;
   nobodyCouldTake: number;
+  heldForBen: number;
   noDayInWindow: number;
   paidWithoutHandyman: number;
   daysToFirstDate: number | null;
@@ -141,6 +144,7 @@ export function score(outcome: Outcome, period: { start: string; weeks: number }
   return {
     jobsBooked: outcome.booked,
     nobodyCouldTake: outcome.nobodyCouldTake.length,
+    heldForBen: outcome.heldForBen.length,
     noDayInWindow: outcome.noDayInWindow,
     paidWithoutHandyman: outcome.paidWithoutHandyman,
     daysToFirstDate: round(mean(outcome.daysToFirstDate)),
