@@ -64,7 +64,10 @@ import {
   createQuoteLink,
   loadQuoteVersion,
   loadQuoteForJob,
+  importedLinesToRefile,
   previewManualQuote,
+  recordImportedQuote,
+  refileImportedLine,
   recordTenantDays,
   QUOTE_LINK_RETRY_DELAY_MS,
   retryApprovedQuoteLink,
@@ -450,6 +453,81 @@ it('keeps the skills a job was filed to through the desk, and drops them when Be
   // Moved to another category, a skill of the old one is dropped.
   await send([{ ...filed, category: 'carpentry', minutes: 150 }]);
   expect(await stored()).toEqual([['shelves', 'carpentry', []]]);
+});
+
+// Intent: an old two-trade line, re-filed to both its trades, keeps both through preview and send
+// from the desk, and loses them when Ben moves the line to other work.
+it('keeps both trades of a re-filed moved-over line through the desk, and drops them when Ben retitles it', async () => {
+  await vettedHandyman();
+  const jobId = await unbookedJob();
+  const words = 'Replace the electric shower in the bathroom';
+  const imported = await withBusiness(t.db, seeded.first, (scope) =>
+    recordImportedQuote(scope, {
+      jobId,
+      sourceKey: `test:desk-shower:${jobId}`,
+      standing: 'approved',
+      approvedByPartyId: seeded.first.parties.operator,
+      agreedLabourSharePercent: 60,
+      lines: [
+        { description: words, category: 'other', minutes: 120, labourPence: 12000, materialsPence: 3000 },
+      ],
+      depositPence: 0,
+      by: systemActor('test'),
+    }),
+  );
+  const [line] = await withBusiness(t.db, seeded.first, importedLinesToRefile);
+  const kept = await withBusiness(t.db, seeded.first, (scope) =>
+    refileImportedLine(scope, {
+      lineId: line!.lineId,
+      category: 'bathroom_fitting',
+      subcategories: ['shower_screens', 'sockets_switches'],
+      by: systemActor('test'),
+    }),
+  );
+  expect(kept).toBe('refiled');
+  const standing = (await withBusiness(t.db, seeded.first, (scope) =>
+    loadQuoteVersion(scope, imported.versionId),
+  ))!.lines[0]!;
+  expect([standing.category, standing.subcategories]).toEqual([
+    'bathroom_fitting',
+    ['shower_screens', 'sockets_switches'],
+  ]);
+  const api = app();
+  const send = async (jobs: ManualQuoteJob[]) => {
+    const priced = await previewOf(api, jobId, { jobs });
+    const response = await api.fetch(
+      request('deskManualQuoteSend', jobId, { jobs, previewKey: priced.previewKey }),
+    );
+    expect(response.status).toBe(200);
+    return priced;
+  };
+  const stored = async () =>
+    (
+      await t.admin<{ line_key: string; description: string; category: string; subcategories: string[] }>(
+        `select l.line_key, l.description, l.category, l.subcategories from quote_lines l
+         join quote_versions v on v.business_id = l.business_id and v.id = l.quote_version_id
+         join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+         where q.job_id = $1 and v.version_no = (select max(v2.version_no) from quote_versions v2 where v2.business_id = v.business_id and v2.quote_id = v.quote_id)`,
+        [jobId],
+      )
+    ).map((row) => [row.line_key, row.description, row.category, row.subcategories]);
+  const shower = work(standing.lineKey, words, 'bathroom_fitting', 120);
+  // Sent back as an older page would, with no skills: the same work keeps both.
+  await send([shower]);
+  expect(await stored()).toEqual([
+    [standing.lineKey, words, 'bathroom_fitting', ['shower_screens', 'sockets_switches']],
+  ]);
+  // New words under the same key are other work: neither trade stays.
+  await send([
+    {
+      ...shower,
+      title: 'Replace the bathroom extractor fan',
+      subcategories: ['shower_screens', 'sockets_switches'],
+    },
+  ]);
+  expect(await stored()).toEqual([
+    [standing.lineKey, 'Replace the bathroom extractor fan', 'bathroom_fitting', []],
+  ]);
 });
 
 it('says whether the message went, and tries it again when the same quote is sent again', async () => {
