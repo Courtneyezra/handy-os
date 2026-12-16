@@ -39,6 +39,7 @@ const STOP_WORDS: Record<QuoteStopReason, string> = {
   invalid: 'address not accepted',
   address_outside_quote: 'address outside the quoted area',
   address_on_record: 'a different address is on record',
+  early_start_required: 'early start not agreed',
   offer_gone: "that handyman's offer had gone",
   not_instant: "the price couldn't be booked at once",
   needs_confirmation: 'the price needs confirming',

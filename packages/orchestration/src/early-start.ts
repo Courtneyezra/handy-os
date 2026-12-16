@@ -25,9 +25,9 @@ export interface EarlyStartRecorded {
 }
 
 /**
- * Keeps the yes on every live booking and claim of the job that does not already hold it, or one of a
- * later version, and records an event for each row it writes. A yes said twice is kept once, as first
- * said.
+ * Keeps the yes on every live booking and claim of the job that holds none, and records an event for
+ * each row it writes. A yes said twice, or after an older page's tick, is kept once, as first said.
+ * The rows are locked while read, so two requests at once cannot both write.
  */
 export async function recordEarlyStartRequest(
   scope: BusinessScope,
@@ -35,7 +35,8 @@ export async function recordEarlyStartRequest(
   now: Date,
 ): Promise<EarlyStartRecorded> {
   const request = { ...earlyStartFor(input.how), requestedAt: now.toISOString() };
-  const kept = (held: { version: number } | null) => !held || held.version < request.version;
+  // A yes already on a row stays as first said, whichever version it is: nothing later may rewrite what she agreed to.
+  const kept = (held: unknown) => !held;
   const done: EarlyStartRecorded = { bookings: 0, claims: 0 };
 
   const held = await scope.tx
@@ -47,7 +48,8 @@ export async function recordEarlyStartRequest(
         eq(bookings.jobId, input.jobId),
         inArray(bookings.status, ['held', 'confirmed']),
       ),
-    );
+    )
+    .for('update');
   for (const booking of held.filter((row) => kept(row.earlyStartRequest))) {
     await scope.tx
       .update(bookings)
@@ -74,7 +76,8 @@ export async function recordEarlyStartRequest(
         eq(jobClaims.jobId, input.jobId),
         inArray(jobClaims.status, ['awaiting_payment', 'open', 'claimed']),
       ),
-    );
+    )
+    .for('update');
   for (const claim of claims.filter((row) => kept(row.earlyStartRequest))) {
     await scope.tx
       .update(jobClaims)

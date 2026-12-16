@@ -1002,7 +1002,7 @@ describe('Priority', () => {
   });
 
   // Intent: HAO-1285, one writer keeps the customer's yes to an early start on the booking, as version 3.
-  it('keeps the yes once, as version 3 with how it came, replacing an older page’s version 1', async () => {
+  it('keeps the yes once, as version 3 with how it came, with no flag from the page', async () => {
     const fixture = await quoted();
     const priority = (await page(fixture.token)).quote!.dateTiers.find((tier) => tier.tier === 'priority')!;
     const day = priority.days[0]!;
@@ -1011,7 +1011,6 @@ describe('Priority', () => {
       day: day.day,
       slot: day.slots[0],
       paymentOption: 'deposit_then_balance',
-      startWithinCancellationPeriod: true,
     });
     await pay(QuoteCheckoutStarted.parse(await response.json()).payUrl);
     const book = await bookingOf(fixture.jobId);
@@ -1038,6 +1037,32 @@ describe('Priority', () => {
         [book!.id],
       ),
     ).toEqual([{ payload: { requestVersion: 3, how: 'message' } }]);
+  });
+
+  // Intent: HAO-1285, an older page's version 1 yes is never rewritten by a later request.
+  it('leaves an older page’s version 1 as first said', async () => {
+    const fixture = await quoted();
+    const priority = (await page(fixture.token)).quote!.dateTiers.find((tier) => tier.tier === 'priority')!;
+    const day = priority.days[0]!;
+    const response = await post(routes, path('checkout', fixture.token), {
+      tier: 'priority',
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+    });
+    await pay(QuoteCheckoutStarted.parse(await response.json()).payUrl);
+    const recorded = await withBusiness(t.db, business, (scope) =>
+      recordEarlyStartRequest(
+        scope,
+        { jobId: fixture.jobId, how: 'message', by: systemActor('test') },
+        new Date('2026-10-08T10:30:00Z'),
+      ),
+    );
+    expect(recorded).toEqual({ bookings: 0, claims: 0 });
+    expect(await bookingOf(fixture.jobId)).toMatchObject({
+      earlyStartRequest: { version: 1, how: 'older_page' },
+    });
   });
 
   it('keeps the flag of a page opened before checkout stopped asking as version 1', async () => {

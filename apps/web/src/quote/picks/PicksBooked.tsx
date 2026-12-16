@@ -14,6 +14,7 @@ import { longDay } from '../express/choice';
 import { bookingLabel, pounds, ukDayOf, whatsappLink } from '../format';
 import '../tailwind.css';
 import '../express/express.css';
+import { cancellationWordsFor } from '../Sections';
 import { EarlierTime } from './EarlierTime';
 import type { PicksModel } from './model';
 
@@ -67,6 +68,7 @@ export function PicksBooked({
               <span>{handyman ? day : when}</span>
             </span>
           </div>
+          {cancellationWordsFor(view) && <p className="ex-booked-cancel">{cancellationWordsFor(view)}</p>}
           <EarlierTime client={client} />
           <ol className="ex-steps" aria-label="What happens next">
             <li>

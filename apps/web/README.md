@@ -379,7 +379,7 @@ tracker and the web form:
   - Where the quote offers date tiers, they are tiles under "When suits you?", in the old card's
     "Flexible" style: Pick a Day, Flex (Most popular, the default), Relax and Priority (while the diary
     has a day in its reach, at its premium). The date grid shows the chosen tier's days: one date and
-    its part for Pick a Day and Priority, up to the tier's number of dates for Flex, none for Relax. Priority books with no tick: checkout asks for no early-start request, and the yes comes after paying (`recordEarlyStartRequest`). The quote page's guarantee list tells a homeowner the 14 days to cancel (`CANCELLATION_PERIOD_WORDS`). The instant price under customer picks sells
+    its part for Pick a Day and Priority, up to the tier's number of dates for Flex, none for Relax. Priority books with no tick: checkout asks for no early-start request, and the yes comes after paying (`recordEarlyStartRequest`). The quote page's guarantee list tells a homeowner or a customer nothing is known about the 14 days to cancel (`CANCELLATION_PERIOD_WORDS`, a fixed row the page adds, not one a quote names), never a landlord's, and every booked view repeats them for the same customers; the pay sheet never carries them. The instant price under customer picks sells
     Priority differently, with no day (the **Priority at the instant price** row below).
   - Pick a Day's date tiles show the API's route-band labels before selection. A day with an added
     band asks the API for its total, deposit and pay-in-full amount and shows "Your day adds".

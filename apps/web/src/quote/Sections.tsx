@@ -13,6 +13,7 @@
  * videos and gallery is hidden while the business has set none.
  */
 import {
+  CANCELLATION_PERIOD_WORDS,
   QUOTE_GUARANTEE_MONTHS,
   type GuaranteeFears,
   type GuaranteePromise,
@@ -491,7 +492,13 @@ function GuaranteeBadge() {
 }
 
 /** The worried question above each promise, in the words of whose property the work is at. */
-const FEARS: Record<GuaranteeFears, Record<GuaranteePromise, string>> = (() => {
+/**
+ * The cards the guarantee shows: the quote's own promises, and `changed_mind`, the 14 days to cancel,
+ * which the page adds by who the customer is and no quote's kept presentation names.
+ */
+type Card = GuaranteePromise | 'changed_mind';
+
+const FEARS: Record<GuaranteeFears, Record<Card, string>> = (() => {
   const shared = {
     refund_if_we_cancel: 'What if the job falls through?',
     out_of_hours_business: 'Can’t close to let us in?',
@@ -551,7 +558,7 @@ const LEDES: Record<GuaranteeFears, string> = {
 type Promised = { icon: LucideIcon; title: string; detail: string };
 
 /** Each promise's words. The insured card is not here: it says only what the business has set. */
-export const PROMISES: Record<Exclude<GuaranteePromise, 'vetted'>, Promised> = {
+export const PROMISES: Record<Exclude<Card, 'vetted'>, Promised> = {
   put_right: {
     icon: RotateCcw,
     title: 'Not right? We put it right free.',
@@ -603,6 +610,18 @@ export const PROMISES: Record<Exclude<GuaranteePromise, 'vetted'>, Promised> = {
  */
 export const showsCancellationWords = (fears: GuaranteeFears): boolean =>
   fears === 'home' || fears === 'neutral';
+
+/**
+ * The 14 days to cancel for a booked page, or null where the customer is not told them: a landlord's
+ * or manager's page (the payer is a business whatever the quote's fears say), or a quote set out for
+ * a landlord, agent or business.
+ */
+export function cancellationWordsFor(view: QuotePageView): string | null {
+  if (view.landlord) return null;
+  return showsCancellationWords(view.quote?.presentation.fears ?? 'neutral')
+    ? CANCELLATION_PERIOD_WORDS
+    : null;
+}
 
 const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`);
 
@@ -658,9 +677,9 @@ export function HandyGuarantee({
 }) {
   if (!view.quote) return null;
   const { guaranteeOrder, fears } = view.quote.presentation;
-  const order = [
-    ...guaranteeOrder.filter((key) => key !== 'changed_mind'),
-    ...(showsCancellationWords(fears) ? (['changed_mind'] as const) : []),
+  const order: Card[] = [
+    ...guaranteeOrder,
+    ...(cancellationWordsFor(view) ? (['changed_mind'] as const) : []),
   ];
   const cards = order.flatMap((key) => {
     const promised = key === 'vetted' ? vettedPromise(view.trust) : PROMISES[key];
@@ -1089,6 +1108,9 @@ export function PaidHero({
           {view.business.phone && <a href={`tel:${view.business.phone}`}>Call us</a>}
           <a href="#cancellation-policy">Cancellation policy</a>
         </div>
+        {cancellationWordsFor(view) && (
+          <p className="mt-4 text-sm text-white/70">{cancellationWordsFor(view)}</p>
+        )}
         <div id="cancellation-policy" className="mt-4 text-sm text-white/70">
           Cancel free until 48 hours before your visit; after that, your deposit is kept. Reschedule free
           until 24 hours before your visit; after that, £15.
