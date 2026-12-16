@@ -31,6 +31,9 @@ const LOGINS = [
   'thief',
   'gus',
   'stranger',
+  'jo',
+  'adminlogin',
+  'elsewhere',
 ] as const;
 /** What each stand-in login's provider says it verified: the contact an invitation was sent to. */
 const VERIFIED: Partial<Record<(typeof LOGINS)[number], string[]>> = {
@@ -40,12 +43,18 @@ const VERIFIED: Partial<Record<(typeof LOGINS)[number], string[]>> = {
   rival: ['fay@example.invalid'],
   thief: ['dana@example.invalid'],
   gus: ['gus@example.invalid'],
+  jo: ['jo@example.invalid'],
+  adminlogin: ['+447700900199'],
+  // Verified another address of the person's, not the one the invitation went to.
+  elsewhere: ['other@example.invalid'],
 };
 type Login = (typeof LOGINS)[number];
 
 let t: Awaited<ReturnType<typeof createTestDatabase>>;
 let seeded: Awaited<ReturnType<typeof seedTestBusinesses>>;
 let clock = NOW;
+/** One fake channel for the whole file: its delivery ids must not repeat between sends. */
+const providers = createFakeProviders();
 
 const app = () =>
   createApp({
@@ -200,12 +209,75 @@ describe('inviting staff and claiming the link', () => {
       await invite('owner', { name: 'Jo Example', email: 'jo@example.invalid', role: 'operator' })
     ).json()) as ApiResponse<'founderStaffInvite'>;
     expect((await revoke('owner', made.partyId, { what: 'role', role: 'operator' })).status).toBe(200);
-    expect((await claim(tokenOf(made), 'stranger')).status).toBe(409);
+    // jo verified the invited contact: the link is refused because it was withdrawn, nothing else.
+    expect((await claim(tokenOf(made), 'jo')).status).toBe(409);
+    expect((await call('GET', API_ROUTES.founderStaff.path, 'jo')).status).toBe(401);
     expect((await staff('owner')).members.find((m) => m.partyId === made.partyId)).toBeUndefined();
   });
 
+  it('a staff record with no login and no contact is refused an invitation until it is given a destination', async () => {
+    const admin = seeded.first.parties.admin;
+    const refused = await invite('owner', { partyId: admin, role: 'admin' });
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ error: 'contact_needed' });
+    const made = (await (
+      await invite('owner', { partyId: admin, role: 'admin', phone: '07700 900199' })
+    ).json()) as ApiResponse<'founderStaffInvite'>;
+    expect(made.partyId).toBe(admin);
+    // The exact contact the invitation names, not another address of theirs, signs it in.
+    expect((await claim(tokenOf(made), 'elsewhere')).status).toBe(409);
+    expect((await claim(tokenOf(made), 'adminlogin')).status).toBe(200);
+  });
+
+  it('a contact held by someone else cannot be given to a staff record', async () => {
+    const taken = await invite('owner', {
+      partyId: seeded.first.parties.operator,
+      role: 'admin',
+      email: 'dana@example.invalid',
+    });
+    expect(taken.status).toBe(422);
+    expect(await taken.json()).toMatchObject({ error: 'contact_taken' });
+  });
+
+  it('sends to the contact it names, even when the person has another phone and an email', async () => {
+    const sending = createApp({
+      providers,
+      delivery: { providers, publicSiteOrigin: 'https://app.handy-os.example.invalid' },
+      auth: {
+        db: t.db,
+        now: () => clock,
+        clerkWebhookSigningSecret: null,
+        provider: createStubAuthProvider({
+          owner: { provider: 'clerk', subject: 'user_owner', expiresAt: new Date('2026-12-31T00:00:00Z') },
+        }),
+      },
+    });
+    const post = (body: unknown) =>
+      sending.request(`${ORIGIN}${API_ROUTES.founderStaffInvite.path}`, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer owner',
+          [BUSINESS_HEADER]: seeded.first.businessId,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    const first = (await (
+      await post({ name: 'Mo Example', phone: '07700 900161', role: 'operator' })
+    ).json()) as ApiResponse<'founderStaffInvite'>;
+    expect(first.sent).toBe(true);
+    // The same person, given a second phone and an email: each invitation goes to its own contact.
+    await post({ partyId: first.partyId, role: 'operator', phone: '07700 900162' });
+    await post({ partyId: first.partyId, role: 'operator', email: 'mo@example.invalid' });
+    expect(
+      providers.messaging.sent
+        .map((m) => m.to)
+        .filter((to) => ['+447700900161', '+447700900162'].includes(to)),
+    ).toEqual(['+447700900161', '+447700900162']);
+    expect(providers.email.sent.map((m) => m.to)).toEqual(['mo@example.invalid']);
+  });
+
   it('a link sent by text is sent, with no link left to hand over', async () => {
-    const providers = createFakeProviders();
     const sending = createApp({
       providers,
       delivery: { providers, publicSiteOrigin: 'https://app.handy-os.example.invalid' },

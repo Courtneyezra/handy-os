@@ -9,9 +9,8 @@ import {
   type StaffRole,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
-import { can } from './permissions';
-import { assignRole, loadPrincipal } from './roles';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { assignRole } from './roles';
 
 const { loginIdentities, parties, partyIdentifiers, roleAssignments } = schema;
 
@@ -87,6 +86,8 @@ export interface LoginInvitation {
   expiresAt?: Date;
   /** The staff role claiming the invitation gives the person. Nothing is given before it is claimed. */
   role?: StaffRole;
+  /** With a role: the one email address or phone number (stored form) the invitation was sent to. */
+  contact?: string;
 }
 
 /**
@@ -121,6 +122,7 @@ export async function inviteLogin(
     inviteExpiresAt: expiresAt,
     inviteTokenHash: hashLinkToken(token),
     ...(invitation.role ? { inviteRole: invitation.role } : {}),
+    ...(invitation.contact ? { inviteContact: invitation.contact } : {}),
   });
   await appendEvent(scope, {
     type: 'login.invited',
@@ -146,12 +148,12 @@ const STAFF_ROLE_VALUES = ['owner', 'admin', 'operator'];
 /**
  * Whether a login may take an invitation. A staff invitation is taken by the login the person
  * already signs in with, or, when they have none, by one whose provider verified the contact the
- * invitation went to. An ordinary invitation (a handyman's, a landlord's) never restores sign-in to
- * someone who holds a staff role, unless the person who sent it may manage roles.
+ * invitation was sent to. An ordinary invitation (a handyman's, a landlord's) never restores
+ * sign-in to someone who holds a staff role: that takes a staff invitation.
  */
 async function mayClaim(
   scope: BusinessScope,
-  invitation: { partyId: string; role: string | null; invitedBy: string },
+  invitation: { partyId: string; role: string | null; contact: string | null },
   claim: { provider: LoginProvider; subject: string; verifiedContacts?: readonly string[] | undefined },
 ): Promise<boolean> {
   if (invitation.role) {
@@ -168,17 +170,10 @@ async function mayClaim(
       );
     if (linked.length)
       return linked.some((login) => login.provider === claim.provider && login.subject === claim.subject);
-    const contacts = await scope.tx
-      .select({ value: partyIdentifiers.value })
-      .from(partyIdentifiers)
-      .where(
-        and(
-          eq(partyIdentifiers.businessId, scope.businessId),
-          eq(partyIdentifiers.partyId, invitation.partyId),
-        ),
-      );
+    // First time in: the provider must have verified the exact contact the invitation was sent to,
+    // whatever the person's other addresses are now.
     const verified = new Set((claim.verifiedContacts ?? []).map((c) => c.trim().toLowerCase()));
-    return contacts.some((c) => verified.has(c.value.toLowerCase()));
+    return invitation.contact !== null && verified.has(invitation.contact.toLowerCase());
   }
   const holds = await scope.tx
     .select({ id: roleAssignments.id })
@@ -191,10 +186,8 @@ async function mayClaim(
         inArray(roleAssignments.role, STAFF_ROLE_VALUES),
       ),
     );
-  if (!holds.length) return true;
-  const inviter = /^party:([0-9a-f-]{36})$/.exec(invitation.invitedBy)?.[1];
-  const principal = inviter ? await loadPrincipal(scope, inviter) : null;
-  return principal !== null && can(principal, 'roles.manage');
+  // Staff access comes back only through a staff invitation, never through a handyman's or landlord's link.
+  return holds.length === 0;
 }
 
 export interface LoginClaim {
@@ -238,7 +231,7 @@ export async function claimLogin(
     .select({
       partyId: loginIdentities.partyId,
       role: loginIdentities.inviteRole,
-      invitedBy: loginIdentities.invitedBy,
+      contact: loginIdentities.inviteContact,
       subject: loginIdentities.subject,
     })
     .from(loginIdentities)
@@ -273,10 +266,11 @@ export async function claimLogin(
         ),
       );
     if (!invitation) return 'refused';
-    // The person already signs in here: the invitation's role still reaches them, and the invitation is spent.
+    // The role follows only an invitation this claim has just spent: a withdrawn one gives nothing.
+    const spent = await revokeLogin(scope, { loginId: invitation.id, by: claim.by }, now);
+    if (!spent.revoked) return 'refused';
     if (invitation.role)
       await assignRole(scope, { partyId: held.partyId, role: invitation.role, by: claim.by });
-    await revokeLogin(scope, { loginId: invitation.id, by: claim.by }, now);
     return 'already_linked';
   }
 
@@ -453,9 +447,9 @@ export async function revokeLoginsOf(
     linked: boolean;
     /**
      * Which unclaimed invitations go: `staff` ones (they carry a role), `ordinary` ones (a
-     * handyman's, a landlord's), or all when absent. A resend withdraws only its own kind.
+     * handyman's, a landlord's), `keep-staff-invitations` (everything but those), or all when absent. A resend withdraws only its own kind.
      */
-    purpose?: 'staff' | 'ordinary';
+    purpose?: 'staff' | 'ordinary' | 'keep-staff-invitations';
   },
   now: Date = new Date(),
 ): Promise<number> {
@@ -471,6 +465,9 @@ export async function revokeLoginsOf(
         ...(change.linked ? [] : [isNull(loginIdentities.subject)]),
         ...(change.purpose === 'staff' ? [isNotNull(loginIdentities.inviteRole)] : []),
         ...(change.purpose === 'ordinary' ? [isNull(loginIdentities.inviteRole)] : []),
+        ...(change.purpose === 'keep-staff-invitations'
+          ? [or(isNotNull(loginIdentities.subject), isNull(loginIdentities.inviteRole))!]
+          : []),
       ),
     )
     .orderBy(loginIdentities.id);

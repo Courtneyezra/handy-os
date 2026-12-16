@@ -38,55 +38,88 @@ const isStaffRole = (value: string): value is StaffRole => (STAFF_ROLES as reado
 export type StaffInvitation = {
   role: StaffRole;
   by: Actor;
-} & (
-  | { partyId: string }
-  | {
-      name: string;
-      email?: string | undefined;
-      phone?: string | undefined;
-      /** Staging only: the testers who may be added. */
-      allow?: StagingAllowlist | undefined;
-    }
-);
+  email?: string | undefined;
+  phone?: string | undefined;
+  /** Staging only: the testers who may be added. */
+  allow?: StagingAllowlist | undefined;
+} & ({ partyId: string } | { name: string });
 
 /**
  * Invite a person to hold a staff role: someone already listed as staff, by their record, or a new
- * person by an email address or phone number (one already on record is that person, so someone who
- * is a handyman too keeps one party). Their earlier staff invitation is withdrawn, so one is live
- * at a time; a handyman's or landlord's invitation is left alone.
+ * person (one already on record under that address is that person, so someone who is a handyman too
+ * keeps one party). The invitation names the one email address or phone number it goes to, and only
+ * a login that provider-verified exactly that contact can first claim it. Someone who already signs
+ * in needs no contact: only that login can take it. Someone listed as staff who has none must be
+ * given a destination, else the invitation is refused rather than issued unusable. Their earlier
+ * staff invitation is withdrawn, so one is live at a time; a handyman's or landlord's is left alone.
  */
 export async function inviteStaff(
   scope: BusinessScope,
   invitation: StaffInvitation,
   now: Date = new Date(),
-): Promise<{ partyId: string; loginId: string; token: string; expiresAt: Date }> {
+): Promise<{
+  partyId: string;
+  loginId: string;
+  token: string;
+  expiresAt: Date;
+  /** Where it is sent: the contact it names, or null for someone who already signs in. */
+  to: { kind: 'email' | 'phone_e164'; value: string } | null;
+}> {
   await lockStaff(scope);
+  const typed = invitation.email || invitation.phone;
+  const address = typed
+    ? invitation.email
+      ? ({ kind: 'email', value: parseEmail(invitation.email) } as const)
+      : ({ kind: 'phone_e164', value: parsePhone(invitation.phone ?? '') } as const)
+    : null;
+  if (typed && !address?.value) throw new StaffRefusedError('contact_invalid');
+  const to = address?.value ? { kind: address.kind, value: address.value } : null;
+  const { allow } = invitation;
+  if (to && allow && !(to.kind === 'email' ? allow.emails : allow.phones).includes(to.value))
+    throw new StaffRefusedError('not_allowed_in_staging');
+
   let partyId: string;
   if ('partyId' in invitation) {
-    if (!(await listStaff(scope, now, invitation.partyId)).length) throw new StaffRefusedError('not_staff');
     partyId = invitation.partyId;
+    if (!(await listStaff(scope, now, partyId)).length) throw new StaffRefusedError('not_staff');
+    const [signsIn] = await scope.tx
+      .select({ id: loginIdentities.id })
+      .from(loginIdentities)
+      .where(
+        and(
+          eq(loginIdentities.businessId, scope.businessId),
+          eq(loginIdentities.partyId, partyId),
+          isNull(loginIdentities.revokedAt),
+          isNotNull(loginIdentities.linkedAt),
+        ),
+      );
+    if (!signsIn && !to) throw new StaffRefusedError('contact_needed');
+    if (to) {
+      const holder = await findPartyByAddress(scope, to);
+      if (holder && holder.partyId !== partyId) throw new StaffRefusedError('contact_taken');
+      if (!holder) await addIdentifier(scope, { partyId, address: to, source: 'staff', by: invitation.by });
+    }
   } else {
-    const address = invitation.email
-      ? ({ kind: 'email', value: parseEmail(invitation.email) } as const)
-      : ({ kind: 'phone_e164', value: parsePhone(invitation.phone ?? '') } as const);
-    if (!address.value) throw new StaffRefusedError('contact_invalid');
-    const typed = { kind: address.kind, value: address.value };
-    const { allow } = invitation;
-    if (allow && !(address.kind === 'email' ? allow.emails : allow.phones).includes(address.value))
-      throw new StaffRefusedError('not_allowed_in_staging');
-    const held = await findPartyByAddress(scope, typed);
+    if (!to) throw new StaffRefusedError('contact_invalid');
+    const held = await findPartyByAddress(scope, to);
     partyId =
       held?.partyId ??
       (await createParty(scope, { displayName: invitation.name, createdFrom: 'staff', by: invitation.by }));
-    if (!held) await addIdentifier(scope, { partyId, address: typed, source: 'staff', by: invitation.by });
+    if (!held) await addIdentifier(scope, { partyId, address: to, source: 'staff', by: invitation.by });
   }
   await revokeLoginsOf(scope, { partyId, by: invitation.by, linked: false, purpose: 'staff' }, now);
   const made = await inviteLogin(
     scope,
-    { partyId, provider: 'clerk', by: invitation.by, role: invitation.role },
+    {
+      partyId,
+      provider: 'clerk',
+      by: invitation.by,
+      role: invitation.role,
+      ...(to ? { contact: to.value } : {}),
+    },
     now,
   );
-  return { partyId, ...made };
+  return { partyId, ...made, to };
 }
 
 export interface StaffMember {

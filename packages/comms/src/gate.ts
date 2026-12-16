@@ -226,6 +226,8 @@ interface MessageContent {
   /** Who stands behind it. Must be who the registry row allows. */
   approver: Actor;
   toPartyId: string;
+  /** The one address of the party to send to, in stored form; with it, no other address is used. */
+  toAddress?: string;
   /** Obeyed when given. Otherwise WhatsApp for a person with a phone number, else email. */
   channel?: MessageChannel;
   /** The words. For a template, its rendered text: what the record keeps and what an SMS would carry. */
@@ -840,8 +842,12 @@ async function decide(
     });
 
   const addresses = await addressesOfParty(scope, message.toPartyId);
-  const phone = addresses.find((a) => a.kind === 'phone_e164');
-  const email = addresses.find((a) => a.kind === 'email');
+  const phone = addresses.find(
+    (a) => a.kind === 'phone_e164' && (!message.toAddress || a.value === message.toAddress),
+  );
+  const email = addresses.find(
+    (a) => a.kind === 'email' && (!message.toAddress || a.value === message.toAddress),
+  );
   const upgrade =
     phone && message.channel !== 'email' && !message.template
       ? await landlordNoticeOnWhatsApp(scope, message, phone, body, now)

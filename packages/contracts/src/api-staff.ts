@@ -22,7 +22,15 @@ export const STAFF_INVITATION_WORDS =
  * one email address or phone number, or someone already listed as staff, by their record.
  */
 export const StaffInviteRequest = z.union([
-  z.object({ partyId: id, role: StaffRoleName }),
+  z
+    .object({
+      partyId: id,
+      role: StaffRoleName,
+      /** For someone with no login to sign in with: where to send it. */
+      email: z.string().trim().max(254).optional(),
+      phone: z.string().trim().max(40).optional(),
+    })
+    .refine((v) => !(v.email && v.phone), { message: 'give an email address or a phone number, not both' }),
   z
     .object({
       name: z.string().trim().min(1).max(120),
@@ -77,6 +85,8 @@ export type StaffRevokeRequest = z.infer<typeof StaffRevokeRequest>;
 
 export const STAFF_REFUSALS = [
   'contact_invalid',
+  'contact_needed',
+  'contact_taken',
   'not_allowed_in_staging',
   'last_owner',
   'not_staff',

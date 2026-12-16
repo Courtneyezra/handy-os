@@ -54,6 +54,7 @@ export {
   INVITE_LIFETIME_DAYS,
   inviteLogin,
   linkLogin,
+  lockStaff,
   loginStates,
   newInvitationToken,
   resolveLogin,

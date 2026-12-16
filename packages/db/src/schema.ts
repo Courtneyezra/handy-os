@@ -371,6 +371,8 @@ export const loginIdentities = pgTable(
     inviteTokenHash: text('invite_token_hash'),
     /** The staff role claiming this invitation gives the person; null for an invitation that gives none. */
     inviteRole: text('invite_role', { enum: STAFF_ROLES }),
+    /** With a staff role: the one email address or phone number the invitation was sent to, in stored form. The first login must have it verified. */
+    inviteContact: text('invite_contact'),
     linkedAt: at('linked_at'),
     revokedBy: text('revoked_by'),
     revokedAt: at('revoked_at'),

@@ -24,6 +24,9 @@ const REFUSALS: Record<string, string> = {
   contact_invalid: 'That is not a usable email address or phone number.',
   not_allowed_in_staging: 'That contact is not on the staging list.',
   last_owner: 'The business must keep an owner who can sign in. Invite another owner first.',
+  contact_needed:
+    'They have no login to sign in with. Give the email address or phone number to send the invitation to.',
+  contact_taken: 'That email address or phone number belongs to someone else.',
   not_staff: 'That person holds no staff role here.',
 };
 const said = (error: unknown): string =>
@@ -103,11 +106,17 @@ function Member({ member }: { member: StaffMemberView }) {
   const revoke = usePost('founderStaffRevoke', { partyId: member.partyId }, ['founderStaff']);
   const invite = usePost('founderStaffInvite', {}, ['founderStaff']);
   const [again, setAgain] = useState<StaffRole>(member.roles[0] ?? member.invitedAs ?? 'admin');
+  const [sendTo, setSendTo] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const send = () => {
     setNote(null);
+    const typed = sendTo.trim();
     void invite
-      .mutateAsync({ partyId: member.partyId, role: again })
+      .mutateAsync({
+        partyId: member.partyId,
+        role: again,
+        ...(typed ? (typed.includes('@') ? { email: typed } : { phone: typed }) : {}),
+      })
       .then((made) =>
         setNote(
           made.sent
@@ -154,6 +163,17 @@ function Member({ member }: { member: StaffMemberView }) {
             Remove {ROLE_LABEL[role].toLowerCase()} role from {member.name}
           </Button>
         ))}
+        {member.invitedAs && (
+          <Button
+            variant="slate"
+            size="sm"
+            block={false}
+            disabled={revoke.isPending}
+            onClick={() => act({ what: 'role', role: member.invitedAs })}
+          >
+            Cancel {member.name}’s invitation as {ROLE_LABEL[member.invitedAs].toLowerCase()}
+          </Button>
+        )}
         <Button
           variant="slate"
           size="sm"
@@ -177,6 +197,14 @@ function Member({ member }: { member: StaffMemberView }) {
             </option>
           ))}
         </select>
+        <input
+          className="hs-field"
+          autoComplete="off"
+          aria-label={`Email or phone to invite ${member.name} at`}
+          placeholder="Email or phone, if they have no login"
+          value={sendTo}
+          onChange={(e) => setSendTo(e.target.value)}
+        />
         <Button variant="slate" size="sm" block={false} disabled={invite.isPending} onClick={send}>
           Send {member.name} an invitation
         </Button>

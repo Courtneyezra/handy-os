@@ -1496,7 +1496,7 @@ export function createApp(options: AppOptions): Hono<Env> {
             {
               ...request,
               by: partyActor(principal.partyId),
-              ...('partyId' in request ? {} : { allow: stagingAllowlist }),
+              allow: stagingAllowlist,
             },
             now,
           ),

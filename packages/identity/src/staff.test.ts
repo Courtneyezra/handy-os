@@ -47,54 +47,32 @@ describe('staff and ordinary invitations stay apart', () => {
     });
   });
 
-  it('an ordinary link restores nothing to a staff member whose logins were withdrawn, unless a role manager sent it', async () => {
+  it('an ordinary link restores nothing to a staff member, whoever sent it', async () => {
     const partyId = seeded.first.parties.contractor;
     const owner = partyActor(seeded.first.parties.owner);
-    const handyman = partyActor(seeded.first.parties.contractor);
     await inFirst((scope) => assignRole(scope, { partyId, role: 'operator', by: owner }));
-    const sentByBen = await inFirst((scope) =>
-      inviteLogin(scope, { partyId, provider: 'clerk', by: handyman }, NOW),
-    );
-    const refused = await inFirst((scope) =>
-      claimInvitation(
-        scope,
-        { token: sentByBen.token, provider: 'clerk', subject: subject(), by: WEBHOOK },
-        NOW,
-      ),
-    );
-    expect(refused).toBe('refused');
-
-    const sentByOwner = await inFirst((scope) =>
-      inviteLogin(scope, { partyId, provider: 'clerk', by: owner }, NOW),
-    );
+    const sent = await inFirst((scope) => inviteLogin(scope, { partyId, provider: 'clerk', by: owner }, NOW));
     const login = subject();
     expect(
       await inFirst((scope) =>
-        claimInvitation(
-          scope,
-          { token: sentByOwner.token, provider: 'clerk', subject: login, by: WEBHOOK },
-          NOW,
-        ),
+        claimInvitation(scope, { token: sent.token, provider: 'clerk', subject: login, by: WEBHOOK }, NOW),
       ),
-    ).toBe('linked');
-    expect(await inFirst((scope) => resolveLogin(scope, { provider: 'clerk', subject: login }))).toBe(
-      partyId,
-    );
-    await inFirst(async (scope) => {
-      await revokeLoginsOf(scope, { partyId, by: owner, linked: true }, NOW);
-    });
+    ).toBe('refused');
+    expect(await inFirst((scope) => resolveLogin(scope, { provider: 'clerk', subject: login }))).toBeNull();
   });
 
-  it('a staff link gives its role only when the claim spends it', async () => {
+  it('a staff link whose invitation was withdrawn gives no role to the login already signed in', async () => {
     const by = partyActor(seeded.first.parties.owner);
+    const target = seeded.first.parties.admin;
     const existing = subject();
-    const target = seeded.first.parties.customer;
     await inFirst((scope) => linkLogin(scope, { partyId: target, provider: 'clerk', subject: existing, by }));
-    const made = await inFirst((scope) =>
-      inviteStaff(scope, { partyId: target, role: 'operator', by }, NOW).catch((e) => e),
-    );
-    // A customer is not staff: the page cannot hand them a role by record.
-    expect(made).toMatchObject({ refusal: 'not_staff' });
-    expect((await inFirst((scope) => loadPrincipal(scope, target)))?.roles).not.toContain('operator');
+    const made = await inFirst((scope) => inviteStaff(scope, { partyId: target, role: 'operator', by }, NOW));
+    await inFirst((scope) => revokeLoginsOf(scope, { partyId: target, by, linked: false }, NOW));
+    expect(
+      await inFirst((scope) =>
+        claimInvitation(scope, { token: made.token, provider: 'clerk', subject: existing, by: WEBHOOK }, NOW),
+      ),
+    ).toBe('refused');
+    expect((await inFirst((scope) => loadPrincipal(scope, target)))?.roles).toEqual(['admin']);
   });
 });

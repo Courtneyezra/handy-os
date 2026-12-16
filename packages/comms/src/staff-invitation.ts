@@ -14,7 +14,13 @@ import { originOf } from './handyman-notice';
 export async function sendStaffInvitation(
   db: Database,
   context: BusinessContext,
-  invitation: { partyId: string; loginId: string; token: string },
+  invitation: {
+    partyId: string;
+    loginId: string;
+    token: string;
+    /** The one address it names; absent for someone who already signs in, who gets their first phone, else email. */
+    to?: { kind: 'email' | 'phone_e164'; value: string } | null;
+  },
   deps: GateDeps & { publicSiteOrigin?: string | null },
 ): Promise<boolean> {
   const prepared = await withBusiness(db, context, async (scope) => {
@@ -25,15 +31,17 @@ export async function sendStaffInvitation(
     const origin = (await originOf(scope)) ?? deps.publicSiteOrigin?.replace(/\/+$/, '') ?? null;
     if (!party || !origin) return null;
     const addresses = await addressesOfParty(scope, invitation.partyId);
-    const channel = addresses.some((a) => a.kind === 'phone_e164')
-      ? ('sms' as const)
-      : addresses.some((a) => a.kind === 'email')
-        ? ('email' as const)
-        : null;
-    if (!channel) return null;
+    const chosen =
+      invitation.to ??
+      addresses.find((a) => a.kind === 'phone_e164') ??
+      addresses.find((a) => a.kind === 'email') ??
+      null;
+    if (!chosen || !addresses.some((a) => a.kind === chosen.kind && a.value === chosen.value)) return null;
+    const channel = chosen.kind === 'email' ? ('email' as const) : ('sms' as const);
     const slots = [greetingFirstName(party.name) ?? 'there', `${origin}${joinPath(invitation.token)}`];
     return {
       channel,
+      toAddress: chosen.value,
       body: STAFF_INVITATION_WORDS.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => slots[Number(slot) - 1]!),
     };
   });

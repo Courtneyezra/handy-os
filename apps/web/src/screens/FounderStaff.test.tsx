@@ -119,4 +119,23 @@ describe('the staff page', () => {
     await userEvent.click(within(list).getByRole('button', { name: 'Sign Dana Example out everywhere' }));
     expect(await within(list).findByRole('status')).toHaveTextContent('must keep an owner');
   });
+
+  it('cancels a pending invitation without signing the person out', async () => {
+    const ELI = staff.members[1]!.partyId;
+    const { calls } = renderApp({
+      at: '/founder/staff',
+      answers: {
+        ...owner,
+        ...answer('founderStaff', staff),
+        [`POST /v1/founder/staff/${ELI}/revoke`]: { partyId: ELI },
+      },
+    });
+    const list = await screen.findByRole('region', { name: 'Staff' });
+    await userEvent.click(
+      within(list).getByRole('button', { name: 'Cancel Eli Example’s invitation as operator' }),
+    );
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+      { what: 'role', role: 'operator' },
+    ]);
+  });
 });
