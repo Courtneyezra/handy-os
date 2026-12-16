@@ -25,6 +25,7 @@ export interface Visit {
   overrun: number;
   /** The handyman's pay for this day of the job, its date premium included. */
   payPence: number;
+  /** This day's share of the route band the booking charged, as he keeps it: net of its VAT. */
   premiumPence: number;
   jobIndex: number;
 }
