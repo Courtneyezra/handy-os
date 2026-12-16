@@ -336,7 +336,10 @@ export interface QuoteAgentDraft {
   scopeNote: string;
   /** The job must be seen on site first: its price is checked by a person before it goes. */
   surveyNeeded: boolean;
-  /** The model read gas work in the answer, or a line of it named gas work and was taken out. */
+  /**
+   * Gas work was described, from either source: the model flagged it or a line of its answer named it and
+   * was taken out, or the intake alone describes it (the answer may have left it off and set no flag).
+   */
   gasWork?: boolean;
   /** On found work: the model's answer names asbestos, in a question nobody is asked or anywhere else. */
   asbestos?: boolean;
@@ -536,8 +539,9 @@ const stillTheWork = (earlier: string, drafted: string): boolean => {
 };
 
 /**
- * The words and keys of the answer's gas lines. A part listed for one of them goes with it: it is neither
- * priced nor searched for, and never put on another line.
+ * The words and keys of gas lines, from two independent sources: the answer's own gas lines, and gas work
+ * the intake describes that the answer left off, whether or not it set the flag. A part listed for one of
+ * them goes with it: it is neither priced nor searched for, and never put on another line.
  */
 const gasLineNames = (
   lines: readonly { description: string; line_key?: string | null }[],

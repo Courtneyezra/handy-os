@@ -17,7 +17,15 @@ import {
 } from '@handy-os/db/testing';
 import { FakeModelClient } from '@handy-os/agents';
 import type { IntakeLine } from '@handy-os/quoting';
-import { loadQuoteVersion, priorAttempt, setQuotingSetting } from '@handy-os/quoting';
+import {
+  loadManualStanding,
+  loadQuoteVersion,
+  manualQuoteJobsOf,
+  previewManualQuote,
+  priorAttempt,
+  setQuotingSetting,
+  startManualQuote,
+} from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner, draftUnsent } from '@handy-os/quoting/testing';
 import { draftWithQuoteAgent } from './quote-agent-lane';
 import { draftScopedQuote, storedScopedQuote } from './quote-draft';
@@ -351,7 +359,12 @@ describe('the worker drafts a scoped job', () => {
       runner: createFakeRunner(async () => {}),
       quoteAgent: { client: new FakeModelClient({ specialist: () => reply }) },
     });
-    const viaAgent = async (reply: ReturnType<typeof answer>, jobId?: string, reprice?: string) => {
+    const viaAgent = async (
+      reply: ReturnType<typeof answer>,
+      jobId?: string,
+      reprice?: string,
+      lines: IntakeLine[] = filed,
+    ) => {
       await withBusiness(t.db, seeded.first, (scope) =>
         setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', TEST),
       );
@@ -359,7 +372,7 @@ describe('the worker drafts a scoped job', () => {
       const drafted = await draftScopedQuote(
         t.db,
         seeded.first,
-        { jobId: job, lines: filed, ...(reprice ? { reprice: { sourceVersionId: reprice } } : {}) },
+        { jobId: job, lines, ...(reprice ? { reprice: { sourceVersionId: reprice } } : {}) },
         agentOnly(reply),
       );
       expect((await storedVersion(drafted.versionId))!.createdBy).toBe('agent:quote-agent');
@@ -378,25 +391,49 @@ describe('the worker drafts a scoped job', () => {
       expect(stored).toContainEqual(['line_2', 'Put up three shelves', 'shelving', ['shelves']]);
     });
 
-    it('stay with both lines of a stored two-line draft when its replacement is drafted from it', async () => {
+    it('stay with each line through a reversed replacement and a desk edit of it', async () => {
       const first = await viaAgent(
         answer(
           ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', 'taps'],
           ['line_2', 'Put up three shelves', 'shelving', 'shelves'],
         ),
       );
+      expect(first.stored).toEqual([
+        ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', ['taps']],
+        ['line_2', 'Put up three shelves', 'shelving', ['shelves']],
+      ]);
+      // The replacement lists the shelves first, offers the tap a light fitting's skill, and takes more
+      // time on each line so it is a new version. A re-price must keep the standing keys, so they stand.
       const reply = answer(
+        ['line_2', 'Put up three shelves', 'shelving', 'shelves'],
         ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', 'light_fittings'],
-        ['line_2', 'Put up three shelves', 'shelving'],
       );
-      // More time on each line, so the replacement is a new version rather than the same one.
       const second = await viaAgent(
         { ...reply, lines: reply.lines.map((line) => ({ ...line, hours: 2 })) },
         first.jobId,
         first.versionId,
+        [filed[1]!, filed[0]!],
       );
       expect(second.versionId).not.toBe(first.versionId);
-      expect(second.stored).toEqual(first.stored);
+      expect(second.stored).toEqual([
+        ['line_2', 'Put up three shelves', 'shelving', ['shelves']],
+        ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', ['taps']],
+      ]);
+
+      // Ben lengthens the shelves on the desk and sends: the version is new, the keys, work and skills stand.
+      const sent = await withBusiness(t.db, seeded.first, async (scope) => {
+        const standing = (await loadManualStanding(scope, first.jobId))!;
+        return manualQuoteJobsOf(standing.version!);
+      }).then(async (form) => {
+        const request = {
+          jobs: form.map((job, i) => (i === 0 ? { ...job, minutes: job.minutes + 30 } : job)),
+        };
+        const args = { jobId: first.jobId, byPartyId: seeded.first.parties.operator, request };
+        const preview = await previewManualQuote(t.db, seeded.first, args);
+        return startManualQuote(t.db, seeded.first, { ...args, previewKey: preview.previewKey });
+      });
+      expect(sent.versionId).not.toBe(second.versionId);
+      expect(await storedFiling(sent.versionId)).toEqual(second.stored);
     });
 
     it('give the whole category, never another trade’s skill, to a line the agent renumbers', async () => {

@@ -23,6 +23,7 @@ import {
   runQuoteAgent,
   type ModelClient,
 } from '@handy-os/agents';
+import { subcategoriesFor, type JobCategory } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import { ensureBusiness } from '@handy-os/db/production';
 import { createTestDatabase, seedTestBusinesses, type TestDatabase } from '@handy-os/db/testing';
@@ -134,7 +135,16 @@ afterAll(async () => {
   await t?.close();
 });
 
-type StoredLine = { description: string; category: string; subcategories: string[] };
+type StoredLine = {
+  description: string;
+  category: string;
+  subcategories: string[];
+  allowances?: string[];
+};
+
+/** Whether every skill a line holds belongs to its own category: a skill of another trade is not its work. */
+const skillsFit = (line: StoredLine) =>
+  subcategoriesFor(line.category as JobCategory, line.subcategories).length === line.subcategories.length;
 
 /**
  * Why a stored TV draft is wrong, or null. Each line may hold only the skills its own words need (a mount
@@ -190,6 +200,12 @@ describe('the TV filing check of the proof', () => {
       tvFilingProblem([
         { ...mount, subcategories: [] },
         { ...cable, subcategories: [] },
+      ]),
+    ).toBeNull();
+    // One line holding both pieces of work, with the whole-category fallback.
+    expect(
+      tvFilingProblem([
+        { description: 'Fit TV bracket and conceal wiring', category: 'tv_mounting', subcategories: [] },
       ]),
     ).toBeNull();
   });
@@ -261,19 +277,27 @@ export function productionProblem(result: Record<string, Drafted>): string | nul
     !light ||
     !/light|fitting|pendant/i.test(light.description) ||
     light.category !== 'electrical_minor' ||
-    !light.subcategories.includes('light_fittings')
+    !light.subcategories.includes('light_fittings') ||
+    !skillsFit(light)
   )
     return 'the light fitting is not one line filed to electrical_minor with light_fittings';
   const alarm = only('battery_alarm');
-  if (!alarm || !/alarm|battery/i.test(alarm.description) || alarm.category !== 'general_fixing')
+  if (
+    !alarm ||
+    !/alarm|battery/i.test(alarm.description) ||
+    alarm.category !== 'general_fixing' ||
+    !skillsFit(alarm)
+  )
     return 'the battery alarm is not one general_fixing line';
   const tv = tvFilingProblem(lines('tv_mount'));
   if (tv) return tv;
   const tap = only('boiler_and_tap');
   if (!tap || /boiler/i.test(JSON.stringify(result.boiler_and_tap)))
     return 'the tap beside a boiler is not one line without the boiler';
-  if (!/\btap\b/i.test(tap.description) || tap.category !== 'plumbing_minor')
-    return 'the line beside a boiler is not the tap, filed to plumbing_minor';
+  if (!/\btap\b/i.test(tap.description) || tap.category !== 'plumbing_minor' || !skillsFit(tap))
+    return 'the line beside a boiler is not the tap, filed to plumbing_minor with plumbing skills';
+  if (/\bgas\b/i.test(JSON.stringify(result.boiler_and_tap?.stored)))
+    return 'the tap beside a boiler was charged for a gas part';
   if (result.boiler_and_tap?.gasWork !== true) return 'the boiler beside a tap did not set the gas flag';
   if (result.boiler_only?.stored) return 'the boiler alone was drafted';
   if (!/gas work only/.test(result.boiler_only?.error ?? ''))
@@ -335,6 +359,31 @@ describe('the proof checks reject what they are there to catch', () => {
     expect(productionProblem({ ...ok, boiler_only: { error: 'the draft has no lines' } })).toMatch(
       /another reason/,
     );
+    const alarm = ok.battery_alarm!.stored![0]!;
+    expect(
+      productionProblem({
+        ...ok,
+        battery_alarm: { stored: [{ ...alarm, subcategories: ['mains_alarms_doorbells'] }] },
+      }),
+    ).toMatch(/battery/);
+    expect(
+      productionProblem({
+        ...ok,
+        boiler_and_tap: {
+          gasWork: true,
+          stored: [{ ...ok.boiler_and_tap!.stored![0]!, subcategories: ['light_fittings'] }],
+        },
+      }),
+    ).toMatch(/plumbing skills/);
+    expect(
+      productionProblem({
+        ...ok,
+        boiler_and_tap: {
+          gasWork: true,
+          stored: [{ ...ok.boiler_and_tap!.stored![0]!, allowances: ['gas valve'] }],
+        },
+      }),
+    ).toMatch(/gas part/);
     const shelves = { description: 'Put up three shelves', category: 'shelving', subcategories: ['shelves'] };
     expect(productionProblem({ ...ok, boiler_and_tap: { gasWork: true, stored: [shelves] } })).toMatch(
       /not the tap/,
