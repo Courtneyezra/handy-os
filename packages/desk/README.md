@@ -276,8 +276,9 @@ agent's sends, is switched off again, with no threshold
 (“lifts a business-wide hold back to the launch level without the threshold, and no further”).
 Above its launch level an action is promoted per segment, or, for an action too rare in any one
 category, on its all-categories row once the last 100 reviewed cases across named job categories
-meet the same threshold (cases with no category neither count nor block). Never-agentic actions
-and catalogue auto-send do not pool. Categories without a row of their own then ride the pooled
+meet the same threshold (cases with no category neither count nor block). Never-agentic actions,
+catalogue auto-send and actions the ladder does not enforce (logged outcomes such as `turn.*` and
+`send_message.refused`) do not pool. Categories without a row of their own then ride the pooled
 level and a case with no category stays at launch; a rejection or high-severity mark demotes only
 its own category, by writing its row at approve. Demoting the pooled row is the business-wide hold.
 A saved all-categories value no founder promotion recorded is not read as a pooled level. The
