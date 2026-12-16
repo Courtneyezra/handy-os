@@ -55,7 +55,9 @@ nudge is sent only inside those hours. Past WhatsApp's 24 hours a nudge sends no
 model: none of the approved templates reminds a customer of a question truthfully. A stop
 (`cancel`, with `reply`, `closed` or `held`) ends the schedule. The nudge, a lead turn with trigger `nudge`, runs in the `due` dependency inside a step.
 Production registers it before launching DBOS, with `leadNudgeDue` in `src/lead-agent.ts`
-running the desk turn and checking that the customer is still waiting.
+running the desk turn and checking that the customer is still waiting. A conversation erased or
+swept by retention since its schedule started gets no nudge: the schedule ends there, and the
+redacted record is left as the redaction wrote it (`src/lead-agent.test.ts`).
 
 A post-call follow-up that goes enqueues `lead.nudges.start` too, so it is reminded as a written ask
 is. A call opens no WhatsApp window, so a reminder due while the window is shut is the approved
