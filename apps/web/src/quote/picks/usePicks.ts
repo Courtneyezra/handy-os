@@ -61,6 +61,7 @@ export function payingThrough(client: QuoteClient, instantOffered: boolean): Quo
       gift,
       tenant,
       startWithinCancellationPeriod,
+      marketingConsent,
       paymentOption,
     } = request;
     if (!tier && !(day && slot)) throw new QuoteFailure(422, 'slot_unavailable');
@@ -75,6 +76,7 @@ export function payingThrough(client: QuoteClient, instantOffered: boolean): Quo
       ...(gift ? { gift } : {}),
       ...(tenant ? { tenant } : {}),
       ...(startWithinCancellationPeriod ? { startWithinCancellationPeriod } : {}),
+      ...(marketingConsent ? { marketingConsent } : {}),
     };
   };
   return {

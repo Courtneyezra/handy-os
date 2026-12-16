@@ -15,6 +15,7 @@
  * reservations, inline card form, pay-in-full and cash options, add-on menu and quote PDF have no
  * Handy OS equivalent and are not shown.
  */
+import { MarketingBox } from './MarketingBox';
 import { priceLockHours } from '@handy-os/domain';
 import type {
   DiarySlot,
@@ -404,7 +405,7 @@ export function QuoteCard({
       ...(chooser === 'up_to_dates' ? { days: flexDays } : {}),
       ...(activeGift ? { gift: activeGift } : {}),
       ...(options.length ? { options } : {}),
-      ...(marketingConsent ? { marketingConsent: true as const } : {}),
+      ...(marketingConsent && !view.payerNamed ? { marketingConsent: true as const } : {}),
       ...(tenantWanted && tenant
         ? { tenant: { firstName: tenant.firstName.trim(), mobile: tenant.mobile.trim() } }
         : {}),
@@ -674,17 +675,15 @@ export function QuoteCard({
                   )}
                 </div>
 
-                <label className="flex items-start gap-2 text-left text-[12px] leading-snug text-white">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#7DB00E]"
+                {!view.payerNamed && (
+                  <MarketingBox
+                    business={view.business.name}
                     checked={marketingConsent}
-                    onChange={(e) => setMarketingConsent(e.target.checked)}
+                    onChange={setMarketingConsent}
+                    className="flex items-start gap-2 text-left text-[12px] leading-snug text-white"
+                    inputClassName="mt-0.5 h-4 w-4 shrink-0 accent-[#7DB00E]"
                   />
-                  <span>
-                    Send me offers and news from {view.business.name}. You can stop any time by replying STOP.
-                  </span>
-                </label>
+                )}
 
                 <fieldset className="space-y-2 text-white">
                   <legend>How would you like to pay?</legend>

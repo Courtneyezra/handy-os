@@ -2627,6 +2627,8 @@ export const QuoteApproveRequest = z.strictObject({
   versionId: z.uuid(),
   /** The landlord leaves the day to their tenant, who is sent a link to pick a weekday daytime. */
   tenantPicks: z.boolean().optional(),
+  /** The landlord ticked the unticked box asking for offers and news; read on their own job only. */
+  marketingConsent: z.literal(true).optional(),
   /** On the landlord's own job, which no tenant gives days for: the day and part of it they picked. */
   day: day.optional(),
   slot: slot.optional(),

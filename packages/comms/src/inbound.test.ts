@@ -742,9 +742,7 @@ describe('a clear yes to offers in a chat', () => {
 
   it('records consent from the turn that said it, and a later stop withdraws it', async () => {
     const phone = mobile();
-    const yes = await receive(
-      whatsapp(phone, { body: 'Yes please, send me your offers and updates by WhatsApp' }),
-    );
+    const yes = await receive(whatsapp(phone, { body: 'Yes please, send me your offers by WhatsApp' }));
     if (yes.outcome !== 'recorded') throw Error(yes.outcome);
     expect(await live(yes.partyId)).toBe(true);
     expect(await consentTurn(yes.partyId)).toEqual([
@@ -763,7 +761,10 @@ describe('a clear yes to offers in a chat', () => {
     'Please do not send me offers',
     'Send me offers but not at weekends',
     'Maybe send me offers later',
+    'Please send me updates about my booking',
     'my tap is dripping, please send me an update on the quote',
+    'Send me your offers by WhatsApp only',
+    'Just send me the news about the job',
   ])('records nothing for %j', async (body) => {
     const sent = await receive(whatsapp(mobile(), { body }));
     if (sent.outcome !== 'recorded') throw Error(sent.outcome);
@@ -772,7 +773,7 @@ describe('a clear yes to offers in a chat', () => {
 
   it('does not reach the same number in the other business', async () => {
     const phone = mobile();
-    const yes = await receive(whatsapp(phone, { body: 'Yes, keep me posted with your latest offers' }));
+    const yes = await receive(whatsapp(phone, { body: 'Yes, send me your latest offers' }));
     const other = await receive(whatsapp(phone, {}, seeded.second), seeded.second);
     if (yes.outcome !== 'recorded' || other.outcome !== 'recorded') throw Error('not recorded');
     expect(await live(yes.partyId)).toBe(true);
@@ -805,7 +806,6 @@ describe('an inbound email', () => {
     ['Please do not call me.', 'call'],
     ["don't call me, text only", 'call'],
     ["Please don't call me. No texts either.", 'all'],
-    ['STOP', 'all'],
     [
       'Does my quote include materials or anything else, can you come on Friday, and please do not call me?',
       'call',
@@ -835,6 +835,34 @@ describe('an inbound email', () => {
       ),
     ).toEqual([{ scope: expected, channel: 'email', recorded_from_turn_id: result.turnId }]);
   });
+  // Rule O2: an exact STOP is honoured without asking, as on the phone channels, whatever subject
+  // the reply carries and however much of the earlier message it quotes.
+  it.each([
+    ['Re: Your quote', 'STOP'],
+    ['Re: Your quote', 'STOP\n\nOn Mon, 5 Oct 2026, Handy Services wrote:\n> Reply STOP to stop.'],
+    ['', 'unsubscribe'],
+  ])('honours a plain email stop with subject %j: %j', async (subject, text) => {
+    const result = await take(email({ subject, text }));
+    expect(result).toMatchObject({ outcome: 'recorded', optOut: 'all' });
+  });
+
+  it('records consent from an email that opts in, and not from the same words quoted in a reply', async () => {
+    const optIn = await take(
+      email({ subject: 'Offers', text: 'Hello, please send me your offers by email. Thanks' }),
+    );
+    const quoted = await take(
+      email({
+        subject: 'Re: Your quote',
+        text: 'Thanks, the date is fine.\n\nOn Mon, 5 Oct 2026, Handy Services wrote:\n> Send me your offers\n> and sign me up for the newsletter',
+      }),
+    );
+    if (optIn.outcome !== 'recorded' || quoted.outcome !== 'recorded') throw Error('not recorded');
+    const live = (partyId: string) =>
+      withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, partyId));
+    expect(await live(optIn.partyId)).toBe(true);
+    expect(await live(quoted.partyId)).toBe(false);
+  });
+
   it.each(['I have received no messages about my quote', 'I received no texts about my booking'])(
     'keeps an email delivery-status report out of withdrawals: %s',
     async (text) => {

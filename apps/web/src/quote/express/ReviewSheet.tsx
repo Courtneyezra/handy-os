@@ -13,6 +13,7 @@
  * the total and what is due today are the API's for the choice, and the wallet charges just that.
  */
 import type { QuotePageView } from '@handy-os/contracts';
+import { MarketingBox } from '../MarketingBox';
 import { ChevronRight, X } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
@@ -146,6 +147,15 @@ export function ReviewSheet({
             </div>
             <VisitJobs quote={quote} declined={declined} giftLabel={giftLabel} />
           </section>
+
+          {!view.payerNamed && (
+            <MarketingBox
+              business={view.business.name}
+              checked={state.marketingConsent}
+              onChange={state.setMarketingConsent}
+              className="ex-consent ex-marketing"
+            />
+          )}
 
           <PriceReceipt state={state} heldUntil={heldUntil} />
 

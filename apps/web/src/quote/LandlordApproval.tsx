@@ -6,6 +6,7 @@
  * the day Approve books, or, where someone rents the home, leaves it to their tenant.
  */
 import type { DiarySlot, QuotePageView, ServiceOption, TenantAtHome } from '@handy-os/contracts';
+import { MarketingBox } from './MarketingBox';
 import { Button, Card } from '@handy-os/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -187,6 +188,9 @@ export function LandlordApproval({
   const [choseTenant, setTenantPicks] = useState(own || landlord.tenantDays.length === 0);
   const tenantPicks = own ? letOwn && choseTenant : choseTenant;
   const [place, setPlace] = useState<Place | null>(null);
+  // Their own job only: on a tenant's repair the contact is the tenant, whom the landlord cannot opt in.
+  const askConsent = own && !view.payerNamed;
+  const [marketingConsent, setMarketingConsent] = useState(false);
   const places = days.flatMap(({ day, slots }) => slots.map((slot) => ({ day, slot })));
   // A day that has gone since it was picked is picked no longer: the days are read again now and then.
   const picked = place && places.some((p) => p.day === place.day && p.slot === place.slot) ? place : null;
@@ -196,6 +200,7 @@ export function LandlordApproval({
         versionId: quote.versionId!,
         ...(own && !tenantPicks && picked ? { day: picked.day, slot: picked.slot } : {}),
         ...(tenantPicks ? { tenantPicks: true } : {}),
+        ...(askConsent && marketingConsent ? { marketingConsent: true as const } : {}),
       }),
     onSuccess: onChanged,
     onError: (error) => {
@@ -322,6 +327,15 @@ export function LandlordApproval({
                 tenantPicks={tenantPicks}
                 disabled={() => approve.isPending}
                 onPick={setTenantPicks}
+              />
+            )}
+            {canApprove && askConsent && (
+              <MarketingBox
+                business={view.business.name}
+                checked={marketingConsent}
+                onChange={setMarketingConsent}
+                className="flex items-start gap-2 text-left text-sm text-slate-700"
+                inputClassName="mt-1 h-4 w-4 shrink-0"
               />
             )}
             {canApprove && own && !tenantPicks && (

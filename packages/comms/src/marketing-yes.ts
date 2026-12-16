@@ -1,26 +1,46 @@
 /**
- * A clear yes to marketing, said in a chat. Only words that ask for offers, news or updates outright
- * count: a bare "yes" answers whatever was asked before it, and no line of ours asks this question yet,
- * so it is never read as marketing consent. Anything that refuses, stops, doubts, puts a condition on
- * it, puts it off or asks a question is no clear yes, and the person is not asked again.
+ * A customer's own opt-in to marketing, written in a chat. Only words that ask for Handy's offers,
+ * deals, newsletter or marketing outright count (rule O6): "send me your offers", "sign me up for the
+ * newsletter". A bare "yes" answers whatever was asked before it and no line of ours asks this
+ * question, so it is no consent; nor is a request for an update on their own job, a limit to one
+ * channel or one kind of message, a question, a refusal, a condition, or words quoted from an earlier
+ * message in an email.
  */
 const normal = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'");
 
-/** What they ask us to send: offers, deals, news, updates. */
-const MARKETING_THING =
-  /\b(?:offers?|deals?|discounts?|promotions?|promos?|vouchers?|newsletters?|marketing|news|updates)\b/;
+/**
+ * What the sender wrote, without the earlier message an email reply quotes below it: lines starting
+ * with ">" and everything from the "On … wrote:" or "Original Message" line down.
+ */
+export function ownWords(text: string | null | undefined): string {
+  const lines: string[] = [];
+  for (const line of (text ?? '').split(/\r?\n/)) {
+    if (/^\s*(?:on\b.{0,200}\bwrote:?|-{2,}\s*original message\s*-{2,}|from:\s.+)\s*$/i.test(line)) break;
+    if (!/^\s*>/.test(line)) lines.push(line);
+  }
+  return lines.join('\n').trim();
+}
 
-/** The wish to receive it, said outright. */
-const WISH_TO_RECEIVE =
-  /\b(?:send me|text me|message me|email me|whatsapp me|keep me (?:posted|updated|informed|in the loop)|sign me up|add me|put me on|count me in|(?:i'?d|i would) (?:like|love) to (?:hear|get|receive|know)|i want to (?:hear|get|receive|know)|(?:i'?m|i am) (?:happy|keen|interested) to (?:hear|get|receive))\b/;
+/** What they ask for, as marketing: not "updates" or "news" about their own job. */
+const THING = String.raw`(?:(?:special |latest |exclusive |seasonal )?(?:offers?|deals?|discounts?|promotions?|promos?|vouchers?)|(?:the |your |a )?newsletters?|(?:your |any |the )?marketing(?: (?:messages?|emails?|texts?))?)`;
 
-/** Any refusal, stop, doubt, condition or putting off: the message is then no clear yes. */
+/** The wish to receive it, said outright, with the marketing thing as its object. */
+const OPT_IN = new RegExp(
+  [
+    String.raw`\b(?:send|text|message|email|whatsapp) me (?:all |any |some |more )?(?:of )?(?:your |handy(?: services)?'?s? |the )?${THING}\b`,
+    String.raw`\b(?:sign|add|put) me (?:up )?(?:for|to|on) (?:your |the |handy(?: services)?'?s? )?(?:mailing list|${THING})\b`,
+    String.raw`\b(?:i'?d|i would|i) (?:like|love|want) to (?:hear about|get|receive) (?:your |the |any )?${THING}\b`,
+    String.raw`\b(?:i )?(?:opt|subscribe) (?:me )?in(?:to)? (?:to )?(?:your |the )?${THING}\b`,
+  ].join('|'),
+);
+
+/** Any refusal, stop, doubt, condition, limit or putting off: the message is then no clear opt-in. */
 const NOT_A_YES =
-  /\b(?:no|nope|nah|not|never|cannot|nothing|nobody|\w+n't|dont|wont|cant|stop(?:s|ped|ping)?|unsubscribe|opt(?:ing|ed)? out|remove me|spam|if|unless|but|except|depends|maybe|perhaps|might|unsure|later|tomorrow|eventually|until|when|next (?:week|month|year)|for now|too many)\b/;
+  /\b(?:no|nope|nah|not|never|cannot|nothing|nobody|\w+n't|dont|wont|cant|stop(?:s|ped|ping)?|unsubscribe|opt(?:ing|ed)? out|remove me|spam|if|unless|but|except|only|just|depends|maybe|perhaps|might|unsure|later|tomorrow|eventually|until|when|next (?:week|month|year)|for now|too many|about my|about the|about our|my (?:booking|quote|job|visit|order))\b/;
 
-/** Whether the message clearly says yes to receiving marketing from us. */
+/** Whether the customer's own words clearly opt in to receiving marketing from us. */
 export function detectMarketingYes(text: string | null | undefined): boolean {
-  const said = normal(text ?? '');
+  const said = normal(ownWords(text));
   if (!said || said.length > 400 || said.includes('?')) return false;
-  return MARKETING_THING.test(said) && WISH_TO_RECEIVE.test(said) && !NOT_A_YES.test(said);
+  return OPT_IN.test(said) && !NOT_A_YES.test(said);
 }

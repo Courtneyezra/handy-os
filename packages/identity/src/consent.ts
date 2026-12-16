@@ -16,9 +16,12 @@
  * Marketing consent is a separate flag from service contact (PRD non-negotiable 2; WP11): a live
  * `consent` row of scope `marketing` on one of the person's addresses. Service contact needs none;
  * a marketing or all-contact withdrawal withdraws it; a call-only preference leaves it intact.
- * Whether marketing needs it before a send goes is the business's
- * setting `compliance.marketing_requires_consent` (marketingNeedsConsent below), off by default while
- * the quiet-enquiry follow-up relies on the soft opt-in; the outbound gate reads both.
+ * Win-back messages and broadcasts always need it (the sender registry's `requiresMarketingConsent`,
+ * rule O7), checked again at delivery. Whether any other marketing needs it before a send goes is the
+ * business's setting `compliance.marketing_requires_consent` (marketingNeedsConsent below), off by
+ * default while the quiet-enquiry follow-up relies on the soft opt-in; the outbound gate reads both.
+ * It is recorded only where a person gives it: an unticked box at the quote page's checkout and on the
+ * landlord sign-up page, or their own written opt-in in a chat (rule O6).
  */
 import { randomUUID } from 'node:crypto';
 import type { Actor, Channel, ConsentScope, OutboundPurpose, StopLiftReason } from '@handy-os/contracts';

@@ -45,11 +45,11 @@ person by it again. Files are deleted before rows are marked, so a failed delete
 
 Kept elsewhere, by ownership:
 
-| Rule                                                                                                                                 | Where                                                                                 | Proved by                                                                                                |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Marketing consent is a flag separate from service contact; a STOP withdraws it; marketing waits for it when the business requires it | `packages/identity/src/consent.ts` (the consent ledger), `packages/comms/src/gate.ts` | `packages/comms/src/gate.test.ts` "marketing waits for consent…"                                         |
-| STOP handling                                                                                                                        | `packages/comms/src/opt-out-detect.ts`, `packages/identity/src/consent.ts`            | `packages/comms/src/inbound.test.ts` (a STOP is recorded); `gate.test.ts` "a plain STOP bars marketing…" |
-| The recorded-call notice is configuration and is played before a recorded call connects                                              | `packages/comms/src/call-settings.ts` (`call.recording_notice`), `call-bridge.ts`     | `packages/comms/src/call-bridge.test.ts` "reads the notice when it is spoken…"                           |
+| Rule                                                                                                                                                                               | Where                                                                                 | Proved by                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Marketing consent is a flag separate from service contact; a STOP withdraws it; win-back messages and broadcasts always wait for it, other marketing when the business requires it | `packages/identity/src/consent.ts` (the consent ledger), `packages/comms/src/gate.ts` | `packages/comms/src/gate.test.ts` "marketing waits for consent…"                                         |
+| STOP handling                                                                                                                                                                      | `packages/comms/src/opt-out-detect.ts`, `packages/identity/src/consent.ts`            | `packages/comms/src/inbound.test.ts` (a STOP is recorded); `gate.test.ts` "a plain STOP bars marketing…" |
+| The recorded-call notice is configuration and is played before a recorded call connects                                                                                            | `packages/comms/src/call-settings.ts` (`call.recording_notice`), `call-bridge.ts`     | `packages/comms/src/call-bridge.test.ts` "reads the notice when it is spoken…"                           |
 
 For the desk’s lookup and confirmation controls, see [the web guide](../../apps/web/README.md).
 
@@ -119,17 +119,17 @@ entries, in its words. Proved by `privacy-notice.test.ts` and `apps/api/src/priv
 
 ## Configuration
 
-| Setting                                    | Default | Meaning                                                       |
-| ------------------------------------------ | ------- | ------------------------------------------------------------- |
-| `compliance.retention_enabled`             | off     | The retention sweep removes nothing until this is `true`      |
-| `compliance.retention.call_recording_days` | 90      | Call audio                                                    |
-| `compliance.retention.transcript_days`     | 365     | Call turns' words and summaries, and their case-file copies   |
-| `compliance.retention.customer_media_days` | 730     | Customers' photos and videos                                  |
-| `compliance.retention.conversation_days`   | 730     | Message words, and the desk's record of a closed conversation |
-| `compliance.retention.transient_days`      | 30      | Anything recorded as `transient`                              |
-| `compliance.retention.fixture_days`        | 365     | Production eval fixtures, from their review                   |
-| `compliance.marketing_requires_consent`    | off     | Marketing sends wait for a live marketing consent             |
-| `compliance.privacy_contact`               | unset   | The email and postal address the privacy notice gives         |
+| Setting                                    | Default | Meaning                                                                                             |
+| ------------------------------------------ | ------- | --------------------------------------------------------------------------------------------------- |
+| `compliance.retention_enabled`             | off     | The retention sweep removes nothing until this is `true`                                            |
+| `compliance.retention.call_recording_days` | 90      | Call audio                                                                                          |
+| `compliance.retention.transcript_days`     | 365     | Call turns' words and summaries, and their case-file copies                                         |
+| `compliance.retention.customer_media_days` | 730     | Customers' photos and videos                                                                        |
+| `compliance.retention.conversation_days`   | 730     | Message words, and the desk's record of a closed conversation                                       |
+| `compliance.retention.transient_days`      | 30      | Anything recorded as `transient`                                                                    |
+| `compliance.retention.fixture_days`        | 365     | Production eval fixtures, from their review                                                         |
+| `compliance.marketing_requires_consent`    | off     | Other marketing sends wait for a live marketing consent; win-back messages and broadcasts always do |
+| `compliance.privacy_contact`               | unset   | The email and postal address the privacy notice gives                                               |
 
 The transcript cutoff also clears the case-file copy's call text and amendments, even in an open
 case. Each sweep selects only case files with expired transcript content, within its case-file limit;

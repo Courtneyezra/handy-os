@@ -5,11 +5,12 @@
  * that number's holder sends the typist's code.
  */
 import { randomInt, randomUUID } from 'node:crypto';
-import { LANDLORD_JOIN_MINUTES, type Actor } from '@handy-os/contracts';
+import { LANDLORD_JOIN_MINUTES, partyActor, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gt } from 'drizzle-orm';
 import { parsePhone } from './addresses';
 import { issueLandlordLink, LandlordRefusedError } from './homes';
+import { recordMarketingConsent } from './consent';
 import { hashLinkToken, newInvitationToken } from './logins';
 import { findPartyByAddress } from './parties';
 import { can } from './permissions';
@@ -33,7 +34,7 @@ const ofBusiness = (scope: BusinessScope, landlordId: string) =>
 /** A new code and browser token. The code before them no longer confirms. */
 export async function startLandlordConfirmation(
   scope: BusinessScope,
-  input: { landlordId: string; by: Actor; now: Date },
+  input: { landlordId: string; by: Actor; now: Date; marketingConsent?: true },
 ): Promise<{ token: string; code: string }> {
   const token = newInvitationToken(scope.businessId);
   const code = String(randomInt(10_000)).padStart(4, '0');
@@ -43,6 +44,8 @@ export async function startLandlordConfirmation(
       confirmCode: code,
       confirmHash: hashLinkToken(token),
       confirmExpiresAt: new Date(input.now.getTime() + LANDLORD_JOIN_MINUTES * 60_000),
+      // The latest submission's box decides: a form sent again unticked takes the earlier tick back.
+      marketingConsentPending: input.marketingConsent === true,
     })
     .where(ofBusiness(scope, input.landlordId))
     .returning({ id: landlords.id, partyId: landlords.partyId });
@@ -106,10 +109,10 @@ export async function landlordAwaiting(scope: BusinessScope, token: string): Pro
  */
 export async function confirmLandlordCode(
   scope: BusinessScope,
-  input: { partyId: string; code: string; by: Actor; now: Date },
+  input: { partyId: string; code: string; by: Actor; now: Date; identifierId?: string },
 ): Promise<{ landlordId: string; token: string; partyId: string } | null> {
   const [row] = await scope.tx
-    .select({ id: landlords.id, hash: landlords.confirmHash })
+    .select({ id: landlords.id, hash: landlords.confirmHash, pending: landlords.marketingConsentPending })
     .from(landlords)
     .where(
       and(
@@ -125,8 +128,17 @@ export async function confirmLandlordCode(
   const linkHash = hashLinkToken(link.token);
   await scope.tx
     .update(landlords)
-    .set({ browserHash: row.hash, browserLinkHash: linkHash })
+    .set({ browserHash: row.hash, browserLinkHash: linkHash, marketingConsentPending: false })
     .where(ofBusiness(scope, row.id));
+  // The box ticked on the form counts now that the number it was typed with has answered: consent on
+  // the address the code came from, never on another the person happens to hold.
+  if (row.pending && input.identifierId)
+    await recordMarketingConsent(scope, {
+      identifierId: input.identifierId,
+      partyId: input.partyId,
+      channel: 'form',
+      by: partyActor(input.partyId),
+    });
   await appendEvent(scope, {
     type: 'landlord.number_confirmed',
     actor: input.by,

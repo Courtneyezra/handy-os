@@ -23,7 +23,6 @@ import {
 import { landlordFormUrl, sendLandlordLink, senderIdentityFor } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
-  addressesOfParty,
   issueLandlordLinkUnlessRecent,
   landlordAwaiting,
   landlordConfirmationState,
@@ -31,7 +30,6 @@ import {
   landlordForPhone,
   LandlordRefusedError,
   noteLandlord,
-  recordMarketingConsent,
   refuseTeamNumber,
   startLandlordConfirmation,
 } from '@handy-os/identity';
@@ -164,16 +162,6 @@ export function mountLandlordOffer<E extends Env>(app: Hono<E>, db: Database, de
           phone: request.mobile,
           kind: request.kind,
         });
-        if (request.marketingConsent) {
-          const [address] = await addressesOfParty(scope, landlord.partyId);
-          if (address)
-            await recordMarketingConsent(scope, {
-              identifierId: address.identifierId,
-              partyId: landlord.partyId,
-              channel: 'form',
-              by: BY,
-            });
-        }
         const tag = landlordTag(request.from);
         if (tag) await keepLandlordTag(scope, { landlordId: landlord.landlordId, tag, by: BY, at: now });
         await noteLandlord(scope, {
@@ -190,6 +178,8 @@ export function mountLandlordOffer<E extends Env>(app: Hono<E>, db: Database, de
           landlordId: landlord.landlordId,
           by: BY,
           now,
+          // Held until that number sends the code: a tick on a typed number is not yet theirs.
+          ...(request.marketingConsent ? { marketingConsent: true as const } : {}),
         });
         const message = landlordJoinMessage(code);
         const url = `https://wa.me/${whatsapp.address.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`;

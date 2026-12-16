@@ -520,3 +520,35 @@ it('keeps the day she is paying for when the room kept between jobs is raised be
   });
   await between(45);
 }, 120_000);
+
+// The unticked marketing box rides Handy's price booking too (rule O6): consent is recorded for the
+// customer who ticked it and for nobody who did not.
+it.each([
+  [true, 1],
+  [undefined, 0],
+] as const)(
+  'with the box ticked as %s on Handy’s price, records %i marketing consents',
+  async (ticked, n) => {
+    const sam = await vettedSam();
+    const { bookInstant, pay } = await sold(sam);
+    const before = await t.admin<{ n: number }>(
+      `select count(*)::int as n from consents where business_id = $1 and kind = 'consent' and scope = 'marketing'`,
+      [business.businessId],
+    );
+    const pressed = await bookInstant({
+      day: addDays(ukDay(NOW), 3),
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+      ...(ticked ? { marketingConsent: true } : {}),
+    });
+    expect(pressed.status).toBe(200);
+    expect((await pay(QuoteCheckoutStarted.parse(await pressed.json()).payUrl)).status).toBe(200);
+    const after = await t.admin<{ n: number; channel: string | null }>(
+      `select count(*)::int as n, min(channel) as channel from consents where business_id = $1 and kind = 'consent' and scope = 'marketing'`,
+      [business.businessId],
+    );
+    expect(after[0]!.n - before[0]!.n).toBe(n);
+    if (n) expect(after[0]!.channel).toBe('form');
+  },
+  120_000,
+);

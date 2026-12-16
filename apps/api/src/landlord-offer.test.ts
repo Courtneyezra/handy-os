@@ -298,7 +298,8 @@ describe('the landlord offer form', () => {
     expect(sentTo('+447700900305')).toHaveLength(0);
   });
 
-  // The unticked box on the sign-up form: consent is recorded only from a tick, never for a bot.
+  // The unticked box on the sign-up form: a tick on a typed number becomes consent only once that
+  // number sends the confirmation code, and the consent sits on that number.
   describe('the marketing box', () => {
     const consented = (phone: string, source = seeded.first) =>
       withBusiness(t.db, source, async (scope) => {
@@ -306,18 +307,37 @@ describe('the landlord offer form', () => {
         return landlord ? hasMarketingConsent(scope, landlord.partyId) : null;
       });
 
-    it('records consent when ticked and none when not', async () => {
-      await post(form({ mobile: '07700 900381', marketingConsent: true }));
-      await post(form({ mobile: '07700 900382' }));
+    it('waits for the number to be confirmed, and records nothing without a tick', async () => {
+      const ticked = await join({ mobile: '07700 900381', marketingConsent: true });
+      const unticked = await join({ mobile: '07700 900382' });
+      expect(await consented('+447700900381')).toBe(false);
+
+      await whatsapp('+447700900381', ticked.message);
+      await whatsapp('+447700900382', unticked.message);
       expect(await consented('+447700900381')).toBe(true);
       expect(await consented('+447700900382')).toBe(false);
+      expect(
+        await t.admin(
+          `select i.value, c.channel from consents c join party_identifiers i on i.id = c.party_identifier_id where c.kind = 'consent' and c.scope = 'marketing' and i.value = '+447700900381'`,
+        ),
+      ).toEqual([{ value: '+447700900381', channel: 'form' }]);
     });
 
-    it('records none from a bot, and none in the other business', async () => {
-      await post(form({ mobile: '07700 900383', marketingConsent: true, elapsedMs: 10 }));
-      expect(await consented('+447700900383')).toBeNull();
-      await post(form({ mobile: '07700 900384', marketingConsent: true }));
-      expect(await consented('+447700900384', seeded.second)).toBeNull();
+    it('is never recorded for a call-first request or a bot, nor for the other business', async () => {
+      await post(form({ mobile: '07700 900383', marketingConsent: true, callFirst: true }));
+      await post(form({ mobile: '07700 900384', marketingConsent: true, elapsedMs: 10 }));
+      expect(await consented('+447700900383')).toBe(false);
+      expect(await consented('+447700900384')).toBeNull();
+      const confirm = await join({ mobile: '07700 900385', marketingConsent: true });
+      await whatsapp('+447700900385', confirm.message);
+      expect(await consented('+447700900385', seeded.second)).toBeNull();
+    });
+
+    it('takes an earlier tick back when the form is sent again unticked', async () => {
+      await join({ mobile: '07700 900386', marketingConsent: true });
+      const again = await join({ mobile: '07700 900386' });
+      await whatsapp('+447700900386', again.message);
+      expect(await consented('+447700900386')).toBe(false);
     });
   });
 

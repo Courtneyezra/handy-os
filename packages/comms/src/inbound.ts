@@ -64,7 +64,7 @@ import { officeVoicemailAnswered } from './call-bridge';
 import { callContentAllowed } from './call-content';
 import { conversationOfReplyKey, deskMailboxKey, ensureConversation, noteEmailThread } from './conversations';
 import { MAX_CUSTOMER_MEDIA_BYTES } from './inbound-media';
-import { detectMarketingYes } from './marketing-yes';
+import { detectMarketingYes, ownWords } from './marketing-yes';
 import { detectOptOut } from './opt-out-detect';
 import { liveJobsOf } from './live-jobs';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
@@ -594,7 +594,11 @@ export async function receiveEmail(
       eventKey: `email:${email.id}`,
     });
     const optOut = await recordOptOutIfAsked(scope, {
-      text: turnWords({ channel: 'email', subject: email.subject, body }),
+      // A plain STOP reply carries a subject and often the quoted message, so the sender's own words
+      // are read alone first (rule O2); any other wording is read with the subject, as before.
+      text: detectOptOut(ownWords(body))
+        ? ownWords(body)
+        : turnWords({ channel: 'email', subject: email.subject, body }),
       from,
       channel: 'email',
       turnId: turn.turnId,

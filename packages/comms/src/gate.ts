@@ -1622,6 +1622,7 @@ async function mayDeliver(
         .for('update');
       const contact = await conversationControl(scope, plan.conversationId);
       return (
+        (await consentStillLive(scope, plan)) &&
         (await remainsUnanswered(scope, plan)) &&
         (plan.entry.kind === 'person' ||
           ((contact.control !== 'human' || !!plan.entry.passesPersonControl) && !contact.humanHoldsThread))
@@ -1632,6 +1633,14 @@ async function mayDeliver(
   return withBusiness(db, context, (scope) => contactMayDeliver(scope, plan, now, channel));
 }
 
+/**
+ * A sender that needs marketing consent is checked again at delivery, in the delivery guard: a stop
+ * recorded between planning and the provider call must still hold the message back.
+ */
+async function consentStillLive(scope: BusinessScope, plan: Plan): Promise<boolean> {
+  return !plan.entry.requiresMarketingConsent || hasMarketingConsent(scope, plan.partyId);
+}
+
 async function contactMayDeliver(
   scope: BusinessScope,
   plan: Plan,
@@ -1640,6 +1649,7 @@ async function contactMayDeliver(
   assertCurrent?: GateDeps['assertCurrent'],
 ): Promise<boolean> {
   await assertCurrent?.(scope);
+  if (!(await consentStillLive(scope, plan))) return false;
   if (plan.bursts && channel === 'whatsapp') {
     const [turn] = await scope.tx
       .select({ status: turns.status, channel: turns.channel })

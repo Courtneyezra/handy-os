@@ -77,9 +77,17 @@ it('leaves out a from that is no tag, such as a phone number, and counts it as n
 });
 
 it('asks for marketing consent with an unticked box, and sends it only when ticked', async () => {
-  expect(markup).toMatch(/<input type="checkbox" name="marketingConsent" style="width:auto">/);
-  expect(markup).toContain('offers and news from Handy Services. You can stop any time by replying STOP.');
-  expect(markup.toLowerCase()).not.toMatch(/\bai\b/);
+  const page = new JSDOM(markup, {
+    url: 'https://handy.example.invalid/landlords',
+    runScripts: 'outside-only',
+  }).window.document;
+  const box = page.querySelector('input[name=marketingConsent]')!;
+  expect(box.getAttribute('type')).toBe('checkbox');
+  expect(box.checked).toBe(false);
+  expect(box.closest('label')!.textContent).toBe(
+    'Send me offers and news from Handy Services. You can stop any time by replying STOP.',
+  );
+  expect(page.querySelector('body')!.textContent.toLowerCase()).not.toMatch(/\bai\b/);
 
   expect((await sendFrom('/landlords')).body).not.toHaveProperty('marketingConsent');
   expect((await sendFrom('/landlords', true)).body.marketingConsent).toBe(true);

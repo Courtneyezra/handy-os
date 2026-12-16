@@ -93,6 +93,14 @@ describe('the privacy notice', () => {
     );
   });
 
+  // The captain approved this paragraph on review of the consent capture (16 Dec 2026).
+  it('says that offers and news come only from a tick or a request, and how to stop them', async () => {
+    show(VIEW);
+    expect(await screen.findByRole('article')).toHaveTextContent(
+      'Reply STOP at any time and we stop. We never tick the box for you',
+    );
+  });
+
   // HAO-611 piece 5: the page picks a dearer way for an urgent customer, so the notice says so.
   it('says what chooses the booking option a quote opens on only while the page has three ways', async () => {
     show(VIEW);

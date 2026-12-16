@@ -2529,13 +2529,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       );
       // Recorded in the transaction that holds the date, so a refused checkout records no consent.
       if (started && parsed.data.marketingConsent)
-        await recordConsentFromPage(scope, started.standing.customerPartyId, started.by);
+        await recordConsentFromPage(scope, started.standing, started.by);
       return started;
     });
   }
 
-  /** The box ticked on the page: consent on the customer's best address, given on the web form. */
-  async function recordConsentFromPage(scope: BusinessScope, partyId: string, by: Actor): Promise<void> {
+  /**
+   * The box ticked on the page: consent on the customer's best address, given on the web form. Not
+   * where a payer is named apart from the customer: the payer cannot opt the job's contact in.
+   */
+  async function recordConsentFromPage(
+    scope: BusinessScope,
+    standing: { jobId: string; customerPartyId: string },
+    by: Actor,
+  ): Promise<void> {
+    if (await payerNameOfJob(scope, standing.jobId)) return;
+    const partyId = standing.customerPartyId;
     const [address] = await addressesOfParty(scope, partyId);
     if (address)
       await recordMarketingConsent(scope, {
@@ -2893,8 +2902,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const sessionMinutes = payments.minSessionMinutes;
     // The checkout every booking takes: her kept lines, her tier, her answers recorded, the
     // contribution checked; the place is a claim that waits for her payment.
-    return pay(token, inWallet, async (scope) =>
-      withTenantAtHome(
+    return pay(token, inWallet, async (scope) => {
+      const started = await withTenantAtHome(
         scope,
         read.data,
         await startCheckout(
@@ -2908,8 +2917,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           true,
         ),
         now,
-      ),
-    );
+      );
+      if (started && read.data.marketingConsent)
+        await recordConsentFromPage(scope, started.standing, started.by);
+      return started;
+    });
   }
 
   /**
@@ -2930,6 +2942,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       const lock = await loadPriceLock(scope, standing.version.id, now);
       return {
         jobId: standing.jobId,
+        customerPartyId: standing.customerPartyId,
         versionId: standing.version.id,
         isLandlord: landlord.landlord !== undefined,
         ownJob: landlord.landlord?.ownJob === true,
@@ -2975,6 +2988,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // Not due: something else holds the job's booking (a checkout of the customer's, a booking that
     // already went through, a home or price that no longer qualifies); it is not this press's charge.
     if (outcome === 'not_due') return json(409, { error: 'not_bookable' }, cors);
+    // Their own job only: on a tenant's repair the contact is the tenant, whom they cannot opt in.
+    if (read.data.marketingConsent && found.ownJob)
+      await inBusinessOf(token, (scope) =>
+        recordConsentFromPage(
+          scope,
+          { jobId: found.jobId, customerPartyId: found.customerPartyId },
+          partyActor(found.customerPartyId),
+        ),
+      );
     return view(token, false);
   }
 

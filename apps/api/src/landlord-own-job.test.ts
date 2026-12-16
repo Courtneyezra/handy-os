@@ -378,6 +378,35 @@ describe("a landlord's own job on its price link", () => {
     expect(kept).toEqual([{ n: '0' }]);
   });
 
+  // Rule O6: the unticked box on the landlord's own saved-card approval records consent for the
+  // landlord who ticked it, and only once the approval went through.
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('with the box ticked as %s on Approve, records %i marketing consents', async (ticked, n) => {
+    vi.setSystemTime(NOW);
+    const job = await anOwnJob(ticked ? 31 : 32);
+    const versionId = (await openedView(job.token)).quote!.versionId!;
+    const marketing = () =>
+      t.admin<{ n: number; channel: string | null }>(
+        `select count(*)::int as n, min(c.channel) as channel from consents c
+          join party_identifiers i on i.business_id = c.business_id and i.id = c.party_identifier_id
+          where c.business_id = $1 and c.kind = 'consent' and c.scope = 'marketing' and i.party_id = $2`,
+        [business.businessId, job.keeper.partyId],
+      );
+    const day = (await picksOf(job.token)).instant!.days[0]!;
+    const body = {
+      versionId,
+      day: day.day,
+      slot: day.slots[0]!,
+      ...(ticked ? { marketingConsent: true } : {}),
+    };
+    expect((await post('approveSavedCard', job.token, body)).status).toBe(200);
+    const [row] = await marketing();
+    expect(row!.n).toBe(n);
+    if (n) expect(row!.channel).toBe('form');
+  });
+
   it('asks for a day before Approve, then books the day picked and charges the deposit once', async () => {
     vi.setSystemTime(NOW);
     const job = await anOwnJob(2);

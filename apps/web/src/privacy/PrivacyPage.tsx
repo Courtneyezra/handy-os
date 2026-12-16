@@ -1,7 +1,7 @@
 /**
  * THE CUSTOMER PRIVACY NOTICE, as published at `/privacy`.
  *
- * Signed off by: the founder (Handy Services) · Date: 10 December 2026 (the paragraph on which booking option a quote opens on, printed only while the page has three ways to book); 8 December 2026 (the paragraph on prices that follow the customer, printed only while that is switched on); 7 December 2026 (the quote-reminder paragraph); the rest 6 November 2026 · Live on the notice from: first production deploy
+ * Signed off by: the founder (Handy Services) · Date: 10 December 2026 (the paragraph on which booking option a quote opens on, printed only while the page has three ways to book); 8 December 2026 (the paragraph on prices that follow the customer, printed only while that is switched on); 7 December 2026 (the quote-reminder paragraph); 16 December 2026 (the paragraph on offers and news, wording approved by the captain on review of the consent capture; the founder's sign-off is owed before that capture goes live); the rest 6 November 2026 · Live on the notice from: first production deploy
  *
  * The wording is this file's. It was made from the two signed drafts
  * (docs/compliance/privacy-notice-customer-context-draft.md, whose paragraph on tailored presentation
@@ -201,6 +201,12 @@ function Notice({ view }: { view: PrivacyNoticeView }) {
             data. Tell us if a preference or account detail has changed so we can correct the record and
             review any affected quote. Some records must be kept to meet legal obligations or deal with legal
             claims; if we cannot erase something, we will explain what we must keep and why.
+          </p>
+          <p>
+            If you tick the box asking for offers and news from {name}, or tell us in a chat that you want
+            them, we send you offers and news by message or email until you tell us to stop. Reply STOP at any
+            time and we stop. We never tick the box for you, and ticking it or not changes nothing about your
+            job or your price.
           </p>
           <Contact view={view} />
           <p>

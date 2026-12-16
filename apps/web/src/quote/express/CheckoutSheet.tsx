@@ -20,6 +20,7 @@ import {
   type ServiceOption,
   type ServiceOptionOffer,
 } from '@handy-os/contracts';
+import { MarketingBox } from '../MarketingBox';
 import { ChevronDown, ChevronRight, Lock, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
@@ -613,17 +614,13 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
             </div>
           )}
 
-          {!view.checkout && (
-            <label className="ex-consent ex-marketing">
-              <input
-                type="checkbox"
-                checked={state.marketingConsent}
-                onChange={(event) => state.setMarketingConsent(event.target.checked)}
-              />
-              <span>
-                Send me offers and news from {view.business.name}. You can stop any time by replying STOP.
-              </span>
-            </label>
+          {!view.checkout && !view.payerNamed && (
+            <MarketingBox
+              business={view.business.name}
+              checked={state.marketingConsent}
+              onChange={state.setMarketingConsent}
+              className="ex-consent ex-marketing"
+            />
           )}
 
           {fieldsDrawn && props.cardPath === 'fields' && !props.address && (

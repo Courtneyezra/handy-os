@@ -61,6 +61,7 @@ import {
   addHome,
   addIdentifier,
   addLandlord,
+  setPayerName,
   createStubAuthProvider,
   hasMarketingConsent,
   linkLogin,
@@ -1467,6 +1468,46 @@ describe('book and pay in one step', () => {
         [seeded.first.businessId],
       ),
     ).toEqual({ n: 1, channel: 'form' });
+  });
+
+  // Rule O6: a box ticked on a checkout that is refused, or where somebody else pays, records nothing.
+  it('records no marketing consent from a refused checkout or where another party pays', async () => {
+    const consents = async () =>
+      (await one<{ n: number }>(
+        `select count(*)::int as n from consents where kind = 'consent' and scope = 'marketing' and business_id = $1`,
+        [seeded.first.businessId],
+      ))!.n;
+    const before = await consents();
+
+    const lapsed = await quoted();
+    await page(lapsed.token, 'open');
+    now = hoursOn(48);
+    const refused = await post(path('checkout', lapsed.token), { ...DEPOSIT, marketingConsent: true });
+    expect(refused.status).toBe(409);
+    expect(await consents()).toBe(before);
+
+    now = NOW;
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const customer = await seedFixtureCustomer(t.db, seeded.first);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: '+447700900899' },
+        source: 'test',
+        by: TEST,
+      }),
+    );
+    const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setPayerName(scope, {
+        jobId: fixture.jobId,
+        name: 'Orla Penhallow',
+        createdFrom: 'web_form',
+        by: TEST,
+      }),
+    );
+    await checkout(fixture.token, { ...DEPOSIT, marketingConsent: true });
+    expect(await consents()).toBe(before);
   });
 
   it('holds the date and starts one payment for the deposit', async () => {

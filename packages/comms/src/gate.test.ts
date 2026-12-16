@@ -1452,6 +1452,65 @@ describe('the opt-out ledger at the gate', () => {
       },
     );
 
+    it('a STOP texted in withdraws the consent the customer wrote in, and a win-back is then refused', async () => {
+      const customer = await whatsappCustomer();
+      const said = (body: string) =>
+        receiveMessage(
+          t.db,
+          seeded.first,
+          {
+            channel: 'whatsapp',
+            from: `whatsapp:${customer.phone}`,
+            to: `whatsapp:${seeded.first.businessPhone}`,
+            body,
+            providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+          },
+          { now: () => NOW },
+        );
+      await said('Yes please, send me your offers');
+      const live = () =>
+        t.admin<{ lifted_at: Date | null }>(
+          `select lifted_at from consents where party_identifier_id = $1 and kind = 'consent' and scope = 'marketing'`,
+          [customer.identifierId],
+        );
+      expect(await live()).toEqual([{ lifted_at: null }]);
+      expect((await send(await outreach(customer.partyId, 'system.win_back'))).outcome).toBe('sent');
+
+      await said('STOP');
+      expect((await live())[0]!.lifted_at).not.toBeNull();
+      expectRefused(await send(await outreach(customer.partyId, 'system.win_back')), 'opted_out');
+      expect(wires(customer.phone)).toEqual(['whatsapp']);
+    });
+
+    it('holds the message back when consent is withdrawn between planning and delivery', async () => {
+      const customer = await whatsappCustomer();
+      await consent(customer);
+      let guards = 0;
+      const result = await sendMessage(
+        t.db,
+        seeded.first,
+        await outreach(customer.partyId, 'system.broadcast'),
+        {
+          providers,
+          now: () => NOW,
+          // The first call is the plan's; the second is the delivery guard's, before the provider is asked.
+          assertCurrent: async (scope) => {
+            guards += 1;
+            if (guards === 2)
+              await recordOptOut(scope, {
+                partyId: customer.partyId,
+                identifierId: customer.identifierId,
+                scope: 'marketing',
+                by: partyActor(customer.partyId),
+              });
+          },
+        },
+      );
+      expect(guards).toBe(2);
+      expect(result.outcome).not.toBe('sent');
+      expect(wires(customer.phone)).toEqual([]);
+    });
+
     it("one business's consent does not reach the same number in the other", async () => {
       const first = await whatsappCustomer();
       await consent(first);

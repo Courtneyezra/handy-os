@@ -1,0 +1,1 @@
+ALTER TABLE "landlords" ADD COLUMN "marketing_consent_pending" boolean DEFAULT false NOT NULL;
