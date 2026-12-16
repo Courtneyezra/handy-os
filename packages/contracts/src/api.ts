@@ -102,7 +102,13 @@ import {
   HandymanRates,
   HandymanSavedView,
 } from './api-handymen';
-import { StaffInviteRequest, StaffInviteView, StaffRevokeRequest, StaffView } from './api-staff';
+import {
+  StaffInviteRequest,
+  StaffInviteView,
+  StaffRevokedView,
+  StaffRevokeRequest,
+  StaffView,
+} from './api-staff';
 import {
   BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
@@ -5005,7 +5011,7 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['roles.manage'],
     body: StaffRevokeRequest,
-    response: StaffView,
+    response: StaffRevokedView,
   },
   /** What changing a setting to this would do, with nothing written. */
   founderSettingPreview: {

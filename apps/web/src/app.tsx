@@ -138,7 +138,8 @@ function ClaimInvitation({
   if (state === 'refused')
     return (
       <Notice title="This invitation can't be used" action={signOut}>
-        It may have run out or been used already. Ask Ben to send you a new one.
+        It may have run out, been used already, or been sent to a different email or phone. Ask the person who
+        invited you to send a new one.
       </Notice>
     );
   return (

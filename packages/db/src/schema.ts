@@ -346,8 +346,9 @@ export const roleAssignments = pgTable(
  *
  * A row exists only because someone with the authority invited or linked that person; signing up at
  * the provider creates nothing. An invitation is a row with no subject yet, and it is claimed once,
- * by the login the provider says accepted it. The row carries no role: a linked login with no role
- * assignment may do nothing.
+ * by the login the provider says accepted it. A role is never the row's own: a linked login with no
+ * role assignment may do nothing. An invitation to staff names the role it will assign when it is
+ * claimed (`invite_role`); nothing is held before then.
  */
 export const loginIdentities = pgTable(
   'login_identities',

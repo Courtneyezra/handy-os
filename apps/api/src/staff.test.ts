@@ -10,6 +10,7 @@ import { API_ROUTES, BUSINESS_HEADER, INVITATION_CLAIM_PATH, systemActor } from 
 import type { ApiResponse } from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
+import { createFakeProviders } from '@handy-os/comms/testing';
 import { createStubAuthProvider, linkLogin, loadPrincipal } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,7 +19,28 @@ import { createApp } from './app';
 const NOW = new Date('2026-10-26T10:00:00Z');
 const ORIGIN = 'https://api.handy-os.example.invalid';
 const by = systemActor('staff-test');
-const LOGINS = ['owner', 'operator', 'dana', 'eli', 'late', 'owner2', 'rival'] as const;
+const LOGINS = [
+  'owner',
+  'operator',
+  'dana',
+  'dana2',
+  'eli',
+  'late',
+  'owner2',
+  'rival',
+  'thief',
+  'gus',
+  'stranger',
+] as const;
+/** What each stand-in login's provider says it verified: the contact an invitation was sent to. */
+const VERIFIED: Partial<Record<(typeof LOGINS)[number], string[]>> = {
+  dana: ['dana@example.invalid'],
+  eli: ['eli@example.invalid'],
+  late: ['+447700900123'],
+  rival: ['fay@example.invalid'],
+  thief: ['dana@example.invalid'],
+  gus: ['gus@example.invalid'],
+};
 type Login = (typeof LOGINS)[number];
 
 let t: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -35,7 +57,12 @@ const app = () =>
         Object.fromEntries(
           LOGINS.map((login) => [
             login,
-            { provider: 'clerk', subject: `user_${login}`, expiresAt: new Date('2026-12-31T00:00:00Z') },
+            {
+              provider: 'clerk',
+              subject: `user_${login}`,
+              expiresAt: new Date('2026-12-31T00:00:00Z'),
+              verifiedContacts: VERIFIED[login] ?? [],
+            },
           ]),
         ),
       ),
@@ -100,7 +127,7 @@ const claim = (token: string, as: Login) =>
     headers: { authorization: `Bearer ${as}`, 'content-type': 'application/json' },
     body: JSON.stringify({ token }),
   });
-const tokenOf = (made: { joinPath: string }) => made.joinPath.replace('/join/', '');
+const tokenOf = (made: { joinPath: string | null }) => made.joinPath!.replace('/join/', '');
 const member = async (partyId: string) => (await staff('owner')).members.find((m) => m.partyId === partyId);
 
 describe('inviting staff and claiming the link', () => {
@@ -142,9 +169,70 @@ describe('inviting staff and claiming the link', () => {
     expect(events.types).toEqual(expect.arrayContaining(['login.invited', 'login.linked', 'role.assigned']));
   });
 
-  it('refuses a link used a second time by another login', async () => {
-    expect((await claim(token, 'eli')).status).toBe(409);
-    expect((await call('GET', API_ROUTES.founderStaff.path, 'eli')).status).toBe(401);
+  it('refuses a link used a second time by another login, even one that verified the same contact', async () => {
+    expect((await claim(token, 'thief')).status).toBe(409);
+    expect((await call('GET', API_ROUTES.founderStaff.path, 'thief')).status).toBe(401);
+    expect(await member(dana)).toMatchObject({ roles: ['admin'], login: 'signed_in' });
+  });
+
+  it('refuses a login whose provider did not verify the invited contact, and gives nothing', async () => {
+    const made = (await (
+      await invite('owner', { name: 'Ivy Example', email: 'ivy@example.invalid', role: 'admin' })
+    ).json()) as ApiResponse<'founderStaffInvite'>;
+    expect((await claim(tokenOf(made), 'stranger')).status).toBe(409);
+    expect(await member(made.partyId)).toMatchObject({ roles: [], invitedAs: 'admin' });
+  });
+
+  it('a staff invitation to someone with a login is claimed only by that login', async () => {
+    const owner = seeded.first.parties.owner;
+    const made = (await (
+      await invite('owner', { partyId: owner, role: 'admin' })
+    ).json()) as ApiResponse<'founderStaffInvite'>;
+    expect(await member(owner)).toMatchObject({ roles: ['owner'], invitedAs: 'admin', login: 'signed_in' });
+    expect((await claim(tokenOf(made), 'stranger')).status).toBe(409);
+    expect((await claim(tokenOf(made), 'owner')).status).toBe(200);
+    expect(await member(owner)).toMatchObject({ roles: ['owner', 'admin'], invitedAs: null });
+    expect((await revoke('owner', owner, { what: 'role', role: 'admin' })).status).toBe(200);
+  });
+
+  it('taking a role away also withdraws a link sent for it', async () => {
+    const made = (await (
+      await invite('owner', { name: 'Jo Example', email: 'jo@example.invalid', role: 'operator' })
+    ).json()) as ApiResponse<'founderStaffInvite'>;
+    expect((await revoke('owner', made.partyId, { what: 'role', role: 'operator' })).status).toBe(200);
+    expect((await claim(tokenOf(made), 'stranger')).status).toBe(409);
+    expect((await staff('owner')).members.find((m) => m.partyId === made.partyId)).toBeUndefined();
+  });
+
+  it('a link sent by text is sent, with no link left to hand over', async () => {
+    const providers = createFakeProviders();
+    const sending = createApp({
+      providers,
+      delivery: { providers, publicSiteOrigin: 'https://app.handy-os.example.invalid' },
+      auth: {
+        db: t.db,
+        now: () => clock,
+        clerkWebhookSigningSecret: null,
+        provider: createStubAuthProvider({
+          owner: { provider: 'clerk', subject: 'user_owner', expiresAt: new Date('2026-12-31T00:00:00Z') },
+        }),
+      },
+    });
+    const response = await sending.request(`${ORIGIN}${API_ROUTES.founderStaffInvite.path}`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer owner',
+        [BUSINESS_HEADER]: seeded.first.businessId,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'Kit Example', phone: '07700 900155', role: 'operator' }),
+    });
+    expect(await response.json()).toMatchObject({ sent: true, joinPath: null });
+    const text = providers.messaging.sent.filter((m) => m.to === '+447700900155');
+    expect(text).toHaveLength(1);
+    expect(text[0]!.body).toMatch(
+      /^Hi Kit, you have been invited to help run Handy Services\. Sign in with this link: https:\/\/app\.handy-os\.example\.invalid\/join\/[A-Za-z0-9_-]{44}\nThe link works for 7 days\.$/,
+    );
   });
 
   it('refuses an expired link, and gives nothing', async () => {
@@ -172,10 +260,15 @@ describe('inviting staff and claiming the link', () => {
     expect(await bad.json()).toMatchObject({ error: 'contact_invalid' });
   });
 
-  it('withdrawing every login refuses the person’s next request', async () => {
+  it('withdrawing every login refuses the person’s next request, on each of their logins', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      linkLogin(scope, { partyId: dana, provider: 'clerk', subject: 'user_dana2', by }),
+    );
+    expect((await call('GET', API_ROUTES.founderStaff.path, 'dana2')).status).toBe(200);
     const response = await revoke('owner', dana, { what: 'logins' });
     expect(response.status).toBe(200);
     expect((await call('GET', API_ROUTES.founderStaff.path, 'dana')).status).toBe(401);
+    expect((await call('GET', API_ROUTES.founderStaff.path, 'dana2')).status).toBe(401);
     expect(await member(dana)).toMatchObject({ roles: ['admin'], login: 'none' });
   });
 
@@ -241,7 +334,11 @@ describe('who may use the page, and separation between businesses', () => {
       (await revoke('owner2', seeded.first.parties.owner, { what: 'logins' }, seeded.second.businessId))
         .status,
     ).toBe(422);
-    expect((await claim(tokenOf(made), 'dana')).status).toBe(200);
+    expect((await claim(tokenOf(made), 'gus')).status).toBe(200);
+    expect(
+      (await call('GET', API_ROUTES.founderStaff.path, 'gus', undefined, seeded.second.businessId)).status,
+    ).toBe(200);
+    expect((await call('GET', API_ROUTES.founderStaff.path, 'gus')).status).toBe(401);
     expect((await staff('rival')).members.find((m) => m.partyId === made.partyId)).toBeUndefined();
   });
 });

@@ -52,9 +52,24 @@ describe('a Clerk session token', () => {
       provider: 'clerk',
       subject: 'user_abc',
       expiresAt: at(60),
+      verifiedContacts: [],
     });
     const later = createClerkAuthProvider(clerk.config, { now: () => at(120) });
     expect(await later.authenticate(token)).toBeNull();
+  });
+
+  it('names only the contacts its provider verified', async () => {
+    const token = await clerk.sessionToken({
+      subject: 'user_abc',
+      now: NOW,
+      claims: {
+        email: 'dana@example.invalid',
+        email_verified: true,
+        phone_number: '+447700900123',
+        phone_number_verified: false,
+      },
+    });
+    expect((await provider().authenticate(token))?.verifiedContacts).toEqual(['dana@example.invalid']);
   });
 
   it('is refused when another key signed it, when it is unsigned or signed with a shared secret, and when it is not a token', async () => {

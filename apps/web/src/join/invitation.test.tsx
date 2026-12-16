@@ -64,7 +64,7 @@ describe('his invitation link', () => {
       answers: { ...handyman, [CLAIM]: refusal(409, 'invitation_refused') },
     });
     expect(await screen.findByRole('heading', { name: "This invitation can't be used" })).toBeInTheDocument();
-    expect(screen.getByText(/Ask Ben to send you a new one/)).toBeInTheDocument();
+    expect(screen.getByText(/Ask the person who invited you to send a new one/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(calls.map((call) => call.path)).toEqual([INVITATION_CLAIM_PATH]);
     expect(pendingInvitation()).toBeNull();

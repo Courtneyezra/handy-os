@@ -293,7 +293,7 @@ export async function inviteLandlord(
     // With no address there is no link to send, so no invitation is made.
     if (!(await landlordFormUrl(scope, '', deps.publicSiteOrigin))) throw new NoLandlordFormAddressError();
     const by = partyActor(principal.partyId);
-    await revokeLoginsOf(scope, { partyId: landlord.partyId, by, linked: false }, now);
+    await revokeLoginsOf(scope, { partyId: landlord.partyId, by, linked: false, purpose: 'ordinary' }, now);
     const invitation = await inviteLogin(scope, { partyId: landlord.partyId, provider: 'clerk', by }, now);
     return { ...invitation, partyId: landlord.partyId };
   });

@@ -49,7 +49,9 @@ function ClerkSignIn() {
 function Bridge({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn, getToken, signOut } = useAuth();
   const { user } = useUser();
-  const businessId = businessOf(user?.publicMetadata) ?? businessOf(user?.unsafeMetadata);
+  // The business the person last accepted an invitation to comes first: someone invited to a second
+  // business must not fall back to the one their account was first made for on every reload.
+  const businessId = businessOf(user?.unsafeMetadata) ?? businessOf(user?.publicMetadata);
   const session = useMemo<Session>(() => {
     if (!isLoaded) return { status: 'loading' };
     if (!isSignedIn) return { status: 'signed_out' };

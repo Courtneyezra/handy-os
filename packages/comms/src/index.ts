@@ -253,6 +253,7 @@ export {
   type InvitationSendResult,
 } from './handyman-invitation';
 export { sendLandlordInvitation } from './landlord-invitation';
+export { sendStaffInvitation } from './staff-invitation';
 export { alarmLowCredit } from './credit-alarm';
 export { alarmServiceBalances, BALANCE_LEVELS, type ServiceBalanceDeps } from './service-balance';
 export {

@@ -6,6 +6,8 @@
  *
  * An invitation gives nothing until it is claimed; claiming it assigns the role (`claimLogin`).
  * Who may do any of this is the caller's `can(principal, 'roles.manage')`, never a role's name.
+ * Every write takes the business's staff lock first (`lockStaff`), so two at once are done one
+ * after the other and the last-owner rule reads what the first left.
  */
 import {
   STAFF_ROLES,
@@ -16,9 +18,9 @@ import {
   type StagingAllowlist,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { parseEmail, parsePhone } from './addresses';
-import { inviteLogin, loginStates, revokeLoginsOf } from './logins';
+import { inviteLogin, loginStates, lockStaff, revokeLogin, revokeLoginsOf } from './logins';
 import { addIdentifier, addressesOfParties, createParty, findPartyByAddress } from './parties';
 import { revokeRole } from './roles';
 
@@ -33,52 +35,58 @@ export class StaffRefusedError extends Error {
 
 const isStaffRole = (value: string): value is StaffRole => (STAFF_ROLES as readonly string[]).includes(value);
 
-export interface StaffInvitation {
-  name: string;
-  email?: string | undefined;
-  phone?: string | undefined;
+export type StaffInvitation = {
   role: StaffRole;
   by: Actor;
-  /** Staging only: the testers who may be added. */
-  allow?: StagingAllowlist | undefined;
-}
+} & (
+  | { partyId: string }
+  | {
+      name: string;
+      email?: string | undefined;
+      phone?: string | undefined;
+      /** Staging only: the testers who may be added. */
+      allow?: StagingAllowlist | undefined;
+    }
+);
 
 /**
- * Invite a person to hold a staff role. A person already on record under that email or phone is
- * invited as they are, so someone who is a handyman too keeps one party. An invitation they have
- * not accepted is withdrawn, so one is live at a time.
+ * Invite a person to hold a staff role: someone already listed as staff, by their record, or a new
+ * person by an email address or phone number (one already on record is that person, so someone who
+ * is a handyman too keeps one party). Their earlier staff invitation is withdrawn, so one is live
+ * at a time; a handyman's or landlord's invitation is left alone.
  */
 export async function inviteStaff(
   scope: BusinessScope,
   invitation: StaffInvitation,
   now: Date = new Date(),
-): Promise<{ partyId: string; token: string; expiresAt: Date }> {
-  const address = invitation.email
-    ? ({ kind: 'email', value: parseEmail(invitation.email) } as const)
-    : ({ kind: 'phone_e164', value: parsePhone(invitation.phone ?? '') } as const);
-  if (!address.value) throw new StaffRefusedError('contact_invalid');
-  const typed = { kind: address.kind, value: address.value };
-  const { allow } = invitation;
-  if (allow && !(address.kind === 'email' ? allow.emails : allow.phones).includes(address.value))
-    throw new StaffRefusedError('not_allowed_in_staging');
-
-  const held = await findPartyByAddress(scope, typed);
-  let partyId = held?.partyId;
-  if (!partyId) {
-    partyId = await createParty(scope, {
-      displayName: invitation.name,
-      createdFrom: 'staff',
-      by: invitation.by,
-    });
-    await addIdentifier(scope, { partyId, address: typed, source: 'staff', by: invitation.by });
+): Promise<{ partyId: string; loginId: string; token: string; expiresAt: Date }> {
+  await lockStaff(scope);
+  let partyId: string;
+  if ('partyId' in invitation) {
+    if (!(await listStaff(scope, now, invitation.partyId)).length) throw new StaffRefusedError('not_staff');
+    partyId = invitation.partyId;
+  } else {
+    const address = invitation.email
+      ? ({ kind: 'email', value: parseEmail(invitation.email) } as const)
+      : ({ kind: 'phone_e164', value: parsePhone(invitation.phone ?? '') } as const);
+    if (!address.value) throw new StaffRefusedError('contact_invalid');
+    const typed = { kind: address.kind, value: address.value };
+    const { allow } = invitation;
+    if (allow && !(address.kind === 'email' ? allow.emails : allow.phones).includes(address.value))
+      throw new StaffRefusedError('not_allowed_in_staging');
+    const held = await findPartyByAddress(scope, typed);
+    partyId =
+      held?.partyId ??
+      (await createParty(scope, { displayName: invitation.name, createdFrom: 'staff', by: invitation.by }));
+    if (!held) await addIdentifier(scope, { partyId, address: typed, source: 'staff', by: invitation.by });
   }
-  await revokeLoginsOf(scope, { partyId, by: invitation.by, linked: false }, now);
-  const { token, expiresAt } = await inviteLogin(
+  await revokeLoginsOf(scope, { partyId, by: invitation.by, linked: false, purpose: 'staff' }, now);
+  const made = await inviteLogin(
     scope,
     { partyId, provider: 'clerk', by: invitation.by, role: invitation.role },
     now,
   );
-  return { partyId, token, expiresAt };
+  return { partyId, ...made };
 }
 
 export interface StaffMember {
@@ -86,13 +94,23 @@ export interface StaffMember {
   name: string;
   contact: string | null;
   roles: StaffRole[];
+  /** The role a live, unclaimed staff invitation will give them, whatever else their sign-in is. */
   invitedAs: StaffRole | null;
   login: HandymanLoginState;
   inviteExpiresAt: Date | null;
 }
 
-/** Everyone who holds a staff role or has an invitation to one not yet accepted, by name. */
-export async function listStaff(scope: BusinessScope, now: Date = new Date()): Promise<StaffMember[]> {
+/**
+ * Everyone who holds a staff role or has a staff invitation not yet accepted, by name; or, given
+ * `only`, that one person when they are one.
+ */
+export async function listStaff(
+  scope: BusinessScope,
+  now: Date = new Date(),
+  only?: string,
+): Promise<StaffMember[]> {
+  const onlyRoles = only ? [eq(roleAssignments.partyId, only)] : [];
+  const onlyLogins = only ? [eq(loginIdentities.partyId, only)] : [];
   const held = await scope.tx
     .select({ partyId: roleAssignments.partyId, role: roleAssignments.role })
     .from(roleAssignments)
@@ -101,10 +119,15 @@ export async function listStaff(scope: BusinessScope, now: Date = new Date()): P
         eq(roleAssignments.businessId, scope.businessId),
         isNull(roleAssignments.revokedAt),
         inArray(roleAssignments.role, [...STAFF_ROLES]),
+        ...onlyRoles,
       ),
     );
-  const invited = await scope.tx
-    .select({ partyId: loginIdentities.partyId, role: loginIdentities.inviteRole })
+  const invites = await scope.tx
+    .select({
+      partyId: loginIdentities.partyId,
+      role: loginIdentities.inviteRole,
+      expiresAt: loginIdentities.inviteExpiresAt,
+    })
     .from(loginIdentities)
     .where(
       and(
@@ -112,9 +135,12 @@ export async function listStaff(scope: BusinessScope, now: Date = new Date()): P
         isNull(loginIdentities.revokedAt),
         isNull(loginIdentities.subject),
         isNotNull(loginIdentities.inviteRole),
+        ...onlyLogins,
       ),
-    );
-  const ids = [...new Set([...held.map((r) => r.partyId), ...invited.map((r) => r.partyId)])];
+    )
+    .orderBy(desc(loginIdentities.invitedAt), desc(loginIdentities.id));
+  const live = invites.filter((i) => i.expiresAt && i.expiresAt.getTime() > now.getTime());
+  const ids = [...new Set([...held.map((r) => r.partyId), ...invites.map((r) => r.partyId)])];
   if (!ids.length) return [];
   const people = await scope.tx
     .select({ id: parties.id, name: parties.displayName })
@@ -123,23 +149,24 @@ export async function listStaff(scope: BusinessScope, now: Date = new Date()): P
   const states = await loginStates(scope, ids, now);
   const addresses = await addressesOfParties(scope, ids);
   const members = people.map((person): StaffMember => {
-    const state = states.get(person.id)!;
     const roles = held
       .filter((r) => r.partyId === person.id && isStaffRole(r.role))
       .map((r) => r.role as StaffRole);
-    const pending = invited.find((r) => r.partyId === person.id);
+    const pending = live.find((r) => r.partyId === person.id);
     return {
       partyId: person.id,
       name: person.name,
       contact: addresses.get(person.id)?.[0]?.value ?? null,
       roles: STAFF_ROLES.filter((r) => roles.includes(r)),
-      invitedAs:
-        state.state === 'invited' && pending?.role && isStaffRole(pending.role) ? pending.role : null,
-      login: state.state,
-      inviteExpiresAt: state.expiresAt,
+      invitedAs: pending?.role && isStaffRole(pending.role) ? pending.role : null,
+      login: states.get(person.id)!.state,
+      inviteExpiresAt: pending?.expiresAt ?? null,
     };
   });
-  return members.sort((a, b) => a.name.localeCompare(b.name) || a.partyId.localeCompare(b.partyId));
+  // A person whose only trace is an invitation that has run out is not listed as staff.
+  return members
+    .filter((m) => m.roles.length || m.invitedAs || m.login === 'expired')
+    .sort((a, b) => a.name.localeCompare(b.name) || a.partyId.localeCompare(b.partyId));
 }
 
 /** Whether another owner holds the role and can sign in: the business is never left without one. */
@@ -166,46 +193,43 @@ async function otherOwnerCanSignIn(scope: BusinessScope, partyId: string): Promi
   return owners.some((o) => o.partyId !== partyId);
 }
 
-async function holdsOwner(scope: BusinessScope, partyId: string): Promise<boolean> {
-  const [row] = await scope.tx
-    .select({ id: roleAssignments.id })
-    .from(roleAssignments)
-    .where(
-      and(
-        eq(roleAssignments.businessId, scope.businessId),
-        eq(roleAssignments.partyId, partyId),
-        eq(roleAssignments.role, 'owner'),
-        isNull(roleAssignments.revokedAt),
-      ),
-    );
-  return Boolean(row);
-}
-
 export type StaffRevocation = { partyId: string; by: Actor } & (
   { what: 'role'; role: StaffRole } | { what: 'logins' }
 );
 
 /**
  * Take one staff role from a person, or withdraw every login of theirs, invitations included, so
- * their next request is refused. Refused for someone who is not staff, and for the last owner who
- * can sign in: neither removing nor demoting them is allowed.
+ * their next request is refused. Taking a role also withdraws a staff invitation to that role, so
+ * a link already sent cannot give it back. Refused for someone who is not staff, and for the last
+ * owner who can sign in: neither removing nor demoting them is allowed.
  */
 export async function revokeStaff(
   scope: BusinessScope,
   change: StaffRevocation,
   now: Date = new Date(),
 ): Promise<void> {
-  const standing = (await listStaff(scope, now)).find((m) => m.partyId === change.partyId);
+  await lockStaff(scope);
+  const [standing] = await listStaff(scope, now, change.partyId);
   if (!standing) throw new StaffRefusedError('not_staff');
+  if (change.what === 'role' && !standing.roles.includes(change.role) && standing.invitedAs !== change.role)
+    throw new StaffRefusedError('not_staff');
   const losesOwner = change.what === 'logins' || change.role === 'owner';
-  if (
-    losesOwner &&
-    (await holdsOwner(scope, change.partyId)) &&
-    !(await otherOwnerCanSignIn(scope, change.partyId))
-  )
+  if (losesOwner && standing.roles.includes('owner') && !(await otherOwnerCanSignIn(scope, change.partyId)))
     throw new StaffRefusedError('last_owner');
   if (change.what === 'role') {
-    if (!standing.roles.includes(change.role)) throw new StaffRefusedError('not_staff');
     await revokeRole(scope, { partyId: change.partyId, role: change.role, by: change.by });
+    const pending = await scope.tx
+      .select({ id: loginIdentities.id })
+      .from(loginIdentities)
+      .where(
+        and(
+          eq(loginIdentities.businessId, scope.businessId),
+          eq(loginIdentities.partyId, change.partyId),
+          eq(loginIdentities.inviteRole, change.role),
+          isNull(loginIdentities.subject),
+          isNull(loginIdentities.revokedAt),
+        ),
+      );
+    for (const { id } of pending) await revokeLogin(scope, { loginId: id, by: change.by }, now);
   } else await revokeLoginsOf(scope, { partyId: change.partyId, by: change.by, linked: true }, now);
 }

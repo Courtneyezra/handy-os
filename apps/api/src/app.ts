@@ -25,6 +25,7 @@ import {
   readHandymanThread,
   routeHeldTurn,
   sendHandymanMessage,
+  sendStaffInvitation,
   setMaskedNumber,
   type CallTranscriber,
   type GateDeps,
@@ -602,6 +603,7 @@ export function createApp(options: AppOptions): Hono<Env> {
           provider: identity.provider,
           subject: identity.subject,
           by: systemActor('invitation-link'),
+          ...(identity.verifiedContacts ? { verifiedContacts: identity.verifiedContacts } : {}),
         },
         now,
       ),
@@ -1486,18 +1488,33 @@ export function createApp(options: AppOptions): Hono<Env> {
       const parsed = invite.body.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return refuse(400, 'invalid');
       try {
+        const now = auth.now?.() ?? new Date();
+        const request = parsed.data;
         const made = await withBusiness(auth.db, principal, (scope) =>
           inviteStaff(
             scope,
-            { ...parsed.data, by: partyActor(principal.partyId), allow: stagingAllowlist },
-            auth.now?.() ?? new Date(),
+            {
+              ...request,
+              by: partyActor(principal.partyId),
+              ...('partyId' in request ? {} : { allow: stagingAllowlist }),
+            },
+            now,
           ),
         );
+        const staffProviders = delivery?.providers ?? providers;
+        const sent = staffProviders
+          ? await sendStaffInvitation(auth.db, principal, made, {
+              providers: staffProviders,
+              ...(delivery?.publicSiteOrigin ? { publicSiteOrigin: delivery.publicSiteOrigin } : {}),
+              ...(auth.now ? { now: auth.now } : {}),
+            })
+          : false;
         return c.json(
           invite.response.parse({
             partyId: made.partyId,
-            role: parsed.data.role,
-            joinPath: joinPath(made.token),
+            role: request.role,
+            sent,
+            joinPath: sent ? null : joinPath(made.token),
             expiresAt: made.expiresAt.toISOString(),
           }),
         );
@@ -1519,7 +1536,7 @@ export function createApp(options: AppOptions): Hono<Env> {
         const now = auth.now?.() ?? new Date();
         const view = await withBusiness(auth.db, principal, async (scope) => {
           await revokeStaff(scope, { ...parsed.data, partyId, by: partyActor(principal.partyId) }, now);
-          return staffView(scope, now);
+          return { partyId };
         });
         return c.json(revoke.response.parse(view));
       } catch (error) {

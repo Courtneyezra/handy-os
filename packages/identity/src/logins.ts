@@ -9,10 +9,11 @@ import {
   type StaffRole,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
-import { assignRole } from './roles';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { can } from './permissions';
+import { assignRole, loadPrincipal } from './roles';
 
-const { loginIdentities, parties } = schema;
+const { loginIdentities, parties, partyIdentifiers, roleAssignments } = schema;
 
 /** How long an invitation can be claimed for, unless the inviter says otherwise. */
 export const INVITE_LIFETIME_DAYS = 7;
@@ -95,7 +96,8 @@ export interface LoginInvitation {
  * invited person signs up (`claimLogin`), or the token it returns goes out as a link to their phone
  * and is presented when they sign in with it (`claimInvitation`).
  *
- * It grants nothing by itself: what the person may do once signed in is their role assignments.
+ * It grants nothing by itself: what the person may do once signed in is their role assignments. A
+ * staff invitation (`role`) assigns that role when it is claimed, and only then.
  */
 export async function inviteLogin(
   scope: BusinessScope,
@@ -131,6 +133,70 @@ export async function inviteLogin(
   return { loginId, expiresAt, token };
 }
 
+/**
+ * Take the business's staff lock for the rest of the transaction. Issuing, claiming and revoking a
+ * staff grant, and the last-owner rule, all read and write what another could change at once.
+ */
+export async function lockStaff(scope: BusinessScope): Promise<void> {
+  await scope.tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'staff:' + scope.businessId}))`);
+}
+
+const STAFF_ROLE_VALUES = ['owner', 'admin', 'operator'];
+
+/**
+ * Whether a login may take an invitation. A staff invitation is taken by the login the person
+ * already signs in with, or, when they have none, by one whose provider verified the contact the
+ * invitation went to. An ordinary invitation (a handyman's, a landlord's) never restores sign-in to
+ * someone who holds a staff role, unless the person who sent it may manage roles.
+ */
+async function mayClaim(
+  scope: BusinessScope,
+  invitation: { partyId: string; role: string | null; invitedBy: string },
+  claim: { provider: LoginProvider; subject: string; verifiedContacts?: readonly string[] | undefined },
+): Promise<boolean> {
+  if (invitation.role) {
+    const linked = await scope.tx
+      .select({ provider: loginIdentities.provider, subject: loginIdentities.subject })
+      .from(loginIdentities)
+      .where(
+        and(
+          eq(loginIdentities.businessId, scope.businessId),
+          eq(loginIdentities.partyId, invitation.partyId),
+          isNull(loginIdentities.revokedAt),
+          isNotNull(loginIdentities.linkedAt),
+        ),
+      );
+    if (linked.length)
+      return linked.some((login) => login.provider === claim.provider && login.subject === claim.subject);
+    const contacts = await scope.tx
+      .select({ value: partyIdentifiers.value })
+      .from(partyIdentifiers)
+      .where(
+        and(
+          eq(partyIdentifiers.businessId, scope.businessId),
+          eq(partyIdentifiers.partyId, invitation.partyId),
+        ),
+      );
+    const verified = new Set((claim.verifiedContacts ?? []).map((c) => c.trim().toLowerCase()));
+    return contacts.some((c) => verified.has(c.value.toLowerCase()));
+  }
+  const holds = await scope.tx
+    .select({ id: roleAssignments.id })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.businessId, scope.businessId),
+        eq(roleAssignments.partyId, invitation.partyId),
+        isNull(roleAssignments.revokedAt),
+        inArray(roleAssignments.role, STAFF_ROLE_VALUES),
+      ),
+    );
+  if (!holds.length) return true;
+  const inviter = /^party:([0-9a-f-]{36})$/.exec(invitation.invitedBy)?.[1];
+  const principal = inviter ? await loadPrincipal(scope, inviter) : null;
+  return principal !== null && can(principal, 'roles.manage');
+}
+
 export interface LoginClaim {
   loginId: string;
   provider: LoginProvider;
@@ -138,6 +204,12 @@ export interface LoginClaim {
   subject: string;
   /** Who is recording the claim (the provider's webhook). */
   by: Actor;
+  /**
+   * The email addresses and phone numbers the provider has verified for this login. A staff
+   * invitation to a person with no login yet is claimed only by a login that verified the contact
+   * it was sent to.
+   */
+  verifiedContacts?: readonly string[];
 }
 
 /**
@@ -159,6 +231,26 @@ export async function claimLogin(
   checkProvider(claim.provider);
   checkSubject(claim.subject);
   if (!isUuid(claim.loginId)) return 'refused';
+
+  // Staff grants are issued, claimed and revoked one at a time per business.
+  await lockStaff(scope);
+  const [pending] = await scope.tx
+    .select({
+      partyId: loginIdentities.partyId,
+      role: loginIdentities.inviteRole,
+      invitedBy: loginIdentities.invitedBy,
+      subject: loginIdentities.subject,
+    })
+    .from(loginIdentities)
+    .where(
+      and(
+        eq(loginIdentities.businessId, scope.businessId),
+        eq(loginIdentities.id, claim.loginId),
+        isNull(loginIdentities.revokedAt),
+      ),
+    );
+  if (pending && pending.subject !== claim.subject && !(await mayClaim(scope, pending, claim)))
+    return 'refused';
 
   const [held] = await scope.tx
     .select({ id: loginIdentities.id, partyId: loginIdentities.partyId })
@@ -222,6 +314,8 @@ export interface InvitationClaim {
   /** The provider's id for the login that signed in with the link. */
   subject: string;
   by: Actor;
+  /** As `LoginClaim.verifiedContacts`. */
+  verifiedContacts?: readonly string[];
 }
 
 /**
@@ -249,7 +343,13 @@ export async function claimInvitation(
   if (!row) return 'refused';
   return claimLogin(
     scope,
-    { loginId: row.id, provider: claim.provider, subject: claim.subject, by: claim.by },
+    {
+      loginId: row.id,
+      provider: claim.provider,
+      subject: claim.subject,
+      by: claim.by,
+      ...(claim.verifiedContacts ? { verifiedContacts: claim.verifiedContacts } : {}),
+    },
     now,
   );
 }
@@ -347,7 +447,16 @@ export async function revokeLogin(
  */
 export async function revokeLoginsOf(
   scope: BusinessScope,
-  change: { partyId: string; by: Actor; linked: boolean },
+  change: {
+    partyId: string;
+    by: Actor;
+    linked: boolean;
+    /**
+     * Which unclaimed invitations go: `staff` ones (they carry a role), `ordinary` ones (a
+     * handyman's, a landlord's), or all when absent. A resend withdraws only its own kind.
+     */
+    purpose?: 'staff' | 'ordinary';
+  },
   now: Date = new Date(),
 ): Promise<number> {
   if (!isUuid(change.partyId)) return 0;
@@ -360,6 +469,8 @@ export async function revokeLoginsOf(
         eq(loginIdentities.partyId, change.partyId),
         isNull(loginIdentities.revokedAt),
         ...(change.linked ? [] : [isNull(loginIdentities.subject)]),
+        ...(change.purpose === 'staff' ? [isNotNull(loginIdentities.inviteRole)] : []),
+        ...(change.purpose === 'ordinary' ? [isNull(loginIdentities.inviteRole)] : []),
       ),
     )
     .orderBy(loginIdentities.id);

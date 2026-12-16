@@ -137,7 +137,15 @@ export function createClerkAuthProvider(
       // A token issued to another site's origin is that site's, not ours.
       if (azp !== undefined && !(typeof azp === 'string' && config.authorizedParties.includes(azp)))
         return null;
-      return { provider: 'clerk', subject: sub, expiresAt: new Date(exp * 1000) };
+      // Clerk's session token carries a contact only when the instance's session token template
+      // adds `email` and `phone_number` with their `_verified` flags (docs/deploy.md).
+      const verifiedContacts = [
+        ...(claims.email_verified === true && typeof claims.email === 'string' ? [claims.email] : []),
+        ...(claims.phone_number_verified === true && typeof claims.phone_number === 'string'
+          ? [claims.phone_number]
+          : []),
+      ];
+      return { provider: 'clerk', subject: sub, expiresAt: new Date(exp * 1000), verifiedContacts };
     },
   };
 }
@@ -244,6 +252,24 @@ export function clerkInvitationMetadata(invitation: { businessId: string; loginI
   return { [CLERK_METADATA_KEY]: { businessId: invitation.businessId, loginId: invitation.loginId } };
 }
 
+/** The email addresses and phone numbers a `user.created` event says Clerk verified. */
+function verifiedContactsOf(user: Record<string, unknown>): string[] {
+  const contacts: string[] = [];
+  for (const [list, field] of [
+    ['email_addresses', 'email_address'],
+    ['phone_numbers', 'phone_number'],
+  ] as const) {
+    const entries = user[list];
+    if (!Array.isArray(entries)) continue;
+    for (const entry of entries as Record<string, unknown>[]) {
+      const verification = entry?.verification as { status?: unknown } | null | undefined;
+      const value = entry?.[field];
+      if (verification?.status === 'verified' && typeof value === 'string') contacts.push(value);
+    }
+  }
+  return contacts;
+}
+
 const CLERK_WEBHOOK_ACTOR = systemActor('clerk-webhook');
 
 /** What a verified webhook came to. `ignored`: not an event, or not a user, that means anything here. */
@@ -252,7 +278,8 @@ export type ClerkWebhookOutcome = ClaimOutcome | 'ignored';
 /**
  * Act on a verified Clerk webhook. A new user that carries an invitation's pointer claims
  * that invitation (once; a retry changes nothing). Every other user is ignored: nothing is created
- * for a sign-up nobody invited, and no role is ever given here.
+ * for a sign-up nobody invited. A role follows only an invitation that carries one, claimed by a login
+ * the provider verified (`claimLogin`).
  */
 export async function applyClerkWebhook(
   db: Database,
@@ -267,7 +294,12 @@ export async function applyClerkWebhook(
   if (!pointer || typeof pointer !== 'object') return 'ignored';
   const { businessId, loginId } = pointer as { businessId?: unknown; loginId?: unknown };
   if (!isUuid(businessId) || !isUuid(loginId)) return 'ignored';
+  const verifiedContacts = verifiedContactsOf(event.data);
   return withBusiness(db, { businessId }, (scope) =>
-    claimLogin(scope, { loginId, provider: 'clerk', subject, by: CLERK_WEBHOOK_ACTOR }, now),
+    claimLogin(
+      scope,
+      { loginId, provider: 'clerk', subject, by: CLERK_WEBHOOK_ACTOR, verifiedContacts },
+      now,
+    ),
   );
 }

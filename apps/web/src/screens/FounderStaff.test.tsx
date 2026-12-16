@@ -5,6 +5,7 @@
  */
 import type { StaffView } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
@@ -40,7 +41,9 @@ describe('the staff page', () => {
     });
     const list = await screen.findByRole('region', { name: 'Staff' });
     expect(within(list).getByText('Dana Example')).toBeInTheDocument();
-    expect(within(list).getByText('Admin')).toBeInTheDocument();
+    expect(
+      within(list).getByRole('button', { name: 'Remove admin role from Dana Example' }),
+    ).toBeInTheDocument();
     expect(within(list).getByText('Signed in')).toBeInTheDocument();
     expect(within(list).getByText('Invited as Operator')).toBeInTheDocument();
     expect(within(list).getByText('Invited')).toBeInTheDocument();
@@ -54,5 +57,66 @@ describe('the staff page', () => {
     });
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
     expect(screen.queryByText('Dana Example')).not.toBeInTheDocument();
+  });
+
+  const DANA = staff.members[0]!.partyId;
+  const owner = answer('me', meAs('owner', 'Test Owner'));
+
+  it('invites by email with the chosen role and says whether it was sent', async () => {
+    const { calls } = renderApp({
+      at: '/founder/staff',
+      answers: {
+        ...owner,
+        ...answer('founderStaff', staff),
+        ...answer('founderStaffInvite', {
+          partyId: DANA,
+          role: 'operator',
+          sent: false,
+          joinPath: '/join/abc',
+          expiresAt: '2026-11-02T10:00:00.000Z',
+        }),
+      },
+    });
+    const form = await screen.findByRole('form', { name: 'Invite a person' });
+    await userEvent.type(within(form).getByLabelText('Name'), 'Kit Example');
+    await userEvent.type(within(form).getByLabelText('Email or phone'), 'kit@example.invalid');
+    await userEvent.selectOptions(within(form).getByLabelText('Role'), 'operator');
+    await userEvent.click(within(form).getByRole('button', { name: 'Invite' }));
+    expect(await within(form).findByRole('status')).toHaveTextContent('could not be sent');
+    expect(within(form).getByLabelText('Invitation link')).toHaveValue(`${window.location.origin}/join/abc`);
+    expect(calls.find((c) => c.method === 'POST')).toMatchObject({
+      path: '/v1/founder/staff/invite',
+      body: { name: 'Kit Example', email: 'kit@example.invalid', role: 'operator' },
+    });
+  });
+
+  it('removes one role, or signs a person out everywhere, and shows a refusal for the last owner', async () => {
+    const revoke = `POST /v1/founder/staff/${DANA}/revoke`;
+    const { calls } = renderApp({
+      at: '/founder/staff',
+      answers: { ...owner, ...answer('founderStaff', staff), [revoke]: { partyId: DANA } },
+    });
+    const list = await screen.findByRole('region', { name: 'Staff' });
+    await userEvent.click(within(list).getByRole('button', { name: 'Remove admin role from Dana Example' }));
+    await userEvent.click(within(list).getByRole('button', { name: 'Sign Dana Example out everywhere' }));
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+      { what: 'role', role: 'admin' },
+      { what: 'logins' },
+    ]);
+  });
+
+  it('says why when the last owner cannot be removed', async () => {
+    const revoke = `POST /v1/founder/staff/${DANA}/revoke`;
+    renderApp({
+      at: '/founder/staff',
+      answers: {
+        ...owner,
+        ...answer('founderStaff', staff),
+        [revoke]: new Response(JSON.stringify({ error: 'last_owner' }), { status: 409 }),
+      },
+    });
+    const list = await screen.findByRole('region', { name: 'Staff' });
+    await userEvent.click(within(list).getByRole('button', { name: 'Sign Dana Example out everywhere' }));
+    expect(await within(list).findByRole('status')).toHaveTextContent('must keep an owner');
   });
 });

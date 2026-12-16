@@ -217,7 +217,7 @@ async function freshInvitation(
   now: Date,
 ): Promise<MadeInvitation> {
   const actor = partyActor(by.partyId);
-  await revokeLoginsOf(scope, { partyId, by: actor, linked: false }, now);
+  await revokeLoginsOf(scope, { partyId, by: actor, linked: false, purpose: 'ordinary' }, now);
   const { loginId, token, expiresAt } = await inviteLogin(
     scope,
     { partyId, provider: 'clerk', by: actor },
@@ -365,7 +365,11 @@ export async function editHandyman(
         })
       : null;
     if (phone.changed || email?.changed)
-      await revokeLoginsOf(scope, { partyId, by, linked: false }, deps.now?.() ?? new Date());
+      await revokeLoginsOf(
+        scope,
+        { partyId, by, linked: false, purpose: 'ordinary' },
+        deps.now?.() ?? new Date(),
+      );
     await writeProfile(scope, partyId, checked, by);
   });
   return { partyId, invitation: null };

@@ -50,8 +50,12 @@ function InviteForm() {
         void invite
           .mutateAsync({ name, role, ...(typed.includes('@') ? { email: typed } : { phone: typed }) })
           .then((made) => {
-            setLink(`${window.location.origin}${made.joinPath}`);
-            setResult(`Invitation made for ${name.trim()}. Send them this link. It works once.`);
+            setLink(made.joinPath ? `${window.location.origin}${made.joinPath}` : null);
+            setResult(
+              made.sent
+                ? `Invitation sent to ${typed}.`
+                : `Invitation made for ${name.trim()}, but it could not be sent. Give them this link. It works once.`,
+            );
             setName('');
             setContact('');
           })
@@ -97,7 +101,22 @@ function InviteForm() {
 
 function Member({ member }: { member: StaffMemberView }) {
   const revoke = usePost('founderStaffRevoke', { partyId: member.partyId }, ['founderStaff']);
+  const invite = usePost('founderStaffInvite', {}, ['founderStaff']);
+  const [again, setAgain] = useState<StaffRole>(member.roles[0] ?? member.invitedAs ?? 'admin');
   const [note, setNote] = useState<string | null>(null);
+  const send = () => {
+    setNote(null);
+    void invite
+      .mutateAsync({ partyId: member.partyId, role: again })
+      .then((made) =>
+        setNote(
+          made.sent
+            ? `Invitation sent to ${member.name}.`
+            : `It could not be sent. Give ${member.name} this link: ${window.location.origin}${made.joinPath ?? ''}`,
+        ),
+      )
+      .catch((error: unknown) => setNote(said(error)));
+  };
   const act = (body: unknown) => {
     setNote(null);
     void revoke.mutateAsync(body).catch((error: unknown) => setNote(said(error)));
@@ -145,7 +164,24 @@ function Member({ member }: { member: StaffMemberView }) {
           Sign {member.name} out everywhere
         </Button>
       </div>
-      {note && <p role="alert">{note}</p>}
+      <div className="hs-row">
+        <select
+          className="hs-field"
+          aria-label={`Role to invite ${member.name} as`}
+          value={again}
+          onChange={(e) => setAgain(e.target.value as StaffRole)}
+        >
+          {STAFF_ROLES.map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABEL[r]}
+            </option>
+          ))}
+        </select>
+        <Button variant="slate" size="sm" block={false} disabled={invite.isPending} onClick={send}>
+          Send {member.name} an invitation
+        </Button>
+      </div>
+      {note && <p role="status">{note}</p>}
     </li>
   );
 }

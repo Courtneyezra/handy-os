@@ -285,6 +285,7 @@ export type OutboundMessage = MessageContent &
           | 'contractor.message'
           | 'system.handyman_notice'
           | 'system.handyman_invitation'
+          | 'system.staff_invitation'
           | 'system.staff_notice'
           | 'system.credit_alarm'
           | 'system.service_balance_alarm'
@@ -669,6 +670,7 @@ async function decide(
     entry.kind !== 'person' &&
     message.sender !== 'system.handyman_notice' &&
     message.sender !== 'system.handyman_invitation' &&
+    message.sender !== 'system.staff_invitation' &&
     message.sender !== 'system.staff_notice' &&
     message.sender !== 'system.credit_alarm' &&
     message.sender !== 'system.service_balance_alarm' &&
