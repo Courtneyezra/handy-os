@@ -116,7 +116,7 @@ async function record(
 
 async function reminderDue(
   scope: BusinessScope,
-  { jobId, versionId, anchorTurnId }: QueueWork<'landlord.price_reminder'>['payload'],
+  { jobId, versionId, anchorTurnId, sentAt }: QueueWork<'landlord.price_reminder'>['payload'],
   now: Date,
   configuredOrigin: string | undefined,
 ) {
@@ -135,7 +135,7 @@ async function reminderDue(
   if ((await quotePageStepsOf(scope, versionId)).names.has('paid')) return null;
   if (nextSociable(now).getTime() !== now.getTime()) return null;
 
-  let anchor: { seq: number; at: Date; turnId: string } | null = null;
+  let anchor: { seq: number; at: Date; turnId: string; turnAt: Date | null } | null = null;
   for (const key of await quoteVersionSendKeys(scope, [versionId])) {
     const link = await sendResultOf(scope, key);
     if (link?.outcome !== 'sent') continue;
@@ -153,13 +153,20 @@ async function reminderDue(
     // earlier send of the same version is not one after the replacement.
     // Only a send to the landlord anchors it: a replacement sent to another holder is theirs to answer.
     if (recorded?.to !== job.landlordId) continue;
-    if (!anchor || recorded.seq > anchor.seq)
-      anchor = { seq: recorded.seq, at: recorded.at, turnId: link.turnId };
+    if (anchor && recorded.seq <= anchor.seq) continue;
+    const [sentTurn] = await scope.tx
+      .select({ at: turns.occurredAt })
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, link.turnId)));
+    anchor = { seq: recorded.seq, at: recorded.at, turnId: link.turnId, turnAt: sentTurn?.at ?? null };
   }
   // The latest the reminder was meant to go, from that same send; the queue may reach it after an outage.
   if (!anchor || now.getTime() - anchor.at.getTime() > LANDLORD_REMINDERS_OVER_MS) return null;
   // A step timed from an earlier send gives way to the latest one's own steps.
   if (anchorTurnId && anchor.turnId !== anchorTurnId) return null;
+  // A step queued before steps named their send carries only when that send went: it belongs to the
+  // latest send only if the times agree, otherwise a later send has superseded it.
+  if (!anchorTurnId && anchor.turnAt?.getTime() !== new Date(sentAt).getTime()) return null;
   if (await customerWroteAfter(scope, job.landlordId, anchor)) return null;
   const conversation = await conversationOf(scope, job.landlordId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;

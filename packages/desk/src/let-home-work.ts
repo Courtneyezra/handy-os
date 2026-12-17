@@ -184,6 +184,34 @@ async function moveJobTo(
 }
 
 /**
+ * Forget the postcode this module put on the case for a home the job has left: `saveCaseFile` projects
+ * the case's location back onto the enquiry, so a fact left behind would put the job at the old home again.
+ */
+function forgetHomeFact(file: CaseFile): void {
+  const located = customerVisibleFacts(file).findLast((fact) => fact.key === 'location');
+  file.facts = file.facts.filter(
+    (fact) => !(fact.source.kind === 'customer_record' && fact.source.field === LET_HOME_FIELD),
+  );
+  if (located?.source.kind === 'customer_record' && located.source.field === LET_HOME_FIELD)
+    file.job.location = null;
+}
+
+/** Put a home's postcode on the case as the job's location, unless the customer gave one themselves. */
+function noteHomeFact(file: CaseFile, home: LetHome, input: { partyId: string; by: Actor; now: Date }): void {
+  if (customerVisibleFacts(file).some((fact) => fact.key === 'location') || !home.postcode) return;
+  recordFact(
+    file,
+    {
+      key: 'location',
+      value: home.postcode,
+      source: { kind: 'customer_record', customerId: input.partyId, field: LET_HOME_FIELD },
+      by: input.by,
+    },
+    { now: () => input.now },
+  );
+}
+
+/**
  * Bring a landlord's new piece of work in step with the home it is at: the job's property, the
  * postcode on the case, and the home the desk is told of. Their tenant is not put on the job: the
  * landlord scopes and pays, and the tenant is brought in only once it is booked. A
@@ -222,10 +250,7 @@ export async function noteLetHomeWork(
       (!letHomeNamed(placeWords, [home], false) || SETS_ASIDE.test(placeText))
     ) {
       await leaveHome(scope, { jobId, propertyId: home.propertyId, by: input.by });
-      file.facts = file.facts.filter(
-        (fact) => !(fact.source.kind === 'customer_record' && fact.source.field === LET_HOME_FIELD),
-      );
-      if (located?.source.kind === 'customer_record') file.job.location = null;
+      forgetHomeFact(file);
       delete file.letHome;
       file.letHomeElsewhere = true;
       return true;
@@ -243,6 +268,8 @@ export async function noteLetHomeWork(
         (await provesLandlord(scope, input.turnId))
       ) {
         await moveJobTo(scope, { jobId, partyId, from: home!.propertyId, to: other, by: input.by });
+        forgetHomeFact(file);
+        noteHomeFact(file, other, { partyId, by: input.by, now: input.now });
         file.letHome = { propertyId: other.propertyId, address: addressLine(other.address, other.postcode) };
         return true;
       }
@@ -263,6 +290,7 @@ export async function noteLetHomeWork(
     // A correction takes the job off the home before a quote can be issued from the guess.
     if (moved && job?.propertyId === file.letHome.propertyId && UNQUOTED_STAGES.has(job.stage))
       await leaveHome(scope, { jobId, propertyId: file.letHome.propertyId, by: input.by });
+    forgetHomeFact(file);
     delete file.letHome;
     return true;
   }
@@ -281,12 +309,17 @@ export async function noteLetHomeWork(
     // They said it is their own place, or named another let home: the suggestion gives way.
     if (said && said.propertyId !== suggested.propertyId) {
       await moveJobTo(scope, { jobId, partyId, from: suggested.propertyId, to: said, by: input.by });
+      forgetHomeFact(file);
+      noteHomeFact(file, said, { partyId, by: input.by, now: input.now });
       delete file.letHomeElsewhere;
       file.letHome = { propertyId: said.propertyId, address: addressLine(said.address, said.postcode) };
       return true;
     }
-    if (!said && ELSEWHERE.test(placeText)) {
+    // The home named only to set it aside ("not the Elm Road flat, my own house") confirms nothing.
+    if (ELSEWHERE.test(placeText) && (!said || SETS_ASIDE.test(placeText))) {
       await leaveHome(scope, { jobId, propertyId: suggested.propertyId, by: input.by });
+      forgetHomeFact(file);
+      delete file.letHome;
       file.letHomeElsewhere = true;
       return true;
     }
@@ -332,16 +365,6 @@ export async function noteLetHomeWork(
   });
   delete file.letHomeElsewhere;
   file.letHome = { propertyId: home.propertyId, address: addressLine(home.address, home.postcode) };
-  if (!located && home.postcode)
-    recordFact(
-      file,
-      {
-        key: 'location',
-        value: home.postcode,
-        source: { kind: 'customer_record', customerId: partyId, field: LET_HOME_FIELD },
-        by: input.by,
-      },
-      { now: () => input.now },
-    );
+  if (!located) noteHomeFact(file, home, { partyId, by: input.by, now: input.now });
   return true;
 }

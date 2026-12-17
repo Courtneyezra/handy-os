@@ -658,6 +658,12 @@ describe('work a landlord asks for', () => {
     expect(moved.stored.jobId).toBe(placed.stored.jobId);
     expect(await jobRows(moved.partyId)).toEqual([expect.objectContaining({ postcode: 'NG9 3CD' })]);
     expect(moved.stored.file.letHome?.propertyId).toBe(second!.propertyId);
+    // The first home's postcode is gone from the case, or saving it would project it back on the enquiry.
+    expect(
+      moved.stored.file.facts
+        .filter((fact) => fact.source.kind === 'customer_record' && fact.source.field === 'landlord.home')
+        .map((fact) => fact.value),
+    ).toEqual(['NG9 3CD']);
     await withBusiness(t.db, first, async (scope) => {
       expect((await repairRecordOf(scope, moved.stored.jobId!))?.id).toBe(record!.id);
       expect(await verifiedRepairHomes(scope, record!.id)).toEqual([
@@ -689,6 +695,65 @@ describe('work a landlord asks for', () => {
     expect(corrected.stored.jobId).toBe(placed.stored.jobId);
     expect(await jobRows(after.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
     expect(await withBusiness(t.db, first, (scope) => isRepairJob(scope, after.stored.jobId!))).toBe(false);
+  });
+
+  // Intent: the captain's choice to finish address corrections on the existing record: a job put back
+  // on a home and taken off it again leaves it twice, each recorded as its own change.
+  it('named, corrected to their own house, named again and corrected again leaves the home twice', async () => {
+    const phone = '+447700900697';
+    const landlord = await aLandlord(first, phone, '152 Test Road, Beeston, NG9 2AB', 'Sam');
+    await withBusiness(t.db, first, (scope) =>
+      addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '18 Sample Close, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900947' }],
+      }),
+    );
+    const placed = await writesIn(phone, 'Can you fix a fence panel at Test Road?', working());
+    await writesIn(phone, 'No, it is at my own house, not the Test Road one', working());
+    const again = await writesIn(phone, 'Sorry, I meant the Test Road one after all', working());
+    expect((await jobRows(again.partyId))[0]!.propertyId).not.toBeNull();
+
+    const last = await writesIn(phone, 'No, it is at my own house, not the Test Road one', working());
+
+    expect(last.stored.jobId).toBe(placed.stored.jobId);
+    expect(await jobRows(last.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
+  // Intent: the same correction on a repeat enquiry, where the earlier home arrives as a suggestion:
+  // naming it only to set it aside confirms nothing.
+  it('already carrying a suggested home is not recorded when they name it only to say it is not the place', async () => {
+    const phone = '+447700900698';
+    const landlord = await aLandlord(first, phone, '153 Test Road, Beeston, NG9 2AB', 'Sam');
+    await withBusiness(t.db, first, (scope) =>
+      addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '19 Sample Close, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900948' }],
+      }),
+    );
+    const [suggested] = (await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId))).filter(
+      (h) => h.postcode === 'NG9 2AB',
+    );
+    const unsaid = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    await withBusiness(t.db, first, (scope) =>
+      placeAtHome(scope, {
+        jobId: unsaid.stored.jobId!,
+        partyId: unsaid.partyId,
+        propertyId: suggested!.propertyId,
+        by,
+        from: 'let_home',
+        verified: false,
+      }),
+    );
+
+    const said = await writesIn(phone, 'It is at my own house, not the Test Road one', working());
+
+    expect(said.stored.jobId).toBe(unsaid.stored.jobId);
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+    expect(await withBusiness(t.db, first, (scope) => repairRecordOf(scope, said.stored.jobId!))).toBeNull();
   });
 
   // Intent: the captain's choice that a suggestion is confirmed only by a unique match among their

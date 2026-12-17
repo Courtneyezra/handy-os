@@ -2435,7 +2435,12 @@ export const EVENT_REGISTRY = {
     }),
   },
   'quote.link_created': { subject: 'quote_links', version: 1, payload: z.strictObject({ quoteId: id }) },
-  'quote.link_rotated': { subject: 'quote_links', version: 1, payload: z.strictObject({ quoteId: id }) },
+  'quote.link_rotated': {
+    subject: 'quote_links',
+    version: 1,
+    // `recovery` names the desk recovery that replaced the link (its card and what the desk verified), so a retry finds its own replacement.
+    payload: z.strictObject({ quoteId: id, recovery: z.string().optional() }),
+  },
   /** A link was checked for being a repair's, when it was made or reissued: later reads need not guess. */
   'quote.link_classified': {
     subject: 'quote_links',

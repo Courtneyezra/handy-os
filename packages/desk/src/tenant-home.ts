@@ -189,13 +189,15 @@ export async function leaveHome(
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
   const [job] = await scope.tx.select().from(jobs).where(mine).for('no key update');
   if (!job || job.propertyId !== input.propertyId) return;
+  // Keyed to this transition: a job put back on a home and taken off it again leaves it twice.
+  const after = await lastEventOn(scope, 'jobs', job.id);
   await scope.tx.update(jobs).set({ propertyId: null }).where(mine);
   await appendEvent(scope, {
     type: 'job.enquiry_projected',
     actor: input.by,
     subjectId: job.id,
     payload: { scopeVersion: job.scopeVersion },
-    idempotencyKey: `job.enquiry_projected:${job.id}:left:${input.propertyId}`,
+    idempotencyKey: `job.enquiry_projected:${job.id}:left:${input.propertyId}:${after}`,
     jobId: job.id,
   });
   const [objective] = await scope.tx
@@ -215,7 +217,7 @@ export async function leaveHome(
       actor: input.by,
       subjectId: objective.id,
       payload: {},
-      idempotencyKey: `objective.enquiry_projected:${objective.id}:left:${input.propertyId}`,
+      idempotencyKey: `objective.enquiry_projected:${objective.id}:left:${input.propertyId}:${after}`,
       jobId: job.id,
     });
 }
