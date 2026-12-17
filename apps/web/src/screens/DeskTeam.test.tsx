@@ -378,7 +378,10 @@ describe('the Team tab', () => {
       'Bank payee',
       'Paperwork',
     ]);
-    expect(titles(within(details).getByRole('region', { name: "Ravi's work" }))).toEqual(['Working']);
+    expect(titles(within(details).getByRole('region', { name: "Ravi's work" }))).toEqual([
+      'Working',
+      'What he can do',
+    ]);
     expect(about).toHaveTextContent('Plumbing, Tiling · NG1 4BU · travels 12 miles');
     expect(within(about).getByRole('link', { name: /^Working days/ })).toHaveAttribute(
       'href',

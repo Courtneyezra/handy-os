@@ -13,7 +13,6 @@ import { randomUUID } from 'node:crypto';
 import {
   APPROVED_TEMPLATES,
   APPROVED_TEMPLATE_SETTING,
-  JOB_SUBCATEGORIES,
   KB_TOPIC_TABLE,
   KNOWLEDGE_BASE_SEED,
   refuseProductionHost,
@@ -1953,24 +1952,23 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     });
     await record('email_log.kept', emailLogId, { source: 'webhook', unverified: false });
     await record('email_log.read', emailLogId, {});
-    // The seeded handyman has said yes to every sub-category, so he still fits any job a test quotes.
-    for (const subcategory of JOB_SUBCATEGORIES) {
-      const abilityId = randomUUID();
-      await tx.insert(s.handymanAbilities).values({
-        id: abilityId,
-        businessId,
-        partyId: parties.contractor,
-        subcategory,
-        answer: 'yes',
-        answeredBy: 'handyman',
-      });
-      await record(
-        'handyman.ability_answered',
-        abilityId,
-        { partyId: parties.contractor, subcategory, answer: 'yes', by: 'handyman' },
-        { partyId: parties.contractor },
-      );
-    }
+    // One answer, from the VAT-registered handyman, who holds no profile: the seeded handyman
+    // with his ticks stays unanswered, so tests that quote to him still match him on those.
+    const abilityId = randomUUID();
+    await tx.insert(s.handymanAbilities).values({
+      id: abilityId,
+      businessId,
+      partyId: parties.vatContractor,
+      subcategory: 'hang_pictures',
+      answer: 'yes',
+      answeredBy: 'handyman',
+    });
+    await record(
+      'handyman.ability_answered',
+      abilityId,
+      { partyId: parties.vatContractor, subcategory: 'hang_pictures', answer: 'yes', by: 'handyman' },
+      { partyId: parties.vatContractor },
+    );
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({
