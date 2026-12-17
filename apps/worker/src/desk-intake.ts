@@ -162,6 +162,7 @@ import {
   knownLandlordOf,
   liveTenanciesOf,
   loadPrincipal,
+  tagJobWithFirstTouch,
 } from '@handy-os/identity';
 import { answersLandlordAsk, landlordSummary, makeLandlordYes } from '@handy-os/orchestration';
 import { chatFiles, markLandlordPdfs } from './landlord-chat';
@@ -207,6 +208,8 @@ async function tagJobFromBurst(scope: BusinessScope, jobId: string, turnIds: str
     .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, turnIds), isNotNull(turns.offerKey)))
     .orderBy(asc(turns.occurredAt))
     .limit(1);
+  // The customer's first touch goes on the job whenever it has one, whether or not an offer was named.
+  await tagJobWithFirstTouch(scope, { jobId, by: DESK_INTAKE, at });
   if (!named?.offerKey) return;
   await tagJobWithOffer(scope, {
     jobId,

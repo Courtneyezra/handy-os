@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  cleanTouch,
   knownName,
   readsAsRealFirstName,
   UNNAMED_PARTY,
@@ -7,12 +8,14 @@ import {
   type Channel,
   type PartyKind,
   type PartySource,
+  type TouchPayload,
+  type TouchVia,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Address } from './addresses';
 
-const { parties, partyIdentifiers } = schema;
+const { jobs, parties, partyIdentifiers } = schema;
 
 /** One contact point of a party, in its stored form. */
 export interface PartyIdentifier extends Address {
@@ -430,4 +433,72 @@ export async function confirmPartyName(
     payload: {},
     idempotencyKey: input.idempotencyKey,
   });
+}
+
+/**
+ * Keep the touch a contact came with as the party's first touch. The first one that passes the
+ * closed shape wins and later contacts change nothing, so a returning customer keeps the page and
+ * campaign that first brought them. `touch` is checked here, so a caller may hand over what it was sent.
+ */
+export async function recordFirstTouch(
+  scope: BusinessScope,
+  input: { partyId: string; touch: unknown; via: TouchVia; by: Actor; at: Date },
+): Promise<{ recorded: boolean }> {
+  const touch = cleanTouch(input.touch);
+  if (!touch) return { recorded: false };
+  const payload: TouchPayload = { ...touch, via: input.via };
+  const done = await scope.tx
+    .update(parties)
+    .set({ firstTouch: payload })
+    .where(
+      and(
+        eq(parties.businessId, scope.businessId),
+        eq(parties.id, input.partyId),
+        isNull(parties.firstTouch),
+      ),
+    )
+    .returning({ id: parties.id });
+  if (!done.length) return { recorded: false };
+  await appendEvent(scope, {
+    type: 'party.first_touch_recorded',
+    actor: input.by,
+    subjectId: input.partyId,
+    payload,
+    idempotencyKey: `party.first_touch_recorded:${input.partyId}`,
+    occurredAt: input.at,
+    partyId: input.partyId,
+  });
+  return { recorded: true };
+}
+
+/**
+ * Give a job its customer's first touch, once. A job whose customer has none is left as it is, and
+ * a later call, a replay or a touch the customer gained afterwards changes nothing.
+ */
+export async function tagJobWithFirstTouch(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor; at: Date },
+): Promise<{ tagged: boolean }> {
+  const [row] = await scope.tx
+    .select({ firstTouch: parties.firstTouch, held: jobs.firstTouch })
+    .from(jobs)
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  if (!row?.firstTouch || row.held) return { tagged: false };
+  const done = await scope.tx
+    .update(jobs)
+    .set({ firstTouch: row.firstTouch })
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId), isNull(jobs.firstTouch)))
+    .returning({ id: jobs.id });
+  if (!done.length) return { tagged: false };
+  await appendEvent(scope, {
+    type: 'job.touch_tagged',
+    actor: input.by,
+    subjectId: input.jobId,
+    payload: row.firstTouch,
+    idempotencyKey: `job.touch_tagged:${input.jobId}`,
+    occurredAt: input.at,
+    jobId: input.jobId,
+  });
+  return { tagged: true };
 }

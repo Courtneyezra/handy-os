@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
+import { TouchClaim } from './touch';
 import { CustomerCharacterView } from './customer-character';
 import {
   PRESENTATION_PROOF,
@@ -2082,6 +2083,20 @@ export const TailoredAgainstStandard = z.object({
 });
 export type TailoredAgainstStandard = z.infer<typeof TailoredAgainstStandard>;
 
+/**
+ * Jobs paid in full (a balance invoice settled, never a deposit) in the window, by the page their
+ * customer first landed on, and by the campaign. Each group names the jobs behind its count.
+ */
+export const PaidJobGroup = z.object({
+  /** The page path or campaign tag; `unknown` for a job that carries none. */
+  group: z.string().min(1),
+  paid: z.number().int().nonnegative(),
+  /** Newest first, at most `PAID_JOBS_LISTED`; `paid` counts them all. */
+  jobs: z.array(z.object({ jobId: id, paidAt: z.iso.datetime(), customer: z.string() })),
+});
+export type PaidJobGroup = z.infer<typeof PaidJobGroup>;
+export const PAID_JOBS_LISTED = 50;
+
 export const FounderBookings = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
@@ -2111,6 +2126,7 @@ export const FounderBookings = z.object({
     }),
   ),
   tailoring: TailoredAgainstStandard,
+  paidBy: z.object({ page: z.array(PaidJobGroup), campaign: z.array(PaidJobGroup) }),
 });
 export type FounderBookings = z.infer<typeof FounderBookings>;
 
@@ -3495,6 +3511,11 @@ export const FormEnquiryRequest = z.strictObject({
    * outside its dates, is accepted and ignored, so a page cached past the close never fails a form.
    */
   offer: z.string().max(48).optional(),
+  /**
+   * Where the customer first landed on the website and the campaign tags they came with. Kept only
+   * as a closed shape (`cleanTouch`); a field that is wrong is dropped, never a reason to refuse.
+   */
+  touch: TouchClaim.optional().catch(undefined),
   /** The hidden field a person never sees: a bot fills it in (the router's pre-filter, WP1). */
   honeypot: z.string().max(200).optional(),
   /** How long the form was open before it was sent, in milliseconds, as the page measured it. */

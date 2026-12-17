@@ -1,3 +1,4 @@
+import type { Touch } from '@handy-os/contracts';
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { City, LandingConfig } from './config';
 import { type LiveOffer, readLiveOffer } from './offer';
@@ -75,6 +76,11 @@ export function useLiveOffer(built: LiveOffer | undefined, path: string): LiveOf
     };
   }, [built, path]);
   return offer;
+}
+
+/** The page and campaign tags the head script kept for this visitor; none when they opted out of visit counting. */
+export function firstTouch(): Touch | undefined {
+  return (window as { hsTouch?: Touch }).hsTouch;
 }
 
 export function whatsappUrl(digits: string, text?: string): string {
