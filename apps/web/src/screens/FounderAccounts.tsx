@@ -56,7 +56,7 @@ function VatReturnFigures({ quarterStart }: { quarterStart: string }) {
             : scheme === 'unknown'
               ? 'the records prove no scheme, so none is stated; the VAT posted is shown as recorded.'
               : scheme === 'mixed'
-                ? 'the records prove more than one scheme; each entry is read under its own.'
+                ? `the records prove more than one scheme${view.data.schemeBasis === 'recorded' ? '; each entry is read under its own' : ''}.`
                 : 'standard accounting.'}
         {view.data.schemeBasis === 'current_fallback'
           ? ' Some entries have no provable scheme (a job paid under two schemes, a delayed plan receipt, or nothing recorded behind them), so no scheme is claimed for them.'

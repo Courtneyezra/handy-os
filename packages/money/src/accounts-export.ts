@@ -375,7 +375,6 @@ export type VatSettlement = 'payable' | 'reclaimable' | 'nil';
 
 export interface VatReturn {
   /** The scheme the quarter's proved sales and purchases were taken under; `mixed` when records prove more than one, `unknown` when none proves any. */
-  /** `unknown`: the quarter has entries but no record proves the scheme of any sale in it. */
   scheme: VatScheme | 'mixed' | 'unknown';
   schemes: VatScheme[];
   /** `recorded`: every entry's scheme is proved by its payment, its job's payments or the dated history. `current_fallback`: some are not, and no scheme is claimed for them. */

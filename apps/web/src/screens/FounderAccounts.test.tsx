@@ -109,6 +109,35 @@ describe('the founder’s figures for the accountant', () => {
     expect(screen.getByText(/Box 6 is unavailable: a job was paid under two schemes/)).toBeInTheDocument();
   });
 
+  it('does not say every entry is read under its own scheme when some have no proved scheme', async () => {
+    renderApp({
+      at: '/founder/settings',
+      answers: {
+        ...answer('me', meAs('owner')),
+        ...answer('founderSettings', { groups: [] }),
+        ...answer(
+          'founderVatReturn',
+          {
+            ...quarter,
+            scheme: 'mixed',
+            schemes: ['flat_rate', 'standard'],
+            schemeBasis: 'current_fallback',
+          },
+          { quarterStart: '2026-04-01' },
+        ),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'For the accountant' });
+    const input = within(section).getByLabelText('VAT quarter starting');
+    await userEvent.clear(input);
+    await userEvent.type(input, '2026-04-01');
+    await userEvent.click(within(section).getByRole('button', { name: 'Show the VAT return' }));
+    await screen.findByRole('table', { name: 'VAT return boxes' });
+    expect(screen.getByText(/the records prove more than one scheme\./)).toBeInTheDocument();
+    expect(screen.queryByText(/each entry is read under its own/)).not.toBeInTheDocument();
+    expect(screen.getByText(/no scheme is claimed for them/)).toBeInTheDocument();
+  });
+
   it('refuses a quarter that does not start on the first of a month', async () => {
     renderApp({
       at: '/founder/settings',
