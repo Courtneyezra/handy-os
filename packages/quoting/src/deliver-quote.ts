@@ -114,7 +114,7 @@ import {
 import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
 import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
-import { quoteSendIdentities, quoteSendIdentity } from './quote-send-identity';
+import { quoteRecoveriesOf, quoteSendIdentities, quoteSendIdentity } from './quote-send-identity';
 import { createQuoteLink, tokenForRecipient } from './quote-links';
 
 const { jobs, quotes } = schema;
@@ -423,6 +423,13 @@ export interface DeliverQuoteInput {
    * sign-off to, who is sent the link that is theirs and never the payer's price page.
    */
   toPartyId?: string;
+  /**
+   * The desk press whose verified replacement this send is for (the tag its rotation carries). The
+   * send, and each retry of it, goes only while that replacement is still the quote's link as it
+   * stands, so a later rotation by anyone else never has an old press's send adopt a link the desk did
+   * not check.
+   */
+  recovery?: string;
 }
 
 /** What went, when the link did: the outbound turn, its channel and its words. */
@@ -615,6 +622,7 @@ export async function sendQuoteLinkAgain(
             versionId: input.versionId,
             again: true,
             ...(input.toPartyId ? { toPartyId: input.toPartyId } : {}),
+            ...(input.recovery ? { recovery: input.recovery } : {}),
           },
           dedupeKey: `quote.send_link:${input.versionId}:again:${now.toISOString()}`,
           runAt: new Date(now.getTime() + QUOTE_LINK_RETRY_DELAY_MS),
@@ -675,6 +683,7 @@ async function queueAfterReading(
           ...(input.again ? { again: true as const } : {}),
           // The retry goes to the same recipient: a sign-off holder is not the payer.
           ...(input.toPartyId ? { toPartyId: input.toPartyId } : {}),
+          ...(input.recovery ? { recovery: input.recovery } : {}),
         },
         dedupeKey: `quote.send_link:${input.versionId}:unread:${input.again ? 'again:' : ''}${input.toPartyId ? `${input.toPartyId}:` : ''}${runAt.toISOString()}`,
         runAt,
@@ -821,6 +830,14 @@ export async function raiseRepairHomeGone(
   });
 }
 
+/** Whether the replacement this press verified is still the latest rotation of the quote's link. */
+async function recoveryIsCurrent(
+  scope: BusinessScope,
+  input: Pick<DeliverQuoteInput, 'jobId' | 'quoteId' | 'recovery'>,
+): Promise<boolean> {
+  return (await quoteRecoveriesOf(scope, input.jobId, input.quoteId))[0] === input.recovery;
+}
+
 async function tryQuoteLink(
   db: Database,
   context: BusinessContext,
@@ -829,16 +846,20 @@ async function tryQuoteLink(
   delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
   // Send keys are named after the replacement once the link was replaced, so only its own delivery answers sent.
-  if (
-    await withBusiness(db, context, async (scope) => {
-      const [job] = await scope.tx
-        .select({ customerPartyId: jobs.customerPartyId })
-        .from(jobs)
-        .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
-      return !!job && (await quoteLinkSentTo(scope, input.versionId, input.toPartyId ?? job.customerPartyId));
-    })
-  )
-    return 'sent';
+  const already = await withBusiness(db, context, async (scope) => {
+    // A press's send is for the replacement it verified: once another rotation has replaced that, it
+    // is not sent, and no earlier delivery stands in for it.
+    if (input.recovery && !(await recoveryIsCurrent(scope, input))) return 'superseded' as const;
+    const [job] = await scope.tx
+      .select({ customerPartyId: jobs.customerPartyId })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+    return !!job && (await quoteLinkSentTo(scope, input.versionId, input.toPartyId ?? job.customerPartyId))
+      ? ('sent' as const)
+      : null;
+  });
+  if (already === 'superseded') return 'not_sendable';
+  if (already === 'sent') return 'sent';
   const prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
       .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
@@ -927,6 +948,7 @@ async function tryQuoteLink(
     // rotation between them shows as two identities and the attempt is dropped, never keyed to a
     // generation its token does not belong to.
     const identityBefore = await quoteSendIdentity(scope, input.quoteId, input.versionId);
+    if (input.recovery && !(await recoveryIsCurrent(scope, input))) return null;
     const link = await createQuoteLink(scope, {
       quoteId: input.quoteId,
       by: systemActor('quote'),

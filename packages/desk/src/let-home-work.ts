@@ -310,7 +310,7 @@ export async function noteLetHomeWork(
     if (!moved && job?.propertyId === file.letHome.propertyId) {
       // Another let home named in the latest place message moves the job there, verified on the same record.
       const letHomes = await letHomesOf(scope, partyId);
-      const other = letHomeNamed(placeWords, letHomes, false);
+      const other = letHomeKept(placeWords, letHomes, false);
       if (
         other &&
         other.propertyId !== home!.propertyId &&
@@ -330,7 +330,7 @@ export async function noteLetHomeWork(
       // message from an unverified identifier, never makes a durable repair.
       if (
         home &&
-        letHomeNamed(placeWords, [home], false) &&
+        letHomeKept(placeWords, [home], false) &&
         UNQUOTED_STAGES.has(job.stage) &&
         job.customerPartyId === partyId &&
         (await knownLandlordOf(scope, partyId)) &&
@@ -398,13 +398,14 @@ export async function noteLetHomeWork(
   const latestPlace = wordsOf(placeWords).join(' ');
   if (ELSEWHERE.test(latestPlace) && !letHomeKept(placeWords, letHomes, false)) return false;
   const home = letHomeNamed(provenWords, letHomes, onlyHome);
-  if (!home) return false;
+  // A home named only to be ruled out is never placed, whether or not the words also say elsewhere.
+  if (!home || rulesOut(latestPlace, home)) return false;
   // A postcode they gave themselves for another place stands over the home.
   const saidPostcode = located ? fullPostcodeIn(located.value) : null;
   if (saidPostcode && saidPostcode !== fullPostcodeIn(home.postcode)) return false;
   // The repair is recorded only when they named the home; the only let home taken as a guess is
   // placed but not recorded, so a correction leaves nothing behind.
-  const named = !!letHomeNamed(placeWords, [home], false);
+  const named = !!letHomeKept(placeWords, [home], false);
   await placeAtHome(scope, {
     jobId,
     partyId,

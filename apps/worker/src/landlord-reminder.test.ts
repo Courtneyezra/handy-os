@@ -18,6 +18,7 @@ import { addHome, addLandlord, addTenant } from '@handy-os/identity';
 import {
   approveOrEditQuote,
   createQuoteLink,
+  repairsAwaitingLandlord,
   rotateJobQuoteLinks,
   sendQuoteLinkAgain,
 } from '@handy-os/quoting';
@@ -213,5 +214,24 @@ describe('the landlord’s price reminders', () => {
 
     expect(await remind(repair, payload, '2026-12-10T14:30:00Z')).toBe('not_due');
     expect(providers.messaging.sent.length).toBe(before);
+  });
+
+  // Intent: the captain's choice that a chase is read from the link as it stands, like the reminder:
+  // chat treats a landlord as chased only while a reminder could go, not from a retired link's send.
+  it('does not count the repair as chased while its replacement link has not gone', async () => {
+    const waiting = await priceSentTwice({ replacementSent: false });
+    const sent = await priceSentTwice();
+    const chased = (repair: typeof waiting) =>
+      withBusiness(
+        t.db,
+        business,
+        async (scope) =>
+          (await repairsAwaitingLandlord(scope, repair.landlordId, new Date('2026-12-10T14:30:00Z'))).find(
+            (r) => r.jobId === repair.jobId,
+          )?.chased,
+      );
+
+    expect(await chased(waiting)).toBe(false);
+    expect(await chased(sent)).toBe(true);
   });
 });

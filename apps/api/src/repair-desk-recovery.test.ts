@@ -16,7 +16,12 @@ import {
 } from '@handy-os/db/testing';
 import { blockFinishedNotice, openException, openRepair, signOffHeld } from '@handy-os/desk';
 import { addHome, addLandlord, revokeRole } from '@handy-os/identity';
-import { approveOrEditQuote, newQuoteLinkToken, rotateJobQuoteLinks } from '@handy-os/quoting';
+import {
+  approveOrEditQuote,
+  newQuoteLinkToken,
+  retryApprovedQuoteLink,
+  rotateJobQuoteLinks,
+} from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
@@ -231,23 +236,52 @@ describe('the desk recovering a repair’s held link', () => {
     expect(await cardOpen(repair.jobId)).toBe(true);
   });
 
-  // Intent: "close only after the matching send": a second press retries only the replacement its own
-  // card made; a link replaced since by someone else is not the one that press verified.
-  it('does not retry from a link replaced since by another change', async () => {
+  // Intent: the captain's choice to match every retry to the verified link and recheck replacements:
+  // once another change replaced the link a refused press had made, a second press makes and sends a
+  // new matched replacement, and closes the card on that send alone.
+  it('makes a new matched replacement when a second press finds the link replaced since', async () => {
     const repair = await aHeldRepair(713);
-    providers.messaging.failNext('whatsapp', repair.successorPhone, 63016);
-    providers.messaging.failNext('sms', repair.successorPhone, 63016);
-    providers.email.failNext(repair.successorPhone);
-    await expect(press(repair)).rejects.toMatchObject({ code: 'send_failed' });
+    await expect(press(repair, null)).rejects.toMatchObject({ code: 'delivery_not_configured' });
     await withBusiness(t.db, business, (scope) =>
       rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'someone-else', by: BY }),
     );
     const before = providers.messaging.sent.length;
 
-    await expect(press(repair)).rejects.toMatchObject({ status: 400, code: 'bad_request' });
+    expect(await press(repair)).toEqual({ id: signOffHoldKey(repair.jobId), outcome: 'resolved' });
 
+    const wires = providers.messaging.sent.slice(before);
+    expect(wires.length).toBeGreaterThan(0);
+    for (const wire of wires) expect(wire.to.endsWith(repair.successorPhone.slice(-9))).toBe(true);
+    expect(await cardOpen(repair.jobId)).toBe(false);
+  });
+
+  // Intent: the same choice for a queued retry: a retry carrying a press's tag sends nothing once
+  // another rotation has replaced the link that press verified.
+  it('sends nothing from a retry of a press whose replacement was superseded', async () => {
+    const repair = await aHeldRepair(716);
+    const recovery = `${(await withBusiness(t.db, business, (scope) => openException(scope, signOffHoldKey(repair.jobId))))!.id}:repair`;
+    await withBusiness(t.db, business, (scope) =>
+      rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'verified', by: BY, recovery }),
+    );
+    await withBusiness(t.db, business, (scope) =>
+      rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'someone-else', by: BY }),
+    );
+    const before = providers.messaging.sent.length;
+
+    const outcome = await retryApprovedQuoteLink(t.db, business, {
+      providers,
+      publicSiteOrigin: 'https://app.example.invalid',
+      now: new Date('2026-12-18T10:00:00Z'),
+      jobId: repair.jobId,
+      quoteId: repair.quoteId,
+      versionId: repair.versionId,
+      again: true,
+      toPartyId: repair.successorId,
+      recovery,
+    });
+
+    expect(outcome).toBe('not_sendable');
     expect(providers.messaging.sent.length).toBe(before);
-    expect(await cardOpen(repair.jobId)).toBe(true);
   });
   // Intent: "close only after the matching send": after a refused send the hand-off already stands, but
   // a plain clearing of the card is not that send and leaves it up.
