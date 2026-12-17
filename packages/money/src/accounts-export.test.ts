@@ -691,6 +691,70 @@ describe('the warning for a scheme no record proves', () => {
     ]);
   });
 
+  // Intent: a job paid under two schemes is refunded from pooled VAT, so no single scheme gives Box 6.
+  it('withholds Box 6 for a refund of a job paid under two schemes, and blanks its charged VAT', async () => {
+    const jobId = await first(async (scope) => {
+      await useVat(scope, 'flat_rate');
+      const made = await pricedInvoice(scope, seeded.first);
+      await pay(scope, made.invoiceId, 6_000, new Date('2035-02-10T12:00:00Z'));
+      await useVat(scope, 'standard');
+      await pay(scope, made.invoiceId, 6_000, new Date('2035-03-10T12:00:00Z'));
+      await refundCustomer(scope, {
+        jobId: made.jobId,
+        amountPence: 12_000,
+        by: TEST,
+        at: new Date('2035-05-10T12:00:00Z'),
+        idempotencyKey: `mixed-refund:${made.jobId}`,
+      });
+      return made.jobId;
+    });
+    const q = await first((scope) => vatReturnFor(scope, '2035-04-01'));
+    const book = await first((scope) => bookkeepingExportFor(scope, '2035-05-10', '2035-05-10'));
+    const refund = book.rows.find((r) => r.reference === jobId)!;
+    expect([q.boxes.salesPence, q.unprovenBoxes.map((u) => u.box)]).toEqual([null, ['Box 6']]);
+    expect([refund.type, refund.cashPence, refund.vatChargedPence]).toEqual(['Refund', -12_000, null]);
+    expect(q.boxes.vatDueOnSalesPence).toBe(refund.vatLiabilityPence);
+    expect(refund.vatLiabilityPence).not.toBe(0);
+  });
+
+  // Intent: a plan receipt is taxed under the scheme at settlement, which can differ from its provider date.
+  it('withholds Box 6 for a plan receipt settled after the scheme changed, and blanks its charged VAT', async () => {
+    await second((scope) => useVat(scope, 'standard'));
+    await seedSchemeHistory(seeded.second.businessId, [
+      ['2037-01-01T00:00:00Z', 'flat_rate'],
+      ['2037-06-01T00:00:00Z', 'standard'],
+    ]);
+    const entryId = await second(
+      async (scope) =>
+        (
+          await postEntry(scope, {
+            kind: 'plan_fee',
+            occurredAt: new Date('2037-03-10T10:00:00Z'),
+            taxPoint: '2037-03-10',
+            postings: [
+              debit('provider_clearing', 12_000),
+              credit('vat_control', 1_140),
+              credit('sales', 10_860),
+            ],
+            by: TEST,
+            idempotencyKey: 'plan-receipt-settled-after-switch',
+          })
+        ).entryId,
+    );
+    await t.admin('SET session_replication_role = replica');
+    await t.admin('UPDATE ledger_entries SET created_at = $1 WHERE id = $2', [
+      '2037-07-10T10:00:00Z',
+      entryId,
+    ]);
+    await t.admin('SET session_replication_role = origin');
+    const q = await second((scope) => vatReturnFor(scope, '2037-01-01'));
+    const book = await second((scope) => bookkeepingExportFor(scope, '2037-03-10', '2037-03-10'));
+    expect([q.boxes.salesPence, q.boxes.vatDueOnSalesPence]).toEqual([null, 1_140]);
+    expect(book.rows.map((r) => [r.type, r.cashPence, r.vatChargedPence, r.vatLiabilityPence])).toEqual([
+      ['Sale', 12_000, null, 1_140],
+    ]);
+  });
+
   it('withholds nothing in a quarter every record proves', async () => {
     const q = await first((scope) => vatReturnFor(scope, '2024-01-01'));
     expect(q.unprovenBoxes).toEqual([]);

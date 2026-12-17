@@ -44,10 +44,13 @@ import { and, eq } from 'drizzle-orm';
 import {
   accountBalance,
   createFakePaymentProvider,
+  credit,
+  debit,
   issueInvoice,
   memoryObjectStore,
   type MemoryObjectStore,
   type PaymentProvider,
+  postEntry,
   pricedLine,
   recordCustomerPayment,
   refundCustomer,
@@ -3584,6 +3587,30 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       '/v1/founder/bookkeeping-export/nope/2026-01-01',
     ])
       expect((await ask(path, { as: 'owner' })).status, path).toBe(404);
+  });
+
+  // Intent: the captain chose proven figures only, so a quarter whose only sale predates every recorded scheme
+  // reaches the owner with Box 6 null, not a guess, while the VAT it posted stays.
+  it('answers the owner null for a total the records cannot prove, with the posted VAT kept', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      postEntry(scope, {
+        kind: 'plan_fee',
+        occurredAt: new Date('2020-04-03T10:00:00Z'),
+        taxPoint: '2020-04-03',
+        postings: [debit('provider_clearing', 6_000), credit('vat_control', 1_000), credit('sales', 5_000)],
+        by: systemActor('test'),
+        idempotencyKey: randomUUID(),
+      }),
+    );
+    const vat = API_ROUTES.founderVatReturn.response.parse(
+      await (await ask('/v1/founder/vat-returns/2020-04-01', { as: 'owner' })).json(),
+    );
+    expect([vat.boxes.salesPence, vat.boxes.vatDueOnSalesPence, vat.scheme]).toEqual([
+      null,
+      1_000,
+      'unknown',
+    ]);
+    expect(vat.unprovenBoxes.map((u) => u.box)).toEqual(['Box 6']);
   });
 
   // Intent: HAO-611 piece 8, the founder reads the measuring agent, locks a test and is refused an
