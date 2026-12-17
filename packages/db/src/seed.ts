@@ -1845,16 +1845,22 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId },
     );
 
+    // Closed, so the seeded customer is offered Your homes like any other homeowner.
     const portalAccountId = randomUUID();
-    await tx
-      .insert(s.portalAccounts)
-      .values({ id: portalAccountId, businessId, partyId: parties.customer, jobId });
+    await tx.insert(s.portalAccounts).values({
+      id: portalAccountId,
+      businessId,
+      partyId: parties.customer,
+      jobId,
+      leftAt: new Date('2026-01-01T00:00:00Z'),
+    });
     await record(
       'portal.joined',
       portalAccountId,
       { partyId: parties.customer, jobId },
       { jobId, partyId: parties.customer },
     );
+    await record('portal.left', portalAccountId, {}, { partyId: parties.customer });
 
     const [depositPayment] = await tx
       .select({ id: s.payments.id })
