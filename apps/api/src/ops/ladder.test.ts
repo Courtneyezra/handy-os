@@ -115,13 +115,13 @@ describe('the autonomy ladder routes', () => {
     });
     expect(never.status).toBe(409);
     expect(await never.json()).toEqual({ error: 'never_agentic' });
-    // The founder lifts the business-wide hold again; above the launch level there is nothing to lift.
+    // The founder lifts the business-wide hold again; at auto there is nothing more to lift.
     const lifted = await ask('opsLadderChange', {}, 'founder', { ...demote, direction: 'promote' });
     expect(lifted.status).toBe(200);
     expect(await lifted.json()).toEqual({ action: 'nudge', segment: null, from: 'approve', to: 'auto' });
     const unheld = await ask('opsLadderChange', {}, 'founder', { ...demote, direction: 'promote' });
     expect(unheld.status).toBe(409);
-    expect(await unheld.json()).toEqual({ error: 'not_a_segment' });
+    expect(await unheld.json()).toEqual({ error: 'already_there' });
     expect((await ask('opsLadderChange', {}, 'founder', { action: 'Nudge!', direction: 'up' })).status).toBe(
       400,
     );
