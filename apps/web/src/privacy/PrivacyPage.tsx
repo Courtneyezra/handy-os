@@ -1,7 +1,7 @@
 /**
  * THE CUSTOMER PRIVACY NOTICE, as published at `/privacy`.
  *
- * Signed off by: the founder (Handy Services) · Date: 10 December 2026 (the paragraph on which booking option a quote opens on, printed only while the page has three ways to book); 8 December 2026 (the paragraph on prices that follow the customer, printed only while that is switched on); 7 December 2026 (the quote-reminder paragraph); 16 December 2026 (the paragraph on offers and news: the captain approved this exact wording on review of the consent capture; it is not yet signed off by the founder, who must do so before the change that adds that capture is merged, since a passing main deploys it live); the rest 6 November 2026 · Live on the notice from: first production deploy
+ * Signed off by: the founder (Handy Services) · Date: 10 December 2026 (the paragraph on which booking option a quote opens on, printed only while the page has three ways to book); 8 December 2026 (the paragraph on prices that follow the customer, printed only while that is switched on); 7 December 2026 (the quote-reminder paragraph); 17 December 2026 (the paragraph on offers and news, signed off by the founder in this exact wording, before the change that adds that capture was merged); the rest 6 November 2026 · Live on the notice from: first production deploy
  *
  * The wording is this file's. It was made from the two signed drafts
  * (docs/compliance/privacy-notice-customer-context-draft.md, whose paragraph on tailored presentation

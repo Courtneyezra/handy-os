@@ -898,6 +898,52 @@ describe('an inbound email', () => {
     expect(result).toMatchObject({ outcome: 'recorded', optOut });
   });
 
+  it('leaves a live consent in place and lets a win-back go when the only STOP is quoted below an Outlook header', async () => {
+    const opening = email({ subject: 'Overflowing gutters' });
+    const first = await take(opening);
+    if (first.outcome !== 'recorded') throw Error('not recorded');
+    const [identifier] = await t.admin<{ id: string }>(
+      'select id from party_identifiers where business_id=$1 and party_id=$2',
+      [seeded.first.businessId, first.partyId],
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordMarketingConsent(scope, {
+        identifierId: identifier!.id,
+        partyId: first.partyId,
+        channel: 'form',
+        by: partyActor(first.partyId),
+      }),
+    );
+    const replied = await take(
+      email({
+        from: opening.from,
+        subject: 'Re: Your quote',
+        text: null,
+        html: '<div id="divRplyFwdMsg"><b>From:</b> Handy</div><p>STOP</p>',
+      }),
+    );
+    expect(replied).toMatchObject({ outcome: 'recorded', optOut: null, partyId: first.partyId });
+    expect(await withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, first.partyId))).toBe(
+      true,
+    );
+    const winBack = await sendMessage(
+      t.db,
+      seeded.first,
+      {
+        preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+          customerInputSequence(scope, first.partyId),
+        ),
+        sender: 'system.win_back',
+        approver: systemActor('win_back'),
+        toPartyId: first.partyId,
+        body: 'We have new offers',
+        idempotencyKey: `test:${randomUUID()}`,
+      },
+      { providers, now },
+    );
+    expect(winBack.outcome).toBe('sent');
+  });
+
   it('does not read an Outlook-style quoted message as the sender’s yes', async () => {
     const result = await take(
       email({
