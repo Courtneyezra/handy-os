@@ -155,9 +155,13 @@ export async function repairOf(
   let price: MyRepair['price'] = null;
   if (unpaid && approved) {
     const { standing, versionId } = await quoteLinkStandingOf(scope, job.id, now);
-    if ((standing === 'open' || standing === 'expired') && versionId === approved.id)
+    const version =
+      (standing === 'open' || standing === 'expired') && versionId === approved.id
+        ? await loadQuoteVersion(scope, approved.id)
+        : null;
+    if (version)
       price = {
-        totalPence: (await shownPrice(scope, await loadQuoteVersion(scope, approved.id))).totalPence,
+        totalPence: (await shownPrice(scope, version)).totalPence,
         days: job.tenantDays ?? [],
         lapsed: standing === 'expired',
       };
