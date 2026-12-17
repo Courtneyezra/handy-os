@@ -14,7 +14,7 @@ import { systemActor } from '@handy-os/contracts';
 import { DEFAULT_PAY_TIERS } from '@handy-os/domain';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses, type SeededBusinesses } from '@handy-os/db/testing';
-import { payChangePending, payChangeWords, recordedPayChange } from '@handy-os/comms';
+import { payChangeState, payChangeWords, recordedPayChange } from '@handy-os/comms';
 import { loadPrincipal } from '@handy-os/identity';
 import {
   backfillAgreedPay,
@@ -689,7 +689,11 @@ describe('a change an older build accepted without writing a row', () => {
     await client.exec('ALTER TABLE extra_work ENABLE TRIGGER require_event');
     // Until the catch-up reaches it, his notice of that extra work waits: a missing change is not a zero.
     const noticeOf = { jobId, contractorPartyId: joel(), subjectId: extraWorkId };
-    expect(await first((scope) => payChangePending(scope, noticeOf, NOW))).toBe(true);
+    expect(await first((scope) => payChangeState(scope, noticeOf, NOW))).toBe('pending');
+    // Left unreached past the wait, it is held for Ben, not sent with no figure.
+    expect(
+      await first((scope) => payChangeState(scope, noticeOf, new Date(Date.now() + 60 * 60 * 1000))),
+    ).toBe('unresolved');
     expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 1 });
     const brought = await live();
     expect(brought).toMatchObject({ basis: 'backfilled', quoteVersionId: offered.versionId });
@@ -699,7 +703,7 @@ describe('a change an older build accepted without writing a row', () => {
         recordedPayChange(scope, { jobId, contractorPartyId: joel(), subjectId: extraWorkId }),
       ),
     ).toBe(brought!.totalPence - AGREED);
-    expect(await first((scope) => payChangePending(scope, noticeOf, NOW))).toBe(false);
+    expect(await first((scope) => payChangeState(scope, noticeOf, NOW))).toBe('settled');
     // Said again, and his agreement is left as it is.
     expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
     expect(await live()).toEqual(brought);

@@ -185,7 +185,10 @@ export function isSafeHandymanNotice(text: string): boolean {
 
 export type NoticeResult =
   | SendResult
-  | { outcome: 'skipped'; reason: 'no_job' | 'unsafe_notice' | 'providers_unconfigured' | 'retired' };
+  | {
+      outcome: 'skipped';
+      reason: 'no_job' | 'unsafe_notice' | 'pay_unresolved' | 'providers_unconfigured' | 'retired';
+    };
 
 /** Visible assistance for Ben; no new wire path or automatic customer/handyman chase. */
 export const holdHandymanNotice = (
@@ -321,18 +324,23 @@ export async function recordedPayChange(
 
 const PAY_CHANGE_WAIT_MS = 30 * 60 * 1000;
 
-/** Whether the notice's extra work was accepted a short while ago and his agreement has not reached its version yet. After the wait the notice goes without a figure, never with a made-up zero. */
-export async function payChangePending(
+/**
+ * Where the pay change of the notice's extra work stands. `settled`: it is recorded, or his live agreement
+ * already stands on the extra's version with no change recorded (a confirmed zero), or the notice is of
+ * no extra. `pending`: accepted a short while ago and not reached yet. `unresolved`: still not reached
+ * after the wait; the notice is held for Ben rather than sent with no figure or a made-up zero.
+ */
+export async function payChangeState(
   scope: BusinessScope,
   notice: Pick<HandymanNotice, 'jobId' | 'contractorPartyId' | 'subjectId'>,
   now: Date,
-): Promise<boolean> {
-  if (!notice.subjectId) return false;
+): Promise<'settled' | 'pending' | 'unresolved'> {
+  if (!notice.subjectId) return 'settled';
   const [extra] = await scope.tx
     .select({ versionId: schema.extraWork.quoteVersionId })
     .from(schema.extraWork)
     .where(and(eq(schema.extraWork.businessId, scope.businessId), eq(schema.extraWork.id, notice.subjectId)));
-  if (!extra) return false;
+  if (!extra) return 'settled';
   const [accepted] = await scope.tx
     .select({ at: schema.events.recordedAt })
     .from(schema.events)
@@ -343,21 +351,31 @@ export async function payChangePending(
         eq(schema.events.idempotencyKey, `quote.version_accepted:${extra.versionId}`),
       ),
     );
-  if (!accepted || now.getTime() - accepted.at.getTime() >= PAY_CHANGE_WAIT_MS) return false;
-  // His newest agreement already stands on that version: the acceptance changed no figure, a recorded zero.
+  if (!accepted) return 'settled';
+  // His live agreement already stands on that version: the acceptance changed no figure.
   const [reconciled] = await scope.tx
     .select({ id: schema.agreedPay.id })
     .from(schema.agreedPay)
+    .innerJoin(
+      schema.assignments,
+      and(
+        eq(schema.assignments.businessId, schema.agreedPay.businessId),
+        eq(schema.assignments.id, schema.agreedPay.assignmentId),
+      ),
+    )
     .where(
       and(
         eq(schema.agreedPay.businessId, scope.businessId),
         eq(schema.agreedPay.jobId, notice.jobId),
         eq(schema.agreedPay.contractorPartyId, notice.contractorPartyId),
         eq(schema.agreedPay.quoteVersionId, extra.versionId),
+        eq(schema.assignments.role, 'lead'),
+        isNull(schema.assignments.releasedAt),
       ),
     )
     .limit(1);
-  return !reconciled;
+  if (reconciled) return 'settled';
+  return now.getTime() - accepted.at.getTime() < PAY_CHANGE_WAIT_MS ? 'pending' : 'unresolved';
 }
 
 /** Whether the notice's handyman leads its job. */
@@ -562,11 +580,14 @@ export async function notifyHandyman(
     if (!isSafeHandymanNotice(`${lead} ${rest}`)) return { skip: 'unsafe_notice' as const };
     if (notice.kind === 'work_changed' || notice.kind === 'extra_visit_booked') {
       const change = await recordedPayChange(scope, notice);
-      // An acceptance an older build took and the catch-up has not reached yet is not a change of nothing:
-      // the notice is tried again (the queue retries a handler that throws) until the record answers or the
-      // catch-up has had its time.
-      if (change === null && (await payChangePending(scope, notice, (deps.now ?? (() => new Date()))())))
-        throw new Error(`the pay change of ${notice.subjectId} is not recorded yet`);
+      if (change === null) {
+        // A missing change is not a zero. An acceptance an older build took and the catch-up has not reached
+        // is tried again (the queue retries a handler that throws), and one still unreached after the wait is
+        // held for Ben rather than sent without its figure.
+        const state = await payChangeState(scope, notice, (deps.now ?? (() => new Date()))());
+        if (state === 'pending') throw new Error(`the pay change of ${notice.subjectId} is not recorded yet`);
+        if (state === 'unresolved') return { skip: 'pay_unresolved' as const };
+      }
       const words = payChangeWords(change ?? 0);
       if (words) lead = `${lead} ${words}`;
     }
@@ -591,7 +612,7 @@ export async function notifyHandyman(
     };
   });
   if ('skip' in prepared && prepared.skip) {
-    if (prepared.skip === 'unsafe_notice')
+    if (prepared.skip === 'unsafe_notice' || prepared.skip === 'pay_unresolved')
       await holdHandymanNotice(db, context, notice, prepared.skip, deps.now);
     return { outcome: 'skipped', reason: prepared.skip };
   }
