@@ -18,8 +18,10 @@ beforeAll(async () => {
 });
 afterAll(() => bench.close());
 
-const ash = { name: 'Ash', district: 'NG9', does: ['general_fixing'], weekdays: [0, 1, 2, 3, 4, 5, 6] };
-const fixing = (minutes: number) => [{ category: 'general_fixing', minutes }];
+type Man = ScenarioInput['handymen'][number];
+type Job = ScenarioInput['jobs'][number];
+const ash: Man = { name: 'Ash', district: 'NG9', does: ['general_fixing'], weekdays: [0, 1, 2, 3, 4, 5, 6] };
+const fixing = (minutes: number): Job['lines'] => [{ category: 'general_fixing', minutes }];
 const play = (input: Omit<ScenarioInput, 'name' | 'start' | 'weeks'>) =>
   bench.play(Scenario.parse({ name: 'listed-case', start: '2027-03-01', weeks: 1, ...input }), 1, BASELINE);
 
@@ -45,7 +47,7 @@ it('sells a Tuesday morning ask for today at 09:30, and turns away the same ask 
 
 it('tells the next customer 60 minutes late when the visit before takes twice its estimate, from the real overrun', async () => {
   // Job 0 is estimated 60 and takes 120, so job 1 is reached an hour after the 10:00 the diary expects.
-  const jobs = [
+  const jobs: Job[] = [
     { arrives: '2027-03-03', district: 'NG9', lines: fixing(60), takesSoonest: true, overrun: 2 },
     { arrives: '2027-03-03', district: 'NG9', lines: fixing(60), takesSoonest: true, runsLate: true },
   ];
