@@ -3720,25 +3720,38 @@ describe('three ways to book', () => {
     expect(way(/Priority/)).toHaveAttribute('aria-checked', 'true');
   });
 
-  // Intent: HAO-1285, Book names the visit it takes: where Priority is the only visit, the bar says so and
-  // shows its own amount before the press, never the empty Pick a day's.
-  it('names Priority and its amount on Book where it is the only visit, not the empty Pick a day', async () => {
+  // Intent: HAO-1285, the card offers no empty tier as a way, and Book names only what it takes.
+  const emptied = (keepRelax: boolean) => {
     const view = expressView({ welcomeGift: undefined }, { ways: 'three_ways', sheet: {} });
-    show({
+    return {
       ...view,
       quote: {
         ...view.quote!,
-        // The standard tier stays on the card with no day in the window: it makes a Pick a day way.
+        // The standard tier stays quoted with no day in the window: it is no way to tap.
         dateTiers: view
-          .quote!.dateTiers.filter((t) => t.tier !== 'relax')
+          .quote!.dateTiers.filter((t) => keepRelax || t.tier !== 'relax')
           .map((t) => (t.tier === 'priority' ? t : { ...t, days: [] })),
       },
-    });
+    };
+  };
+
+  it('offers no Pick a day where its tier has no day, and Book then names no way', async () => {
+    show(emptied(true));
     await ready();
-    expect(way(/Priority/)).toHaveAttribute('aria-checked', 'true');
-    expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'false');
-    const book = await within(bar()).findByRole('button', { name: 'Book Priority' });
+    expect(within(waysGroup()).queryByRole('radio', { name: /Pick a day/ })).toBeNull();
+    for (const radio of within(waysGroup()).getAllByRole('radio')) {
+      expect(radio).toHaveAttribute('aria-checked', 'false');
+    }
     expect(within(bar()).queryByRole('button', { name: 'Book Pick a day' })).toBeNull();
+    expect(within(bar()).getByRole('button', { name: 'Book' })).toBeInTheDocument();
+  });
+
+  // Intent: HAO-1285, where Priority is the only visit, Book names it and shows its own amount first.
+  it('names Priority and its amount on Book where it is the only visit', async () => {
+    show(emptied(false));
+    await ready();
+    expect(screen.queryByRole('radiogroup', { name: 'How would you like to book?' })).toBeNull();
+    const book = await within(bar()).findByRole('button', { name: 'Book Priority' });
     expect(bar().querySelector('.ex-bar-now')!.textContent).toContain('£71');
     fireEvent.click(book);
     await screen.findByRole('dialog', { name: 'Book your visit' });

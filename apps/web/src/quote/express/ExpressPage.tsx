@@ -1225,7 +1225,7 @@ export function ExpressPage({
                 problem={shownProblem}
                 dayText={noDays ? 'No dates yet' : null}
                 noDays={noDays ? { href: noDaysLink } : null}
-                wayName={threeWays ? WAY_NAMES[chosenWay] : null}
+                wayName={threeWays && ways.some((w) => w.id === chosenWay) ? WAY_NAMES[chosenWay] : null}
               />
             )}
             {sheet && sheetSettings && (

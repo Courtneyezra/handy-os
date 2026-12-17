@@ -518,7 +518,10 @@ export function waysToBook(input: {
   const relaxOn = offers ? Boolean(offers.flexible) : Boolean(tierNamed(dateTiers, 'relax'));
   const priorityDay = offers ? null : tierNamed(dateTiers, 'priority')?.days[0];
   const priorityOn = offers ? offers.priorityPence !== null : Boolean(priorityDay);
-  const dayOn = dateTiers.some((tier) => tier.tier === 'pick_a_day' || tier.tier === 'flex');
+  // A tier with no day in the window is no visit to tap: its tap would book nothing, so it is no way.
+  const dayOn = dateTiers.some(
+    (tier) => (tier.tier === 'pick_a_day' || tier.tier === 'flex') && tier.days.length > 0,
+  );
   // Every way is priced where its tap books it: the tier of its own choice in the tiers as priced
   // now, the source of the bar's due. The instant offers only say which ways exist, since they leave
   // out the extras the tiers carry.
