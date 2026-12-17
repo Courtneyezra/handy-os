@@ -65,7 +65,7 @@ import {
   sendLateNotice,
   vetHandyman,
 } from '@handy-os/orchestration';
-import { addTestHandyman, addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
+import { addTestHandyman, addTestJob, customerSaidYes, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { setQuotingSetting } from '@handy-os/quoting';
 import {
   BookingNotConfirmedError,
@@ -1150,6 +1150,7 @@ describe('extra work given a later visit', () => {
     );
     clock = WED_NINE;
     const notices = { providers, now: () => clock };
+    await customerSaidYes(t.db, seeded.first, job.jobId, new Date('2026-10-06T10:00:00Z'));
     for (const step of ['on_my_way', 'arrived'] as const)
       await reportProgress(t.db, seeded.first, { jobId: job.jobId, byPartyId: job.sam, step }, notices);
     await proposeExtraWork(

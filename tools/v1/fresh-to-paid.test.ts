@@ -32,6 +32,7 @@ import {
   jobsRecordedOnProperty,
 } from '@handy-os/money';
 import { memoryObjectStore } from '@handy-os/orchestration';
+import { customerSaidYes } from '@handy-os/orchestration/testing';
 import { createV1Door } from '@handy-os/worker/testing';
 
 let t: TestDatabase;
@@ -202,6 +203,7 @@ it('takes a fresh enquiry through worker intake and production routes to a paid 
   };
   expect((await page()).booking).not.toBeNull();
   await api('jobProgress', 'handyman', { step: 'on_my_way' });
+  await customerSaidYes(t.db, business, jobId, new Date('2026-10-06T10:00:00Z'));
   await api('jobProgress', 'handyman', { step: 'arrived' });
   const tasks = await t.admin<{ id: string }>('select id from tasks where business_id=$1 and job_id=$2', [
     business.businessId,

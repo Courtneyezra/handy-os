@@ -8,6 +8,7 @@ import { priceTestJob } from '@handy-os/quoting/testing';
 import { assignRole } from '@handy-os/identity';
 import { setStandingDay, type LatLng } from '@handy-os/scheduling';
 import { setContractorProfile } from './profiles';
+import { recordEarlyStartRequest } from './early-start';
 // ---------------------------------------------------------------- invented people and jobs
 
 const FIXTURE = systemActor('test-fixture');
@@ -246,4 +247,23 @@ export async function sampleVideo(
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * The customer's early-start yes on a job's booking, so the handyman's I'm here is not held at the
+ * door in a test whose subject is the visit, not the ask.
+ */
+export async function customerSaidYes(
+  db: Database,
+  context: BusinessContext,
+  jobId: string,
+  now: Date,
+): Promise<void> {
+  await withBusiness(db, context, (scope) =>
+    recordEarlyStartRequest(
+      scope,
+      { jobId, how: 'message', wording: 'Yes, start as booked.', by: FIXTURE },
+      now,
+    ),
+  );
 }

@@ -58,6 +58,7 @@ import {
 } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
 import { proposeExtraWork, recordEarlyStartRequest, reportProgress } from '@handy-os/orchestration';
+import { customerSaidYes } from '@handy-os/orchestration/testing';
 import { jobPay } from './job-money';
 import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage } from './quote-choice';
 import { recordedQuoteChoices } from './quote-choices';
@@ -560,6 +561,7 @@ describe('the quote page with line answers and date tiers', () => {
         async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
       );
       const notices = { providers, now: () => NOW };
+      await customerSaidYes(t.db, business, fixture.jobId, new Date('2026-10-06T10:00:00Z'));
       for (const step of ['on_my_way', 'arrived'] as const)
         await reportProgress(t.db, business, { jobId: fixture.jobId, byPartyId: handyman, step }, notices);
       const proposed = await proposeExtraWork(

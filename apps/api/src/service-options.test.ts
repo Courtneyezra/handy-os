@@ -25,6 +25,7 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
+import { customerSaidYes } from '@handy-os/orchestration/testing';
 import {
   DEFAULT_SERVICE_OPTIONS,
   loadQuoteForJob,
@@ -462,6 +463,7 @@ describe('the priced service options', () => {
       fixture.jobId,
     ]);
     const notices = { providers, now: () => NOW };
+    await customerSaidYes(t.db, business, fixture.jobId, new Date('2026-10-06T10:00:00Z'));
     for (const step of ['on_my_way', 'arrived'] as const)
       await reportProgress(
         t.db,

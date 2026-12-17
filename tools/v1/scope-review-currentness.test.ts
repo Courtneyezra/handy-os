@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
+import { customerSaidYes } from '@handy-os/orchestration/testing';
 import { workDeskQueue } from '@handy-os/worker';
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
@@ -830,6 +831,7 @@ it.each([
   const target = stored;
   const history = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId));
   const arrive = async () => {
+    await customerSaidYes(t.db, business, quoted.jobId, new Date('2026-10-06T10:00:00Z'));
     for (const step of ['on_my_way', 'arrived'] as const)
       await reportProgress(
         t.db,

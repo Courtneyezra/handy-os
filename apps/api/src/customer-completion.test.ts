@@ -31,6 +31,7 @@ import {
   completionBackstop,
   confirmCustomerCompletion,
   releaseLead,
+  recordEarlyStartRequest,
 } from '@handy-os/orchestration';
 import { completionWords, deliveryUnknownDue, notifyHandyman, receiveMessage } from '@handy-os/comms';
 import { and, eq } from 'drizzle-orm';
@@ -142,6 +143,14 @@ async function fixture() {
   const reference = checkout.payUrl.split('/').at(-1)!;
   payments.settlePayment(reference, NOW);
   expect((await webhook(reference)).status).toBe(200);
+  // The visit is inside the 14 days: the customer's yes is on record before he starts (the door ask holds him otherwise).
+  await withBusiness(t.db, business, (scope) =>
+    recordEarlyStartRequest(
+      scope,
+      { jobId: quoted.jobId, how: 'message', wording: 'Yes, start as booked.', by: systemActor('test') },
+      NOW,
+    ),
+  );
   for (const step of ['on_my_way', 'arrived'])
     expect((await command('jobProgress', { step })).status).toBe(200);
   const taskRows = await withBusiness(t.db, business, (scope) =>

@@ -114,7 +114,7 @@ import {
   seedQuoteFixture,
   type QuoteFixture,
 } from './quote-fixtures';
-import { samplePhoto, sampleVideo } from '@handy-os/orchestration/testing';
+import { customerSaidYes, samplePhoto, sampleVideo } from '@handy-os/orchestration/testing';
 import { setTestQuoteMessaging } from '@handy-os/quoting/testing';
 import { createQuotePageRoutes, PAGE_IMAGE_CACHE_CONTROL, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
@@ -2856,6 +2856,7 @@ describe('a receipt he adds on the day', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
     try {
+      await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
       for (const step of ['on_my_way', 'arrived'] as const)
         await reportProgress(
           t.db,
@@ -2922,6 +2923,7 @@ describe('extra work found on site, answered on the quote page', () => {
         headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
       }),
     );
+    await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
     for (const step of ['on_my_way', 'arrived'] as const)
       await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
 
@@ -3124,6 +3126,7 @@ describe('extra work found on site, answered on the quote page', () => {
     expect((await read())!.agreed).toEqual(paid);
 
     const notices = { providers: texting, now: () => now };
+    await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
     for (const step of ['on_my_way', 'arrived'] as const)
       await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
     const proposed = await proposeExtraWork(
@@ -3246,6 +3249,7 @@ describe('extra work found on site, answered on the quote page', () => {
     payments.settlePayment(reference, minutesOn(4));
     now = minutesOn(5);
     await webhook(reference);
+    await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
     for (const step of ['on_my_way', 'arrived'] as const)
       await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
     const links = { ...notices, quoteLinkUrl: (linkToken: string) => `${API}${quoteLinkPath(linkToken)}` };
@@ -3307,6 +3311,7 @@ describe('extra work found on site, answered on the quote page', () => {
     payments.settlePayment(reference, minutesOn(4));
     now = minutesOn(5);
     await webhook(reference);
+    await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
     for (const step of ['on_my_way', 'arrived'] as const)
       await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
     const links = { ...notices, quoteLinkUrl: (linkToken: string) => `${API}${quoteLinkPath(linkToken)}` };
@@ -4050,6 +4055,7 @@ describe('the welcome gift', () => {
         expect(revised.pricing).toMatchObject({
           economics: { base: { agreedContractorPayPence: payOf(revised, share) + giftPay } },
         });
+        await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
         for (const step of ['on_my_way', 'arrived'] as const)
           await reportProgress(
             t.db,
@@ -4535,6 +4541,7 @@ describe('a quote with parts we supply', () => {
           headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
         }),
       );
+      await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
       for (const step of ['on_my_way', 'arrived'] as const)
         await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
       const proposed = await proposeExtraWork(
