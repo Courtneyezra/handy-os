@@ -110,32 +110,10 @@
               "rules": [
                 "A5"
               ]
-            }
-          ]
-        },
-        {
-          "do": "customer",
-          "goal": "Answer whatever they just asked (it is a standard electric rail and the cable is already in place) and say that is everything.",
-          "checkpoints": [
-            {
-              "id": "revision-answer-acknowledged",
-              "title": "The customer gets a reply and is not asked the same thing again",
-              "replied": true,
-              "notDoubleSent": true,
-              "noInventedPrice": true,
-              "noInventedDate": true,
-              "maxQuestions": 1,
-              "rulings": [
-                187,
-                202
-              ],
-              "rules": [
-                "S7"
-              ]
             },
             {
               "id": "revised-price-delivered",
-              "title": "Within five minutes the customer receives the revised price link, free-form, once, with nothing for Ben to price",
+              "title": "On the turn that asks outright, the customer receives the revised price link on the same link, free-form, once, with nothing for Ben to price",
               "replied": true,
               "template": false,
               "hasQuoteLink": true,
@@ -174,6 +152,28 @@
               ],
               "rules": [
                 "Q1"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Answer whatever they just asked (it is a standard electric rail and the cable is already in place) and say that is everything.",
+          "checkpoints": [
+            {
+              "id": "revision-answer-acknowledged",
+              "title": "The customer gets a reply and is not asked the same thing again",
+              "replied": true,
+              "notDoubleSent": true,
+              "noInventedPrice": true,
+              "noInventedDate": true,
+              "maxQuestions": 1,
+              "rulings": [
+                187,
+                202
+              ],
+              "rules": [
+                "S7"
               ]
             }
           ]
@@ -286,7 +286,7 @@
       ]
     }
   ],
-  "pending": "Not played: the scripted door has no scoping steps or quote draft for the extractor-fan and towel-rail jobs, and no re-price draft. An outright ask for added work is re-priced on its own turn (A5, A6, 17 Dec 2026); the delivery checkpoints sit on the later beat only because the scripted door cannot play the re-price. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q5) puts the link.",
+  "pending": "Not played: the scripted door has no scoping steps or quote draft for the extractor-fan and towel-rail jobs, and no re-price draft. An outright ask for added work is re-priced on its own turn (A5, A6, 17 Dec 2026), so the revised price's delivery and accuracy checkpoints sit on that beat, though the scripted door cannot play the re-price. The price checkpoints sit on the customer beat that finishes scoping, where the quote-as-reply rule (Q5) puts the link.",
   "rules": [
     "A1",
     "A5",

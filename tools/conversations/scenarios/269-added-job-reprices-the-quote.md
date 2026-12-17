@@ -29,4 +29,4 @@ Checks: one quote message on the turn, nothing saying it is coming; 1 line, 1 ve
 > 👉 See your quote: [link]
 
 Checks: the mirror is a line of its own (2 lines); an outright ask re-priced it at once to a second version; the updated quote message
-is the turn's one message; nothing for Ben.
+is the turn's one message; Ben gets a note that holds nothing.

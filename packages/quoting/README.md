@@ -653,8 +653,9 @@ go and when they do not.
 
 Since 26 Nov 2026 the desk confirms a change to a quote she has before it re-prices: it answers her,
 asks once whether to update her quote, and re-prices only on her yes
-([the agents guide](../agents/README.md)), except that a message asking its price, or asking outright for added work
-(not a what-if), on a price Handy set is re-priced at once on the same link (the captain, 17 Dec 2026). A change that moves nothing is told as standing and never
+([the agents guide](../agents/README.md)), except that a message asking its price is re-priced at once (HAO-846), and so is one asking outright for added
+work (the captain, 17 Dec 2026) when the price standing is Handy's own, not one a handyman approved; both go on the
+same link. A what-if, or a message mixing a what-if with an outright ask, is asked about once for the combined change. A change that moves nothing is told as standing and never
 frozen. A price that has not reached her is re-priced on the turn without asking, so the send waiting on
 that message never takes the old one out. A call that asks for a change is still asked about, and an
 unsent price approved before that call waits while the question is open (`quoteUpdateAsked`); one
