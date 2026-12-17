@@ -304,7 +304,7 @@ describe('no press does nothing', () => {
     await act(async () => {
       await wallet.handlers!.onApprove(undefined);
     });
-    await paidScreen();
+    expect(api.cancels).toBe(0);
     expect(api.walletCheckouts).toEqual([
       expect.objectContaining({ tier: 'priority', day: '2026-10-07', slot: 'am' }),
     ]);
