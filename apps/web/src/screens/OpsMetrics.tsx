@@ -96,6 +96,18 @@ function Allocation({ data }: { data: NonNullable<OpsMetricsView['allocation']> 
           </li>
         ))}
       </ul>
+      {data.recruiting?.length ? (
+        <>
+          <b>Jobs nobody could take this week</b>
+          <ul>
+            {data.recruiting.map((r) => (
+              <li key={`${r.subCategory}:${r.area}`}>
+                {r.subCategory.replaceAll('_', ' ')} in {r.area}: {r.jobs} <JobLinks ids={r.jobIds} />
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </section>
   );
 }

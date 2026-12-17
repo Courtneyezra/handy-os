@@ -12,7 +12,8 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { credit, debit, postEntry } from '@handy-os/money';
+import { credit, debit, issueInvoice, postEntry } from '@handy-os/money';
+import { pay, REPAIR_LINES } from '@handy-os/money/testing';
 import { confirmBooking, holdSlot, loadJobBooking, setTypedDay, type LatLng } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -569,7 +570,6 @@ describe('a handyman shutting a booked day', () => {
 // Intent: HAO-876 plan card, the founder's week: the approved measures of the days worked, each with the jobs
 // counted, read from payout statements, never estimated, under the strategy standing at the week's end.
 describe('the allocation week', () => {
-  const WEEK = { start: new Date('2027-03-01T00:00:00Z'), end: new Date('2027-03-08T00:00:00Z') };
   const statement = (jobId: string, partyId: string, netPence: number) =>
     inBusiness(async (scope) => {
       const { entryId } = await postEntry(scope, {
@@ -624,37 +624,85 @@ describe('the allocation week', () => {
       });
     });
 
-  it('reads pay, small lone visits and lag from the days worked, and leaves a day with no statement out', async () => {
+  const tap = (jobId: string, partyId: string, step: 'on_my_way' | 'arrived', at: string) =>
+    inBusiness((scope) =>
+      appendEvent(scope, {
+        type: 'job.progress_reported',
+        actor: BY,
+        subjectId: jobId,
+        payload: { step },
+        idempotencyKey: `allocation-test:tap:${jobId}:${partyId}:${step}:${at}`,
+        occurredAt: new Date(at),
+        jobId,
+        partyId,
+      }),
+    );
+  const paid = (jobId: string, receivedAt: string) =>
+    inBusiness(async (scope) => {
+      const invoice = await issueInvoice(scope, {
+        jobId,
+        lines: REPAIR_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: BY,
+      });
+      await pay(scope, invoice.invoiceId, invoice.totalGrossPence, new Date(receivedAt));
+    });
+
+  // The week of Monday 7 June 2027 in London starts at 23:00 UTC on the Sunday: British Summer Time.
+  const SUMMER = { start: new Date('2027-06-06T23:00:00Z'), end: new Date('2027-06-13T23:00:00Z') };
+
+  it('reads worked days, one payout for a multi-day job, drive and payment lag over a summer week', async () => {
     await strategy('full_days');
-    const annAm = await jobAt(TEST_CENTRE, 'NG1 1AA');
-    const annPm = await jobAt(TEST_CENTRE, 'NG1 1AB');
-    const bea = await jobAt(SHERWOOD, 'NG5 1AC', 90);
-    const annUnpaid = await jobAt(TEST_CENTRE, 'NG1 1AD');
-    await lead(annAm, people.ann, { day: '2027-03-02', slot: 'am' });
-    await lead(annPm, people.ann, { day: '2027-03-02', slot: 'pm' });
-    await lead(bea, people.bea, { day: '2027-03-03', slot: 'am' });
-    await lead(annUnpaid, people.ann, { day: '2027-03-04', slot: 'am' });
-    await statement(annAm, people.ann, 2_000);
-    await statement(annPm, people.ann, 1_000);
+    const multi = await jobAt(TEST_CENTRE, 'NG1 1AA');
+    const second = await jobAt(TEST_CENTRE, 'NG1 1AB');
+    const bea = await jobAt(SHERWOOD, 'NG5 1AC');
+    const unpaid = await jobAt(TEST_CENTRE, 'NG1 1AD');
+    const midnight = await jobAt(SHERWOOD, 'NG5 1AE');
+    const after = await jobAt(TEST_CENTRE, 'NG1 1AF');
+    await lead(multi, people.ann, { day: '2027-06-08', slot: 'am' });
+    await lead(second, people.ann, { day: '2027-06-08', slot: 'pm' });
+    await lead(bea, people.bea, { day: '2027-06-09', slot: 'am' });
+    await lead(unpaid, people.ann, { day: '2027-06-10', slot: 'am' });
+    await lead(midnight, people.bea, { day: '2027-06-07', slot: 'pm' });
+    await lead(after, people.ann, { day: '2027-06-14', slot: 'am' });
+    // Ann works the multi-day job on 8 and 9 June and a second job on 8 June.
+    await tap(multi, people.ann, 'arrived', '2027-06-08T07:30:00Z');
+    await tap(multi, people.ann, 'arrived', '2027-06-09T07:30:00Z');
+    await tap(second, people.ann, 'arrived', '2027-06-08T12:30:00Z');
+    // Bea leaves at 08:00 and arrives at 08:40 British time on 9 June.
+    await tap(bea, people.bea, 'on_my_way', '2027-06-09T07:00:00Z');
+    await tap(bea, people.bea, 'arrived', '2027-06-09T07:40:00Z');
+    await tap(unpaid, people.ann, 'arrived', '2027-06-10T07:30:00Z');
+    // 00:30 on Monday 7 June in London is 23:30 UTC on Sunday: inside the week.
+    await tap(midnight, people.bea, 'arrived', '2027-06-06T23:30:00Z');
+    // 00:30 on Monday 14 June in London is after the week ends.
+    await tap(after, people.ann, 'arrived', '2027-06-13T23:30:00Z');
+    await statement(multi, people.ann, 12_000);
+    await statement(second, people.ann, 3_000);
     await statement(bea, people.bea, 5_000);
-    const week = await inBusiness((scope) => allocationWeek(scope, WEEK, NOW));
+    await statement(midnight, people.bea, 2_000);
+    await statement(after, people.ann, 1_000);
+    await paid(second, '2027-06-07T12:00:00Z');
+    await paid(bea, '2027-06-02T12:00:00Z');
+    const week = await inBusiness((scope) => allocationWeek(scope, SUMMER, NOW));
     const by = (key: string) => week.measures.find((m) => m.key === key)!;
     expect(week.strategy).toBe('full_days');
-    // Ann's 02 March (£30) and Bea's 03 March (£50), each handyman day once: £40 on average.
-    expect(by('pay_per_handyman_day')).toMatchObject({ value: 4_000, unit: 'pence' });
-    expect(by('pay_per_handyman_day').jobIds.sort()).toEqual([annAm, annPm, bea].sort());
-    expect(by('pay_per_handyman_day').note).toBe('1 of 3 days have no payout statement yet.');
-    // Bea's 60-minute booking is the only job of her day; Ann's unpaid day is also a lone job.
-    expect(by('small_lone_visits')).toMatchObject({ value: 2, unit: 'jobs' });
-    expect(by('small_lone_visits').jobIds.sort()).toEqual([bea, annUnpaid].sort());
-    // Ann's £30 is partial (her 04 March day has no statement), so it is not ranked: Bea's £50 is the lowest.
-    expect(by('lowest_weekly_pay')).toMatchObject({ value: 5_000, jobIds: [bea] });
-    // Never an estimate: drive minutes are not kept after the visit.
-    expect(by('drive_minutes').value).toBeNull();
-    expect(by('drive_minutes').note).toMatch(/Not measured/);
-    // No payment record exists for these jobs, so the lag is not measured, never read from the booking.
-    expect(by('days_to_first_date')).toMatchObject({ value: null });
-    expect(by('days_to_first_date').note).toMatch(/No payment on record/);
+    // The £120 job is shared over its two days, £60 each: Ann 8 June £90, Ann 9 June £60, Bea 9 June £50,
+    // Bea 7 June £20; her unpaid 10 June is left out. Mean £55.
+    expect(by('pay_per_handyman_day')).toMatchObject({ value: 5_500, unit: 'pence' });
+    expect(by('pay_per_handyman_day').jobIds.sort()).toEqual([multi, second, bea, midnight].sort());
+    expect(by('pay_per_handyman_day').note).toBe('1 of 5 days have no payout statement yet.');
+    expect(by('full_days')).toMatchObject({ value: 0, unit: 'days' });
+    // Lone small visits: Ann 9 June (the multi-day job alone), Bea 9 June, Bea 7 June, Ann 10 June.
+    expect(by('small_lone_visits').value).toBe(4);
+    expect(by('small_lone_visits').jobIds.sort()).toEqual([multi, bea, midnight, unpaid].sort());
+    // Ann has an unpaid day, so Bea (£70 over the week) is the only one ranked.
+    expect(by('lowest_weekly_pay')).toMatchObject({ value: 7_000 });
+    expect(by('drive_minutes')).toMatchObject({ value: 40, jobIds: [bea] });
+    expect(by('drive_minutes').note).toBe('Measured on 1 of 6 visits: the others have no on-my-way tap.');
+    // Paid 7 June, first visit 8 June: 1 day. Paid 2 June, visit 9 June: 7 days.
+    expect(by('days_to_first_date')).toMatchObject({ value: 4 });
+    expect(by('days_to_first_date').jobIds.sort()).toEqual([second, bea].sort());
   });
 
   it('names the strategy that stood at the end of the week and leaves an empty week null', async () => {

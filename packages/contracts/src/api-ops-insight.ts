@@ -79,6 +79,16 @@ export const OpsMetricsView = z.object({
     .object({
       strategy: z.string(),
       aimPence: z.number().optional(),
+      recruiting: z
+        .array(
+          z.object({
+            subCategory: z.string(),
+            area: z.string(),
+            jobs: count,
+            jobIds: z.array(z.string()),
+          }),
+        )
+        .optional(),
       measures: z.array(
         z.object({
           key: z.string(),

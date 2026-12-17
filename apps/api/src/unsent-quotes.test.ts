@@ -413,14 +413,33 @@ describe('the jobs nobody could take', () => {
     const district = home!.postcode!.trim().split(/\s+/)[0]!.toUpperCase();
     const rows = await at((scope) => jobsNobodyCouldTake(scope, NOW));
     expect(rows).toContainEqual({ subCategory: 'tv_mounting', area: district, jobs: 1, jobIds: [pia.jobId] });
-    // The week's measures count the same job and link it.
-    const week = await at((scope) =>
-      allocationWeek(scope, { start: new Date(NOW.getTime() - 7 * 24 * HOUR), end: NOW }, NOW),
-    );
-    expect(week.measures.find((m) => m.key === 'nobody_could_take')).toMatchObject({
-      value: 1,
+    // The watch records the gap once; the week's count reads that record and links the job.
+    await watch();
+    const weekOf = () =>
+      at((scope) =>
+        allocationWeek(
+          scope,
+          { start: new Date(NOW.getTime() - 7 * 24 * HOUR), end: new Date(NOW.getTime() + HOUR) },
+          NOW,
+        ),
+      );
+    const counted = (week: Awaited<ReturnType<typeof weekOf>>) =>
+      week.measures.find((m) => m.key === 'nobody_could_take');
+    expect(counted(await weekOf())).toMatchObject({ value: 1, jobIds: [pia.jobId] });
+    expect((await weekOf()).recruiting).toContainEqual({
+      subCategory: 'tv_mounting',
+      area: district,
+      jobs: 1,
       jobIds: [pia.jobId],
     });
+    // A handyman who covers it joins and the price goes out: the week still shows the gap.
+    const mounter = await addTestHandyman(t.db, business, { skills: ['tv_mounting'], now: DRAFTED });
+    await at((scope) =>
+      vetHandyman(scope, { partyId: mounter, approved: true, insuredUntil: '2027-10-01', by: BY }, DRAFTED),
+    );
+    await watch();
+    expect((await versionRow(pia.versionId)).status).toBe('approved');
+    expect(counted(await weekOf())).toMatchObject({ value: 1, jobIds: [pia.jobId] });
     // The shelver covers shelving, so those drafts are not on the list.
     expect(rows.some((row) => row.subCategory === 'shelving')).toBe(false);
   });

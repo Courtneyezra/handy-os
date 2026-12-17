@@ -2066,6 +2066,16 @@ export const EVENT_REGISTRY = {
       visitCount: z.literal(1).optional(),
     }),
   },
+  /**
+   * A draft's price stood unsent because no approved handyman covers the job: where to recruit. The
+   * record outlives a later booking, so a week's count is not lost when someone is found. Sub-categories
+   * and a postcode district only, never an address.
+   */
+  'quote.nobody_could_take': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ jobId: id, subCategories: z.array(z.string()), area: z.string() }),
+  },
   'quote.opened': { subject: 'quotes', version: 1, payload: z.strictObject({ jobId: id }) },
   'quote.version_drafted': {
     subject: 'quote_versions',

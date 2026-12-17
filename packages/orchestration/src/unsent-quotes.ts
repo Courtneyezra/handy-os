@@ -34,6 +34,7 @@ import {
   type UnsentQuoteState,
 } from '@handy-os/contracts';
 import { ENDED_JOB_STAGES } from '@handy-os/comms';
+import { recordNobodyCouldTake } from './nobody-record';
 import {
   enqueueJob,
   isTenantsRepair,
@@ -443,6 +444,7 @@ async function sendStandingDraft(scope: BusinessScope, versionId: string, now: D
   const { version, state } = standing;
   const { jobId } = version;
   if (state === 'nobody_fits') {
+    await recordNobodyCouldTake(scope, version, now);
     await tellAvailability(scope, jobId, versionId, 'no_handyman', now);
     return false;
   }
