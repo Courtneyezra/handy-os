@@ -1861,7 +1861,7 @@ export class Desk implements DeskLike {
       await this.noteForBen(
         file,
         turn,
-        "new work placed on the open quote instead of a second job; the quote is updated when the customer says yes, or at once where they asked for its price, or outright for the work on a price Handy set; a what-if or a mixed ask waits for the yes, and a price a person approved is Ben's",
+        'new work placed on the open quote instead of a second job; it is priced onto the quote at once only where the customer asked its price, or asked outright on a price Handy set, and otherwise waits for their yes or for a person to review',
       );
     if (file.scopeReviewTurnId === turn.id) {
       for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {
