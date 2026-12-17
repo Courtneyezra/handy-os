@@ -148,6 +148,13 @@ async function saidSoFar(scope: BusinessScope, file: CaseFile): Promise<string> 
  * The proven words that last said where the work is. A newer message that names a place stands over
  * an older one, so a home mentioned early is never confirmed after the customer corrected it.
  */
+async function latestProvenWords(scope: BusinessScope, file: CaseFile): Promise<string> {
+  let latest = '';
+  for (const turn of file.turns)
+    if (turn.direction === 'inbound' && (await provesLandlord(scope, turn.id))) latest = turn.body;
+  return latest;
+}
+
 async function placeWordsSoFar(scope: BusinessScope, file: CaseFile): Promise<string> {
   let latest = '';
   for (const turn of file.turns) {
@@ -173,6 +180,7 @@ export async function noteLetHomeWork(
   const { file, partyId, jobId } = held;
   const provenWords = await saidSoFar(scope, file);
   const placeWords = await placeWordsSoFar(scope, file);
+  const lastWords = await latestProvenWords(scope, file);
   const party = file.parties.find((p) => p.personId === partyId);
   if (!party || NOT_LANDLORDS.has(party.role) || file.landlordAccount || !jobId) return false;
   const { jobs } = schema;
@@ -192,8 +200,8 @@ export async function noteLetHomeWork(
       !moved &&
       job?.propertyId === home.propertyId &&
       UNQUOTED_STAGES.has(job.stage) &&
-      !letHomeNamed(provenWords, [home], false) &&
-      ELSEWHERE.test(wordsOf(provenWords).join(' '))
+      !letHomeNamed(lastWords, [home], false) &&
+      ELSEWHERE.test(wordsOf(lastWords).join(' '))
     ) {
       await leaveHome(scope, { jobId, propertyId: home.propertyId, by: input.by });
       file.facts = file.facts.filter(

@@ -17,7 +17,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { repairAuthority, repairAuthorityForSend } from '@handy-os/identity';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { raiseException, resolveException } from './exceptions';
 
 const { jobs, properties, repairs } = schema;
@@ -112,7 +112,44 @@ export async function repairIntakeStartedAt(scope: BusinessScope): Promise<Date 
  */
 export async function recordRepairAtIntake(scope: BusinessScope, jobId: string, by: Actor): Promise<void> {
   await markRepairIntakeStarted(scope, by);
-  if (await atLetHome(scope, jobId)) await openRepair(scope, jobId, by);
+  if (!(await atLetHome(scope, jobId))) return;
+  const record = await openRepair(scope, jobId, by);
+  // A job verified at another home than the one the record stands for (a correction to a second let
+  // home) says so on the same record, so the new home counts and the old one no longer does.
+  const [at] = await scope.tx
+    .select({ propertyId: jobs.propertyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!at?.propertyId) return;
+  const verified = await verifiedHomes(scope, record.id);
+  if (!verified.length || verified[verified.length - 1] === at.propertyId) return;
+  await appendEvent(scope, {
+    type: 'repair.home_verified',
+    actor: by,
+    subjectId: record.id,
+    payload: { propertyId: at.propertyId },
+    idempotencyKey: `repair.home_verified:${record.id}:${verified.length}`,
+    jobId,
+  });
+}
+
+/** The homes a record was verified for, in order: its opening's, then each later verification's. A home absent from the opening is not listed. */
+async function verifiedHomes(scope: BusinessScope, recordId: string): Promise<string[]> {
+  const rows = await scope.tx
+    .select({ payload: schema.events.payload })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, recordId),
+        inArray(schema.events.type, ['repair.opened', 'repair.home_verified']),
+      ),
+    )
+    .orderBy(asc(schema.events.seq));
+  return rows.flatMap((row) => {
+    const id = (row.payload as { propertyId?: string }).propertyId;
+    return id ? [id] : [];
+  });
 }
 
 /**
@@ -131,20 +168,10 @@ export async function isRepairJob(scope: BusinessScope, jobId: string): Promise<
   if (!job) return false;
   if (job.tenant) return true;
   if (!job.record || !job.propertyId) return false;
-  // The record belongs to the home it was opened for: a job later placed at another address (a
-  // correction, a new projection) is that address's work until it is verified there.
-  const [opened] = await scope.tx
-    .select({ payload: schema.events.payload })
-    .from(schema.events)
-    .where(
-      and(
-        eq(schema.events.businessId, scope.businessId),
-        eq(schema.events.subjectId, job.record),
-        eq(schema.events.type, 'repair.opened'),
-      ),
-    );
-  const openedAt = (opened?.payload as { propertyId?: string } | undefined)?.propertyId;
-  return !openedAt || openedAt === job.propertyId;
+  // The record belongs to the home it was last verified for: a job later placed at another address
+  // (a correction, a new projection) is that address's work until it is verified there.
+  const verified = await verifiedHomes(scope, job.record);
+  return !verified.length || verified[verified.length - 1] === job.propertyId;
 }
 
 /** Whether a landlord's or tenant's job stands at a home they let: a tenant's report, or a landlord's home on their record. */

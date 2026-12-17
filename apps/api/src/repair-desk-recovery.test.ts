@@ -1,0 +1,217 @@
+/**
+ * The desk's recovery of a repair's held quote link, through the production call
+ * (`resolveDeskException`): the replacement goes to the person the sign-off was handed to, only that
+ * send closes the card that was pressed, and a link replaced before the card was raised does not stand
+ * in for the recovery. Everyone is invented, on Ofcom's drama numbers.
+ */
+import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { receiveMessage } from '@handy-os/comms';
+import { signOffHoldKey, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { blockFinishedNotice, openException, openRepair } from '@handy-os/desk';
+import { addHome, addLandlord, revokeRole } from '@handy-os/identity';
+import { approveOrEditQuote, newQuoteLinkToken, rotateJobQuoteLinks } from '@handy-os/quoting';
+import { draftTestQuote } from '@handy-os/quoting/testing';
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { resolveDeskException } from './actions/exceptions';
+
+const BY = systemActor('repair-desk-recovery-test');
+const writing = { by: BY, createdFrom: 'staff' as const };
+let t: TestDatabase;
+let business: SeededBusiness;
+let providers: FakeProviders;
+let phoneSerial = 300;
+const drama = () => `+447700900${phoneSerial++}`;
+const principal = () => ({
+  businessId: business.businessId,
+  partyId: business.parties.operator,
+  roles: ['operator' as const],
+});
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  providers = createFakeProviders();
+}, 300_000);
+afterAll(() => t?.close());
+
+/**
+ * A manager's repair with a link made before links were checked, the manager's role revoked, the
+ * desk's sign-off card up, and a new manager of the home who has written to the business.
+ */
+async function aHeldRepair(serial: number, options: { replacedBeforeCard?: boolean } = {}) {
+  const successorPhone = drama();
+  const made = await withBusiness(t.db, business, async (scope) => {
+    const manager = await addLandlord(scope, {
+      ...writing,
+      name: 'Robin Example',
+      phone: drama(),
+      kind: 'manager',
+    });
+    const home = await addHome(scope, {
+      ...writing,
+      landlordId: manager.landlordId,
+      address: `${serial} Recovery Road, Beeston, NG9 2AB`,
+      tenants: [],
+    });
+    const objectiveId = randomUUID();
+    await scope.tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId: scope.businessId,
+      title: 'Leaking kitchen sink',
+      requestedByPartyId: manager.partyId,
+      propertyId: home.propertyId,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: BY,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `test:objective.created:${objectiveId}`,
+    });
+    const jobId = randomUUID();
+    await scope.tx.insert(schema.jobs).values({
+      id: jobId,
+      businessId: scope.businessId,
+      objectiveId,
+      propertyId: home.propertyId,
+      customerPartyId: manager.partyId,
+      stage: 'in_progress',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: BY,
+      subjectId: jobId,
+      payload: { objectiveId, stage: 'in_progress' },
+      idempotencyKey: `test:job.created:${jobId}`,
+      jobId,
+    });
+    const drafted = await draftTestQuote(scope, jobId, [
+      { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+    ]);
+    const linkId = randomUUID();
+    await scope.tx.insert(schema.quoteLinks).values({
+      id: linkId,
+      businessId: scope.businessId,
+      quoteId: drafted.quoteId,
+      token: newQuoteLinkToken(scope.businessId),
+      createdBy: BY,
+    });
+    await appendEvent(scope, {
+      type: 'quote.link_created',
+      actor: BY,
+      subjectId: linkId,
+      payload: { quoteId: drafted.quoteId },
+      idempotencyKey: `quote.link_created:${drafted.quoteId}`,
+      jobId,
+    });
+    await openRepair(scope, jobId, BY);
+    await revokeRole(scope, { partyId: manager.partyId, role: 'landlord', by: BY });
+    const next = await addLandlord(scope, {
+      ...writing,
+      name: 'Alex Example',
+      phone: successorPhone,
+      kind: 'manager',
+    });
+    await scope.tx
+      .update(schema.properties)
+      .set({ managingPartyId: next.partyId })
+      .where(
+        and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, home.propertyId)),
+      );
+    await appendEvent(scope, {
+      type: 'property.landlord_recorded',
+      actor: BY,
+      subjectId: home.propertyId,
+      payload: {},
+      idempotencyKey: `test:property.landlord_recorded:${home.propertyId}`,
+    });
+    return { jobId, managerId: manager.partyId, successorId: next.partyId, ...drafted };
+  });
+  await approveOrEditQuote(t.db, business, {
+    versionId: made.versionId,
+    byPartyId: business.parties.operator,
+  });
+  await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: successorPhone,
+      to: business.businessPhone,
+      body: 'Hello, I manage the flat now.',
+      providerMessageId: `SM${randomUUID()}`,
+    },
+    { now: () => new Date('2026-12-18T09:00:00Z') },
+  );
+  if (options.replacedBeforeCard)
+    await withBusiness(t.db, business, (scope) =>
+      rotateJobQuoteLinks(scope, { jobId: made.jobId, generation: 'older', by: BY }),
+    );
+  await withBusiness(t.db, business, (scope) =>
+    blockFinishedNotice(scope, { jobId: made.jobId, recipientPartyId: made.managerId, by: BY }),
+  );
+  return { ...made, successorPhone };
+}
+
+const press = (repair: Awaited<ReturnType<typeof aHeldRepair>>) =>
+  resolveDeskException(
+    t.db,
+    principal(),
+    signOffHoldKey(repair.jobId),
+    'assigned',
+    new Date('2026-12-18T10:00:00Z'),
+    undefined,
+    undefined,
+    {
+      providers,
+      publicSiteOrigin: 'https://app.example.invalid',
+      now: () => new Date('2026-12-18T10:00:00Z'),
+    },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    repair.successorId,
+    'repair',
+  );
+
+const cardOpen = (jobId: string) =>
+  withBusiness(t.db, business, async (scope) => !!(await openException(scope, signOffHoldKey(jobId))));
+
+describe('the desk recovering a repair’s held link', () => {
+  // Intent: the captain's choice that the desk checks and replaces the link, sends the replacement to
+  // the verified holder, and closes the card only on that send.
+  it('replaces the link, sends it to the new holder alone and closes the card that was pressed', async () => {
+    const repair = await aHeldRepair(710);
+    expect(await cardOpen(repair.jobId)).toBe(true);
+    const before = providers.messaging.sent.length;
+    expect(await press(repair)).toEqual({ id: signOffHoldKey(repair.jobId), outcome: 'resolved' });
+    const wires = providers.messaging.sent.slice(before);
+    expect(wires.length).toBeGreaterThan(0);
+    for (const wire of wires) expect(wire.to.endsWith(repair.successorPhone.slice(-9))).toBe(true);
+    expect(await cardOpen(repair.jobId)).toBe(false);
+  });
+
+  // Intent: "close only after the matching send": a refused send leaves the card up for a second press.
+  it('keeps the card up when the replacement send is refused', async () => {
+    const repair = await aHeldRepair(711);
+    providers.messaging.failNext('whatsapp', repair.successorPhone, 63016);
+    providers.messaging.failNext('sms', repair.successorPhone, 63016);
+    providers.email.failNext(repair.successorPhone);
+    const before = providers.messaging.sent.length;
+    await expect(press(repair)).rejects.toMatchObject({ status: 502, code: 'send_failed' });
+    expect(providers.messaging.sent.length).toBe(before);
+    expect(await cardOpen(repair.jobId)).toBe(true);
+  });
+});

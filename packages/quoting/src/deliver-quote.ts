@@ -673,8 +673,10 @@ async function queueAfterReading(
           versionId: input.versionId,
           // A person's press keeps trying past recorded refusals, however long it waits to be read.
           ...(input.again ? { again: true as const } : {}),
+          // The retry goes to the same recipient: a sign-off holder is not the payer.
+          ...(input.toPartyId ? { toPartyId: input.toPartyId } : {}),
         },
-        dedupeKey: `quote.send_link:${input.versionId}:unread:${input.again ? 'again:' : ''}${runAt.toISOString()}`,
+        dedupeKey: `quote.send_link:${input.versionId}:unread:${input.again ? 'again:' : ''}${input.toPartyId ? `${input.toPartyId}:` : ''}${runAt.toISOString()}`,
         runAt,
       },
       now,
@@ -873,7 +875,9 @@ async function tryQuoteLink(
     )
       return null;
     // The home on a tenant's repair may no longer be the payer's: Ben's, with nothing sent.
-    if (!(await repairLandlordStands(scope, input.jobId))) {
+    // A verified holder who took the sign-off over is the home's holder now: the payer's tenancy no
+    // longer standing is why they hold it, and not a reason to send nothing.
+    if (recipientId === job.customerPartyId && !(await repairLandlordStands(scope, input.jobId))) {
       await raiseRepairHomeGone(scope, version, input.now);
       return null;
     }
@@ -979,6 +983,8 @@ async function tryQuoteLink(
         rules.quoteCallLine &&
         (await shownPrice(scope, version)).totalPence >= rules.callThresholdPence,
       customerPartyId: recipientId,
+      // Read with the token it names, so the send is keyed to the generation of the link it carries.
+      identity: await quoteSendIdentity(scope, input.quoteId, input.versionId),
       token: recipientToken,
       origin,
       name: customer?.name ?? '',
@@ -1006,9 +1012,7 @@ async function tryQuoteLink(
   if (prepared === 'unread') return 'unread';
   // A try still with its provider may yet reach her: another, on a channel under its own key, waits.
   // Asked only of a version that can still be sent, so the retry of one that cannot finishes.
-  const sendIdentity = await withBusiness(db, context, (scope) =>
-    quoteSendIdentity(scope, input.quoteId, input.versionId),
-  );
+  const sendIdentity = prepared.identity;
   const tries = await withBusiness(db, context, (scope) =>
     sendStatusesByKey(scope, quoteLinkSendKeys(sendIdentity)),
   );
@@ -1066,6 +1070,9 @@ async function tryQuoteLink(
     assertCurrent: async (scope: BusinessScope) => {
       const version = await loadQuoteVersion(scope, input.versionId);
       if (!version || version.status !== 'approved') throw new StaleQuoteScopeError(input.versionId);
+      // A link replaced since it was prepared is not the one this send is keyed to.
+      if ((await quoteSendIdentity(scope, input.quoteId, input.versionId)) !== prepared.identity)
+        throw new StaleQuoteScopeError(input.versionId);
       await assertQuoteScopeCurrent(scope, version, { answering: input.answering });
       if (
         version.approvedBy === 'agent:sku-auto-send' &&

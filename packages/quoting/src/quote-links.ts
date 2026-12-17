@@ -137,10 +137,10 @@ export async function createQuoteLink(
     .select({ id: quoteLinks.id, token: quoteLinks.token })
     .from(quoteLinks)
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.quoteId, quote.id)));
-  // A new link is classified when it is made, as a repair's or not, with two exceptions: a job that
-  // predates intake recording and is still unclear gets its first link unchecked (not held, not
-  // classified), and a link already held stays held. A link made before classification existed is
-  // held while `linkNeedsReview` says so, and `reissueHeldLink` checks and renews it on the desk's word.
+  // A new link is classified when it is made, as a repair's or not, except that a job that predates
+  // intake recording and is still unclear gets its first link unchecked (not classified). A link
+  // already held stays held, and a first link whose job `linkNeedsReview` says is unclear is held;
+  // `reissueHeldLink` checks and renews a held link on the desk's word.
   const repair = await isRepairJob(scope, quote.jobId);
   if (repair) await openRepair(scope, quote.jobId, input.by);
   if (held) {

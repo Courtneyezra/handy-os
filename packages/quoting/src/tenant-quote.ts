@@ -178,18 +178,34 @@ export function answersRepairPrice(
   return said.every((text) => fullPostcodesIn(text).every((postcode) => homes.has(postcode)));
 }
 
-/** When a version's price reached its landlord, read from the send itself, or null. */
-async function priceSentAt(scope: BusinessScope, versionId: string): Promise<Date | null> {
+/**
+ * When a version's price last reached this landlord, read from the sends themselves (any link the
+ * version has had), or null. The latest, so a replacement link sent to them restarts the chase as the
+ * reminder does; one sent to another holder of the sign-off is theirs to answer and counts for nothing here.
+ */
+async function priceSentAt(
+  scope: BusinessScope,
+  versionId: string,
+  landlordPartyId: string,
+): Promise<Date | null> {
+  let latest: Date | null = null;
   for (const key of await quoteVersionSendKeys(scope, [versionId])) {
     const sent = await sendResultOf(scope, key);
     if (sent?.outcome !== 'sent') continue;
     const [turn] = await scope.tx
-      .select({ at: schema.turns.occurredAt })
+      .select({ at: schema.turns.occurredAt, to: schema.conversations.partyId })
       .from(schema.turns)
+      .innerJoin(
+        schema.conversations,
+        and(
+          eq(schema.conversations.businessId, schema.turns.businessId),
+          eq(schema.conversations.id, schema.turns.conversationId),
+        ),
+      )
       .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, sent.turnId)));
-    if (turn) return turn.at;
+    if (turn?.to === landlordPartyId && (!latest || turn.at > latest)) latest = turn.at;
   }
-  return null;
+  return latest;
 }
 
 /** The repairs a landlord has been sent a price for and not booked, the newest first. */
@@ -229,7 +245,7 @@ export async function repairsAwaitingLandlord(
     const version = await lastSentQuote(scope, row.quoteId);
     if (!version) continue;
     if (!(await repairLandlordStands(scope, row.jobId))) continue;
-    const sentAt = await priceSentAt(scope, version.id);
+    const sentAt = await priceSentAt(scope, version.id, landlordPartyId);
     const chased =
       !!sentAt &&
       now.getTime() - sentAt.getTime() <= LANDLORD_REMINDERS_OVER_MS &&
@@ -269,7 +285,7 @@ export async function unansweredLandlordSince(
     );
   const due: number[] = [];
   for (const { versionId } of waiting) {
-    const sentAt = await priceSentAt(scope, versionId);
+    const sentAt = await priceSentAt(scope, versionId, landlordPartyId);
     if (!sentAt) continue;
     const at = nextMorningFollowUpDue(sentAt, firstFollowUpDue(sentAt, null)).getTime();
     if (at <= now.getTime()) due.push(at);

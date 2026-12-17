@@ -616,7 +616,12 @@ export async function landlordOwnJobOf(
   jobId: string,
 ): Promise<{ home: string } | null> {
   const [job] = await scope.tx
-    .select({ address: properties.address, postcode: properties.postcode })
+    .select({
+      address: properties.address,
+      postcode: properties.postcode,
+      createdAt: jobs.createdAt,
+      record: schema.repairs.id,
+    })
     .from(jobs)
     .innerJoin(
       landlords,
@@ -625,6 +630,10 @@ export async function landlordOwnJobOf(
     .innerJoin(
       properties,
       and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
+    )
+    .leftJoin(
+      schema.repairs,
+      and(eq(schema.repairs.businessId, jobs.businessId), eq(schema.repairs.jobId, jobs.id)),
     )
     .where(
       and(
@@ -651,7 +660,23 @@ export async function landlordOwnJobOf(
         ),
       ),
     );
-  return job ? { home: addressLine(job.address, job.postcode) } : null;
+  if (!job) return null;
+  // Once repairs are recorded at intake, a job made since is the landlord's own only with its
+  // record: a home merely suggested on a repeat enquiry is not one they have confirmed. A job made
+  // before then is told apart by the hold on unclear links, not here.
+  if (!job.record) {
+    const [started] = await scope.tx
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(
+        and(
+          eq(schema.settings.businessId, scope.businessId),
+          eq(schema.settings.key, 'repair.intake_started_at'),
+        ),
+      );
+    if (typeof started?.value === 'string' && job.createdAt >= new Date(started.value)) return null;
+  }
+  return { home: addressLine(job.address, job.postcode) };
 }
 
 /**

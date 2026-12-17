@@ -22,7 +22,15 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { addHome, addLandlord, addTenant, assignRole, repairAuthority, revokeRole } from '@handy-os/identity';
+import {
+  addHome,
+  addLandlord,
+  addTenant,
+  assignRole,
+  landlordOwnJobOf,
+  repairAuthority,
+  revokeRole,
+} from '@handy-os/identity';
 import { quoteLinkPath } from '@handy-os/contracts';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
@@ -44,6 +52,7 @@ import {
   findQuoteLinkForJob,
   newQuoteLinkToken,
   quoteSendIdentity,
+  repairsAwaitingLandlord,
   reissueHeldLink,
   rotateJobQuoteLinks,
 } from '@handy-os/quoting';
@@ -1022,6 +1031,20 @@ describe('which jobs are repairs', () => {
     },
   );
 
+  // Intent: the captain's choice to keep mere address suggestions out of the landlord's page: once
+  // repairs are recorded at intake, a landlord's job made since is theirs only with its record.
+  it.each([
+    ['made since intake recorded repairs, with no record', new Date('2099-01-01T00:00:00Z'), false, false],
+    ['made since intake recorded repairs, with its record', new Date('2099-01-01T00:00:00Z'), true, true],
+    ['from before intake recorded repairs, with no record', new Date('2026-06-01T00:00:00Z'), false, true],
+  ])('a landlord’s job %s is on their page: %s', async (_name, createdAt, record, onPage) => {
+    await as(a, (scope) => markRepairIntakeStarted(scope, BY));
+    const job = await aRepair(a);
+    await unset(job.jobId, { tenantPartyId: null, createdAt });
+    if (record) await as(a, (scope) => recordRepairAtIntake(scope, job.jobId, BY));
+    expect((await as(a, (scope) => landlordOwnJobOf(scope, job.jobId))) !== null).toBe(onPage);
+  });
+
   it('keeps counting a repair after its home has been handed to another manager', async () => {
     const repair = await aRepair(a);
     await unset(repair.jobId, { tenantPartyId: null });
@@ -1260,6 +1283,161 @@ describe('what a retained link may carry and what a record covers', () => {
       });
       expect(await isRepairJob(scope, repair.jobId)).toBe(false);
     });
+  });
+
+  // Intent: the captain's choice to finish the address corrections on the existing record: a job
+  // corrected to a second let home is a repair again once verified there, on the same record.
+  it('covers a job again once it is verified at a second home, on the same record', async () => {
+    const repair = await aRepair(a);
+    await as(a, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ tenantPartyId: null })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, repair.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: repair.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:second-home-untenanted:${repair.jobId}`,
+        jobId: repair.jobId,
+      });
+      const first = await openRepair(scope, repair.jobId, BY);
+      const [landlord] = await scope.tx
+        .select({ id: schema.landlords.id })
+        .from(schema.landlords)
+        .where(
+          and(
+            eq(schema.landlords.businessId, scope.businessId),
+            eq(schema.landlords.partyId, repair.managerId),
+          ),
+        );
+      const other = await addHome(scope, {
+        ...writing,
+        landlordId: landlord!.id,
+        address: `${serial++} Second Road, Beeston, NG9 2AC`,
+        tenants: [],
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId: other.propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, repair.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: repair.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:second-home-moved:${repair.jobId}`,
+        jobId: repair.jobId,
+      });
+      expect(await isRepairJob(scope, repair.jobId)).toBe(false);
+      await recordRepairAtIntake(scope, repair.jobId, BY);
+      expect(await isRepairJob(scope, repair.jobId)).toBe(true);
+      expect((await repairRecordOf(scope, repair.jobId))?.id).toBe(first.id);
+      // Verified again at the same home, nothing more is recorded.
+      await recordRepairAtIntake(scope, repair.jobId, BY);
+      expect(await isRepairJob(scope, repair.jobId)).toBe(true);
+    });
+  });
+
+  // Intent: the captain's choice to read replacement delivery on the existing send records: the chase of
+  // a landlord's price runs from the price's latest send to them, and a replacement sent to another
+  // holder of the sign-off neither starts it again nor ends it.
+  it('chases a landlord from the latest send to them, not from one made to the new holder', async () => {
+    const repair = await aRepair(a);
+    const successorPhone = drama();
+    const { quoteId, versionId, successorId } = await as(a, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'quoted', tenantDays: [{ day: '2026-12-20', slot: null }] })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, repair.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: repair.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:chase-staged:${repair.jobId}`,
+        jobId: repair.jobId,
+      });
+      await openRepair(scope, repair.jobId, BY);
+      const drafted = await draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      await createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY });
+      const next = await addLandlord(scope, {
+        ...writing,
+        name: 'Alex Example',
+        phone: successorPhone,
+        kind: 'manager',
+      });
+      return { quoteId: drafted.quoteId, versionId: drafted.versionId, successorId: next.partyId };
+    });
+    await approveOrEditQuote(t.db, a, { versionId, byPartyId: a.parties.operator });
+    const wrote = (from: string, at: string) =>
+      receiveMessage(
+        t.db,
+        a,
+        {
+          channel: 'whatsapp',
+          from,
+          to: a.businessPhone,
+          body: 'Hello.',
+          providerMessageId: `SM${randomUUID()}`,
+        },
+        { now: () => new Date(at) },
+      );
+    await wrote(repair.managerPhone, '2026-12-10T09:00:00Z');
+    const input = {
+      providers,
+      quoteId,
+      versionId,
+      jobId: repair.jobId,
+      publicSiteOrigin: 'https://app.example.invalid',
+    };
+    expect(
+      (await sendQuoteLinkAgain(t.db, a, { ...input, now: new Date('2026-12-10T10:00:00Z') })).outcome,
+    ).toBe('sent');
+    await as(a, async (scope) => {
+      await scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: successorId })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.landlord_recorded',
+        actor: BY,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:chase`,
+      });
+      await revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY });
+      await blockFinishedNotice(scope, { jobId: repair.jobId, recipientPartyId: repair.managerId, by: BY });
+      await handOffSignOff(scope, { jobId: repair.jobId, toPartyId: successorId, by: BY, keepHold: true });
+      await rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'chase', by: BY });
+    });
+    await wrote(successorPhone, '2026-12-12T09:00:00Z');
+    expect(
+      (
+        await sendQuoteLinkAgain(t.db, a, {
+          ...input,
+          toPartyId: successorId,
+          now: new Date('2026-12-12T10:00:00Z'),
+        })
+      ).outcome,
+    ).toBe('sent');
+    // Past the landlord's own chase, though the replacement to the new holder is recent.
+    const chased = (now: string) =>
+      as(a, async (scope) =>
+        (await repairsAwaitingLandlord(scope, repair.managerId, new Date(now))).find(
+          (row) => row.jobId === repair.jobId,
+        ),
+      );
+    expect((await chased('2026-12-11T10:00:00Z'))?.chased).toBe(true);
+    expect((await chased('2026-12-13T12:00:00Z'))?.chased).toBe(false);
   });
 
   // Intent: the captain's choice that the desk resends a verified replacement before booking, to the
