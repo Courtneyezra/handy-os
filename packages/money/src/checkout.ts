@@ -595,7 +595,10 @@ export async function settleCheckout(
     const [open] = await scope.tx
       .select({ id: checkouts.id, ref: checkouts.providerReference, status: checkouts.status })
       .from(checkouts)
-      .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, input.checkoutId)));
+      .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, input.checkoutId)))
+      // Locked, so that a concurrent copy of the same receipt reads the reference the first one bound
+      // and writes nothing: an update without its own event would fail the event guard.
+      .for('update');
     if (open && open.ref === null) {
       if (open.status === 'open' || open.status === 'failed')
         await recordPaymentRequested(scope, {
@@ -607,7 +610,8 @@ export async function settleCheckout(
         });
       else
         // A checkout that has closed or been replaced is not reopened and no payment is cancelled: the
-        // verified receipt takes the reference and settles through the unallocated rules below.
+        // verified receipt takes the reference and settles under the same rules as any receipt, which
+        // can still pay it if the money arrived while it stood, and otherwise holds it unallocated.
         await scope.tx
           .update(checkouts)
           .set({ provider: input.provider, providerReference: input.providerReference, payUrl: '' })

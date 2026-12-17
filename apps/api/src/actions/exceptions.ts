@@ -362,8 +362,9 @@ export async function resolveDeskException(
         if (error instanceof SignOffHandOffRefusedError) throw new DeskActionError(400, 'bad_request');
         throw error;
       });
-      // The verified customer is sent the replacement link by the desk's own press, never before it:
-      // a send of the retired link counts for nothing, and the outcome is the replacement's.
+      // The verified customer is sent the replacement link by the desk's own press, never before it.
+      // Send slots are still keyed by version, so a send already recorded for this version can answer
+      // for the replacement; the outcome shown is the delivery's own.
       const resend = resendFor.target;
       if (resend && delivery) {
         const sent = await sendQuoteLinkAgain(db, principal, {

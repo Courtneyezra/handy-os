@@ -185,7 +185,16 @@ export async function noteLetHomeWork(
     }
     if (!moved && job?.propertyId === file.letHome.propertyId) {
       // A home first guessed and now named by the customer is verified: the repair is recorded then.
-      if (home && letHomeNamed(saidSoFar(file), [home], false))
+      // Only from the same sender proof and intake stage as the first placement: a suggestion, or a
+      // message from an unverified identifier, never makes a durable repair.
+      if (
+        home &&
+        letHomeNamed(saidSoFar(file), [home], false) &&
+        UNQUOTED_STAGES.has(job.stage) &&
+        job.customerPartyId === partyId &&
+        (await knownLandlordOf(scope, partyId)) &&
+        (await provesLandlord(scope, input.turnId))
+      )
         await recordRepairAtIntake(scope, jobId, input.by);
       return false;
     }
