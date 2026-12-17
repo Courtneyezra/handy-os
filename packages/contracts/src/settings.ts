@@ -63,6 +63,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.rate_card': value('quoting'),
   'quoting.pay_tiers': value('quoting'),
   'quoting.drafter': value('quoting'),
+  'repair.intake_started_at': value('desk'),
   'quoting.auto_send.enabled': flag('desk'),
   'quoting.auto_send.max_value_pence': value('desk'),
   'quoting.auto_send.review_every': value('desk'),

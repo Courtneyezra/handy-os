@@ -37,7 +37,7 @@ import { EXTRAS_AFTER_PAYMENT_FOR, EXTRAS_FOR, GUARANTEE_FOR, pictureOf } from '
 import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds, resolveException } from './exceptions';
 import { draftRetriesOf, draftSuperseded, modelRetriesOf, releaseOvertakenFailures } from './model-retry';
-import { recordRepairAtIntake } from './repair-record';
+import { inheritRepairFrom, markRepairIntakeStarted } from './repair-record';
 import { transitionJobStage } from './transition';
 
 const { caseFiles, events, invoices, jobs, landlords, objectives } = schema;
@@ -707,7 +707,8 @@ export async function openEnquiryJob(
     jobId,
     partyId: enquiry.customerPartyId,
   });
-  if (previous?.propertyId) await recordRepairAtIntake(scope, jobId, enquiry.by);
+  await markRepairIntakeStarted(scope, enquiry.by);
+  if (previous?.propertyId) await inheritRepairFrom(scope, { jobId, fromJobId: previous.id, by: enquiry.by });
   return { jobId, objectiveId };
 }
 

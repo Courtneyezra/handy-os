@@ -15,7 +15,7 @@ import {
   type Actor,
   type RepairAction,
 } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { repairAuthority, repairAuthorityForSend } from '@handy-os/identity';
 import { and, eq, sql } from 'drizzle-orm';
 import { raiseException, resolveException } from './exceptions';
@@ -65,37 +65,85 @@ export async function openRepair(scope: BusinessScope, jobId: string, by: Actor)
   return row;
 }
 
+/** The setting that holds the moment this business first created work with repairs recorded at intake. */
+export const REPAIR_INTAKE_STARTED_KEY = 'repair.intake_started_at';
+
 /**
- * Records the repair when work is placed at a home: a tenant's report, or a landlord's or manager's
- * own work at a home they keep, whose record is what tells a let home from one they live in (L6).
- * Called where a job gets its home, so the record exists before any link can leave and a later
- * change of who holds the home does not decide it. Work that is neither is left as an ordinary quote.
+ * Notes, once, that this business now records repairs where work is placed. Every route that creates
+ * a job or places one at a home calls it, so the moment is the first work made by this code and no
+ * earlier; a job made before it is one whose repair could not have been recorded.
  */
-export async function recordRepairAtIntake(scope: BusinessScope, jobId: string, by: Actor): Promise<void> {
-  if (await isRepairJob(scope, jobId)) await openRepair(scope, jobId, by);
+export async function markRepairIntakeStarted(scope: BusinessScope, by: Actor): Promise<void> {
+  // Serialised so two first jobs do not both insert the setting.
+  await scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${scope.businessId + ':' + REPAIR_INTAKE_STARTED_KEY}))`,
+  );
+  if (await repairIntakeStartedAt(scope)) return;
+  await writeSetting(scope, { key: REPAIR_INTAKE_STARTED_KEY, value: new Date().toISOString(), by });
+}
+
+/** When repairs began to be recorded at intake, or null while no work has been made since. */
+export async function repairIntakeStartedAt(scope: BusinessScope): Promise<Date | null> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(
+        eq(schema.settings.businessId, scope.businessId),
+        eq(schema.settings.key, REPAIR_INTAKE_STARTED_KEY),
+      ),
+    );
+  return typeof row?.value === 'string' ? new Date(row.value) : null;
 }
 
 /**
- * Whether a job is a repair the contract covers: one a tenant reported, one that already has its
- * record, or work a landlord asked for at a home they hold, which is how the landlord's quote page
- * already tells a let home's repair from an enquiry (`landlordOwnJobOf`, L6). The record is what keeps
- * a repair covered once the home changes hands, so it is opened when the link is made; a link made
- * before records existed is covered from its first use, and cannot be told from an ordinary quote
- * once its home has changed hands unopened.
+ * Records the repair for work verified to be at a let home: the caller has established it (a tenant's
+ * report, a landlord's request through their own account, or a customer who named the home in chat).
+ * Called where a job gets its home, so the record exists before any link can leave and a later
+ * change of who holds the home does not decide it. An address that was only suggested is never
+ * passed here, so work at a home they live in stays an ordinary quote (L6).
+ */
+export async function recordRepairAtIntake(scope: BusinessScope, jobId: string, by: Actor): Promise<void> {
+  await markRepairIntakeStarted(scope, by);
+  if (await atLetHome(scope, jobId)) await openRepair(scope, jobId, by);
+}
+
+/** A repeat job inherits the repair of the job it repeats, never a home it only shares. */
+export async function inheritRepairFrom(
+  scope: BusinessScope,
+  input: { jobId: string; fromJobId: string; by: Actor },
+): Promise<void> {
+  if (await repairRecordOf(scope, input.fromJobId)) await openRepair(scope, input.jobId, input.by);
+}
+
+/**
+ * Whether a job is a repair the contract covers: one a tenant reported, or one that has its record
+ * at a home. The record comes only from verified intake (`recordRepairAtIntake`), never from who
+ * holds the home today, so work at a home someone lives in stays an ordinary quote and a repair
+ * stays covered once its home has changed hands. A job from before records existed has neither, and
+ * is told apart by the hold on unclear links (`linkNeedsReview`).
  */
 export async function isRepairJob(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ tenant: jobs.tenantPartyId, record: repairs.id, propertyId: jobs.propertyId })
+    .from(jobs)
+    .leftJoin(repairs, and(eq(repairs.businessId, jobs.businessId), eq(repairs.jobId, jobs.id)))
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  // A job taken off its home (the customer said the work is at their own) is no longer a repair.
+  return !!job && !!(job.tenant || (job.record && job.propertyId));
+}
+
+/** Whether a landlord's or tenant's job stands at a home they let: a tenant's report, or a landlord's home on their record. */
+async function atLetHome(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
     .select({
       tenant: jobs.tenantPartyId,
       landlord: schema.landlords.partyId,
       managing: properties.managingPartyId,
       owner: properties.ownerPartyId,
-      record: repairs.id,
-      propertyId: jobs.propertyId,
     })
     .from(jobs)
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
-    .leftJoin(repairs, and(eq(repairs.businessId, jobs.businessId), eq(repairs.jobId, jobs.id)))
     .leftJoin(
       schema.landlords,
       and(
@@ -104,12 +152,13 @@ export async function isRepairJob(scope: BusinessScope, jobId: string): Promise<
       ),
     )
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  if (!job) return false;
-  return !!(
-    job.tenant ||
-    // A job taken off its home (the customer said the work is at their own) is no longer a repair.
-    (job.record && job.propertyId) ||
-    (job.landlord && (job.managing === job.landlord || (job.managing === null && job.owner === job.landlord)))
+  return (
+    !!job &&
+    !!(
+      job.tenant ||
+      (job.landlord &&
+        (job.managing === job.landlord || (job.managing === null && job.owner === job.landlord)))
+    )
   );
 }
 
@@ -215,8 +264,6 @@ async function linkMayActWith(
 ): Promise<boolean> {
   if (await linkNeedsReview(scope, jobId)) return false;
   if (!(await isRepairJob(scope, jobId))) return true;
-  // A new link has its record from `createQuoteLink`. Only a link made before records existed is
-  // opened here, and then only if `isRepairJob` still sees a repair in today's holder of the home.
   const record = await openRepair(scope, jobId, systemActor('repair_record'));
   // A desk-owned sign-off is no customer's to give. After a hand-off every live link was made for a
   // successor, so once the desk has taken the sign-off back none of them acts as the payer, who

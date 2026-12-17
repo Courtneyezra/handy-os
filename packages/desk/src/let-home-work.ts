@@ -133,11 +133,16 @@ export function letHomeNamed(said: string, letHomes: readonly LetHome[], onlyHom
   return letHomes[0]!;
 }
 
-const saidSoFar = (file: CaseFile): string =>
-  file.turns
-    .filter((turn) => turn.direction === 'inbound')
-    .map((turn) => turn.body)
-    .join('\n');
+/**
+ * What they have written from an identifier that proves who they are. A case can hold earlier words
+ * from one that does not (a web form can type any address), and those never name a home.
+ */
+async function saidSoFar(scope: BusinessScope, file: CaseFile): Promise<string> {
+  const proven: string[] = [];
+  for (const turn of file.turns)
+    if (turn.direction === 'inbound' && (await provesLandlord(scope, turn.id))) proven.push(turn.body);
+  return proven.join('\n');
+}
 
 /**
  * Bring a landlord's new piece of work in step with the home it is at: the job's property, the
@@ -152,6 +157,7 @@ export async function noteLetHomeWork(
   input: { turnId: string; by: Actor; now: Date },
 ): Promise<boolean> {
   const { file, partyId, jobId } = held;
+  const provenWords = await saidSoFar(scope, file);
   const party = file.parties.find((p) => p.personId === partyId);
   if (!party || NOT_LANDLORDS.has(party.role) || file.landlordAccount || !jobId) return false;
   const { jobs } = schema;
@@ -171,8 +177,8 @@ export async function noteLetHomeWork(
       !moved &&
       job?.propertyId === home.propertyId &&
       UNQUOTED_STAGES.has(job.stage) &&
-      !letHomeNamed(saidSoFar(file), [home], false) &&
-      ELSEWHERE.test(wordsOf(saidSoFar(file)).join(' '))
+      !letHomeNamed(provenWords, [home], false) &&
+      ELSEWHERE.test(wordsOf(provenWords).join(' '))
     ) {
       await leaveHome(scope, { jobId, propertyId: home.propertyId, by: input.by });
       file.facts = file.facts.filter(
@@ -189,7 +195,7 @@ export async function noteLetHomeWork(
       // message from an unverified identifier, never makes a durable repair.
       if (
         home &&
-        letHomeNamed(saidSoFar(file), [home], false) &&
+        letHomeNamed(provenWords, [home], false) &&
         UNQUOTED_STAGES.has(job.stage) &&
         job.customerPartyId === partyId &&
         (await knownLandlordOf(scope, partyId)) &&
@@ -211,14 +217,14 @@ export async function noteLetHomeWork(
   if (!letHomes.length) return false;
   const onlyHome =
     (await homesOf(scope, partyId)).length === 1 && !(await liveTenanciesOf(scope, partyId)).length;
-  const home = letHomeNamed(saidSoFar(file), letHomes, onlyHome);
+  const home = letHomeNamed(provenWords, letHomes, onlyHome);
   if (!home) return false;
   // A postcode they gave themselves for another place stands over the home.
   const saidPostcode = located ? fullPostcodeIn(located.value) : null;
   if (saidPostcode && saidPostcode !== fullPostcodeIn(home.postcode)) return false;
   // The repair is recorded only when they named the home; the only let home taken as a guess is
   // placed but not recorded, so a correction leaves nothing behind.
-  const named = !!letHomeNamed(saidSoFar(file), [home], false);
+  const named = !!letHomeNamed(provenWords, [home], false);
   await placeAtHome(scope, {
     jobId,
     partyId,

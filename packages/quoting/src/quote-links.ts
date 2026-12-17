@@ -19,19 +19,14 @@ import {
   linkIsFor,
   linkNeedsReview,
   openRepair,
+  repairIntakeStartedAt,
   quoteHeldForPerson,
   repairRecordOf,
 } from '@handy-os/desk';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { awaitsRelease } from './review';
 
 const { jobs, quoteLinks, quotePriceLocks, quotes } = schema;
-
-/**
- * Where no link has been classified yet, jobs made from this day have their repair recorded where the
- * work is placed at a let home. Once a link is classified, that moment is the boundary instead.
- */
-const REPAIR_INTAKE_RECORDED_FROM = new Date('2026-12-01T00:00:00Z');
 
 /** The bytes of the random part of a token: 96 bits. */
 const SECRET_BYTES = 12;
@@ -194,10 +189,10 @@ export async function createQuoteLink(
 }
 
 /**
- * Whether the job was made before repairs were recorded at intake, when a repair at a home that has
- * since changed hands cannot be told from an ordinary quote. Intake started where the business first
- * classified a link, which this same change introduced; until it has, `REPAIR_INTAKE_RECORDED_FROM`
- * stands in. A job made before that moment is unclear, so its first link is held.
+ * Whether the job was made before this business recorded repairs at intake, when a repair at a home
+ * that has since changed hands cannot be told from an ordinary quote. The start is the moment the first
+ * work was made by code that records them (`markRepairIntakeStarted`); until then no job is known to
+ * have been recorded, so each counts as older and, if unclear, is held.
  */
 async function jobPredatesIntake(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
@@ -205,14 +200,8 @@ async function jobPredatesIntake(scope: BusinessScope, jobId: string): Promise<b
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job) return false;
-  const [first] = await scope.tx
-    .select({ at: sql<Date | null>`min(${schema.events.recordedAt})` })
-    .from(schema.events)
-    .where(
-      and(eq(schema.events.businessId, scope.businessId), eq(schema.events.type, 'quote.link_classified')),
-    );
-  const from = first?.at ? new Date(first.at) : REPAIR_INTAKE_RECORDED_FROM;
-  return job.createdAt < from;
+  const from = await repairIntakeStartedAt(scope);
+  return !from || job.createdAt < from;
 }
 
 /** The token when the job's customer may be given it, otherwise null. */

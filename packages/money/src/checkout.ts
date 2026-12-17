@@ -592,30 +592,42 @@ export async function settleCheckout(
   // A charge the provider accepted but whose answer was lost has no reference on its checkout: the
   // checkout it names takes the reference now, once, and settles as any payment does.
   if (!checkout && input.checkoutId) {
-    const [open] = await scope.tx
-      .select({ id: checkouts.id, ref: checkouts.providerReference, status: checkouts.status })
+    // The job is locked before the checkout, as everywhere else a payment settles, then the checkout:
+    // a concurrent copy of the same receipt waits here and reads the reference the first one bound.
+    const [named] = await scope.tx
+      .select({ jobId: checkouts.jobId })
       .from(checkouts)
-      .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, input.checkoutId)))
-      // Locked, so that a concurrent copy of the same receipt reads the reference the first one bound
-      // and writes nothing: an update without its own event would fail the event guard.
-      .for('update');
-    if (open && open.ref === null) {
-      if (open.status === 'open' || open.status === 'failed')
-        await recordPaymentRequested(scope, {
-          checkoutId: open.id,
-          provider: input.provider,
-          providerReference: input.providerReference,
-          payUrl: '',
-          by: input.by,
-        });
-      else
-        // A checkout that has closed or been replaced is not reopened and no payment is cancelled: the
-        // verified receipt takes the reference and settles under the same rules as any receipt, which
-        // can still pay it if the money arrived while it stood, and otherwise holds it unallocated.
-        await scope.tx
-          .update(checkouts)
-          .set({ provider: input.provider, providerReference: input.providerReference, payUrl: '' })
-          .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, open.id)));
+      .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, input.checkoutId)));
+    if (named) {
+      await scope.tx
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, named.jobId)))
+        .for('no key update');
+      const [open] = await scope.tx
+        .select({ id: checkouts.id, ref: checkouts.providerReference, status: checkouts.status })
+        .from(checkouts)
+        .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, input.checkoutId)))
+        .for('update');
+      if (open && open.ref === null) {
+        if (open.status === 'open' || open.status === 'failed')
+          await recordPaymentRequested(scope, {
+            checkoutId: open.id,
+            provider: input.provider,
+            providerReference: input.providerReference,
+            payUrl: '',
+            by: input.by,
+          });
+        else
+          // A checkout that has closed or been replaced is not reopened and no payment is cancelled: the
+          // verified receipt takes the reference and settles under the same rules as any receipt, which
+          // can still pay it if the money arrived while it stood, and otherwise holds it unallocated.
+          await scope.tx
+            .update(checkouts)
+            .set({ provider: input.provider, providerReference: input.providerReference, payUrl: '' })
+            .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, open.id)));
+      }
+      // A reference an earlier copy of this receipt bound is read, not written again.
       checkout = await byPayment(scope, input.provider, input.providerReference);
     }
   }
