@@ -1,3 +1,0 @@
-ALTER TABLE "landlords" ADD COLUMN "marketing_consent_identifier_id" uuid;--> statement-breakpoint
-ALTER TABLE "landlords" ADD COLUMN "marketing_consent_asked_at" timestamp with time zone;--> statement-breakpoint
-ALTER TABLE "landlords" ADD CONSTRAINT "landlords_marketing_identifier_fk" FOREIGN KEY ("business_id","marketing_consent_identifier_id") REFERENCES "public"."party_identifiers"("business_id","id") ON DELETE no action ON UPDATE no action;
