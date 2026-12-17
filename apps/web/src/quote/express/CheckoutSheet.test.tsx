@@ -357,7 +357,11 @@ describe('no press does nothing', () => {
     fireEvent.click(book);
     await screen.findByRole('dialog', { name: 'Book your visit' });
     await waitFor(() => expect(footerSum()).toContain('£71'));
-    await waitFor(() => expect(wallet.handlers).toBeTruthy());
+    // The wallet is the footer's own button, not parked offscreen, before its handlers are used.
+    await waitFor(() =>
+      expect(within(footer()).getByRole('button', { name: 'Pay by card instead' })).toBeVisible(),
+    );
+    expect(footerButton()).toBeNull();
     act(() => {
       wallet.handlers!.onClick('apple');
     });

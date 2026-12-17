@@ -803,6 +803,7 @@ describe('once the instant price is paid, the booked page words the day booked',
     );
     const landlords = await screen.findByRole('region', { name: /^You’re booked/ });
     expect(landlords).not.toHaveTextContent(CANCELLATION_PERIOD_TITLE);
+    expect(landlords).not.toHaveTextContent(CANCELLATION_PERIOD_DETAIL);
   });
 
   it('says within 48 hours for a Priority booking', async () => {
