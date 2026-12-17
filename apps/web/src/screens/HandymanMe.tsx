@@ -79,6 +79,13 @@ const STRATEGY_RULE: Record<string, string> = {
   as_built: 'the nearest handyman who is free.',
 };
 
+/** The hand-back time as he reads it: an hour, 90 minutes, two hours. */
+function handBackWords(minutes: number): string {
+  if (minutes === 60) return 'hour';
+  if (minutes % 60 === 0) return `${minutes / 60} hours`;
+  return `${minutes} minutes`;
+}
+
 function JobGuide() {
   const work = useRoute('handymanWork', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const guide = work.data?.jobGuide;
@@ -90,8 +97,9 @@ function JobGuide() {
       </summary>
       <p>
         Handy offers you a job; it never orders you to take it. You may hand a booked job back with no reason
-        in the hour after a payment books it for you, or after Handy moves a job to you because another
-        handyman is off sick. A rule that lifts a small lone visit to £75 is planned and is not in force yet.
+        in the {handBackWords(guide.handBackMinutes)} after a payment books it for you, or after Handy moves a
+        job to you because another handyman is off sick. A rule that lifts a small lone visit to £75 is
+        planned and is not in force yet.
       </p>
       <p>
         When more than one of you could take a job, Handy offers it first to the one it suits best by this
@@ -103,8 +111,8 @@ function JobGuide() {
       </p>
       <p>
         {guide.lateHandback === 'last_in_line'
-          ? 'Handing a job back inside 48 hours of the visit, other than within the free hour you get when a booking is made for you, puts you last in line for new jobs for 7 days. You can still book and claim jobs.'
-          : 'Handing a job back inside 48 hours of the visit, other than within the free hour you get when a booking is made for you, bars you from claiming new jobs for 7 days.'}
+          ? `Handing a job back inside 48 hours of the visit, other than within the free ${handBackWords(guide.handBackMinutes)} you get when a booking is made for you, puts you last in line for new jobs for 7 days. You can still book and claim jobs.`
+          : `Handing a job back inside 48 hours of the visit, other than within the free ${handBackWords(guide.handBackMinutes)} you get when a booking is made for you, bars you from claiming new jobs for 7 days.`}
       </p>
     </details>
   );

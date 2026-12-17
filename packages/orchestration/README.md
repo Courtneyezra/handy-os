@@ -119,7 +119,7 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   count. Anything else that moves the claim voids a waiting ask. Proved by
   `apps/api/src/picks-journeys.test.ts` ("a free time inside 48 hours").
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
-  goes back up urgent; inside 48 hours he is barred from claiming for a week (`dropClaim`).
+  goes back up urgent; inside 48 hours his penalty is `allocation.late_handback`: last in line for 7 days and still bookable, or barred from claiming for a week (`dropClaim`). The free time is `picks.hand_back_minutes`, also given to a sick-day replacement.
   `dropped-claim`. A job given back after he tapped on my way or arrived stays in progress without
   his tap (`job.progress_cleared`): another handyman's claim, Ben's assign from its card or Ben's
   placement gives it to someone else, who taps on my way and arrived for himself. A job he has marked

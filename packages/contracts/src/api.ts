@@ -588,6 +588,8 @@ export const HandymanWorkView = z.object({
     .object({
       strategy: z.enum(ALLOCATION_STRATEGY_NAMES),
       headStartMinutes: z.number().int().nonnegative(),
+      /** The hand-back time a booking is made with (`picks.hand_back_minutes`), in whole minutes. */
+      handBackMinutes: z.number().int().positive(),
       lateHandback: z.enum(['last_in_line', 'bar']),
     })
     .optional(),

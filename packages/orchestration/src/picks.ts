@@ -29,9 +29,11 @@
  *   GAPS          a handyman with a free time that starts within `GAP_NOTICE_HOURS` may ask a flexible
  *                 booking's customer whether they want it (`./gaps`); only their yes moves it.
  *                 Anything else that changes the claim's holder or status voids the ask (`setClaim`).
- *   DROPS         a job handed back in his time goes back up with no bar. Otherwise a job given back
- *                 inside 48 hours of its start bars him from claiming for a week; it goes back up
- *                 as urgent and Ben is alerted.
+ *   DROPS         a job handed back in his time (`picks.hand_back_minutes`, fixed on the claim when
+ *                 the booking is made, for a paid booking or a sick-day cover) goes back up with no
+ *                 penalty. Otherwise a job given back inside 48 hours of its start goes back up as
+ *                 urgent and Ben is alerted, and `allocation.late_handback` sets his penalty: last in
+ *                 line for 7 days with the packer on (still bookable), or barred for a week.
  *   NO PRICE      a price page that goes out with nothing to book (guide range only) is Ben's at once.
  *   ON RECORD     handymen no longer name their own price. The offers already made stay in
  *                 `job_offers`; one still standing lapses at its 24 hours and frees his day
