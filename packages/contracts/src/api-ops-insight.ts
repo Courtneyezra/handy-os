@@ -78,13 +78,15 @@ export const OpsMetricsView = z.object({
   allocation: z
     .object({
       strategy: z.string(),
+      aimPence: z.number().optional(),
       measures: z.array(
         z.object({
           key: z.string(),
           label: z.string(),
           value: z.number().nullable(),
-          unit: z.enum(['hours', 'days', 'jobs']),
+          unit: z.enum(['pence', 'days', 'jobs', 'minutes']),
           jobIds: z.array(z.string()),
+          note: z.string().nullable().optional(),
         }),
       ),
     })

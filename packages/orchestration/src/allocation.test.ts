@@ -12,18 +12,21 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { credit, debit, postEntry } from '@handy-os/money';
 import { confirmBooking, holdSlot, loadJobBooking, setTypedDay, type LatLng } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lastAtProperty, packedOrder } from './allocation';
+import { orderPlacesByStrategy } from './picks';
 import { allocationWeek } from './allocation-week';
 import { runDayMove } from './day-move';
 import { suggestPackedTierDays } from './quote-visit';
-import { loadFlexConfig } from '@handy-os/quoting';
+import { flexDaysOf, loadFlexConfig } from '@handy-os/quoting';
 import { readHandBackMinutes, setAllocationSetting } from './settings';
 import {
   barredUntil,
   choosePicksAlerts,
+  dropClaim,
   handOnShutDay,
   holdClaimDay,
   leadOf,
@@ -486,6 +489,28 @@ describe('a handyman shutting a booked day', () => {
     expect(booking?.firstDay).toBe('2026-11-19');
   });
 
+  // Intent: plan card "give all replacements the penalty-free hour": a desk-made booking has no Feed record.
+  it('gives a replacement of a booking with no claim the hour to hand it back on the same day', async () => {
+    await strategy('full_days');
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    await lead(jobId, people.bea, { day: '2026-12-03', slot: 'pm' });
+    await shut(people.bea, '2026-12-03');
+    expect(await inBusiness((scope) => handOnShutDay(scope, jobId, NOW))).toEqual({
+      kind: 'moved',
+      partyId: people.ann,
+    });
+    const handedBack = await inBusiness((scope) =>
+      dropClaim(scope, { jobId, contractorPartyId: people.ann }, new Date(NOW.getTime() + 10 * 60_000)),
+    );
+    // Inside the free hour: no bar, and the job is up to claim again on its own date.
+    expect(handedBack.barredUntil).toBeNull();
+    const [reopened] = await t.db
+      .select({ status: schema.jobClaims.status, day: schema.jobClaims.day, slot: schema.jobClaims.slot })
+      .from(schema.jobClaims)
+      .where(eq(schema.jobClaims.id, handedBack.claimId));
+    expect(reopened).toEqual({ status: 'open', day: '2026-12-03', slot: 'pm' });
+  });
+
   it('leaves a replayed clash alone once his diary can take the day again', async () => {
     await strategy('full_days');
     const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
@@ -541,37 +566,142 @@ describe('a handyman shutting a booked day', () => {
   });
 });
 
-// Intent: HAO-876 plan card, the founder's week: counts under the strategy in force, each opening its jobs.
+// Intent: HAO-876 plan card, the founder's week: the approved measures of the days worked, each with the jobs
+// counted, read from payout statements, never estimated, under the strategy standing at the week's end.
 describe('the allocation week', () => {
-  it('counts the booked hours and days to the visit of the week, naming the strategy and the jobs', async () => {
+  const WEEK = { start: new Date('2027-03-01T00:00:00Z'), end: new Date('2027-03-08T00:00:00Z') };
+  const statement = (jobId: string, partyId: string, netPence: number) =>
+    inBusiness(async (scope) => {
+      const { entryId } = await postEntry(scope, {
+        kind: 'contractor_payout_due',
+        jobId,
+        occurredAt: NOW,
+        postings: [debit('subcontract_labour', netPence), credit('contractor_payable', netPence, partyId)],
+        by: BY,
+        idempotencyKey: `allocation-test:due:${jobId}`,
+      });
+      const id = randomUUID();
+      await scope.tx.insert(schema.payouts).values({
+        id,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: partyId,
+        statementNumber: Math.floor(Math.random() * 1_000_000) + 1,
+        labourPence: netPence,
+        materialsPence: 0,
+        cisInScope: false,
+        cisStatus: 'unverified',
+        cisDeductionBps: 0,
+        cisDeductionPence: 0,
+        selfBilled: false,
+        vatPence: 0,
+        reverseCharge: false,
+        reverseChargeVatPence: 0,
+        netPence,
+        vatRateBps: 2000,
+        issuer: {} as never,
+        subcontractor: {} as never,
+        signedOffAt: NOW,
+        dueEntryId: entryId,
+      });
+      await appendEvent(scope, {
+        type: 'payout.approved',
+        actor: BY,
+        subjectId: id,
+        payload: {
+          jobId,
+          contractorPartyId: partyId,
+          labourPence: netPence,
+          materialsPence: 0,
+          cisDeductionPence: 0,
+          vatPence: 0,
+          netPence,
+        },
+        idempotencyKey: `allocation-test:payout:${id}`,
+        occurredAt: NOW,
+        jobId,
+        partyId,
+      });
+    });
+
+  it('reads pay, small lone visits and lag from the days worked, and leaves a day with no statement out', async () => {
     await strategy('full_days');
-    const week = await inBusiness((scope) =>
-      allocationWeek(
-        scope,
-        { start: new Date(NOW.getTime() - 24 * 3_600_000), end: new Date(NOW.getTime() + 24 * 3_600_000) },
-        NOW,
-      ),
-    );
+    const annAm = await jobAt(TEST_CENTRE, 'NG1 1AA');
+    const annPm = await jobAt(TEST_CENTRE, 'NG1 1AB');
+    const bea = await jobAt(SHERWOOD, 'NG5 1AC', 90);
+    const annUnpaid = await jobAt(TEST_CENTRE, 'NG1 1AD');
+    await lead(annAm, people.ann, { day: '2027-03-02', slot: 'am' });
+    await lead(annPm, people.ann, { day: '2027-03-02', slot: 'pm' });
+    await lead(bea, people.bea, { day: '2027-03-03', slot: 'am' });
+    await lead(annUnpaid, people.ann, { day: '2027-03-04', slot: 'am' });
+    await statement(annAm, people.ann, 9_000);
+    await statement(annPm, people.ann, 7_000);
+    await statement(bea, people.bea, 5_000);
+    const week = await inBusiness((scope) => allocationWeek(scope, WEEK, NOW));
+    const by = (key: string) => week.measures.find((m) => m.key === key)!;
     expect(week.strategy).toBe('full_days');
-    const hours = week.measures.find((m) => m.key === 'booked_hours_per_day')!;
-    // Bea's 90-minute Sherwood job and the jobs the tests above booked, each handyman day counted once.
-    expect(hours.value).toBeGreaterThan(0);
-    expect(hours.jobIds.length).toBeGreaterThan(0);
-    expect(week.measures.map((m) => m.key)).toEqual([
-      'booked_hours_per_day',
-      'days_to_first_date',
-      'longest_without_a_job',
-      'nobody_could_take',
-      'handed_back',
-    ]);
-    const empty = await inBusiness((scope) =>
+    // Ann's 02 March (£160) and Bea's 03 March (£50), each handyman day once: £105 on average.
+    expect(by('pay_per_handyman_day')).toMatchObject({ value: 10_500, unit: 'pence' });
+    expect(by('pay_per_handyman_day').jobIds.sort()).toEqual([annAm, annPm, bea].sort());
+    expect(by('pay_per_handyman_day').note).toBe('1 of 3 days have no payout statement yet.');
+    // Bea's 60-minute booking is the only job of her day; Ann's unpaid day is also a lone job.
+    expect(by('small_lone_visits')).toMatchObject({ value: 2, unit: 'jobs' });
+    expect(by('small_lone_visits').jobIds.sort()).toEqual([bea, annUnpaid].sort());
+    // Bea has the lowest weekly pay of those measured.
+    expect(by('lowest_weekly_pay')).toMatchObject({ value: 5_000, jobIds: [bea] });
+    // Never an estimate: drive minutes are not kept after the visit.
+    expect(by('drive_minutes').value).toBeNull();
+    expect(by('drive_minutes').note).toMatch(/Not measured/);
+    // Payment on 9 November, visits on 2, 3 and 4 March: the lag is a number of days, not null.
+    expect(by('days_to_first_date').value).toBeGreaterThan(100);
+  });
+
+  it('names the strategy that stood at the end of the week and leaves an empty week null', async () => {
+    const early = await inBusiness((scope) =>
       allocationWeek(
         scope,
         { start: new Date('2020-01-01T00:00:00Z'), end: new Date('2020-01-08T00:00:00Z') },
         NOW,
       ),
     );
-    expect(empty.measures.find((m) => m.key === 'booked_hours_per_day')!.value).toBeNull();
+    expect(early.strategy).toBe('as_built');
+    for (const key of ['pay_per_handyman_day', 'days_to_first_date', 'lowest_weekly_pay'])
+      expect(early.measures.find((m) => m.key === key)!.value).toBeNull();
+    expect(early.measures.find((m) => m.key === 'pay_per_handyman_day')!.note).toBe(
+      'No handyman day worked this week.',
+    );
+  });
+});
+
+// Intent: HAO-876 plan card, Priority and Pick your day: the strategy's order places the customer's choice among
+// the days she was offered, never a day she did not choose, and an edit keeps whom a day was priced for.
+describe('the strategy order for a booking at once', () => {
+  const places = [
+    { day: '2026-11-18', slot: 'pm' as const },
+    { day: THURSDAY, slot: 'pm' as const },
+  ];
+  it('puts the day the packer prefers first under full_days and leaves the order as built when off', async () => {
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    await strategy('as_built');
+    const off = await inBusiness((scope) => orderPlacesByStrategy(scope, jobId, places, NOW));
+    expect(off.map((p) => p.day)).toEqual(['2026-11-18', THURSDAY]);
+    await strategy('full_days');
+    const on = await inBusiness((scope) => orderPlacesByStrategy(scope, jobId, places, NOW));
+    // Bea already works Sherwood that Thursday, a few hundred metres away: the day filled first.
+    expect(on.map((p) => p.day)).toEqual([THURSDAY, '2026-11-18']);
+    expect(on).toHaveLength(2);
+  });
+
+  it('keeps whom each offered day was priced for when a stored version is read back', () => {
+    const stored = {
+      tiers: [
+        {
+          tier: 'pick_a_day',
+          days: [{ date: THURSDAY, routeReason: 'near', handyman: people.bea }],
+        },
+      ],
+    };
+    expect(flexDaysOf(stored)?.pick_a_day?.[0]).toMatchObject({ date: THURSDAY, handyman: people.bea });
   });
 });
 
