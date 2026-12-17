@@ -3,7 +3,7 @@
 import { webcrypto } from 'node:crypto';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { pathOf } from '../api/client';
 import { handymanQuote, job, meAs, minutesAgo, sheet, trail } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
@@ -375,6 +375,76 @@ describe('the job sheet', () => {
     expect(document.body).not.toHaveTextContent('3 Example Road');
   });
 
+  // HAO-965: the allocated handyman sees the quote the customer accepted, as the approved plan sets out.
+  const line = {
+    lineKey: 'line_1',
+    description: 'Put up three shelves',
+    minutes: 90,
+    included: ['Fix three shelves to the wall'],
+    notIncluded: ['Painting the wall'],
+    supply: 'Customer supplies: shelves',
+    checkOnArrival: ['Is the wall plasterboard?'],
+  };
+  const openAgreed = (agreed: NonNullable<ReturnType<typeof sheet>['agreed']>) =>
+    renderApp({
+      at,
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...answer(
+          'jobSheet',
+          sheet({
+            agreed,
+            // The intake's own list of assumptions, which the agreed lines replace.
+            scope: {
+              ...sheet().scope,
+              lines: [
+                {
+                  description: 'Shelves',
+                  minutes: 90,
+                  aiMinutes: 90,
+                  assumptions: ['The wall is brick'],
+                  notIncluded: [],
+                },
+              ],
+            },
+          }),
+          { jobId: JOB_ID },
+        ),
+      },
+    });
+
+  it('shows the handyman what was agreed, line by line, and marks what a later agreement changed', async () => {
+    openAgreed({
+      agreedOn: '2026-12-03T10:00:00.000Z',
+      waitingForCustomer: false,
+      versionNo: 2,
+      lines: [
+        { ...line, changed: { on: '2026-12-05T10:00:00.000Z', added: false, was: 'Put up two shelves' } },
+      ],
+      removed: [{ description: 'Hang a mirror', on: '2026-12-05T10:00:00.000Z' }],
+    });
+    const agreed = await screen.findByRole('region', { name: 'What was agreed' });
+    expect(agreed).toHaveTextContent('Agreed Thu 3 Dec');
+    expect(agreed).toHaveTextContent('Version 2');
+    expect(agreed).toHaveTextContent('Put up three shelves1h 30m of work');
+    expect(agreed).toHaveTextContent('Changed Sat 5 Dec');
+    expect(agreed).toHaveTextContent('Was: Put up two shelves');
+    expect(agreed).toHaveTextContent('Included: Fix three shelves to the wall');
+    expect(agreed).toHaveTextContent('Not included: Painting the wall');
+    expect(agreed).toHaveTextContent('Customer supplies: shelves');
+    expect(agreed).toHaveTextContent('Check on arrival: Is the wall plasterboard?');
+    expect(agreed).toHaveTextContent('Taken off Sat 5 Dec: Hang a mirror');
+    expect(screen.queryByRole('region', { name: 'What the price assumes' })).not.toBeInTheDocument();
+  });
+
+  it('says a quoted job nobody has booked is waiting for the customer, above the same lines', async () => {
+    openAgreed({ agreedOn: null, waitingForCustomer: true, versionNo: 1, lines: [line], removed: [] });
+    const quoted = await screen.findByRole('region', { name: 'The quoted work' });
+    expect(quoted).toHaveTextContent('Waiting for the customer to book');
+    expect(quoted).toHaveTextContent('Put up three shelves');
+    expect(quoted).not.toHaveTextContent('Agreed');
+  });
+
   it('shows the real progress result after each job action', async () => {
     const tasks = sheet().tasks;
     const photos = tasks.flatMap((task, index) => [
@@ -600,4 +670,69 @@ it('shows Ben the exact event record and filters by event type and actor', async
   expect(within(record).getAllByRole('listitem')).toHaveLength(1);
   await userEvent.selectOptions(within(record).getByLabelText('Actor'), 'system:intake');
   expect(record).toHaveTextContent('No matching events');
+});
+
+// The approved payer-name plan: Ben changes the name on a quote by hand from the job page.
+describe('the name on the quote', () => {
+  const SET_NAME = pathOf('deskSetQuoteName', { jobId: JOB_ID });
+  const named = (quoteName: NonNullable<ReturnType<typeof sheet>['quoteName']>) =>
+    sheet({ viewer: 'desk', quoteName });
+  const openAs = (body: ReturnType<typeof sheet>, more = {}) =>
+    renderApp({
+      at,
+      answers: { ...answer('me', meAs('operator')), ...answer('jobSheet', body, { jobId: JOB_ID }), ...more },
+    });
+  const panel = () => screen.findByRole('group', { name: 'Name on the quote' });
+
+  it('sends the payer’s name, and says it is a company when Ben ticks that', async () => {
+    const { calls } = openAs(
+      named({ name: null, organisation: false, locked: null }),
+      answer('deskSetQuoteName', { changed: true }, { jobId: JOB_ID }),
+    );
+    const group = await panel();
+    expect(group).toHaveTextContent("the customer's own");
+    await userEvent.click(within(group).getByRole('button', { name: 'Change the name' }));
+    await userEvent.type(
+      within(group).getByLabelText('Who the quote and invoice are for'),
+      'Penhallow Lettings',
+    );
+    await userEvent.click(within(group).getByRole('checkbox', { name: 'A company or organisation' }));
+    await userEvent.click(within(group).getByRole('button', { name: 'Save name' }));
+    await within(group).findByRole('button', { name: 'Change the name' });
+    expect(calls.filter((call) => call.path === SET_NAME).map((call) => call.body)).toEqual([
+      { name: 'Penhallow Lettings', organisation: true },
+    ]);
+  });
+
+  it('goes back to the customer’s name in one press', async () => {
+    const { calls } = openAs(
+      named({ name: 'Orla Penhallow', organisation: false, locked: null }),
+      answer('deskSetQuoteName', { changed: true }, { jobId: JOB_ID }),
+    );
+    await userEvent.click(within(await panel()).getByRole('button', { name: "Use the customer's name" }));
+    await vi.waitFor(() =>
+      expect(calls.filter((call) => call.path === SET_NAME).map((call) => call.body)).toEqual([
+        { name: null },
+      ]),
+    );
+  });
+
+  it('keeps the form open and says why a name was refused', async () => {
+    openAs(named({ name: null, organisation: false, locked: null }), {
+      [SET_NAME]: refusal(409, 'not_a_name'),
+    });
+    const group = await panel();
+    await userEvent.click(within(group).getByRole('button', { name: 'Change the name' }));
+    await userEvent.type(within(group).getByLabelText('Who the quote and invoice are for'), '07700 900963');
+    await userEvent.click(within(group).getByRole('button', { name: 'Save name' }));
+    expect(await within(group).findByRole('alert')).toHaveTextContent('That is not a name.');
+    expect(within(group).getByRole('button', { name: 'Save name' })).toBeInTheDocument();
+  });
+
+  it('offers no change once the invoice has been issued', async () => {
+    openAs(named({ name: 'Orla Penhallow', organisation: false, locked: 'invoiced' }));
+    const group = await panel();
+    expect(group).toHaveTextContent('The invoice has been issued, so the name on it stays.');
+    expect(within(group).queryByRole('button')).toBeNull();
+  });
 });

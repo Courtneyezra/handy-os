@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import type { DeskJobMoneyView, DeskPayoutRunsView } from '@handy-os/contracts';
-import { job, meAs } from '../test/fixtures';
+import { emptyDeskHome, job, meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
 
 const runs: DeskPayoutRunsView = {
@@ -94,9 +95,10 @@ it('lists ready and blocked payments with the handyman, amounts and a route to r
   const blocked = screen.getByRole('link', { name: /Finished tap/ });
   expect(blocked).toHaveTextContent('Customer balance unpaid');
   expect(blocked).toHaveTextContent('Completion photos missing');
+  // Ruling 290: the page is a sheet on Today.
   expect(
-    within(screen.getByRole('navigation', { name: 'Desk' })).getByRole('link', { name: 'Owed money' }),
-  ).toHaveAttribute('aria-current', 'page');
+    within(screen.getByRole('region', { name: 'Payments' })).getByRole('link', { name: /Finished tap/ }),
+  ).toBe(blocked);
 });
 
 it('shows an empty queue when all payments have been recorded', async () => {
@@ -153,4 +155,57 @@ it('lists a finished home visit’s pay with a route to its payment', async () =
   expect(link).toHaveTextContent('Taylor Example');
   expect(link).toHaveTextContent('Owed £60.00');
   expect(screen.queryByText('No handyman payments outstanding')).not.toBeInTheDocument();
+});
+
+// Ruling 290: an unfinished payment keeps the Payments due card on Today's pile, with its row among
+// what waits on Ben, and both go once the last transfer is recorded.
+it('keeps Payments due on Today while a payment is unfinished, and takes it off once its transfer is recorded', async () => {
+  const ready = job(12);
+  const answers = {
+    ...answer('me', meAs('operator')),
+    ...answer('deskHome', emptyDeskHome()),
+    ...answer('deskExceptions', { items: [] }),
+    ...answer('settingProposals', { proposals: [] }),
+    ...answer('deskPayouts', {
+      jobs: [{ jobId: ready.jobId, title: 'Finished shelves', handymanName: 'Taylor Example', money }],
+      visits: [],
+    }),
+    ...answer('deskJobMoney', money, { jobId: ready.jobId }),
+    ...answer(
+      'recordManualPayout',
+      {
+        ...money,
+        owedPence: 0,
+        paidPence: 7800,
+        status: 'paid',
+        paidOn: '2026-10-06',
+        transferReference: 'FPS 0001',
+      },
+      { jobId: ready.jobId },
+    ),
+  };
+  const { calls } = renderApp({ at: '/desk', answers });
+  const card = await screen.findByRole('region', { name: 'Payments due' });
+  expect(screen.getByRole('region', { name: 'Needs you' })).toContainElement(card);
+  expect(within(card).getByRole('listitem')).toHaveTextContent(
+    'Finished shelvesTaylor Example · Approved: pay by bank transfer, then record it£78.00',
+  );
+  const row = () => screen.queryByRole('button', { name: /^Payments due/ });
+  expect(row()).toHaveTextContent('1 not finished');
+
+  await userEvent.click(within(card).getByText('Finished shelves'));
+  await userEvent.type(await within(card).findByLabelText('Bank transfer reference'), 'FPS 0001');
+  await userEvent.type(within(card).getByLabelText('Transfer date'), '2026-10-06');
+  await userEvent.click(within(card).getByRole('checkbox'));
+  // What the desk reads once the transfer is recorded: no payment is unfinished.
+  Object.assign(answers, answer('deskPayouts', { jobs: [], visits: [] }));
+  await userEvent.click(within(card).getByRole('button', { name: 'Record bank transfer' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Payments due' })).toBeNull());
+  expect(row()).toBeNull();
+  expect(calls.filter((call) => call.method === 'POST')).toEqual([
+    expect.objectContaining({
+      path: `/v1/desk/jobs/${ready.jobId}/manual-payout`,
+      body: { reference: 'FPS 0001', paidOn: '2026-10-06', amountPence: 7800, verified: true },
+    }),
+  ]);
 });

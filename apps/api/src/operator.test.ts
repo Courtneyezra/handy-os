@@ -317,6 +317,7 @@ describe('setting-set', () => {
       ],
       'compliance.retention_enabled': ['true', true],
       'compliance.retention.call_recording_days': ['60', 60],
+      'visits.upkeep_score_enabled': ['true', true],
       'compliance.privacy_contact': [JSON.stringify(privacyContact), privacyContact],
       'desk.waiting_notice.approver_minutes': ['10', 10],
       'desk.waiting_notice.owner_minutes': ['30', 30],

@@ -51,6 +51,8 @@ import {
   returnRetiredOfferThreads,
   configuredVroom,
   queueExpiringPapers,
+  watchGasCards,
+  imageForReading,
   videoForReading,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
@@ -150,7 +152,13 @@ export function workerComposition(
       twilio: createTwilioCustomerMediaProvider(twilio),
       resend: createResendCustomerMediaProvider({ apiKey: config.resendApiKey, ...fetched }),
     }),
-    onFailure: (about: { turnId: string; documentId: string; stage: string; status?: number }) =>
+    onFailure: (about: {
+      turnId: string;
+      documentId: string;
+      stage: string;
+      status?: number;
+      reason?: string;
+    }) =>
       reportFailure({ about: 'customer media import', ...about }, new Error('customer media copy failed')),
   };
   const recordingTranscriber = createDeepgramCallTranscriber({
@@ -187,6 +195,7 @@ export function workerComposition(
   const describe = createMediaDescriber({
     read: (path) => objects.get(path),
     shrinkVideo: videoForReading,
+    shrinkImage: imageForReading,
     env: {
       OPENROUTER_API_KEY: config.openRouterApiKey,
       GEMINI_API_KEY: config.geminiApiKey,
@@ -391,6 +400,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     HOME_PAPER_INTERVAL_MS,
   );
+  // Gas Safe cards: renewal asks, run-out cards, and booked gas days a lapsed card leaves uncovered.
+  const gasCards = startDeskLoop(
+    () =>
+      withBusiness(handle.db, context, (scope) => watchGasCards(scope, new Date())).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'gas cards' }, error),
+      ),
+    HOME_PAPER_INTERVAL_MS,
+  );
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
     () =>
@@ -507,6 +525,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const homeVisitsStopped = homeVisits.stop();
     const landlordPlansStopped = landlordPlans.stop();
     const homePapersStopped = homePapers.stop();
+    const gasCardsStopped = gasCards.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const callCardsStopped = callCards.stop();
@@ -524,6 +543,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         tenantWelcomesStopped,
         landlordPlansStopped,
         homePapersStopped,
+        gasCardsStopped,
         homeVisitsStopped,
         stallWatchStopped,
         strictHandoffsStopped,

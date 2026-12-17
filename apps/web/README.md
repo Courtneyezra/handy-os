@@ -1,6 +1,6 @@
 # @handy-os/web
 
-The web app. Ben works his queue, reads the 8am brief and the handymen, the founder reads the week and manages settings,
+The web app. Ben works the whole desk from one screen, Today, the founder reads the week and manages settings,
 the handyman answers offers and works his day, and the customer has the quote page, the
 tracker and the web form:
 
@@ -38,8 +38,8 @@ tracker and the web form:
   time free** card where the job is already booked to him; once asked, it says until when the
   customer may say yes. The quote page puts that ask above the booking, with yes and no
   (`quote/picks/EarlierTime.tsx`).
-- **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` lists the posts and takes any down
-  after asking once. Writing a tip and posting a staged job are parked (the founder, 24 Nov 2026).
+- **The desk's Feed page** (`/desk/feed`, the founder's, under The business in the desk's Settings):
+  `DeskFeed.tsx` lists the posts and takes any down after asking once. Writing a tip and posting a staged job are parked (the founder, 24 Nov 2026).
 - **The handyman's work** (`/work`), for a phone. Two tabs: **Booked** (booked jobs, done work
   being checked before payment, and finished work), where he lands, and **Waiting** (jobs with the
   customer, and quotes with Handy). He neither prices nor approves a quote. Approved current quotes
@@ -69,6 +69,12 @@ tracker and the web form:
   messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
   work found on site, finish, and a receipt for a material he bought, which goes to Ben to
   check. Finished work remains available with owed and paid amounts; the job sheet shows his pay.
+  Once a job has an approved quote, its handyman's sheet shows the work line by line under
+  **What was agreed**, with the version, the date it was agreed and no customer price (**The quoted
+  work**, saying it waits for the customer, before they book). This replaces the intake notes above.
+  Extra work the customer
+  accepts later, and options they add after booking, mark the changed lines and send one message, and each Work
+  card shows the date its job was last agreed.
   See [the money guide](../../packages/money/README.md#the-balance-invoice) for approved pay and receipt reimbursement.
 - **The handyman's Messages inbox** (`/messages`): existing job threads for his current lead
   assignments, with a signed job photo when available, customer name, job, last message and time.
@@ -99,9 +105,9 @@ tracker and the web form:
 - **The handyman's working days** (`/days`), opened from the My working days row on Me: he
   keeps his own diary using the same [working-days panel](#working-days-panel) as Ben.
 - **Me** (`/me`): sign out beside the title, then **My diary**, this week and next, Monday first. Each
-  day shows its date and a bar of 8am to 6pm: Handy work amber at its real times (the
+  day shows its date and a bar of 8am to 6pm: Handy work ice cyan at its real times (the
   `handymanAvailability` view's `bookings`), free time grey, time he does not work dark; a day off has
-  no bar and a dashed edge, today is outlined amber and gone days are faded. A tap on a day still to
+  no bar and a dashed edge, today is outlined ice cyan and gone days are faded. A tap on a day still to
   come moves it on (all day, morning, afternoon, off, split at 12:00) and is saved a moment later as a
   one-off for that date through the same route; his standing week is unchanged. A usual day whose
   confirmation has lapsed shows as off, and the diary says why and how to open it. On a day with
@@ -115,7 +121,7 @@ tracker and the web form:
   the bars run to 9pm with the evening paler at the end; a daytime tap to off takes the evening too.
   My pay sits under the diary.
 - **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
-  not today in UK time; a day bar from 8am to 6pm (each stop amber at its real start and length, its
+  not today in UK time; a day bar from 8am to 6pm (each stop ice cyan at its real start and length, its
   drive striped before it, free time grey, a white line for now, and the longest stretch still free);
   his jobs and booked home visits in visit order, the drive between them, each one's pay, and his pay against the aim in words, with stops labelled Held while the customer pays and Booked once confirmed.
   It expands the job under way from returned job-sheet progress, including
@@ -132,6 +138,17 @@ tracker and the web form:
   find held as gas work says it needs a Gas Safe registered engineer, with the safety line for a smell;
   one held as asbestos says not to disturb it. Ben's card on Today says which it is, and that it is never
   priced. It reloads the sheet every five seconds while a find is open.
+- **A customer's record on the desk** (`DeskCard.tsx`, `DeskRecord.tsx`, `DeskHomeRecord.tsx`): a customer's
+  card has Timeline, Jobs, Homes, Photos and Notes tabs over what the API serves as `deskCustomerRecord`.
+  It lists every number and email with how they first reached us, each home their jobs, tenancies and
+  lets stand at, every photo and video (those waiting in messages too), and Ben's notes with a box to
+  add one under the line saying who reads them: every handyman on that customer's jobs, naming those on
+  live jobs. The Timeline lists their calls, each with **Play** and its transcript, and their team
+  emails, which open on the stage as the Email tab opens one. A home's record (`/desk/homes/:propertyId`)
+  opens in the middle of Today with the rails folded, from a customer's Homes tab, a job's address or a
+  landlord's home in the Landlords view: its landlord and tenants now and past, every job there with its
+  quote and invoice, photos, getting-in and parking words Ben changes in place, notes, the home file,
+  visits and papers, and what handymen left written down. On a phone it is one column with **Back to cards**.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.
@@ -163,11 +180,12 @@ tracker and the web form:
   routing and follow-up behavior. Accepted-offer review cards provide a handyman picker,
   Assign, Offer it round again and Done with a note; see the
   [product guide](../../README.md#assign-by-hand--not-drawn) for eligibility and timing. Above the queue, speed to lead: each lead of the last week,
-  how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
-  (`/desk/jobs`), with **Build a quote** for Ben on a job being scoped and **Change quote** on one
-  whose quote has gone, each opening the quote card below. Jobs whose current
-  [customer timeframe](../../docs/customer-timeframe.md) is urgent show a **Priority** chip;
-  it marks urgency, not confirmed Priority capacity or a booked tier. All jobs also badges an open
+  how long it waited for first human contact, flagged once overdue. The live jobs are on the Pipeline
+  (the old `/desk/jobs` address opens it), and a job's card has **Make a quote** for Ben on a job
+  being scoped and **Change quote** on one whose quote has gone, each opening the quote card below.
+  Jobs whose current [customer timeframe](../../docs/customer-timeframe.md) is urgent show a
+  **Priority** chip on the Pipeline; it marks urgency, not confirmed Priority capacity or a booked
+  tier. The Pipeline also badges an open
   job **Keep an eye** with why (big, complex, commercial); the badge notifies nobody. A
   [price still held for a check](../../packages/quoting/README.md#big-or-complex-prices) has
   a card on the queue showing why, the figure and each line's time (an either-or option follows as
@@ -175,7 +193,7 @@ tracker and the web form:
   much): Ben sends it as it stands, or
   changes a line's time or removes a line and reads the new price before sending. An **Extra on site** card shows the
   handyman's words, photos and Handy's estimate, with the time and parts Ben may set and send to the
-  customer (`FoundWorkCard.tsx`). All jobs and the job page
+  customer (`FoundWorkCard.tsx`). The customer's card and the job page
   show staff who hold `customers.see_contact` (owner, admin, operator) the customer's own number
   when one is on file, to ring from their phone or copy; a handyman's screens never carry it. The
   **quote card** (`DeskQuoteCard.tsx`, at `/desk/jobs/:jobId/manual-quote`) is where Ben makes or
@@ -198,42 +216,50 @@ tracker and the web form:
   typing meanwhile, what he has edited is never overwritten, and when Handy cannot answer the card says
   so and keeps what he typed. Each ask is one paid request, made once and again only on **Try again**;
   where no model is connected, neither is offered. See [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility, typed prices
-  and sending. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers,
-  plus approved payouts waiting to be paid by hand and any past runs with their reconciliation status. No bank is
+  and sending. **Payments** (`/desk/payouts`, opened in the middle of Today) shows the handyman, owed
+  amount, materials and blockers,
+  plus approved payouts waiting to be paid by hand and any past runs with their reconciliation status.
+  While a payment is unfinished, a **Payments due** card stands on the pile behind the customers' cards,
+  with its row in Waiting on you, and a job on it opens the same payment controls. No bank is
   connected, so the screen says payments are made by hand; see
   [the money guide](../../packages/money/README.md#the-rules) for weekly run behavior.
   Each opens the job page's separate **Approve handyman payout** and verified **Record bank transfer** controls;
   see [the money guide](../../packages/money/README.md#the-balance-invoice) for queue eligibility and manual payment rules. Receipts
-  sit on Quality (`/desk/quality`) as well as the queue; their payout approval requirements are in
-  [the money guide](../../packages/money/README.md#the-balance-invoice). Handymen
-  (`/desk/handymen`) lists who can be offered work, their latest HMRC verification and recorded bank
-  payees. It also lets Ben give, change or take back a masked number from the spare-number list;
-  number lifecycle rules belong to the [comms guide](../../packages/comms/README.md#masked-numbers-wp6).
-  **Add a handyman** (`/desk/handymen/new`) takes his name, mobile, optional email, trades (each
+  to check are cards on the pile (the old `/desk/quality` address brings up the first); their payout
+  approval requirements are in
+  [the money guide](../../packages/money/README.md#the-balance-invoice). The handymen are kept on
+  the **Team** view (the old `/desk/handymen` addresses open it at the same handyman). The list holds
+  everyone whose work is on, and those whose work is stopped under **Not working**. A handyman's
+  **Details** hold each fact as a row that opens the form changing it in place (`DeskTeam.tsx`, with
+  the forms of `DeskHandyman.tsx` and `DeskHandymen.tsx`): whether he can take jobs, his sign-in, his
+  trades and area, his masked number, given, changed or taken back from the spare-number list
+  (number lifecycle rules belong to the [comms guide](../../packages/comms/README.md#masked-numbers-wp6)),
+  his photo and introduction, HMRC verification, bank payee, a read-only line on his tax paperwork,
+  and stopping or restarting his work.
+  **Add a handyman** (`/desk/team/new`, on the list) takes his name, mobile, optional email, trades (each
   job category the matcher reads), base postcode, travel radius and, optionally, his own rates, and
-  sends his sign-in invitation now by text or WhatsApp, or not yet. Each handyman's page
-  (`/desk/handymen/:partyId`) changes those details (an email or own rates once held can be changed,
-  not removed), sends a new invitation in place of any he has not used, gives him a masked number
-  or says he needs one, and stops or restarts his work. Stopping asks Ben to confirm: he can no
+  sends his sign-in invitation now by text or WhatsApp, or not yet. His Details
+  (`/desk/team/:partyId/details`) change those details (an email or own rates once held can be changed,
+  not removed), send a new invitation in place of any he has not used, give him a masked number
+  or say he needs one, and stop or restart his work. Stopping asks Ben to confirm: he can no
   longer be offered jobs or sign in, his number reaches the desk, and any live jobs still with him
   are counted for Ben to give to someone else. A restarted handyman needs a new invitation.
-  His page opens with **Can take jobs**: an **Approved** switch and an **Insured until** date, saved
-  together through `deskHandymanVetting` (`handymen.manage`; without it the section is read-only).
+  **Approved** opens an **Approved** switch and an **Insured until** date, saved
+  together through `deskHandymanVetting` (`handymen.manage`; without it the facts are read-only).
   A handyman is shown and alerted to jobs only while he is approved and that date has not passed,
-  and the section says which in words: not approved, no insurance date, insurance expired, insurance
-  running out within 30 days, or shown jobs. Each working handyman on the list carries the same
-  standing as a word ("Not approved", "No insurance date", "Insurance expired", "Can take jobs").
+  and the fact says which in words: not approved, no insurance date, insurance expired, insurance
+  running out within 30 days, or shown jobs; one with no profile yet is shown none.
   Changing his mobile or email withdraws unused invitations; Ben must send a fresh one to the
-  corrected number. Each handyman on the list reads **Profile complete** or **Missing:** his gaps in
-  plain words (photo, intro, confirmed working week, sign-in, masked number, tax paperwork, HMRC verification,
-  bank payee), in red, under a line such as "2 of 3 profiles complete" that counts working handymen
-  only. His page has a **Quote page** section: **Choose photo** or **Replace photo** uploads his
+  corrected number. Each fact still missing says so in its own row (photo, intro, confirmed working
+  week, sign-in, masked number, tax paperwork, HMRC verification, bank payee).
+  **Quote page** holds his picture and words: **Choose photo** or **Replace photo** uploads his
   picture through a signed URL (hashed in the browser, PUT to the store, then confirmed), and
   **Introduction** (up to 400 characters, saved with his details) is shown with a preview of how the
   customer sees him: photo, first name and intro. Existing linked logins stay. His saved base map point is shown in the editor
   and kept when the postcode is unchanged and no replacement point is supplied.
   <a id="working-days-panel"></a>
-  **Working days and days off** opens `/desk/handymen/:partyId/availability`:
+  **Working days**, under Details, opens `/desk/team/:partyId/days` in the place of his record (the
+  old `/desk/handymen/:partyId/availability` address opens the same), with **Back to his details**:
   one calendar of the next four weeks of weekdays. Each tap moves a day on (off, full day, morning,
   afternoon) and saves it by itself as a one-off for that date, in the name of whoever tapped. If a
   change closes a day with held or booked Handy work, the panel names
@@ -259,29 +285,33 @@ tracker and the web form:
   opens that date alone.
   On **My working days** (`/days`), the handyman uses this same panel and vouches in his own name.
   The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity) owns how those hours become customer slots.
-  **Record HMRC verification** records HMRC’s answer after verification outside Handy;
-  legal name and address must already be on the tax profile. **Record bank payee** takes the bank’s
+  **HMRC verification** records HMRC’s answer after verification outside Handy;
+  legal name and address must already be on the tax profile. **Bank payee** takes the bank’s
   payee reference after setting him up in that bank, never a sort code or account number; a new
-  reference replaces the active one for that bank. **Monthly CIS return** (`/desk/cis-return`), linked
-  from Owed money, shows a selected tax month’s figures and downloads CSV; it files nothing with HMRC.
-  The 8am brief (`/desk/brief`) is that morning's
+  reference replaces the active one for that bank. **Monthly CIS return** (`/desk/cis-return`), the
+  founder's and linked from Payments for the founder, shows a selected tax month’s figures and
+  downloads CSV; it files nothing with HMRC.
+  The morning brief takes the stage when no card is up, and `/desk/brief` opens it over the cards: it
+  is that morning's
   lines; before 8am it has not opened, and it sends nothing. After its first four lines it says
   when Ben or the owner gets no WhatsApp about a waiting customer because no phone is set up, then that
   no handyman can take work, or whose insurance runs out within 30 days, when either is so, then
   how many customers Ben is to ring about a big quote, then how many quotes sent since the last brief
   are not booked, by how far each customer got. For the opening-invoice controls above
   the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).
-- **Quote page** (`/desk/quote-page`, `showcase.manage`) keeps what the customer's quote page shows of the business: its Google rating and up to six reviews copied from its profile, and a gallery of up to twelve example photos and videos with captions, order and removal. The page hides each while it is empty.
-- **Erasure** (`/desk/erasure`), available with `data.erase`, finds a person by exact phone or email,
+- **Quote page** (`/desk/quote-page`, `showcase.manage`, the founder's, under The business in the desk's Settings) keeps what the customer's quote page shows of the business: its Google rating and up to six reviews copied from its profile, and a gallery of up to twelve example photos and videos with captions, order and removal. The page hides each while it is empty.
+- **Erase a person** (`/desk/erasure`, in the desk's Settings), available with `data.erase`, finds a
+  person by exact phone or email,
   including people without jobs, and shows their job and contact counts. The lookup sends the identifier
-  in a POST body, keeping it out of the URL. The same erasure control is available on All jobs for
-  each customer. It explains what is removed and retained, requires a verification method and an
+  in a POST body, keeping it out of the URL. The same erasure control is on each customer's card
+  (`EraseCustomer.tsx`). It explains what is removed and retained, requires a verification method and an
   irreversible-action acknowledgement, then reports the redacted and kept record counts.
   [The compliance guide](../../packages/compliance/README.md) owns eligibility, verification and retention rules.
 - **The ops console** adds **Review** (`/desk/review`), **Autonomy** (`/desk/ladder`),
   **Metrics** (`/desk/metrics`), **Evals** (`/desk/evals`) and **Config** (`/desk/config`).
-  Desk section links appear above the content and scroll horizontally on phones.
-  Review opens sampled threads so Ben can record decision verdicts, tags and severity. Autonomy
+  They are the founder's alone, listed under The business in the desk's Settings; on a computer a
+  Builder tools row links them to each other.
+  Review opens sampled threads so the founder can record decision verdicts, tags and severity. Autonomy
   shows recorded levels and decision metrics, with promotion and demotion controls for the founder.
   See [the desk guide](../../packages/desk/README.md#the-autonomy-ladder-and-bens-review)
   for sampling and promotion rules, and [the lead agent guide](../../packages/agents/README.md#the-lead-agent-wp3)
@@ -289,18 +319,25 @@ tracker and the web form:
   [The ops route guide](../api/src/ops/README.md) owns metric counting rules and unavailable figures;
   [the eval guide](../../packages/evals/README.md) owns live history and separate label self-checks.
   Config is read-only and identifies unavailable configuration owners.
-  Full exception cards, each row of All jobs and the job page (**The customer**) offer **Take over**
+  Full exception cards and the job page (**The customer**) offer **Take over**
   and **Release** when a thread is available; see
   [thread takeover](../../packages/desk/README.md#thread-takeover) for their effect. A full held or
   escalation card, and the job page, offer **Mark scoped** while the job is an enquiry or being scoped.
   On `/desk` both sit under **More**, as **Take over the chat** and **Mark ready to price**.
   Ben confirms the mark first; see [the gate](../../packages/desk/README.md) for what it does.
   `MarkScoped.test.tsx` and the iPhone journey cover both controls.
+  **The customer** on the job page also shows **Name on the quote** (`QuoteName.tsx`): Ben puts a
+  payer's name on the quote and invoice, or goes back to the customer's own.
   The job page of a booked job has **Move this job** (`MoveJob.tsx`, a component that needs only the
   job's id and its booking, so another card can carry it): Ben says why, chooses another handyman on
   the same day or another day, reads what will happen and confirms. See
   [moving a booked job](../../packages/orchestration/README.md#moving-a-booked-job) for the rule;
   `MoveJob.test.tsx` covers the control.
+  A job paid for or booked, before its work starts, has **Cancel this job** (`CancelJob.tsx`): Ben
+  reads what one press does (the job closed, the handyman told and his day freed, everything the
+  customer paid refunded at once, the customer texted) and confirms. See
+  [cancelling a job](../../packages/orchestration/README.md#cancelling-a-job) for the rule;
+  `CancelJob.test.tsx` covers the control.
   Refunds require a reason selection. Paid payouts can be reversed from job money or an anomaly
   card, also with a reason; [the money guide](../../packages/money/README.md#the-rules)
   owns the accounting effect and separate bank recovery requirement.
@@ -362,8 +399,8 @@ tracker and the web form:
     Their place is held while they pay, and payment confirms it. An in-progress checkout shows its
     recorded payment choice and amount; the [API guide](../api/README.md#the-customers-choices-wp7)
     owns that response contract.
-  - **Add to your visit**, the old card's dashed slot under the jobs, opens to the priced service options the API offers: a photo report, tenant
-    liaison, a guaranteed arrival window, key collection and a smoke and CO alarm check, each at the business's one price. A
+  - **Add to your visit**, the old card's dashed slot under the jobs, opens to the priced service options the API offers: tenant
+    liaison, a guaranteed arrival window (£15 flat), key collection and a smoke and CO alarm check, each at the business's one price. The photo report is free on every job, so it is never sold here. A
     percentage is shown as words until the API prices the choice; adding or removing one asks the API
     for the total, the deposit and the days again. The options chosen are booked with the visit and
     shown afterwards as lines added to it. Proved by `ServiceOptions.test.tsx`; the rules are the
@@ -393,10 +430,13 @@ tracker and the web form:
   [the page's tests](src/privacy/PrivacyPage.test.tsx) and the iPhone lane; the production steps are
   in [the deploy guide](../../docs/deploy.md#the-privacy-notice).
 - **The founder's week** (`/founder`), for whoever may manage the business: the last closed week and
-  month against the one before. The week's funnel, and the same one for each channel, runs Enquiries,
+  month against the one before, chosen by **Weekly** or **Monthly** beside the title. A computer shows
+  the figures and the funnel on the left and what stands outside them on the right (refunds past the
+  limit, then the two lists); a phone shows one column, figures first. The week's funnel, and the same one for each channel, runs Enquiries,
   Scoped, Quote sent, Opened, Book tapped, Accepted and Booked. A figure this record cannot count says
-  it is not available. A refund that takes the job past Ben's configured limit, or one Ben moved
-  there, is listed there; paying it stays with the provider. **Flexible bookings** counts the jobs
+  it is not available. A refund Ben chooses to give that takes the job past his configured limit, or
+  one Ben moved there, is listed there; paying it stays with the provider. A refund for a job we
+  cancelled has no limit and is never listed. **Flexible bookings** counts the jobs
   booked with Let us pick and the days handymen picked. **Waiting for a handyman** lists the jobs
   whose price nobody fits yet or whose price page has no free day, and **Honoured below the floor**
   the prices of the last seven days that were agreed before and fall under it; neither is a card, and
@@ -404,7 +444,7 @@ tracker and the web form:
   **Quotes of the ring line or more** counts the week's big quotes once per job: those a ring fell due for,
   by whether Ben rang, and the rest, with how many of each were paid.
 
-**Email** (`/desk/email`, under More, `email.read`) lists the mail kept from the staff addresses newest first with an unread mark and an unread count on the menu; opening one shows its words, attachments and, when a customer sent it, a link to their latest job, and marks it read. It is read only.
+**Email** (`email.read`) is a tab in Today's Activity, which `/desk/email` opens: it lists the mail kept from the staff addresses newest first with an unread mark, and the tab carries the unread count; opening one shows its words, attachments and, when a customer sent it, a link to their latest job in the middle of Today, and marks it read. It is read only.
 
 **Stuck work** (`/desk/queue`) lists exhausted queued work, newest first, with its attempt counts,
 last error and payload identifiers. It offers no retry action. The
@@ -424,7 +464,7 @@ presentation and variation.
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Loading                          | The Handy mark waving in a turning ring over the outline of the quote, which builds line by line (`Skeleton.tsx`). Nothing is written on the screen; a screen reader is told the quote is opening. It leaves the moment the quote and the customer-picks read (`usePicks`) have both arrived, so the page is never drawn without them and then redrawn with them (the hero’s explanation would flash), and the quote then fades in. On a link’s first open, on the Express page, for an open quote with no payment under way, it instead shows a recap card (`recap.ts`): the customer’s name, where their time frame stood, and steps read from the quote’s record (photos priced, open days checked on the days the page offers, who the quote is for). It stays about 2 seconds from the page starting, and at least 0.8 seconds once the quote has loaded; one status region keeps announcing the same words. Every other open keeps the outline and never stays for a set time. `quote_opened` and `skeleton_ms` fire when the quote has loaded, which on a first open is during the recap. With reduced motion nothing moves and the outline is drawn whole                         |
 | Job detail                       | The job list sits straight under the insurance badge, which sits under the price. Each job's steps ("What we'll do") are short bullets, always shown, fading from white down the list with the last still above 4.5:1. What the price assumes and what is not included sit under them in one **Details** fold, closed until tapped. What booking means (`Protection.tsx`) is three icons: fixed price, the Handy Guarantee, and the business's own insurance with its insurer (left out when none is set); the full terms stay under **Read more**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Defaults                         | `defaultChoice` (`choice.ts`): the nearest day the handyman is nearby, at the Flex price; failing that the first exact day that adds nothing; failing that no day, and Book asks for one. The deposit. The first welcome gift on offer. Never Priority, a day with a route band, an add-on or pay in full: nothing that costs extra is chosen for the customer, whatever a tier is marked as. The extras are offered in the page's `extrasOrder`, so the one suggested before paying is the first by that order. Until the customer chooses, the default follows fresh nearby days as they arrive                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Defaults                         | `defaultChoice` (`choice.ts`): the nearest day the handyman is nearby, at the Flex price; failing that the first exact day that adds nothing; failing that no day, and Book asks for one. The deposit. The first welcome gift on offer. Never Priority, a day with a route band, an add-on or pay in full: this default chooses nothing that costs extra, whatever a tier is marked as. With three ways on, the advised way is chosen in its place, in either arm of the day test (`advisedChoice`): Priority, which costs more, for a customer who needs the soonest day, or Let us pick for one comparing prices, only while it can be booked. The extras are offered in the page's `extrasOrder`, so the one suggested before paying is the first by that order. Until the customer chooses, the default follows fresh nearby days as they arrive                                                                                                                                                                                                                                                                                                                                      |
 | Welcome gift card                | `GiftCard.tsx`: the API's first three gifts, "worth up to" the dearest of them, "No thanks" and "Add it back". It says the price is held until the quote's lock ends, and does not say the gift lapses then, because it does not. A first visit is welcomed once by a toast above the bar; after 20 seconds without booking, or at the bottom of the page, a nudge says how long the price is held                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Sticky bar                       | `ExpressBar.tsx`: what is paid today, the day, **Change**, and the one yellow Book button, for every customer whether or not the phone has a wallet. Book and Change both open the ready-to-pay sheet. Under the price, the cards and wallets taken are shown as acceptance marks, never as buttons                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Offers after payment             | `AfterPayment.tsx`, under the address step on every booked page. **Add to your visit** lists the extras the page still offers (`extrasToAdd`), none ticked; **Add to my visit** sends them (`addExtras`) and says what she now pays after the job. Nothing is charged then. **Add another job** (`addJobPath`) opens her chat with the business. Proved by `ExpressPage.test.tsx` ("offers after payment")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -436,7 +476,7 @@ presentation and variation.
 | Let us pick at the instant price | While the API gives `instant.flexible` and the page's quote has a Relax tier, the sheet (or the grown bar) has one **Let us pick** row with its price and last day, in place of the tier's own. Chosen, it lists the days to cross out, leaving at least one, and the booking sends the tier with those days. Paid, `picks/PicksBooked.tsx` says the last day and that the day follows at least 48 hours before. Proved by `picks/Picks.test.tsx`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Card path                        | With the sheet switched off, `ReviewSheet.tsx`, Review and pay, for everyone. It slides up while the page behind shrinks and dims (`sheetMotion.ts`, `express.css`); its ×, Escape, Change or a tap on the page showing above it closes it, the same way back. On it: the visit, the jobs, the price read back row by row, deposit or in full; the service address only where paying still needs it (`serviceAddress.needed` on an open quote: no full postcode; `AddressForm.tsx`, which opens on a search where the API offers one: `AddressSearch.tsx`), whose saving comes before any way to pay; then the wallet's button where the phone has one, and the hosted card page the app has always used. A checkout refused with `service_address_required` asks for the address there again; the older live page still says to message us, having no address step before payment. Once paid, every booked page asks for a missing address first (`AddressStep.tsx`)                                                                                                                                                                                                                     |
 | Booked                           | `BookedSheet.tsx` says "booked" only for an accepted quote with booking days and a slot. Payment received without a date uses the existing date-lost state in `QuotePage`, which offers **Pick your day** while the job waits for one (`#pick-day`). While payment is awaited it says it is confirming, and says so plainly after two minutes. An instant price paid for and not yet taken by a handyman shows `picks/PicksBooked.tsx`: the day booked (or Priority's 48 hours) and that the handyman is confirmed within 2 hours                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Presentation                     | `Presentation.tsx` follows `quote.presentation`: what leads the price card, the first two concerns answered, the proof asked for, and the payer note. `ContextNotes` adds two quiet lines under the earliest day, with no box or quote marks: the customer's own deadline words, only when the earliest day it sits under is on or before the date they gave, and the business's finished-job count in their district (from `context`). The hero says Welcome back to a returning customer. A proof line is the business's own words from `proof` and is left out when it has set none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Presentation                     | `Presentation.tsx` follows `quote.presentation`: what leads the price card, the first two concerns answered, the proof asked for, and the payer note, which also offers Share this quote once a payer is named on the quote. `ContextNotes` adds two quiet lines under the earliest day, with no box or quote marks: the customer's own deadline words, only when the earliest day it sits under is on or before the date they gave, and the business's finished-job count in their district (from `context`). The hero says Welcome back to a returning customer, and greets a named payer in the customer's place. A proof line is the business's own words from `proof` and is left out when it has set none                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Customer picks                   | An instant price is the same page as any quote: its price, the day strip over the eligible handymen's days, the bar and the sheet, with no card about who or what priced it and no handyman named. It books through the picks route (`picks/usePicks.ts`). A job kept to a guide shows the range once, with nothing to book                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | A/B tests                        | `QuoteRouter.tsx` reads `express.variation`: the Express page or the page that was live before it, a day chosen on arrival or one the customer must pick, the dark bar or the light one, the gift card or no gift. Every test defaults to the baseline; the [API guide](../api/README.md#the-express-pages-server-side) says how a link is assigned                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Interactions                     | `track.ts` reports what the customer does (the handover's section 6) to the API's own record and nowhere else: no vendor script and no cookie. It also reports each step from Book to payment, on every page a quote link can show, and the failures the API cannot see (no answer, or one not the API's). A report is never awaited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -495,7 +535,7 @@ desk's Knowledge base page; the
 
 ## Offers
 
-The desk's Offers page (`/desk/offers`, under More) shows the seasonal offers on a month calendar, each
+**Calendar and offers** (`/desk/offers`, in the desk's Settings) shows the seasonal offers on a month calendar, each
 with its days, and lets the founder or Ben add one, change one or end a live one now. An offer switches on
 and off by its dates; the [Offers routes](../api/src/ops/README.md#the-offers-page) own the rules, and
 `DeskOffers.test.tsx` proves the page.
@@ -541,7 +581,10 @@ behind a header above the card. The top bar switches between three views, **Card
   card with no customer (money on no job, the desk down) has no bar.
 - **Calls are for a phone.** **Call** is on the bar and the cards below 900px only. At a computer a
   card's call to the customer becomes **Write to** them, a handyman's call is left out, and a card left
-  with no button gets **Got it**.
+  with no button gets **Got it**. A card's call to the customer is Ben's own: his phone rings first,
+  then the customer's, from a business line, and a card about a job keeps the call on that job
+  (`deskJobCall`). It never goes through the handyman's **Call** on his job page, which rings him and
+  needs his Handy number.
 - **Writing to her** (`screens/ChatWriter.tsx`): the box stays under the chat, beside a card, on an
   opened job, on a card's full page and on her history. A button
   that asks or tells her something (pick a day, pay again, no handyman, a late price, confirm the work)
@@ -557,7 +600,8 @@ behind a header above the card. The top bar switches between three views, **Card
   remembered in that browser, decides nothing, and its row brings it back.
 - **Activity**, the right-hand panel: what waits on him, what moves without him and what happened
   lately, headed by how many cards wait on him. It has four tabs: **Whose turn** (the first),
-  **Stage**, **Handyman** and **Latest**. The first three sort by **Most urgent** (the order of the
+  **Stage**, **Handyman** and **Latest**; whoever may read the mail has a fifth, **Email**, before Latest.
+  The first three sort by **Most urgent** (the order of the
   cards, then the longest wait), **Waiting longest** or **Newest first**; sorting never moves a card.
   Each browser remembers the tab and the sort. A job is listed once on a tab, a customer who has a
   card is shown on the card, a group folds under its header, and a long one shows eight rows until he
@@ -579,8 +623,8 @@ behind a header above the card. The top bar switches between three views, **Card
     setting off, arriving and finishing, newest first. A stop the desk honoured on its own, and a card
     [closed because the desk now handles it](../../docs/comms-recovery.md#cards-the-desk-no-longer-raises),
     are listed there too. Messages in a row from one conversation are one
-    line. The list is capped, and says how far back it goes when it is cut. **Live conversations**
-    (`/desk/activity`, what the desk did on its own) is linked at its foot.
+    line. The list is capped, and says how far back it goes when it is cut. The old
+    `/desk/activity` address opens this tab.
 - **Notes**, under Good to know: a complaint passed to the handyman, a question about work Handy does
   not do, the desk's question for Ben, a late start and a pricing factor pulled back. They put up no
   card, are not counted as waiting on him, hold no invoice and close with **Got it**, so he finds
@@ -594,6 +638,9 @@ behind a header above the card. The top bar switches between three views, **Card
 no job yet, each in exactly one place: Calls in, Messages in, Handy chatting, Being priced, Quote
 sent, Paid, Booked (this week's) and On hold, which takes a job whatever its stage while a card
 holding it up waits for Ben, with the reason. A note about a job, or a call to make, holds nothing up.
+A job whose quote moved over from the old app is not on it until the customer writes or rings, a card holds
+it up, or it is booked.
+A customer's card also has **Quotes** and **Invoices** tabs and a money line (what they owe, what they have paid, any request to stop contact), and a job's card keeps the version the customer paid on ([DeskMoney.tsx](src/screens/DeskMoney.tsx)); "Open as they see it" reads the desk's own quote preview, which holds no price and offers no booking.
 [The API places the cards](../api/src/views/pipeline.ts) from the same read as the rest of the screen,
 so it keeps itself current and nothing on it is dragged. It draws them as a **Board** (On hold across
 the top, then a column a place; on a phone the groups stack) or a **Flow** (a numbered circle a place,
@@ -617,20 +664,46 @@ job, each with its own [read](../api/README.md#bens-team-tab), made when the tab
 - **Pay**: what is still to come, ready or not for Ben to approve, what is going out, and every
   statement.
 - **Details**: whether he can pick up jobs (approval, insurance, sign-in), his trades and area,
-  working days and bank and tax, each linking to the page that changes it, on a phone his mobile to
+  working days, HMRC verification and bank payee, each a row that opens the form changing it in
+  place (working days open in the place of his record), on a phone his mobile to
   call, and his diary, whose days and evenings can be changed there.
 
 The foot of the screen is left empty for a box where Ben will ask the desk to act; that is not built.
 
-The top bar of Ben's screen holds every other desk page once under **More pages**, with the builder
-tools apart.
-The other desk pages keep one bar of **Today** and a **More** menu holding the same pages. `/desk/needs`
-leads to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
+Today is the desk's one screen ([ruling 290](../../docs/rulings.md)). Its top bar (`shell/DeskShell.tsx`)
+holds four views (**Cards**, **Pipeline**, **Team**, **Landlords**; the Cards tab counts the customers
+waiting while Ben is on another view), **Vitals**, **Settings** (the gear) and **New quote**. The desk
+keeps no other page: `lib/deskPlace.ts` reads where an address stands, so each old address lands where
+its work now is (`/desk/jobs` on the Pipeline, `/desk/brief` on the brief, `/desk/activity` and
+`/desk/email` on those Activity tabs, `/desk/quality` on the first receipt to check, the handymen
+addresses on Team, `/desk/item/:id` on that card in full and `/desk/jobs/:jobId` on the job's card).
+What opens over the cards (Settings, Payments, a mail, a card in full, the brief by its address) is a
+sheet in the middle of Today with **Close** (`DeskSheet.tsx`).
+
+- **Vitals** (`shell/DeskVitals.tsx`, read `deskVitals`, `vitals.view`: the founder and Ben) shows last
+  week's enquiries, quotes booked as a share of the quotes sent, and money paid in, each with an arrow
+  against the week before. A press lists both weeks, with **Open your week** for the founder. A phone,
+  or a narrow window, shows the first number only.
+- **Settings** (`DeskSettings.tsx`) lists what the person may open: **Calendar and offers**,
+  **Knowledge base**, **Erase a person**, the desk's light or dark colours, and under **The business**
+  the pages that are not the desk's. A computer shows the list beside the page; a phone the list, then
+  the page with **All settings**.
+- **The business**: the founder's week, Who books, business settings, the scoreboard, the CIS return,
+  the quote page, the Feed page and the builder's tools are the founder's alone (`founder` in
+  `shell/nav.ts`). Ben is told there is nothing at those addresses. The first four wear the staff look
+  under a bar of their own (`shell/FounderShell.tsx`, `screens/founder.css`): those pages as tabs,
+  **Desk**, and **More** for the rest. They follow the colours chosen in the desk's Settings. The
+  CIS return, the quote page, the Feed page and the builder's tools keep their own look.
+- A **Knowledge base** card stands on the pile while a draft waits for a signature Ben may give.
+
+`/desk/needs` leads to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
 notice and the fonts' licence are in [third-party-notices.txt](public/third-party-notices.txt).
 [Screen coverage](src/screens/DeskOverview.test.tsx) exercises each part of Cards, and
 [DeskPipeline.test.tsx](src/screens/DeskPipeline.test.tsx) the pipeline,
-[DeskTeam.test.tsx](src/screens/DeskTeam.test.tsx) the Team tab; a card's own behaviour is
-covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)), and each
+[DeskTeam.test.tsx](src/screens/DeskTeam.test.tsx) the Team tab,
+[lib/deskPlace.test.ts](src/lib/deskPlace.test.ts) where each address lands and
+[DeskVitals.test.tsx](src/shell/DeskVitals.test.tsx) the vitals; a card's own behaviour is
+covered at its full card ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)), and each
 layout by [DeskCards.test.tsx](src/screens/DeskCards.test.tsx), and writing to a customer by
 [DeskWriting.test.tsx](src/screens/DeskWriting.test.tsx).
 
@@ -639,30 +712,36 @@ To look at the desk with a believable morning on it, run the preview API from
 
 ## Ben's landlords
 
-**Landlords** (`/desk/landlords`, under More) lists each landlord with their homes, open repairs, when
+**Landlords** (`/desk/landlords`, a view of the desk beside Pipeline and Team) lists each landlord with their homes, open repairs, when
 Ben last spoke to them and whether to ring them now: first those who have left a tenant's repair price
 unanswered, then those otherwise due. **Add landlord** takes a name, a
-mobile and whether they manage homes for owners. A landlord's page (`/desk/landlords/:landlordId`) adds
+mobile and whether they manage homes for owners. A landlord's record, beside the list (`/desk/landlords/:landlordId`), adds
 homes (one, or a pasted list) and tenants, records a tenant moving out on a second press, shows the
-repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes the link to their
-own form, texted or only shown. It also adds each home's certificates, with the day each runs out, and
+repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes their private
+link, texted or only shown. It also adds each home's certificates, with the day each runs out, and
 invites the landlord to sign in, by text or by email where there is no number. Each home has a **Home
 file** (`src/landlord/HomeFileEditor.tsx`): where the stopcock, gas and electricity meters, fuse box,
 boiler, hot water heater and alarms are, each with a note, and an inventory whose items carry an
 optional photo. Changes need `landlords.manage`.
 
-The landlord's own form (`/landlord/:token`, `src/landlord/`) wears the customer look and needs no
-sign-in. A landlord with no homes starts in slides (`Onboarding.tsx`) that add a home and its tenants, with
-motion that stops under reduced motion; the choice is made once, on the first read. It shows their homes, with only the end of each tenant's number, adds more, and picks or moves
-the half day of each home's next visit. Moving a tenant out is Ben's.
+A landlord needs no sign-in: their private link (`/landlord/:token`, `src/landlord/LandlordApp.tsx`) swaps
+its token for a session, drops it from the address and opens **Your homes**. One with no homes starts in
+slides (`Onboarding.tsx`) that add a home and its tenants, with motion that stops under reduced motion; the
+choice is made once, on the first read. The page asks them not to forward the link, and its account menu
+closes it on this device. Your homes with no session, and a link that has run out, offer **Send me my
+private link** (`SendMyLink.tsx`).
 
-A signed-in landlord has **Your homes** (`/my-homes`, `src/landlord/mine/`), also in the customer look
-and outside the shell. **Repairs** puts those needing their yes first; approving opens the quote page,
+**Your homes** (`/my-homes`, `src/landlord/mine/`), for a private link's session or a signed-in landlord,
+wears the customer look outside the shell: `CustomerPage` from `@handy-os/ui`, one dark bar over one
+centred column, with the four tabs in the bar from 600px and at the foot of a phone. Its styles are the
+design system's (`packages/ui/src/landlord.css`); the pages keep no stylesheet of their own. A screen
+has one yellow button, so the first thing that needs the landlord carries it and the next ones a plain
+one. **Repairs** puts those needing their yes first; approving opens the quote page,
 and a repair's own address shows the tenant's messages, the photos and the invoice. **Homes** lists
-each home's tenant, open repairs, certificates and what was paid for repairs this year, adds a home and downloads
-the costs as a CSV. **Visits** shows the last finished visit's checks and picks or moves the next one.
+each home's tenant, open repairs, certificates and what was paid for repairs this year, adds a home or a pasted list and
+downloads the costs as a CSV. Moving a tenant out is Ben's. **Visits** shows the last finished visit's checks and picks or moves the next one.
 **Ask Handy** opens WhatsApp, and is not offered with no WhatsApp number configured. A home's page
-carries the **Rental database** panel on a plan home (answers to copy, bedrooms, dwelling type and "no gas" set by the landlord, papers they file themselves, a button to mark an entry updated, and the home record as a PDF) and the same **Home file**, with the home's own access and parking notes above it; the job sheet
+carries the **Rental database** panel on a plan home (answers to copy, bedrooms, dwelling type and "no gas" set by the landlord, papers they file themselves, a button to mark an entry updated, and the home record as a PDF) and the same **Home file**, with the home's own access and parking notes above it, shut until the landlord opens it behind a line that says what it holds; the job sheet
 shows it to a handyman once the job is booked for him, and the desk tells a tenant from their own
 home's file where things are. Who reads what is
 decided by the API (`apps/api/src/views/landlord-page.ts`), proved by `apps/api/src/landlord-page.test.ts`.
@@ -677,7 +756,9 @@ money** also lists until it is paid. The handyman's visits sit in **Work**, each
 room at a time and, on its day, **Running late** tells whoever is still to come. Ben's calendars mark a
 visit's half day, and every calendar keeps the mark once the visit is finished. This week's pay on **Work** and **Me** counts a visit in the week of its day: booked
 before it is finished, then owed or paid. The report (`/visit-report/:token`, `src/visits/`) wears the customer
-look and needs no sign-in. The rules are in the [scheduling guide](../../packages/scheduling/README.md#home-visits).
+look and needs no sign-in, as does the tenant's pick-a-day link (`/pick-a-day/:token`, `src/tenant/`),
+which never shows a price: a time is pressed and the one button that books it stays at the foot of the
+screen. The rules are in the [scheduling guide](../../packages/scheduling/README.md#home-visits).
 
 ## Ben's call facts
 
@@ -705,7 +786,7 @@ scoping sequence.
 | `src/quote/`         | The customer's quote, tracker, extra work and balance, as its own small app: no session, no shell             |
 | `src/quote/express/` | The Express quote page: the skeleton, defaults, gift card, sticky bar, wallet, review sheet and booked screen |
 | `src/enquire/`       | The web enquiry form, also outside the signed-in shell                                                        |
-| `src/landlord/`      | A landlord's own form behind their link (`/landlord/:token`) and signed-in page (`mine/`), outside the shell  |
+| `src/landlord/`      | A landlord's private link (`/landlord/:token`) and Your homes (`mine/`), outside the shell                    |
 
 Three rules hold it together:
 
@@ -740,16 +821,20 @@ them.
 
 Screens are built from `@handy-os/ui`; its [README](../../packages/ui/README.md) owns which
 surfaces follow `docs/design-system/` and which use the approved handyman previews.
-Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
-and the founder view use slate and amber, except Today (`/desk`), which has its own colours and type
-([ruling 288](../../docs/rulings.md)). The handyman uses the dark shell with Work, Today and Messages
+Customer pages use the Handy Services surface (navy, amber, Poppins). Ben's desk and the founder view
+use slate and amber, except Today (`/desk`), which has its own colours and type
+([ruling 288](../../docs/rulings.md)), and the founder's week, Who books, Settings and Scoreboard
+(`/founder`, `/founder/*`), which wear the same staff look
+([their round](../../docs/design-system/rounds/founder-pages.md)); the handyman app wears it too, always dark
+([its rounds](../../docs/design-system/rounds/handyman-app.md)). The handyman uses the dark shell with Work, Today and Messages
 bottom tabs and a top bar of the Handy mark and word with his days on the right; sign out is on Me.
 A handyman's face is his photo, which Ben sets on the desk's handyman page, or his initials until
 there is one. Every job video starts muted with a speaker at its bottom right (top right on the quote
 check, above the video's own controls); one tap is sound for every video until it is tapped off. The other internal
 surfaces retain their existing shell. The approved handyman visual source is recorded in
-[the re-skin handoff](../../docs/handoff/handyman-reskin.md). `/gallery` renders each component
-on invented data; it is not in the navigation.
+[the re-skin handoff](../../docs/handoff/handyman-reskin.md). `/gallery` is the component sheet: the two
+looks of [DESIGN.md](../../DESIGN.md), then each component as today's screens draw it, on invented data;
+it is not in the navigation.
 
 `src/ui/` holds only the page chrome the components leave to a screen (`PageTitle`, `Section`, `Eyebrow`, `Muted`,
 `CardLink`, `Empty`, `Failed`, `Loading`, `Notice`). The reference's customer line "ID checked ·

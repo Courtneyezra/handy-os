@@ -1460,6 +1460,36 @@ describe('the final economic issue gate', () => {
     }
   });
 
+  // STRATEGY.md: no quote goes out below the contribution floor, on a job held or not.
+  it('keeps a draft under the floor unsent on a job nobody holds, with its card for Ben', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setCostAssumptions(scope, { ...DEFAULT_COST_ASSUMPTIONS, providerFixedPence: 100_000 }, TEST),
+    );
+    try {
+      const jobId = await newJob(seeded.first, false);
+      const draft = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
+      const version = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, draft.versionId),
+      ))!;
+      expect(version).toMatchObject({ status: 'draft', approvedBy: null });
+      expect(version.pricing).toMatchObject({ marginCheckPassed: false });
+      expect(
+        await t.admin('select 1 from queue.jobs where dedupe_key = $1', [
+          `quote.send_link:${draft.versionId}`,
+        ]),
+      ).toEqual([]);
+      expect(
+        await withBusiness(t.db, seeded.first, (scope) =>
+          openException(scope, `quote_economics:${draft.versionId}`),
+        ),
+      ).toMatchObject({ reason: 'quote_economics' });
+    } finally {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, TEST),
+      );
+    }
+  });
+
   it('versions cost settings by business and snapshots the exact assumptions used by each draft', async () => {
     const draft = await draftAgentQuote(t.db, seeded.first, draftInput(await newJob(seeded.first)));
     const before = (await withBusiness(t.db, seeded.first, (scope) =>

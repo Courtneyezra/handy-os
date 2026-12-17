@@ -7,6 +7,10 @@
 export const PARTY_KINDS = ['person', 'org'] as const;
 export type PartyKind = (typeof PARTY_KINDS)[number];
 
+/** Why a name cannot be put on a job's quote and invoice. */
+export const PAYER_NAME_REFUSALS = ['not_a_name', 'tenant_repair', 'invoiced'] as const;
+export type PayerNameRefusal = (typeof PAYER_NAME_REFUSALS)[number];
+
 /** Where a party was first recorded from. */
 export const PARTY_SOURCES = [
   'web_form',
@@ -263,8 +267,42 @@ export const DOCUMENT_KINDS = [
   'home_item_photo',
   /** A file attached to mail a staff address received; it belongs to that email's log row. */
   'email_attachment',
+  /** A photo of one side of a handyman's Gas Safe card, sent by him. It belongs to his party. */
+  'gas_safe_card',
+  /**
+   * A handyman's narrated clip of one room of a let home on a visit. It shows rooms, not people, and
+   * is kept for its own period (`visit_video` in @handy-os/compliance's retention policy).
+   */
+  'visit_video',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+
+/**
+ * The kinds of gas work a Gas Safe card lists, natural gas only. A closed list: Ben records the end
+ * date of each one the card shows.
+ */
+export const GAS_WORK_KINDS = [
+  'boiler',
+  'cooker',
+  'range_cooker',
+  'fire_or_space_heater',
+  'water_heater',
+  'warm_air',
+  'tumble_dryer',
+  'meters',
+  'pipework',
+] as const;
+export type GasWorkKind = (typeof GAS_WORK_KINDS)[number];
+
+/**
+ * A handyman's Gas Safe card: `sent` until Ben looks, then `checked` or `refused`. `lapsed` is a
+ * checked card that ran out, or that Ben ended early.
+ */
+export const GAS_CARD_STATUSES = ['sent', 'checked', 'refused', 'lapsed'] as const;
+export type GasCardStatus = (typeof GAS_CARD_STATUSES)[number];
+
+/** The accreditation a checked Gas Safe card gives. Nothing else may give it. */
+export const GAS_SAFE_ACCREDITATION = 'gas_safe';
 
 /** `planned`: it waits for a day. `booked`: it has a day in a handyman's diary. `done`: he finished it. */
 export const HOME_VISIT_STATUSES = ['planned', 'booked', 'done'] as const;
@@ -311,6 +349,13 @@ export const HOME_ISSUE_STATUSES = [
 export type HomeIssueStatus = (typeof HOME_ISSUE_STATUSES)[number];
 /** The longest title an issue keeps. */
 export const HOME_ISSUE_TITLE_MAX = 120;
+/** The longest clip of a room a visit takes, and the most bytes it may be: the phone's recording rate fits the one in the other. */
+export const HOME_VISIT_VIDEO_MAX_SECONDS = 60;
+export const HOME_VISIT_VIDEO_MAX_BYTES = 20 * 1024 * 1024;
+export const HOME_VISIT_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'] as const;
+
+/** How well a tenant looked after the home over a visit: 1 is poor, 5 is excellent. Seen by the landlord only. */
+export const UPKEEP_SCORES = [1, 2, 3, 4, 5] as const;
 
 /** A paper kept for a let home, each with the date it runs out. `licence` is a council licence. */
 export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy', 'licence'] as const;
@@ -392,6 +437,8 @@ export const INTAKE_REASONS = [
   'call',
   'already_handled',
   'prefiltered',
+  /** The desk read it as someone selling and tagged the sender. */
+  'spam_tagged',
   'router_unattached',
   'masked_relay',
   /** A handyman's Yes to the weekly question about his working days. */
@@ -855,6 +902,8 @@ export const BOOKING_RELEASE_REASONS = [
   'claim_dropped',
   // An earlier time held while a flexible customer decided, which they did not take.
   'gap_not_taken',
+  // The desk cancelled the job before its work started.
+  'job_cancelled',
 ] as const;
 export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 
@@ -996,7 +1045,7 @@ export const INSURANCE_WARNING_DAYS = 30;
  *   open              paid and up on the Feed: the first eligible handyman to claim it gets it
  *   claimed           a handyman holds it, booked to him as it was paid or claimed since
  *   dropped           he gave it back; a new `open` claim follows, urgent unless handed back in time
- *   cancelled         the payment never came, or Ben placed it himself
+ *   cancelled         the payment never came, Ben placed it himself, or the desk cancelled the job
  */
 export const JOB_CLAIM_STATUSES = ['awaiting_payment', 'open', 'claimed', 'dropped', 'cancelled'] as const;
 export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];

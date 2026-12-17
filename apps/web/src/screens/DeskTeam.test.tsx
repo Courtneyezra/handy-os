@@ -3,8 +3,9 @@
  * The desk's Team tab, as its approved plan draws it: Team is the third tab in the desk's top bar;
  * the handymen are listed with what each is doing and how full their week is, and under them the
  * paid jobs nobody has picked up; the chosen handyman's record has five numbers and six tabs, each
- * read when it is opened and a page at a time; a job on Now opens its card; Details opens today's
- * form for each fact; a phone shows the list, then the record, with All handymen to go back.
+ * read when it is opened and a page at a time; a job on Now opens its card; Details opens each
+ * fact's form in place (ruling 290); a phone shows the list, then the record, with All handymen to
+ * go back.
  */
 import type {
   DeskTeamJobsView,
@@ -273,9 +274,7 @@ describe('the Team tab', () => {
   it('lists the team, the jobs nobody has picked up, and the first handyman’s record', async () => {
     const { calls } = open();
     const views = await screen.findByRole('navigation', { name: 'Desk views' });
-    const links = within(views).getAllByRole('link');
-    expect(links.map((link) => link.textContent)).toEqual(['Cards', 'Pipeline', 'Team']);
-    expect(links[2]).toHaveAttribute('aria-current', 'page');
+    expect(within(views).getByRole('link', { name: 'Team' })).toHaveAttribute('aria-current', 'page');
 
     const team = await screen.findByRole('region', { name: 'Handymen' });
     expect(within(team).getByRole('button', { name: /Ravi/ })).toHaveTextContent('On site now');
@@ -300,7 +299,9 @@ describe('the Team tab', () => {
     expect(lines(now)).toEqual(['Door lock | NG3 · Ravi to reply | 3h']);
     // A history is read when its tab is opened, not before.
     expect(
-      calls.map((call) => call.path).filter((path) => /\/(jobs|pickups|feedback|pay)/.test(path)),
+      calls
+        .map((call) => call.path)
+        .filter((path) => /\/team\/[^/]+\/(jobs|pickups|feedback|pay)/.test(path)),
     ).toEqual([]);
   });
 
@@ -355,23 +356,45 @@ describe('the Team tab', () => {
     expect(within(card).getByRole('heading', { level: 2 })).toHaveTextContent('Wardrobe');
   });
 
-  it('keeps the facts under Details, each opening the form that changes it', async () => {
+  // Ruling 290: Details changes each fact in place, one at a time; only his working days open in
+  // the record's place.
+  it('keeps the facts under Details, each opening the form that changes it in place', async () => {
     open(`/desk/team/${RAVI}`);
     const details = await tab('Details');
     const about = await within(details).findByRole('region', { name: 'About Ravi' });
-    const forms = [
-      ...within(within(details).getByRole('region', { name: 'Can pick up jobs' })).getAllByRole('link'),
-      ...within(about).getAllByRole('link'),
-    ].map((link) => [link.querySelector('.dtm-title')!.textContent, link.getAttribute('href')]);
-    expect(forms).toEqual([
-      ['Approved', `/desk/handymen/${RAVI}`],
-      ['Insurance', `/desk/handymen/${RAVI}`],
-      ['Sign-in', `/desk/handymen/${RAVI}`],
-      ['Trades and area', `/desk/handymen/${RAVI}`],
-      ['Working days', `/desk/handymen/${RAVI}/availability`],
-      ['Bank and tax', '/desk/handymen'],
+    const titles = (group: HTMLElement) =>
+      [...group.querySelectorAll('.dtm-title')].map((title) => title.textContent);
+    expect(titles(within(details).getByRole('region', { name: 'Can pick up jobs' }))).toEqual([
+      'Approved',
+      'Insurance',
+      'Sign-in',
+      'Gas Safe card',
     ]);
+    expect(titles(about)).toEqual([
+      'Trades and area',
+      'Working days',
+      'Number customers see',
+      'HMRC verification',
+      'Bank payee',
+      'Paperwork',
+    ]);
+    expect(titles(within(details).getByRole('region', { name: "Ravi's work" }))).toEqual(['Working']);
     expect(about).toHaveTextContent('Plumbing, Tiling · NG1 4BU · travels 12 miles');
+    expect(within(about).getByRole('link', { name: /^Working days/ })).toHaveAttribute(
+      'href',
+      `/desk/team/${RAVI}/days`,
+    );
+
+    const trades = within(about).getByRole('button', { name: /^Trades and area/ });
+    expect(trades).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(trades);
+    expect(trades).toHaveAttribute('aria-expanded', 'true');
+    expect(within(about).getByRole('form', { name: 'Details for Ravi Example' })).toBeVisible();
+    // Opening another fact shuts the one that was open.
+    await userEvent.click(within(about).getByRole('button', { name: /^Bank payee/ }));
+    expect(within(about).getByRole('form', { name: 'Bank payee for Ravi Example' })).toBeVisible();
+    expect(within(about).queryByRole('form', { name: 'Details for Ravi Example' })).toBeNull();
+    expect(trades).toHaveAttribute('aria-expanded', 'false');
   });
 });
 

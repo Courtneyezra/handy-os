@@ -69,6 +69,7 @@ export const NO_REPLY_ALLOWED: ReadonlySet<string> = new Set([
   'week_confirmed',
   'not_a_customer',
   'call',
+  'spam_tagged',
 ]);
 
 /** The desk's decision, on the decision log, that a plain thanks or ok needs no reply (@handy-os/agents desk.ts). */

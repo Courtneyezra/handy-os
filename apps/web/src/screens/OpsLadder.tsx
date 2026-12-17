@@ -11,7 +11,6 @@ import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { SkuAutoSendPolicy } from './SkuAutoSendPolicy';
-import { DeskTabs } from './DeskTabs';
 
 const LEVEL_WORDS: Record<LadderRungView['level'], string> = {
   auto: 'Auto recorded',
@@ -97,7 +96,6 @@ export function OpsLadder() {
     byAction.set(rung.action, [...(byAction.get(rung.action) ?? []), rung]);
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
       <PageTitle
         title="Autonomy"
         about="Recorded levels govern the lead agent’s actions. Promotion needs 90% unedited: catalogue quote auto-send uses its configured window (50 by default); other actions use 100."

@@ -223,7 +223,7 @@ async function flexibleBookings(scope: BusinessScope, window: DateWindow) {
   return { booked: await inWeek(jobClaims.openedAt), picked: await inWeek(jobClaims.pickedAt) };
 }
 
-async function weekStats(scope: BusinessScope, window: DateWindow): Promise<FounderWeek> {
+export async function weekStats(scope: BusinessScope, window: DateWindow): Promise<FounderWeek> {
   const cohort = await scope.tx
     .select({ id: jobs.id, createdAt: jobs.createdAt })
     .from(jobs)

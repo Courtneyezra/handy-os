@@ -23,7 +23,7 @@ export async function openDeskCard(
   const rows = waiting
     .getByRole('list')
     .getByRole('button')
-    .filter({ hasNotText: /Opening invoices|Settings to co-sign/ });
+    .filter({ hasNotText: /Opening invoices|Settings to co-sign|Payments due|Knowledge base/ });
   const openActivity = async () => {
     await activity.tap();
     await expect(rows.first()).toBeVisible();

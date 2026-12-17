@@ -6,7 +6,6 @@ import { useNow } from '../lib/clock';
 import { timeLabel, wordsOf } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
 
 /** The ids a payload carries, as `name: id` lines. */
 function payloadLines(payload: DeadLetterItem['payload']): string[] {
@@ -21,7 +20,6 @@ export function DeskDeadLetters() {
   const { jobs } = list.data;
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
       <PageTitle
         title="Stuck work"
         about="Queued work the worker gave up on after its last attempt, newest first."

@@ -120,7 +120,7 @@ import {
   wistiaSwatchUrl,
   cancellationWords,
 } from '@handy-os/contracts';
-import { customerInputSequence, ENDED_JOB_STAGES, sendMessage } from '@handy-os/comms';
+import { nudgeHandyman, customerInputSequence, ENDED_JOB_STAGES, sendMessage } from '@handy-os/comms';
 import { pageImageCache } from './page-image-cache';
 import {
   enqueueJob,
@@ -151,7 +151,14 @@ import {
   transitionJobStage,
   widenJobCustomerTimeframe,
 } from '@handy-os/desk';
-import { customerWindow, priceBand, widenTarget, type CustomerWindow } from '@handy-os/domain';
+import {
+  customerWindow,
+  needsSoonest,
+  priceBand,
+  recommendedWay,
+  widenTarget,
+  type CustomerWindow,
+} from '@handy-os/domain';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
@@ -169,13 +176,15 @@ import {
   sceneFilesOf,
   recordedVariants,
   type SceneFile,
-  hasAcceptedExtraWork,
+  paidJobMoney,
   declineExtraWork,
   pendingExtraWork,
   answeredExtraWork,
   attachClaimCheckout,
   instantBookingPaid,
   noteBookedWithinLimit,
+  cancelledJob,
+  closeUnallocatedRefunded,
   noteNightVisitPaid,
   PicksBookRefusal,
   picksDiary,
@@ -190,6 +199,7 @@ import {
   instantPageFlexible,
   startInstantBooking,
   paidDayPicker,
+  openTenantPicks,
   PaidDayUnavailableError,
   pickPaidDay,
 } from '@handy-os/orchestration';
@@ -201,7 +211,6 @@ import {
   loadCheckout,
   InvoiceExistsError,
   invoiceBalance,
-  invoiceFeePence,
   invoicePdfTokenOfJob,
   businessOfInvoicePdfToken,
   loadInvoicePdf,
@@ -239,7 +248,11 @@ import {
   readQuoteForJob,
   loadQuoteVersion,
   onSiteMinutes,
+  priceFocusedOf,
   priorityPlaces,
+  priorityReachEnds,
+  followUpUrgencyOf,
+  tierDays,
   QuoteAlreadyAcceptedError,
   QuoteEconomicsError,
   withQuoteEconomics,
@@ -287,8 +300,19 @@ import {
   loadPriceBandPercent,
   landlordQuoteOf,
   raiseRepairHomeGone,
+  recordedServiceOptions,
 } from '@handy-os/quoting';
-import { repairLandlordStands, type AddressLookup } from '@handy-os/identity';
+import {
+  landlordOwnJobOf,
+  accessTenantOf,
+  noteAccessTenant,
+  recordTenantAtJobHome,
+  LandlordRefusedError,
+  payerNameOfJob,
+  repairLandlordStands,
+  type AddressLookup,
+  type PayerName,
+} from '@handy-os/identity';
 import {
   dateChangePicker,
   extraVisitsOfJob,
@@ -314,15 +338,17 @@ import {
   SlotUnavailableError,
   ukDay,
   diaryMinutes,
+  priorityWithheldOn,
   planHomeVisits,
 } from '@handy-os/scheduling';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql, TransactionRollbackError } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
 import {
   answersOf,
   chargeFor,
   chargeOptions,
   ChoiceRefused,
+  arrivalTold,
   chargeChoice,
   chargedDue,
   checkoutPriceOf,
@@ -363,6 +389,8 @@ const {
   jobs,
   objectives,
   parties,
+  quotes,
+  quoteLinks,
   senderIdentities,
 } = schema;
 
@@ -384,6 +412,8 @@ export interface QuotePageDeps {
   /** The origin of the web app, where the customer reads the quote. */
   webBaseUrl: string;
   now?: () => Date;
+  /** Staging: the only numbers a tenant may be recorded on from the page. */
+  allowedPhones?: readonly string[];
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
   /**
@@ -448,6 +478,8 @@ interface Standing {
     /** The quote-page scenes the business has set for him (`HANDYMAN_SCENE_SLOTS`). */
     scenes: Partial<Record<HandymanSceneSlot, SceneFile>>;
   } | null;
+  /** The payer named on the quote: the page greets them in the customer's place. */
+  payer: PayerName | null;
   /** The approved version that stands. Null while the quote is a draft, or held for the operator. */
   version: QuoteVersionView | null;
 }
@@ -575,6 +607,7 @@ async function standingOf(
       whatsapp: whatsapp?.address ?? null,
       phone: phone?.address ?? null,
     },
+    payer: await payerNameOfJob(scope, link.jobId),
     handyman: lead
       ? {
           partyId: lead.partyId,
@@ -717,7 +750,8 @@ async function bookedExtras(
   if (!version || booking?.status !== 'confirmed') return null;
   if ((ENDED_JOB_STAGES as readonly string[]).includes(standing.stage)) return null;
   if (ukDay(now) >= booking.firstDay) return null;
-  const offered = await serviceOptionsLeft(scope, version);
+  // The window is two hours inside the part of the day picked while booking: it cannot be added after.
+  const offered = (await serviceOptionsLeft(scope, version)).filter((o) => o.option !== 'arrival_window');
   if (!offered.length) return null;
   return { version, offered, workPence: optionWorkPence(version, chargedLines) };
 }
@@ -1039,14 +1073,22 @@ async function showcaseImageKey(
   );
 }
 
+/**
+ * The landlord's page: a tenant's repair whose landlord still stands, or the landlord's or manager's
+ * own job at a home they keep, where they pick the day or, at a let home, may leave it to their
+ * tenant. Empty on any other job.
+ */
 async function repairHomeOnPage(
   scope: BusinessScope,
   standing: Standing,
 ): Promise<Pick<QuotePageView, 'repairHome' | 'landlord'>> {
   const { jobId } = standing;
   if (!(await repairLandlordStands(scope, jobId))) return {};
-  const quote = await landlordQuoteOf(scope, jobId);
-  if (!quote) return {};
+  // Their own job first: it carries their tenant once booked, and is still not the tenant's repair.
+  const own = await landlordOwnJobOf(scope, jobId);
+  const tenants = own ? null : await landlordQuoteOf(scope, jobId);
+  const home = tenants?.home ?? own?.home;
+  if (home === undefined) return {};
   const card = await approvableCardOf(scope, jobId);
   const kept = (standing.version?.lines ?? []).filter((line) => line.status !== 'declined');
   const exact = pricedLinesOfQuote(kept);
@@ -1073,15 +1115,31 @@ async function repairHomeOnPage(
     )
     .limit(1);
   return {
-    repairHome: quote.home,
+    repairHome: home,
     landlord: {
       savedCard: card?.approvable ? { brand: card.brand, last4: card.last4 } : null,
       limitPence: card?.limitPence ?? 0,
       withinLimit: card !== null && total <= card.limitPence,
-      tenantDays: quote.days,
+      tenantDays: tenants?.days ?? [],
       bookedUnderLimit: booked !== undefined,
+      ...(own ? { ownJob: true as const } : {}),
+      ...(own && (await tenantToLeaveItTo(scope, jobId)) ? { tenantAtHome: true as const } : {}),
     },
   };
+}
+
+/** Whether someone rents the home of a landlord's own job and can be left to pick its day. */
+async function tenantToLeaveItTo(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ customerPartyId: schema.jobs.customerPartyId, propertyId: schema.jobs.propertyId })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  return !!job && (await accessTenantOf(scope, job)) !== null;
+}
+
+/** Whether the job's price link is the landlord's page, which is in no experiment: its readings join no arm. */
+async function onLandlordsPage(scope: BusinessScope, jobId: string): Promise<boolean> {
+  return (await landlordQuoteOf(scope, jobId)) !== null || (await landlordOwnJobOf(scope, jobId)) !== null;
 }
 
 /** Her own photos and videos of this job, as this link's own addresses for them. Absent while none. */
@@ -1298,7 +1356,7 @@ async function pageOf(
   express: ExpressOnPage,
 ): Promise<QuotePageView> {
   const body = await pageBody(scope, standing, now, opening, apiBase, payable, choices, express.wallet);
-  // A landlord's page for a tenant's repair is in no experiment: it carries no variation to count.
+  // A landlord's page is in no experiment: it carries no variation to count.
   if (body.landlord) return body;
   const { config, variation } = await quotePageVariationFor(scope, express.token);
   return {
@@ -1347,7 +1405,12 @@ async function pageBody(
   const base = {
     business: standing.business,
     repeatHandymanUnavailable: standing.repeatHandymanUnavailable,
-    customerFirstName: greetingFirstName(standing.customerName),
+    customerFirstName: standing.payer
+      ? standing.payer.kind === 'org'
+        ? null
+        : greetingFirstName(standing.payer.name)
+      : greetingFirstName(standing.customerName),
+    ...(standing.payer ? { payerNamed: true as const } : {}),
     handymanName: standing.handyman ? firstNameOf(standing.handyman.name) : null,
     skin: standing.handyman
       ? {
@@ -1381,23 +1444,26 @@ async function pageBody(
     ...(await customerMediaOnPage(scope, standing, apiBase)),
   } satisfies Partial<QuotePageView>;
 
-  const booking = await loadJobBooking(scope, standing.jobId);
   const paid = await loadPaidCheckout(scope, standing.jobId);
+  // A job we cancelled offers nothing to pay, pick, book or move: the page says it is off.
+  if (standing.stage === 'cancelled')
+    return { ...base, state: 'unavailable', quote: null, cancelled: { paid: paid !== null } };
+  const booking = await loadJobBooking(scope, standing.jobId);
   if (paid) {
     // Accepted: what they paid for, or, once extra work has been accepted, the job's approved version
-    // as it now stands; what they paid, and the date if it was kept. With extra work, what is due
-    // when the job is done is the approved total less what was paid. The invoice is not changed here.
-    const balance = await invoiceBalance(scope, paid.invoiceId!);
-    const extended = (await hasAcceptedExtraWork(scope, standing.jobId)) ? standing.version : null;
+    // as it now stands; what they paid, and the date if it was kept. What is paid and left to pay is
+    // `paidJobMoney`'s, which the desk states too. The invoice is not changed here.
+    const money = await paidJobMoney(scope, {
+      jobId: standing.jobId,
+      invoiceId: paid.invoiceId!,
+      standing: standing.version,
+    });
+    const { extended, balancePence } = money;
     const agreed = extended ?? (await loadQuoteVersion(scope, paid.quoteVersionId));
     const kept = booking?.status === 'confirmed' ? booking : null;
     const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
     const visit = await visitOnPage(scope, standing.jobId, standing.stage);
-    const fees = await invoiceFeePence(scope, standing.jobId);
     const extraVisits = kept ? await extraVisitsOfJob(scope, standing.jobId) : [];
-    const balancePence = extended
-      ? Math.max(0, extended.totalPence + fees - balance.paidPence)
-      : balance.outstandingPence;
     const picker =
       kept && standing.stage === 'scheduled'
         ? await dateChangePicker(scope, standing.jobId, now).catch((error: unknown) => {
@@ -1454,10 +1520,10 @@ async function pageBody(
         days: kept?.days ?? [],
         slot: kept?.slot ?? null,
         ...(extraVisits.length ? { extraVisits: extraVisits.map(({ days, slot }) => ({ days, slot })) } : {}),
-        paidPence: balance.paidPence,
+        paidPence: money.paidPence,
         balancePence,
         invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
-        balancePayUrl: balancePence === balance.outstandingPence ? visit.balancePayUrl : null,
+        balancePayUrl: balancePence === money.outstandingPence ? visit.balancePayUrl : null,
       },
       extraWork: await extraWorkOnPage(scope, standing, apiBase, choices, now),
       ...(await extraWorkRecordOnPage(scope, standing, apiBase)),
@@ -1588,9 +1654,22 @@ async function pageBody(
       by: QUOTE_PAGE,
       at: now,
     });
+  const wayAdvice = payable
+    ? await wayAdviceOn(
+        scope,
+        choices,
+        standing.jobId,
+        version,
+        keptLines,
+        diary,
+        firstDay,
+        quote.dateTiers.some((tier) => tier.tier === 'priority'),
+      )
+    : null;
   return {
     ...base,
     state: 'open',
+    ...(wayAdvice ? { wayAdvice } : {}),
     quote: tenantsRepair && quote ? { ...quote, included: [...TENANT_REPAIR_INCLUDED] } : quote,
     priceLockedUntil,
     dates,
@@ -1620,6 +1699,51 @@ async function windowOf(
   const timeframe = job?.tenantPartyId ? null : (job?.customerTimeframe ?? null);
   const window = customerWindow(timeframe, ukDay(now));
   return window.whole ? null : { ...window, byDate: timeframe?.byDate ?? null };
+}
+
+/**
+ * The way to book advised, and whether this job is sold Priority at all. The soonest day is
+ * read past her window, since an urgent window may hold no day she can be sold: the ones kept for
+ * Priority on a job withheld from it, or none at all while nobody is free.
+ */
+async function wayAdviceOn(
+  scope: BusinessScope,
+  choices: QuoteChoices,
+  jobId: string,
+  version: QuoteVersionView,
+  keptLines: QuoteVersionView['lines'],
+  diary: Diary,
+  firstDay: string,
+  priorityOnPage: boolean,
+) {
+  const [job] = await scope.tx
+    .select({ customerTimeframe: schema.jobs.customerTimeframe, tenantPartyId: schema.jobs.tenantPartyId })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  const timeframe = job?.tenantPartyId ? null : (job?.customerTimeframe ?? null);
+  const rules = await choices.tiersOf(scope, version);
+  const reach = priorityReachEnds(rules, firstDay, diary.nextWorkingDay);
+  const reading = {
+    timeframe: timeframe?.urgency ?? null,
+    urgent: (await followUpUrgencyOf(scope, jobId)) === 'urgent',
+    deadlineInReach:
+      timeframe?.urgency === 'by_date' && !!timeframe.byDate && !!reach && timeframe.byDate <= reach,
+    priceFocused: await priceFocusedOf(scope, jobId),
+  };
+  const withheld = await priorityWithheldOn(scope, keptLines);
+  const days = rules.length
+    ? rules
+        .filter((rule) => !rule.premium)
+        .flatMap((rule) => tierDays(rule, diary.dates, firstDay, reach).map((d) => d.day))
+    : diary.dates.map((date) => date.day);
+  // A quote with no Priority tier has no tiers to read Priority from: only withholding says it.
+  const noPriority = withheld || (rules.some((rule) => rule.premium) && !priorityOnPage);
+  const soonestDay = noPriority && needsSoonest(reading) ? days.sort()[0] : undefined;
+  return {
+    recommend: recommendedWay(reading),
+    ...(withheld ? { priorityWithheld: true as const } : {}),
+    ...(soonestDay ? { soonestDay } : {}),
+  };
 }
 
 /** The diary kept to the window: its dates, and Priority's next working day only when inside it. */
@@ -1841,6 +1965,7 @@ async function startCheckout(
   const priority = choice.tier === 'priority';
   if (priority && request.startWithinCancellationPeriod !== true)
     throw new CheckoutRefused('early_start_required');
+  const arrival = arrivalTold(choice, request.options ?? [], request.arrivalWindow);
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
@@ -1858,6 +1983,7 @@ async function startCheckout(
       samePlace &&
       inProgress.quoteVersionId === version.id &&
       inProgress.paymentOption === request.paymentOption &&
+      JSON.stringify(inProgress.arrival ?? null) === JSON.stringify(arrival) &&
       (inProgress.welcomeGift?.skuId ?? null) === (gift?.skuId ?? null) &&
       sameCharge(inProgress.lines as PricedLine[], choice.charged.lines);
     if (!same) throw new CheckoutRefused('payment_in_progress');
@@ -1963,6 +2089,7 @@ async function startCheckout(
         by,
         terms: checkedEconomics.terms,
         welcomeGift: gift,
+        arrival,
       },
       now,
     );
@@ -2007,6 +2134,22 @@ async function startCheckout(
     if (error instanceof PaymentInProgressError) throw new CheckoutRefused('payment_in_progress');
     throw error;
   }
+}
+
+/**
+ * A landlord who paid with the day picker among their extras: their tenant is sent the link to move
+ * the day booked, as when they left it to the tenant on their plan's card. Nothing when the job has
+ * no tenant noted or the extra was not bought. Safe to repeat.
+ */
+async function openPickerIfBought(
+  scope: BusinessScope,
+  jobId: string,
+  versionId: string,
+  now: Date,
+): Promise<void> {
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version || !recordedServiceOptions(version).includes('tenant_liaison')) return;
+  await openTenantPicks(scope, { jobId, by: PROVIDER_ACTOR }, now);
 }
 
 /** Move a job forward to a stage on a payment. A job already there, or past it, is left where it is. */
@@ -2107,6 +2250,47 @@ const ROUTES = {
   invoicePdf: /^\/public\/v1\/invoices\/([A-Za-z0-9_-]+)\.pdf$/,
   webhook: /^\/webhooks\/payments\/([0-9a-f-]{36})$/,
 };
+
+/**
+ * A job's quote page as its customer sees it now, for the desk to look at. Null for a job with no
+ * link. It is not the customer's open: whatever building the page writes is rolled back, so no price
+ * lock starts, no open is counted and no day is held.
+ */
+export async function previewQuotePage(
+  scope: BusinessScope,
+  jobId: string,
+  deps: QuotePageDeps,
+  now: Date,
+): Promise<QuotePageView | null> {
+  const [link] = await scope.tx
+    .select({ token: quoteLinks.token })
+    .from(quoteLinks)
+    .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
+    .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quotes.jobId, jobId)));
+  if (!link) return null;
+  let view: QuotePageView | null = null;
+  try {
+    await scope.tx.transaction(async (tx) => {
+      const inner = { businessId: scope.businessId, tx };
+      const standing = await standingOf(inner, link.token);
+      if (standing)
+        view = await pageOf(
+          inner,
+          standing,
+          now,
+          false,
+          deps.publicBaseUrl.replace(/\/+$/, ''),
+          deps.payments !== null,
+          deps.choices ?? recordedQuoteChoices,
+          { token: link.token, wallet: undefined, addressSearch: false },
+        );
+      tx.rollback();
+    });
+  } catch (error) {
+    if (!(error instanceof TransactionRollbackError)) throw error;
+  }
+  return view;
+}
 
 /**
  * The quote page's routes as one function: a `Request` in, a `Response` out. An address it does not
@@ -2315,17 +2499,51 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(409, { error: 'wallet_unavailable' satisfies QuoteCheckoutRefusal }, cors);
 
     const now = clock();
-    return pay(token, inWallet, (scope) =>
-      startCheckout(
+    return pay(token, inWallet, async (scope) =>
+      withTenantAtHome(
         scope,
-        token,
         parsed.data,
-        payments.minSessionMinutes,
+        await startCheckout(
+          scope,
+          token,
+          parsed.data,
+          payments.minSessionMinutes,
+          now,
+          choices,
+          payments.name === 'stripe',
+        ),
         now,
-        choices,
-        payments.name === 'stripe',
       ),
     );
+  }
+
+  /**
+   * The day picker needs a tenant to send the link to: the one on record, else the one the landlord
+   * named, recorded as living at the home in the checkout's transaction. With neither, or a number
+   * that cannot be used, the checkout is refused as `tenant_invalid` before anything is held. A
+   * checkout without the extra records nobody.
+   */
+  async function withTenantAtHome<T extends { standing: { jobId: string }; by: Actor }>(
+    scope: BusinessScope,
+    request: Pick<QuoteCheckoutRequest, 'options' | 'tenant'>,
+    started: T | null,
+    now: Date,
+  ): Promise<T | null> {
+    if (!started || !request.options?.includes('tenant_liaison')) return started;
+    try {
+      await recordTenantAtJobHome(scope, {
+        jobId: started.standing.jobId,
+        ...(request.tenant ? { name: request.tenant.firstName, phone: request.tenant.mobile } : {}),
+        by: started.by,
+        createdFrom: 'web_form',
+        at: now,
+        ...(deps.allowedPhones ? { allowedPhones: deps.allowedPhones } : {}),
+      });
+    } catch (error) {
+      if (error instanceof LandlordRefusedError) throw new CheckoutRefused('tenant_invalid');
+      throw error;
+    }
+    return started;
   }
 
   type Started = NonNullable<Awaited<ReturnType<typeof startCheckout>>>;
@@ -2411,7 +2629,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (row.status !== 'open')
       return json(409, { error: 'quote_changed' satisfies QuoteCheckoutRefusal }, cors);
     if (inWallet) {
-      // The same wallet payment asked for again is answered with its secret while it still waits.
+      // The same wallet payment asked for again is answered with its secret only while nobody is
+      // confirming it: one the bank is checking, from this window or another, is refused.
       clientSecret ??= row.providerReference
         ? await askProvider(payments.wallet!.secretFor(row.providerReference))
         : null;
@@ -2645,14 +2864,29 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const sessionMinutes = payments.minSessionMinutes;
     // The checkout every booking takes: her kept lines, her tier, her answers recorded, the
     // contribution checked; the place is a claim that waits for her payment.
-    return pay(token, inWallet, (scope) =>
-      startCheckout(scope, token, read.data, sessionMinutes, now, choices, payments.name === 'stripe', true),
+    return pay(token, inWallet, async (scope) =>
+      withTenantAtHome(
+        scope,
+        read.data,
+        await startCheckout(
+          scope,
+          token,
+          read.data,
+          sessionMinutes,
+          now,
+          choices,
+          payments.name === 'stripe',
+          true,
+        ),
+        now,
+      ),
     );
   }
 
   /**
-   * A landlord approves the tenant's repair at this price, charged to the card on their plan. Nothing
-   * is charged on a lapsed price; pressing it again after it booked answers the booked page.
+   * A landlord approves the tenant's repair, or their own job on the day they picked or, at a let
+   * home, left to their tenant, at this price, charged to the card on their plan. Nothing is charged on a lapsed price or a day that has gone;
+   * pressing it again after it booked answers the booked page.
    */
   async function approveSavedCardRoute(token: string, request: Request): Promise<Response> {
     const businessId = businessOfQuoteLinkToken(token);
@@ -2669,6 +2903,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         jobId: standing.jobId,
         versionId: standing.version.id,
         isLandlord: landlord.landlord !== undefined,
+        ownJob: landlord.landlord?.ownJob === true,
+        tenantAtHome: landlord.landlord?.tenantAtHome === true,
         hasCard: landlord.landlord?.savedCard != null,
         lapsed: lock.state === 'lapsed',
         paid: Boolean(await loadPaidCheckout(scope, standing.jobId)),
@@ -2678,6 +2914,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
     if (!found) return json(404, NOT_FOUND, cors);
     if (!found.isLandlord) return json(409, { error: 'not_bookable' }, cors);
+    // A day is the landlord's to pick only on their own job, and only a tenant there can be left to
+    // pick one, in place of a day of theirs.
+    const { day, slot, tenantPicks } = read.data;
+    const dayGiven = day !== undefined || slot !== undefined;
+    if (found.ownJob ? tenantPicks && (!found.tenantAtHome || dayGiven) : dayGiven)
+      return json(422, { error: 'invalid' }, cors);
     // The charge is for the price the landlord saw: a re-price since means they look again first.
     if (found.versionId !== read.data.versionId) return json(409, { error: 'quote_changed' }, cors);
     if (found.paid) return view(token, false);
@@ -2686,16 +2928,19 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (found.paying) return json(409, { error: 'payment_in_progress' }, cors);
     if (found.lapsed) return json(409, { error: 'price_expired' }, cors);
     if (!found.hasCard) return json(409, { error: 'no_saved_card' }, cors);
+    if (found.ownJob && !tenantPicks && !(day && slot)) return json(409, { error: 'pick_a_day' }, cors);
     const outcome = await approveWithSavedCard(
       { db: deps.db, context: { businessId }, provider: payments },
       {
         jobId: found.jobId,
         versionId: found.versionId,
-        ...(read.data.tenantPicks ? { tenantPicks: true } : {}),
+        ...(tenantPicks ? { tenantPicks: true } : {}),
+        ...(found.ownJob && day && slot ? { place: { day, slot } } : {}),
       },
       now,
     );
     if (outcome === 'declined') return json(402, { error: 'card_declined' }, cors);
+    if (outcome === 'slot_unavailable') return json(409, { error: 'slot_unavailable' }, cors);
     // Waiting: the card has been asked and the provider's notice will settle it.
     if (outcome === 'waiting') return json(409, { error: 'payment_in_progress' }, cors);
     // Not due: something else holds the job's booking (a checkout of the customer's, a booking that
@@ -2790,13 +3035,21 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           .where(
             and(eq(schema.exceptions.businessId, businessId), eq(schema.exceptions.id, refund.ledgerKey)),
           );
+        // That card alone: one opened since under its key is about another refund.
         if (exception)
           await resolveException(scope, {
             key: exception.publicKey,
+            id: exception.id,
             resolution: 'refunded',
             by: PROVIDER_ACTOR,
             at: event.occurredAt,
           });
+        if (exception?.kind === 'refund' && (exception.context as { guarantee?: true }).guarantee)
+          await closeUnallocatedRefunded(
+            scope,
+            { jobId: refund.jobId, by: PROVIDER_ACTOR },
+            event.occurredAt,
+          );
         return result.recorded ? 'refunded' : 'already_refunded';
       }
       if (balanceId && event.type === 'payment.failed') {
@@ -2896,6 +3149,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (!settled) return null;
       // Money for a checkout that no longer stood books nothing: it waits for the desk's refund decision.
       if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
+      // Nor does a payment on a cancelled job, told again: the cancel's refund gives that back.
+      if (await cancelledJob(scope, settled.jobId))
+        return settled.recorded ? 'job_cancelled' : 'already_settled';
       // An instant booking at Handy's price (customer picks): paid with no handyman on the job. The day
       // is booked to the handyman whose diary holds it. With the day gone, it is Ben's as paid with no
       // date.
@@ -2922,7 +3178,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!settled.recorded) return 'already_settled';
         // A landlord's saved card that answered late: they are told as they would have been at once.
         // With the day gone nothing is booked to tell them of, and Ben has it.
-        if (place?.dated) await noteBookedWithinLimit(scope, settled.checkoutId, now);
+        if (place?.dated) {
+          await noteBookedWithinLimit(scope, settled.checkoutId, now);
+          await noteAccessTenant(scope, { jobId: settled.jobId, by: PROVIDER_ACTOR, at: now });
+          await openPickerIfBought(scope, settled.jobId, settled.quoteVersionId, now);
+        }
         await noteNightVisitPaid(scope, settled.checkoutId, now);
         return place && !place.dated ? 'paid_without_date' : 'booked';
       }
@@ -3048,8 +3308,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   ): Promise<void> {
     const link = await findQuoteLinkForJob(scope, about.jobId);
     if (!link) return;
-    // A landlord's page for a tenant's repair is in no experiment, so its readings join no arm.
-    if (await landlordQuoteOf(scope, about.jobId)) return;
+    if (await onLandlordsPage(scope, about.jobId)) return;
     const { variation } = await quotePageVariationFor(scope, link.token);
     await recordQuotePageInteraction(
       scope,
@@ -3121,7 +3380,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!standing) return;
         const version = standing.version ?? (await loadQuoteForJob(scope, standing.jobId))?.current;
         if (!version) return;
-        if (await landlordQuoteOf(scope, standing.jobId)) return;
+        if (await onLandlordsPage(scope, standing.jobId)) return;
         const { variation } = await quotePageVariationFor(scope, token);
         await recordQuotePageInteraction(
           scope,
@@ -3174,7 +3433,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const offer = (await giftOnPage(scope, standing, version)).welcomeGift;
         if (!offer?.options.some((option) => option.id === reported.id)) return 'invalid' as const;
       }
-      if (await landlordQuoteOf(scope, standing.jobId)) return { recorded: false };
+      if (await onLandlordsPage(scope, standing.jobId)) return { recorded: false };
       const { variation } = await quotePageVariationFor(scope, token);
       return recordQuotePageInteraction(
         scope,
@@ -3446,6 +3705,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ? await bookedExtras(scope, standing, paid.lines as PricedLine[], booking, now)
           : null;
         if (!open || !booking) throw new ExtrasRefused('not_booked');
+        // Its two hours are picked while booking, inside the part of the day she chose.
+        if (parsed.data.options.includes('arrival_window')) throw new ExtrasRefused('option_unavailable');
         const by = partyActor(standing.customerPartyId);
         let priced;
         try {
@@ -3454,6 +3715,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             options: parsed.data.options,
             workPence: open.workPence,
             by,
+            at: now,
           });
         } catch (error) {
           if (error instanceof ServiceOptionUnavailableError || error instanceof QuoteLinesFixedError)
@@ -3479,6 +3741,18 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           by,
           additionKey: `${open.version.id}:${priced.map((o) => o.option).join(',')}`,
         });
+        const addition = randomUUID();
+        await nudgeHandyman(
+          scope,
+          {
+            jobId: standing.jobId,
+            contractorPartyId: booking.contractorPartyId,
+            kind: 'work_changed',
+            subjectId: addition,
+            key: `work_changed:${addition}`,
+          },
+          now,
+        );
         const again = await standingOf(scope, token);
         return pageOf(scope, again!, now, false, apiBase, payable, choices, express(token));
       });

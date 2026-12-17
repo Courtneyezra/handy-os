@@ -21,6 +21,7 @@ import {
   loadQuoteVersion,
   setQuoteFlexDays,
   setHandymanRateCard,
+  setQuotingSetting,
   type FlexDays,
 } from '@handy-os/quoting';
 import {
@@ -34,6 +35,22 @@ import { setStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 
 const FIXTURES = systemActor('fixtures');
+
+/**
+ * Price this business's quotes with each task at its own category minimum (category_floor version
+ * 1), as a business with that stored setting is. For tests about the quote page's steps, tiers and
+ * checkout whose fixture totals were worked out under it; the visit minimum is proved in the
+ * pricing tests and `decide-quote-lines.test.ts`.
+ */
+export const useEachTaskMinimum = (db: Database, seeded: SeededBusiness) =>
+  withBusiness(db, seeded, (scope) =>
+    setQuotingSetting(
+      scope,
+      'quoting.price_factors',
+      { category_floor: { enabled: true, version: 1 } },
+      FIXTURES,
+    ),
+  );
 
 /** A handyman who works the weekdays, nine to six, and is assigned to nothing yet. */
 export async function seedFixtureHandyman(
@@ -163,11 +180,13 @@ export async function seedQuoteFixture(
        * A second way of doing the door, either-or with the third line: the customer keeps one. Naming
        * a category makes it another trade's work.
        */
-      doorOption?: boolean | { category?: 'carpentry'; minutes?: number };
+      doorOption?: boolean | { category?: 'carpentry'; minutes?: number; allowances?: never[] };
       /** The back door alone, without the tap and the shelves. */
       doorOnly?: boolean;
       /** The tap line alone, the one with a part we supply. */
       tapOnly?: boolean;
+      /** The tap line also needs a part the price list does not hold. */
+      partToOrder?: boolean;
     };
   },
 ): Promise<QuoteFixture> {
@@ -242,6 +261,7 @@ export async function seedQuoteFixture(
                     ...line,
                     ...(options.tapMinutes !== undefined ? { minutes: options.tapMinutes } : {}),
                     ...(options.choice!.steps ? { scopeSteps: options.choice!.steps } : {}),
+                    ...(options.choice!.partToOrder ? { allowances: [PART_TO_ORDER] } : {}),
                   },
             ),
             ...(options.choice.doorOption
@@ -325,6 +345,9 @@ export async function seedQuoteFixture(
   );
   return { jobId, quoteId: drafted.quoteId, versionId, token: link.token };
 }
+
+/** A part the price list does not hold, so the quote carries an allowance for it. */
+const PART_TO_ORDER = { name: 'Basin waste for an old basin', quantity: 1, unitCostPence: 1500 };
 
 /** The choice fixture's lines: the tap, the shelves and the back door, as the quote agent drafts them. */
 const CHOICE_LINES = [

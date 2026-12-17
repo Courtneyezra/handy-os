@@ -75,6 +75,8 @@ import {
   tierNamed,
   WAY_NAMES,
   waysToBook,
+  advisedChoice,
+  recommendedWayId,
   wayNote,
   wayOfChoice,
   weekdayOf,
@@ -115,6 +117,10 @@ export const EXPRESS_PACE = { toastAfterMs: 1_500, toastForMs: 3_000, nudgeAfter
 const STRIP_DAYS = 6;
 
 const PRICE_MOVED = 'The price changed while you were paying, so we stopped. Please check it and book again.';
+// The payment already under way sits on the page behind the sheet, so the sheet has to say why it
+// started nothing: usually the same quote is being paid in another window or tab.
+const PAYMENT_UNDER_WAY =
+  'A payment for this quote is already under way, perhaps in another window or tab, so we have not started another. Finish it there, or see its status to cancel it and choose again.';
 
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' });
 /** When the price stops being held, as the customer reads it: "Thu 11:00". */
@@ -234,19 +240,6 @@ export function ExpressPage({
     setPicked([]);
     setProblem(OPTION_GONE);
   }, []);
-  const state = useExpressChoice({
-    view: offer ? view : { ...view, welcomeGift: undefined },
-    quote,
-    client,
-    declined,
-    gift: offer ? gift : null,
-    picked,
-    presetDay: variation.defaultDay === 'preset',
-    ...(sheetSettings ? { dayPreset: sheetSettings.dayPreset } : {}),
-    onGiftRefused: dropGift,
-    onOptionRefused: dropOptions,
-  });
-  const { choice, due, tiers } = state;
   // Priority on Handy's price, as the API offers it for the jobs she keeps. The page prices the visit
   // from its own quote, which may have been read before a day opened inside the promise: with no
   // Priority tier there, it would show the standard price and book Priority.
@@ -265,6 +258,32 @@ export function ExpressPage({
     (tierNamed(quote.dateTiers, 'priority') &&
       (declined.length > 0 ? kept.data?.instant?.today : picks?.instant?.today)) ||
     null;
+  // Read from the offers, so the way advised is one that can be booked. With the ways off the page
+  // shows no Recommended way to explain a dearer one, so it picks none.
+  const advised =
+    view.express?.ways !== 'three_ways'
+      ? null
+      : picks && declined.length > 0 && !kept.data
+        ? undefined
+        : advisedChoice(
+            view.wayAdvice,
+            quote.dateTiers,
+            picks ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer } : null,
+          );
+  const state = useExpressChoice({
+    view: offer ? view : { ...view, welcomeGift: undefined },
+    quote,
+    client,
+    declined,
+    gift: offer ? gift : null,
+    picked,
+    presetDay: variation.defaultDay === 'preset',
+    ...(sheetSettings ? { dayPreset: sheetSettings.dayPreset } : {}),
+    advised,
+    onGiftRefused: dropGift,
+    onOptionRefused: dropOptions,
+  });
+  const { choice, due, tiers } = state;
   const flexibleChosen = Boolean(picks) && choice.kind === 'relax';
   const flexibleGone = !flexibleOffer && (declined.length === 0 || Boolean(kept.data));
   const priorityChosen = choice.kind === 'priority_48h';
@@ -414,12 +433,22 @@ export function ExpressPage({
     }
     setProblem(
       REFUSALS[code] ??
-        (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code) ? null : fallback),
+        (code === 'payment_in_progress'
+          ? PAYMENT_UNDER_WAY
+          : ['quote_expired', 'already_accepted'].includes(code)
+            ? null
+            : fallback),
     );
     state.refresh();
     // Whatever changed under the customer, the page shows it as it stands now.
     onChanged();
   };
+  // The refusal speaks of the payment under way on this page, so it goes once the page no longer
+  // has that payment: cancelled here, ended in the other window, or lapsed.
+  const checkoutOnPage = Boolean(view.checkout);
+  useEffect(() => {
+    if (!checkoutOnPage) setProblem((was) => (was === PAYMENT_UNDER_WAY ? null : was));
+  }, [checkoutOnPage]);
   const pay = useMutation({
     mutationFn: () => client.checkout(state.request!),
     onSuccess: (started) => onPay(started.payUrl),
@@ -468,6 +497,7 @@ export function ExpressPage({
           standard: variation.defaultDay === 'preset' ? state.standard : { kind: 'none' },
           dateTiers: quote.dateTiers,
           tiers,
+          priorityWithheld: Boolean(view.wayAdvice?.priorityWithheld),
           duePence: due?.totalPence ?? null,
           offers: instantOn
             ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
@@ -783,6 +813,10 @@ export function ExpressPage({
   const selectedDay = (day: string) =>
     (choice.kind === 'nearby' && choice.days.length === 1 && choice.days[0] === day) ||
     (choice.kind === 'day' && choice.day === day);
+  // For a customer who needs the soonest day and is offered no Priority: the strip may hold no day
+  // at all inside their window, and this names the real one.
+  const soonestDay = !view.checkout && !rangeOnly && !noDays ? view.wayAdvice?.soonestDay : undefined;
+  const soonest = soonestDay === strip[0]?.day ? undefined : soonestDay;
   const stripBlock =
     !view.checkout && !rangeOnly && (strip.length > 0 || todayOffer) ? (
       <div className="ex-strip">
@@ -950,6 +984,7 @@ export function ExpressPage({
                               ways={ways}
                               choice={choice}
                               notes={wayNotes}
+                              recommended={recommendedWayId(view.wayAdvice, ways)}
                               onPick={(way) => chooseFrom('card', way.choice)}
                             />
                             {chosenWay === 'relax' && flexibleOffer && (
@@ -958,6 +993,7 @@ export function ExpressPage({
                             {(chosenWay === 'day' || (todayOffer && chosenWay !== 'relax')) && stripBlock}
                           </>
                         )}
+                        {soonest && <p className="ex-soonest">Our soonest day is {longDay(soonest)}</p>}
                         <Lines
                           afterTotal={
                             // The ways to pay, as acceptance marks only, under the total: never a button.

@@ -23,7 +23,7 @@ import {
   sendMessage,
   sendPicksCustomerNotice,
 } from '@handy-os/comms';
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { createFakeProviders, triedThroughSuspension, type FakeProviders } from '@handy-os/comms/testing';
 import {
   QUOTE_PAGE_ROUTES,
   QUOTE_READY_TEMPLATE,
@@ -31,8 +31,10 @@ import {
   QuotePageView,
   QuotePicksView,
   TenantPickView,
+  queueMaxAttempts,
   systemActor,
   type PicksCustomerNoticeKind,
+  type QueueJobPayload,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -92,6 +94,7 @@ import {
   SlotUnavailableError,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
+import { cancelDeskJob } from './actions/job-cancel';
 import { createApp } from './app';
 import { readyWords } from './desk-writing';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -342,14 +345,17 @@ const post = (route: keyof typeof QUOTE_PAGE_ROUTES, body: unknown = {}, link = 
 const pageOf = async (link = token) =>
   QuotePageView.parse(await (await app.request(path('view', link))).json());
 
-/** The landlord takes a day on the page and the payment provider says the deposit is in. */
-async function payFor(link: string, day: string, slot: 'am' | 'pm') {
+/**
+ * The landlord takes a day on the page and the payment provider says the deposit is in. Returns
+ * what the provider took.
+ */
+async function payFor(link: string, day: string, slot: 'am' | 'pm'): Promise<number> {
   const started = await post('bookInstant', { day, slot, paymentOption: 'deposit_then_balance' }, link);
   expect(started.status).toBe(200);
   const reference = QuoteCheckoutStarted.parse(await started.json())
     .payUrl.split('/')
     .at(-1)!;
-  payments.settlePayment(reference, new Date());
+  const taken = payments.settlePayment(reference, new Date()).amountPence;
   const delivery = payments.webhookFor(reference, SECRET, new Date());
   const paid = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
     method: 'POST',
@@ -358,6 +364,7 @@ async function payFor(link: string, day: string, slot: 'am' | 'pm') {
   });
   expect(await paid.json()).toMatchObject({ outcome: 'booked' });
   await runQueue();
+  return taken;
 }
 
 /** An automatic message to somebody on a job, through the one gate. */
@@ -500,7 +507,7 @@ describe("a tenant's repair on the landlord's quote page", () => {
     const record = await scoped(async (scope) => (await loadJobs(scope, [jobId])).get(jobId)!);
     expect(JSON.stringify(record)).toContain('Maya Example');
     expect(JSON.stringify(record)).not.toContain('Robin Example');
-    expect((await scoped((scope) => deskJobCustomer(scope, jobId)))?.name).toBe('Maya Example');
+    expect((await scoped((scope) => deskJobCustomer(scope, jobId, new Date())))?.name).toBe('Maya Example');
   });
 
   it('shows the handyman what was said to the tenant, and nothing sent to the landlord', async () => {
@@ -762,8 +769,11 @@ const PNG = Uint8Array.from(
   ),
 );
 
-/** The handyman travels, arrives, photographs each task before and after, and finishes. */
-async function finishTheVisit(forJob: string) {
+/**
+ * The handyman travels, arrives, photographs each task before and after, and finishes. `queue` is the
+ * worker's turn after each tap.
+ */
+async function finishTheVisit(forJob: string, queue = runQueue) {
   const deps = { providers, now: () => new Date() };
   for (const step of ['on_my_way', 'arrived'] as const)
     await reportProgress(t.db, business, { jobId: forJob, byPartyId: joiner, step }, deps);
@@ -815,10 +825,10 @@ async function finishTheVisit(forJob: string) {
       deps,
     );
   await finish();
-  await runQueue();
+  await queue();
   // His phone sends the tap again, and the queue runs the work a second time.
   await finish();
-  await runQueue();
+  await queue();
 }
 
 describe("a tenant's repair once the handyman has finished", () => {
@@ -861,6 +871,43 @@ describe("a tenant's repair once the handyman has finished", () => {
     const asked = sentTo(landlordPhone).slice(landlordHad + 1);
     expect(asked.join('\n')).toContain('£');
     expect(sentTo(tenantPhone)).toEqual(tenantBeforeConfirming);
+  });
+
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  it('asks the landlord on the last try of its job while Twilio refuses every send before it', async () => {
+    vi.setSystemTime(NOW);
+    const [landlordPhone, tenantPhone] = ['+447700900959', '+447700900960'];
+    const repair = await aPricedRepair(
+      { landlordPhone, tenantPhone, address: '59 Test Road, Beeston, NG9 2AB' },
+      [{ day: '2026-12-18', slot: 'am' }],
+    );
+    await post('open', {}, repair.token);
+    await payFor(repair.token, '2026-12-18', 'am');
+    vi.setSystemTime(new Date('2026-12-18T10:00:00Z'));
+    // The finished notice waits in the queue for the tries below.
+    await finishTheVisit(repair.jobId, async () => {});
+
+    const tries = queueMaxAttempts('landlord.finished_notice');
+    const told = await triedThroughSuspension(tries, (suspended) =>
+      sendLandlordFinishedNotice(t.db, business, repair.jobId, {
+        providers: suspended,
+        now: () => new Date(),
+        publicSiteOrigin: WEB,
+      }),
+    );
+    expect(told.outcomes).toEqual([
+      ...Array<{ threw: string }>(tries - 1).fill({
+        threw: 'the landlord has not been told the work is finished (retry)',
+      }),
+      'sent',
+    ]);
+    expect(told.sent).toEqual([
+      expect.objectContaining({
+        to: landlordPhone,
+        body: `Hi Robin, the repair your tenant reported is finished. See the photos, confirm the work and pay anything left here: ${WEB}/q/${repair.token}`,
+      }),
+    ]);
   });
 });
 
@@ -1004,6 +1051,70 @@ describe("a plan landlord's saved card that is still taking the deposit", () => 
     // The plan booked it under the limit, so the page says so.
     expect((await pageOf(link)).landlord?.bookedUnderLimit).toBe(true);
     expect(sentTo(tenantPhone).join('\n')).not.toMatch(MONEY_OR_LINK);
+  });
+});
+
+describe('a plan landlord’s repair booked within their limit', () => {
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  it('tells the landlord on the last try of its job while Twilio refuses every send before it', async () => {
+    vi.setSystemTime(NOW);
+    const [landlordPhone, tenantPhone] = ['+447700900965', '+447700900966'];
+    const repair = await aRepairPriceUnsent(
+      { landlordPhone, tenantPhone, address: '65 Test Road, Beeston, NG9 2AB' },
+      [{ day: '2026-12-16', slot: 'am' }],
+    );
+    const [landlord] = await scoped((scope) =>
+      scope.tx
+        .select({ id: schema.landlords.id })
+        .from(schema.landlords)
+        .where(
+          and(
+            eq(schema.landlords.businessId, scope.businessId),
+            eq(schema.landlords.partyId, repair.landlordPartyId),
+          ),
+        ),
+    );
+    await joinedPlan(t.db, business, {
+      landlordId: landlord!.id,
+      propertyIds: [repair.propertyId],
+      at: new Date(),
+      provider: payments,
+    });
+    expect(
+      await bookWithinLandlordLimit(
+        { db: t.db, context: business, provider: payments },
+        { jobId: repair.jobId, versionId: repair.versionId },
+        new Date(),
+      ),
+    ).toBe('booked');
+    const [queued] = await t.admin<{ payload: QueueJobPayload<'landlord_plan.booked_notice'> }>(
+      `select payload from queue.jobs where business_id = $1 and type = 'landlord_plan.booked_notice' and payload->>'jobId' = $2`,
+      [business.businessId, repair.jobId],
+    );
+
+    const tries = queueMaxAttempts('landlord_plan.booked_notice');
+    const told = await triedThroughSuspension(tries, (suspended) =>
+      sendLandlordBookedNotice(t.db, business, queued!.payload, {
+        providers: suspended,
+        now: () => new Date(),
+        publicSiteOrigin: WEB,
+      }),
+    );
+    expect(told.outcomes).toEqual([
+      ...Array<{ threw: string }>(tries - 1).fill({
+        threw: 'the landlord has not been told of their plan (retry)',
+      }),
+      'sent',
+    ]);
+    expect(told.sent).toEqual([
+      expect.objectContaining({
+        to: landlordPhone,
+        body: expect.stringContaining(
+          'Hi Robin, the repair your tenant reported was within your limit, so we have booked it',
+        ),
+      }),
+    ]);
   });
 });
 
@@ -1339,6 +1450,38 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       expect(TenantPickView.parse(await (await app.request(tenantApi(link!))).json()).state).toBe('booked');
     });
 
+    // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+    // refusing sends for longer than its first few tries left the later ones nothing to send with).
+    it('sends the tenant the link on the last try of its job while Twilio refuses every send before it', async () => {
+      vi.setSystemTime(NOW);
+      const repair = await planned(67);
+      const opened = await openedView(repair.token);
+      const pressed = await post(
+        'approveSavedCard',
+        { versionId: opened.quote!.versionId!, tenantPicks: true },
+        repair.token,
+      );
+      expect(pressed.status).toBe(200);
+      const link = await tenantTokenOf(repair.jobId);
+
+      const tries = queueMaxAttempts('tenant_picks.link_notice');
+      const told = await triedThroughSuspension(tries, (suspended) =>
+        sendTenantPickLink(
+          t.db,
+          business,
+          { jobId: repair.jobId },
+          { providers: suspended, now: () => new Date(), publicSiteOrigin: WEB },
+        ),
+      );
+      expect(told.outcomes).toEqual([...Array<string>(tries - 1).fill('retry'), 'sent']);
+      expect(told.sent).toEqual([
+        expect.objectContaining({
+          to: repair.tenantPhone,
+          body: expect.stringContaining(`${WEB}/pick-a-day/${link}`),
+        }),
+      ]);
+    });
+
     it('refuses a weekend or a day nobody offered, and a link that is not theirs', async () => {
       vi.setSystemTime(NOW);
       const repair = await planned(53);
@@ -1358,6 +1501,37 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       // Saturday the 12th is never offered, and the landlord's own quote link opens no tenant page.
       expect((await choose({ day: '2026-12-12', slot: 'am' })).status).toBe(409);
       expect((await app.request(tenantApi(repair.token))).status).toBe(404);
+    });
+
+    // Intent (a reported defect: a still-issued day-pick link outlived the tenancy it was made for).
+    it('refuses a former tenant their link on both read and write, reveals nothing and keeps the booked day', async () => {
+      vi.setSystemTime(NOW);
+      const repair = await planned(23);
+      const opened = await openedView(repair.token);
+      await post(
+        'approveSavedCard',
+        { versionId: opened.quote!.versionId!, tenantPicks: true },
+        repair.token,
+      );
+      const link = (await tenantTokenOf(repair.jobId))!;
+      const named = (await pageOf(repair.token)).booking!.days[0];
+      const open = TenantPickView.parse(await (await app.request(tenantApi(link))).json());
+      const other = open.dates.find((date) => date.day !== named)!;
+
+      await scoped(async (scope) => {
+        const [tenancy] = await liveTenanciesOf(scope, repair.tenantPartyId);
+        await endTenancy(scope, { tenancyId: tenancy!.tenancyId, by: BY });
+      });
+
+      const read = await app.request(tenantApi(link));
+      expect([read.status, await read.json()]).toEqual([404, { error: 'not_found' }]);
+      const write = await app.request(tenantApi(link, '/day'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ day: other.day, slot: other.slots[0] }),
+      });
+      expect([write.status, await write.json()]).toEqual([404, { error: 'not_found' }]);
+      expect((await pageOf(repair.token)).booking!.days[0]).toBe(named);
     });
 
     it('leaves the named day standing once the three days pass, and takes no later pick', async () => {
@@ -1540,5 +1714,55 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
     expect(refused.status).toBe(409);
     expect(await refused.json()).toEqual({ error: 'no_saved_card' });
     expect(chargesFor(repair.jobId)).toEqual([]);
+  });
+
+  it("refuses a day picked by the landlord: their tenant's repair is booked on a day the tenant gave", async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(57);
+    const opened = await openedView(repair.token);
+    const refused = await post(
+      'approveSavedCard',
+      { versionId: opened.quote!.versionId!, day: '2026-12-10', slot: 'am' },
+      repair.token,
+    );
+    expect(refused.status).toBe(422);
+    expect(chargesFor(repair.jobId)).toEqual([]);
+    expect((await pageOf(repair.token)).state).toBe('open');
+  });
+});
+
+describe('a paid tenant’s repair Ben cancels before the visit', () => {
+  it('tells the landlord everything paid is refunded, and the tenant only that the visit is off', async () => {
+    vi.setSystemTime(NOW);
+    const day = '2026-12-14';
+    const repair = await aPricedRepair(
+      {
+        landlordPhone: '+447700900921',
+        tenantPhone: '+447700900922',
+        address: '21 Test Road, Beeston, NG9 2AB',
+      },
+      [{ day, slot: 'pm' }],
+    );
+    const paidPence = await payFor(repair.token, day, 'pm');
+    const ben = {
+      businessId: business.businessId,
+      partyId: business.parties.operator,
+      roles: ['operator'] as const,
+    };
+
+    const answer = await cancelDeskJob(t.db, ben, repair.jobId, new Date(), {
+      notices: { providers, now: () => new Date() },
+      payments,
+    });
+
+    expect(answer).toEqual({ jobId: repair.jobId, refund: 'refunded', refundPence: paidPence });
+    // The Handy Guarantee's words go to the landlord, who paid; the tenant is never shown a price.
+    expect(sentTo('+447700900921').at(-1)).toBe(
+      `We're sorry: we have had to cancel your booking for Test job on Monday 14 December. As the Handy Guarantee promises, we are refunding everything you paid, £${(paidPence / 100).toFixed(2)}, to the card you paid with. It can take 5 to 10 working days to reach you.`,
+    );
+    expect(sentTo('+447700900922').at(-1)).toBe(
+      "We're sorry: we have had to cancel the visit for Test job on Monday 14 December.",
+    );
+    expect(sentTo('+447700900922').filter((body) => MONEY_OR_LINK.test(body))).toEqual([]);
   });
 });

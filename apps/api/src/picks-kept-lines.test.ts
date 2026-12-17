@@ -414,7 +414,12 @@ it('names the option she keeps where the post is titled from it', async () => {
 const PAST_A_HALF_DAY = {
   threeLines: true,
   tapMinutes: 105,
-  choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
+  choice: {
+    explanation: 'A tap, shelves and a door, one of two ways.',
+    now: NOW,
+    // No part to order: that withholds Priority by itself, and here only the visit's length may.
+    doorOption: { allowances: [] },
+  },
 };
 
 // A bug: Priority was sized on the lines she had not yet swapped, so keeping the longer way showed

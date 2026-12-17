@@ -158,7 +158,7 @@ async function stateOf(
   if (!(await ask.led()) && !(await eligibleForJob(scope, version.jobId, now)).length) return 'nobody_fits';
   if (job.tenantPartyId && !(await repairLandlordStands(scope, version.jobId))) return 'not_their_home';
   // The link is not carried until then, so a Send now could only fail.
-  if (job.tenantPartyId && !job.tenantDays?.length) return 'awaiting_days';
+  if (!job.tenantDays?.length && (await isTenantsRepair(scope, version.jobId))) return 'awaiting_days';
   return version.status === 'approved' ? 'not_gone' : 'ready';
 }
 

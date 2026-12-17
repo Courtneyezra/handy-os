@@ -141,6 +141,32 @@ export const CASE_FILE: Census<CaseFile> = {
     why: 'the id of each home the person rents; its address and past repairs are values',
     read: (homes) => homes.map((home) => home.propertyId),
   },
+  landlord: {
+    kind: 'minted',
+    why: 'the id of each home the landlord lets; the rest of their record is what the desk tells them',
+    read: (record) => record.homes.map((home) => home.propertyId),
+  },
+  landlordAsk: {
+    kind: 'minted',
+    why: 'the home, file and message of the change they were asked about; the line is said to them',
+    read: ({ change, turnId }) => [
+      change.propertyId,
+      turnId,
+      ...(change.kind === 'paper' ? Object.values(change.source) : []),
+    ],
+  },
+  landlordDone: {
+    kind: 'minted',
+    why: 'the message their yes came in; what was done is said to them',
+    read: ({ turnId }) => [turnId],
+  },
+  landlordAccount: { kind: 'value', why: 'whether the conversation is about their own record' },
+  letHome: {
+    kind: 'minted',
+    why: 'the id of the home the work is at; its address is a value',
+    read: (home) => [home.propertyId],
+  },
+  letHomeElsewhere: { kind: 'value', why: 'whether they said guessed let-home work is somewhere else' },
   requests: {
     kind: 'minted',
     why: 'request identity, source turn and evidence ids; words are customer values',
@@ -205,6 +231,10 @@ export const CASE_FILE: Census<CaseFile> = {
     kind: 'minted',
     why: "Ben's mark that the case is scoped: the actor who made it; the time is a value",
     read: (m) => [m.by],
+  },
+  tailoring: {
+    kind: 'value',
+    why: 'the placement in the tailoring test: a closed version word and the time it was made, nothing the customer wrote',
   },
   context: {
     kind: 'minted',

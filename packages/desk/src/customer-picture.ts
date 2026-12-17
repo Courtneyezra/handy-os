@@ -6,13 +6,14 @@ import {
   PictureNotice,
   PresentationDirectives,
   STANDARD_GUARANTEE_ORDER,
+  guaranteeLedBy,
   type CustomerPicture,
   type PictureDimension,
   type PictureGap,
   PictureStatement,
 } from '@handy-os/contracts';
 import { createHash, randomUUID } from 'node:crypto';
-import { turnsAsRead, type CaseFile, type CaseFileDeps } from './case-file';
+import { inStandardVersion, shownVersion, turnsAsRead, type CaseFile, type CaseFileDeps } from './case-file';
 import { isBareYes, quoteAboutThePerson, whosePlaceQuoteRefusal } from './whose-place';
 
 const plain = (s: string) =>
@@ -40,17 +41,19 @@ export function customerPictureWords(file: CaseFile, turnId: string): string[] {
     : [];
 }
 
-function negationNear(text: string, quote: string): boolean {
+// The commonest ways of writing a negation without its apostrophe or a letter: a negation typed that
+// way must send the statement for review as the spelled-out one does.
+const NEGATION =
+  /\b(?:no|not|don't|dont|do not|never|nevr|nver|nvr|isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|no longer|stop|can't|cant|cannot|won't|wont|will not)\b/;
+function negationNear(text: string, quote: string, own?: RegExp): boolean {
   const words = plain(text);
   const quoted = plain(quote);
   for (let at = words.indexOf(quoted); at >= 0; at = words.indexOf(quoted, at + 1)) {
-    const window = words.slice(Math.max(0, at - 48), at + quoted.length + 48);
-    if (
-      /\b(?:no|not|don't|do not|never|isn't|aren't|wasn't|weren't|no longer|stop|can't|cannot|won't|will not)\b/.test(
-        window,
-      )
-    )
-      return true;
+    const near = words.slice(Math.max(0, at - 48), at + quoted.length + 48);
+    // A worry is often said in negative words (never showed, no show): they are the worry, not a
+    // denial of it, so they come out before looking for a real negation.
+    const window = own ? near.replace(new RegExp(own.source, 'gi'), ' ') : near;
+    if (NEGATION.test(window)) return true;
   }
   return false;
 }
@@ -83,6 +86,43 @@ function agreedSuggestion(
 }
 
 /**
+ * A phrase that still matches when a word of it has one slip of the fingers: a missing, extra, wrong
+ * or swapped letter. The two worries below are read from how a customer writes in a hurry, and
+ * spelling must change no reading, so their words may not depend on getting it right. Words under
+ * four letters are exact, and a four-letter one takes only a swap or a lost letter after its first.
+ */
+function tolerant(phrase: string): string {
+  const word = (w: string): string => {
+    if (w.length < 4) return w;
+    const out = new Set([w]);
+    for (let i = 0; i + 1 < w.length; i++) out.add(w.slice(0, i) + w[i + 1]! + w[i]! + w.slice(i + 2));
+    // A four-letter word may lose a letter other than its first, so it cannot become another word
+    // by losing the one it starts with.
+    if (w.length === 4) for (let i = 1; i < w.length; i++) out.add(w.slice(0, i) + w.slice(i + 1));
+    if (w.length >= 5)
+      for (let i = 0; i < w.length; i++) {
+        out.add(w.slice(0, i) + w.slice(i + 1));
+        out.add(`${w.slice(0, i)}[a-z]${w.slice(i + 1)}`);
+        out.add(`${w.slice(0, i)}[a-z]${w.slice(i)}`);
+      }
+    return `(?:${[...out].join('|')})`;
+  };
+  return phrase.split(' ').map(word).join('[\\s-]+');
+}
+
+/** A negation exactly as a customer writes it, with the slips NEGATION already knows. Slips of its own words are not tolerated: it is short, and a looser one could read a denial as a failure. */
+const FAILED_NEGATION =
+  "(?:never|nevr|nver|nvr|not|do not|don'?t|did not|didn'?t|has not|hasn'?t|have not|haven'?t|had not|hadn'?t|was not|wasn'?t|were not|weren'?t|is not|isn'?t|are not|aren'?t|will not|won'?t)";
+/**
+ * The only words a negation may be separated from a worry by: "did not even turn up" is a failure,
+ * "not worried you will turn up" is not, so no other word may sit between them.
+ */
+const FAILED_GAP = '(?:(?:even|ever|been|bother to|bothered to)[\\s-]+){0,2}';
+/** A worry said as something that did not happen, or only as itself: the negation comes inside what is read, so the negation guard sees no denial. */
+const failedOr = (phrases: readonly string[]): string =>
+  `(?:${FAILED_NEGATION}[\\s-]+${FAILED_GAP})?(?:${phrases.map(tolerant).join('|')})`;
+
+/**
  * Conservative semantic support as well as a substring: a quoted phrase cannot self-authorise a
  * label. Whose place the job is at is not here: it is read by the one rule (`whose-place.ts`).
  */
@@ -104,10 +144,56 @@ const SUPPORT: Record<string, RegExp> = {
   proof_of_work: /\b(?:proof|photos? of|pictures? of|report)\b/i,
   vetting: /\b(?:vetted|vetting|checked|insured|insurance|safe to let)\b/i,
   materials: /\b(?:materials|parts|suppl(?:y|ies))\b/i,
+  workmanship: new RegExp(
+    `\\b(?:${[
+      failedOr([
+        'done properly',
+        'done right',
+        'done well',
+        'done correctly',
+        'do it properly',
+        'do it right',
+        'do a proper job',
+        'do a good job',
+        'a proper job',
+      ]),
+      ...['proper job', 'botched', 'bodged', 'bodge', 'cowboy', 'cowboys', 'shoddy', 'workmanship'].map(
+        tolerant,
+      ),
+    ].join('|')})\\b`,
+    'i',
+  ),
+  // "turn up" the heating is not a worry: a person turns up, a dial is turned.
+  reliability: new RegExp(
+    `\\b(?:${[
+      `${failedOr(['turn', 'turns', 'turned', 'turning', 'show', 'shows', 'showed', 'showing'].map((w) => `${w} up`))}(?![\\s-]+(?:the|a|an|my|your|it)\\b)`,
+      failedOr(['reliable', 'let me down', 'let us down']),
+      ...[
+        'no show',
+        'no shows',
+        'never showed',
+        'never shows',
+        'let down',
+        'dont let me down',
+        'stood me up',
+        'unreliable',
+        'reliability',
+        'flaky',
+        'ghosted',
+      ].map(tolerant),
+    ].join('|')})\\b`,
+    'i',
+  ),
   text_only: /\b(?:text only|just text|please text|message only|don't call|do not call)\b/i,
   call_requested: /\b(?:please call|call me|ring me|prefer.*call)\b/i,
   no_preference: /\b(?:no preference|either.*fine)\b/i,
 };
+
+/**
+ * The words of either worry, taken out before looking for a negation near a worry: one message can hold
+ * both, and the "no" of "a no show" must not make "I want a proper job" read as a denial.
+ */
+const WORRY_WORDS = new RegExp(`${SUPPORT.workmanship!.source}|${SUPPORT.reliability!.source}`, 'i');
 
 export type UrgencyReading = 'urgent' | 'no_rush' | 'standard';
 
@@ -307,6 +393,7 @@ export function recordCustomerPicture(
           : dimension === 'property'
             ? ANY_SUGGESTION
             : SUPPORT[value];
+    const ownWords = value === 'workmanship' || value === 'reliability' ? WORRY_WORDS : undefined;
     const suggestion = agreedSuggestion(file, turnId, quote, roleSupport);
     // Whose place it is: the model reads the meaning, the one rule checks the words are theirs.
     const supported =
@@ -329,7 +416,7 @@ export function recordCustomerPicture(
       (f) => f.dimension === dimension && (dimension !== 'concerns' || f.value === value || f.value === null),
     );
     const ambiguous =
-      words.filter((s) => plain(s).includes(plain(quote))).some((s) => negationNear(s, quote)) ||
+      words.filter((s) => plain(s).includes(plain(quote))).some((s) => negationNear(s, quote, ownWords)) ||
       (suggestion !== undefined && negationNear(suggestion, roleSupport!.exec(plain(suggestion))![0]));
     const confirmed = input.basis === 'said' && !ambiguous;
     const withdrawal = retract && polarity === 'negated' && confirmed;
@@ -591,7 +678,8 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
   const concerns = facts
     .filter((f) => f.dimension === 'concerns')
     .map((f) => f.value!) as PresentationDirectives['concernAnswers'];
-  return PresentationDirectives.parse({
+  const standard = inStandardVersion(file);
+  const directives = PresentationDirectives.parse({
     version: 1,
     pictureVersion: picture?.version ?? 0,
     leadWith:
@@ -620,6 +708,10 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
             ? 'confirm_approval'
             : 'none',
     ...(property ? GUARANTEE_FOR[property] : {}),
+    guaranteeOrder: guaranteeLedBy(
+      property ? GUARANTEE_FOR[property].guaranteeOrder : STANDARD_GUARANTEE_ORDER,
+      concerns,
+    ),
     ...(property
       ? {
           extrasOrder: [...EXTRAS_FOR[property]],
@@ -628,6 +720,45 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
       : {}),
     evidenceIds: [...new Set(facts.flatMap((f) => f.evidenceIds))],
   });
+  return standard ? standardOf(directives) : directives;
+}
+
+/**
+ * What a customer in the standard version is shown: the directives of a customer who said nothing,
+ * keeping only what is not tailoring. How they want to be reached and who must approve or pay are
+ * about doing the job right, so they stay; the order of the page, its opening, the answers to a
+ * stated worry and the evidence behind them do not.
+ */
+function standardOf(read: PresentationDirectives): PresentationDirectives {
+  return PresentationDirectives.parse({
+    version: 1,
+    pictureVersion: read.pictureVersion,
+    leadWith: 'standard',
+    detail: 'standard',
+    tone: 'plain',
+    channel: read.channel,
+    showProof: [],
+    concernAnswers: [],
+    payerNote: read.payerNote,
+    evidenceIds: [],
+  });
+}
+
+/**
+ * Whether the desk holds something the customer said that tailoring answers: whose property, how
+ * urgent, a price focus or a worry. Read from the picture's said facts; no customer words leave here.
+ */
+export function saidCueOf(file: CaseFile): boolean {
+  const picture = file.context ? pictureOf(file) : undefined;
+  return !!picture?.facts.some(
+    (f) =>
+      ['supported', 'confirmed'].includes(f.status) &&
+      f.polarity !== 'negated' &&
+      f.basis !== 'staff_suggested' &&
+      f.confidenceBand !== 'low' &&
+      (['property', 'priceSensitivity', 'concerns'].includes(f.dimension) ||
+        (f.dimension === 'urgency' && f.value !== 'none')),
+  );
 }
 
 /** Whose property the work is at, from facts already fit to set a quote out by; null when unknown. */
@@ -689,6 +820,8 @@ export function recordPresentation(
     pictureVersion: directives.pictureVersion,
     directives,
     at: (deps.now ?? (() => new Date()))().toISOString(),
+    // Only a customer placed in the test carries a version, so the comparison counts nobody else.
+    ...(file.tailoring ? { tailoring: shownVersion(file)!, saidCue: saidCueOf(file) } : {}),
   };
   receipts.push(receipt);
   return directives;

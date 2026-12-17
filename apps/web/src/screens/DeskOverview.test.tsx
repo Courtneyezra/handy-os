@@ -14,7 +14,7 @@ import {
   type HomeHandyman,
   type HomeQuietQuote,
 } from '@handy-os/contracts';
-import { act, cleanup, screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyDeskHome, job, meAs, minutesAgo, trail, unassigned, uuid } from '../test/fixtures';
@@ -433,10 +433,6 @@ describe('the activity panel', () => {
     await tab('Latest');
     const panel = await activityPanel();
     expect(panel).toHaveTextContent('Goes back to Mon 5 Oct, 10:00. Older activity is not listed.');
-    expect(within(panel).getByRole('link', { name: 'Live conversations' })).toHaveAttribute(
-      'href',
-      '/desk/activity',
-    );
     await userEvent.click(within(panel).getByRole('button', { name: /Craig Example arrived/ }));
     expect(await screen.findByRole('region', { name: 'Job' })).toBeVisible();
   });
@@ -673,32 +669,57 @@ describe('on a phone', () => {
 });
 
 describe('the top bar', () => {
-  const hrefs = (group: HTMLElement) =>
-    within(group)
-      .getAllByRole('link', { hidden: true })
-      .map((link) => link.getAttribute('href'))
-      .sort();
+  const labels = (within_: HTMLElement) =>
+    within(within_)
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+  const OUTSIDE = [
+    'The week',
+    'Who books',
+    'Settings',
+    'Scoreboard',
+    'CIS return',
+    'Quote page',
+    'Feed',
+    'Config',
+    'Evals',
+    'Autonomy',
+    'Review',
+    'Metrics',
+    'Stuck work',
+  ];
 
-  it('holds every page the other desk pages’ More menu holds', async () => {
-    const owner = answer('me', meAs('owner', 'Test Owner'));
-    renderApp({ at: '/desk/activity', answers: { ...owner, ...answer('deskHome', emptyDeskHome()) } });
-    const elsewhere = hrefs(await screen.findByRole('group', { name: 'More', hidden: true }));
-    cleanup();
-    open([], owner);
-    await userEvent.click(await screen.findByLabelText('More pages'));
-    const here = screen.getByRole('group', { name: 'More' });
-    expect(elsewhere.length).toBeGreaterThan(3);
-    expect(hrefs(here)).toEqual(elsewhere);
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
-  });
+  // Ruling 290: the gear's Settings is the desk's one menu, and the pages outside the desk are the
+  // founder's, listed under The business.
+  it.each([
+    ['operator', ['Calendar and offers', 'Knowledge base', 'Erase a person'], []],
+    ['admin', ['Knowledge base', 'Erase a person'], ['Settings']],
+    ['owner', ['Calendar and offers', 'Knowledge base', 'Erase a person'], OUTSIDE],
+  ] as const)(
+    'opens Settings from the gear, listing only what an %s may open',
+    async (role, pages, outside) => {
+      const { path } = open([], answer('me', meAs(role)));
+      await userEvent.click(await screen.findByRole('link', { name: 'Settings' }));
+      expect(path()).toBe('/desk/settings');
+      const menu = await screen.findByRole('navigation', { name: 'Settings' });
+      const business = within(menu).queryByRole('group', { name: 'The business' });
+      expect(business ? labels(business) : []).toEqual(outside);
+      expect(labels(menu)).toEqual([...pages, ...outside]);
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
+      await userEvent.click(
+        within(screen.getByRole('region', { name: 'Settings' })).getByRole('button', { name: 'Close' }),
+      );
+      expect(path()).toBe('/desk');
+    },
+  );
 
-  it('is dark until Ben asks for light colours, and remembers which', async () => {
+  it('is dark until Ben asks for light colours in Settings, and remembers which', async () => {
     const first = open([]);
     await screen.findByRole('heading', { level: 1, name: 'Today' });
     const theme = () => document.querySelector('.hs-bens-desk')!.getAttribute('data-theme');
     expect(theme()).toBe('dark');
-    await userEvent.click(screen.getByLabelText('More pages'));
-    await userEvent.click(screen.getByRole('button', { name: 'Light colours' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Settings' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Light colours' }));
     expect(theme()).toBe('light');
     first.unmount();
     open([]);

@@ -192,6 +192,8 @@ function heldLabel(item: Held): string {
         quote_not_sent: 'Quote not sent',
         quote_wait: 'Price is late',
         quote_economics: 'Below your minimum',
+        gas_card_check: 'Gas Safe card to check',
+        gas_card_lapsed: 'Gas Safe card lapsed',
         check_first: 'Paid job to check',
         address_missing: 'No address yet',
         address_outside_quote: 'Address outside area',
@@ -256,9 +258,9 @@ export function faceLabel(item: ExceptionItem): string {
     case 'complaint':
       return 'Complaint';
     case 'refund':
-      return 'Refund asked for';
+      return item.guarantee ? 'We cancelled: refund owed' : 'Refund asked for';
     case 'unallocated_payment':
-      return 'Money with no job';
+      return item.returned ? 'Scope to check' : 'Money with no job';
     case 'paid_without_date':
       return 'Paid, no day';
     case 'receipt_to_check':
@@ -278,9 +280,15 @@ export function faceLabel(item: ExceptionItem): string {
   }
 }
 
-/** The card for a handyman whose number is not on WhatsApp: it is named for him, and has no job. */
+/** An unsent message to a handyman that belongs to no job: the person on the item is the handyman. */
+export const unsentToHandyman = (item: ExceptionItem): boolean =>
+  item.kind === 'message_unsent' && !item.job && item.reason.startsWith(HANDYMAN_NOTICE_REFUSAL);
+
+/** A card about the handyman himself: it is named for him, and has no job. */
 export const aboutHandyman = (item: ExceptionItem): boolean =>
-  item.kind === 'message_unsent' && !!item.handymanPartyId;
+  (item.kind === 'message_unsent' && !!item.handymanPartyId) ||
+  unsentToHandyman(item) ||
+  (item.kind === 'held' && item.reason === 'gas_card_check');
 
 /**
  * A card about money with no customer, a fault of the desk itself, or a handyman, has no customer to
@@ -291,6 +299,9 @@ export const hasNoCustomer = (item: ExceptionItem): boolean =>
   (item.kind === 'unallocated_payment' && !item.job) ||
   (item.kind === 'held' &&
     ['withheld_call', 'desk_model_unavailable', 'call_pool_unconfigured'].includes(item.reason));
+
+/** A refund we owe with nothing left: its press closes it once that is checked again, giving nothing. */
+export const NOTHING_LEFT = 'Close it, nothing is left to refund';
 
 const done = (words: string) => (next: FaceAction) =>
   'resolution' in next.body && next.body.resolution === 'cleared' && !('reply' in next.body)
@@ -454,20 +465,41 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     case 'refund':
       return {
         ...base,
-        decision: item.assignee === 'founder' ? 'This refund is the founder’s' : `Refund ${payer}?`,
+        decision:
+          item.assignee === 'founder'
+            ? 'This refund is the founder’s'
+            : item.guarantee && !item.amountPence
+              ? `Nothing is left to give back to ${payer}`
+              : `Refund ${payer}?`,
         facts: [
-          { label: 'Asked for', value: poundsLabel(item.amountPence) },
+          { label: item.guarantee ? 'Owed' : 'Asked for', value: poundsLabel(item.amountPence) },
           paid,
           { label: 'With', value: item.assignee === 'founder' ? 'The founder' : 'You' },
         ],
         panels: words,
         rename: (next) => {
           if (!('resolution' in next.body)) return undefined;
-          if (next.body.resolution === 'refunded') return `Refund ${poundsLabel(item.amountPence)}`;
+          if (next.body.resolution === 'refunded')
+            return item.guarantee && !item.amountPence
+              ? NOTHING_LEFT
+              : `Refund ${poundsLabel(item.amountPence)}`;
           return next.body.resolution === 'declined' ? 'Refuse' : undefined;
         },
       };
     case 'unallocated_payment':
+      if (item.returned)
+        return {
+          ...base,
+          decision: 'Check the quote’s scope',
+          facts: [
+            { label: 'Arrived', value: dayTimeLabel(item.since) },
+            { label: 'Amount', value: poundsLabel(item.amountPence) },
+            { label: 'Money', value: 'Refunded' },
+          ],
+          panels: item.job ? job : undefined,
+          way: page('Open the job', fullJob),
+          rename: done('Close, the scope is checked'),
+        };
       return {
         ...base,
         decision: 'Where does this money go?',
@@ -526,17 +558,21 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             'resolution' in next.body && next.body.resolution === 'sent' ? `Done, ${first} knows` : undefined,
         };
       const toHandyman = item.reason.startsWith(HANDYMAN_NOTICE_REFUSAL);
-      const who = toHandyman ? handyman : first;
+      const alone = unsentToHandyman(item);
+      const who = toHandyman && !alone ? handyman : first;
+      const callAlone: Way | undefined = item.customerPartyId
+        ? { kind: 'handyman', label: `Call ${first}`, partyId: item.customerPartyId }
+        : undefined;
       return {
         ...base,
         decision: `${who} did not get a message`,
         facts: [
-          { label: 'To', value: toHandyman ? (lead?.name ?? 'The handyman') : item.customerName },
+          { label: 'To', value: toHandyman && !alone ? (lead?.name ?? 'The handyman') : item.customerName },
           { label: 'Tried', value: dayTimeLabel(item.since) },
           { label: 'Why', value: unsentWhy(item.reason) },
         ],
         panels: <Panel title="What it was">{happened}</Panel>,
-        way: toHandyman ? callHandyman : callThem,
+        way: alone ? callAlone : toHandyman ? callHandyman : callThem,
         rename: (next) =>
           'resolution' in next.body && next.body.resolution === 'sent'
             ? toHandyman
@@ -933,6 +969,25 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         panels: job,
         way: page('Make the quote', fullJob),
         also: aboutMoney({ kind: 'write', label: `Write to ${first}`, purpose: 'price_late' }),
+      };
+    case 'gas_card_check':
+      return {
+        ...base,
+        decision: 'Is this Gas Safe card right?',
+        facts: [waiting],
+        way: item.handymanPartyId
+          ? page('Check the card', `/desk/handymen/${item.handymanPartyId}`)
+          : undefined,
+        rename: done('Close without checking'),
+      };
+    case 'gas_card_lapsed':
+      return {
+        ...base,
+        decision: `${handyman}’s gas card no longer covers this job`,
+        facts: [booked, withWhom],
+        panels: job,
+        way: page('Give it to someone else', fullJob),
+        rename: done('Close, it is sorted'),
       };
     case 'quote_economics':
       return {

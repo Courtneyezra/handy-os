@@ -355,6 +355,40 @@ describe('a wallet payment', () => {
     expect(await inWallet.json()).toEqual({ error: 'payment_in_progress' });
   });
 
+  // A quote open in two windows is paid once: while the bank checks the card one window confirmed
+  // with, the other is refused rather than handed the same payment to confirm again.
+  it('refuses a second window while the bank checks the first, and books the one payment', async () => {
+    const { token, jobId } = await quoted();
+    const ask = () => post(path('checkout', token), { ...DEPOSIT, wallet: true });
+    const first = QuoteWalletCheckoutStarted.parse(await (await ask()).json());
+    const reference = (await openCheckoutOf(jobId))!.providerReference!;
+    payments.startBankCheck(reference);
+
+    const second = await ask();
+    expect(second.status).toBe(409);
+    expect(await second.json()).toEqual({ error: 'payment_in_progress' });
+    expect((await openCheckoutOf(jobId))!.providerReference).toBe(reference);
+
+    payments.settlePayment(reference, NOW);
+    expect((await webhook(reference)).status).toBe(200);
+    const paid = await page(token);
+    expect(paid.state).toBe('accepted');
+    expect(paid.booking).toMatchObject({ paidPence: first.amountPence });
+  });
+
+  it('answers the payment again once the bank’s check ends unpaid', async () => {
+    const { token, jobId } = await quoted();
+    const ask = async () =>
+      QuoteWalletCheckoutStarted.parse(
+        await (await post(path('checkout', token), { ...DEPOSIT, wallet: true })).json(),
+      );
+    const first = await ask();
+    const reference = (await openCheckoutOf(jobId))!.providerReference!;
+    payments.startBankCheck(reference);
+    payments.endBankCheck(reference);
+    expect(await ask()).toEqual(first);
+  });
+
   it('is refused before any date is held when the provider has no wallet', async () => {
     const { token, jobId } = await quoted();
     const cardOnly = routesWith(createFakePaymentProvider({ now: () => NOW }));

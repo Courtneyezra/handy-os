@@ -18,6 +18,7 @@ import {
   type FounderSettingView,
   type SettingProposalView,
 } from '@handy-os/contracts';
+import { spamTagFloorOf } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -29,6 +30,7 @@ import {
   readServiceAreas,
   type CosignSigner,
   type SettingProposal,
+  readTailoring,
 } from '@handy-os/desk';
 import { loadPaymentTerms } from '@handy-os/money';
 import {
@@ -285,6 +287,12 @@ async function statements(
       ],
     },
     refund_limit: { summary: `Ben decides refunds up to ${pounds(await readRefundLimit(scope))} on a job` },
+    spam_floor: {
+      summary: `A stranger the desk is ${Math.round((await spamTagFloorOf(scope)) * 100)}% sure is selling to you is tagged: no reply, and calls go to voicemail`,
+    },
+    tailoring: {
+      summary: await tailoringSummary(scope),
+    },
     autonomy: {
       summary: autonomy ? `${autonomy} action levels moved from launch` : 'Every action at its launch level',
       source: autonomy ? 'set' : 'default',
@@ -427,4 +435,13 @@ export async function founderSettings(
     groups.push({ id: group.id, title: group.title, settings: settingsOf });
   }
   return { groups };
+}
+
+async function tailoringSummary(scope: BusinessScope): Promise<string> {
+  const { enabled, standardPercent, since } = await readTailoring(scope);
+  return enabled
+    ? `On: ${standardPercent}% of new customers see the standard version, so today's tailoring can be measured against it`
+    : since
+      ? 'Off: no new customer is placed; those already placed keep their version'
+      : 'Off: every customer is tailored and nothing is compared';
 }

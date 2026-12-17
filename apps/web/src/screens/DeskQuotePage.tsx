@@ -25,7 +25,6 @@ import { refusalOf, useApiClient, useRoute } from '../api/hooks';
 import { uploadHeroImage, uploadTeamMember, uploadWorkExample } from '../lib/files';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
 
 const REFUSAL_WORDS: Readonly<Record<string, string>> = {
   invalid: 'Handy could not accept that. Check each field and try again.',
@@ -983,7 +982,6 @@ export function DeskQuotePage() {
 
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
       <PageTitle
         title="Quote page"
         about="What the customer's quote page shows of the business, beyond the quote."

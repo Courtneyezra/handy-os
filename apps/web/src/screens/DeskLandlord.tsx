@@ -1,6 +1,6 @@
 /**
- * One landlord: their homes, who rents each and its visits, the repairs there, Ben's notes, and the link to
- * their own form. A tenant moving out is recorded here; they are then an ordinary customer.
+ * One landlord: their homes, who rents each and its visits, the repairs there, Ben's notes, and their private
+ * link. A tenant moving out is recorded here; they are then an ordinary customer.
  */
 import {
   HOME_PAPER_KINDS,
@@ -16,6 +16,7 @@ import { Button, Chip } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'wouter';
+import { homePath } from '../lib/deskPlace';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
 import { HomeFileEditor } from '../landlord/HomeFileEditor';
 import { HomeAccess, HomeFileRead, homeFileEmpty } from '../landlord/HomeFileRead';
@@ -27,7 +28,6 @@ import { dateWords } from '../visits/words';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { DeskHomeVisits } from './DeskHomeVisits';
-import { DeskTabs } from './DeskTabs';
 import { phoneWords } from './DeskHandymen';
 import { dayOf, lastSpokeWords, ringWords } from './landlordWords';
 
@@ -257,6 +257,9 @@ function Home({ view, home, canManage }: { view: LandlordView; home: LandlordHom
   return (
     <li className="hs-card hs-stack">
       <b>{home.address}</b>
+      <Link href={homePath(home.propertyId)} className="dk-link">
+        Open the home record
+      </Link>
       {home.ownerName && <p className="hs-tiny">Owner: {home.ownerName}</p>}
       {home.tenants.length ? (
         <ul aria-label={`Tenants at ${home.address}`} className="hs-stack">
@@ -364,10 +367,10 @@ function FormLink({ view }: { view: LandlordView }) {
       );
   };
   return (
-    <Section title="Their own form">
+    <Section title="Their private link">
       <div className="hs-card hs-stack">
         <Muted>
-          A link where {view.name} adds homes and tenants themselves.{' '}
+          A link that opens Your homes for {view.name}, with no sign-in.{' '}
           {view.linkExpiresAt
             ? `One is open until ${dayOf(view.linkExpiresAt)}; making another closes it.`
             : 'None is open now.'}
@@ -477,10 +480,9 @@ export function DeskLandlord({ landlordId, canManage }: { landlordId: string; ca
   const view = read.data;
 
   return (
-    <div className="hs-stack hs-span">
-      <DeskTabs />
-      <Link href="/desk/landlords">All landlords</Link>
+    <section aria-label={view.name} className="hs-stack dll-record">
       <PageTitle
+        level={2}
         title={view.name}
         about={[
           view.kind === 'manager' ? 'Manager' : 'Landlord',
@@ -534,6 +536,6 @@ export function DeskLandlord({ landlordId, canManage }: { landlordId: string; ca
       {canManage && <SignInInvite view={view} />}
       {canManage && <FormLink view={view} />}
       <Notes view={view} canManage={canManage} />
-    </div>
+    </section>
   );
 }

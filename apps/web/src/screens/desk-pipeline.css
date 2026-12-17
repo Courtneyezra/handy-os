@@ -95,12 +95,17 @@
   line-clamp: 2;
 }
 .hs-bens-desk .dpl-line,
+.hs-bens-desk .dpl-marks,
 .hs-bens-desk .dpl-foot {
   grid-column: 2;
   overflow-wrap: anywhere;
 }
 .hs-bens-desk .dpl-line {
   color: var(--desk-fg-2);
+  font-size: 11.5px;
+}
+.hs-bens-desk .dpl-marks {
+  color: var(--desk-warn);
   font-size: 11.5px;
 }
 

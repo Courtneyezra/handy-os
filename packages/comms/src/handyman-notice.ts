@@ -3,10 +3,12 @@
  * one, what became of an earlier time he offered a customer, or a customer's message waiting for him
  * in the app (her words and her number stay in the app: the notice says only that there is one).
  *
- * Two kinds of notice may be about a job that is not his. `open_days`: it fits him, he has opened no
+ * Four kinds of notice may be about a job that is not his. `open_days`: it fits him, he has opened no
  * working days, and the offer is held unsent until he does; it links to his working days, not the
  * job, and is sent only while that hold stands. `gap_kept` and `gap_unsent`: he offered its customer
  * an earlier time and it was not taken; they go while that offer is on record, and link to the Feed.
+ * `job_cancelled`: the desk cancelled a job he held, which released him from it; it goes to the
+ * handyman released by that cancellation, and links to his working days, where the day is free again.
  *
  * It leaves through the one outbound gate. Channel and approved-template configuration are owned
  * by docs/deploy.md. The words are a lead, the job's title, the area, and a link into his app. Never
@@ -18,7 +20,7 @@
  */
 import { HANDYMAN_NOTICE_REFUSAL, systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
@@ -60,10 +62,13 @@ const LEADS = {
     'We have sent your customer a link to choose another day for this job. You will be told the day.',
   extra_visit_booked:
     'Your customer accepted the extra work. It is booked as a later visit: see the day in the app.',
+  work_changed: 'The work on your job changed: see your job sheet.',
   // A complaint about the work he did (the founder, 26 Nov 2026): it is his to deal with, and her
   // words are on the job's thread in the app, never in this notice.
   complaint:
     "Your customer is not happy with the work on this job. We've told them you'll be in touch. Read what they said and reply in the app.",
+  // The booked day replaces this when the job had one.
+  job_cancelled: 'A job of yours has been cancelled. You do not need to go.',
 } as const satisfies Record<Exclude<HandymanNotifyKind, RetiredKind> | 'offer', string>;
 
 // Passed on from the completion check: she wrote on her job page, so her words are on the job and not
@@ -294,6 +299,26 @@ async function leads(
   return Boolean(lead);
 }
 
+/** Whether the desk's cancellation of the job released him from it (`releaseLead`'s `job_cancelled`). */
+async function releasedByCancel(
+  scope: BusinessScope,
+  notice: Pick<HandymanNotice, 'jobId' | 'contractorPartyId'>,
+): Promise<boolean> {
+  const [released] = await scope.tx
+    .select({ id: schema.assignments.id })
+    .from(schema.assignments)
+    .where(
+      and(
+        eq(schema.assignments.businessId, scope.businessId),
+        eq(schema.assignments.jobId, notice.jobId),
+        eq(schema.assignments.contractorPartyId, notice.contractorPartyId),
+        eq(schema.assignments.role, 'lead'),
+        eq(schema.assignments.releasedReason, 'job_cancelled'),
+      ),
+    );
+  return Boolean(released);
+}
+
 async function hasCustomerMedia(scope: BusinessScope, jobId: string) {
   const { documents } = schema;
   const [found] = await scope.tx
@@ -369,6 +394,9 @@ export async function notifyHandyman(
           ),
         );
       if (!asked) return { skip: 'no_job' as const };
+    } else if (notice.kind === 'job_cancelled') {
+      // He no longer holds it: what makes it his to hear of is that the cancellation released him.
+      if (!(await releasedByCancel(scope, notice))) return { skip: 'no_job' as const };
     } else if (notice.kind !== 'offer' && !(await leads(scope, notice))) {
       return { skip: 'no_job' as const };
     }
@@ -376,7 +404,7 @@ export async function notifyHandyman(
     const fromCompletion = notice.kind === 'complaint' && notice.about === 'completion';
     // A job they do not hold has no page of theirs: the Feed is where they saw it.
     const page =
-      notice.kind === 'open_days'
+      notice.kind === 'open_days' || notice.kind === 'job_cancelled'
         ? DAYS_PAGE
         : notice.kind === 'night_visit'
           ? `/night-visits/${notice.jobId}`
@@ -426,6 +454,27 @@ export async function notifyHandyman(
           lead += ` ${check} If the job is bigger, record the extra work on video.`;
         }
       }
+    }
+    if (notice.kind === 'job_cancelled') {
+      // The day he was booked for: never a move still being asked, or a day held for an old offer,
+      // which the cancel released with it.
+      const [freed] = await scope.tx
+        .select({ days: schema.bookings.days, slot: schema.bookings.slot })
+        .from(schema.bookings)
+        .where(
+          and(
+            eq(schema.bookings.businessId, scope.businessId),
+            eq(schema.bookings.jobId, notice.jobId),
+            eq(schema.bookings.contractorPartyId, notice.contractorPartyId),
+            eq(schema.bookings.releasedReason, 'job_cancelled'),
+            isNull(schema.bookings.changeOfBookingId),
+            eq(schema.bookings.offerHold, false),
+          ),
+        )
+        .orderBy(desc(schema.bookings.releasedAt))
+        .limit(1);
+      if (freed)
+        lead = `A job of yours has been cancelled. You do not need to go on ${bookingWords(freed.days, freed.slot)}.`;
     }
     const body = `${lead} ${facts.title ? `${facts.title} in ${facts.area}. ` : `In ${facts.area}. `}${link}`;
     if (!isSafeHandymanNotice(body)) return { skip: 'unsafe_notice' as const };

@@ -21,8 +21,10 @@
  * it helps (`callWantedFirst`). Otherwise the postcode is the step. The postcode ask
  * invites whose place it is only while the case does not say; code decides that, not the lead.
  *
- * Null outside scoping, before the job has a category (finding out what it is stays the lead's), and
- * on a nudge or a released question. Pure: it reads the case.
+ * Ahead of all of these, work a landlord has said is not at the home they let asks for its postcode.
+ *
+ * Null outside scoping, on a nudge or a released question, and, but for that postcode ask, before the
+ * job has a category (finding out what it is stays the lead's). Pure: it reads the case.
  */
 import type { LeadTool, StateConfigEntry } from '@handy-os/contracts';
 import type { GateMissingField } from '@handy-os/domain';
@@ -128,6 +130,8 @@ export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigE
   if (c.state !== 'chat_scoping' || repairPriceReply(c)) return null;
   if (trigger === 'scoped') return { kind: 'ready', ...readyName(c) };
   if (trigger !== 'inbound') return null;
+  // Asked on the turn they say it, ahead of scoping and the video: the case has no place to price.
+  if (c.workElsewhere) return { kind: 'ask_postcode', invite: false };
   if (!c.brief.category || !c.brief.fields.job_type) return null;
   const ctx = { leadCase: c, config };
   const reopened = c.brief.reopened?.fields ?? [];

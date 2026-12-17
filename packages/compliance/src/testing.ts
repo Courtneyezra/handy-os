@@ -367,6 +367,21 @@ export async function seedCustomerHistory(
       { jobId: ids.jobId, kind: 'complaint', reason: 'complaint', urgency: 50, assignee: 'desk' },
       { jobId: ids.jobId },
     );
+
+    const tagId = randomUUID();
+    await tx.insert(s.spamTags).values({
+      id: tagId,
+      businessId,
+      partyId: ids.partyId,
+      address: input.phone,
+      turnId: ids.inboundId,
+      taggedBy: SEEDER,
+      status: 'checked',
+      taggedAt: at,
+      checkedBy: SEEDER,
+      checkedAt: at,
+    });
+    await record('spam_tag.added', tagId, { partyId: ids.partyId, status: 'checked' });
   });
 
   return {

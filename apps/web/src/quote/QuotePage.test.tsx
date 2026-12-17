@@ -892,6 +892,33 @@ describe('the customer’s quote', () => {
     await waitFor(() => expect(harness.answers).toEqual(answers));
   });
 
+  // Intent: HAO-453 review, a job we cancelled says so on its page, with nothing to pay or book.
+  it('says a job we cancelled is off, and whether what was paid is coming back', async () => {
+    const off = (paid: boolean) =>
+      view({
+        state: 'unavailable',
+        quote: null,
+        dates: [],
+        priceLockedUntil: null,
+        cancelled: { paid },
+      });
+    renderQuote([off(true)]);
+    expect(
+      await screen.findByRole('heading', { name: 'We have had to cancel this job' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'We’re sorry. As the Handy Guarantee promises, what you paid goes back to the card you paid with. A refund can take 5 to 10 working days to reach it.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Your quote is being updated' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Pay £|^Book/ })).not.toBeInTheDocument();
+
+    cleanup();
+    renderQuote([off(false)]);
+    expect(await screen.findByText('We’re sorry. There is nothing to pay.')).toBeInTheDocument();
+  });
+
   it('says when the quote is being updated, and when it is not registered for VAT', async () => {
     renderQuote([
       view({

@@ -72,6 +72,8 @@ export interface TurnObservation {
   approvedWords?: string[];
   openCases: number;
   quoteVersions: number;
+  /** The name on the customer's quote and invoice when it is not their own (`jobs.payer_party_id`); null when it is theirs. */
+  quoteName?: string | null;
   /**
    * The versions that went to the customer: approved, by a person or by customer picks. A draft the
    * quoter's questions sent back to scoping, superseded by its redraft before it went, is not one.
@@ -651,6 +653,11 @@ export function evaluate(
       const hit = lines.flatMap((l) => l.assumptions).find((a) => re.test(a));
       return result(!!hit, hit ?? (lines.length ? 'no assumption matches' : 'no quote'));
     }
+    case 'quote_named':
+      return result(
+        o.quoteName?.toLowerCase() === check.name.toLowerCase(),
+        o.quoteName ? `the quote is in the name ${o.quoteName}` : "the quote is in the customer's own name",
+      );
     case 'rate_card_priced': {
       const lines = o.currentQuote?.lines ?? [];
       const off = lines.filter((l) => l.priceBasis !== 'rate_card');

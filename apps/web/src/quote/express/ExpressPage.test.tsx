@@ -26,6 +26,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { pounds } from '../format';
+import { picksView, withPicks } from '../picks/fixtures';
 import { QuoteFailure } from '../api';
 import {
   EXPRESS_VIEW,
@@ -821,6 +822,33 @@ describe('the sticky bar and Change', () => {
     ]);
   });
 
+  // Intent: the captain's "the customer picks the two hours": the extra books only with hours inside her part.
+  it('books the arrival window with the two hours she picked inside her afternoon', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(calDay(/Mon 12 Oct/));
+    await user.click(screen.getByRole('radio', { name: /Afternoon/ }));
+    await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
+    const hours = screen.getByRole('group', { name: 'Pick your two hours' });
+    expect(
+      within(hours)
+        .getAllByRole('radio')
+        .map((radio) => radio.parentElement!.textContent),
+    ).toEqual(['2pm to 4pm', '3pm to 5pm', '4pm to 6pm']);
+    await user.click(within(hours).getByRole('radio', { name: '3pm to 5pm' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).toMatchObject({
+      tier: 'pick_a_day',
+      day: '2026-10-12',
+      slot: 'pm',
+      options: ['arrival_window'],
+      arrivalWindow: '15:00',
+    });
+  });
+
   it('offers up to three nearby days and holds whichever the handyman confirms', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();
@@ -860,6 +888,8 @@ describe('the sticky bar and Change', () => {
     await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
     await waitFor(() => expect(calDay(/Mon 19 Oct, £263.20/)).toBeEnabled());
     await user.click(calDay(/Mon 19 Oct/));
+    // The extra is two hours she picks inside her part of the day: Book waits for them.
+    await user.click(screen.getAllByRole('radio', { name: /^\d+(am|pm) to \d+(am|pm)$/ })[0]!);
     await waitFor(() => expect(total()).toBe('£263.20'));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(bookButton());
@@ -904,6 +934,8 @@ describe('the sticky bar and Change', () => {
     await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
     await waitFor(() => expect(calDay(new RegExp(`Mon 19 Oct, ${pounds(totalPence)}`))).toBeEnabled());
     await user.click(calDay(/Mon 19 Oct/));
+    // The extra is two hours she picks inside her part of the day: Book waits for them.
+    await user.click(screen.getAllByRole('radio', { name: /^\d+(am|pm) to \d+(am|pm)$/ })[0]!);
     await waitFor(() => expect(total()).toBe(pounds(totalPence)));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await onSheet(wallet);
@@ -2892,6 +2924,9 @@ const PRESETS: Record<string, Partial<QuotePagePresentation>> = {
     showProof: ['vetting'],
   },
   payer: { payerNote: 'confirm_payer', concernAnswers: ['scope_certainty', 'materials'] },
+  // HAO-1096 part 2: the two worries, answered from the guarantee's own promises.
+  workmanship: { concernAnswers: ['workmanship'] },
+  reliability: { concernAnswers: ['reliability'] },
 };
 const VARIATIONS: Partial<QuotePageVariation>[] = [
   {},
@@ -3100,6 +3135,23 @@ describe('pricing is identical across every presentation variation (section 4)',
     expect(Object.keys(got.request!).sort()).toEqual(['days', 'gift', 'paymentOption', 'tier']);
   });
 
+  it('answers done properly and turning up in the guarantee’s own words, and nothing of price', async () => {
+    show(expressView(proof, { presentation: PRESETS.workmanship! }));
+    await ready();
+    const put = screen.getByText('Done properly').parentElement!;
+    expect(put).toHaveTextContent(
+      'Not right? We put it right free. Tell us within 12 months of the job and we come back at no charge.',
+    );
+    cleanup();
+    show(expressView(proof, { presentation: PRESETS.reliability! }));
+    await ready();
+    const turn = screen.getByText('Turning up').parentElement!;
+    expect(turn).toHaveTextContent(
+      'If we cancel, you get it all back. If we ever have to cancel, you get a full refund of your deposit.',
+    );
+    expect(turn.textContent).not.toMatch(/£|\d+%/);
+  });
+
   it('changes only words: each preset leads and answers differently, on the same quote', async () => {
     show(expressView(proof, { presentation: PRESETS.landlord! }));
     await ready();
@@ -3117,6 +3169,17 @@ describe('pricing is identical across every presentation variation (section 4)',
     expect(screen.queryByText(/ID-checked/)).toBeNull();
     cleanup();
     show(expressView(proof, { presentation: PRESETS.payer! }));
+    await ready();
+    expect(screen.getByRole('button', { name: 'Share this quote' })).toBeInTheDocument();
+  });
+
+  // The approved payer-name plan: a quote in someone else's name is there to be sent to them.
+  it('offers to share a quote that has a payer’s name on it', async () => {
+    show(expressView(proof));
+    await ready();
+    expect(screen.queryByRole('button', { name: 'Share this quote' })).toBeNull();
+    cleanup();
+    show(expressView({ ...proof, payerNamed: true }));
     await ready();
     expect(screen.getByRole('button', { name: 'Share this quote' })).toBeInTheDocument();
   });
@@ -3514,6 +3577,87 @@ describe('three ways to book', () => {
     expect(full).toHaveTextContent('Full until Mon 12 Oct');
     expect(full).not.toHaveTextContent('£');
     expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'true');
+  });
+
+  // HAO-611 piece 5: the way follows the customer's request, and what was read is never said.
+  const advised = (
+    wayAdvice: NonNullable<ReturnType<typeof expressView>['wayAdvice']>,
+    set: Parameters<typeof expressView>[1] = {},
+  ) => expressView({ welcomeGift: undefined, wayAdvice }, { ways: 'three_ways', ...set });
+
+  it('opens an urgent customer on Priority, recommended, in either arm, and lets them change it', async () => {
+    for (const defaultDay of ['preset', 'required'] as const) {
+      const { user } = show(advised({ recommend: 'priority' }, { variation: { defaultDay } }));
+      await ready();
+      await waitFor(() => expect(total()).toBe('£237'));
+      expect(way(/Priority/)).toHaveAttribute('aria-checked', 'true');
+      expect(way(/Priority/)).toHaveTextContent('Recommended');
+      expect(way(/Pick a day/)).not.toHaveTextContent('Recommended');
+      expect(within(bar()).getByRole('button', { name: 'Book Priority' })).toBeInTheDocument();
+      await user.click(way(/Pick a day/));
+      await waitFor(() => expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'true'));
+      expect(way(/Priority/)).toHaveAttribute('aria-checked', 'false');
+      cleanup();
+    }
+  });
+
+  it('opens a price-focused customer on Let us pick, recommended', async () => {
+    show(advised({ recommend: 'let_us_pick' }));
+    await ready();
+    await waitFor(() => expect(total()).toBe('£171'));
+    expect(way(/Let us pick/)).toHaveAttribute('aria-checked', 'true');
+    expect(way(/Let us pick/)).toHaveTextContent('Recommended');
+  });
+
+  it('picks no way for the customer where the business has the ways off', async () => {
+    show(advised({ recommend: 'priority' }, { ways: 'one_book' }));
+    await ready();
+    expect(total()).toBe('£180');
+    expect(within(bar()).queryByRole('button', { name: 'Book Priority' })).toBeNull();
+  });
+
+  it('keeps an urgent customer on Priority while Handy’s price is read again for the jobs kept', async () => {
+    const api = fakeApi(advised({ recommend: 'priority' }));
+    const instant = picksView().instant!;
+    const offered = picksView({
+      instant: {
+        ...instant,
+        priority: { totalPence: 23_700, depositPence: 7_000, premiumPence: 4_700, through: '2026-10-08' },
+      },
+    });
+    let answer: () => void = () => undefined;
+    const kept = new Promise<void>((resolve) => (answer = resolve));
+    const client = withPicks(api.client, offered);
+    const read = client.picks!;
+    client.picks = async (declined = []) => {
+      if (declined.length) await kept;
+      return read(declined);
+    };
+    const { user } = show(EXPRESS_VIEW, { api: { ...api, client } });
+    await ready();
+    const book = () => within(bar()).queryByRole('button', { name: 'Book Priority' });
+    await waitFor(() => expect(book()).toBeInTheDocument());
+    await user.click(screen.getAllByRole('button', { name: /^Cross off/ })[0]!);
+    // The price for the jobs kept has answered; the read of what can still be booked has not.
+    await waitFor(() => expect(total()).toMatch(/^£\d/));
+    // The card shows one Book until the read answers; the bar still names the visit chosen.
+    expect(bar()).toHaveTextContent('Within 48 hours');
+    answer();
+    await waitFor(() => expect(book()).toBeInTheDocument());
+    expect(way(/Priority/)).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('shows no Priority box where the job is withheld, and names the soonest day', async () => {
+    const view = advised({ recommend: 'priority', priorityWithheld: true, soonestDay: '2026-10-09' });
+    show({
+      ...view,
+      quote: { ...view.quote!, dateTiers: view.quote!.dateTiers.filter((t) => t.tier !== 'priority') },
+    });
+    await ready();
+    expect(within(waysGroup()).queryByRole('radio', { name: /Priority/ })).toBeNull();
+    expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'true');
+    expect(way(/Pick a day/)).toHaveTextContent('Recommended');
+    expect(screen.getByText('Our soonest day is Fri 9 Oct')).toBeInTheDocument();
   });
 
   it('keeps today’s one Book where the business has the ways off', async () => {

@@ -1,16 +1,24 @@
-/** One finished home visit's payment: Ben approves it, pays by bank transfer and records that here. */
+/**
+ * One finished home visit's payment: Ben approves it, pays by bank transfer and records that here.
+ * It opens on the desk's stage, and under its row on the Payments due card.
+ */
 import { formatPence } from '@handy-os/domain';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, usePost, useRoute } from '../api/hooks';
 import { PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
 import { dayOf } from './landlordWords';
 import { DeskPayment } from './JobMoney';
 
 const CHANGES = ['deskVisitMoney', 'deskPayouts', 'handymanWork', 'handymanVisit'] as const;
 
-export function DeskVisitPay({ visitId }: { visitId: string }) {
+export function DeskVisitPay({
+  visitId,
+  bare = false,
+}: {
+  visitId: string;
+  /** Under a row that already names the visit. */ bare?: boolean;
+}) {
   const view = useRoute('deskVisitMoney', { visitId }, { refetchInterval: LIVE_REFRESH_MS });
   const sign = usePost('signOffVisit', { visitId }, CHANGES);
   const record = usePost('recordManualVisitPayout', { visitId }, CHANGES);
@@ -19,8 +27,7 @@ export function DeskVisitPay({ visitId }: { visitId: string }) {
   const { address, visitedOn, handymanName, landlordId, money } = view.data;
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
-      <PageTitle title="Home visit payment" about={address} />
+      {!bare && <PageTitle level={2} title="Home visit payment" about={address} />}
       <p>
         {handymanName} finished the visit on {dayOf(visitedOn)}. It pays{' '}
         {formatPence(money.approvedPayPence ?? 0)} before any tax withheld, the walk round and the small fixes

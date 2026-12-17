@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { meAs, minutesAgo } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
@@ -8,7 +9,7 @@ it('lists the work the worker gave up on, with its kind, its attempts, its error
   renderApp({
     at: '/desk/queue',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('deskDeadLetters', {
         jobs: [
           {
@@ -32,15 +33,19 @@ it('lists the work the worker gave up on, with its kind, its attempts, its error
   expect(item).toHaveTextContent('after 8 of 8 attempts');
   expect(item).toHaveTextContent('TypeError: no such offer');
   expect(item).toHaveTextContent('offerId: 3b8c6d2e-4f5a-4b6c-9d7e-8f9a0b1c2d3e');
+  const others = screen.getByRole('navigation', { name: 'Other pages' });
+  await userEvent.click(within(others).getByText('More'));
   expect(
-    within(screen.getByRole('group', { name: 'Builder tools' })).getByRole('link', { name: 'Stuck work' }),
+    within(within(others).getByRole('group', { name: 'Builder tools' })).getByRole('link', {
+      name: 'Stuck work',
+    }),
   ).toHaveAttribute('aria-current', 'page');
 });
 
 it('says so when nothing is stuck', async () => {
   renderApp({
     at: '/desk/queue',
-    answers: { ...answer('me', meAs('operator')), ...answer('deskDeadLetters', { jobs: [] }) },
+    answers: { ...answer('me', meAs('owner')), ...answer('deskDeadLetters', { jobs: [] }) },
   });
   expect(await screen.findByText('Nothing is stuck')).toBeInTheDocument();
 });

@@ -15,10 +15,10 @@ import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/d
 import {
   HOME_VISIT_DAYS_OFFERED,
   HOME_VISIT_FIRST_DAYS_AHEAD,
-  HOME_VISIT_MINUTES,
+  homeVisitMinutes,
   HOME_VISIT_PLAN_AHEAD_DAYS,
 } from '@handy-os/domain';
-import { and, asc, desc, eq, isNull, lte, sql, type SQLWrapper } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lte, sql, type SQLWrapper } from 'drizzle-orm';
 import { lockDiary } from './bookings';
 import { distanceMiles } from './distance';
 import { capacityOverDays, heldHomeVisits } from './resolver';
@@ -91,10 +91,10 @@ export async function planHomeVisit(
 
 /**
  * Whether the landlord's plan pays for visits to this home: it is on their active plan and a month of
- * it has been paid. A visit already booked goes ahead whatever this says.
+ * it has been paid, and the plan includes visits (a manager's plan without them books none). A visit already booked goes ahead whatever this says.
  */
 const paidFor = (businessId: SQLWrapper | string, landlordId: SQLWrapper, propertyId: SQLWrapper) =>
-  sql`exists (select 1 from landlord_plan_homes h join landlord_plans lp on lp.business_id = h.business_id and lp.id = h.plan_id join landlord_charges c on c.business_id = lp.business_id and c.plan_id = lp.id where h.business_id = ${businessId} and h.property_id = ${propertyId} and h.removed_at is null and lp.landlord_id = ${landlordId} and lp.status = 'active' and c.status = 'paid' and h.property_id = any(c.homes))`;
+  sql`exists (select 1 from landlord_plan_homes h join landlord_plans lp on lp.business_id = h.business_id and lp.id = h.plan_id join landlord_charges c on c.business_id = lp.business_id and c.plan_id = lp.id where h.business_id = ${businessId} and h.property_id = ${propertyId} and h.removed_at is null and lp.landlord_id = ${landlordId} and lp.status = 'active' and lp.visits and c.status = 'paid' and h.property_id = any(c.homes))`;
 
 export async function homeVisitPaidFor(
   scope: BusinessScope,
@@ -191,6 +191,15 @@ function bookingWindow(now: Date): { first: string; last: string } {
   return { first, last: addDays(first, HOME_VISIT_DAYS_OFFERED - 1) };
 }
 
+/** The diary time a visit to this home holds: longer where rooms are let on their own. */
+async function visitMinutes(scope: BusinessScope, propertyId: string): Promise<number> {
+  const [home] = await scope.tx
+    .select({ letRooms: properties.letRooms })
+    .from(properties)
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, propertyId)));
+  return homeVisitMinutes(home?.letRooms ?? null);
+}
+
 /** Each weekday half the visit could be booked, with who would make it. */
 export async function homeVisitDays(
   scope: BusinessScope,
@@ -200,6 +209,7 @@ export async function homeVisitDays(
   if (visit.status === 'done' || visit.startedAt) return [];
   const { first } = bookingWindow(now);
   const offered = new Map<string, HomeVisitDay>();
+  const minutes = await visitMinutes(scope, visit.propertyId);
   for (const contractorPartyId of await visitors(scope, visit.propertyId, now)) {
     const capacities = await capacityOverDays(
       scope,
@@ -208,7 +218,7 @@ export async function homeVisitDays(
     );
     for (const capacity of capacities) {
       for (const slot of ['am', 'pm'] as const)
-        if (capacity.freeMinutes[slot] >= HOME_VISIT_MINUTES && !offered.has(`${capacity.day}:${slot}`))
+        if (capacity.freeMinutes[slot] >= minutes && !offered.has(`${capacity.day}:${slot}`))
           offered.set(`${capacity.day}:${slot}`, { day: capacity.day, slot, contractorPartyId });
     }
   }
@@ -246,6 +256,7 @@ export async function bookHomeVisit(
   if (visit.status === 'booked' && visit.day === input.day && visit.slot === input.slot) return;
   const { first, last } = bookingWindow(now);
   if (input.day < first || input.day > last) throw new HomeVisitRefused('day_taken');
+  const minutes = await visitMinutes(scope, visit.propertyId);
   let contractorPartyId: string | null = null;
   for (const candidate of await visitors(scope, visit.propertyId, now)) {
     await lockDiary(scope, candidate);
@@ -254,7 +265,7 @@ export async function bookHomeVisit(
       { contractorPartyId: candidate, from: input.day, days: 1, ignoreHomeVisitId: visit.id },
       now,
     );
-    if (capacity!.freeMinutes[input.slot] >= HOME_VISIT_MINUTES) {
+    if (capacity!.freeMinutes[input.slot] >= minutes) {
       contractorPartyId = candidate;
       break;
     }
@@ -284,6 +295,35 @@ export async function bookHomeVisit(
     idempotencyKey: `home_visit.booked:${visit.id}:${bookingNo}`,
     occurredAt: now,
   });
+}
+
+/** Takes the tenant's score off a visit when they are erased: an evaluation of a person is theirs to have removed. */
+export async function clearVisitUpkeep(
+  scope: BusinessScope,
+  input: { visitId: string; by: Actor },
+  now: Date,
+): Promise<boolean> {
+  const [cleared] = await scope.tx
+    .update(homeVisits)
+    .set({ upkeepScore: null })
+    .where(
+      and(
+        eq(homeVisits.businessId, scope.businessId),
+        eq(homeVisits.id, input.visitId),
+        isNotNull(homeVisits.upkeepScore),
+      ),
+    )
+    .returning({ id: homeVisits.id });
+  if (!cleared) return false;
+  await appendEvent(scope, {
+    type: 'home_visit.upkeep_cleared',
+    actor: input.by,
+    subjectId: input.visitId,
+    payload: {},
+    idempotencyKey: `home_visit.upkeep_cleared:${input.visitId}`,
+    occurredAt: now,
+  });
+  return true;
 }
 
 /** Take a booked visit out of the diary: it waits for a day again. */

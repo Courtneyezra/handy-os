@@ -48,6 +48,12 @@ export const createQueryClient = (): QueryClient =>
     },
   });
 
+/** Where a route's answer is cached. */
+export const routeKey = (key: ApiRouteKey, params?: Readonly<Record<string, string>>) => [
+  key,
+  params ?? null,
+];
+
 /** Read one route of the contract, cached by the route and its parameters. */
 export function useRoute<K extends ApiRouteKey>(
   key: K,
@@ -58,7 +64,7 @@ export function useRoute<K extends ApiRouteKey>(
   const { refetchInterval, ...rest } = options;
   const interval = pollEvery(refetchInterval);
   return useQuery({
-    queryKey: [key, params ?? null],
+    queryKey: routeKey(key, params),
     queryFn: () => client.get(key, params),
     ...rest,
     ...(interval ? { refetchInterval: interval } : {}),
@@ -115,7 +121,7 @@ export function useExceptionAction() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (input: {
-      key: 'resolveException' | 'reassignException';
+      key: 'resolveException' | 'reassignException' | 'closeAsSpam';
       exceptionId: string;
       body: unknown;
     }) => client.post(input.key, { exceptionId: input.exceptionId }, input.body),

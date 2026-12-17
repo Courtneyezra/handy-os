@@ -17,9 +17,8 @@ export type ChannelKind = Channel;
 
 /**
  * The roles a party on a conversation can have. `supplier` and `business_customer` exist and nothing
- * sets them yet; `tenant` is a person with a live tenancy (./tenant-home.ts), and nothing sets
- * `landlord`, who is an ordinary customer on a conversation (rulings
- * 26, 147, 150).
+ * sets them yet; `tenant` is a person with a live tenancy (./tenant-home.ts), and `landlord` one the
+ * desk knows from their landlord record (./landlord-home.ts, ruling 150).
  */
 export type Role =
   | 'internal'

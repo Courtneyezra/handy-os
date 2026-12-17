@@ -26,6 +26,8 @@ it, and the settings it writes, are in [docs/deploy.md](../../docs/deploy.md#the
 
 The page view also carries `context` (`src/quote-context.ts`): the customer's own deadline wording, a returning flag, and finished jobs in the job's postcode district from five (rounded down to a step of five). Words and facts only; no price reads it.
 
+Where a payer is named on the job (`setPayerName`, `@handy-os/identity`), `customerFirstName` is theirs (none for a company), `payerNamed` is true and the returning flag is left out. Ben sets, changes or removes the name through `POST /v1/desk/jobs/:jobId/quote-name`, refused once the balance invoice is presented, on a tenant's repair and for a non-name. Messages still greet the customer (`src/payer-name.test.ts`).
+
 The quote page (`src/quote-page.ts`) lets the customer answer each line of the approved quote, pick a
 date tier, hold a place while they pay, and follow the job (PRD requirements 20 to 22). The choice
 itself is `src/quote-choice.ts`. Where the answers and tiers are kept, and what a choice costs, is
@@ -110,7 +112,7 @@ rules are held by `src/quote-express.test.ts`.
 | `express.sheet` is on the view while the setting's `checkout.readyToPay` is on, with the extras offered before paying, the day preset and whether Priority has its own row; without it the page keeps its two panels                                                                                                                                                                                                                                                                                                              | `pageOf`                                                             |
 | `express.wallet` is on the view only when the payment provider offers a wallet (`PaymentProvider.wallet`): its publishable key, and whether the sheet offers the visit day (`walletVisitDays`, off by default)                                                                                                                                                                                                                                                                                                                    | `pageOf`                                                             |
 | A checkout with `wallet: true` holds the date and opens the checkout exactly as a card checkout does, then asks the provider for a wallet payment and answers its client secret (`QuoteWalletCheckoutStarted`) in place of a pay page, with `cache-control: no-store`. It charges what the card path charges for the same choice                                                                                                                                                                                                  | `checkout`                                                           |
-| A wallet checkout is refused before any date is held when the provider has no wallet (`wallet_unavailable`). While one payment is under way, the same choice asked for the other way is `payment_in_progress`; asked for the same way, it is answered with the same payment                                                                                                                                                                                                                                                       | `checkout`                                                           |
+| A wallet checkout is refused before any date is held when the provider has no wallet (`wallet_unavailable`). While one payment is under way, the same choice asked for the other way is `payment_in_progress`; asked for the same way, it is answered with the same payment, unless that payment is already being confirmed (the card's bank is checking it, or the provider is processing it), when it too is `payment_in_progress`: the same quote open in a second window cannot pay it twice                                  | `checkout`                                                           |
 | The customer's cancel withdraws a wallet payment and frees its date, as it does a card payment. The page says `checkout.wallet` for a wallet payment in progress, which has no pay page to return to                                                                                                                                                                                                                                                                                                                              | `cancel`, `pageBody`                                                 |
 | `POST /public/v1/quotes/:token/interactions` keeps one page interaction on the event record (`quote_page.interaction`, subject the displayed quote version and no job, so it is never on a job's desk timeline, with the link's variation). The vocabulary is closed (`QuotePageInteraction`), a detail is an id or a closed word, a gift named must be one on offer, and each kind is kept once for a version, so the record cannot grow past the vocabulary                                                                     | `interaction`; `recordQuotePageInteraction` in quoting               |
 | `paid` is never accepted from the page. The webhook records it, with the amount and whether it was the deposit or all of it, after the payment is settled and in its own transaction: a failure there is reported and loses a reading, never a payment                                                                                                                                                                                                                                                                            | `paymentWebhook`                                                     |
@@ -142,19 +144,31 @@ requests must retain existing answers even when a revision adds new lines.
 ## Landlords, homes and tenants
 
 Ben's routes (`LANDLORD_ROUTES` in `@handy-os/contracts`; reads need `desk.view_all`, changes
-`landlords.manage`) and the landlord's own form (`/public/v1/landlord/:token`, `src/landlord-form.ts`)
-write through the one set of functions in `@handy-os/identity` (`src/homes.ts`). A phone number that is
-already on record is that person. A home another landlord holds is refused, and a home a Handy enquiry
-already made is claimed, never copied. The form's token is the only credential: a new link replaces the
-last, it runs out after 30 days, and it reads back a tenant's number by its last three digits only.
-Whoever holds a live link can add homes and tenants, and each new tenant is welcomed. Staging takes only
-its allowlisted numbers. Proved by `src/landlords.test.ts`.
+`landlords.manage`) and a landlord's own routes (`LANDLORD_PAGE_ROUTES`) write through the one set of
+functions in `@handy-os/identity` (`src/homes.ts`). A phone number that is already on record is that person.
+A home another landlord holds is refused, and a home a Handy enquiry already made is claimed, never copied.
+Each new tenant is welcomed. Staging takes only its allowlisted numbers. Proved by `src/landlords.test.ts`.
+
+A landlord's private link (`src/landlord-session.ts`) needs no login. `POST /public/v1/landlord-session`
+swaps its token for the `handy_landlord` cookie, which signs in that one landlord, with the landlord role's
+rights, on `/v1/landlord` and below and nowhere else. The link is looked up on every request, so the
+session ends when a new link replaces it or after its 30 days; `DELETE` on the same path closes it on this
+device. A change sent with the cookie must be JSON. `POST /public/v1/landlord-link` sends a fresh link to a
+landlord's number on record, at most once an hour, on WhatsApp while their window is open and by text
+otherwise; it answers every number alike, and is served only where the deployment names its business.
+Proved by `src/landlord-session.test.ts`.
 
 The landlord offer form (`POST /public/v1/landlord-offer/:businessId`, `src/landlord-offer.ts`) is
-public, for the website's offer page. It finds the landlord with that number or makes one, notes it for Ben,
-and texts their own link, but not again within the hour. A filled hidden field or a post sent in under
-1.5 seconds is answered as accepted and keeps nothing. "Call me first" texts nothing and leaves Ben
-a note. `GET` on the same path gives the founding homes left. Proved by `src/landlord-offer.test.ts`.
+public, for the website's offer page. It finds the landlord with that number or makes one and notes it for
+Ben; a number a handyman or staff member holds is refused (`held_by_team`). It sends nothing: it answers a
+browser token and the WhatsApp message to send, `Join Handy` and a four digit code that lasts 30 minutes.
+`POST …/confirmation` says whether that token is waiting, confirmed or expired. The message from the same
+number with the live code is kept from the desk, proves the number, issues the private link, replies with
+it, and lets the browser's token open the landlord's page for as long as that link does.
+`POST …/text-link` texts the link instead, not again within the hour; where the business has no WhatsApp
+number the form texts it straight away. A filled hidden field or a post sent in under 1.5 seconds is
+answered as accepted and keeps nothing. "Call me first" sends nothing and leaves Ben a note. `GET` on the
+form's path gives the founding homes left. Proved by `src/landlord-offer.test.ts`.
 
 ## Ben's home read
 
@@ -199,6 +213,23 @@ needing Ben, is left out of the 8am brief, and clears itself when he taps that h
 booking moves. Days off are read through the one resolver. What leaves about a customer is a job's
 title and its postcode district; the contract's objects are strict so that cannot change by accident.
 Proved by `src/desk-home.test.ts`.
+
+## A customer's quotes and money
+
+`GET /v1/desk/customers/:partyId` (and a job's own, `…/jobs/:jobId/customer`) holds every quote version
+that reached them and every invoice with its payments, what is owed and paid, any standing opt-out and
+their first contact; the job sheet's `desk` holds the job's versions. A tenant is given no price. A
+quote moved over from the old app is marked as such (`src/views/customer-records.ts`).
+`GET /v1/desk/jobs/:jobId/quote-preview` answers the quote page as the customer sees it and writes
+nothing; it carries the link's own addresses, so a screen showing it must not offer to book.
+`GET /v1/desk/invoices/:invoiceId/pdf` opens an invoice's PDF for the desk. The desk's Customer card draws these (Quotes and Invoices tabs, the money line, the Jobs tab's detail) and its Job card draws a job's versions (`apps/web/src/screens/DeskMoney.tsx`). Proved by `src/views/customer-records.test.ts`.
+
+## The desk's vitals
+
+`GET /v1/desk/vitals` (`src/views/vitals.ts`, `vitals.view`: the founder and Ben) answers the last
+closed week against the week before: enquiries and the quotes booked of those sent, which are the
+founder's week counts so the two screens never disagree, and the money paid in, summed from the ledger
+(`paidInPence` in `@handy-os/money`). Nothing is stored for it. Proved by `src/views/vitals.test.ts`.
 
 ## Ben's Team tab
 

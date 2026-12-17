@@ -28,6 +28,7 @@ import type { BusinessScope } from '@handy-os/db';
 import { MoneySettingError, setMoneySetting } from '@handy-os/money';
 import {
   MatchingSettingError,
+  setUpkeepScoreEnabled,
   QuoteWaitSettingError,
   setHandBackMinutes,
   setOfferTimeoutMinutes,
@@ -240,6 +241,17 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     about: `how many days one kind of record is kept (${RETENTION_KINDS.join(', ')})`,
     family: /^compliance\.retention\.([a-z_]+)_days$/,
     write: (scope, value, by, kind) => setRetentionDays(scope, kind as RetentionKind, value as number, by),
+  },
+  {
+    key: 'visits.upkeep_score_enabled',
+    kind: 'switch',
+    about:
+      "the tenant's upkeep score, 1 to 5, on (true) or off (false): set on a visit and shown to the landlord",
+    write: (scope, value, by) => setUpkeepScoreEnabled(scope, value, by),
+    warning: (value) =>
+      value === true
+        ? 'On, each visit to a lived-in home is scored for how the tenant keeps it, and the landlord sees the score. Switch it on only after advice on scoring tenants.'
+        : null,
   },
   {
     key: 'compliance.privacy_contact',

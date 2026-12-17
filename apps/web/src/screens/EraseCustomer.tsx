@@ -48,7 +48,12 @@ export function EraseCustomer({ partyId, name }: { partyId: string; name: string
   const [understood, setUnderstood] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [done, setDone] = useState<ApiResponse<'erasePerson'> | null>(null);
-  const erase = usePost('erasePerson', { partyId }, ['deskJobs', 'deskExceptions']);
+  const erase = usePost('erasePerson', { partyId }, [
+    'deskJobs',
+    'deskExceptions',
+    'deskCustomer',
+    'deskJobCustomer',
+  ]);
 
   if (done)
     return (

@@ -1,14 +1,15 @@
 /**
  * The founder's bookings screen: which quote links were opened in the last `BOOKINGS_WINDOW_DAYS`
  * days, and which of those jobs were paid for, by what the desk read of the customer (property,
- * urgency, price focus), the postcode district, the channel the customer wrote on, the way they
+ * urgency, price focus, worries), the postcode district, the channel the customer wrote on, the way they
  * booked, and the variant of each page test their link was shown.
  *
  * Read from the event record's page interactions (`quote_opened`, `book_tapped`, `way_chosen`), the
  * paid checkouts (`checkout.paid`, which every payment writes, a handyman's price or Handy's instant
  * price alike) and the case file's picture. The picture is read for a closed word only: a fact counts
  * when the desk holds it as supported or confirmed and not negated, otherwise the customer is in
- * `unknown` (`none` for price focus). A page test counts only the links first opened while it ran,
+ * `unknown` (`none` for price focus and for worries, where a customer with several worries is in
+ * each group). A page test counts only the links first opened while it ran,
  * from the history of the setting that switches it. Nothing
  * here writes, and nothing leaves the database: the customer's words are never read.
  */
@@ -22,26 +23,24 @@ import {
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readOffers } from '@handy-os/desk';
-import { loadQuotePageConfig, pictureWord, testsRunning } from '@handy-os/quoting';
+import { loadQuotePageConfig, pictureWord, pictureWords, testsRunning } from '@handy-os/quoting';
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { firstQuoteSends } from './founder';
 import { districtOf } from './home';
+import { bookedShare } from './booked-share';
+import { tailoredAgainstStandard } from './founder-tailoring';
 
 const { caseFiles, events, jobs, properties, quoteVersions, quotes, turns } = schema;
 
 const UNKNOWN = 'unknown';
+
+const worriesOf = (record: unknown) => {
+  const worries = pictureWords(record, 'concerns');
+  return worries.length ? worries : ['none'];
+};
 const DAY_MS = 86_400_000;
 
-/** The 95% Wilson range of a booked share. Null with nothing opened. */
-export function bookedShare(opened: number, booked: number) {
-  if (opened === 0) return { opened, booked, rate: null, low: null, high: null };
-  const z = 1.96;
-  const p = booked / opened;
-  const denominator = 1 + (z * z) / opened;
-  const centre = (p + (z * z) / (2 * opened)) / denominator;
-  const half = (z * Math.sqrt((p * (1 - p)) / opened + (z * z) / (4 * opened * opened))) / denominator;
-  return { opened, booked, rate: p, low: Math.max(0, centre - half), high: Math.min(1, centre + half) };
-}
+export { bookedShare };
 
 type Tally = Map<string, { opened: number; booked: number }>;
 
@@ -191,6 +190,7 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
     count(tallies.property, pictureWord(record, 'property'), paid);
     count(tallies.urgency, pictureWord(record, 'urgency'), paid);
     count(tallies.priceFocus, pictureWord(record, 'priceSensitivity', 'none'), paid);
+    for (const worry of worriesOf(record)) count(tallies.worries, worry, paid);
     count(tallies.area, districts.get(jobId) ?? UNKNOWN, paid);
     count(tallies.channel, channels.get(jobId) ?? UNKNOWN, paid);
     count(tallies.offer, offerOfJob.get(jobId) ?? 'No offer', paid);
@@ -228,5 +228,6 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
       running: config.experiments[test],
       variants: shares(byTest[test]).map(({ group, ...rest }) => ({ variant: group, ...rest })),
     })),
+    tailoring: await tailoredAgainstStandard(scope, now),
   };
 }

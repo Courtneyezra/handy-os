@@ -11,7 +11,6 @@ import { useState } from 'react';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
 import './offers.css';
 
 const changes = ['deskOffers'] as const;
@@ -402,8 +401,8 @@ export function DeskOffers() {
   const view = offers.data;
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
       <PageTitle
+        level={2}
         title="Offers"
         about="Seasonal offers switch on and off by their dates. The website, the quote and the desk all follow what is live here."
       />

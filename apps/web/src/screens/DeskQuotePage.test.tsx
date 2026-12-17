@@ -26,15 +26,15 @@ const gallery: QuoteShowcaseView['gallery'] = [
 ];
 const full = quoteShowcase({ reviews, gallery });
 
-const at = (view: QuoteShowcaseView, extra = {}, role: Parameters<typeof meAs>[0] = 'operator') =>
+const at = (view: QuoteShowcaseView, extra = {}) =>
   renderApp({
     at: '/desk/quote-page',
-    answers: { ...answer('me', meAs(role)), ...answer('deskQuoteShowcase', view), ...extra },
+    answers: { ...answer('me', meAs('owner')), ...answer('deskQuoteShowcase', view), ...extra },
   });
 const posts = (calls: Call[]) => calls.filter((call) => call.method !== 'GET');
 
 describe('the desk quote page', () => {
-  it('shows the reviews and the gallery as kept, and is in the Team links', async () => {
+  it('shows the reviews and the gallery as kept, and is on the founder’s menu', async () => {
     at(full);
     const form = await screen.findByRole('form', { name: 'Google reviews' });
     expect(within(form).getByLabelText('Rating')).toHaveValue('4.8');
@@ -43,7 +43,11 @@ describe('the desk quote page', () => {
     const rows = within(screen.getByRole('list', { name: 'Examples' })).getAllByRole('listitem');
     expect(rows.map((row) => within(row).getByLabelText(/^Caption/))).toHaveLength(3);
     expect(within(rows[0]!).getByLabelText('Caption 1')).toHaveValue('A retiled wall');
-    expect(screen.getByRole('link', { name: 'Quote page' })).toHaveAttribute('href', '/desk/quote-page');
+    const others = screen.getByRole('navigation', { name: 'Other pages' });
+    await userEvent.click(within(others).getByText('More'));
+    const link = within(others).getByRole('link', { name: 'Quote page' });
+    expect(link).toHaveAttribute('href', '/desk/quote-page');
+    expect(link).toHaveAttribute('aria-current', 'page');
   });
 
   it('says which items show as reels: a video marked as our own work, and it changes as it is ticked', async () => {
@@ -78,7 +82,7 @@ describe('the desk quote page', () => {
   it('says so when it cannot be read', async () => {
     renderApp({
       at: '/desk/quote-page',
-      answers: { ...answer('me', meAs('operator')), 'GET /v1/desk/quote-showcase': refusal(500, 'error') },
+      answers: { ...answer('me', meAs('owner')), 'GET /v1/desk/quote-showcase': refusal(500, 'error') },
     });
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the quote page.');
   });

@@ -1,17 +1,22 @@
 /**
  * The Pipeline tab of Ben's screen: every live job from first contact to booked, and a call with no
  * job yet, as a Board or a Flow. Both draw the same cards (`deskHome.pipeline`), which the API has
- * already placed. A job moves when its work moves, so nothing here is dragged.
+ * already placed. A job moves when its work moves, so nothing here is dragged. A job carries its
+ * Priority marker (ruling 284) and its keep-an-eye badge (ruling 251) here, from the list of every
+ * open job, since that list's own page folded into this one.
  */
 import {
   PIPELINE_PLACES,
+  routeOpenTo,
   type DeskHomeView,
+  type DeskJobCard,
   type PipelineCard,
   type PipelinePlace,
   type PipelineStanding,
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { useState } from 'react';
+import { useRoute } from '../api/hooks';
 import { dayWords, spanLabel, wordsOf } from '../lib/format';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { Failed, Loading } from '../ui/states';
@@ -115,10 +120,18 @@ function useDesign(): [PipelineDesign, (next: PipelineDesign) => void] {
 }
 
 type Open = (card: PipelineCard) => void;
+/** What marks a job for Ben, by the job's id. */
+type Marks = ReadonlyMap<string, string[]>;
 
-function Tile({ card, now, onOpen }: { card: PipelineCard; now: Date; onOpen: Open }) {
+const marksOf = (job: DeskJobCard): string[] => [
+  ...(job.customerTimeframe?.urgency === 'urgent' ? ['Priority'] : []),
+  ...(job.keepAnEye ? [`Keep an eye: ${job.keepAnEye.join(', ')}`] : []),
+];
+
+function Tile({ card, marks, now, onOpen }: { card: PipelineCard; marks: Marks; now: Date; onOpen: Open }) {
   const dot = card.hold ? ' hb-dot-warn' : LIVE.has(card.standing) ? ' hb-dot-ok' : ' hb-dot-ring';
   const foot = [card.since ? spanLabel(new Date(card.since), now) : null, card.district].filter(Boolean);
+  const marked = (card.jobId && marks.get(card.jobId)) || [];
   return (
     <li>
       <button type="button" className="dpl-tile" onClick={() => onOpen(card)}>
@@ -127,6 +140,7 @@ function Tile({ card, now, onOpen }: { card: PipelineCard; now: Date; onOpen: Op
           {card.title}
         </span>
         <span className="dpl-line">{lineOf(card)}</span>
+        {marked.length > 0 && <span className="dpl-marks">{marked.join(' · ')}</span>}
         {foot.length > 0 && <span className="hb-mono dpl-foot">{foot.join(' · ')}</span>}
       </button>
     </li>
@@ -135,11 +149,12 @@ function Tile({ card, now, onOpen }: { card: PipelineCard; now: Date; onOpen: Op
 
 interface Drawn {
   by: Record<PipelinePlace, PipelineCard[]>;
+  marks: Marks;
   now: Date;
   onOpen: Open;
 }
 
-function Group({ place, by, now, onOpen }: Drawn & { place: PipelinePlace }) {
+function Group({ place, by, marks, now, onOpen }: Drawn & { place: PipelinePlace }) {
   const cards = by[place];
   return (
     <section className={`dpl-group${place === 'on_hold' ? ' dpl-hold' : ''}`} aria-label={PLACE_WORDS[place]}>
@@ -149,7 +164,7 @@ function Group({ place, by, now, onOpen }: Drawn & { place: PipelinePlace }) {
       {cards.length > 0 && (
         <ul>
           {cards.map((card) => (
-            <Tile key={card.key} card={card} now={now} onOpen={onOpen} />
+            <Tile key={card.key} card={card} marks={marks} now={now} onOpen={onOpen} />
           ))}
         </ul>
       )}
@@ -216,7 +231,7 @@ function loop(): string {
 
 function Flow({ narrow, ...drawn }: Drawn & { narrow: boolean }) {
   const [chosen, setChosen] = useState<PipelinePlace>('chatting');
-  const { by, now, onOpen } = drawn;
+  const { by, marks, now, onOpen } = drawn;
   const circle = (place: PipelinePlace, index: number) => (
     <li
       key={place}
@@ -267,7 +282,7 @@ function Flow({ narrow, ...drawn }: Drawn & { narrow: boolean }) {
         {by[chosen].length > 0 ? (
           <ul>
             {by[chosen].map((card) => (
-              <Tile key={card.key} card={card} now={now} onOpen={onOpen} />
+              <Tile key={card.key} card={card} marks={marks} now={now} onOpen={onOpen} />
             ))}
           </ul>
         ) : (
@@ -293,6 +308,11 @@ export function DeskPipeline({
   const by = Object.fromEntries(
     PIPELINE_PLACES.map((place) => [place, home.data?.pipeline.filter((card) => card.place === place) ?? []]),
   ) as Drawn['by'];
+  const me = useRoute('me');
+  const jobs = useRoute('deskJobs', undefined, {
+    enabled: routeOpenTo('deskJobs', me.data?.capabilities ?? []),
+  });
+  const marks: Marks = new Map((jobs.data?.jobs ?? []).map((job) => [job.jobId, marksOf(job)]));
   return (
     <div className="dpl">
       <div className="dpl-switch" role="group" aria-label="Design">
@@ -309,9 +329,9 @@ export function DeskPipeline({
           <Loading label="Loading the pipeline" />
         )
       ) : design === 'board' ? (
-        <Board by={by} now={now} onOpen={onOpen} />
+        <Board by={by} marks={marks} now={now} onOpen={onOpen} />
       ) : (
-        <Flow by={by} now={now} onOpen={onOpen} narrow={narrow} />
+        <Flow by={by} marks={marks} now={now} onOpen={onOpen} narrow={narrow} />
       )}
     </div>
   );

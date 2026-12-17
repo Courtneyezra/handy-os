@@ -140,45 +140,6 @@ describe('the customer on the job, for Ben', () => {
   });
 });
 
-describe('taking a thread from All jobs', () => {
-  it('shows who holds each job’s thread and takes it in one tap', async () => {
-    const { calls } = renderApp({
-      answers: {
-        ...answer('me', meAs('operator', 'Test Operator')),
-        ...answer('deskJobs', {
-          jobs: [
-            {
-              ...scoping,
-              customerPartyId: '00000000-0000-4000-8000-000000000800',
-              customerName: 'Sam Example',
-              leadName: null,
-            },
-          ],
-        }),
-        ...answer('deskJobThread', free, { jobId: scoping.jobId }),
-        ...answer(
-          'deskTakeThread',
-          {
-            ...free,
-            control: 'human',
-            held: true,
-            by: 'Test Operator',
-            since: NOW.toISOString(),
-            changed: true,
-          },
-          { conversationId: CONVERSATION },
-        ),
-      },
-      at: '/desk/jobs',
-    });
-    const thread = await screen.findByLabelText('The thread');
-    expect(thread).toHaveTextContent('The desk is replying');
-    expect(screen.queryByRole('region', { name: 'Conversation' })).not.toBeInTheDocument();
-    await userEvent.click(within(thread).getByRole('button', { name: 'Take over' }));
-    expect(posted(calls, `/v1/desk/threads/${CONVERSATION}/take`)).toBe(true);
-  });
-});
-
 it('offers another mark when a refreshed case has reopened', async () => {
   const queries = createQueryClient();
   const params = { jobId: scoping.jobId };

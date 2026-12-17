@@ -14,6 +14,7 @@ import {
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { openLandlordRepair } from './landlord-repair';
 import { landlordById, liveTenanciesOf } from '@handy-os/identity';
+import { requireHome } from './home-papers';
 import { wishesFitHour } from '@handy-os/domain';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 
@@ -159,14 +160,36 @@ export async function wishToNextVisit(
   input: { landlordId: string; issueId: string; by: Actor },
 ): Promise<{ visitId: string }> {
   const issue = await lockIssue(scope, input.landlordId, input.issueId, ['wished']);
+  const visit = await nextVisitWithRoom(scope, input.landlordId, issue.propertyId);
+  await scope.tx
+    .update(homeIssues)
+    .set({ status: 'next_visit', visitId: visit.id })
+    .where(issueIs(scope, issue.id));
+  await appendEvent(scope, {
+    type: 'home_issue.visit_set',
+    actor: input.by,
+    subjectId: issue.id,
+    payload: { visitId: visit.id },
+    idempotencyKey: `home_issue.visit_set:${issue.id}:${visit.id}`,
+  });
+  await tellTenant(scope, issue, 'planned');
+  return { visitId: visit.id };
+}
+
+/** The home's next visit, which must be planned or booked and have room in its hour. */
+export async function nextVisitWithRoom(
+  scope: BusinessScope,
+  landlordId: string,
+  propertyId: string,
+): Promise<{ id: string }> {
   const [visit] = await scope.tx
     .select({ id: homeVisits.id })
     .from(homeVisits)
     .where(
       and(
         eq(homeVisits.businessId, scope.businessId),
-        eq(homeVisits.landlordId, input.landlordId),
-        eq(homeVisits.propertyId, issue.propertyId),
+        eq(homeVisits.landlordId, landlordId),
+        eq(homeVisits.propertyId, propertyId),
         inArray(homeVisits.status, ['planned', 'booked']),
       ),
     )
@@ -184,19 +207,71 @@ export async function wishToNextVisit(
       ),
     );
   if (!wishesFitHour(held.length + 1)) throw new HomeIssueRefused('hour_full');
-  await scope.tx
-    .update(homeIssues)
-    .set({ status: 'next_visit', visitId: visit.id })
-    .where(issueIs(scope, issue.id));
-  await appendEvent(scope, {
-    type: 'home_issue.visit_set',
-    actor: input.by,
-    subjectId: issue.id,
-    payload: { visitId: visit.id },
-    idempotencyKey: `home_issue.visit_set:${issue.id}:${visit.id}`,
-  });
-  await tellTenant(scope, issue, 'planned');
-  return { visitId: visit.id };
+  return visit;
+}
+
+/** The home's open wish in these words, if there is one. */
+async function openWish(scope: BusinessScope, propertyId: string, title: string) {
+  const [held] = await scope.tx
+    .select()
+    .from(homeIssues)
+    .where(
+      and(
+        eq(homeIssues.businessId, scope.businessId),
+        eq(homeIssues.propertyId, propertyId),
+        eq(homeIssues.title, title),
+        inArray(homeIssues.status, ['wished', 'next_visit']),
+        isNull(homeIssues.redactedAt),
+      ),
+    );
+  return held;
+}
+
+/** Whether a thing to check could go on the home's next visit; throws as `addNextVisitWish` would. */
+export async function checkNextVisitWish(
+  scope: BusinessScope,
+  input: { landlordId: string; propertyId: string; title: string },
+): Promise<void> {
+  await requireHome(scope, input.landlordId, input.propertyId);
+  const held = await openWish(scope, input.propertyId, trimmed(input.title));
+  if (held?.status === 'next_visit') return;
+  await nextVisitWithRoom(scope, input.landlordId, input.propertyId);
+}
+
+/**
+ * A thing the landlord asks to have checked on the home's next visit. A request already waiting in
+ * the same words is the one put on. Nothing is written when the visit cannot take it.
+ */
+export async function addNextVisitWish(
+  scope: BusinessScope,
+  input: { landlordId: string; propertyId: string; title: string; by: Actor },
+): Promise<void> {
+  await checkNextVisitWish(scope, input);
+  const title = trimmed(input.title);
+  let held = await openWish(scope, input.propertyId, title);
+  if (held?.status === 'next_visit') return;
+  if (!held) {
+    [held] = await scope.tx
+      .insert(homeIssues)
+      .values({
+        businessId: scope.businessId,
+        landlordId: input.landlordId,
+        propertyId: input.propertyId,
+        kind: 'wish',
+        status: 'wished',
+        title,
+        createdBy: input.by,
+      })
+      .returning();
+    await appendEvent(scope, {
+      type: 'home_issue.recorded',
+      actor: input.by,
+      subjectId: held!.id,
+      payload: { propertyId: input.propertyId, kind: 'wish', jobId: null },
+      idempotencyKey: `home_issue.recorded:${held!.id}`,
+    });
+  }
+  await wishToNextVisit(scope, { landlordId: input.landlordId, issueId: held!.id, by: input.by });
 }
 
 /** A wish the landlord no longer wants. */

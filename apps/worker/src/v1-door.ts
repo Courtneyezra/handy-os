@@ -418,6 +418,31 @@ const CONFIDENT_TAP_DRAFT: QuoteAgentOutput = {
 };
 
 /**
+ * The quote agent's draft of Gary's rotten decking boards (price-haggle): one clear line, bookable at once.
+ * Seven hours is what makes the engine price it at £412, the figure the signed journey's later stages and
+ * its old-figure check name.
+ */
+const CONFIDENT_DECKING_DRAFT: QuoteAgentOutput = {
+  lines: [
+    {
+      line_key: null,
+      description: 'Replace about six rotten decking boards',
+      hours: 7,
+      materials: [],
+      confidence: 0.9,
+      category: 'general_fixing',
+      not_included: [],
+      assumptions: ['Easy access from the garden'],
+    },
+  ],
+  open_questions: [],
+  no_catalogue_match: [],
+  explanation: 'We will replace the six rotten boards on your decking.',
+  scope_confident: true,
+  scope_confidence_reason: 'Six boards with easy access is a standard decking repair.',
+};
+
+/**
  * The quote agent's draft of the boxing-in the customer asks about after an old STOP: one clear line,
  * nothing left to ask, so Handy's price is bookable at once.
  */
@@ -543,6 +568,9 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         }
       })
       .find((r) => r?.lines);
+    // She takes the price Ben agreed by hand: the desk points at her link (Ben reprices it).
+    if (quote && /385 works/i.test(text))
+      return { tools: [leadSend(`You can pick a date on your quote link: ${quote.link}`)] };
     // A haggle (ruling 277; the founder, 26 Nov 2026): the price holds, and the only saving named is
     // the one her own page shows, in its own sentence.
     if (quote && HAGGLE.test(text))
@@ -684,6 +712,16 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     };
   // A haggle is the desk's (ruling 277): it reads her own page for what it shows, and nothing goes to Ben.
   if (HAGGLE.test(text)) return { tools: [{ name: 'read_quote', input: { quote_ref: null } }] };
+  if (/385 works/i.test(text))
+    return {
+      tools: [
+        {
+          name: 'flag_human',
+          input: { reason: 'customer_request', note: 'Agreed £385 with Ben by hand: he reprices the quote' },
+        },
+        { name: 'read_quote', input: { quote_ref: null } },
+      ],
+    };
   // A complaint about work done (the founder, 26 Nov 2026): warm, and with the handyman who did the
   // job when the case says he has it; no time, refund, redo or price.
   if (/not happy|peeling|sealant/i.test(text)) {
@@ -755,6 +793,36 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           ['postcode', 'NG10 3PQ'],
         ]),
         leadSend('Thanks Karen. Is it a two-storey house?'),
+      ],
+    };
+  // Gary's decking (price-haggle): everyday work no other category names, scoped in two messages.
+  if (/boards on my decking have rotted/i.test(text))
+    return {
+      tools: [
+        oddJobsBrief(n, { job_type: 'replace rotten decking boards', postcode: 'NG6 8PL' }),
+        leadSend('Thanks. Roughly how many boards need replacing?'),
+      ],
+    };
+  if (/about six boards/i.test(text))
+    return {
+      tools: [
+        oddJobsBrief(n, {
+          job_details__1: 'replace about six rotten decking boards, easy access from the garden',
+          // The scoping question the lead was told to ask for this job: how many boards.
+          board_count__ae00c9dbc33a3a7: 'six',
+          customer_supplies_materials: false,
+        }),
+        leadSend(
+          'Thanks. If you can send a quick video of the decking, talking us through it, that helps us price it.',
+        ),
+      ],
+    };
+  if (/can't film it/i.test(text))
+    return {
+      tools: [
+        settle,
+        { name: 'transition', input: { to_stage: 'ready' } },
+        leadSend('No problem, that is everything we need. Your quote will follow.'),
       ],
     };
   // Boxing in pipework is everyday work no other category names (odd_jobs), never a tap job.
@@ -919,9 +987,14 @@ export function createV1Door(
   db: Database,
   business: SeededBusiness,
   admin: TestDatabase['admin'],
-  options: { receive?: typeof receiveMessage } = {},
+  options: {
+    receive?: typeof receiveMessage;
+    /** The quote goes as the desk's own reply on the turn it is approved, as in production (founder, 26 Nov 2026). */
+    quoteAsReply?: boolean;
+  } = {},
 ): JourneyDoor {
   const recordInbound = options.receive ?? receiveMessage;
+  const quoteAsReply = options.quoteAsReply ?? false;
   const providers: FakeProviders = createFakeProviders();
   /** The picks journey's handymen, by first name, to their party ids; and back. */
   const cast = new Map<string, string>();
@@ -1007,8 +1080,35 @@ export function createV1Door(
           terms: [],
         };
       }
+      // Gary's decking (price-haggle): the extractor reads the second message as the job's details.
+      if (call.system === EXTRACTION_SYSTEM && /about six boards/i.test(call.user)) {
+        if (call.user.startsWith('Choose the job category')) return { category: 'odd_jobs' };
+        return {
+          statements: [
+            {
+              message: 2,
+              fact: 'about six rotten boards',
+              kind: 'job_detail',
+              recorded_as: 'job_details__1',
+            },
+          ],
+          fields: [
+            {
+              key: 'job_details__1',
+              value: 'replace about six rotten decking boards, easy access from the garden',
+              basis: 'said',
+              message: 2,
+            },
+            { key: 'customer_supplies_materials', value: false, basis: 'hedged', message: 2 },
+          ],
+          flags: [],
+          counts: [],
+          terms: [],
+        };
+      }
       if (call.system.startsWith(QUOTE_AGENT_SYSTEM)) {
         if (/bathroom pipework/i.test(call.user)) return CONFIDENT_BOXING_DRAFT;
+        if (/decking/i.test(call.user)) return CONFIDENT_DECKING_DRAFT;
         if (PICKS_JOURNEYS.includes(journeyId)) return CONFIDENT_TAP_DRAFT;
         return call.user.includes('customer_answers') ? ANSWERED_DRAFT : REOPENING_DRAFT;
       }
@@ -1062,6 +1162,20 @@ export function createV1Door(
               category: 'general_fixing',
               qty: 1,
               detail: 'About 1.5m, painted white',
+              assumptions: [],
+              notIncluded: [],
+            },
+          ],
+          missing: [],
+        };
+      if (call.user.startsWith('Customer:') && /decking/i.test(call.user))
+        return {
+          lines: [
+            {
+              title: 'Replace rotten decking boards',
+              category: 'general_fixing',
+              qty: 1,
+              detail: 'About six boards',
               assumptions: [],
               notIncluded: [],
             },
@@ -1218,14 +1332,17 @@ export function createV1Door(
     locatePostcode: postcodeLocations(
       JSON.stringify(
         Object.fromEntries(
-          ['NG1 1AA', 'NG9 1AB', 'NG9 2AB', 'NG10 3PQ', 'NG11 8DR'].map((code) => [code, milesNorth(0)]),
+          ['NG1 1AA', 'NG6 8PL', 'NG9 1AB', 'NG9 2AB', 'NG10 3PQ', 'NG11 8DR'].map((code) => [
+            code,
+            milesNorth(0),
+          ]),
         ),
       ),
     ),
     // As the production worker runs it: each burst is put on a case first, SMS and email included (the founder's decision of 18 Nov 2026).
     ...PRODUCTION_DESK_FLAGS,
-    // The signed journeys send the link at a beat of their own (`DeskWorkerDeps.quoteAsReply`).
-    quoteAsReply: false,
+    // The V1 copies send the link at a beat of their own; the signed journeys are played with it on (`DeskWorkerDeps.quoteAsReply`).
+    quoteAsReply: quoteAsReply,
   };
   const worker: Worker = createWorker({
     db,
@@ -2328,7 +2445,7 @@ export function createV1Door(
             now,
             desk: { client },
             leadAgent: true,
-            quoteAsReply: false,
+            quoteAsReply: quoteAsReply,
           });
           await recordCallRecording(db, business, {
             providerCallId: callSid,
@@ -2343,7 +2460,7 @@ export function createV1Door(
             now,
             desk: { client },
             leadAgent: true,
-            quoteAsReply: false,
+            quoteAsReply: quoteAsReply,
           });
           if (pass.turns.some((turn) => turn.outcome.outcome === 'failed'))
             throw new Error('call handoff failed');
@@ -2419,6 +2536,9 @@ export function createV1Door(
         }
         return;
       }
+      case 'open_quote':
+        // The customer opening her page is no turn for the desk; the signed journeys name it for the reader.
+        return;
       default:
         throw new Error(`the door does not play ${beat.do}`);
     }

@@ -260,6 +260,15 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       notedBy: SEED,
     });
     await record('landlord.noted', noteId, { landlordId, spoke: true });
+    const officeNoteId = randomUUID();
+    await tx.insert(s.notes).values({
+      id: officeNoteId,
+      businessId,
+      partyId: parties.landlordOrg,
+      body: 'Prefers a text before a visit.',
+      notedBy: SEED,
+    });
+    await record('note.added', officeNoteId, {}, { partyId: parties.landlordOrg });
     const tenancyId = randomUUID();
     await tx.insert(s.tenancies).values({
       id: tenancyId,
@@ -358,6 +367,19 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       emergencyLimitPence: 25_000,
     });
     await record('landlord_plan.started', planId, { landlordId, agreementVersion: 1 });
+    const recapId = randomUUID();
+    await tx.insert(s.landlordRecaps).values({
+      id: recapId,
+      businessId,
+      landlordId,
+      planId,
+      fromAt: new Date('2026-01-01T00:00:00Z'),
+      untilAt: new Date('2026-10-01T00:00:00Z'),
+      expiresAt: new Date('2027-10-01T00:00:00Z'),
+      tokenHash: '0'.repeat(64),
+      snapshot: [{ propertyId, repairs: 0, sorted: 0, visits: 0, spentPence: 0 }],
+    });
+    await record('landlord_recap.issued', recapId, { planId });
     const planHomeId = randomUUID();
     await tx.insert(s.landlordPlanHomes).values({
       id: planHomeId,
@@ -365,6 +387,8 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       planId,
       propertyId,
       addedAt: new Date('2026-10-07T09:00:00Z'),
+      joinedPence: 3000,
+      joinedRoomFeePence: 0,
     });
     await record('landlord_plan_home.added', planHomeId, { planId, propertyId });
     const chargeId = randomUUID();
@@ -376,6 +400,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       periodStart: '2026-10-07',
       pence: 3000,
       homes: [propertyId],
+      homePence: [3000],
       tryOn: '2026-10-07',
     });
     await record('landlord_charge.raised', chargeId, {
@@ -384,6 +409,18 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       pence: 3000,
       homes: 1,
     });
+    const spamTagId = randomUUID();
+    await tx.insert(s.spamTags).values({
+      id: spamTagId,
+      businessId,
+      partyId: parties.customer,
+      address: `seller-${businessId}@example.invalid`,
+      taggedBy: 'agent:spam_tag',
+      confidence: 97,
+      status: 'untagged',
+      taggedAt: new Date('2026-10-07T09:00:00Z'),
+    });
+    await record('spam_tag.added', spamTagId, { partyId: parties.customer, status: 'untagged' });
 
     const objectiveId = randomUUID();
     await tx.insert(s.objectives).values({
@@ -491,6 +528,34 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       contractorProfileId,
       { partyId: parties.contractor },
       { partyId: parties.contractor },
+    );
+    const gasPhotoId = randomUUID();
+    await tx.insert(s.documents).values({
+      id: gasPhotoId,
+      businessId,
+      kind: 'gas_safe_card',
+      storageKey: `seed/${gasPhotoId}.jpg`,
+      durability: 'local_only',
+      retentionClass: 'job_record',
+      partyId: parties.vatContractor,
+    });
+    await record('document.recorded', gasPhotoId, { kind: 'gas_safe_card' });
+    const gasCardId = randomUUID();
+    await tx.insert(s.gasCards).values({
+      id: gasCardId,
+      businessId,
+      partyId: parties.vatContractor,
+      licenceNumber: '0000000',
+      frontDocumentId: gasPhotoId,
+      backDocumentId: gasPhotoId,
+      status: 'sent',
+      sentAt: new Date('2026-10-01T09:00:00Z'),
+    });
+    await record(
+      'gas_card.sent',
+      gasCardId,
+      { partyId: parties.vatContractor },
+      { partyId: parties.vatContractor },
     );
 
     // Invented pay rates, separate from the customer card, so synthetic offers meet the contribution floor.
@@ -811,6 +876,12 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     );
 
     await writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value: APPROVED_TEMPLATES, by: SEED });
+    // Off here, so a seeded business never places a customer by chance: the shipped default is on at one in two.
+    await writeSetting(scope, {
+      key: 'desk.tailoring',
+      value: { enabled: false, standardPercent: 50, since: null },
+      by: SEED,
+    });
     const { settingId } = await writeSetting(scope, {
       key: 'matching.offer_timeout_minutes',
       value: 30,

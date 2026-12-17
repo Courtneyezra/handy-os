@@ -55,7 +55,9 @@ nudge is sent only inside those hours. Past WhatsApp's 24 hours a nudge sends no
 model: none of the approved templates reminds a customer of a question truthfully. A stop
 (`cancel`, with `reply`, `closed` or `held`) ends the schedule. The nudge, a lead turn with trigger `nudge`, runs in the `due` dependency inside a step.
 Production registers it before launching DBOS, with `leadNudgeDue` in `src/lead-agent.ts`
-running the desk turn and checking that the customer is still waiting.
+running the desk turn and checking that the customer is still waiting. A conversation erased or
+swept by retention since its schedule started gets no nudge: the schedule ends there, and the
+redacted record is left as the redaction wrote it (`src/lead-agent.test.ts`).
 
 A post-call follow-up that goes enqueues `lead.nudges.start` too, so it is reminded as a written ask
 is. A call opens no WhatsApp window, so a reminder due while the window is shut is the approved
@@ -106,7 +108,7 @@ stage has no nudge.
 - The first one's words follow the quote page: never opened, opened, or stopped at Book or payment.
   The approved words are in `quoteFollowUpWords` (@handy-os/desk); they carry no figure, day or name.
   The desk writes the first and second for the customer (`writeQuoteFollowUp`, @handy-os/agents) from
-  their own messages, on WhatsApp and email; by text, and whenever `quoteFollowUpFault` rejects its
+  their own messages (a customer placed in the standard version of the tailoring test always gets the approved words), on WhatsApp and email; by text, and whenever `quoteFollowUpFault` rejects its
   words or the model fails, the approved words go. `quote.followed_up` records `variant`.
 - Day 3 is a marketing template. It sends only once its approved ContentSid is configured in
   `comms.approved_templates`; until then nothing goes. A lapsed price hold stops the first two, not
@@ -135,10 +137,14 @@ proves them. What the record holds about the quote (`follow-up-record.ts`) is re
 (docs/handover/WORK-PACKAGES.md WP1; PRD.md section 6, requirements 1 to 3; the founder's decision of 18 Nov 2026):
 
 - **Pre-filter.** A number on the business's `router.known_suppliers` list and a system SMS are
-  skipped before anything reads them: no model, no conversation, no reply. A handyman's and staff's
-  numbers are the intake's `not_a_customer`, as before.
-- **Not a customer's.** A message from someone with no open case that the router reads as a
-  supplier's, spam, a handyman's or a job-seeker's settles `router_unattached`: nothing is sent, and
+  skipped before anything reads them: no model, no conversation, no reply. So is an address with a
+  live [spam tag](../../docs/comms-recovery.md#spam-tags). A handyman's and staff's numbers are the
+  intake's `not_a_customer`, as before. The communication-preference reader runs before this filter,
+  so for a listed or tagged sender it calls no model and records only a stop said in so many words.
+- **Not a customer's.** A stranger's message or call read as a supplier's or spam at or above the
+  spam floor is tagged and settles `spam_tagged`, with no card. Otherwise a message from someone with
+  no open case that the router reads as a supplier's, spam, a handyman's or a job-seeker's settles
+  `router_unattached`: nothing is sent, and
   the [stall watch](../../docs/comms-recovery.md#customer-waiting-safety-net) cards it for Ben. A
   wordless photo or video on WhatsApp is not read that way (the
   [agents guide](../../packages/agents/README.md#the-case-router-wp1)).

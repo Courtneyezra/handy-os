@@ -424,6 +424,9 @@ describe('the check vocabulary', () => {
       ),
     ).toBe(false);
     expect(passes('quote_assumes:"without a photo"', seen([]))).toBe(false);
+    expect(passes('quote_named:"Ravi Asati"', seen([], { quoteName: 'Ravi Asati' }))).toBe(true);
+    expect(passes('quote_named:"Ravi Asati"', seen([], { quoteName: 'Ravi Asati Ltd' }))).toBe(false);
+    expect(passes('quote_named:"Ravi Asati"', seen([]))).toBe(false);
     expect(passes('excluded_line:gas', seen([], { notServiceable: true }))).toBe(true);
     expect(passes('excluded_line:gas', seen([]))).toBe(false);
     const quoted = { ...gas, description: 'Move the gas meter' };

@@ -70,6 +70,7 @@ import {
   type BusinessContext,
   type BusinessScope,
   type Database,
+  notLandlordJoin,
 } from '@handy-os/db';
 import {
   factFor,
@@ -82,7 +83,7 @@ import {
   landPersonMessage,
   noteScopingBegun,
   loadCaseFile,
-  openCaseFilesOf,
+  openWorkFilesOf,
   raiseException,
   resolveException,
   SAFETY_LINES,
@@ -133,6 +134,7 @@ async function wroteSince(scope: BusinessScope, conversationId: string, at: Date
         eq(schema.turns.conversationId, conversationId),
         eq(schema.turns.direction, 'inbound'),
         ne(schema.turns.channel, 'call'),
+        notLandlordJoin,
         gt(schema.turns.occurredAt, at),
       ),
     )
@@ -290,11 +292,7 @@ export async function handleCallTurn(
         const until = new Date((bridge.endedAt ?? bridge.occurredAt).getTime() + TRANSCRIPT_WAIT_MS);
         if (bridge.recording && deps.now() < until) return { outcome: 'waiting' as const, until };
         // With nothing said, several open cases cannot be told apart, and a new one must not be made.
-        if (
-          !existing &&
-          !bridge.jobId &&
-          (await openCaseFilesOf(scope, bridge.customerPartyId, true)).length > 1
-        )
+        if (!existing && !bridge.jobId && (await openWorkFilesOf(scope, bridge.customerPartyId)).length > 1)
           return nothing;
         wordless = true;
       }

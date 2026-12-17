@@ -1,15 +1,15 @@
 /**
- * Ben's landlords, and what a landlord's own link shows. Open repairs, the first finished one and
+ * Ben's landlords. Open repairs, the first finished one and
  * when Ben last spoke to them are read from the record each time; nothing here is kept twice.
  */
 import type {
   DeskHomeVisits,
-  LandlordFormView,
+  LandlordListRow,
   LandlordRow,
   LandlordsView,
   LandlordView,
-  OpenVisit,
 } from '@handy-os/contracts';
+import { systemActor } from '@handy-os/contracts';
 import { tenantWelcomeReady } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { byNextCall, nextLandlordCall, type LandlordCall } from '@handy-os/domain';
@@ -23,12 +23,17 @@ import {
   type HomeRepair,
 } from '@handy-os/identity';
 import { homeFilesOf, papersOfLandlord, type ObjectStore } from '@handy-os/orchestration';
+import { landlordPlanProgress } from '@handy-os/money';
 import { photoSigner } from '../object-url';
 import { unansweredLandlordSince } from '@handy-os/quoting';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { deskHomeVisits, landlordOpenVisit } from './home-visits';
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { deskHomeVisits } from './home-visits';
 
-const { bridgeCalls, businesses, jobCompletions, landlordNotes, landlords, parties, tenancies } = schema;
+const { bridgeCalls, jobCompletions, landlordNotes, landlords, parties, partyIdentifiers, tenancies } =
+  schema;
+
+/** Who writes what the landlord page's form sends: its note is how a send is known. */
+export const LANDLORD_OFFER_ACTOR = systemActor('landlord_offer');
 
 type Landlord = NonNullable<Awaited<ReturnType<typeof landlordById>>>;
 
@@ -113,6 +118,30 @@ async function summary(scope: BusinessScope, landlord: Landlord, name: string, n
   return { row, call, homes, repairs };
 }
 
+async function formSenders(scope: BusinessScope): Promise<Set<string>> {
+  const rows = await scope.tx
+    .select({ id: landlordNotes.landlordId })
+    .from(landlordNotes)
+    .where(
+      and(eq(landlordNotes.businessId, scope.businessId), eq(landlordNotes.notedBy, LANDLORD_OFFER_ACTOR)),
+    );
+  return new Set(rows.map((row) => row.id));
+}
+
+async function partiesWithProvenPhone(scope: BusinessScope): Promise<Set<string>> {
+  const rows = await scope.tx
+    .select({ id: partyIdentifiers.partyId })
+    .from(partyIdentifiers)
+    .where(
+      and(
+        eq(partyIdentifiers.businessId, scope.businessId),
+        eq(partyIdentifiers.kind, 'phone_e164'),
+        isNotNull(partyIdentifiers.provenOn),
+      ),
+    );
+  return new Set(rows.map((row) => row.id));
+}
+
 export async function deskLandlords(scope: BusinessScope, now: Date): Promise<LandlordsView> {
   const held = (
     await scope.tx
@@ -129,8 +158,28 @@ export async function deskLandlords(scope: BusinessScope, now: Date): Promise<La
     scope,
     held.map((landlord) => landlord.partyId),
   );
-  const rows = [];
-  for (const landlord of held) rows.push(await summary(scope, landlord, names.get(landlord.partyId)!, now));
+  const senders = await formSenders(scope);
+  const proven = await partiesWithProvenPhone(scope);
+  const plans = await landlordPlanProgress(scope, now);
+  const rows: { call: LandlordCall; row: LandlordListRow }[] = [];
+  for (const landlord of held) {
+    const { row, call } = await summary(scope, landlord, names.get(landlord.partyId)!, now);
+    const sent = senders.has(landlord.id);
+    const plan = plans.get(landlord.id);
+    rows.push({
+      call,
+      row: {
+        ...row,
+        from: landlord.fromTag,
+        sent,
+        confirmed: sent && proven.has(landlord.partyId),
+        joined: plan?.joined ?? false,
+        paidMonth: plan?.paidMonth ?? false,
+        foundingHomes: plan?.foundingHomes ?? 0,
+        foundingPaying: plan?.foundingPaying ?? 0,
+      },
+    });
+  }
   return { landlords: rows.sort((a, b) => byNextCall(a.call, b.call)).map((each) => each.row) };
 }
 
@@ -230,51 +279,6 @@ export async function deskLandlord(
       text: note.body,
       spoke: note.spoke,
       at: note.notedAt.toISOString(),
-    })),
-  };
-}
-
-/** What the landlord's own link shows: their homes and who they or Ben said lives there. */
-export async function landlordForm(
-  scope: BusinessScope,
-  landlord: Landlord,
-  now: Date,
-): Promise<LandlordFormView> {
-  const homes = await homesOf(scope, landlord.partyId);
-  const living = (await tenanciesOf(scope, landlord.id)).filter((tenancy) => !tenancy.endedAt);
-  const names = await namesOf(scope, [
-    landlord.partyId,
-    ...homes.flatMap((home) => (home.ownerPartyId ? [home.ownerPartyId] : [])),
-  ]);
-  const phones = await phonesOfParties(
-    scope,
-    living.map((tenancy) => tenancy.tenantPartyId),
-  );
-  const [business] = await scope.tx
-    .select({ name: businesses.tradingName })
-    .from(businesses)
-    .where(eq(businesses.id, scope.businessId));
-  const visits = new Map<string, OpenVisit | null>();
-  for (const home of homes)
-    visits.set(home.propertyId, await landlordOpenVisit(scope, landlord.id, home.propertyId, now));
-  return {
-    name: names.get(landlord.partyId)!,
-    business: business!.name,
-    kind: landlord.kind,
-    homes: homes.map((home) => ({
-      propertyId: home.propertyId,
-      visit: visits.get(home.propertyId) ?? null,
-      address: addressLine(home.address, home.postcode),
-      ownerName:
-        home.ownerPartyId && home.ownerPartyId !== landlord.partyId
-          ? (names.get(home.ownerPartyId) ?? null)
-          : null,
-      tenants: living
-        .filter((tenancy) => tenancy.propertyId === home.propertyId)
-        .map((tenancy) => ({
-          name: tenancy.givenName,
-          mobileEnding: phones.get(tenancy.tenantPartyId)?.slice(-3) ?? null,
-        })),
     })),
   };
 }

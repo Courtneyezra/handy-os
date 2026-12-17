@@ -37,6 +37,7 @@ import {
   type TenantDay,
   type HandymanSceneSlot,
   type ImageVariants,
+  type HomeRecapSnapshot,
   ACTOR_PATTERN,
   ASSIGNMENT_ROLES,
   BOOKING_MOVE_KINDS,
@@ -60,7 +61,10 @@ import {
   HOME_ISSUE_KINDS,
   HOME_ISSUE_STATUSES,
   DOCUMENT_KINDS,
+  GAS_CARD_STATUSES,
+  type GasWorkKind,
   DOMAIN_TABLES,
+  SPAM_TAG_STATUSES,
   ERASURE_VERIFICATIONS,
   FEED_POST_KINDS,
   FEED_POST_STATUSES,
@@ -150,7 +154,9 @@ import {
   type MonthlyCisStatementDocument,
   type PostalAddress,
   type PricedLine,
+  type RoomDraft,
   type WelcomeGiftGrant,
+  type ArrivalTold,
   type SendLine,
   LANDLORD_CHARGE_STATUSES,
   LANDLORD_PLAN_END_REASONS,
@@ -437,6 +443,8 @@ export const properties = pgTable(
     propertyType: text('property_type'),
     /** What the landlord said, for the rental database; null until they have. */
     bedrooms: integer('bedrooms'),
+    /** How many rooms are let on their own, from 2; null is a home let to one household. */
+    letRooms: integer('let_rooms'),
     /** The landlord said the home has no gas supply, so there is no gas safety record to keep. */
     noGas: boolean('no_gas').notNull().default(false),
     ownerPartyId: uuid('owner_party_id'),
@@ -471,9 +479,21 @@ export const landlords = pgTable(
     businessId: businessId(),
     partyId: uuid('party_id').notNull(),
     kind: text('kind', { enum: LANDLORD_KINDS }).notNull(),
-    /** The sha256 of the live link to their own form, hex. Never the token itself. */
+    /** The sha256 of the live private link, hex. Never the token itself. */
     linkTokenHash: text('link_token_hash'),
     linkExpiresAt: at('link_expires_at'),
+    /** The WhatsApp confirmation under way: its code, and the sha256 of the waiting browser's token. */
+    confirmCode: text('confirm_code'),
+    confirmHash: text('confirm_hash'),
+    confirmExpiresAt: at('confirm_expires_at'),
+    /**
+     * A confirmed browser's token (sha256), and the link it was confirmed with: the token opens the
+     * page only while that is still the live link, so it ends when the link does.
+     */
+    browserHash: text('browser_hash'),
+    browserLinkHash: text('browser_link_hash'),
+    /** The landlord page address's `from` tag when they first sent its form with one. */
+    fromTag: text('from_tag'),
     addedBy: text('added_by').notNull(),
     createdAt: createdAt(),
   },
@@ -482,6 +502,13 @@ export const landlords = pgTable(
     within('landlords_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
     unique('landlords_party_key').on(t.businessId, t.partyId),
     unique('landlords_link_token_key').on(t.businessId, t.linkTokenHash),
+    unique('landlords_confirm_key').on(t.businessId, t.confirmHash),
+    unique('landlords_browser_key').on(t.businessId, t.browserHash),
+    check(
+      'landlords_confirm_check',
+      sql`(${t.confirmCode} is null) = (${t.confirmHash} is null) and (${t.confirmHash} is null) = (${t.confirmExpiresAt} is null)`,
+    ),
+    check('landlords_browser_check', sql`(${t.browserHash} is null) = (${t.browserLinkHash} is null)`),
     oneOf('landlords_kind_check', t.kind, LANDLORD_KINDS),
     isActor('landlords_added_by_check', t.addedBy),
     check('landlords_link_check', sql`(${t.linkTokenHash} is null) = (${t.linkExpiresAt} is null)`),
@@ -505,6 +532,35 @@ export const landlordNotes = pgTable(
     primaryKey({ columns: [t.businessId, t.id] }),
     within('landlord_notes_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
     isActor('landlord_notes_noted_by_check', t.notedBy),
+  ],
+);
+
+/**
+ * The office's note on a customer or on a home. A handyman reads it only while a job is booked for
+ * them: a person's note on that person's jobs at any address, a home's on any customer's job there.
+ * A landlord's note (`landlord_notes`) is never one: it is the office's own.
+ */
+export const notes = pgTable(
+  'notes',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** Exactly one of the two is set: who or what the note is about. */
+    partyId: uuid('party_id'),
+    propertyId: uuid('property_id'),
+    body: text('body').notNull(),
+    notedBy: text('noted_by').notNull(),
+    notedAt: at('noted_at').notNull().defaultNow(),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('notes_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within('notes_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    check('notes_subject_check', sql`(${t.partyId} is null) <> (${t.propertyId} is null)`),
+    isActor('notes_noted_by_check', t.notedBy),
+    index('notes_party_idx').on(t.businessId, t.partyId),
+    index('notes_property_idx').on(t.businessId, t.propertyId),
   ],
 );
 
@@ -573,6 +629,10 @@ export const homeVisits = pgTable(
     finishedBy: uuid('finished_by'),
     /** What finishing it earns the handyman, before any deduction, as it stood when he finished. */
     payPence: integer('pay_pence'),
+    /** The let rooms the handyman found at this visit; null when the home has none or it was not finished. */
+    letRoomsSeen: integer('let_rooms_seen'),
+    /** How well the tenant looked after the home, 1 to 5, for the landlord. Null where nobody lives or it was not scored. */
+    upkeepScore: integer('upkeep_score'),
     /** The sha256 of the live link to its report, hex. Never the token itself. */
     reportTokenHash: text('report_token_hash'),
     reportExpiresAt: at('report_expires_at'),
@@ -609,6 +669,7 @@ export const homeVisits = pgTable(
       'home_visits_pay_check',
       sql`${t.payPence} is null or (${t.status} = 'done' and ${t.payPence} > 0)`,
     ),
+    check('home_visits_upkeep_check', sql`${t.upkeepScore} is null or ${t.upkeepScore} between 1 and 5`),
     check('home_visits_report_check', sql`(${t.reportTokenHash} is null) = (${t.reportExpiresAt} is null)`),
   ],
 );
@@ -631,6 +692,11 @@ export const homeVisitChecks = pgTable(
     fixMinutes: integer('fix_minutes').notNull().default(0),
     /** The repair opened from it, for something that needs more than the visit includes. */
     repairJobId: uuid('repair_job_id'),
+    /** The narrated clip of the room. It counts as the room's photo. */
+    videoId: uuid('video_id'),
+    /** Handy's reading of that clip, for the handyman to confirm. Null until read. */
+    draft: jsonb('draft').$type<RoomDraft>(),
+    draftConfirmedAt: at('draft_confirmed_at'),
     redactedAt: at('redacted_at'),
   },
   (t) => [
@@ -639,6 +705,7 @@ export const homeVisitChecks = pgTable(
     within('home_visit_checks_photo_fk', [t.businessId, t.photoId], [documents.businessId, documents.id]),
     within('home_visit_checks_before_fk', [t.businessId, t.beforeId], [documents.businessId, documents.id]),
     within('home_visit_checks_after_fk', [t.businessId, t.afterId], [documents.businessId, documents.id]),
+    within('home_visit_checks_video_fk', [t.businessId, t.videoId], [documents.businessId, documents.id]),
     within('home_visit_checks_repair_fk', [t.businessId, t.repairJobId], [jobs.businessId, jobs.id]),
     unique('home_visit_checks_position_key').on(t.businessId, t.visitId, t.position),
     oneOf('home_visit_checks_kind_check', t.kind, HOME_CHECK_KINDS),
@@ -855,6 +922,13 @@ export const jobs = pgTable(
     /** When the tenant said they are in: the only days such a repair is offered. */
     tenantDays: jsonb('tenant_days').$type<TenantDay[]>(),
     /**
+     * The payer named on the quote: a party holding a name and nothing else, whom the quote page
+     * greets and the invoice prints in the customer's place. Written only by `setPayerName`
+     * (@handy-os/identity), which keeps the one party for the job's life, so erasing the customer
+     * always finds the name.
+     */
+    payerPartyId: uuid('payer_party_id'),
+    /**
      * Set when the landlord paid and left the day to the tenant: the tenant's own link (a token that
      * carries the business, as a quote link's) and when it was made. Null on every other job.
      */
@@ -882,6 +956,7 @@ export const jobs = pgTable(
     within('jobs_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
     within('jobs_customer_party_fk', [t.businessId, t.customerPartyId], [parties.businessId, parties.id]),
     within('jobs_tenant_party_fk', [t.businessId, t.tenantPartyId], [parties.businessId, parties.id]),
+    within('jobs_payer_party_fk', [t.businessId, t.payerPartyId], [parties.businessId, parties.id]),
     index('jobs_tenant_idx').on(t.businessId, t.tenantPartyId),
     uniqueIndex('jobs_tenant_pick_token_key').on(t.businessId, t.tenantPickToken),
     index('jobs_property_idx').on(t.businessId, t.propertyId),
@@ -1661,6 +1736,50 @@ export const documents = pgTable(
     oneOf('documents_kind_check', t.kind, DOCUMENT_KINDS),
     oneOf('documents_durability_check', t.durability, DOCUMENT_DURABILITIES),
     oneOf('documents_retention_class_check', t.retentionClass, RETENTION_CLASSES),
+  ],
+);
+
+/**
+ * A handyman's Gas Safe card as he sent it, and what Ben read off the register for it. The latest
+ * checked one is the only source of his gas_safe accreditation (@handy-os/scheduling `gas-card.ts`).
+ */
+export const gasCards = pgTable(
+  'gas_cards',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    /** Null only once erased. */
+    licenceNumber: text('licence_number'),
+    frontDocumentId: uuid('front_document_id').notNull(),
+    backDocumentId: uuid('back_document_id').notNull(),
+    status: text('status', { enum: GAS_CARD_STATUSES }).notNull(),
+    sentAt: at('sent_at').notNull(),
+    /** The last day of the registration, as the register shows it. Null until checked. */
+    registrationEndsOn: date('registration_ends_on'),
+    /** Each kind of gas work on the card (`GAS_WORK_KINDS`), to the last day it covers. */
+    kindEnds: jsonb('kind_ends').$type<Partial<Record<GasWorkKind, string>>>().notNull().default({}),
+    insuranceCoversGas: boolean('insurance_covers_gas').notNull().default(false),
+    listedUnderHandy: boolean('listed_under_handy').notNull().default(false),
+    /** Kept when the card later lapses: the latest by this is his current card. */
+    checkedAt: at('checked_at'),
+    decidedBy: text('decided_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('gas_cards_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within('gas_cards_front_fk', [t.businessId, t.frontDocumentId], [documents.businessId, documents.id]),
+    within('gas_cards_back_fk', [t.businessId, t.backDocumentId], [documents.businessId, documents.id]),
+    index('gas_cards_party_idx').on(t.businessId, t.partyId),
+    oneOf('gas_cards_status_check', t.status, GAS_CARD_STATUSES),
+    check('gas_cards_licence_check', sql`${t.licenceNumber} is null or ${t.licenceNumber} ~ '^[0-9]{7}$'`),
+    check('gas_cards_kinds_check', sql`jsonb_typeof(${t.kindEnds}) = 'object'`),
+    check(
+      'gas_cards_checked_check',
+      sql`${t.status} not in ('checked', 'lapsed') or (${t.checkedAt} is not null and ${t.registrationEndsOn} is not null and ${t.insuranceCoversGas} and ${t.listedUnderHandy})`,
+    ),
+    isActor('gas_cards_decided_by_check', t.decidedBy),
   ],
 );
 
@@ -3334,6 +3453,8 @@ export const landlordPlans = pgTable(
     cardPageExpiresAt: at('card_page_expires_at'),
     spendingLimitPence: integer('spending_limit_pence').notNull(),
     emergencyLimitPence: integer('emergency_limit_pence').notNull(),
+    /** False for a property manager's plan without visits: its homes join at less and get none booked. */
+    visits: boolean('visits').notNull().default(true),
     /** The first day the plan no longer covers: set when the landlord asks to leave. */
     endsOn: date('ends_on'),
     endReason: text('end_reason', { enum: LANDLORD_PLAN_END_REASONS }),
@@ -3358,6 +3479,30 @@ export const landlordPlans = pgTable(
   ],
 );
 
+/** A time-bounded, read-only recap link and the figures it carried when issued. */
+export const landlordRecaps = pgTable(
+  'landlord_recaps',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    planId: uuid('plan_id').notNull(),
+    fromAt: at('from_at').notNull(),
+    untilAt: at('until_at').notNull(),
+    snapshot: jsonb('snapshot').$type<HomeRecapSnapshot[]>().notNull(),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: at('expires_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('landlord_recaps_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('landlord_recaps_plan_fk', [t.businessId, t.planId], [landlordPlans.businessId, landlordPlans.id]),
+    unique('landlord_recaps_token_key').on(t.businessId, t.tokenHash),
+    check('landlord_recaps_period_check', sql`${t.fromAt} < ${t.untilAt}`),
+  ],
+);
+
 /** One home on a plan. Taking it off ends the row; putting it back is a new one. */
 export const landlordPlanHomes = pgTable(
   'landlord_plan_homes',
@@ -3370,9 +3515,14 @@ export const landlordPlanHomes = pgTable(
     removedAt: at('removed_at'),
     /** The founding offer made this home's first month free: its plan's first charge leaves it out, and the home never gets that month free again. */
     freeMonth: boolean('free_month').notNull().default(false),
+    /** The monthly price this home joined at, before any room fee: what every later month charges for it. Homes put on before this column existed joined at £30. */
+    joinedPence: integer('joined_pence').notNull(),
+    /** The fee for each let room after the first that this home joined under. Homes put on before the room fee existed pay none, so a shared house already on the plan keeps £30. */
+    joinedRoomFeePence: integer('joined_room_fee_pence').notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
+    check('landlord_plan_homes_joined_check', sql`${t.joinedPence} > 0 and ${t.joinedRoomFeePence} >= 0`),
     within(
       'landlord_plan_homes_plan_fk',
       [t.businessId, t.planId],
@@ -3404,6 +3554,8 @@ export const landlordCharges = pgTable(
     periodStart: date('period_start').notNull(),
     pence: pence('pence'),
     homes: uuid('homes').array().notNull(),
+    /** What each of `homes` was charged, in the same order, so a month can be explained later. Months raised before this column have none. */
+    homePence: integer('home_pence').array().notNull(),
     status: text('status', { enum: LANDLORD_CHARGE_STATUSES }).notNull().default('due'),
     /** Tries of the saved card that were declined. */
     declines: integer('declines').notNull().default(0),
@@ -3604,6 +3756,12 @@ export const checkouts = pgTable(
     amountPence: pence('amount_pence'),
     /** The welcome gift the customer picked, done free on the visit this payment books. Null for none. */
     welcomeGift: jsonb('welcome_gift').$type<WelcomeGiftGrant>(),
+    /**
+     * What the customer was told to expect of the time of the visit this payment books: the part of
+     * the day they picked, the day only, or the two hours they paid for. Null on a checkout opened
+     * before this was kept: the visit's messages then name the part of the day it holds.
+     */
+    arrival: jsonb('arrival').$type<ArrivalTold>(),
     /** When its payment window ends, with the held date and never after the price lock: the provider takes no payment for it after this. */
     expiresAt: at('expires_at').notNull(),
     status: text('status', { enum: CHECKOUT_STATUSES }).notNull().default('open'),
@@ -4253,10 +4411,45 @@ export const cisStatements = pgTable(
 // ---------------------------------------------------------------- Ben's exceptions
 
 /**
+ * A number or email address tagged as spam, by the desk or by Ben. While a row is `tagged` or
+ * `checked` nothing of theirs is answered. An `untagged` row stays, so the desk never tags that
+ * address again over Ben's word.
+ */
+export const spamTags = pgTable(
+  'spam_tags',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    /** Canonical, as `supplierAddress` writes it: E.164 or a lower-case email. */
+    address: text('address').notNull(),
+    /** The message or call that was read as spam. */
+    turnId: uuid('turn_id'),
+    taggedBy: text('tagged_by').notNull(),
+    /** The router's confidence in per cent; null where Ben tagged it. */
+    confidence: integer('confidence'),
+    status: text('status', { enum: SPAM_TAG_STATUSES }).notNull(),
+    taggedAt: at('tagged_at').notNull(),
+    /** Who last checked or unticked it, and when. */
+    checkedBy: text('checked_by'),
+    checkedAt: at('checked_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('spam_tags_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within('spam_tags_turn_fk', [t.businessId, t.turnId], [turns.businessId, turns.id]),
+    unique('spam_tags_address_key').on(t.businessId, t.address),
+    oneOf('spam_tags_status_check', t.status, SPAM_TAG_STATUSES),
+    check('spam_tags_confidence_check', sql`${t.confidence} between 0 and 100`),
+  ],
+);
+
+/**
  * One thing that needs a person (@handy-os/desk, `raiseException`). Open rows are Ben's queue,
  * ranked by urgency and then by age. Resolving closes the row; the same public key may be raised
- * again afterwards. A refund that takes a job past £250 has assignee `founder`: Ben sees it and does
- * not decide it.
+ * again afterwards. A refund Ben chooses to give that takes a job past £250 has assignee `founder`:
+ * Ben sees it and does not decide it. A refund the Handy Guarantee owes is his at any amount.
  */
 export const exceptions = pgTable(
   'exceptions',

@@ -27,7 +27,12 @@ import {
 } from '@handy-os/db/testing';
 import { memoryObjectStore } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
-import { backfillImageVariants, makeImageVariants, recordedVariants } from './image-variants';
+import {
+  backfillImageVariants,
+  imageForReading,
+  makeImageVariants,
+  recordedVariants,
+} from './image-variants';
 import { samplePhoto, sampleVideo } from './testing';
 import { videoFirstFrame } from './video-poster';
 import { confirmWorkExample, prepareWorkExample } from './work-gallery';
@@ -77,6 +82,19 @@ describe('making the copies', () => {
 
   it('makes nothing of bytes that are not a photo', async () => {
     expect(await makeImageVariants(new TextEncoder().encode('not a photo'), ['w600'])).toBeNull();
+  });
+
+  // A customer's photo can be up to 100 MB, more than the description model takes in one request.
+  it('makes a customer photo small enough to read: upright, at most 2,048 pixels, JPEG without metadata', async () => {
+    const sideways = await sharp(await samplePhoto(3000, 2000))
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    const reading = (await imageForReading(new Uint8Array(sideways)))!;
+    const metadata = await sharp(reading).metadata();
+    expect([metadata.format, metadata.width, metadata.height]).toEqual(['jpeg', 1365, 2048]);
+    expect(metadata.exif).toBeUndefined();
+    expect(await imageForReading(new TextEncoder().encode('not a photo'))).toBeNull();
   });
 });
 

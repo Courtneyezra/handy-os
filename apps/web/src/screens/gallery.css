@@ -1,0 +1,51 @@
+/* The component sheet only (`/gallery`): the two looks of DESIGN.md. No product screen loads these
+   classes. */
+.gl-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--space-gap);
+}
+/* The desk's frame is a whole screen; on the sheet it is only as tall as what it shows. */
+.hs-bens-desk.gl-staff,
+.hs-bens-desk.gl-staff .hb-screen {
+  /* From 900px the desk's frame is also one screen high. */
+  height: auto;
+  min-height: 0;
+  border-radius: var(--desk-radius-lg);
+  overflow: hidden;
+}
+.gl-pad {
+  padding: 16px;
+}
+.gl-pad h3,
+.gl-customer h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.gl-customer {
+  max-width: var(--column-max);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+.gl-swatches,
+.gl-type {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gl-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--space-tight);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.gl-swatches i {
+  display: block;
+  height: 32px;
+  border: 1px solid var(--slate-400);
+  border-radius: 6px;
+}
+.gl-type li {
+  margin-block-end: 4px;
+}

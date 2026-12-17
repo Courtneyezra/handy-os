@@ -434,12 +434,12 @@ below names the test or journey that proves it.
   staged effects and the reply are discarded and
   the turn is held for a person. Escalations dispatch during tool execution; completed handoffs
   and their decision audits survive a later model failure. The brief extraction described below
-  runs alongside the loop. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
+  is read before the loop's first round. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **The tools and their guards, in code.** `update_brief`, `offer_call`,
   `business_facts`, `check_area`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
-  `record_response`, `propose_slots`, `flag_human`, `escalate`, `record_home_issue` (a tenant's sorted, wish or returned issue, kept on their home; needs a proven contact); no price tool and no media tool:
+  `record_response`, `propose_slots`, `flag_human`, `escalate`, `record_home_issue` (a tenant's sorted, wish or returned issue, kept on their home; needs a proven contact); `set_quote_name` (a name on the quote and invoice that the customer asked for, once a quote exists: their own name replaces the one we hold, any other goes through `setPayerName`, which refuses a tenant's repair and an issued invoice; needs a proven contact); no price tool and no media tool:
   the desk describes each photo or video before the turn and the thread carries the description
   beside its message. Each refuses with a
   reason the model receives: one reply per turn, of at most three bubbles, which a second or third
@@ -525,7 +525,7 @@ below names the test or journey that proves it.
   time, and nothing is held for Ben. Extraction that returns the case to scoping or a draft that cannot
   proceed strips the quote promise; if nothing remains, the turn is held for Ben rather than
   silently abandoned. Proved by `src/turn/desk-turn.test.ts` and the worker's `src/lead-agent.test.ts`.
-- **Reply style** (HAO-611 piece 9): `renderCase` adds `replyStyleLine`, which says what the picture's detail and tone, and a formality and length read from the customer's own messages, do to wording, under the house rules. `send_message` refuses a reply, outside approved sentences, that tells the customer how they were read (`namesReading`). Proof: `src/turn/reply-style.test.ts`.
+- **Reply style** (HAO-611 piece 9): `renderCase` adds `replyStyleLine`, which says what the picture's detail and tone, and a formality and length, do to wording, under the house rules. The formality is read by the extraction pass (step 5 of `EXTRACTION_SYSTEM`: casual, neutral or formal from typed messages only, an upset customer plain, voice notes never read) and kept on the case with the message it rests on (`writingStyle` in the customer context, read back on every turn, so reminders and Ben-released turns follow it too); the length is counted from the customer's own messages. A customer in the standard version of the tailoring test (`desk.tailoring`) gets our usual voice and length instead, with no reference to how they write. `send_message` refuses a reply, outside approved sentences, that tells the customer how they were read (`namesReading`). Proof: `src/turn/reply-style.test.ts` and `src/turn/reply-style-cases.test.ts` (scripted); `pnpm evals:reply-style` plays the 26 invented threads of `src/turn/reply-style-cases.ts` against a real model under the spend guard.
 - **The house rules.** The business's own settings for its taste and policy
   (`HOUSE_RULE_SETTINGS` in `packages/contracts`, read each turn by `readHouseRules` in
   `packages/desk`, so a change holds from the next turn) are rendered as a block after the stable
@@ -684,8 +684,11 @@ below names the test or journey that proves it.
   - a payment term with nothing approved behind it (`paymentTermsIn`). Whole sentences of cited
     approved entries may be sent verbatim, including their figures. Otherwise total, deposit,
     balance and split figures are sent only as `read_quote`'s exact `paymentSentence` (null when no
-    deposit figure is available). A line price is checked against the current quote line whose label
-    shares the most content words with the clause; without a unique best match, any current line's
+    deposit figure is available). Once the customer has paid, it states what she was charged, has
+    paid and has left to pay, the figures her quote page shows (`paidJobMoney` in
+    `@handy-os/orchestration`), and the version's own total and deposit are not handed over. A
+    line price is checked against the current quote line whose label shares the most content words
+    with the clause; without a unique best match, any current line's
     amount is allowed. A subsequent read replaces those line prices and the payment sentence; a
     failed read clears their authorization. Numeric and worded shares matched by `paymentTermsIn`
     are refused without approved wording. Figure-free booking steps, honest
@@ -728,6 +731,27 @@ below names the test or journey that proves it.
   lead-loop tests beside
   [`tenant-intake.test.ts`](../../apps/worker/src/tenant-intake.test.ts).
 
+- **A landlord asking about their own homes.** On WhatsApp, text or a known email address, a confirmed landlord
+  (`noteLandlordHomes`, `@handy-os/desk`) has one standing case in the `landlord` state, with no job. Their record
+  (homes, tenants, visits, repairs, papers and plan) is read fresh on every message and set out in the brief; the
+  send checks allow the days, figures, bookings and handyman names it holds and no others. `send_homes_link` sends
+  a fresh private link to their own number after the reply. Asking after or sending a gas record, and saying where
+  a boiler or gas meter is or what make it is, is no gas work.
+  Four small changes are made in the chat: a visit day, a thing to check at the next visit, where a thing is or what
+  an item is, and filing a safety paper sent as a PDF or photo (plan homes only). The `ask_*` tools change nothing:
+  code writes one line saying the change back, the reply must carry it, and `makeLandlordYes`
+  (`@handy-os/orchestration`) makes the change only when their next message is a plain yes, through the same writers
+  as their page. Joining or leaving the plan, the card, the limits, adding a home or tenant and the rental-register
+  answers stay on their page. Proved by [`landlord-changes.test.ts`](../../apps/worker/src/landlord-changes.test.ts).
+  Work they ask for there opens as its own case (`new_job`).
+  A landlord not on the plan who asks about something it covers is offered it once, in a fixed line
+  (`PLAN_COVERS_LINE`). None of this reaches a case about a piece of work.
+- **Work at a home they let.** Intake places a landlord's new job at the let home their words pick out,
+  or at their only home where that one is let (`noteLetHomeWork`). The case then carries `letHome`: the
+  lead scopes it as any customer's job and asks for no postcode, no whose-place and no tenant days. Where
+  they say the work is somewhere else, it asks for that postcode. A home only guessed comes off the job as
+  they say it, is not guessed again, and the postcode ask goes ahead of scoping and the video ask; a home
+  they named comes off once the postcode is in.
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
   quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and
@@ -743,7 +767,8 @@ below names the test or journey that proves it.
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;
   category selection follows the [taxonomy](../contracts/src/gate-taxonomy.json).
-  `flag_human` refuses `new_job` before `post_job`. The
+  `flag_human` refuses `new_job` before `post_job`, except in the `landlord` state, whose conversation
+  is no job. The
   [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets) owns per-job requirements,
   evidence ownership and question budgets, including lists whose jobs share a category. The case
   lists each job's fields and what scoping still needs. The job list is what the customer has
@@ -813,7 +838,10 @@ below names the test or journey that proves it.
 - **A sent quote.** The worker reads the case's state and quote from the job's record
   (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
   answered from `read_quote`, to a proven contact, with only the quote's own figures. `read_quote` also reports an
-  empty day picker: name no date or lead time and flag Ben to find a day. The page's earliest start,
+  empty day picker: name no date or lead time and flag Ben to find a day. A page whose only days are
+  Priority's, or today's at its price, still books: its dates sentence says so, the customer books it on
+  the link, and Ben is told only if none of it suits them
+  ([`lead-agent-priority.test.ts`](../../apps/worker/src/lead-agent-priority.test.ts)). The page's earliest start,
   which the quote message named, goes again only when they ask when it can be done, inside the bubble
   that answers them (live scenario 204 sent it as a bubble of its own to "am I booked in?");
   `send_message` refuses it said again once we gave it and they did not ask when (a later run sent
@@ -881,11 +909,11 @@ below names the test or journey that proves it.
 - **The brief's extraction pass.** The loop decides what to say; a separate pass decides what the
   brief holds (`src/turn/extract.ts`). On an inbound turn in a state that mounts `update_brief`,
   the loop and the extraction read the same thread, whose photos and videos the desk described
-  before the turn; neither describes media itself. A structured call (the lead model, role `specialist`) then runs alongside the loop,
+  before the turn; neither describes media itself. A structured call (the lead model, role `specialist`) then runs before the loop's first round (the turn waits for it, so the reply is written under its writing style reading),
   reading a snapshot of the whole thread, photo descriptions included, against the category's
   `GATE_TAXONOMY` fields and the note conventions owned by `BRIEF_NOTE_CONVENTIONS` in
   [`extract.ts`](src/turn/extract.ts). An unknown or unsupported category first needs a separate
-  category-selection call; no matching category skips extraction. The turn waits for extraction
+  category-selection call, which also carries the context, picture and writing style statements when no category fits; no matching category skips extraction. The turn waits for extraction
   before returning; if the loop selected a new category the successful pass did not select, it
   reads again under that category after the loop. On an escalated turn its result is discarded.
   Fields use a repeated array of `{key, value, basis, message}` with the same `__N` job-position
@@ -995,9 +1023,10 @@ back to the frozen link.
   earlier call's line only on a first message, refused in a chat already going with the 👋, where a
   first name we have is said once inside a line instead; no price in words, guarantee or booking claim, as the
   lead's own replies; people first and the instant price only for an instant version, when it can be done only as
-  its quote page says it (the page's earliest start, or no dates online yet, and never done within a
-  span of days; read through `instantPageStart` in
-  @handy-os/orchestration), the link exactly as given on its own line, the call line only where the
+  its quote page says it (the page's earliest start; with no day to pick but Priority, or today at its
+  price, on sale, that it books that at the Priority price; or no dates online yet; never done within a
+  span of days; read through `instantPageWhen` in
+  @handy-os/orchestration, [`instant-days-parity.test.ts`](../../apps/api/src/instant-days-parity.test.ts)), the link exactly as given on its own line, the call line only where the
   house rule says so, 👋 👉 ⭐ only, the name question the lead asked kept as its own question, never a figure, a timing or that the quote
   is coming), written again up to three times with the reasons, then the short fixed message. A
   sentence of the business's approved words that the lead's answer says (its knowledge base, read at
@@ -1259,7 +1288,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   at any confidence, counts as `unclear`, because the model sees no picture; the pre-filter still
   stops a known contact's first. Any other message from someone with no open case that is read as no
   customer's gets no reply from the desk, and the worker's
-  [stall watch](../../docs/comms-recovery.md#customer-waiting-safety-net) cards it for Ben.
+  [stall watch](../../docs/comms-recovery.md#customer-waiting-safety-net) cards it for Ben, unless it
+  is read as `supplier_or_spam` at or above the spam floor from a stranger, whose number or address
+  the desk then [tags](../../docs/comms-recovery.md#spam-tags) instead.
   The case reader is shown the last few messages on each open conversation's case, oldest first and
   ending with ours (`OpenCase.recent`, filled by the worker's `recentBeforeReply`), so an answer is
   read as the reply to our question. The scoping belt keys on the sender, not on the reading: a

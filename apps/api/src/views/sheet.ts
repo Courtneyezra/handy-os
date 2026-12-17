@@ -16,11 +16,20 @@ import type {
   ProgressStep,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { can, phonesOfParties, type Principal } from '@handy-os/identity';
+import {
+  addressLine,
+  can,
+  notesAbout,
+  payerNameLockOf,
+  payerNameOfJob,
+  phonesOfParties,
+  type Principal,
+} from '@handy-os/identity';
 import {
   extraWorkForHandyman,
   homeFileOf,
   jobBookingState,
+  jobCancelState,
   signDocumentRead,
   wordsToPutRight,
   type ObjectStore,
@@ -37,6 +46,8 @@ import {
 import { extraVisitsOfJob } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { absoluteObjectUrl, photoSigner } from '../object-url';
+import { agreedWorkOf } from './agreed-work';
+import { cancelledOf, FROM_OLD_APP, quoteRows } from './customer-records';
 import { loadJobs, PHOTO_KINDS } from './jobs';
 import { loadOfferTrails } from './offers';
 
@@ -80,9 +91,29 @@ async function deskFacts(scope: BusinessScope, jobId: string, now: Date): Promis
   const version = (await loadCurrentQuoteVersions(scope, [jobId])).get(jobId);
   const invoiceId = await liveInvoiceId(scope, jobId);
   const invoice = invoiceId ? await invoiceBalance(scope, invoiceId) : null;
+  const [place] = await scope.tx
+    .select({
+      propertyId: schema.properties.id,
+      address: schema.properties.address,
+      postcode: schema.properties.postcode,
+    })
+    .from(schema.jobs)
+    .innerJoin(
+      schema.properties,
+      and(
+        eq(schema.properties.businessId, schema.jobs.businessId),
+        eq(schema.properties.id, schema.jobs.propertyId),
+      ),
+    )
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
   return {
+    home: place
+      ? { propertyId: place.propertyId, address: addressLine(place.address, place.postcode) }
+      : null,
+    versions: await quoteRows(scope, [jobId], now),
     quote: version
       ? {
+          fromOldApp: version.createdBy === FROM_OLD_APP,
           totalPence: version.totalPence,
           lines: version.lines.map((line) => ({
             description: line.description,
@@ -95,7 +126,11 @@ async function deskFacts(scope: BusinessScope, jobId: string, now: Date): Promis
       : null,
     paidPence: invoice?.paidPence ?? 0,
     refundedPence: await refundedOnJob(scope, jobId),
-    leftPence: invoice?.outstandingPence ?? null,
+    leftPence: !invoice
+      ? null
+      : (await cancelledOf(scope, [jobId])).has(jobId)
+        ? 0
+        : invoice.outstandingPence,
   };
 }
 
@@ -200,7 +235,12 @@ export async function jobSheet(
     );
 
   const [progressRow] = await scope.tx
-    .select({ step: jobs.progressStep, propertyId: jobs.propertyId })
+    .select({
+      step: jobs.progressStep,
+      propertyId: jobs.propertyId,
+      customerPartyId: jobs.customerPartyId,
+      tenantPartyId: jobs.tenantPartyId,
+    })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   const [booked] = await scope.tx
@@ -221,6 +261,16 @@ export async function jobSheet(
     (await instantPriceOf(scope, jobId)).checkFirst;
   const showDoor =
     viewer === 'desk' || (viewer === 'assigned' && record.open && DOOR_STAGES.has(record.card.stage));
+  const notes =
+    viewer === 'assigned' && showDoor && progressRow
+      ? await notesAbout(scope, {
+          partyIds: [
+            progressRow.customerPartyId,
+            ...(progressRow.tenantPartyId ? [progressRow.tenantPartyId] : []),
+          ],
+          propertyIds: progressRow.propertyId ? [progressRow.propertyId] : [],
+        })
+      : [];
   // The customer's own number is the desk's alone, and only for staff who may see it.
   const customerPhone =
     viewer === 'desk' && can(principal, 'customers.see_contact')
@@ -261,6 +311,15 @@ export async function jobSheet(
           accessNotes: record.accessNotes,
           parkingNotes: record.parkingNotes,
           ...(customerPhone ? { customerPhone } : {}),
+          ...(notes.length
+            ? {
+                notes: notes.map((note) => ({
+                  about: note.partyId ? ('customer' as const) : ('home' as const),
+                  text: note.text,
+                  at: note.at.toISOString(),
+                })),
+              }
+            : {}),
         }
       : null,
     lead: lead && viewer !== 'offered' ? { ...lead, assignedAt: lead.assignedAt.toISOString() } : null,
@@ -281,6 +340,11 @@ export async function jobSheet(
   if (viewer === 'assigned') {
     const extra = await extraWorkForHandyman(scope, jobId);
     if (extra) sheet.extraWork = extra;
+    // Read here, not with the quote he can edit: a price held back must not hide what was paid for.
+    if (lead?.partyId === principal.partyId) {
+      const agreed = await agreedWorkOf(scope, jobId);
+      if (agreed) sheet.agreed = agreed;
+    }
   }
   if (viewer !== 'desk') return sheet;
 
@@ -300,7 +364,14 @@ export async function jobSheet(
           : null,
       }
     : null;
+  sheet.cancel = await jobCancelState(scope, jobId);
   sheet.desk = await deskFacts(scope, jobId, now);
+  const payer = await payerNameOfJob(scope, jobId);
+  sheet.quoteName = {
+    name: payer?.name ?? null,
+    organisation: payer?.kind === 'org',
+    locked: await payerNameLockOf(scope, jobId),
+  };
   sheet.offers = (await loadOfferTrails(scope, [jobId])).get(jobId) ?? [];
   const recorded = await scope.tx
     .select({ type: events.type, occurredAt: events.occurredAt, actor: events.actor, seq: events.seq })

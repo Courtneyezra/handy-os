@@ -11,23 +11,25 @@ async function person(page: Page, name: string) {
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
 }
 
-test('the desk bar leads the content, and metrics and autonomy sit under More, Builder tools, on iPhone', async ({
+test('the desk bar leads the content, and metrics and autonomy are reached from Settings, The business, on iPhone', async ({
   page,
 }) => {
   await person(page, 'owner');
   await page.goto('/desk');
-  const navigation = page.getByRole('navigation', { name: 'Desk', exact: true });
+  const bar = page.getByRole('banner');
   const panels = page.getByRole('button', { name: /^Activity/ });
   await expect(panels).toBeVisible();
-  const navBox = (await navigation.boundingBox())!;
+  const barBox = (await bar.boundingBox())!;
   const contentBox = (await panels.boundingBox())!;
-  expect(navBox.y).toBeGreaterThanOrEqual(0);
-  expect(navBox.y + navBox.height).toBeLessThan(contentBox.y);
-  await expect(navigation.getByRole('link', { name: 'Metrics', exact: true })).toBeHidden();
-  await navigation.getByLabel('More pages').tap();
-  const advanced = navigation.getByRole('group', { name: 'Builder tools', exact: true });
-  const metrics = advanced.getByRole('link', { name: 'Metrics', exact: true });
-  await metrics.tap();
+  expect(barBox.y).toBeGreaterThanOrEqual(0);
+  // The bar's padding is inside its box, so the bar ends exactly where the content starts.
+  expect(barBox.y + barBox.height).toBeLessThanOrEqual(contentBox.y);
+  // The builder's tools are not on the desk itself: Settings lists them under The business.
+  await expect(page.getByRole('link', { name: 'Metrics', exact: true })).toHaveCount(0);
+  await bar.getByRole('link', { name: 'Settings', exact: true }).tap();
+  const business = page.getByRole('group', { name: 'The business', exact: true });
+  await business.getByRole('link', { name: 'Metrics', exact: true }).tap();
+  await expect(page).toHaveURL('/desk/metrics');
   await expect(page.getByRole('heading', { name: 'Metrics', exact: true })).toBeVisible();
   const values = page.getByRole('list', { name: 'Metrics', exact: true });
   await expect(values.getByRole('listitem')).toHaveCount(8);
@@ -41,10 +43,9 @@ test('the desk bar leads the content, and metrics and autonomy sit under More, B
     values.getByRole('listitem', { name: 'Exceptions per week', exact: true }).locator('.v'),
   ).toHaveText('0');
   await expect(page.getByRole('region', { name: 'Week by week' })).toContainText('Time to quote sent');
-  // Opening a page closes the menu; open it again and the page is marked as the one open.
-  await navigation.getByText('More', { exact: true }).tap();
-  await expect(metrics).toHaveAttribute('aria-current', 'page');
-  await advanced.getByRole('link', { name: 'Autonomy', exact: true }).tap();
+  // Back on the desk, Settings is where the next tool is found.
+  await page.goto('/desk/settings');
+  await business.getByRole('link', { name: 'Autonomy', exact: true }).tap();
   await expect(page.getByRole('heading', { name: 'Autonomy', exact: true })).toBeVisible();
   await expect(
     page.getByText('Recorded levels govern the lead agent’s actions.', { exact: false }),

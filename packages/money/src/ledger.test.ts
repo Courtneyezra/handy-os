@@ -19,6 +19,7 @@ import {
   credit,
   debit,
   InvalidEntryError,
+  paidInPence,
   postEntry,
   trialBalance,
   UnbalancedEntryError,
@@ -345,5 +346,56 @@ describe('balances', () => {
         withBusiness(t.db, seeded.second, (scope) => postEntry(scope, entry({ jobId: seeded.first.jobId }))),
       ),
     ).toMatch(/ledger_entries_job_fk/);
+  });
+});
+
+describe('paid in', () => {
+  // Intent (the desk hub plan: Vitals shows the money paid in, summed from the ledger).
+  it('sums what customers paid in a window, and nothing that only moved, went out or was another business’s', async () => {
+    const start = new Date('2031-03-03T00:00:00Z');
+    const end = new Date('2031-03-10T00:00:00Z');
+    const inside = new Date('2031-03-05T09:00:00Z');
+    await first(async (scope) => {
+      await postEntry(scope, entry({ occurredAt: start }));
+      await postEntry(
+        scope,
+        entry({
+          kind: 'unallocated_receipt',
+          occurredAt: inside,
+          postings: [debit('provider_clearing', 5000), credit('unallocated_receipts', 5000)],
+        }),
+      );
+      await postEntry(
+        scope,
+        entry({
+          kind: 'plan_fee',
+          occurredAt: inside,
+          postings: [debit('provider_clearing', 2500), credit('sales', 2500)],
+        }),
+      );
+      // The provider settling to the bank moves money already counted.
+      await postEntry(
+        scope,
+        entry({
+          kind: 'provider_settlement',
+          occurredAt: inside,
+          postings: [debit('bank', 9000), credit('provider_clearing', 9000)],
+        }),
+      );
+      // A refund goes out and takes nothing off what came in.
+      await postEntry(
+        scope,
+        entry({
+          kind: 'adjustment',
+          occurredAt: inside,
+          postings: [debit('sales', 3000), credit('provider_clearing', 3000)],
+        }),
+      );
+      await postEntry(scope, entry({ occurredAt: end }));
+      await postEntry(scope, entry({ occurredAt: new Date(start.getTime() - 1) }));
+    });
+    await withBusiness(t.db, seeded.second, (scope) => postEntry(scope, entry({ occurredAt: inside })));
+    // 12,000 at the window's first moment, the 5,000 receipt and the 2,500 fee.
+    expect(await first((scope) => paidInPence(scope, { start, end }))).toBe(19500);
   });
 });

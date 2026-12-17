@@ -132,22 +132,11 @@ it('says why a move was refused', async () => {
   );
 });
 
-it('shows Ben the ladder without the controls', async () => {
-  renderApp({
-    at: '/desk/ladder',
-    answers: { ...answer('me', meAs('operator')), ...answer('opsLadder', ladder) },
-  });
-  expect(await screen.findByRole('listitem', { name: 'price.set' })).toHaveTextContent(
-    'Never agentic recorded',
-  );
-  expect(screen.queryByRole('button', { name: 'Promote' })).toBeNull();
-});
-
 it('shows the effective capped level returned by the ladder', async () => {
   renderApp({
     at: '/desk/ladder',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsLadder', {
         rungs: [rung({ segment: 'plumbing_minor', level: 'never', canDemote: false })],
       }),
@@ -202,7 +191,7 @@ it('shows an actual service name beside its per-SKU effective state', async () =
   renderApp({
     at: '/desk/ladder',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsLadder', {
         rungs: [
           rung({

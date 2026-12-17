@@ -17,6 +17,7 @@ export * from './desk-types';
 export * from './exceptions';
 export { readRefundLimit, RefundLimitError, setRefundLimit } from './refund-limit';
 export * from './communication-recovery';
+export * from './spam-sender';
 export * from './model-retry';
 export * from './strict-handoffs';
 export * from './fixed-lines';
@@ -31,6 +32,7 @@ export * from './business-policy';
 export * from './setting-proposals';
 export * from './lift-stop';
 export * from './stop-resume';
+export * from './tailoring';
 export * from './internal-strings';
 export * from './lane-matchers';
 export * from './lane-registry';
@@ -72,6 +74,8 @@ export * from './enquiry-projection';
 export * from './postcode-locations';
 export * from './quote-start';
 export * from './tenant-home';
+export * from './landlord-home';
+export * from './let-home-work';
 export * from './scoping';
 export {
   readDecisionLog,

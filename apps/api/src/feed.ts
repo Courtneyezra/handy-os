@@ -6,7 +6,13 @@
  *
  * Proved by the journey `handyman-feed`, played by feed-journey.test.ts.
  */
-import { partyActor, type DiarySlot } from '@handy-os/contracts';
+import {
+  partyActor,
+  type DiarySlot,
+  type GasCardDecision,
+  type GasCardPhotoUploadRequest,
+  type GasCardSendRequest,
+} from '@handy-os/contracts';
 import { searchMaterialsCatalogue } from '@handy-os/quoting';
 import {
   claimJob,
@@ -24,6 +30,12 @@ import {
   type FeedFiles,
   type FeedReader,
   type FeedRefusal,
+  decideGasCard,
+  deskGasCard,
+  GasCardError,
+  handymanGasCard,
+  prepareGasCardPhoto,
+  sendGasCard,
 } from '@handy-os/orchestration';
 import { can, type Principal } from '@handy-os/identity';
 import type { ObjectStore } from '@handy-os/money';
@@ -147,6 +159,55 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
     }
     return { partyId: params.partyId!, approved, insuredUntil };
   });
+
+  const gasRefused = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      if (!(error instanceof GasCardError)) throw error;
+      const missing = error.refusal === 'no_profile' || error.refusal === 'not_found';
+      throw new OpsRefusal(missing ? 404 : 409, error.refusal);
+    }
+  };
+
+  opsRead(ctx, 'handymanGasCard', ({ principal, scope, now }) =>
+    handymanGasCard(scope, principal.partyId, now),
+  );
+  opsWrite(ctx, 'handymanGasCardPhoto', ({ principal, scope, body }) =>
+    gasRefused(async () => {
+      const asked = body as GasCardPhotoUploadRequest;
+      const prepared = await prepareGasCardPhoto(
+        scope,
+        { ...asked, partyId: principal.partyId, by: partyActor(principal.partyId) },
+        photos,
+      );
+      return { documentId: prepared.documentId, uploadUrl: prepared.url, headers: prepared.headers };
+    }),
+  );
+  opsWrite(ctx, 'handymanGasCardSend', ({ principal, scope, body, now }) =>
+    gasRefused(async () => {
+      await sendGasCard(scope, { ...(body as GasCardSendRequest), partyId: principal.partyId }, photos, now);
+      return handymanGasCard(scope, principal.partyId, now);
+    }),
+  );
+  opsRead(ctx, 'deskGasCard', ({ scope, params, now }) =>
+    gasRefused(() => deskGasCard(scope, params.partyId!, photos, now)),
+  );
+  opsWrite(ctx, 'deskGasCardDecide', ({ principal, scope, params, body, now }) =>
+    gasRefused(async () => {
+      await decideGasCard(
+        scope,
+        {
+          partyId: params.partyId!,
+          cardId: params.cardId!,
+          decision: body as GasCardDecision,
+          by: partyActor(principal.partyId),
+        },
+        now,
+      );
+      return deskGasCard(scope, params.partyId!, photos, now);
+    }),
+  );
 
   opsRead(ctx, 'feedMine', ({ principal, scope, now }) =>
     refused(() => feedMine(scope, principal.partyId, now)),

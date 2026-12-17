@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
-import { meAs, minutesAgo, uuid } from '../test/fixtures';
+import { beforeEach, expect, it } from 'vitest';
+import { emptyDeskHome, meAs, minutesAgo, uuid } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
 
 const item = (n: number, over: Record<string, unknown> = {}) => ({
@@ -17,11 +17,23 @@ const item = (n: number, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-it('lists the kept email newest first with its unread mark, and the unread count is on the menu', async () => {
+const DESK = {
+  ...answer('me', meAs('operator')),
+  ...answer('deskExceptions', { items: [] }),
+  ...answer('deskHome', emptyDeskHome()),
+  ...answer('settingProposals', { proposals: [] }),
+};
+const emailTab = async () =>
+  within(await screen.findByRole('region', { name: 'Activity' })).getByRole('button', { name: /^Email/ });
+
+beforeEach(() => localStorage.clear());
+
+// Ruling 290: the email log is a tab of Today's Activity, and its old address opens that tab.
+it('lists the kept email newest first with its unread mark, and the tab counts the unread', async () => {
   renderApp({
     at: '/desk/email',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...DESK,
       ...answer('deskEmail', {
         emails: [item(1, { unread: true, attachmentCount: 2 }), item(2), item(3, { unverified: true })],
         unread: 1,
@@ -30,7 +42,7 @@ it('lists the kept email newest first with its unread mark, and the unread count
   });
   const list = await screen.findByRole('list', { name: 'Email' });
   const rows = within(list).getAllByRole('listitem');
-  expect(rows.map((row) => within(row).getByRole('button').textContent)).toEqual([
+  expect(rows.map((row) => within(row).getByText(/^Subject \d$/).textContent)).toEqual([
     'Subject 1',
     'Subject 2',
     'Subject 3',
@@ -39,14 +51,16 @@ it('lists the kept email newest first with its unread mark, and the unread count
   expect(rows[0]).toHaveTextContent('2 attached');
   expect(rows[1]).not.toHaveTextContent('Unread');
   expect(rows[2]).toHaveTextContent('Unverified');
-  expect(await screen.findByText('Email (1 unread)', { selector: 'summary ~ div a' })).toBeInTheDocument();
+  const tab = await emailTab();
+  expect(tab).toHaveAttribute('aria-pressed', 'true');
+  expect(tab).toHaveAccessibleName('Email 1 unread');
 });
 
 it('opens one email with its words, its attachment and a link to the customer, and marks it read', async () => {
   const { calls } = renderApp({
     at: '/desk/email',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...DESK,
       ...answer('deskEmail', { emails: [item(1, { unread: true })], unread: 1 }),
       ...answer(
         'deskEmailOne',
@@ -69,8 +83,9 @@ it('opens one email with its words, its attachment and a link to the customer, a
       ...answer('deskEmailRead', { ok: true }, { emailId: uuid(1) }),
     },
   });
-  fireEvent.click(await screen.findByRole('button', { name: 'Subject 1' }));
-  expect(await screen.findByText('Please find the invoice.')).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: /Subject 1/ }));
+  const sheet = await screen.findByRole('region', { name: 'Email' });
+  expect(await within(sheet).findByText('Please find the invoice.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'invoice.pdf' })).toHaveAttribute(
     'href',
     'https://files.example.invalid/x',
@@ -87,12 +102,10 @@ it('opens one email with its words, its attachment and a link to the customer, a
   );
 });
 
-it('says so when nothing has been kept', async () => {
-  renderApp({
-    at: '/desk/email',
-    answers: { ...answer('me', meAs('operator')), ...answer('deskEmail', { emails: [], unread: 0 }) },
-  });
-  expect(await screen.findByText('No email yet')).toBeInTheDocument();
+it('says so when nothing has been kept, and the tab carries no count', async () => {
+  renderApp({ at: '/desk/email', answers: { ...DESK, ...answer('deskEmail', { emails: [], unread: 0 }) } });
+  expect(await screen.findByText('No email yet.')).toBeInTheDocument();
+  expect(await emailTab()).toHaveAccessibleName('Email');
 });
 
 it('is not offered to someone without the email capability', async () => {

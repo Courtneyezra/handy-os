@@ -77,6 +77,8 @@ import {
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
+import { parseOperatorArgs, runOperator } from './operator-commands';
+import { handymanWork } from './views/handyman';
 import { jobPay } from './job-money';
 import {
   offerFlexDays,
@@ -1180,5 +1182,164 @@ describe('extra work given a later visit', () => {
     expect(rows.find((row) => row.jobId === job.jobId)?.bookedDay).toBe(later.day);
     const brief = DeskBriefView.parse(await read(API_ROUTES.deskBrief.path, 'ben'));
     expect(brief.lines).toContain('1 job is on today, and every one has a handyman.');
+  });
+});
+
+// ---------------------------------------------------------------- agreed outside the app
+
+/**
+ * The captain's ask (Dec 2026): a visit rescheduled by phone is moved onto the day of another job
+ * and given to a new handyman as accepted, and a job taken offline is added to the same day, with no
+ * word to either customer. Driven as the operator drives it, through the program's own commands.
+ */
+describe('the operator moves a visit and books an offline job', () => {
+  /** Thursday 8 October, 13:00 in the UK: Wednesday's visit has gone by and today's morning cut-off has passed. */
+  const LATER = new Date('2026-10-08T12:00:00Z');
+  const TODAY = THU;
+
+  async function operate(args: string[]) {
+    const lines: string[] = [];
+    const business = ['--business', seeded.first.businessId];
+    await runOperator(
+      t.db,
+      {
+        businessId: seeded.first.businessId,
+        businessTradingName: 'Invented Services',
+        staging: false,
+        twilioFromNumber: '+441632960000',
+        resendFromEmail: 'desk@example.invalid',
+      },
+      parseOperatorArgs([...args, ...business]),
+      (line) => lines.push(line),
+      { now: LATER },
+    );
+    return lines.join('\n');
+  }
+  /** Anything queued that would write to a customer. */
+  const customerMessagesQueued = async () =>
+    (
+      await t.admin<{ n: number }>(
+        `select count(*)::int as n from queue.jobs
+         where type in ('customer.handyman_assigned', 'booking.confirm_notice')`,
+      )
+    )[0]!.n;
+  const workOf = (partyId: string) => inside((scope) => handymanWork(scope, partyId, null, null, LATER));
+  const offline = (handyman: string, day: string) => [
+    'offline-job',
+    '--handyman',
+    handyman,
+    '--customer',
+    'Odette Offline',
+    '--address',
+    '3 Invented Row, Nottingham, NG1 1AA',
+    '--work',
+    'Hang two doors',
+    '--day',
+    day,
+    '--slot',
+    'full_day',
+    '--minutes',
+    '300',
+    '--phone',
+    '07700 900642',
+  ];
+
+  it('moves a past visit waiting on the Feed to today for the new handyman, with a full-day job beside it, telling no customer', async () => {
+    const job = await booked();
+    const keiron = await handyman('Kei Example');
+    // Today is already taken by a full-day job of his.
+    await operate([...offline(keiron, TODAY), '--confirm']);
+    // Wednesday's visit is moved off its handyman, as the desk does, and its day goes by unclaimed.
+    await moved(job.jobId, { to: 'handyman', reason: 'desk' });
+    const queued = await customerMessagesQueued();
+    const events = await lastSeq();
+    const args = ['visit-move', '--job', job.jobId, '--handyman', keiron, '--day', TODAY, '--slot', 'pm'];
+
+    const preview = await operate(args);
+    expect(preview).toContain(`then: ${TODAY} pm, Kei Example, accepted`);
+    expect(await lastSeq()).toBe(events);
+
+    expect(await operate([...args, '--confirm'])).toContain('the customer is sent nothing now');
+    expect(await bookingOf(job.jobId)).toMatchObject({
+      id: job.bookingId,
+      contractor_party_id: keiron,
+      days: [TODAY],
+      slot: 'pm',
+      move_kind: null,
+    });
+    expect((await leadOf(job.jobId))?.contractor_party_id).toBe(keiron);
+    expect(await openClaim(job.jobId)).toBeNull();
+    expect(await eventTypes(job.jobId, events)).toEqual(
+      expect.arrayContaining(['booking.moved', 'booking.handyman_changed', 'assignment.made']),
+    );
+    const work = await workOf(keiron);
+    expect(work.booked.map((card) => [card.customerName, card.bookingDay, card.bookingSlot]).sort()).toEqual([
+      ['Cara Customer', TODAY, 'pm'],
+      ['Odette Offline', TODAY, 'full_day'],
+    ]);
+    expect(await customerMessagesQueued()).toBe(queued);
+    expect(toHer()).toEqual([]);
+
+    // Run again, it changes nothing.
+    const after = await lastSeq();
+    expect(await operate([...args, '--confirm'])).toContain('Nothing to change.');
+    expect(await lastSeq()).toBe(after);
+  });
+
+  it('takes the job from the handyman holding it, and tells the customer only when asked', async () => {
+    const job = await booked();
+    const keiron = await handyman('Kei Example');
+    const queued = await customerMessagesQueued();
+    await operate([
+      'visit-move',
+      '--job',
+      job.jobId,
+      '--handyman',
+      keiron,
+      '--day',
+      '2026-10-09',
+      '--tell-customer',
+      '--confirm',
+    ]);
+    expect(await bookingOf(job.jobId)).toMatchObject({
+      contractor_party_id: keiron,
+      days: ['2026-10-09'],
+      slot: 'am',
+    });
+    expect(await inside((scope) => jobPay(scope, job.sam, job.jobId))).toBeNull();
+    expect(await payloadOf(job.jobId, 'assignment.pay_released')).toMatchObject({ penaltyPence: 0 });
+    expect(await customerMessagesQueued()).toBe(queued + 1);
+  });
+
+  it('records an offline job with nothing that could message the customer, once', async () => {
+    const keiron = await handyman('Kei Example');
+    const queued = await customerMessagesQueued();
+    await operate([...offline(keiron, TODAY), '--confirm']);
+    const [card] = (await workOf(keiron)).booked;
+    expect(card).toMatchObject({ customerName: 'Odette Offline', bookingDay: TODAY });
+    expect(
+      await t.admin(
+        `select count(*)::int as n from party_identifiers i join parties p on p.id = i.party_id
+         where p.display_name = 'Odette Offline'`,
+      ),
+    ).toEqual([{ n: 0 }]);
+    expect(
+      await t.admin(
+        `select p.access_notes from properties p join jobs j on j.property_id = p.id where j.id = $1`,
+        [card!.jobId],
+      ),
+    ).toEqual([{ access_notes: "Customer's phone: +447700900642" }]);
+    expect(await t.admin(`select count(*)::int as n from quotes where job_id = $1`, [card!.jobId])).toEqual([
+      { n: 0 },
+    ]);
+    expect(await customerMessagesQueued()).toBe(queued);
+    await expect(operate([...offline(keiron, TODAY), '--confirm'])).rejects.toThrow(/already/);
+  });
+
+  it('refuses a day gone by', async () => {
+    const job = await booked();
+    await expect(
+      operate(['visit-move', '--job', job.jobId, '--handyman', job.sam, '--day', '2026-10-07']),
+    ).rejects.toThrow(/has passed/);
   });
 });

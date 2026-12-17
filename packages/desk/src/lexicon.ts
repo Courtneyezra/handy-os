@@ -71,6 +71,37 @@ const RE_ONLY_WHERE = new RegExp(`^\\s*(?:${WHERE_LEAD}${WHERE_ASK}${WHERE_TAIL}
 // The pattern backtracks, so a long message is never read as a lone where question.
 const WHERE_MAX_CHARS = 400;
 
+// A gas safety record is a paper on a let home, so asking when it runs out or to see it asks for no
+// gas work. A check, a service, and a record to be booked or renewed are work, and stay.
+const RE_GAS_PAPER = /\b(?:gas(?:\s+safety)?\s+(?:record|certificate|cert|paper(?:work)?)s?|cp12)\b/gi;
+const RE_ASKS_AFTER_PAPER =
+  /\b(?:run(?:s|ning)?\s+out|expir\w*|due|in\s+date|valid|on\s+file|see|copy|send\s+me|download|where)\b/i;
+const RE_ASKS_FOR_PAPER_WORK = /\b(?:book|arrange|renew|need(?:s|ed)?|organise|sort)\b/i;
+
+// Where a landlord's boiler or gas meter is, and what make it is, are facts for their home's record.
+// A fault, a smell or work wanted in the same sentence keeps it gas work.
+const RE_STATES_APPLIANCE =
+  /\b(?:(?:[Gg]as\s+)?(?:[Bb]oiler|[Cc]ombi)|[Gg]as\s+(?:meter|shut[\s-]?off|valve|tap))(?=\s*(?:(?:is|are|['’]s)\s+(?:an?\s+[A-Z]|(?:in|under|behind|beside|by|next to|inside|above|below)\s)|(?:make|model)\s+is\b))/g;
+const RE_WANTS_WORK =
+  /\b(?:book|arrange|need\w*|organise|sort|renew|servic\w*|repair\w*|fix\w*|replac\w*|install\w*|fit\w*|check\w*|mov(?:e|ing)|broken?|fault\w*|leak\w*|drip\w*|smell\w*|nois\w*|bang\w*|stopped|losing|pressure|heating|hot water|cold|not|no|won['’]?t|isn['’]?t|can['’]?t)\b/i;
+// "Here's the gas certificate" sends a paper; it asks for no work.
+const RE_SENDS_PAPER = /\b(?:attach(?:ed|ing)|here(?:['’]?s| is| are)|sending|i['’]?ve sent)\b/i;
+
+/**
+ * A landlord's words with what is about their record taken out: asking after or sending a gas record,
+ * and saying where a boiler or gas meter is or what make it is.
+ */
+export function withoutGasRecordAsk(text: string): string {
+  return text.replace(/[^.!?\n]+/g, (sentence) => {
+    if (RE_ASKS_FOR_PAPER_WORK.test(sentence)) return sentence;
+    const paper =
+      RE_ASKS_AFTER_PAPER.test(sentence) || RE_SENDS_PAPER.test(sentence)
+        ? sentence.replace(RE_GAS_PAPER, 'record')
+        : sentence;
+    return RE_WANTS_WORK.test(paper) ? paper : paper.replace(RE_STATES_APPLIANCE, 'appliance');
+  });
+}
+
 /** The first regulated word the text states, a denied mention or one said to be fine aside. */
 export function regulatedMatch(text: string): string | null {
   if (text.length <= WHERE_MAX_CHARS && RE_ONLY_WHERE.test(text)) return null;

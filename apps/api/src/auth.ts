@@ -54,9 +54,13 @@ export function credentialOf(request: Request): string | null {
     const bearer = /^Bearer +(\S+)$/i.exec(authorization.trim());
     return bearer?.[1] ?? null;
   }
+  return cookieNamed(request, SESSION_COOKIE);
+}
+
+export function cookieNamed(request: Request, name: string): string | null {
   for (const pair of (request.headers.get('cookie') ?? '').split(';')) {
     const at = pair.indexOf('=');
-    if (at > 0 && pair.slice(0, at).trim() === SESSION_COOKIE) return pair.slice(at + 1).trim() || null;
+    if (at > 0 && pair.slice(0, at).trim() === name) return pair.slice(at + 1).trim() || null;
   }
   return null;
 }

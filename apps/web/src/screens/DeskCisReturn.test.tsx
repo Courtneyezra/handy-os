@@ -50,7 +50,7 @@ describe('the monthly CIS return', () => {
     const { calls } = renderApp({
       at: '/desk/cis-return',
       answers: {
-        ...answer('me', meAs('operator')),
+        ...answer('me', meAs('owner')),
         ...answer('deskCisReturn', september, { date: '2026-09-06' }),
       },
     });
@@ -73,7 +73,7 @@ describe('the monthly CIS return', () => {
     const { calls } = renderApp({
       at: '/desk/cis-return',
       answers: {
-        ...answer('me', meAs('operator')),
+        ...answer('me', meAs('owner')),
         ...answer('deskCisReturn', september, { date: '2026-09-06' }),
         ...answer('deskCisReturn', august, { date: '2026-08-06' }),
       },
@@ -98,7 +98,7 @@ describe('the monthly CIS return', () => {
     renderApp({
       at: '/desk/payouts',
       answers: {
-        ...answer('me', meAs('operator')),
+        ...answer('me', meAs('owner')),
         ...answer('deskPayouts', { jobs: [], visits: [] }),
         ...answer('deskPayoutRuns', { runs: [], nextRunOn: '2026-10-09', waiting: 0 }),
       },

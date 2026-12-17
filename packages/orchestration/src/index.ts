@@ -28,6 +28,8 @@ export {
   decideHeldExtraWork,
   declineExtraWork,
   hasAcceptedExtraWork,
+  paidJobMoney,
+  type PaidJobMoney,
   pendingExtraWork,
   answeredExtraWork,
   JobCommandError,
@@ -55,6 +57,7 @@ export {
   approveWithSavedCard,
   bookWithinLandlordLimit,
   noteBookedWithinLimit,
+  type LandlordApproval,
   type LandlordBooking,
 } from './landlord-booking';
 export {
@@ -106,6 +109,20 @@ export {
   JobNotOpenError,
   releaseLead,
 } from './assignments';
+export {
+  cancelJob,
+  cancelledJob,
+  cancelWords,
+  closeUnallocatedRefunded,
+  JOB_CANCELLED_RETRY_DELAY_MS,
+  jobCancelState,
+  JobCancelRefusedError,
+  retellCustomerOfCancel,
+  tellCustomerOfCancel,
+  type CancelFacts,
+  type CancelNotice,
+  type JobCancelled,
+} from './job-cancel';
 export {
   askCustomerForAnotherDay,
   askForAnotherDayAutomatically,
@@ -162,6 +179,9 @@ export {
   DEFAULT_OFFER_TIMEOUT_MINUTES,
   HAND_BACK_SETTING,
   HAND_BACK_MINUTES_RANGE,
+  readUpkeepScoreEnabled,
+  setUpkeepScoreEnabled,
+  UPKEEP_SCORE_SETTING,
   readHandBackMinutes,
   setHandBackMinutes,
   MatchingSettingError,
@@ -258,6 +278,7 @@ export {
 export {
   backfillImageVariants,
   ensureImageVariants,
+  imageForReading,
   makeImageVariants,
   recordedVariants,
   type MadeVariant,
@@ -339,6 +360,7 @@ export {
   instantPagePriority,
   instantPageStart,
   instantPageToday,
+  instantPageWhen,
   picksDiary,
   picksToday,
   jobOfPost,
@@ -371,18 +393,27 @@ export {
 export { videoForReading } from './video-poster';
 export {
   addVisitRoom,
+  attachRoomVideo,
+  confirmRoomDraft,
   confirmVisitPhoto,
   doVisitWish,
+  confirmVisitVideo,
   finishHomeVisit,
   handymanVisitView,
   openFindingRepair,
   prepareVisitPhoto,
+  prepareVisitVideo,
+  recordRoomDraft,
+  roomClipToRead,
   saveVisitCheck,
+  setVisitUpkeep,
   startHomeVisit,
   visitReport,
+  type RoomClipToRead,
 } from './home-visits';
 export {
   addPaper,
+  correctLetRooms,
   entriesUpdated,
   markEntryUpdated,
   papersOfLandlord,
@@ -400,7 +431,18 @@ export {
   setHomePlace,
   type PhotoSigner,
 } from './home-file';
+export { bookOwnHomeVisit, ownBookableVisit } from './visit-booking';
 export {
+  answersLandlordAsk,
+  draftLandlordChange,
+  isPlainYes,
+  landlordVisitDays,
+  makeLandlordYes,
+  type ChatFiles,
+} from './landlord-changes';
+export {
+  addNextVisitWish,
+  checkNextVisitWish,
   dismissWish,
   HomeIssueRefused,
   homeIssuesOf,
@@ -433,3 +475,39 @@ export {
   fillQuoteJobsForOperator,
   type DeskQuoteDraftDeps,
 } from './desk-quote-draft';
+export {
+  decideGasCard,
+  deskGasCard,
+  GasCardError,
+  handymanGasCard,
+  prepareGasCardPhoto,
+  refuseUncheckedGasCard,
+  sendGasCard,
+  sendGasCardRenewal,
+  watchGasCards,
+  type GasCardRefusal,
+} from './gas-card';
+export {
+  OperatorPlacementError,
+  placeVisit,
+  recordOfflineJob,
+  type OfflineJob,
+  type PlacedVisit,
+  type PlacementRefusal,
+  type VisitPlacement,
+} from './operator-placement';
+export {
+  heldBy,
+  jobsOf,
+  landlordOfParty,
+  repairOf,
+  repairsOf,
+  invoiceOf,
+  type JobRow,
+  type Held,
+} from './landlord-record';
+export { myPlan, type MyPlanDeps } from './landlord-plan-view';
+export { LANDLORD_HOMES_IN_FULL, landlordSummary } from './landlord-summary';
+
+export { landlordRecapFacts, type HomeRecapFacts } from './landlord-recap';
+export { issueLandlordRecap, landlordRecapOfLink, latestLandlordRecap } from './landlord-recap-link';

@@ -24,7 +24,8 @@ import { dateChangeLane } from './date-change';
 const TEST = systemActor('test');
 /** Tuesday 6 October 2026, 11:00 in the UK: the seeded booking is Wednesday morning, 21 hours away. */
 const NOW = new Date('2026-10-06T10:00:00Z');
-const NO_FILE = { id: 'unused' } as CaseFile;
+/** A case that no stored file backs. */
+const NO_FILE = { id: '00000000-0000-4000-8000-000000000000' } as CaseFile;
 
 let t: TestDatabase;
 let business: SeededBusiness;

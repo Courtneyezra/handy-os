@@ -1,4 +1,4 @@
-import { schema, type BusinessScope } from '@handy-os/db';
+import { notLandlordJoin, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gt, max } from 'drizzle-orm';
 
 export async function hasNewerInbound(scope: BusinessScope, conversationId: string, sequence: number) {
@@ -18,6 +18,7 @@ export async function hasNewerInbound(scope: BusinessScope, conversationId: stri
         eq(schema.turns.businessId, scope.businessId),
         eq(schema.turns.conversationId, conversationId),
         eq(schema.turns.direction, 'inbound'),
+        notLandlordJoin,
         gt(schema.events.seq, sequence),
       ),
     )
@@ -48,6 +49,7 @@ export async function customerInputSequence(scope: BusinessScope, partyId: strin
         eq(schema.events.businessId, scope.businessId),
         eq(schema.events.type, 'turn.recorded'),
         eq(schema.turns.direction, 'inbound'),
+        notLandlordJoin,
         eq(schema.conversations.partyId, partyId),
       ),
     );

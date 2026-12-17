@@ -3,6 +3,7 @@
  * follow-ups that have gone, and whether they have written since. The worker's follow-ups and the
  * desk's quiet-quote watch both read these here, so they cannot disagree on them.
  */
+import { pictureWord } from './quote-outcomes';
 import { unrecordedInboundSince } from '@handy-os/comms';
 import {
   HOUSE_RULE_SETTINGS,
@@ -12,7 +13,7 @@ import {
   type QuotePageInteractionName,
   type QuoteReach,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { schema, type BusinessScope, notLandlordJoin } from '@handy-os/db';
 import { upgradeCaseFile, urgencyReadingOf, type CaseFile, type UrgencyReading } from '@handy-os/desk';
 import { and, asc, eq, gt, gte, inArray } from 'drizzle-orm';
 
@@ -133,7 +134,8 @@ export async function quoteFollowUpsSent(
 /**
  * Whether the customer has written since the message recorded at `since.seq` on the event record, at
  * `since.at`: a turn of theirs in any conversation, or a message from one of their numbers that intake
- * kept and has not recorded. The record's order, not the clock, says which turn came first; a kept
+ * kept and has not recorded; a landlord's join message is not writing. The record's order, not the clock,
+ * says which turn came first; a kept
  * message has no place on the record, so its arrival time is read against `since.at`.
  */
 export async function customerWroteAfter(
@@ -155,6 +157,7 @@ export async function customerWroteAfter(
         eq(events.type, 'turn.recorded'),
         gt(events.seq, since.seq),
         eq(turns.direction, 'inbound'),
+        notLandlordJoin,
         eq(conversations.partyId, partyId),
       ),
     )
@@ -228,4 +231,13 @@ export async function followUpUrgencyOf(scope: BusinessScope, jobId: string): Pr
         .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)))
     ).map((row) => upgradeCaseFile(row.record as unknown as CaseFile)),
   );
+}
+
+/** Whether any of the job's conversations holds that she compared prices, named a budget or asked for the best one. */
+export async function priceFocusedOf(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const rows = await scope.tx
+    .select({ record: caseFiles.record })
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)));
+  return rows.some((row) => pictureWord(row.record, 'priceSensitivity', 'none') !== 'none');
 }

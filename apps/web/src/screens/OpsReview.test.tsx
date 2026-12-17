@@ -46,11 +46,11 @@ const thread: ReviewCaseView = {
   ],
 };
 
-it("lets Ben read a thread's decisions after the fact and record a tagged verdict", async () => {
+it("lets the founder read a thread's decisions after the fact and record a tagged verdict", async () => {
   const { calls } = renderApp({
     at: '/desk/review',
     answers: {
-      ...answer('me', meAs('operator')),
+      ...answer('me', meAs('owner')),
       ...answer('opsReview', sample),
       ...answer('opsReviewCase', thread, { caseFileId }),
       ...answer(
@@ -107,7 +107,7 @@ it("lets Ben read a thread's decisions after the fact and record a tagged verdic
 it('says when there is nothing to review yet', async () => {
   renderApp({
     at: '/desk/review',
-    answers: { ...answer('me', meAs('operator')), ...answer('opsReview', { sample: 50, threads: [] }) },
+    answers: { ...answer('me', meAs('owner')), ...answer('opsReview', { sample: 50, threads: [] }) },
   });
   expect(await screen.findByText('No threads to review yet')).toBeInTheDocument();
 });

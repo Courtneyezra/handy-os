@@ -45,6 +45,8 @@ export {
   bookingFits,
   closeBookingMove,
   confirmBooking,
+  placeBooking,
+  PlacementRefusedError,
   type ExtraTask,
   diaryOverlap,
   holdSlot,
@@ -140,6 +142,7 @@ export {
   planHomeVisit,
   planHomeVisits,
   unbookHomeVisit,
+  clearVisitUpkeep,
   type HomeVisitDay,
   type HomeVisitRow,
 } from './home-visits';
@@ -214,6 +217,8 @@ export {
 } from './week-nudge';
 export {
   arrivalWords,
+  visitArrivalWords,
+  arrivalWindowWords,
   BOOKING_CONFIRMATION_RETRY_DELAY_MS,
   bookedVisit,
   JOB_NOTICE_CHANNEL,
@@ -250,6 +255,7 @@ export {
 } from './uk-time';
 export { distanceMiles, type LatLng } from './distance';
 export { JobNotFoundError, holdsNeededSkill, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
+export { priorityWithheldOn } from './priority';
 export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';
 export {
   addWorkingMinutes,
@@ -278,3 +284,4 @@ export {
 } from './date-change';
 
 export { keptToTenantDays, quoteDiary, QUOTE_DATES_AHEAD } from './quote-diary';
+export { accreditationsOf, currentGasCards, gasWorkOn, type CheckedGasCard } from './gas-card';

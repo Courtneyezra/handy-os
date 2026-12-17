@@ -13,7 +13,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { assigned, deskHandyman, meAs } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { answer, renderApp, teamAround } from '../test/harness';
 
 const CRAIG = '00000000-0000-4000-8000-000000000911';
 const AT = `/desk/handymen/${CRAIG}/availability`;
@@ -132,8 +132,12 @@ const confirmed: HandymanAvailabilityView = {
   ],
 };
 
+/** Ben's working-days screen stands in the handyman's record on the desk's Team view (ruling 290). */
+const CRAIGS = [deskHandyman({ partyId: CRAIG })];
 const answers = (after: AvailabilityChangeView = { saved: true, clashes: [], diary: confirmed }) => ({
   ...answer('me', meAs('operator')),
+  ...answer('deskHandymen', { people: CRAIGS, spareMaskedNumbers: [] }),
+  ...teamAround(CRAIGS),
   ...answer('handymanAvailability', imported, { partyId: CRAIG }),
   ...answer('setHandymanAvailability', after, { partyId: CRAIG }),
 });
@@ -283,20 +287,18 @@ describe('a handyman’s working days', () => {
     expect(screen.queryByRole('button', { name: 'Confirm these days' })).not.toBeInTheDocument();
   });
 
-  it('is reached from the handyman’s card', async () => {
-    const { path } = renderApp({
-      answers: {
-        ...answers(),
-        ...answer('deskHandymen', {
-          people: [deskHandyman({ partyId: CRAIG })],
-          spareMaskedNumbers: [],
-        }),
-      },
-      at: '/desk/handymen',
-    });
-    await userEvent.click(await screen.findByRole('link', { name: 'Working days and days off' }));
-    expect(path()).toBe(AT);
-    expect(await screen.findByRole('heading', { name: 'Test Handyman: working days' })).toBeInTheDocument();
+  it('is reached from his Details, opens in the record’s place, and leads back to them', async () => {
+    const { path } = renderApp({ answers: answers(), at: `/desk/handymen/${CRAIG}` });
+    await userEvent.click(await screen.findByRole('link', { name: /^Working days/ }));
+    expect(path()).toBe(`/desk/team/${CRAIG}/days`);
+    const days = await screen.findByRole('region', { name: 'Working days' });
+    expect(
+      await within(days).findByRole('heading', { name: 'Test Handyman: working days' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('tab')).toBeNull();
+    await userEvent.click(within(days).getByRole('link', { name: 'Back to his details' }));
+    expect(path()).toBe(`/desk/team/${CRAIG}/details`);
+    expect(await screen.findByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true');
   });
 });
 

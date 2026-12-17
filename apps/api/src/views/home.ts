@@ -24,7 +24,7 @@
  * off is read through the one resolver (`capacityOverDays`). What leaves here about a customer is a
  * job's title and its postcode district: no name, no number, no door.
  */
-import { readHandymanThread } from '@handy-os/comms';
+import { readHandymanThread, liveSpamTags } from '@handy-os/comms';
 import {
   CALL_CARDS_ACTOR,
   FLOW_STAGES,
@@ -73,7 +73,8 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, max, ne, notInArray, or, 
 import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
 import { OPEN_STAGES } from './jobs';
 import { addCalendarDays, londonDate, zonedInstant } from './london';
-import { BOOKED_STAGES, pipelineOf, reasonOf } from './pipeline';
+import { FROM_OLD_APP } from './customer-records';
+import { BOOKED_STAGES, pipelineOf, reasonOf, type QuoteProgress } from './pipeline';
 
 const {
   assignments,
@@ -432,6 +433,7 @@ interface Happening {
   /** Set on a customer's message or call. */
   customerPartyId: string | null;
   handymanPartyId: string | null;
+  sure?: number;
 }
 
 /** One source of the latest list. `from` is its oldest row's place when its limit cut it short. */
@@ -820,6 +822,45 @@ async function customersWriting(
   };
 }
 
+/** What the desk tagged as spam, and what was unticked. */
+async function spamSteps(scope: BusinessScope, now: Date): Promise<Source> {
+  const { spamTags } = schema;
+  const rows = await scope.tx
+    .select({
+      id: events.id,
+      seq: events.seq,
+      at: events.occurredAt,
+      type: events.type,
+      actor: events.actor,
+      partyId: spamTags.partyId,
+      sure: spamTags.confidence,
+    })
+    .from(events)
+    .innerJoin(spamTags, and(eq(spamTags.businessId, events.businessId), eq(spamTags.id, events.subjectId)))
+    .where(and(inWindow(scope, now), inArray(events.type, ['spam_tag.added', 'spam_tag.removed'])))
+    .orderBy(desc(events.seq))
+    .limit(HOME_DONE_LIMIT);
+  return {
+    from: cutAt(rows, HOME_DONE_LIMIT),
+    happenings: rows
+      // A person's own tag is theirs to know about; the desk's is what this list tells them.
+      .filter((row) => row.type === 'spam_tag.removed' || row.actor.startsWith('agent:'))
+      .map((row): Happening => {
+        const tagged = row.type === 'spam_tag.added';
+        return {
+          id: row.id,
+          seq: row.seq,
+          at: row.at,
+          kind: tagged ? 'spam_tagged' : 'spam_unticked',
+          jobId: null,
+          customerPartyId: row.partyId,
+          handymanPartyId: null,
+          ...(tagged && row.sure !== null ? { sure: row.sure } : {}),
+        };
+      }),
+  };
+}
+
 /**
  * What happened in the last week, newest first, and how far back the answer goes when the limit cut
  * it short. A source that was cut says nothing about what is older than its oldest row, so nothing
@@ -835,6 +876,7 @@ async function latestOf(
     await closedBySystem(scope, now),
     await jobSteps(scope, now),
     await stopsHonoured(scope, now),
+    await spamSteps(scope, now),
     await customersWriting(scope, now, [...names.keys()]),
   ];
   const cuts = sources.flatMap((source) => (source.from === null ? [] : [source.from]));
@@ -863,6 +905,18 @@ async function latestOf(
   );
   const customerOf = (one: Happening) =>
     one.customerPartyId ?? (one.jobId ? (jobCustomers.get(one.jobId) ?? null) : null);
+  // What a tagged sender writes is kept and left alone: the list says so, not that they await a reply.
+  const taggedSince = new Map(
+    (await liveSpamTags(scope)).map((tag) => [tag.partyId, tag.taggedAt.getTime()]),
+  );
+  const kindOf = (one: Happening): HomeDoneKind => {
+    const since = one.customerPartyId ? taggedSince.get(one.customerPartyId) : undefined;
+    return (one.kind === 'customer_wrote' || one.kind === 'customer_called') &&
+      since !== undefined &&
+      one.at.getTime() > since
+      ? 'spam_ignored'
+      : one.kind;
+  };
   const customerIds = [...new Set(shown.flatMap((one) => customerOf(one) ?? []))];
   const customerNames = customerIds.length
     ? new Map(
@@ -881,7 +935,8 @@ async function latestOf(
       return {
         id: one.id,
         at: one.at.toISOString(),
-        kind: one.kind,
+        kind: kindOf(one),
+        ...(one.sure !== undefined ? { sure: one.sure } : {}),
         jobId: one.jobId,
         ...(customer ? { customerPartyId: customer } : {}),
         ...(customer && customerNames.get(customer) ? { customerName: customerNames.get(customer)! } : {}),
@@ -899,6 +954,8 @@ interface Talk {
   lastOut: Date | null;
   /** When the customer's first word since `lastOut` came. */
   unanswered: Date | null;
+  /** The customer has written or rung. */
+  heard: boolean;
 }
 
 /**
@@ -946,9 +1003,10 @@ async function jobTalk(scope: BusinessScope, live: readonly LiveJob[]): Promise<
     const on = conversationOfId.get(turn.conversationId)!;
     const jobId = turn.jobId ?? on.jobId;
     if (!jobId || customerOf.get(jobId) !== on.partyId) continue;
-    const so = talk.get(jobId) ?? { lastOut: null, unanswered: null };
+    const so = talk.get(jobId) ?? { lastOut: null, unanswered: null, heard: false };
     talk.set(jobId, so);
     if (turn.direction === 'inbound') {
+      so.heard = true;
       if (!so.unanswered && (!so.lastOut || turn.at > so.lastOut)) so.unanswered = turn.at;
     } else if (turn.channel !== 'call' && turn.status !== 'pending' && turn.status !== 'failed') {
       so.lastOut = turn.at;
@@ -1002,13 +1060,22 @@ const byFlagThenDay = (a: HomeCustomer, b: HomeCustomer) =>
 async function quoteStates(
   scope: BusinessScope,
   jobIds: readonly string[],
-): Promise<Map<string, 'drafted' | 'sent'>> {
+): Promise<Map<string, QuoteProgress>> {
   const versions = await loadCurrentQuoteVersions(scope, jobIds);
   const sent = await quoteLinksWereSent(
     scope,
     [...versions.values()].filter((version) => version.status === 'approved').map((version) => version.id),
   );
-  return new Map([...versions].map(([jobId, version]) => [jobId, sent.has(version.id) ? 'sent' : 'drafted']));
+  return new Map(
+    [...versions].map(([jobId, version]) => [
+      jobId,
+      sent.has(version.id)
+        ? 'sent'
+        : version.status === 'approved' && version.createdBy === FROM_OLD_APP
+          ? 'old_app'
+          : 'drafted',
+    ]),
+  );
 }
 
 /**
@@ -1018,11 +1085,13 @@ async function quoteStates(
  */
 function stageOf(
   job: LiveJob,
-  quote: 'drafted' | 'sent' | undefined,
+  quote: QuoteProgress | undefined,
+  heard: boolean,
   week: readonly string[],
 ): FlowStage | null {
   if (BOOKED_STAGES.has(job.stage) || job.bookedDays.length)
     return job.bookedDays.some((day) => day <= week.at(-1)!) ? 'booked' : null;
+  if (quote === 'old_app' && !heard) return null;
   if (quote === 'sent') return 'sent';
   if (quote === 'drafted') return 'quote';
   return job.stage === 'enquiry' ? 'new' : 'chatting';
@@ -1273,11 +1342,11 @@ export async function deskHome(
   const clocks = await jobClocks(scope, live, now);
   const flow: HomeFlowSegment[] = FLOW_STAGES.map((stage) => ({ stage, count: 0, stuck: 0, jobs: [] }));
   for (const job of live) {
-    const stage = stageOf(job, quotesOf.get(job.jobId), week);
+    const talk = clocks.talk.get(job.jobId);
+    const stage = stageOf(job, quotesOf.get(job.jobId), !!talk?.heard, week);
     if (!stage) continue;
     const stuck = stuckJobs.has(job.jobId);
     const holder = job.lead ? (names.get(job.lead.partyId) ?? null) : null;
-    const talk = clocks.talk.get(job.jobId);
     const asked = !!talk?.lastOut && !talk.unanswered;
     const turn = turnOf(stage, stuck, holder !== null, openOffers.has(job.jobId), asked);
     const since =

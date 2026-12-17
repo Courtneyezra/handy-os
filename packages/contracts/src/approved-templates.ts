@@ -216,18 +216,27 @@ export const TENANT_WELCOME_TEMPLATE = 'tenant_welcome_v1';
 export const LANDLORD_PRICE_TEMPLATE = 'landlord_repair_price_v1';
 
 /**
- * A landlord's link to their own form, texted when Ben sends it: fixed copy, by text only.
+ * A landlord's private link: fixed copy, by text, or on WhatsApp in an open window when they ask.
  * {{1}} their first name, {{2}} the link.
  */
 export const LANDLORD_LINK_WORDS =
   'Hi {{1}}, this is Handy Services. Add your homes and tenants here: {{2}}\nThe link works for 30 days.';
 
 /**
+ * The replies to a landlord's join message, sent in the WhatsApp window it opened. {{1}} their first
+ * name, {{2}} the link.
+ */
+export const LANDLORD_JOINED_WORDS =
+  'Hi {{1}}, your number is confirmed. The page you started on carries on by itself. Your private page is also here: {{2}}\nThe link works for 30 days.';
+export const LANDLORD_JOIN_LATE_WORDS =
+  'That code no longer works. Go back to the page and press Send again for a new one.';
+
+/**
  * The texts about a home visit: fixed copy, by text only. The notice is the tenant's written notice
  * of a visit. {{1}} the first name, {{2}} the home, {{3}} the day, {{4}} the hours or the link.
  */
 export const HOME_VISIT_NOTICE_WORDS =
-  'Hi {{1}}, this is Handy Services. We will visit {{2}} on {{3}}, between {{4}}, to check the home for your landlord. If that does not suit, reply to this message.';
+  'Hi {{1}}, this is Handy Services. We will visit {{2}} on {{3}}, between {{4}}, to check the home for your landlord. We film the rooms, never the people. If that does not suit, reply to this message.';
 export const HOME_VISIT_OFF_WORDS =
   'Hi {{1}}, this is Handy Services. Our visit to {{2}} on {{3}} is off. We will write again with any new day.';
 export const HOME_VISIT_BOOKED_WORDS =
@@ -242,6 +251,27 @@ export const HOME_VISIT_LATE_WORDS =
   'Hi {{1}}, {{2}} is running about {{3}} late today. Your new arrival time for the home check is {{4}}. Sorry for the wait.';
 export const HOME_VISIT_LATE_NO_FIT_WORDS =
   'Hi {{1}}, {{2}} is running about {{3}} late today and may not be able to fit the home check in. Handy will be in touch about it.';
+
+/**
+ * A customer's word that Handy has cancelled their job before its work started: fixed copy, by text
+ * only. {{1}} the job ("your booking for Fix the tap", or "the visit for Fix the tap" to a tenant),
+ * then its booked day when it had one, then what the refund gives back (the quote page's Handy
+ * Guarantee): everything the payer paid, or the rest of it once earlier refunds gave some back. With
+ * nothing left to give back, the money is not mentioned. A tenant, who never pays, is never sent the
+ * refund's words.
+ */
+export const JOB_CANCELLED_WORDS = {
+  booked: "We're sorry: we have had to cancel {{1}} on {{2}}.",
+  unbooked: "We're sorry: we have had to cancel {{1}}.",
+  bookedRefund:
+    "We're sorry: we have had to cancel {{1}} on {{2}}. As the Handy Guarantee promises, we are refunding everything you paid, {{3}}, to the card you paid with. It can take 5 to 10 working days to reach you.",
+  unbookedRefund:
+    "We're sorry: we have had to cancel {{1}}. As the Handy Guarantee promises, we are refunding everything you paid, {{2}}, to the card you paid with. It can take 5 to 10 working days to reach you.",
+  bookedRefundRest:
+    "We're sorry: we have had to cancel {{1}} on {{2}}. As the Handy Guarantee promises, we are refunding the rest of what you paid, {{3}}, to the card you paid with. It can take 5 to 10 working days to reach you.",
+  unbookedRefundRest:
+    "We're sorry: we have had to cancel {{1}}. As the Handy Guarantee promises, we are refunding the rest of what you paid, {{2}}, to the card you paid with. It can take 5 to 10 working days to reach you.",
+} as const;
 
 /**
  * What a tenant is told of a request they asked their landlord for: that the landlord has put it on
@@ -569,7 +599,8 @@ export const PROPOSED_TEMPLATES: Readonly<
   },
   /**
    * The customer is booked: {{1}} her first name, {{2}} the handyman's first name, {{3}} the first
-   * booked day, {{4}} the arrival window of the slot she chose. Inside her window, and by text, the
+   * booked day, {{4}} what she was told of the time: the part of the day she picked, the two hours she
+   * paid for, or "sometime during the day" when she picked none. Inside her window, and by text, the
    * same words go. Meta has approved it as utility (read in the business's Twilio account,
    * 1 Dec 2026).
    */

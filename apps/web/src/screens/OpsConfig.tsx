@@ -9,7 +9,6 @@ import { Chip } from '@handy-os/ui';
 import { useRoute } from '../api/hooks';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
 
 function Templates({ section }: { section: OpsConfigSection }) {
   return (
@@ -38,7 +37,6 @@ export function OpsConfig() {
   if (view.isError) return <Failed what="the config" onRetry={() => void view.refetch()} />;
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
       <PageTitle
         title="Config"
         about="Read only. A change is a reviewed pull request, and runs the eval suites."

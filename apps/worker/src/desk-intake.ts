@@ -39,6 +39,7 @@ import { randomUUID } from 'node:crypto';
 import {
   attributeTurnToJob,
   inboundDocumentIds,
+  inboundPdfs,
   inboundUnopened,
   inboundVoiceNotes,
   meterVoiceNotes,
@@ -94,6 +95,9 @@ import {
   CUSTOMER_TURN_QUIET_MS,
   NOT_A_CUSTOMER_ROLES,
   noteTenantHome,
+  noteLandlordHomes,
+  noteLetHomeWork,
+  provesLandlord,
   appendTurn,
   approverFor,
   holdItem,
@@ -137,6 +141,8 @@ import {
   type TurnMedia,
   type TurnWait,
   formReachOf,
+  releasedBurst,
+  tagReadAsSpam,
 } from '@handy-os/desk';
 import {
   loadQuoteForJob,
@@ -149,7 +155,16 @@ import {
   tagJobWithOffer,
 } from '@handy-os/quoting';
 import { repricesItself } from './quote-reprice';
-import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
+import {
+  addressesOfParty,
+  can,
+  isUkNonMobile,
+  knownLandlordOf,
+  liveTenanciesOf,
+  loadPrincipal,
+} from '@handy-os/identity';
+import { answersLandlordAsk, landlordSummary, makeLandlordYes } from '@handy-os/orchestration';
+import { chatFiles, markLandlordPdfs } from './landlord-chat';
 import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
 import {
   plainAcknowledgement,
@@ -161,13 +176,16 @@ import {
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
   caseRouterInput,
+  routerContact,
   classifyBurst,
+  asReleased,
   recordedRouting,
   routerQuestionsOf,
   type RoutedBurst,
   openCasesOf,
   prefilterTurn,
   type CaseRouterDeps,
+  readAsSpam,
 } from './case-routing';
 import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
@@ -230,6 +248,8 @@ export type IntakeSkip =
   | 'no_party'
   /** Staff, a handyman or a supplier wrote in: no conversation is opened and nothing is sent. */
   | 'not_a_customer'
+  /** The router read a stranger as selling to us: tagged as spam, nothing sent (./case-routing.ts). */
+  | 'spam_tagged'
   /** A call is on the record so the desk knows they rang; answering it is the call bridge's. */
   | 'call'
   /** The desk has already handled this turn: in a burst with another, or on an earlier pass. */
@@ -566,8 +586,32 @@ async function readInboundTurn(
     if (!(await burstReady(scope)))
       return { go: false as const, outcome: { outcome: 'waiting' as const, until: now() } };
     const out = await prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter, deps.leadAgent);
-    if (out.go && (await noteTenantHome(scope, out.held, { by: DESK_INTAKE, now: now() })))
-      out.held = await saveCaseFile(scope, out.held, { by: DESK_INTAKE, now: now() });
+    if (out.go) {
+      // Before the tenancy: a home they let that they name is where the job is, whatever they rent.
+      const letHome = await noteLetHomeWork(scope, out.held, {
+        turnId: out.turnIds.at(-1)!,
+        by: DESK_INTAKE,
+        now: now(),
+      });
+      const tenant = await noteTenantHome(scope, out.held, { by: DESK_INTAKE, now: now() });
+      // Before the record is read, so the reply is written from what their yes changed.
+      const marked = await markLandlordPdfs(scope, out.held.file, out.turnIds);
+      const changed = await makeLandlordYes(scope, out.held, {
+        turnIds: out.turnIds,
+        now: now(),
+        ...(deps.media ? { files: chatFiles(deps.media) } : {}),
+      });
+      // After the tenancy, so a landlord who also rents is a landlord with a home of their own.
+      const landlord = await noteLandlordHomes(scope, out.held, {
+        turnId: out.turnIds.at(-1)!,
+        read: () => {
+          const asked = out.held.file.turns.filter((t) => t.direction === 'inbound').map((t) => t.body);
+          return landlordSummary(scope, out.held.partyId, {}, now(), asked.join('\n'));
+        },
+      });
+      if (letHome || tenant || landlord || marked || changed)
+        out.held = await saveCaseFile(scope, out.held, { by: DESK_INTAKE, now: now() });
+    }
     return out;
   });
   if (!prepared.go) {
@@ -894,6 +938,8 @@ async function prepare(
   row = current;
   const role = await roleOf(scope, from.partyId);
   if (NOT_A_CUSTOMER_ROLES.has(role)) return skipped('not_a_customer');
+  // Ben unticked their spam tag: what they sent while tagged is read now, as from a customer.
+  const released = await releasedBurst(scope, row.id);
 
   if (!row.jobId && (await heldForJob(scope, row.id))) {
     const pending = (await unresolvedJobHolds(scope, row.conversationId, row.channel)).find((hold) =>
@@ -939,7 +985,15 @@ async function prepare(
   const ownerHeld = picked?.attributedJobId ? picked.messages.map((m) => m.id) : [];
   const files =
     router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
-  const openCases: OpenCase[] = await openCasesOf(scope, files, [...live, ...fromDesk]);
+  // A landlord's account conversation is theirs only from an address that proves them.
+  const asLandlord =
+    !!router && !!(await knownLandlordOf(scope, from.partyId)) && (await provesLandlord(scope, row.id));
+  const openCases: OpenCase[] = await openCasesOf(
+    scope,
+    asLandlord ? files : files.filter((f) => !f.file.landlordAccount),
+    [...live, ...fromDesk],
+  );
+  const contact = routerContact(role, asLandlord);
   if (ownerRead) {
     standing = files.find((f) => f.jobId === ownerRead) ?? null;
     router = undefined;
@@ -985,7 +1039,7 @@ async function prepare(
       router && !voiceNoteAlone
         ? await classifyBurst(
             scope,
-            caseRouterInput(customerTurnOf(handedTurns), role, openCases, now),
+            caseRouterInput(customerTurnOf(handedTurns), role, openCases, now, asLandlord),
             handed.turnIds.at(-1)!,
             router,
             now,
@@ -1020,9 +1074,17 @@ async function prepare(
     (!!router || live.length !== 1 || repeatJobIdOf(row) !== null) &&
     (row.channel === 'whatsapp' || row.channel === 'sms');
   const unread = quiet ? await unreadOn(scope, row.conversationId, row.channel) : [];
-  const candidates = (unread.some((t) => t.id === row.id) ? unread : [...unread, row]).filter(
-    (t) => !done(standing?.file.turns.find((x) => x.id === t.id)),
-  );
+  const waiting = unread.some((t) => t.id === row.id) ? unread : [...unread, row];
+  const heldAsSpam = (released ?? []).filter((id) => !waiting.some((t) => t.id === id));
+  const candidates = [
+    ...waiting,
+    ...(heldAsSpam.length
+      ? await scope.tx
+          .select()
+          .from(turns)
+          .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, heldAsSpam)))
+      : []),
+  ].filter((t) => !done(standing?.file.turns.find((x) => x.id === t.id)));
   const burst: TurnRow[] = [];
   for (const turn of candidates) {
     if (
@@ -1045,6 +1107,28 @@ async function prepare(
     if (due > now.getTime()) return { go: false, outcome: { outcome: 'waiting', until: new Date(due) } };
   }
 
+  // A landlord's yes to the change they were asked about, and a paper sent with no words, are about
+  // their own record: the router would card a bare "yes" and open a job for a bare photo. A photo
+  // while they have work open may be of that work, so only a PDF is taken as a paper then.
+  const account = asLandlord ? files.find((f) => f.file.landlordAccount) : undefined;
+  const barePaper =
+    asLandlord &&
+    burst.every((t) => !turnWords(t).trim()) &&
+    (burst.some((t) => inboundPdfs(t.media).length) ||
+      (burst.some((t) => inboundDocumentIds(t.media).length) && openCases.every((c) => c.account)));
+  const ownRecord =
+    barePaper ||
+    (!!account?.file.landlordAsk &&
+      (await answersLandlordAsk(scope, {
+        ask: account.file.landlordAsk,
+        turnIds: burst.map((t) => t.id),
+        now,
+      })));
+  if (ownRecord) {
+    standing = account ?? null;
+    router = undefined;
+  }
+
   let classification: RoutedBurst | undefined;
   /** The turns this pass's reading covers: any other turn of the burst was read on its own before. */
   const classified: string[] = [];
@@ -1061,7 +1145,7 @@ async function prepare(
         channel: row.channel as 'whatsapp' | 'sms' | 'email' | 'form',
         text: burst.map(turnWords).join('\n'),
         mediaCount: burst.flatMap((t) => inboundDocumentIds(t.media)).length,
-        contact: { known: role !== 'new_person', kind: 'customer' },
+        contact,
         openCases,
         at: now,
       },
@@ -1070,6 +1154,17 @@ async function prepare(
       now,
     );
     classified.push(...burst.map((t) => t.id));
+    // The burst may end on a message sent since the untick, which the untick still stands over.
+    if (released) classification = asReleased(classification);
+    else if (
+      readAsSpam(classification) &&
+      (await tagReadAsSpam(scope, {
+        turnId: burst.at(-1)!.id,
+        confidence: classification.confidence ?? 0,
+        at: now,
+      }))
+    )
+      return skipped('spam_tagged');
     if (classification.prefiltered || classification.attachment === 'none')
       return skipped('router_unattached');
     // A greeting with nothing in it opens no job and no case: it gets the greeting line, and the
@@ -1095,7 +1190,7 @@ async function prepare(
     )
       return skipped('acknowledgement');
     if (classification.attachment === 'ambiguous') {
-      const jobIds = openCases.map((c) => c.ref.slice(5));
+      const jobIds = openCases.filter((c) => !c.account).map((c) => c.ref.slice(5));
       const turnIds = burst.map((t) => t.id);
       const emergency = ambiguousEmergency(burst.map(turnWords).join('\n'), classification);
       // The customer was told when the conversation's escalation opened; until Ben closes it, a later
@@ -1298,6 +1393,18 @@ async function prepare(
     const route = await routeOf(scope, standing, live, wait.turnIds, leadAgent);
 
     return { go: true, held, turnIds: wait.turnIds, holder, route, classification };
+  }
+  // A landlord asking about their own record starts no work: no job and no call task for it.
+  if (ownRecord || classification?.intent === 'landlord_account') {
+    file.landlordAccount = true;
+    const held = await createCaseFile(scope, {
+      file,
+      conversationId: row.conversationId,
+      partyId: from.partyId,
+      jobId: null,
+      by: DESK_INTAKE,
+    });
+    return { go: true, held, turnIds: wait.turnIds, holder, route: null, classification };
   }
   // A conversation is one per job: opening one opens the job, and the turns of this burst name it.
   const repeatJobId = repeatJobIdOf(first);

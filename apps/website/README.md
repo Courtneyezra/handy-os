@@ -5,7 +5,7 @@ pages, the recruiting pages and the privacy page. It is plain HTML written at bu
 (`pnpm --filter @handy-os/website build [folder]`, `src/build.ts`), with no sign-in, and no script except
 the enquiry form, the landlord offer form (it posts to the API and reads the count of founding homes left; the offer page's own script, `src/landing/offer-client.tsx`, reads the same count for its badge and phone bar), the showcase and cancellation-terms readers of the public read, and PostHog's visit counting.
 
-It imports only `@handy-os/contracts`, for the form route's path.
+It imports only `@handy-os/contracts`, for the form routes and the figures a page states from it.
 
 ## The city pages and the landlord offer page
 
@@ -18,8 +18,10 @@ figures come from the same places as on every other page.
 `/landlords` (and the old `/property-managers`, the same page) is drawn from the same components and
 build, with its own sections (`src/landing/offer-sections.tsx`) and its own script. Its words are in
 `src/content/property-managers.ts` and its figures are the plan's, from `@handy-os/contracts`. Its join
-form and footer are plain HTML after the part the script takes over (`src/pages/landlord-offer.ts`),
-and it has no WhatsApp link: a message reaches the AI desk, which knows nothing of the plan.
+form and footer are plain HTML after the part the script takes over (`src/pages/landlord-offer.ts`).
+Its only WhatsApp link is the form's confirm step, whose `Join Handy` message is answered without the
+AI desk, which knows nothing of the plan; any other message there reaches the desk. The step offers a
+code to scan on a computer, a texted link instead, and carries on into the app once confirmed.
 
 ## One source for the facts
 
@@ -37,6 +39,11 @@ deployment's variables and the build stops when one is missing:
 | `WEBSITE_POSTHOG_HOST` | PostHog's ingestion host (default `https://us.i.posthog.com`, the old site's project region) |
 
 A new brand domain is a change of these variables, not of pages.
+
+The guarantee runs for the quote page's months (`QUOTE_GUARANTEE_MONTHS` in `@handy-os/contracts`,
+ruling 140). `src/facts.ts` reads them from there; the city and offer pages' script does not bundle the
+contracts, so it carries the same months in `src/landing/guarantee.ts`, and `src/guarantee.test.ts`
+fails when any built page or script states another guarantee period.
 
 ## How it is served
 

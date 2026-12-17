@@ -102,6 +102,13 @@ export {
   type PartyIdentifier,
 } from './parties';
 export {
+  payerNameLockOf,
+  payerNameOfJob,
+  setPayerName,
+  type PayerName,
+  type PayerNameResult,
+} from './payer-name';
+export {
   addHome,
   addLandlord,
   addressLine,
@@ -109,12 +116,22 @@ export {
   businessOfLandlordLink,
   endTenancy,
   handRepairToLandlord,
+  landlordOwnJobOf,
+  accessTenantOf,
+  letHomesOf,
+  noteAccessTenant,
+  recordTenantAtJobHome,
   repairLandlordStands,
   homesOf,
   issueLandlordLink,
+  issueLandlordLinkUnlessRecent,
+  landlordLinkPrincipal,
+  landlordWithPhone,
   LANDLORD_LINK_DAYS,
+  keepLandlordTag,
   landlordById,
   landlordForPhone,
+  knownLandlordOf,
   LandlordNotFoundError,
   landlordOfLink,
   LandlordRefusedError,
@@ -125,4 +142,20 @@ export {
   type HomeRepair,
   type LiveTenancy,
 } from './homes';
+export {
+  closeLandlordConfirmation,
+  confirmLandlordCode,
+  landlordAwaiting,
+  landlordConfirmationState,
+  refuseTeamNumber,
+  startLandlordConfirmation,
+} from './landlord-confirm';
+export {
+  addNote,
+  notesAbout,
+  NoteSubjectNotFoundError,
+  setAccessNotes,
+  type Note,
+  type NoteSubject,
+} from './notes';
 export { canonicalHash, lockProperties, serviceDedupeKey } from './property-key';

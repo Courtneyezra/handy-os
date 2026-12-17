@@ -13,6 +13,7 @@ import { Muted } from '../ui/chrome';
 import { WorkSkeleton } from '../ui/skeleton';
 import { Empty, Failed } from '../ui/states';
 import { CategoryIcon } from '../quote/CategoryIcon';
+import { dayWords } from '../lib/format';
 import { ukDayOf } from '../quote/format';
 import { visitsOf, WeekStrip, type Visit } from './WeekStrip';
 
@@ -105,6 +106,7 @@ export function AssignedRow({
                 {job.area ? ` · ${job.area}` : ''}
               </p>
             )}
+            {job.agreedOn && <p className="hs-tiny hs-mut">Agreed {dayWords(new Date(job.agreedOn))}</p>}
             {(state === 'booked' || state === 'verifying' || state === 'completed') &&
               job.pay &&
               (job.pay.owedPence > 0 || job.pay.paidPence > 0) && (

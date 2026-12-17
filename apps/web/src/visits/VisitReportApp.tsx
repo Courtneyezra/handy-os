@@ -3,10 +3,11 @@
  * address is the credential.
  */
 import { VISIT_REPORT_API_PATH, VisitReportView } from '@handy-os/contracts';
-import { Body, Button, Card, Chip, Screen, TopBar } from '@handy-os/ui';
+import { Button, Card, Chip, CustomerPage } from '@handy-os/ui';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
+import { VisitRecapCard } from './VisitRecapCard';
 import { dateWords, monthWords, reportStateWords, STATE_TONE } from './words';
 
 export interface VisitReportAppProps {
@@ -29,6 +30,15 @@ function Row({ line }: { line: Line }) {
           <Chip tone={STATE_TONE[line.state]}>{reportStateWords(line)}</Chip>
         </div>
         {line.note && <p>{line.note}</p>}
+        {line.video && (
+          <video
+            src={line.video}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label={`Video of ${line.name}`}
+          />
+        )}
         {line.photos.length > 0 && (
           <div className="hs-report-photos">
             {line.photos.map((photo) => (
@@ -46,13 +56,10 @@ function Row({ line }: { line: Line }) {
 
 function Frame({ children }: { children: ReactNode }) {
   return (
-    <Screen surface="customer" layout="column" style={{ minHeight: '100dvh' }}>
-      <TopBar surface="customer" logo title="Home visit" />
-      <Body className="hs-report">
-        {children}
-        <PrivacyLink />
-      </Body>
-    </Screen>
+    <CustomerPage>
+      {children}
+      <PrivacyLink />
+    </CustomerPage>
   );
 }
 
@@ -96,14 +103,21 @@ function VisitReport({ token, api }: VisitReportAppProps) {
     <Frame>
       <header className="hs-stack">
         <p>
-          <Chip tone="a">Visited {dateWords(view.visitedOn)}</Chip>
+          <Chip tone="s">Visited {dateWords(view.visitedOn)}</Chip>
         </p>
         <h1 className="hs-balance">{view.address}</h1>
         <p>
           Checked by {view.business}.{view.nextVisitDue && ` Next visit: ${monthWords(view.nextVisitDue)}.`}
         </p>
+        {view.upkeep !== null && (
+          <p>
+            <Chip tone="a">Upkeep {view.upkeep} of 5</Chip> How well the home has been kept since the last
+            visit.
+          </p>
+        )}
         {toPrice && <p>We will send you a price for anything marked as needing work.</p>}
       </header>
+      <VisitRecapCard checks={view.checks} />
       <ul aria-label="What was checked" className="hs-stack">
         {view.checks.map((line, index) => (
           <Row key={index} line={line} />

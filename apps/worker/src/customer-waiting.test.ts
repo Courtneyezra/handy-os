@@ -9,7 +9,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
@@ -17,9 +17,10 @@ import {
   receiveMessage,
   sendMessage,
   setConversationControl,
+  setSpamTagFloor,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { systemActor, type QueueJobPayload } from '@handy-os/contracts';
+import { DEFAULT_SPAM_TAG_FLOOR, systemActor, type QueueJobPayload } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -221,6 +222,12 @@ async function skippedIntake(
 }
 
 describe('the stall watch', () => {
+  afterEach(() =>
+    withBusiness(t.db, business, (scope) =>
+      setSpamTagFloor(scope, DEFAULT_SPAM_TAG_FLOOR, systemActor('test')),
+    ),
+  );
+
   it('cards an answer the router read as nobody’s case, once the bound has passed, and only once', async () => {
     nextDay();
     const customer = await openCase();
@@ -598,11 +605,14 @@ describe('the stall watch', () => {
   });
 
   // The fix asked for on 30 Nov 2026: a first message read as not from a customer is never left in
-  // silence, because the reading may be wrong about a real customer.
+  // silence, because the reading may be wrong about a real customer. Spam tagging would take a
+  // supplier_or_spam sender off this path, so it is switched off here by a floor no reading reaches
+  // (a tagged sender is covered in tools/v1/spam-sender.test.ts).
   it.each(['supplier_or_spam', 'handyman_ops', 'recruitment'] as const)(
     'cards a first message the router read as %s, from someone with no open case, once',
     async (intent) => {
       nextDay();
+      await withBusiness(t.db, business, (scope) => setSpamTagFloor(scope, 1, systemActor('test')));
       const phone = mobile();
       const first = await writesIn(phone, 'Saw your van on our road, are you about this week');
       await workDeskQueue(t.db, business, worker(models(() => reading({ intent }))));

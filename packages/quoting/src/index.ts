@@ -113,6 +113,8 @@ export {
   instantPriceLine,
   instantWhenWords,
   NO_DATES_ONLINE,
+  PRIORITY_ONLY_ONLINE,
+  TODAY_ONLY_ONLINE,
   pageDayWords,
   type InstantPageStart,
   type InstantPageStartReader,
@@ -157,6 +159,7 @@ export {
   customerWroteAfter,
   followUpOffersCall,
   followUpUrgencyOf,
+  priceFocusedOf,
   urgencyOfCases,
   houseRulesOf,
   quoteFollowUpsSent,
@@ -165,7 +168,13 @@ export {
   SPOKE_TO_US_SECONDS,
   spokeToUs,
 } from './follow-up-record';
-export { quoteFirstSentAt, quoteQuietness, unbookedQuotesSent, type UnbookedQuote } from './quiet-quotes';
+export {
+  quoteFirstArrival,
+  quoteFirstSentAt,
+  quoteQuietness,
+  unbookedQuotesSent,
+  type UnbookedQuote,
+} from './quiet-quotes';
 export {
   AFTER_PAGE_STEP_MS,
   dayThreeFollowUpDue,
@@ -446,6 +455,7 @@ export {
   type ChargedChoice,
 } from './choice-charge';
 export { flexibleSaleAllowed } from './flexible-sale';
+export { cueKeysOfVersion } from './cue-lines';
 export { priorityPlaces, priorityReachEnds, tierDays, type TierDaysRule } from './date-tiers';
 export {
   DEFAULT_FLEX_CONFIG,
@@ -653,4 +663,4 @@ export {
   editCustomerPrice,
   runCustomerPrice,
 } from './customer-price';
-export { agentGroupOf, pictureWord, readQuoteOutcomes, testsRunning } from './quote-outcomes';
+export { agentGroupOf, pictureWord, pictureWords, readQuoteOutcomes, testsRunning } from './quote-outcomes';

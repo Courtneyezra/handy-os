@@ -1,12 +1,12 @@
 /**
- * One exception, on its own screen. A quote that left the time steps shows the times and nothing
- * priced: the estimate, the limit he may take himself, and what he asks. The same card, with the
- * same actions, sits under that.
+ * One exception in full, on the desk's stage: what the pile's slim card sends him to for a decision
+ * it does not carry. A quote that left the time steps shows the times and nothing priced: the
+ * estimate, the limit he may take himself, and what he asks. The same card, with the same actions,
+ * sits under that.
  */
 import type { OutsideGuardrailsException } from '@handy-os/contracts';
 import { allowedMinutes } from '@handy-os/domain';
 import { useState } from 'react';
-import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { minutesLabel } from '../lib/format';
@@ -40,12 +40,7 @@ export function DeskException({ exceptionId }: { exceptionId: string }) {
   const item = queue.data.items.find((row) => row.id === exceptionId);
   if (!item)
     return said?.exceptionId === exceptionId ? (
-      <div className="hs-stack hs-span">
-        <p>
-          <Link href="/desk">Back to what needs you</Link>
-        </p>
-        <p role="status">{said.words}</p>
-      </div>
+      <p role="status">{said.words}</p>
     ) : (
       <Empty title="That is not on the list" />
     );
@@ -54,9 +49,6 @@ export function DeskException({ exceptionId }: { exceptionId: string }) {
 
   return (
     <div className="hs-stack hs-span">
-      <p>
-        <Link href="/desk">Back to what needs you</Link>
-      </p>
       {times && (
         <section aria-label="The times" className="hs-card hs-times">
           <div>

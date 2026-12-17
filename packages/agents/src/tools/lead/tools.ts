@@ -33,6 +33,8 @@ import {
   type LeadTool,
   parseTenantDaysNote,
   TENANT_DAYS_NOTE,
+  LANDLORD_PAGE_TABS,
+  type LandlordPageTab,
 } from '@handy-os/contracts';
 import {
   BUBBLE_CEILING,
@@ -107,6 +109,8 @@ import type {
   LeadToolDef,
   ToolRun,
 } from './types';
+import { LANDLORD_CHANGE_TOOLS } from './landlord-changes';
+import { landlordBooked, landlordDays, landlordHalves, landlordPence, rosterFor } from './landlord';
 import { linkIsUsable } from './types';
 import { pageSentenceList, pageStartDay, quotePageSentences } from './quote-page';
 import { nameAgain, ownToAnswer, unsureOfVideo, WHO_PRICED_SENTENCE, whoPricedAsked } from './own-to-answer';
@@ -509,6 +513,7 @@ const RE_MEDIA_DECLINED =
 export function photoDue(c: LeadCase): boolean {
   return (
     c.state === 'chat_scoping' &&
+    !c.workElsewhere &&
     !!c.brief.fields.job_type &&
     weHaveReplied(c) &&
     !c.thread.some((m) => m.media.length > 0) &&
@@ -636,6 +641,10 @@ export function scopingQuestionsIn(text: string): string[] {
 /** A name asked without a postcode beside it: no question about the job, and the question budget does not count it. */
 const nameOnlyAsk = (q: string): boolean => asksForName(q) && !/\bpost\s?code\b/i.test(q);
 
+/** The say-back lines `draftLandlordChange` writes (@handy-os/orchestration): a confirmation of their own record, never a question about a job. */
+const RE_LANDLORD_ASK =
+  /^Shall we (?:(?:book|move) the visit |add ".*" to the next visit |note for .* where to find |add this to the list for |file the .* running out on )/i;
+
 /**
  * The questions that count as asked about the job: the budget, the questions waiting on the customer
  * and the one after the postcode. A photo or video request worded as a question is none of them: it is
@@ -647,7 +656,12 @@ export function jobDetailAsks(text: string): string[] {
   // "Shall we update your quote?" is the desk's confirmation, never a question about the job: it does
   // not count against any budget (the captain, HAO-846; Niro's was refused with all 5 spent).
   return questionParts(text).filter(
-    (q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q) && !nameOnlyAsk(q) && !RE_REQUOTE_ASK.test(q),
+    (q) =>
+      !isCallInvitation(q) &&
+      !RE_MEDIA_ASK.test(q) &&
+      !nameOnlyAsk(q) &&
+      !RE_REQUOTE_ASK.test(q) &&
+      !RE_LANDLORD_ASK.test(q),
   );
 }
 
@@ -989,8 +1003,12 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
   const repairs = ctx.leadCase.landlordRepairs ?? [];
   // A landlord is asked which home and told the days its tenant gave: a house number is no time, and
   // those days are not ones we are offering.
-  const unaddressed = repairs
-    .flatMap((repair) => repair.home.split(','))
+  const homeNames = [
+    ...repairs.map((repair) => repair.home),
+    ...(ctx.leadCase.landlord?.homes.map((home) => home.address) ?? []),
+  ];
+  const unaddressed = homeNames
+    .flatMap((home) => home.split(','))
     .map((part) => part.trim())
     .filter((part) => /\d/.test(part) && /\p{L}/u.test(part))
     .reduce(
@@ -1044,7 +1062,11 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     );
   if (repeated) return repeated[0];
   const tenantDays = repairs.flatMap((repair) => repair.days);
-  const dates = [...ctx.state.slots.map((s) => s.date), ...tenantDays.map((d) => d.day)];
+  const dates = [
+    ...ctx.state.slots.map((s) => s.date),
+    ...tenantDays.map((d) => d.day),
+    ...landlordDays(ctx.leadCase.landlord),
+  ];
   const allowed = new Set(dates);
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/London',
@@ -1105,7 +1127,11 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     ['am', 'mornings?'],
     ['pm', 'afternoons?'],
   ] as const)
-    if (tenantDays.some((d) => d.slot === null || d.slot === half))
+    if (
+      [...tenantDays, ...landlordHalves(ctx.leadCase.landlord)].some(
+        (d) => d.slot === null || d.slot === half,
+      )
+    )
       remaining = remaining.replace(new RegExp(`\\b${word}\\b`, 'g'), '');
   const weekdays = new Set(dates.map(weekdayOf));
   remaining = remaining.replace(
@@ -2075,7 +2101,15 @@ const stageReply: (
         ]),
       )
       .join(' ');
-    const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
+    // A change asked about is said back in the line code wrote, whole: the yes is to those words, so
+    // nothing in them is a claim of the model's to check.
+    const asking = ctx.effects.find((e) => e.kind === 'landlord_ask')?.line;
+    if (asking && !text.includes(asking))
+      return refuse(
+        `the reply must carry this line word for word, so that their yes is to what will be done: ${asking}`,
+      );
+    const linkless = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
+    const checked = asking ? linkless.replaceAll(asking, '') : linkless;
     const reading = safety ? null : namesReading(checked);
     if (reading)
       return refuse(
@@ -2108,7 +2142,11 @@ const stageReply: (
     const amountCheck = lineAmounts.reduce((rest, clause) => rest.replace(clause, ''), checked);
     // A figure the customer typed is theirs to be given back (HAO-681: "We hear you on the £600" was
     // refused); only a figure of ours is a price.
-    const theirs = new Set(c.thread.filter((m) => m.from === 'customer').flatMap((m) => figuresIn(m.text)));
+    // A landlord's own record is a source too: its sums are said as it holds them.
+    const theirs = new Set([
+      ...c.thread.filter((m) => m.from === 'customer').flatMap((m) => figuresIn(m.text)),
+      ...landlordPence(c.landlord),
+    ]);
     if (figuresIn(amountCheck).some((pence) => !theirs.has(pence)))
       return refusePrice(
         `no price: totals, deposits, balances and splits use the exact paymentSentence returned by read_quote; a line price must name the matching current quote line`,
@@ -2147,7 +2185,9 @@ const stageReply: (
       );
     // A booking, an acceptance or a payment happens on the quote page, never in a message (ruling 12:
     // "picker for booking"): it is said only once the case holds it, and a refund never.
-    const claimed = safety ? null : unsupportedStateClaim(checked, caseStanding(c));
+    const stated = safety ? null : unsupportedStateClaim(checked, caseStanding(c));
+    // "Your visit is booked" is true of a landlord whose record holds the booking.
+    const claimed = stated?.kind === 'booking' && landlordBooked(c.landlord) ? null : stated;
     if (claimed)
       return refuse(
         claimed.kind === 'refund'
@@ -2157,7 +2197,10 @@ const stageReply: (
     // Only the handyman who accepted the job is named to the customer (ruling 276): an open offer
     // is not an acceptance, so nobody offered it is named, and nobody at all before he accepts.
     const roster = ctx.ports.handymen ? await ctx.ports.handymen() : null;
-    const named = roster ? unacceptedHandymanNamed(text, roster) : null;
+    // A street in the line said back may share a handyman's name: those words are code's.
+    const named = roster
+      ? unacceptedHandymanNamed(asking ? text.replaceAll(asking, '') : text, rosterFor(roster, c))
+      : null;
     if (named)
       return refuse(
         roster!.accepted
@@ -2363,7 +2406,9 @@ const stageReply: (
         `"${nameAsk}": the name is asked once, beside the postcode in the same one question (for example "What's the postcode for the job, and what name should we put the quote under?"); on its own only once the postcode is in and scoping needs nothing more, in a reply that asks nothing else`,
       );
     const stillNeeded =
-      postcodeAsk && c.state === 'chat_scoping' && ctx.trigger !== 'scoped' ? scopingStillNeeded(c) : [];
+      postcodeAsk && c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && !c.workElsewhere
+        ? scopingStillNeeded(c)
+        : [];
     if (stillNeeded.length)
       return refuse(
         c.questionsAsked >= caseQuestionBudget(c, ctx.config)
@@ -2398,6 +2443,7 @@ const stageReply: (
         !RE_MEDIA_ASK.test(q) &&
         !nameOnlyAsk(q) &&
         !RE_REQUOTE_ASK.test(q) &&
+        !RE_LANDLORD_ASK.test(q) &&
         (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
     );
     if (budgeted.length && c.questionsAsked + budgeted.length > budget && c.addedWork) {
@@ -2609,6 +2655,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
           booked: 'scheduled',
           post_job: 'done',
           not_serviceable: 'not_serviceable',
+          landlord: 'enquiry',
         } as const
       )[c.state];
     const to = args.to_stage === 'ready' ? 'scoping' : 'not_serviceable';
@@ -2685,7 +2732,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
 const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
   name: 'read_quote',
   description:
-    "Read the case's own quote: its lines, each with the customer's own answer on it (accepted, declined or unanswered), and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. It returns page, what their quote page shows (instant, guide or full, its date options, the pay-in-full saving), and pageSentences, the page's own sentences about its dates, guarantee, fixed price, and pay-in-full saving: say what their page offers only in those sentences, verbatim, and never name an option the page does not show. When they ask who or what priced the quote it also returns pricedBySentence, the only words that may answer that (null when the quote does not say). Only once the contact is proven, and only this case's quote.",
+    "Read the case's own quote: its lines, each with the customer's own answer on it (accepted, declined or unanswered), and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts (once they have paid, what they were charged, have paid and have left to pay). A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. It returns page, what their quote page shows (instant, guide or full, its date options, the pay-in-full saving), and pageSentences, the page's own sentences about its dates, guarantee, fixed price, and pay-in-full saving: say what their page offers only in those sentences, verbatim, and never name an option the page does not show. When they ask who or what priced the quote it also returns pricedBySentence, the only words that may answer that (null when the quote does not say). Only once the contact is proven, and only this case's quote.",
   input: z.strictObject({ quote_ref: z.string().nullable() }),
   precondition: 'contact_identity',
   async run(args, ctx) {
@@ -2729,17 +2776,25 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     if (summary.status === 'draft') return refuse('an unapproved draft cannot be read back; flag it for Ben');
     ctx.state.quoteLines = summary.lines.map(({ label, pence }) => ({ label, pence }));
     // The version's total and deposit are for every line as it was sent. Once the customer has left
-    // a line out they are no longer what they pay, so neither figure is handed over or may be said.
+    // a line out, or has paid, they are no longer what they pay, so neither figure is handed over or
+    // may be said; once they have paid, what they were charged is.
+    const { paid } = summary;
     const leftOut = summary.lines.some((l) => l.status === 'declined');
+    const versionFigures = !paid && !leftOut;
     ctx.state.quotePence = [];
     ctx.state.quotePence.push(
       ...summary.lines.map((l) => l.pence),
-      ...(leftOut ? [] : [summary.totalPence]),
-      ...(!leftOut && summary.depositPence !== null ? [summary.depositPence] : []),
+      ...(paid ? [paid.totalPence, paid.paidPence, paid.balancePence] : []),
+      ...(versionFigures ? [summary.totalPence] : []),
+      ...(versionFigures && summary.depositPence !== null ? [summary.depositPence] : []),
     );
     const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
-    const paymentSentence =
-      leftOut || summary.depositPence === null
+    // "Paid", never "deposit": a customer who paid in full and then added an option has a balance too.
+    const paymentSentence = paid
+      ? paid.balancePence > 0
+        ? `Your total is ${pounds(paid.totalPence)}: you have paid ${pounds(paid.paidPence)}, and the balance of ${pounds(paid.balancePence)} is left to pay.`
+        : `Your total is ${pounds(paid.totalPence)}, which you have paid in full.`
+      : !versionFigures || summary.depositPence === null
         ? null
         : `Your quote total is ${pounds(summary.totalPence)}, with a deposit of ${pounds(summary.depositPence)} and a balance of ${pounds(summary.totalPence - summary.depositPence)}.`;
     ctx.state.quotePaymentSentence = paymentSentence;
@@ -2765,7 +2820,15 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
             // The quote message named the earliest start already (scenario 204's live run on main, 6
             // Dec 2026: "am I booked in?" got it again as a bubble of its own beside the link).
             ' Send pageSentences.dates only when they ask when it can be done, inside the bubble that answers them; asked whether they are booked, say how booking works without it.'
-          : " Their page is Handy's fixed price with no dates to book online yet (pageSentences.dates): name no day, date or time frame, and when they want to book, flag_human with customer_request so Ben finds them a day. It has no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)."
+          : pageSentences?.priority || pageSentences?.today
+            ? // Its only days are Priority's (exception 12e9e3d0, 9 Dec 2026): the page books them, so
+              // Ben has no day to find unless they turn that down.
+              " Their page is Handy's fixed price with no day to pick just now, only at Priority's price: when it is done is only what pageSentences.dates says. When they ask when it can be done, say it is urgent or want to book, send pageSentences.dates word for word and name no day for it: they book it on their link, with no day for Ben to find." +
+              (pageSentences.flexible
+                ? ' Its savings are Let us pick and paying in full (pageSentences.payInFull): only when they ask for something cheaper or say any day suits, send pageSentences.flexible word for word, and name no day for it.'
+                : ' It has no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull).') +
+              ' Only when they say none of that suits them, flag_human with customer_request so Ben finds them another day, and promise no day or time.'
+            : " Their page is Handy's fixed price with no dates to book online yet (pageSentences.dates): name no day, date or time frame, and when they want to book, flag_human with customer_request so Ben finds them a day. It has no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)."
         : summary.page.kind === 'guide'
           ? " Their page is Handy's guide, with no price to book: name no date option and no saving."
           : summary.page.dateOptions.some((t) => t === 'flex' || t === 'relax')
@@ -2774,7 +2837,19 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
       : ' What their page offers was not read: name no date option and no saving.';
     ctx.state.quoteLink = summary.link;
     // Who priced it is handed over only when they ask: the chat says AI to nobody who has not.
-    const { pricedBy, ...shown } = summary;
+    const { pricedBy, ...read } = summary;
+    // Blanked before any branch returns: the expired and no-day reads return ahead of the left-out one,
+    // and would otherwise hand over a total and deposit that still count the line left out, or that a
+    // customer who has paid was not charged.
+    const shown = versionFigures ? read : { ...read, totalPence: null, depositPence: null };
+    // Once they have paid for the lines they kept, paymentSentence states that total, so the note that
+    // there is none to state is for an unpaid quote only.
+    const leftOutNote =
+      leftOut && !paid
+        ? ' The customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, and a line price only for its own line.'
+        : '';
+    // An expired link offers nothing to pay until it is refreshed, so only a live one is said to show it.
+    const leftOutLinkNote = leftOutNote ? `${leftOutNote} Say their link shows what there is to pay.` : '';
     const asked = whoPricedAsked(ctx.leadCase);
     const pricedBySentence = asked && pricedBy ? WHO_PRICED_SENTENCE[pricedBy] : null;
     ctx.state.pricedBySentence = pricedBySentence;
@@ -2782,7 +2857,11 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     const pendingNote = quote.updatePending
       ? ' The work they added is not on this quote until they say yes to updating it: this link shows the quote without it, so send it only if they ask for it, and never say the price stands.'
       : '';
+    const paidNote = paid
+      ? ' They have paid for this quote: paymentSentence says what they were charged, have paid and have left to pay.'
+      : '';
     const pricedNote =
+      paidNote +
       pendingNote +
       (!asked
         ? ''
@@ -2801,7 +2880,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
           summary.expired.canRefresh
             ? 'the quote has expired: the link shows a button that gives them a fresh quote, which they can then book; tell them to tap it and send the link; this needs nothing from Ben'
             : 'the quote has expired and has already been refreshed once: say we will sort a fresh one and flag it for Ben to reissue'
-        }.${pricedNote}`,
+        }.${leftOutNote}${pricedNote}`,
       });
     if (summary.picker === 'no_days')
       return ok({
@@ -2809,17 +2888,15 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         ...priced,
         paymentSentence,
         ...(pageSentences ? { pageSentences } : {}),
-        note: `the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we'll message them when one opens, and name no day, date or time frame (not even a usual lead time); this alone needs nothing from Ben.${pricedNote}`,
+        note: `the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we'll message them when one opens, and name no day, date or time frame (not even a usual lead time); this alone needs nothing from Ben.${leftOutLinkNote}${pricedNote}`,
       });
-    if (leftOut)
+    if (leftOut && !paid)
       return ok({
         ...shown,
         ...priced,
-        totalPence: null,
-        depositPence: null,
         paymentSentence,
         ...(pageSentences ? { pageSentences } : {}),
-        note: `the customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, a line price only for its own line, and that their link shows what there is to pay.${pageNote}${heldNote}${pricedNote}`,
+        note: `${leftOutLinkNote}${pageNote}${heldNote}${pricedNote}`.trim(),
       });
     return ok({
       ...shown,
@@ -2916,7 +2993,7 @@ const FLAG_REASONS = [
 const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   name: 'flag_human',
   description:
-    'Note a side matter in Ben’s activity list without stopping the conversation: it holds nothing, nobody writes to the customer because of it, and your reply is still theirs. new_job opens a separate case for new work only once this job is done; fact_not_approved puts a business question the knowledge base cannot answer on the knowledge-gaps list; question_for_ben, customer_request, media_review, safety and other are notes. Note only what Ben should know, never your own next step (asking for the postcode, a photo, a video or a detail is your reply’s job).',
+    'Note a side matter in Ben’s activity list without stopping the conversation: it holds nothing, nobody writes to the customer because of it, and your reply is still theirs. new_job opens a separate case for new work, once this job is done or from a landlord’s questions about their homes; fact_not_approved puts a business question the knowledge base cannot answer on the knowledge-gaps list; question_for_ben, customer_request, media_review, safety and other are notes. Note only what Ben should know, never your own next step (asking for the postcode, a photo, a video or a detail is your reply’s job).',
   input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);
@@ -2948,7 +3025,8 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
       );
     }
     // Every job a customer lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026).
-    if (args.reason === 'new_job' && ctx.leadCase.state !== 'post_job')
+    // A landlord's account conversation is no job, so work they ask for there is a case of its own.
+    if (args.reason === 'new_job' && !['post_job', 'landlord'].includes(ctx.leadCase.state))
       return refuse(
         ctx.leadCase.state === 'chat_scoping' || ctx.leadCase.state === 'ready'
           ? 'every job the customer lists stays on this case, one visit and one quote: add it to job_type with update_brief (several jobs separated by semicolons, category odd_jobs when they differ) and keep scoping'
@@ -3025,6 +3103,23 @@ const escalate: LeadToolDef<{
 /** What a tenant is told once a request that can wait is on their landlord's list. */
 export const WISH_KEPT_LINE = "I've put that on your landlord's list.";
 
+const sendHomesLink: LeadToolDef<{ tab: LandlordPageTab; property_id: string }> = {
+  name: 'send_homes_link',
+  description:
+    "Send the landlord a fresh private link to their own page, as a message of its own to their phone after your reply. tab is the part they need: home, repairs, visits, plan, or papers for one home's papers, where property_id is that home's id and is otherwise an empty string. You never see or write the link: say in your reply that it follows in a separate message.",
+  input: z.strictObject({ tab: z.enum(LANDLORD_PAGE_TABS), property_id: z.string() }),
+  run(args, ctx) {
+    const homes = ctx.leadCase.landlord?.homes;
+    if (!homes) return refuse('only a landlord writing from their own number or address has a page to send');
+    if (args.property_id && !homes.some((h) => h.propertyId === args.property_id))
+      return refuse('property_id is the id of one of their homes, or an empty string');
+    if (ctx.effects.some((e) => e.kind === 'homes_link'))
+      return refuse('their link is already being sent after this reply');
+    ctx.effects.push({ kind: 'homes_link', tab: args.tab, propertyId: args.property_id || null });
+    return ok({ link: 'sent as its own message to their phone after your reply' });
+  },
+};
+
 const HOME_ISSUE_KINDS_ASKED = ['sorted', 'wish', 'returned'] as const;
 
 const recordHomeIssue: LeadToolDef<{
@@ -3100,6 +3195,65 @@ const recordHomeIssue: LeadToolDef<{
   },
 };
 
+const QUOTE_NAME_WHOSE = ['mine', 'someone_elses'] as const;
+
+/** What the customer is told when a name cannot go on the quote: the quote and its link stand as they are. */
+const QUOTE_NAME_REFUSALS: Readonly<Record<string, string>> = {
+  tenant_repair:
+    "this repair's quote is their landlord's, so no name goes on it from here: say we have noted it and the landlord's link stands as it is",
+  invoiced:
+    'the invoice has already been issued with the name it carries, so it cannot change from here: say we have noted it and that Ben can look at it',
+  not_a_name: 'that is not a name: ask what name to put on the quote',
+  not_found: 'there is no job to put it on yet',
+};
+
+const setQuoteName: LeadToolDef<{
+  name: string;
+  whose: (typeof QUOTE_NAME_WHOSE)[number];
+  organisation: boolean;
+  evidence: number;
+}> = {
+  name: 'set_quote_name',
+  description:
+    "Change the name on the customer's quote, when they ask for it (to share it with the owner, a partner or a company). name is exactly as they typed it, evidence the number of their message that gives it. whose is mine when it is their own name (it replaces the name we hold for them) and someone_elses for anyone else's (it becomes the name the quote page greets and the invoice prints; we still talk to the customer, and their own name stays theirs). organisation is true for a company, false for a person. Never ask whose name it is: a name that is not theirs is someone else's. Say it is done only when this returns changed or kept, and point them to the same link they already have, in a sentence of your own: the link does not change.",
+  input: z.strictObject({
+    name: z.string(),
+    whose: z.enum(QUOTE_NAME_WHOSE),
+    organisation: z.boolean(),
+    evidence: z.number().int().positive(),
+  }),
+  precondition: 'contact_identity',
+  async run(args, ctx) {
+    const name = knownName(args.name);
+    if (!name || name.length > 120 || RE_CONTACT_DETAIL.test(name))
+      return refuse('name: the name as the customer typed it, never a placeholder, a number or an address');
+    const source = ctx.leadCase.thread.find((m) => m.n === args.evidence);
+    if (!source || (source.from !== 'customer' && source.from !== 'call'))
+      return refuse('evidence: cite a message the customer said or a call heard, never one of ours');
+    if (!source.text.toLowerCase().includes(name.toLowerCase()))
+      return refuse('name: the cited message must contain the name exactly as typed');
+    if (!ctx.leadCase.quote || !ctx.leadCase.jobId)
+      return refuse(
+        'there is no quote yet: a name asked for before it is quoted is recorded with update_brief',
+      );
+    if (ctx.leadCase.tenantRepair) return refuse(QUOTE_NAME_REFUSALS.tenant_repair!);
+    if (args.whose === 'mine') {
+      ctx.effects.push({ kind: 'customer_name', name });
+      return ok({
+        kept: 'their own name',
+        note: 'say it is done and point them to the same link they already have; the quote page greets by it',
+      });
+    }
+    if (!ctx.ports.nameQuote) return refuse('no name can be put on a quote on this desk');
+    const done = await ctx.ports.nameQuote({ name, organisation: args.organisation });
+    if (!done.ok) return refuse(QUOTE_NAME_REFUSALS[done.reason] ?? QUOTE_NAME_REFUSALS.not_a_name!);
+    return ok({
+      changed: done.changed,
+      note: 'say it is done and point them to the same link they already have, in a sentence of your own: it shows the new name now and needs no new link. We still write to them as before',
+    });
+  },
+};
+
 /** Every lead tool, by name. */
 export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
   update_brief: updateBrief,
@@ -3115,4 +3269,7 @@ export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
   flag_human: flagHuman,
   escalate,
   record_home_issue: recordHomeIssue,
+  send_homes_link: sendHomesLink,
+  set_quote_name: setQuoteName,
+  ...LANDLORD_CHANGE_TOOLS,
 } as unknown as Readonly<Record<LeadTool, LeadToolDef<never>>>;

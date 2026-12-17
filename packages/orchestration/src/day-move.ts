@@ -26,9 +26,17 @@ import {
   type SendResult,
 } from '@handy-os/comms';
 import { quoteLinkPath, systemActor, type QueueJobPayload } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  isTenantsRepair,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { raiseBookingChange, raiseDateClash } from '@handy-os/desk';
 import { loadPaidCheckout } from '@handy-os/money';
+import { isJobOpen } from './assignments';
 import { askForAnotherDayAutomatically, JobMoveRefusedError } from './job-move';
 import { rehomeClaimHold } from './picks';
 import { createQuoteLink, loadQuoteForJob } from '@handy-os/quoting';
@@ -42,14 +50,17 @@ export type DayMoveOutcome =
   | { outcome: 'sent'; send: SendResult }
   | { outcome: 'not_sent'; send: SendResult }
   | { outcome: 'carded'; reason: string }
-  | { outcome: 'skipped'; reason: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' };
+  | {
+      outcome: 'skipped';
+      reason: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' | 'job_over';
+    };
 
 type Prepared =
-  | { skip: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' }
+  | { skip: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' | 'job_over' }
   | { carded: string }
   | { customerPartyId: string; url: string; bookingId: string; round: number | null };
 
-const { jobs, turns } = schema;
+const { conversations, jobs, turns } = schema;
 
 /** The link to the quote page's date picker: the public origin, or the app's own. */
 export async function pickerUrl(
@@ -69,11 +80,21 @@ export async function runDayMove(
 ): Promise<DayMoveOutcome> {
   const { now } = deps;
   const prepared: Prepared = await withBusiness(db, context, async (scope) => {
+    // Locked as the desk's cancel locks it (`lockJobRow`), so a move is prepared either before the
+    // cancel, which then clears it, or after it, when the job is over.
     const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
+      .select({
+        customerPartyId: jobs.customerPartyId,
+        tenantPicksAt: jobs.tenantPicksAt,
+        stage: jobs.stage,
+        closedAt: jobs.closedAt,
+      })
       .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, work.jobId)));
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, work.jobId)))
+      .for('no key update');
     if (!job) return { skip: 'no_job' };
+    // A job cancelled or finished since this was queued has no day to move, and nobody to ask.
+    if (!isJobOpen(job)) return { skip: 'job_over' };
     const booking = await loadJobBooking(scope, work.jobId);
     if (work.reason === 'date_clash') {
       if (booking && booking.id === work.subjectId && booking.status === 'held') {
@@ -101,8 +122,21 @@ export async function runDayMove(
       }
       return { carded: why };
     };
-    // The date picker is on the landlord's quote page, and the day is the tenant's: Ben arranges it.
-    if (job.tenantPartyId) return card('tenants_repair');
+    // The date picker is on the landlord's quote page: where the day is the tenant's, Ben arranges it.
+    // A landlord's own job whose day they picked stays theirs to move, though its tenant is noted.
+    const [asker] =
+      work.reason === 'date_clash'
+        ? []
+        : await scope.tx
+            .select({ partyId: conversations.partyId })
+            .from(turns)
+            .innerJoin(
+              conversations,
+              and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+            )
+            .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, work.subjectId)));
+    if (job.tenantPicksAt || (await isTenantsRepair(scope, work.jobId, asker?.partyId)))
+      return card('tenants_repair');
     if (!deps.gate) return card('notices_not_configured');
     if (work.reason === 'date_clash') {
       try {

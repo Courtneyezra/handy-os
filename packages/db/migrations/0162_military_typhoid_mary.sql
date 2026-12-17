@@ -1,0 +1,2 @@
+ALTER TABLE "state_config" DROP CONSTRAINT "state_config_state_check";--> statement-breakpoint
+ALTER TABLE "state_config" ADD CONSTRAINT "state_config_state_check" CHECK ("state_config"."state" in ('chat_scoping', 'ready', 'quoted', 'booked', 'post_job', 'not_serviceable', 'landlord'));

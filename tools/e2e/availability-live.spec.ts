@@ -1,19 +1,24 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 
 const evidence = process.env.HANDY_TEST_EVIDENCE ?? 'test-results/availability-evidence';
 test.beforeAll(() => mkdir(evidence, { recursive: true }));
+
+/** Ben's way to a handyman's working days on a phone: Team, the handyman, his Details, Working days. */
+async function openWorkingDays(page: Page, name: string) {
+  await page.goto('/desk/team');
+  await page.getByRole('region', { name: 'Handymen' }).getByRole('button', { name }).click();
+  await page.getByRole('tab', { name: 'Details', exact: true }).click();
+  await page.getByRole('link', { name: /^Working days/ }).click();
+  await expect(page).toHaveURL(/\/desk\/team\/[^/]+\/days$/);
+}
+
 test('Ben opens a handyman’s calendar and taps a day through morning, afternoon, off and back to a full day', async ({
   page,
 }) => {
   await page.goto('/');
   await page.evaluate(() => localStorage.setItem('iphone-person', 'operator'));
-  await page.goto('/desk/handymen');
-  await page
-    .getByRole('listitem')
-    .filter({ hasText: 'Diary Example' })
-    .getByRole('link', { name: /Working days/i })
-    .click();
+  await openWorkingDays(page, 'Diary Example');
   const calendar = page.getByRole('list', { name: 'Calendar' });
   await expect(calendar).toBeVisible();
   // The clock is Wednesday 7 October: Monday is gone and cannot be changed.
@@ -49,12 +54,7 @@ test('a date closed after the quote opens is refused at checkout, then a restore
   const quotePath = `/public/v1/quotes/${fixture.availabilityQuote.token}`;
   await page.goto('/');
   await page.evaluate(() => localStorage.setItem('iphone-person', 'operator'));
-  await page.goto('/desk/handymen');
-  await page
-    .getByRole('listitem')
-    .filter({ hasText: 'Diary Example' })
-    .getByRole('link', { name: /Working days/ })
-    .click();
+  await openWorkingDays(page, 'Diary Example');
   const partyId = page.url().split('/').at(-2);
   const path = `/v1/handymen/${partyId}/availability`;
   const headers = { authorization: 'Bearer operator', 'x-handy-business': fixture.businessId };

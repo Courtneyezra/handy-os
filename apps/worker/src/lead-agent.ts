@@ -8,7 +8,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { gate } from '@handy-os/domain';
-import { loadPaidCheckout, sumPence } from '@handy-os/money';
+import { loadPaidCheckout } from '@handy-os/money';
 import {
   gateBriefOf,
   leadCaseOf,
@@ -26,13 +26,20 @@ import {
 import {
   GATE_TAXONOMY,
   KNOWLEDGE_BASE_SEED,
+  LANDLORD_LINK_PAGE_PARAM,
   QUOTE_GUARANTEE_MONTHS,
+  landlordPagePath,
   outOfAreaWords,
   systemActor,
   type LeadState,
-  type PricedLine,
 } from '@handy-os/contracts';
-import { deskEmailFor, refusedMobile, type Providers } from '@handy-os/comms';
+import {
+  deskEmailFor,
+  landlordFormUrl,
+  refusedMobile,
+  sendLandlordLink,
+  type Providers,
+} from '@handy-os/comms';
 import {
   schema,
   withBusiness,
@@ -40,6 +47,7 @@ import {
   type BusinessScope,
   type Database,
   isTenantsRepair,
+  notLandlordJoin,
 } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -69,11 +77,13 @@ import {
   JobStageRefusedError,
   transitionJobStage,
   noteBookableDates,
+  noteLetHomeWork,
 } from '@handy-os/desk';
 import {
   instantPageFlexible,
   instantPagePriority,
   instantPageStart,
+  instantPageWhen,
   instantPageToday,
   nobodyEligible,
   quotePicksView,
@@ -81,7 +91,7 @@ import {
   recordHomeIssue,
   reopenSortedIssue,
   startQuoteWait,
-  hasAcceptedExtraWork,
+  paidJobMoney,
 } from '@handy-os/orchestration';
 import {
   flexOptionsOf,
@@ -107,8 +117,6 @@ import {
   offerKeyOfJob,
   readLiveOffer,
   tagJobWithOffer,
-  addedAfterBooking,
-  isFixedPriceCoverLine,
 } from '@handy-os/quoting';
 import {
   diaryMinutes,
@@ -118,8 +126,16 @@ import {
   ukDay,
   addDays,
   weekdayOf,
+  priorityWithheldOn,
 } from '@handy-os/scheduling';
-import { confirmPartyName } from '@handy-os/identity';
+import {
+  confirmPartyName,
+  issueLandlordLink,
+  knownLandlordOf,
+  payerNameLockOf,
+  payerNameOfJob,
+  setPayerName,
+} from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql, type AnyColumn } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
@@ -129,6 +145,7 @@ import {
 } from './dbos/lead-nudges';
 import type { Desk } from '@handy-os/agents';
 import { syncControl } from './desk-intake';
+import { landlordChangePorts, type LandlordChatDeps } from './landlord-chat';
 import { deskInputGuard } from './desk-currentness';
 
 /**
@@ -155,6 +172,15 @@ function syncOnce(db: Database, context: BusinessContext): Promise<void> {
   return done;
 }
 
+/** Who a case is with: a landlord reads their own job's price, a tenant noted on it for the visit does not. */
+async function partyOfCase(scope: BusinessScope, caseId: string): Promise<string | undefined> {
+  const [owner] = await scope.tx
+    .select({ partyId: schema.caseFiles.partyId })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, caseId)));
+  return owner?.partyId;
+}
+
 /** The case's quote, read back as the agent may say it: lines, total and deposit; figures are read, never written. */
 async function readQuote(
   db: Database,
@@ -163,14 +189,17 @@ async function readQuote(
   now: Date,
   /** The reader is the landlord who pays for this repair. */
   asItsLandlord = false,
+  caseId = '',
 ): Promise<QuoteSummary | null> {
   return withBusiness(db, context, async (scope) => {
     const [quote] = await scope.tx
       .select({ jobId: schema.quotes.jobId })
       .from(schema.quotes)
       .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.id, quoteId)));
+    if (!quote) return null;
     // A tenant's repair is the landlord's to read: nothing of it, figure or link, reaches another chat.
-    if (!quote || (!asItsLandlord && (await isTenantsRepair(scope, quote.jobId)))) return null;
+    if (!asItsLandlord && (await isTenantsRepair(scope, quote.jobId, await partyOfCase(scope, caseId))))
+      return null;
     const job = await loadQuoteForJob(scope, quote.jobId);
     const sent = job ? await lastSentQuote(scope, job.quoteId) : null;
     if (!sent) return null;
@@ -230,19 +259,16 @@ async function readQuote(
       );
     // The total and deposit the page opens at, with the £50 step, so the desk never says a different price.
     const shown = await shownPrice(scope, version);
-    // A job paid while the guarantee line was still charged keeps it on its checkout and invoice, so
-    // the desk states what she was charged, as her page does: the checkout's lines and the options
-    // added after booking, until extra work is accepted and the page shows the job as it now stands.
-    const paid = await loadPaidCheckout(scope, quote.jobId);
-    const charged =
-      paid &&
-      (paid.lines as PricedLine[]).some(isFixedPriceCoverLine) &&
-      !(await hasAcceptedExtraWork(scope, quote.jobId))
-        ? [
-            ...(paid.lines as PricedLine[]),
-            ...addedAfterBooking((await loadQuoteVersion(scope, paid.quoteVersionId)) ?? version),
-          ]
-        : null;
+    // Once she has paid, the money is what her invoice holds (her tier, the pay-in-full saving, what
+    // she added after booking, any fee, accepted extra work), read as her page reads it.
+    const checkout = await loadPaidCheckout(scope, quote.jobId);
+    const paid = checkout
+      ? await paidJobMoney(scope, {
+          jobId: quote.jobId,
+          invoiceId: checkout.invoiceId!,
+          standing: job?.current?.status === 'approved' ? job.current : null,
+        })
+      : null;
     const page = await quotePageFacts(scope, quote.jobId, version, now);
     const booking = await loadJobBooking(scope, quote.jobId);
     const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
@@ -309,8 +335,13 @@ async function readQuote(
             : [];
         }),
       ],
-      totalPence: charged ? sumPence(charged.map((line) => line.grossPence)) : shown.totalPence,
-      depositPence: charged ? paid!.amountPence : shown.depositPence,
+      totalPence: shown.totalPence,
+      depositPence: shown.depositPence,
+      ...(paid
+        ? {
+            paid: { totalPence: paid.totalPence, paidPence: paid.paidPence, balancePence: paid.balancePence },
+          }
+        : {}),
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
       ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
       ...(lock.state === 'live' && lock.lockedUntil ? { heldUntil: lock.lockedUntil.toISOString() } : {}),
@@ -356,8 +387,12 @@ async function quotePageFacts(
     };
   }
   // The tiers the page offers (apps/api's `tiersOnPage`): Priority only with a day in its reach.
+  const withheld = await priorityWithheldOn(
+    scope,
+    version.lines.filter((line) => line.status !== 'declined'),
+  );
   const tiers = (flexOptionsOf(version.flexOptions)?.tiers ?? []).filter(
-    (tier) => !tier.premium || tier.days.length > 0,
+    (tier) => !tier.premium || (!withheld && tier.days.length > 0),
   );
   return {
     kind: 'full',
@@ -487,8 +522,42 @@ export function leadAgentFor(
    * quote goes by its queued send and the turn's reply goes as written.
    */
   quoteDelivery?: { providers: Providers; publicSiteOrigin?: string; compose?: QuoteMessageComposer },
+  /** The gate a landlord's private link leaves by. Absent, none is sent. */
+  links?: { providers: Providers; publicSiteOrigin?: string },
+  /** How a landlord's papers are fetched and read. */
+  papers: LandlordChatDeps = {},
 ): LeadDeskDeps {
   return {
+    ...(links
+      ? {
+          async sendHomesLink(_file, { partyId, tab, propertyId }) {
+            const url = await withBusiness(db, context, async (scope) => {
+              await assertCurrent?.(scope);
+              const landlord = await knownLandlordOf(scope, partyId);
+              if (!landlord) return null;
+              const link = await issueLandlordLink(scope, {
+                landlordId: landlord.landlordId,
+                by: systemActor('lead'),
+                now: now(),
+              });
+              const page = await landlordFormUrl(scope, link.token, links.publicSiteOrigin);
+              const to = new URLSearchParams({
+                [LANDLORD_LINK_PAGE_PARAM]: landlordPagePath(tab, propertyId),
+              });
+              return page && `${page}?${to}`;
+            });
+            if (!url) throw new Error('no address to build their link from');
+            const sent = await sendLandlordLink(
+              db,
+              context,
+              { partyId, url },
+              { providers: links.providers, now, whatsappInWindow: true },
+            );
+            if (sent.outcome !== 'sent')
+              throw new Error(sent.outcome === 'refused' ? sent.reason : sent.outcome);
+          },
+        }
+      : {}),
     ...(nudges
       ? {
           nudges: {
@@ -714,7 +783,9 @@ export function leadAgentFor(
             )
           : null;
         const checking = !!quote && !sent && (await jobAwaitsReview(scope, jobId));
-        const tenantsRepair = await isTenantsRepair(scope, jobId);
+        const tenantsRepair = await isTenantsRepair(scope, jobId, owner.partyId);
+        const payer = quote && !tenantsRepair ? await payerNameOfJob(scope, jobId) : null;
+        const nameLocked = quote && !tenantsRepair ? await payerNameLockOf(scope, jobId) : null;
         return {
           ...leadCase,
           state,
@@ -729,6 +800,9 @@ export function leadAgentFor(
                   ? { link: link.standing }
                   : {}),
                 ...(revising && sent ? { revising: true } : {}),
+                ...(payer || nameLocked
+                  ? { nameOnQuote: { name: payer?.name ?? '', ...(nameLocked ? { locked: true } : {}) } }
+                  : {}),
                 ...(checking ? { checking: true as const } : {}),
               }
             : leadCase.quote,
@@ -737,6 +811,7 @@ export function leadAgentFor(
     },
     ports(file, c): LeadPorts {
       return {
+        landlordChanges: landlordChangePorts(db, context, file.id, now, papers),
         serviceArea: (postcode) => withBusiness(db, context, (scope) => isInServiceArea(scope, postcode)),
         outOfAreaLine: (postcode) =>
           withBusiness(db, context, async (scope) => {
@@ -765,13 +840,16 @@ export function leadAgentFor(
         quoteWait: async ({ versionId, covered }) =>
           c.jobId
             ? withBusiness(db, context, async (scope) =>
-                (await isTenantsRepair(scope, c.jobId!))
+                (await isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id)))
                   ? null
                   : quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
               )
             : null,
         tenantsRepair: async () =>
-          !!c.jobId && withBusiness(db, context, (scope) => isTenantsRepair(scope, c.jobId!)),
+          !!c.jobId &&
+          withBusiness(db, context, async (scope) =>
+            isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id)),
+          ),
         // The approved quote that has not gone, sent now as the turn's reply through the one
         // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
         ...(quoteDelivery
@@ -782,7 +860,7 @@ export function leadAgentFor(
                 const standing = await withBusiness(db, context, async (scope) => {
                   await assertCurrent?.(scope);
                   // The landlord's price is never this chat's reply: its queued send carries it.
-                  if (await isTenantsRepair(scope, jobId)) return null;
+                  if (await isTenantsRepair(scope, jobId, await partyOfCase(scope, file.id))) return null;
                   const version = await unsentApprovedVersion(scope, jobId);
                   if (!version) return null;
                   const [owner] = await scope.tx
@@ -806,7 +884,7 @@ export function leadAgentFor(
                     ? { publicSiteOrigin: quoteDelivery.publicSiteOrigin }
                     : {}),
                   ...(quoteDelivery.compose ? { compose: quoteDelivery.compose } : {}),
-                  pageStart: instantPageStart,
+                  pageStart: instantPageWhen,
                   now: now(),
                   jobId,
                   quoteId: standing.quoteId,
@@ -840,6 +918,18 @@ export function leadAgentFor(
           withBusiness(db, context, (scope) =>
             recordKnowledgeGap(scope, { question, note }, systemActor('lead'), now()).then(() => undefined),
           ),
+        nameQuote: async ({ name, organisation }) => {
+          if (!c.jobId) return { ok: false, reason: 'not_found' };
+          return withBusiness(db, context, (scope) =>
+            setPayerName(scope, {
+              jobId: c.jobId!,
+              name,
+              kind: organisation ? 'org' : 'person',
+              createdFrom: 'whatsapp',
+              by: systemActor('lead'),
+            }),
+          );
+        },
         recordHomeIssue: ({ issue, title, propertyId, issueId, alone }) =>
           withBusiness(db, context, async (scope) => {
             const by = systemActor('lead');
@@ -893,7 +983,7 @@ export function leadAgentFor(
           }),
         readProductLink: readLink,
         readQuote: (ref) =>
-          readQuote(db, context, ref, now(), !!c.landlordRepairs?.some((r) => r.quoteRef === ref)),
+          readQuote(db, context, ref, now(), !!c.landlordRepairs?.some((r) => r.quoteRef === ref), file.id),
         handymen: () =>
           withBusiness(db, context, async (scope) => {
             const [customer] = await scope.tx
@@ -980,6 +1070,11 @@ export function leadAgentFor(
         const { jobId } = await openEnquiryJob(scope, { customerPartyId: party.personId, by });
         opened.value.contactJobId = jobId;
         opened.value.job.type = note;
+        await noteLetHomeWork(
+          scope,
+          { file: opened.value, partyId: party.personId, jobId },
+          { turnId: turn.id, by, now: now() },
+        );
         await createCaseFile(scope, {
           file: opened.value,
           conversationId: source.conversationId,
@@ -1123,7 +1218,8 @@ async function loggedAlready(
 /**
  * A nudge falling due (./dbos/lead-nudges.ts): the conversation is read, and if nobody has written
  * since the agent's message the schedule runs from, the lead agent's nudge turn runs and the
- * conversation is saved. Anything inbound since, and the nudge is skipped: the schedule ends.
+ * conversation is saved. Anything inbound since but a landlord's join message, and the nudge is skipped:
+ * the schedule ends.
  */
 export function leadNudgeDue(
   db: Database,
@@ -1137,6 +1233,14 @@ export function leadNudgeDue(
     const held = await withBusiness(db, context, async (scope) => {
       const stored = await loadCaseFile(scope, caseFileId);
       if (!stored) return null;
+      // A schedule outlives an erasure or a retention sweep of its conversation. A redacted record is
+      // never written again, and redaction put its placeholder words where the record kept its job
+      // id, so a nudge turn on it would read a job by those words.
+      const [row] = await scope.tx
+        .select({ redactedAt: schema.caseFiles.redactedAt })
+        .from(schema.caseFiles)
+        .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, caseFileId)));
+      if (row?.redactedAt) return null;
       // The record of turns, not the conversation's copy: a message still in its quiet window is
       // on the record before the desk has put it on the conversation.
       const [sent] = await scope.tx
@@ -1152,6 +1256,7 @@ export function leadNudgeDue(
             eq(schema.turns.businessId, scope.businessId),
             eq(schema.turns.conversationId, stored.conversationId),
             eq(schema.turns.direction, 'inbound'),
+            notLandlordJoin,
             gt(schema.turns.occurredAt, sent.occurredAt),
           ),
         )

@@ -56,7 +56,7 @@ change.
 | `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                                                                                                                                                       |
 | `provider.ts`                                     | The payment-provider seam, its signed fake webhook, and its in-memory fake                                                                                                                                                                                                         |
 | `stripe.ts`                                       | Live Stripe card Checkout for deposits, single-payment links for balances, wallet payments (a card-only PaymentIntent the quote page confirms), verified webhooks (a declined card attempt on a booking is read as `payment.declined`, which moves nothing) and job-scoped refunds |
-| `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received                                                                                                                                             |
+| `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received; `paidAndNotRefunded`: what the provider took for a job, less refunds, with no welcome gift                                                 |
 | `payout-reversal.ts`                              | `reversePayout`: a person undoes a paid payout with a reason, as the mirror of its entries                                                                                                                                                                                         |
 | `anomalies.ts`                                    | `checkJobMoney`: the anomaly breaks over a job's money, raised on Ben's queue                                                                                                                                                                                                      |
 
@@ -197,9 +197,12 @@ waits for no customer invoice, repays no materials, and is within the Constructi
 so it needs the business's CIS employer reference as any scheme payment does. Proved by
 `src/visit-payouts.test.ts` and `apps/api/src/home-visits.test.ts`.
 
-**A landlord on the plan pays £30 a month for each home** (`LANDLORD_PLAN` in
-`@handy-os/contracts`), by a card saved on the provider's own page. Joining is closed until the
-agreement's wording is approved (`LANDLORD_AGREEMENT.approvedOn`). The first month is one charge for
+**A landlord on the plan pays £30 a month for each home, and £5 more for each let room after the first in a house let room by room** (`LANDLORD_PLAN` in
+`@handy-os/contracts`; the plan counts homes and rooms let, never tenants, and tenants never pay), by a card saved on the provider's own page. Joining is closed until the
+agreement's wording is approved (`LANDLORD_AGREEMENT.approvedOn`; version 4 awaits it). Each home keeps the
+price it joined at, recorded in `landlord_plan_homes.joined_pence` (homes put on before it keep £30), and a
+month charges the sum of those prices through `homeMonthlyPence`, which adds the room fee the home joined under (`joined_room_fee_pence`; none for homes already on the plan) for each let room after
+the first: the home's `properties.let_rooms` as the landlord states it or Ben corrects it, read when the month is raised (none recorded counts as one room), so a changed count moves only the months raised after it, and each charge keeps every home's price in `landlord_charges.home_pence`. A property manager may instead take the plan without visits (`landlord_plans.visits` false, `joinPricePence`): its homes join at £10 less (`LANDLORD_PLAN.visitsPence`) and `planHomeVisits` plans none for them; anyone else asking for it is refused `managers_only`. The first month is one charge for
 the homes outside the founding offer: the first 50 homes to join (`FOUNDING_OFFER`) have it free, each home
 counted once and never given it twice, held in `landlord_plan_homes.free_month`. A try at joining that is
 closed, or left for three days with no card page open, gives its homes back, and a left one can no longer take a card. When every
@@ -228,6 +231,10 @@ dropped once the plan has ended and owes nothing. Proved by `src/landlord-plan.t
   right by a further entry.
 - The lint refuses an insert into either table anywhere but `ledger.ts` and the seed.
 - Every posting carries its business and, where the money is for a job, the job.
+- `paidInPence` reads what customers paid in over a span of days: the debits to the payment provider's
+  clearing account and the bank on a customer's payment, a receipt that paid for nothing and a
+  landlord's monthly fee. Refunds are not taken off. The desk's vitals show it
+  (`packages/money/src/ledger.test.ts`).
 
 ## Awaiting the adviser
 
@@ -279,8 +286,10 @@ keeps every request it was asked. It refuses to exist on the production host.
 - **Nothing is filed with HMRC.** No verification call (Ben records HMRC's answer), no monthly
   return (its figures are exported from `cisReturnFor`), no VAT return. The figures those need are in
   the ledger (`vat_control`, `cis_control`) and on the payouts.
-- A refund Ben resolves, or the founder once the job's refunds together pass £250, goes back through
-  the provider's `refundPayment` first. Only when the provider confirms it is it one ledger adjustment
+- A refund Ben resolves, or the founder once a refund Ben chooses to give takes the job's refunds
+  together past £250, goes back through the provider's `refundPayment` first. A refund for a job the
+  desk cancelled has no limit: it asks for what the job was paid and has not had back when it is
+  tried. Only when the provider confirms it is it one ledger adjustment
   (`refundCustomer`): income already taken is reversed first, then anything still held unallocated.
   A refund the provider refuses, or has not yet confirmed, posts nothing.
   The invoice is not voided or reissued. Money that arrives for a checkout already closed is held
@@ -291,7 +300,9 @@ keeps every request it was asked. It refuses to exist on the production host.
 
 ## The balance invoice
 
-The customer has one invoice. After the handyman signs off, the customer confirms independently and
+The customer has one invoice. A payer named on the quote (`setPayerName` in `@handy-os/identity`) is
+who it is made out to; the invoice stays on the customer's account, at the same address, and once it is
+presented the name can no longer change. After the handyman signs off, the customer confirms independently and
 the thin completion check passes, the balance is what that invoice still has
 outstanding: presented, not issued again. The rules below describe job-completion invoices; opening
 invoice collection and its stricter opt-out rules are owned by
@@ -387,7 +398,8 @@ invoice collection and its stricter opt-out rules are owned by
   labour share rather than applying a later pricing setting. Revisions with answered lines retain
   that share through handyman and operator approval, including held extra work; proved by
   `packages/quoting/src/price-writer.test.ts`. Checked day receipts are reimbursed at cost.
-  Ben's **Owed money** queue (`/desk/payouts`) lists jobs at `verifying`, `done` or `closed` whose
+  Ben's **Payments** list (`/desk/payouts`, opened on the desk's Today screen, where a **Payments due**
+  card stands while one is unfinished) lists jobs at `verifying`, `done` or `closed` whose
   lead handyman's payout is absent or not yet paid, including jobs waiting on blockers. It orders
   jobs by creation time, oldest first, with job id breaking ties, and has no newest-jobs cap. Each card
   shows the handyman, owed amount, materials and what is missing, and opens the job's payment controls.

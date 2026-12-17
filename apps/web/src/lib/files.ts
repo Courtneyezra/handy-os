@@ -169,3 +169,72 @@ export async function uploadVisitPhoto(client: ApiClient, visitId: string, file:
   await client.put(granted.uploadUrl, file, granted.headers);
   return client.post('handymanVisitPhotoStored', { visitId, documentId: granted.documentId }, {});
 }
+
+/** Upload one side of the handyman's Gas Safe card. The document id goes with the card when he sends it. */
+export async function uploadGasCardPhoto(client: ApiClient, file: File): Promise<string> {
+  const granted = await client.post(
+    'handymanGasCardPhoto',
+    {},
+    { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
+  );
+  await client.put(granted.uploadUrl, file, granted.headers);
+  return granted.documentId;
+}
+
+/**
+ * A still from the middle of a clip, as a photo, or null where the phone's browser cannot decode it.
+ * It is the room's photo, and the photo of what the clip files, so a clip without one still files.
+ */
+export async function stillOfClip(file: File): Promise<File | null> {
+  try {
+    const url = URL.createObjectURL(file);
+    try {
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.src = url;
+      await new Promise<void>((resolve, reject) => {
+        video.onloadeddata = () => resolve();
+        video.onerror = () => reject(new Error('the clip cannot be decoded'));
+      });
+      const seeked = new Promise<void>((resolve) => (video.onseeked = () => resolve()));
+      video.currentTime = Number.isFinite(video.duration) ? Math.min(video.duration / 2, 5) : 0;
+      await seeked;
+      const scale = Math.min(1, 960 / (video.videoWidth || 960));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+      return blob && blob.size > 0 ? new File([blob], 'still.jpg', { type: 'image/jpeg' }) : null;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** Upload one clip of a room on a home visit, with a still of it where one can be taken, and say which room it is of. */
+export async function uploadVisitVideo(client: ApiClient, visitId: string, checkId: string, file: File) {
+  const still = await stillOfClip(file);
+  const stillId = still ? (await uploadVisitPhoto(client, visitId, still)).documentId : undefined;
+  const granted = await client.post(
+    'handymanVisitVideo',
+    { visitId },
+    { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
+  );
+  const stored =
+    'uploadUrl' in granted
+      ? await (async () => {
+          await client.put(granted.uploadUrl, file, granted.headers);
+          return client.post('handymanVisitVideoStored', { visitId, documentId: granted.documentId }, {});
+        })()
+      : granted;
+  await client.post(
+    'handymanVisitCheckVideo',
+    { visitId, checkId },
+    { videoId: stored.documentId, ...(stillId ? { stillId } : {}) },
+  );
+}

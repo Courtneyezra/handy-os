@@ -13,6 +13,7 @@ import {
   greetingFirstName,
   isUuid,
   partyActor,
+  queueMaxAttempts,
   systemActor,
   WEEK_CONFIRM_TEMPLATE,
 } from '@handy-os/contracts';
@@ -38,8 +39,10 @@ const { availabilityPatterns, events, parties, turns } = schema;
 export const WEEK_NUDGE_PAGE = '/days';
 /** How long after the question a Yes still answers it: until the next week's. */
 export const WEEK_REPLY_DAYS = 7;
-/** How many keyed tries one handyman's question can take. */
-export const WEEK_NUDGE_SLOTS = 4;
+/** How many keyed tries one handyman's question can take: one for each try of its job. */
+export const WEEK_NUDGE_SLOTS = queueMaxAttempts('availability.nudge');
+/** How many keyed tries the thanks for his Yes can take: one for each try of its job. */
+const WEEK_CONFIRMED_SLOTS = queueMaxAttempts('availability.week_confirmed');
 
 const NOTIFIER = systemActor('handyman_notice');
 const nudgeKey = (partyId: string, day: string) => `availability.nudge:${partyId}:${day}`;
@@ -156,21 +159,24 @@ export async function sendWeekNudge(
   });
   if (typeof prepared === 'string') return prepared;
   const { firstName, days, link } = prepared;
-  return sendInSlots(WEEK_NUDGE_SLOTS, (slot) =>
-    sendMessage(
-      db,
-      context,
-      {
-        sender: 'system.handyman_notice',
-        approver: NOTIFIER,
-        toPartyId: nudge.partyId,
-        channel: 'whatsapp',
-        body: weekNudgeText(firstName, days, link),
-        template: { id: WEEK_CONFIRM_TEMPLATE, variables: { '1': firstName, '2': days, '3': link } },
-        idempotencyKey: slotKey(nudgeKey(nudge.partyId, nudge.day), slot),
-      },
-      deps,
-    ),
+  return sendInSlots(
+    WEEK_NUDGE_SLOTS,
+    (slot) =>
+      sendMessage(
+        db,
+        context,
+        {
+          sender: 'system.handyman_notice',
+          approver: NOTIFIER,
+          toPartyId: nudge.partyId,
+          channel: 'whatsapp',
+          body: weekNudgeText(firstName, days, link),
+          template: { id: WEEK_CONFIRM_TEMPLATE, variables: { '1': firstName, '2': days, '3': link } },
+          idempotencyKey: slotKey(nudgeKey(nudge.partyId, nudge.day), slot),
+        },
+        deps,
+      ),
+    { everyTry: true },
   );
 }
 
@@ -265,19 +271,22 @@ export async function sendWeekConfirmed(
   deps: GateDeps,
 ): Promise<'sent' | 'refused' | 'retry' | 'exhausted'> {
   const vouchDays = await withBusiness(db, context, availabilityVouchDays);
-  return sendInSlots(WEEK_NUDGE_SLOTS, (slot) =>
-    sendMessage(
-      db,
-      context,
-      {
-        sender: 'system.handyman_notice',
-        approver: NOTIFIER,
-        toPartyId: confirmed.partyId,
-        channel: 'whatsapp',
-        body: `Thanks, your usual days are confirmed for the next ${vouchDays} days.`,
-        idempotencyKey: slotKey(`availability.week_confirmed:${confirmed.turnId}`, slot),
-      },
-      deps,
-    ),
+  return sendInSlots(
+    WEEK_CONFIRMED_SLOTS,
+    (slot) =>
+      sendMessage(
+        db,
+        context,
+        {
+          sender: 'system.handyman_notice',
+          approver: NOTIFIER,
+          toPartyId: confirmed.partyId,
+          channel: 'whatsapp',
+          body: `Thanks, your usual days are confirmed for the next ${vouchDays} days.`,
+          idempotencyKey: slotKey(`availability.week_confirmed:${confirmed.turnId}`, slot),
+        },
+        deps,
+      ),
+    { everyTry: true },
   );
 }

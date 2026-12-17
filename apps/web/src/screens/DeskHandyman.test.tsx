@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 /**
  * Ben adds a handyman, sends him his sign-in invitation, changes his details, and stops or restarts
- * his work. Everyone here is invented.
+ * his work, all on the desk's Team view (ruling 290): the old handymen addresses open Team at that
+ * handyman, and each fact under Details opens the form that changes it. Everyone here is invented.
  */
 import type { DeskHandyman } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { deskHandyman, meAs } from '../test/fixtures';
-import { answer, refusal, renderApp, type Answers, type Call } from '../test/harness';
+import { answer, refusal, renderApp, teamAround, type Answers, type Call } from '../test/harness';
 
 const CASEY = '00000000-0000-4000-8000-000000000951';
 const STOPPED = '00000000-0000-4000-8000-000000000952';
@@ -34,29 +35,44 @@ const listOf = (people: DeskHandyman[], spare: string[] = ['+447700900802']): An
 const base = (people: DeskHandyman[] = [stopped, casey]) => ({
   ...answer('me', meAs('operator')),
   ...listOf(people),
+  ...teamAround(people),
 });
 const posts = (calls: Call[]) => calls.filter((call) => call.method === 'POST');
+/** One of Details' facts, opened: its row, and the form or words under it. */
+const openFact = async (title: RegExp) => {
+  const row = await screen.findByRole('button', { name: title });
+  await userEvent.click(row);
+  return row.closest('li')!;
+};
+const formUnder = async (title: RegExp, name: string) => {
+  await openFact(title);
+  return screen.findByRole('form', { name });
+};
+const detailsForm = () => formUnder(/^Trades and area/, 'Details for Casey Example');
 
-describe('the handymen list', () => {
-  it('offers to add one, lists the stopped after the working, and says where each stands', async () => {
+describe('the team at the handymen address', () => {
+  it('offers to add one, lists whoever is not working apart, and says where each stands', async () => {
     renderApp({ answers: base(), at: '/desk/handymen' });
-    const rows = within(await screen.findByRole('list', { name: 'Handymen' })).getAllByRole('listitem');
-    expect(rows.map((row) => row.querySelector('b')?.textContent)).toEqual([
-      'Casey Example',
-      'Robin Example',
-    ]);
-    expect(rows[0]).toHaveTextContent('Sign-in: Invited, until Tuesday 13 October');
-    expect(rows[0]).toHaveTextContent('Trades: Plumbing, TV mounting');
-    expect(rows[0]).toHaveTextContent('Base NG5 1AA, works up to 12 miles from it');
-    expect(rows[1]).toHaveTextContent('Stopped');
-    expect(rows[1]).toHaveTextContent('Sign-in: Not invited');
-    expect(within(rows[0]!).getByRole('link', { name: 'His details, sign-in and work' })).toHaveAttribute(
+    const working = await screen.findByRole('region', { name: 'Handymen' });
+    expect(
+      within(working)
+        .getAllByRole('button')
+        .map((row) => row.querySelector('.dtm-title')!.textContent),
+    ).toEqual(['Casey Example']);
+    expect(within(working).getByRole('link', { name: 'Add a handyman' })).toHaveAttribute(
       'href',
-      `/desk/handymen/${CASEY}`,
+      '/desk/team/new',
     );
-    expect(screen.getByRole('link', { name: 'Add a handyman' })).toHaveAttribute(
-      'href',
-      '/desk/handymen/new',
+    const resting = await screen.findByRole('region', { name: 'Not working' });
+    expect(within(resting).getByRole('button', { name: /Robin Example/ })).toHaveTextContent('Work stopped');
+    // The first working handyman's record stands beside the list; where he stands is under Details.
+    const record = await screen.findByRole('region', { name: 'Casey Example' });
+    await userEvent.click(within(record).getByRole('tab', { name: 'Details' }));
+    expect(await within(record).findByRole('button', { name: /^Sign-in/ })).toHaveTextContent(
+      'Invited, until Tuesday 13 October',
+    );
+    expect(within(record).getByRole('button', { name: /^Trades and area/ })).toHaveTextContent(
+      'Plumbing, TV mounting · NG5 1AA · travels 12 miles',
     );
   });
 });
@@ -82,10 +98,9 @@ describe('adding a handyman', () => {
   };
 
   it('checks the details, adds him with his invitation, and opens his page saying it went', async () => {
-    const { calls, path } = renderApp({
-      at: '/desk/handymen/new',
-      answers: { ...base([casey]), ...added },
-    });
+    // The team before he is on it.
+    const answers = { ...base([stopped]), ...added };
+    const { calls, path } = renderApp({ at: '/desk/handymen/new', answers });
     const form = await screen.findByRole('form', { name: 'Add a handyman' });
     await userEvent.click(within(form).getByRole('button', { name: 'Add him' }));
     expect(within(form).getByRole('status')).toHaveTextContent('Give his name.');
@@ -102,11 +117,19 @@ describe('adding a handyman', () => {
     await userEvent.type(within(form).getByLabelText('Hourly rate (£)'), '40');
     await userEvent.type(within(form).getByLabelText('Minimum charge (£)'), '55.50');
     await userEvent.type(within(form).getByLabelText('Materials markup (%)'), '15');
+    // What the desk reads once he is added.
+    Object.assign(answers, base([stopped, casey]));
     await userEvent.click(within(form).getByRole('button', { name: 'Add him' }));
 
     expect(await screen.findByRole('heading', { name: 'Casey Example' })).toBeInTheDocument();
-    expect(path()).toBe(`/desk/handymen/${CASEY}`);
-    expect(screen.getByText(/is added/)).toHaveTextContent(
+    expect(path()).toBe(`/desk/team/${CASEY}/details`);
+    // He is on the working list at once: his record opens with its history, at Details.
+    expect(
+      await within(screen.getByRole('region', { name: 'Casey Example' })).findByRole('tab', {
+        name: 'Details',
+      }),
+    ).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText(/is added/)).toHaveTextContent(
       'Casey Example is added. Invitation sent by text message. He can accept it until Tuesday 13 October.',
     );
     expect(posts(calls)).toEqual([
@@ -200,7 +223,7 @@ describe('his quote page', () => {
       ),
     };
     const { calls } = renderApp({ at: `/desk/handymen/${CASEY}`, answers });
-    const form = await screen.findByRole('form', { name: 'Details for Casey Example' });
+    const form = await detailsForm();
     const bytes = new Uint8Array([1, 2, 3, 4]);
     const file = new File([bytes], 'casey.png', { type: 'image/png' });
     await userEvent.upload(within(form).getByLabelText('Choose photo'), file);
@@ -217,7 +240,7 @@ describe('his quote page', () => {
 
   it('refuses a file that is not a photo before asking the API', async () => {
     const { calls } = renderApp({ at: `/desk/handymen/${CASEY}`, answers: base([casey]) });
-    const form = await screen.findByRole('form', { name: 'Details for Casey Example' });
+    const form = await detailsForm();
     await userEvent.upload(
       within(form).getByLabelText('Choose photo'),
       new File(['x'], 'a.pdf', { type: 'application/pdf' }),
@@ -235,7 +258,7 @@ describe('his quote page', () => {
         ...answer('deskEditHandyman', { partyId: CASEY, invitation: null }, { partyId: CASEY }),
       },
     });
-    const form = await screen.findByRole('form', { name: 'Details for Casey Example' });
+    const form = await detailsForm();
     expect(within(form).getByLabelText('Replace photo')).toBeInTheDocument();
     await userEvent.type(within(form).getByLabelText('Introduction'), 'Plumber for twelve years.');
     expect(within(form).getByLabelText('How the customer sees him')).toHaveTextContent(
@@ -261,7 +284,7 @@ describe('his page', () => {
         ...answer('deskEditHandyman', { partyId: CASEY, invitation: null }, { partyId: CASEY }),
       },
     });
-    const form = await screen.findByRole('form', { name: 'Details for Casey Example' });
+    const form = await detailsForm();
     expect(within(form).getByLabelText('Name')).toHaveValue('Casey Example');
     expect(within(form).getByLabelText('Plumbing')).toBeChecked();
     expect(within(form).getByLabelText('Hourly rate (£)')).toHaveValue('40');
@@ -300,7 +323,7 @@ describe('his page', () => {
           ...answer('deskEditHandyman', { partyId: CASEY, invitation: null }, { partyId: CASEY }),
         },
       });
-      const form = await screen.findByRole('form', { name: 'Details for Casey Example' });
+      const form = await detailsForm();
       expect(within(form).getByLabelText('Base latitude')).toHaveValue('52.9');
       expect(within(form).getByLabelText('Base longitude')).toHaveValue('-1.2');
       if (changePostcode) {
@@ -334,7 +357,7 @@ describe('his page', () => {
         ),
       },
     });
-    const form = await screen.findByRole('form', { name: 'Sign-in invitation for Casey Example' });
+    const form = await formUnder(/^Sign-in/, 'Sign-in invitation for Casey Example');
     await userEvent.selectOptions(within(form).getByLabelText('Send by'), 'whatsapp');
     await userEvent.click(within(form).getByRole('button', { name: 'Send a new invitation' }));
     expect(await within(form).findByRole('status')).toHaveTextContent(
@@ -361,8 +384,10 @@ describe('his page', () => {
         ),
       },
     });
-    expect(await screen.findByText('He needs a masked number')).toBeInTheDocument();
-    const form = screen.getByRole('form', { name: 'Masked number for Casey Example' });
+    expect(await screen.findByRole('button', { name: /^Number customers see/ })).toHaveTextContent(
+      'He needs a masked number: his jobs are not masked until he has one',
+    );
+    const form = await formUnder(/^Number customers see/, 'Masked number for Casey Example');
     await userEvent.click(within(form).getByRole('button', { name: 'Give him this number' }));
     expect(await within(form).findByRole('status')).toHaveTextContent('07700 900802');
     expect(posts(calls)[0]).toEqual(expect.objectContaining({ body: { maskedNumber: '+447700900802' } }));
@@ -371,8 +396,9 @@ describe('his page', () => {
   it('says when the business has no spare number for him', async () => {
     renderApp({
       at: `/desk/handymen/${CASEY}`,
-      answers: { ...answer('me', meAs('operator')), ...listOf([casey], []) },
+      answers: { ...base([casey]), ...listOf([casey], []) },
     });
+    await openFact(/^Number customers see/);
     expect(await screen.findByText(/No spare numbers/)).toHaveTextContent(
       'No spare numbers. The business needs another number before he can have one.',
     );
@@ -386,6 +412,7 @@ describe('his page', () => {
         ...answer('deskHandymanActive', { partyId: CASEY, active: false, liveJobs: 2 }, { partyId: CASEY }),
       },
     });
+    await openFact(/^Working/);
     await userEvent.click(await screen.findByRole('button', { name: 'Stop his work' }));
     const confirm = screen.getByRole('group', { name: 'Stop his work' });
     expect(confirm).toHaveTextContent("he can't be offered jobs or sign in");
@@ -412,7 +439,12 @@ describe('his page', () => {
         ),
       },
     });
-    expect(await screen.findByText('Restart his work before you invite him.')).toBeInTheDocument();
+    // Someone whose work is stopped has no history to show: his record is his Details.
+    const record = await screen.findByRole('region', { name: 'Robin Example' });
+    expect(within(record).queryByRole('tab')).toBeNull();
+    const signIn = await openFact(/^Sign-in/);
+    expect(within(signIn).getByText('Restart his work before you invite him.')).toBeInTheDocument();
+    await openFact(/^Stopped/);
     await userEvent.click(screen.getByRole('button', { name: 'Restart his work' }));
     await waitFor(() =>
       expect(screen.getByText(/His work is restarted/)).toHaveTextContent(
@@ -423,7 +455,7 @@ describe('his page', () => {
 
   it('says when there is no such handyman', async () => {
     renderApp({ at: '/desk/handymen/00000000-0000-4000-8000-000000000999', answers: base() });
-    expect(await screen.findByText('There is no such handyman')).toBeInTheDocument();
+    expect(await screen.findByText('There is no such handyman.')).toBeInTheDocument();
   });
 });
 
@@ -433,8 +465,8 @@ describe('whether a handyman can take jobs', () => {
     renderApp({
       at: `/desk/handymen/${CASEY}`,
       answers: {
+        ...base([{ ...casey, ...over }]),
         ...answer('me', me),
-        ...listOf([{ ...casey, ...over }]),
         ...answer(
           'deskHandymanVetting',
           { partyId: CASEY, approved: true, insuredUntil: '2027-11-01' },
@@ -442,7 +474,7 @@ describe('whether a handyman can take jobs', () => {
         ),
       },
     });
-  const section = async () => screen.findByRole('form', { name: 'Can Casey Example take jobs' });
+  const section = () => formUnder(/^Approved/, 'Can Casey Example take jobs');
 
   it('says what each state means for him, in words', async () => {
     const states: Array<[Partial<DeskHandyman>, string[], string]> = [
@@ -528,8 +560,7 @@ describe('whether a handyman can take jobs', () => {
       { approvedAt: APPROVED, insuredUntil: '2026-10-05' },
       { ...operator, capabilities: operator.capabilities.filter((each) => each !== 'handymen.manage') },
     );
-    const heading = await screen.findByRole('heading', { name: 'Can take jobs' });
-    const region = heading.closest('section')!;
+    const region = await openFact(/^Approved/);
     expect(region).toHaveTextContent('Insurance expired');
     expect(region).toHaveTextContent('Approved: Yes');
     expect(region).toHaveTextContent('Insured until: 5 October 2026');
@@ -543,8 +574,9 @@ describe('whether a handyman can take jobs', () => {
       at: `/desk/handymen/${STOPPED}`,
       answers: base([{ ...stopped, approvedAt: APPROVED, insuredUntil: '2027-11-01' }]),
     });
+    const approval = await openFact(/^Approved/);
     expect(
-      await screen.findByText('His work is stopped, so he is shown no jobs whatever is set here.'),
+      within(approval).getByText('His work is stopped, so he is shown no jobs whatever is set here.'),
     ).toBeInTheDocument();
   });
 });

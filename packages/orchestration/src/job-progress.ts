@@ -47,7 +47,7 @@ import {
 import { raiseBelowPaid, resolveException, transitionJobStage } from '@handy-os/desk';
 import { completionGate, formatPence } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
-import { extendInvoice } from '@handy-os/money';
+import { extendInvoice, invoiceBalance, invoiceFeePence } from '@handy-os/money';
 import {
   acceptOfferedWithin,
   approveOrEditQuote,
@@ -127,6 +127,8 @@ export interface ExtraWorkResult {
 }
 
 interface Assigned {
+  /** His lead assignment: a job given back and taken again has its taps again, under the new one. */
+  assignmentId: string;
   /** Who the visit is arranged with: the tenant on a tenant's repair. */
   customerPartyId: string;
   tenantsRepair: boolean;
@@ -189,6 +191,7 @@ export async function assignedJob(
     .from(parties)
     .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
   return {
+    assignmentId: lead.id,
     customerPartyId: job.customerPartyId,
     tenantsRepair: !!job.tenantPartyId,
     handymanName: handyman?.name ?? 'Your handyman',
@@ -257,9 +260,36 @@ async function markInProgress(
     actor,
     subjectId: jobId,
     payload: { step },
-    idempotencyKey: `progress:${jobId}:${step}`,
+    idempotencyKey: `progress:${jobId}:${step}:${job.assignmentId}`,
     jobId,
     // When he tapped, on the process's clock: arrived to complete is the job's real time (the Feed).
+    occurredAt: now,
+  });
+}
+
+/**
+ * The handyman giving back a job he set off for or arrived at takes his tap with him: the job stays
+ * in progress, and whoever takes it next taps on my way and arrived for himself. `key` names the
+ * giving back, so a retry clears once. Nothing to clear before his first tap.
+ */
+export async function clearProgress(
+  scope: BusinessScope,
+  input: { jobId: string; step: ProgressStep | null; key: string; by: Actor },
+  now: Date,
+): Promise<void> {
+  const { step } = input;
+  if (step !== 'on_my_way' && step !== 'arrived') return;
+  await scope.tx
+    .update(jobs)
+    .set({ progressStep: null })
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  await appendEvent(scope, {
+    type: 'job.progress_cleared',
+    actor: input.by,
+    subjectId: input.jobId,
+    payload: { step },
+    idempotencyKey: `job.progress_cleared:${input.key}`,
+    jobId: input.jobId,
     occurredAt: now,
   });
 }
@@ -287,6 +317,7 @@ export async function reportProgress(
         words,
         preparedThrough: await customerInputSequence(scope, job.customerPartyId),
         toPartyId: job.customerPartyId,
+        assignmentId: job.assignmentId,
       };
     if (input.step === 'on_my_way' && job.progressStep !== null) throw new JobCommandError('out_of_order');
     if (input.step === 'arrived' && job.progressStep !== 'on_my_way')
@@ -303,6 +334,7 @@ export async function reportProgress(
       words,
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
       toPartyId: job.customerPartyId,
+      assignmentId: job.assignmentId,
     };
   });
   if (!notices) throw new JobCommandError('notices_not_configured');
@@ -314,7 +346,8 @@ export async function reportProgress(
       preparedThrough: plan.preparedThrough,
       jobId: input.jobId,
       body: plan.words,
-      idempotencyKey: `progress:${input.jobId}:${input.step}`,
+      // As the tap's own: the next handyman's on my way is news to her, the same one's again is not.
+      idempotencyKey: `progress:${input.jobId}:${input.step}:${plan.assignmentId}`,
     },
     notices,
   );
@@ -839,6 +872,40 @@ export async function hasAcceptedExtraWork(scope: BusinessScope, jobId: string):
   return row !== undefined;
 }
 
+/** What the customer of a paid job owes in all, has paid, and has left to pay. */
+export interface PaidJobMoney {
+  totalPence: number;
+  paidPence: number;
+  balancePence: number;
+  /** The invoice's own balance: the balance payment link asks for this, which can differ from `balancePence`. */
+  outstandingPence: number;
+  /** The job's approved version when accepted extra work has made it the job as it now stands; else null. */
+  extended: QuoteVersionView | null;
+}
+
+/**
+ * A paid job's money as the customer's quote page and the desk both state it: what her invoice comes
+ * to, what she has paid against it and what is left. Once she has accepted extra work it is the job's
+ * approved version, with the fees already on the invoice, less what she has paid.
+ */
+export async function paidJobMoney(
+  scope: BusinessScope,
+  input: { jobId: string; invoiceId: string; standing: QuoteVersionView | null },
+): Promise<PaidJobMoney> {
+  const invoice = await invoiceBalance(scope, input.invoiceId);
+  const extended = (await hasAcceptedExtraWork(scope, input.jobId)) ? input.standing : null;
+  const totalPence = extended
+    ? extended.totalPence + (await invoiceFeePence(scope, input.jobId))
+    : invoice.totalGrossPence;
+  return {
+    totalPence,
+    paidPence: invoice.paidPence,
+    balancePence: extended ? Math.max(0, totalPence - invoice.paidPence) : invoice.outstandingPence,
+    outstandingPence: invoice.outstandingPence,
+    extended,
+  };
+}
+
 interface StandingExtra {
   extraWorkId: string;
   status: 'proposed' | 'held';
@@ -1309,18 +1376,18 @@ export async function acceptExtraWork(
       idempotencyKey: `extra.work_accepted:${open.id}`,
       jobId: input.jobId,
     });
-    if (later)
-      await nudgeHandyman(
-        scope,
-        {
-          jobId: input.jobId,
-          contractorPartyId: booking.contractorPartyId,
-          kind: 'extra_visit_booked',
-          subjectId: open.id,
-          key: `extra_visit:${open.id}`,
-        },
-        now,
-      );
+    // One message for one agreed change: the later visit's notice already says the work changed.
+    await nudgeHandyman(
+      scope,
+      {
+        jobId: input.jobId,
+        contractorPartyId: later ? booking.contractorPartyId : lead.partyId,
+        kind: later ? 'extra_visit_booked' : 'work_changed',
+        subjectId: open.id,
+        key: `${later ? 'extra_visit' : 'work_changed'}:${open.id}`,
+      },
+      now,
+    );
     await extendInvoice(scope, {
       jobId: input.jobId,
       lines: offered.lines

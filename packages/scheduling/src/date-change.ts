@@ -1,7 +1,7 @@
 /** Customer date changes stay on the picker (rulings 12, 136, 230, 252). */
 import { randomUUID } from 'node:crypto';
-import { DATE_CHANGE_FEE_PENCE, DATE_CHANGE_FREE_HOURS, type Actor } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { DATE_CHANGE_FEE_PENCE, DATE_CHANGE_FREE_HOURS, partyActor, type Actor } from '@handy-os/contracts';
+import { appendEvent, enqueueJob, schema, tenantWasNoted, type BusinessScope } from '@handy-os/db';
 import { addLateDateChangeFee } from '@handy-os/money';
 import { and, eq, isNull } from 'drizzle-orm';
 import {
@@ -266,6 +266,33 @@ export async function holdDateChange(
   };
 }
 
+/**
+ * A tenant noted on their landlord's own job was told the day, so hears a new one that someone else
+ * chose. A day they picked themselves is not sent back to them.
+ */
+async function tellNotedTenant(
+  scope: BusinessScope,
+  move: { jobId: string; bookingId: string; moveId: string },
+  by: Actor,
+  now: Date,
+): Promise<void> {
+  const [job] = await scope.tx
+    .select({ tenantPartyId: jobs.tenantPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, move.jobId)));
+  if (!job?.tenantPartyId || by === partyActor(job.tenantPartyId)) return;
+  if (!(await tenantWasNoted(scope, move.jobId))) return;
+  await enqueueJob(
+    scope,
+    {
+      type: 'booking.confirm_notice',
+      payload: { bookingId: move.bookingId, moveId: move.moveId },
+      dedupeKey: `booking.confirm_notice:${move.bookingId}:${move.moveId}`,
+    },
+    now,
+  );
+}
+
 export async function confirmDateChange(
   scope: BusinessScope,
   input: { jobId: string; changeId: string; acceptedFeePence: number; by: Actor },
@@ -342,6 +369,12 @@ export async function confirmDateChange(
       },
       dedupeKey: `handyman.date_change:${held.id}`,
     },
+    now,
+  );
+  await tellNotedTenant(
+    scope,
+    { jobId: current.jobId, bookingId: current.id, moveId: held.id },
+    input.by,
     now,
   );
   return { moved: true, feePence, bookingId: current.id };

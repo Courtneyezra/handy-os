@@ -1,4 +1,4 @@
-/** The visit to one home, on the landlord's own form: they pick its day, or move it. */
+/** The visit to one home, on Your homes: they pick its day, or move it. */
 import type { OpenVisit, VisitDay } from '@handy-os/contracts';
 import { DayPicker } from '../visits/DayPicker';
 import { monthWords, whenWords } from '../visits/words';
@@ -15,7 +15,7 @@ export function HomeVisitBooking({
   address: string;
   pending: boolean;
   said: string | null;
-  /** The page already says which month the next visit is due. */
+  /** The page already says which visit this is: the first, or the month the next is due. */
   dueSaid?: boolean;
   onPick: (picked: VisitDay) => void;
 }) {
@@ -43,11 +43,12 @@ export function HomeVisitBooking({
         </>
       ) : (
         <>
-          {visit.first ? (
-            <p>Pick a day for the first home visit.</p>
-          ) : (
-            !dueSaid && <p>Next home visit due {monthWords(visit.dueOn)}.</p>
-          )}
+          {!dueSaid &&
+            (visit.first ? (
+              <p>Pick a day for the first home visit.</p>
+            ) : (
+              <p>Next home visit due {monthWords(visit.dueOn)}.</p>
+            ))}
           {picker}
         </>
       )}

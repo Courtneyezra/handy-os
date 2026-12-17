@@ -167,6 +167,16 @@ describe("read_quote and the customer's own page", () => {
     expect(result.note).toMatch(/flag_human with customer_request so Ben finds them a day/);
   });
 
+  // Exception 12e9e3d0, 9 Dec 2026: a page whose only days were Priority's was handed to Ben to find
+  // one. Beside Let us pick, the note names that saving and no longer says paying in full is the only one.
+  it('names Let us pick as a saving on a page that books only at Priority’s price', async () => {
+    const { ctx } = context({ ...INSTANT, firstDay: null, dateOptions: ['priority', 'relax'] });
+    const { note } = (await read(ctx)).result as { note: string };
+    expect(note).toMatch(/with no day for Ben to find/);
+    expect(note).toMatch(/Its savings are Let us pick and paying in full/);
+    expect(note).not.toMatch(/the only saving on it is paying in full/);
+  });
+
   it('still refuses a sent quote said to be on its way beside the page sentences', async () => {
     const { ctx } = context(INSTANT);
     const said = (await read(ctx)).result as { pageSentences: Record<string, string> };

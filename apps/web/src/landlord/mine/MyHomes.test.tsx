@@ -6,7 +6,7 @@
  * and leaving. Who may read what is the API's, proved there.
  * Everyone here is invented, on Ofcom's drama numbers.
  */
-import type { MyHome, MyLandlordView, MyPlan, MyRepair } from '@handy-os/contracts';
+import type { MyHome, MyLandlordView, MyPlan, MyRepair, MyVisit } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -63,7 +63,9 @@ const view: MyLandlordView = {
     {
       propertyId: HOME,
       address: ADDRESS,
+      ownerName: null,
       bedrooms: 3,
+      letRooms: null,
       dwellingType: null,
       noGas: false,
       rental: [
@@ -127,7 +129,9 @@ const view: MyLandlordView = {
     {
       propertyId: EMPTY_HOME,
       address: '8 Test Close, Beeston, NG9 2AB',
+      ownerName: null,
       bedrooms: null,
+      letRooms: null,
       dwellingType: null,
       noGas: false,
       rental: null,
@@ -154,6 +158,13 @@ const view: MyLandlordView = {
 };
 
 const base = { ...answer('me', meAs('landlord')), ...answer('myLandlord', view) };
+
+/** The home file is shut until opened: this opens it as a landlord does and gives back what is inside. */
+async function openHomeFile() {
+  const section = await screen.findByRole('region', { name: 'Home file' });
+  await userEvent.click(within(section).getByText(/on file/));
+  return within(section).getByLabelText('Home file', { selector: 'div' });
+}
 
 describe('a signed-in landlord’s repairs', () => {
   it('lists each repair as a row with its state, and the price on the one needing a yes', async () => {
@@ -250,6 +261,27 @@ describe('the landlord’s frame', () => {
 });
 
 describe('the landlord’s first page', () => {
+  it('shows the issued year in review on Home (HAO-568)', async () => {
+    renderApp({
+      answers: {
+        ...base,
+        ...answer('myLandlord', {
+          ...view,
+          recap: {
+            business: 'Handy Services',
+            from: '2026-01-01T00:00:00.000Z',
+            until: '2026-12-01T00:00:00.000Z',
+            homes: [
+              { propertyId: HOME, address: ADDRESS, repairs: 1, sorted: 2, visits: 1, spentPence: 4300 },
+            ],
+          },
+        }),
+      },
+      at: '/my-homes',
+    });
+    expect(await screen.findByRole('region', { name: 'Your year in review' })).toBeVisible();
+  });
+
   it('lists what needs a yes first, then what is coming up with a date for each', async () => {
     renderApp({ answers: base, at: '/my-homes' });
     expect(await screen.findByRole('heading', { level: 1, name: 'Hello Priya' })).toBeVisible();
@@ -262,6 +294,25 @@ describe('the landlord’s first page', () => {
     expect(rows[0]).toHaveTextContent('Wed 9 DecKitchen tap drips');
     expect(rows[1]).toHaveTextContent('Fri 15 JanGas safety certificate runs out 15 January 2027');
     expect(within(rows[0]!).getByRole('link')).toHaveAttribute('href', `/my-homes/repairs/${TAP}`);
+  });
+
+  // DESIGN.md, the customer look: a screen has one yellow button.
+  it('gives the yellow button to the first thing that needs a yes and a plain one to the next', async () => {
+    const fan: MyRepair = {
+      ...priced,
+      jobId: id(968),
+      title: 'Bathroom fan is loud',
+      price: { totalPence: 9600, days: [], lapsed: false },
+    };
+    renderApp({
+      answers: { ...base, ...answer('myLandlord', { ...view, repairs: [priced, fan] }) },
+      at: '/my-homes',
+    });
+    const needs = await screen.findByRole('region', { name: 'What needs you' });
+    expect(within(needs).getByRole('link', { name: 'Approve £144' })).toHaveClass('hs-btn-hy');
+    const next = within(needs).getByRole('link', { name: 'Approve £96' });
+    expect(next).toHaveClass('hs-btn-line');
+    expect(next).not.toHaveClass('hs-btn-hy');
   });
 
   it('says so when nothing needs the landlord', async () => {
@@ -302,6 +353,38 @@ describe('a signed-in landlord’s homes', () => {
     );
   });
 
+  // The bug fixed: a home's page asked for its first visit's day in two forms, and said so twice in one.
+  it('asks for the day of a home’s first visit once on its page, under what needs the landlord there', async () => {
+    const first: MyVisit = {
+      propertyId: HOME,
+      address: ADDRESS,
+      open: {
+        visitId: id(971),
+        status: 'planned',
+        first: true,
+        dueOn: '2026-12-31',
+        day: null,
+        slot: null,
+        started: false,
+        options: [
+          { day: '2026-12-15', slot: 'am' },
+          { day: '2026-12-16', slot: 'pm' },
+        ],
+      },
+      last: null,
+    };
+    renderApp({
+      answers: { ...base, ...answer('myLandlord', { ...view, visits: [first] }) },
+      at: `/my-homes/homes/${HOME}`,
+    });
+    const needs = await screen.findByRole('region', { name: 'Needs you here' });
+    expect(within(needs).getByRole('heading', { name: 'Pick a day for the first visit' })).toBeVisible();
+    expect(within(needs).getByRole('button', { name: 'Book the visit' })).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Book the visit' })).toHaveLength(1);
+    expect(screen.queryByText('Pick a day for the first home visit.')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Home visits here' })).toHaveTextContent('No visits yet.');
+  });
+
   it('gives a plan home its rental database answers to copy, and says what is still missing', async () => {
     const written: string[] = [];
     vi.stubGlobal('navigator', {
@@ -335,7 +418,7 @@ describe('a signed-in landlord’s homes', () => {
       expect(calls.filter((call) => call.method === 'POST')).toEqual([
         expect.objectContaining({
           path: `/v1/landlord/homes/${HOME}/facts`,
-          body: { bedrooms: 4, dwellingType: 'Terraced house', noGas: true },
+          body: { bedrooms: 4, letRooms: null, dwellingType: 'Terraced house', noGas: true },
         }),
       ]),
     );
@@ -431,7 +514,9 @@ describe('a signed-in landlord’s homes', () => {
     const added = {
       propertyId: NEW_HOME,
       address: '3 Test Street, Beeston, NG9 2AB',
+      ownerName: null,
       bedrooms: null,
+      letRooms: null,
       dwellingType: null,
       noGas: false,
       rental: null,
@@ -468,10 +553,20 @@ describe('a signed-in landlord’s homes', () => {
     ]);
   });
 
+  // The owner's note on round 1 of these pages: fold the home file away on a home's page until it is opened.
+  it('keeps the home file shut on a home’s page until the landlord opens it, and says what it holds', async () => {
+    renderApp({ answers: base, at: `/my-homes/homes/${HOME}` });
+    const section = await screen.findByRole('region', { name: 'Home file' });
+    const stopcock = within(section).getByDisplayValue('Under the kitchen sink');
+    expect(stopcock).not.toBeVisible();
+    await userEvent.click(within(section).getByText('1 of 9 places on file, 1 item listed'));
+    expect(stopcock).toBeVisible();
+  });
+
   it("shows the home file and saves where a thing is from the home's page", async () => {
     const answers = { ...base, ...answer('myHomeSetPlace', { ok: true }) };
     const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     expect(within(file).getByDisplayValue('Under the kitchen sink')).toBeInTheDocument();
     expect(within(file).getByText('Boiler, Worcester Greenstar 30i, 2019')).toBeInTheDocument();
     await userEvent.type(within(file).getByLabelText('Fuse box'), 'Hall cupboard');
@@ -493,7 +588,7 @@ describe('a signed-in landlord’s homes', () => {
       ...answer('myHomeRemoveItem', { ok: true }),
     };
     const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     await userEvent.type(within(file).getByLabelText('Item'), 'Oven');
     await userEvent.type(within(file).getByLabelText('Make'), 'Bosch');
     await userEvent.type(within(file).getByLabelText('Year'), '2021');
@@ -517,7 +612,7 @@ describe('a signed-in landlord’s homes', () => {
       answers: { ...base, ...answer('myHomeSetPlace', { ok: true }) },
       at: `/my-homes/homes/${HOME}`,
     });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     expect(within(file).getByDisplayValue('Turn clockwise')).toBeInTheDocument();
     const where = within(file).getByDisplayValue('Under the kitchen sink');
     await userEvent.clear(where);
@@ -545,7 +640,7 @@ describe('a signed-in landlord’s homes', () => {
       [`POST /v1/landlord/homes/${HOME}/items`]: refusal(500, 'unavailable'),
     };
     renderApp({ answers: failing, at: `/my-homes/homes/${HOME}` });
-    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    const file = await openHomeFile();
     await userEvent.type(within(file).getByLabelText('Item'), 'Oven');
     await userEvent.click(within(file).getByRole('button', { name: 'Add to inventory' }));
     expect(await within(file).findByRole('alert')).toHaveTextContent('That was not saved');
@@ -574,12 +669,28 @@ describe('a signed-in landlord’s homes', () => {
 });
 
 const homes = [
-  { propertyId: HOME, address: ADDRESS, onPlan: false, freeMonthUsed: false },
-  { propertyId: EMPTY_HOME, address: '8 Test Close, Beeston, NG9 2AB', onPlan: false, freeMonthUsed: false },
+  {
+    propertyId: HOME,
+    address: ADDRESS,
+    onPlan: false,
+    monthlyPence: 3000,
+    letRooms: null,
+    freeMonthUsed: false,
+  },
+  {
+    propertyId: EMPTY_HOME,
+    address: '8 Test Close, Beeston, NG9 2AB',
+    onPlan: false,
+    monthlyPence: 3000,
+    letRooms: null,
+    freeMonthUsed: false,
+  },
 ];
 const notJoined: MyPlan = {
   open: true,
   monthlyFeePence: 3000,
+  noVisitsFeePence: null,
+  visits: true,
   foundingHomesLeft: 0,
   agreementVersion: 1,
   status: 'none',
@@ -657,14 +768,25 @@ describe('a landlord’s plan', () => {
         ...answer('myPlan', {
           ...notJoined,
           foundingHomesLeft: 5,
-          homes: notJoined.homes.map((home) => ({ ...home, freeMonthUsed: true })),
+          // A shared house of 6 let rooms, priced above a single let.
+          homes: notJoined.homes.map((home, i) => ({
+            ...home,
+            freeMonthUsed: true,
+            monthlyPence: i === 0 ? 3000 : 5500,
+            letRooms: i === 0 ? null : 6,
+          })),
         }),
       },
     });
     const form = await screen.findByRole('form', { name: 'Join the plan' });
 
     expect(form).not.toHaveTextContent(/homes? ha(s|ve) their first month free/);
-    expect(form).toHaveTextContent('£60 today');
+    const homes = within(within(form).getByRole('group', { name: 'Homes to put on the plan' }));
+    expect(homes.getByRole('checkbox', { name: /8 Test Close/ })).toHaveAccessibleName(
+      /£55 a month for 6 let rooms/,
+    );
+    expect(homes.getByRole('checkbox', { name: /£30 a month$/ })).toBeVisible();
+    expect(form).toHaveTextContent('£85 today');
   });
 
   it('says joining is not open while the terms are not approved', async () => {
@@ -688,6 +810,19 @@ describe('a landlord’s plan', () => {
         { spendingLimitPence: 20_000, emergencyLimitPence: 25_000 },
       ]),
     );
+  });
+
+  it('shows what each home on the plan pays a month, with the let rooms it is charged for (agreement version 4)', async () => {
+    planPage({
+      ...onPlan,
+      nextCharge: { on: '2027-01-04', pence: 7500 },
+      homes: [{ ...onPlan.homes[0]!, monthlyPence: 4500, letRooms: 4 }, onPlan.homes[1]!],
+    });
+    const list = within(await screen.findByRole('list', { name: 'Homes on the plan' }));
+    const [shared, single] = list.getAllByRole('listitem');
+
+    expect(within(shared!).getByText('On the plan, £45 a month for 4 let rooms')).toBeVisible();
+    expect(within(single!).getByText('On the plan, £30 a month')).toBeVisible();
   });
 
   it('tells a landlord whose card failed what is taken after the month that did not go through', async () => {
@@ -836,5 +971,52 @@ describe('what tenants put right or asked for', () => {
     renderApp({ at: `/my-homes/homes/${HOME}`, answers });
     await userEvent.click(await screen.findByRole('button', { name: 'Next visit' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('hour is full');
+  });
+});
+
+/** The captain's pick for piece 5 of the landlord offer plan: the tenant's upkeep, 1 to 5, shown to the landlord. */
+describe('the last visit on a landlord’s page', () => {
+  const visited = (upkeep: number | null): MyLandlordView => ({
+    ...view,
+    visits: [
+      {
+        propertyId: HOME,
+        address: ADDRESS,
+        open: null,
+        last: {
+          finishedAt: '2026-12-01T10:00:00.000Z',
+          upkeep,
+          checks: [{ kind: 'room', name: 'Kitchen', state: 'good', note: '' }],
+        },
+      },
+    ],
+  });
+
+  it('shows the latest visit recap on that home’s page (HAO-568)', async () => {
+    renderApp({
+      answers: { ...answer('me', meAs('landlord')), ...answer('myLandlord', visited(null)) },
+      at: `/my-homes/homes/${HOME}`,
+    });
+    expect(await screen.findByRole('heading', { name: 'Visit recap' })).toBeInTheDocument();
+    expect(screen.getByText('Nothing was marked as needing further work.')).toBeInTheDocument();
+  });
+
+  it('shows the tenant’s upkeep score, out of five', async () => {
+    renderApp({
+      answers: { ...answer('me', meAs('landlord')), ...answer('myLandlord', visited(4)) },
+      at: '/my-homes/visits',
+    });
+    const list = await screen.findByRole('list', { name: 'Home visits' });
+    expect(within(list).getByText('Upkeep 4 of 5')).toBeInTheDocument();
+  });
+
+  it('shows no score where there is none to show', async () => {
+    renderApp({
+      answers: { ...answer('me', meAs('landlord')), ...answer('myLandlord', visited(null)) },
+      at: '/my-homes/visits',
+    });
+    const list = await screen.findByRole('list', { name: 'Home visits' });
+    expect(within(list).getByText(/Visited/)).toBeInTheDocument();
+    expect(within(list).queryByText(/Upkeep/)).not.toBeInTheDocument();
   });
 });

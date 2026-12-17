@@ -3,6 +3,7 @@
  * sets them: a job picked up, one given by Ben, one given back, one another handyman took and one
  * from before Handy's pricing each read correctly; the five numbers match the rows; one business
  * never sees another's handymen; a long history comes a page at a time; no customer contact is shown.
+ * A job he has finished is not his to give back, so its row stays his.
  *
  * Jobs are picked up, handed back, placed, travelled to and finished by the real commands, on the
  * embedded test Postgres with the fake channel providers. Everyone is invented, on Ofcom's drama
@@ -639,5 +640,16 @@ describe('a long history', () => {
     expect(new Set(seen).size).toBe(TEAM_PAGE + 5);
     expect(seen).toEqual(expect.arrayContaining(older));
     expect(second.rows.at(-1)?.title).toBe('Old job 1');
+  });
+});
+
+describe('a finished job', () => {
+  // The guarantee sends the handyman who did the work back to put it right, so a job he has marked
+  // complete is refused when he gives it back, and stays his.
+  it('is refused when he gives it back, as finished', async () => {
+    await expect(
+      write((scope) => dropClaim(scope, { jobId: jobs.happy!, contractorPartyId: ravi }, new Date())),
+    ).rejects.toMatchObject({ refusal: 'finished' });
+    expect(byJob((await read('deskTeamJobs')).rows, jobs.happy)).toMatchObject({ outcome: 'done' });
   });
 });

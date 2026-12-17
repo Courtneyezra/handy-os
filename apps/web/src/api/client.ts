@@ -1,7 +1,7 @@
 /**
  * The API, as the web app calls it: one typed call per route of the contract.
  *
- * Every request carries the session's credential and names the business, and every answer is held
+ * Every signed-in request carries the session's credential and names the business, and every answer is held
  * to the route's schema before a screen sees it (`API_ROUTES` in @handy-os/contracts). The web app
  * reaches the business's data no other way.
  */
@@ -46,10 +46,13 @@ export interface ApiClient {
    * PUT bytes to a signed upload URL. The URL is the credential: no session header is sent.
    */
   put(url: string, body: Blob, headers: Readonly<Record<string, string>>): Promise<void>;
+  /** A file the API serves to staff, such as an invoice's PDF: the same credential as a route, the bytes back. */
+  file(path: string): Promise<Blob>;
 }
 
 export interface ApiClientOptions {
-  session: Pick<SignedIn, 'businessId' | 'getToken'>;
+  /** Absent on a landlord's private link: the browser's cookie is the credential. */
+  session?: Pick<SignedIn, 'businessId' | 'getToken'>;
   /** The API's origin; the web app's own when not given. */
   baseUrl?: string;
   fetch?: typeof fetch;
@@ -80,23 +83,28 @@ export function createApiClient({
   baseUrl = '',
   fetch: request = fetch,
 }: ApiClientOptions): ApiClient {
+  async function credential(): Promise<Record<string, string>> {
+    if (!session) return {};
+    const token = await session.getToken();
+    // A login that names no business, or has no credential, is nobody: the API would say the same.
+    if (!token || !session.businessId) throw new ApiFailure(401, 'unauthenticated');
+    return { authorization: `Bearer ${token}`, [BUSINESS_HEADER]: session.businessId };
+  }
+
   async function call<K extends ApiRouteKey>(
     key: K,
     params: Readonly<Record<string, string>> | undefined,
     init?: { method: 'POST'; body: string },
     query?: Readonly<Record<string, string>>,
   ): Promise<ApiResponse<K>> {
-    const token = await session.getToken();
-    // A login that names no business, or has no credential, is nobody: the API would say the same.
-    if (!token || !session.businessId) throw new ApiFailure(401, 'unauthenticated');
+    const signedIn = await credential();
 
     let response: Response;
     try {
       response = await request(`${baseUrl}${pathOf(key, params)}${queryOf(key, query)}`, {
         ...(init ? { method: init.method, body: init.body } : {}),
         headers: {
-          authorization: `Bearer ${token}`,
-          [BUSINESS_HEADER]: session.businessId,
+          ...signedIn,
           accept: 'application/json',
           ...(init ? { 'content-type': 'application/json' } : {}),
         },
@@ -121,6 +129,17 @@ export function createApiClient({
   return {
     get: (key, params, query) => call(key, params, undefined, query),
     post: (key, params, body) => call(key, params, { method: 'POST', body: JSON.stringify(body) }),
+    async file(path) {
+      const headers = await credential();
+      let response: Response;
+      try {
+        response = await request(`${baseUrl}${path}`, { headers });
+      } catch {
+        throw new ApiFailure(0, 'unreachable');
+      }
+      if (!response.ok) throw new ApiFailure(response.status, 'not_found');
+      return response.blob();
+    },
     async put(url, body, headers) {
       let response: Response;
       try {

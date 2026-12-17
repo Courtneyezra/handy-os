@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { agoLabel, dayTimeLabel, plural, poundsLabel, spanLabel, STAGE_LABELS } from '../lib/format';
 import { firstName } from './deskFaces';
 import { bookedWords } from './MoveJob';
+import { JobQuotes } from './DeskMoney';
 import { Latest, latestFromThem, Lines, Panel, Pictures, Said, type Fact } from './deskPanels';
 
 export type JobPoint =
@@ -66,6 +67,7 @@ export function jobFaceOf(sheet: JobSheet, chat: Chat, now: Date): JobFace {
       }))}
     />
   );
+  const history = <JobQuotes versions={desk?.versions ?? []} />;
   const holder: Fact = { label: 'Handyman', value: lead?.name ?? 'Nobody yet' };
   const day: Fact = {
     label: 'Day',
@@ -94,7 +96,12 @@ export function jobFaceOf(sheet: JobSheet, chat: Chat, now: Date): JobFace {
         { label: 'Left to pay', value: money(desk?.leftPence) },
         holder,
       ],
-      panels: stills,
+      panels: (
+        <>
+          {history}
+          {stills}
+        </>
+      ),
     };
   if (chat.control === 'handyman' && latest && latest.direction === 'inbound')
     return {
@@ -124,6 +131,7 @@ export function jobFaceOf(sheet: JobSheet, chat: Chat, now: Date): JobFace {
             />
           )}
           {summary}
+          {history}
           {stills}
         </>
       ),
@@ -138,6 +146,7 @@ export function jobFaceOf(sheet: JobSheet, chat: Chat, now: Date): JobFace {
         <>
           <Said title="Getting in" words={visit?.accessNotes ?? undefined} />
           {summary}
+          {history}
         </>
       ),
     };
@@ -147,7 +156,12 @@ export function jobFaceOf(sheet: JobSheet, chat: Chat, now: Date): JobFace {
       label: lead ? 'Paid' : 'Paid, no handyman yet',
       decision: lead ? `${handyman} has this job` : 'No handyman has taken this yet',
       facts: [{ label: 'Paid', value: money(desk?.paidPence) }, day, holder],
-      panels: summary,
+      panels: (
+        <>
+          {summary}
+          {history}
+        </>
+      ),
     };
   }
   if (job.stage === 'quoted')
@@ -166,6 +180,8 @@ export function jobFaceOf(sheet: JobSheet, chat: Chat, now: Date): JobFace {
           <Panel title="Follow-ups">
             <p>{quote?.followUps ? `${plural(quote.followUps, 'follow-up')} sent.` : 'None sent.'}</p>
           </Panel>
+          {quote?.fromOldApp && <p className="dk-quiet">From the old app.</p>}
+          {history}
         </>
       ),
     };

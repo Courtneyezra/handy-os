@@ -17,6 +17,7 @@ import {
   isUuid,
   isNoteItem,
   isWatchItem,
+  partyActor,
   TEAM_NUMBERS_DAYS,
   TEAM_PAGE,
   type DeskTeamFeedbackView,
@@ -27,6 +28,7 @@ import {
   type DeskTeamRecordView,
   type DeskTeamView,
   type ExceptionResolution,
+  type ProgressStep,
   type TeamDoing,
   type TeamFeedbackRow,
   type TeamJobHow,
@@ -41,7 +43,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { withoutContactDetails } from '@handy-os/domain';
 import { capacityOverDays, ukDay } from '@handy-os/scheduling';
-import { and, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { deskPayouts, jobPays } from '../job-money';
 import { visitTitles } from '../visit-money';
@@ -279,21 +281,22 @@ async function jobHistory(scope: BusinessScope, partyId: string): Promise<JobHis
     .where(and(eq(jobCompletions.businessId, scope.businessId), inArray(jobCompletions.jobId, jobIds)));
   const completedAt = new Map(completions.map((row) => [row.jobId, row.completedAt]));
 
+  // His own taps: on a job given back and taken again, the other handyman's are not his times.
   const taps = await scope.tx
-    .select({ jobId: events.jobId, key: events.idempotencyKey, at: events.occurredAt })
+    .select({ jobId: events.subjectId, payload: events.payload, at: events.occurredAt })
     .from(events)
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        inArray(
-          events.idempotencyKey,
-          jobIds.flatMap((jobId) =>
-            ['on_my_way', 'arrived', 'complete'].map((step) => `progress:${jobId}:${step}`),
-          ),
-        ),
+        eq(events.type, 'job.progress_reported'),
+        eq(events.actor, partyActor(partyId)),
+        inArray(events.subjectId, jobIds),
       ),
-    );
-  const tapAt = new Map(taps.map((tap) => [tap.key, tap.at]));
+    )
+    .orderBy(asc(events.seq));
+  const tapAt = new Map(
+    taps.map((tap) => [`${tap.jobId}:${(tap.payload as { step: ProgressStep }).step}`, tap.at]),
+  );
 
   const places = await scope.tx
     .select({
@@ -356,17 +359,19 @@ async function jobHistory(scope: BusinessScope, partyId: string): Promise<JobHis
     const assignment = latest.get(jobId)!;
     const claim = claimOf.get(jobId);
     const place = placeOf.get(jobId);
-    const completed = completedAt.get(jobId) ?? tapAt.get(`progress:${jobId}:complete`);
-    const arrived = tapAt.get(`progress:${jobId}:arrived`);
-    const finished = tapAt.get(`progress:${jobId}:complete`);
+    const completed = completedAt.get(jobId) ?? tapAt.get(`${jobId}:complete`);
+    const arrived = tapAt.get(`${jobId}:arrived`);
+    const finished = tapAt.get(`${jobId}:complete`);
     const his = assignment.releasedAt === null;
 
     const outcome: TeamJobOutcome = !his
-      ? assignment.releasedReason === 'claim_dropped' ||
-        assignment.releasedReason === 'declined' ||
-        gaveNotice.has(assignment.id)
-        ? 'given_back'
-        : 'moved'
+      ? assignment.releasedReason === 'job_cancelled'
+        ? 'cancelled'
+        : assignment.releasedReason === 'claim_dropped' ||
+            assignment.releasedReason === 'declined' ||
+            gaveNotice.has(assignment.id)
+          ? 'given_back'
+          : 'moved'
       : job.stage === 'cancelled' || job.stage === 'not_serviceable'
         ? 'cancelled'
         : completed || job.progress === 'complete' || job.stage === 'verifying' || job.stage === 'done'
@@ -427,7 +432,7 @@ async function jobHistory(scope: BusinessScope, partyId: string): Promise<JobHis
         allowedMinutes: allowed > 0 ? allowed : null,
         takenMinutes: taken > 0 ? taken : null,
         startsAt: his ? (place?.startsAt ?? null) : null,
-        setOffAt: tapAt.get(`progress:${jobId}:on_my_way`) ?? arrived ?? null,
+        setOffAt: tapAt.get(`${jobId}:on_my_way`) ?? arrived ?? null,
       },
     ];
   });

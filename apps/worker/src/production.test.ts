@@ -216,6 +216,7 @@ describe('the production worker composition', () => {
               documentId: doc!.id,
               stage: 'download',
               status,
+              reason: 'http_status',
               message: 'Error: customer media copy failed',
               error: 'Error: customer media copy failed',
             }),

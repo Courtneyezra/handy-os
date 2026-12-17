@@ -9,7 +9,6 @@ import { useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
 
 /** A tax month runs from the 6th to the 5th: `2026-09` names the one from 6 September to 5 October. */
 export const taxMonthStart = (month: string) => `${month}-06`;
@@ -105,7 +104,6 @@ export function DeskCisReturn() {
   const valid = /^\d{4}-\d{2}$/.test(month);
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
       <PageTitle
         title="Monthly CIS return"
         about="The figures the monthly return asks for, from the payments made under the scheme. Nothing here is filed with HMRC."

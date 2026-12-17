@@ -345,6 +345,7 @@ export async function sendGapAsk(
       handymanName: prepared.handymanName,
       day: offer.day,
       slot: offer.slot,
+      arrival: { kind: 'part' },
     },
     gapAskWords({
       handymanName: prepared.handymanName,

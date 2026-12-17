@@ -30,6 +30,7 @@ import {
   type FounderSettingEditId,
   type FounderSettingPreview,
 } from '@handy-os/contracts';
+import { lowestSpamTagFloorOf, setSpamTagFloor, spamTagFloorOf } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   closeProposal,
@@ -42,7 +43,9 @@ import {
   refundedOnJob,
   setCancellationPolicy,
   setHouseRule,
+  readTailoring,
   setRefundLimit,
+  setTailoring,
   setServiceAreas,
   type CosignSigner,
 } from '@handy-os/desk';
@@ -100,7 +103,7 @@ interface Editable<K extends FounderSettingEditId> {
   current(scope: BusinessScope): Promise<FounderSettingEdit<K>>;
   dependencies?(scope: BusinessScope): Promise<unknown>;
   /** Guardrails beyond the shape: what the value cannot be, given what it is now. */
-  check(edit: FounderSettingEdit<K>, current: FounderSettingEdit<K>): string[];
+  check(edit: FounderSettingEdit<K>, current: FounderSettingEdit<K>, dependencies?: unknown): string[];
   changes(before: FounderSettingEdit<K>, after: FounderSettingEdit<K>): Change[];
   effects?(scope: BusinessScope, edit: FounderSettingEdit<K>): Promise<{ quotes: Quote[]; notes: string[] }>;
   /** `cosignedBy` is the person who co-signed it, where the setting needs a co-sign. */
@@ -623,9 +626,15 @@ const refundLimit: Editable<'refund_limit'> = {
           gte(exceptions.raisedAt, since),
         ),
       );
+    // A guarantee refund, for a job we cancelled, goes back at any amount: no limit would have moved it.
     const requests = rows.flatMap((row) => {
-      const amount = (row.context as { amountPence?: unknown }).amountPence;
-      return typeof amount === 'number' && row.jobId ? [{ ...row, amount, jobId: row.jobId }] : [];
+      const { amountPence: amount, guarantee } = row.context as {
+        amountPence?: unknown;
+        guarantee?: unknown;
+      };
+      return typeof amount === 'number' && row.jobId && guarantee !== true
+        ? [{ ...row, amount, jobId: row.jobId }]
+        : [];
     });
     const refunds: { amount: number; prior: number }[] = [];
     for (const request of requests)
@@ -647,6 +656,58 @@ const refundLimit: Editable<'refund_limit'> = {
   },
   async apply(scope, edit, by, reason) {
     await setRefundLimit(scope, { pence: edit.pence, by, reason });
+  },
+};
+
+const tailoring: Editable<'tailoring'> = {
+  async current(scope) {
+    const { enabled, standardPercent } = await readTailoring(scope);
+    return { enabled, standardPercent };
+  },
+  check: () => [],
+  changes: (before, after) => [
+    ...changed('The test', before.enabled ? 'on' : 'off', after.enabled ? 'on' : 'off'),
+    ...changed(
+      'New customers who see the standard version',
+      `${before.standardPercent}%`,
+      `${after.standardPercent}%`,
+    ),
+  ],
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: [
+        'No price changes. A customer is placed once, when their first conversation opens, and keeps that version for every job; only customers who have not yet written are placed by the new share.',
+        !edit.enabled
+          ? 'Off: no new customer is placed, and a customer already placed keeps their version.'
+          : edit.standardPercent === 0
+            ? "With none on the standard version there is nothing to compare today's tailoring against."
+            : 'The standard version has the standard page order and opening, no lines for what a customer said, replies not matched to how they write, and your fixed reminder words.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setTailoring(scope, { enabled: edit.enabled, percent: edit.standardPercent, by, reason });
+  },
+};
+
+const spamFloor: Editable<'spam_floor'> = {
+  async current(scope) {
+    return { percent: Math.round((await spamTagFloorOf(scope)) * 100) };
+  },
+  async dependencies(scope) {
+    return { lowest: Math.round((await lowestSpamTagFloorOf(scope)) * 100) };
+  },
+  check(edit, _current, dependencies) {
+    const { lowest } = dependencies as { lowest: number };
+    return edit.percent < lowest
+      ? [`Under ${lowest}% the desk is too unsure to tag anyone: the message comes to Ben instead.`]
+      : [];
+  },
+  changes: (before, after) =>
+    changed('The desk tags spam when it is this sure', `${before.percent}%`, `${after.percent}%`),
+  async apply(scope, edit, by) {
+    await setSpamTagFloor(scope, edit.percent / 100, by);
   },
 };
 
@@ -911,6 +972,8 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   welcome_gift: welcomeGift,
   service_options: serviceOptions,
   refund_limit: refundLimit,
+  spam_floor: spamFloor,
+  tailoring,
   deposit,
   pay_share: payShare,
   service_area: serviceArea,
@@ -952,11 +1015,12 @@ export async function previewSettingEdit<K extends FounderSettingEditId>(
   const editable = EDITABLE[id] as Editable<K>;
   const edit = parsed(id, raw);
   const current = await editable.current(scope);
-  const refused = editable.check(edit, current);
+  const dependencies = await editable.dependencies?.(scope);
+  const refused = editable.check(edit, current, dependencies);
   if (refused.length) throw new SettingEditRefused(refused);
   const effects = editable.effects ? await editable.effects(scope, edit) : { quotes: [], notes: [] };
   return {
-    previewKey: keyOf(id, edit, current, await editable.dependencies?.(scope)),
+    previewKey: keyOf(id, edit, current, dependencies),
     changes: editable.changes(current, edit),
     ...effects,
   };
@@ -980,10 +1044,10 @@ export async function saveSettingEdit<K extends FounderSettingEditId>(
   const edit = parsed(id, input.edit);
   await lockSetting(scope, id);
   const current = await editable.current(scope);
-  const refused = editable.check(edit, current);
+  const dependencies = await editable.dependencies?.(scope);
+  const refused = editable.check(edit, current, dependencies);
   if (refused.length) throw new SettingEditRefused(refused);
-  if (input.previewKey !== keyOf(id, edit, current, await editable.dependencies?.(scope)))
-    throw new StalePreviewError();
+  if (input.previewKey !== keyOf(id, edit, current, dependencies)) throw new StalePreviewError();
   const reason = input.reason?.trim() || null;
   const signer = cosignerOf(id);
   if (!signer) {

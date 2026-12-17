@@ -31,6 +31,7 @@ import {
   type Channel,
   type ConsentScope,
   type DocumentKind,
+  landlordJoinCodeOf,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -59,7 +60,7 @@ import { and, eq } from 'drizzle-orm';
 import { officeVoicemailAnswered } from './call-bridge';
 import { callContentAllowed } from './call-content';
 import { conversationOfReplyKey, deskMailboxKey, ensureConversation, noteEmailThread } from './conversations';
-import { MAX_CUSTOMER_PHOTO_BYTES, MAX_CUSTOMER_VIDEO_BYTES } from './inbound-media';
+import { MAX_CUSTOMER_MEDIA_BYTES } from './inbound-media';
 import { detectOptOut } from './opt-out-detect';
 import { liveJobsOf } from './live-jobs';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
@@ -152,7 +153,8 @@ export interface InboundMedia {
 }
 
 /** An attachment the desk cannot open as it arrived; a voice note's carries the provider's pointer to its audio. */
-type UnopenedMedia = { unopened: 'document' } | { unopened: 'voice note'; ref: string; contentType: string };
+type UnopenedMedia =
+  { unopened: 'document'; ref?: string } | { unopened: 'voice note'; ref: string; contentType: string };
 
 const mediaKind = (contentType: string): DocumentKind | null =>
   /^image\//i.test(contentType) ? 'customer_photo' : /^video\//i.test(contentType) ? 'customer_video' : null;
@@ -173,10 +175,13 @@ async function recordMedia(
     const kind = mediaKind(item.contentType);
     if (!kind) {
       // A voice note keeps where the provider holds it, so the worker can transcribe it (ruling 206).
+      // A PDF keeps its pointer too: a landlord's safety paper is filed from it.
       unopened.push(
         /^audio\//i.test(item.contentType)
           ? { unopened: 'voice note', ref: item.ref, contentType: item.contentType }
-          : { unopened: 'document' },
+          : item.contentType.toLowerCase() === 'application/pdf'
+            ? { unopened: 'document', ref: item.ref }
+            : { unopened: 'document' },
       );
       skipped += 1;
       continue;
@@ -218,6 +223,8 @@ interface NewInboundTurn {
   offerKey?: string | null;
   /** The job it is about, when that is known on arrival: a text or a call to the job's masked number. */
   jobId?: string | null;
+  /** A landlord's join message: recorded, and never handed to the desk. */
+  landlordJoin?: boolean;
 }
 
 /** Write the turn on the person's conversation, with its documents and its event. */
@@ -260,6 +267,7 @@ export async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTu
       channel: turn.channel,
       candidateJobIds,
       scopeReadersRequired,
+      ...(turn.landlordJoin ? { landlordJoin: true as const } : {}),
     },
     // The provider's id is the key, so the same delivery handed over twice is one turn.
     idempotencyKey: `turn.recorded:in:${turn.channel}:${turn.deliveryId}`,
@@ -349,6 +357,7 @@ export async function receiveMessage(
       message.channel === 'sms'
         ? await placeOnMaskedLine(scope, { to: message.to, fromPartyId: from.partyId }, at)
         : null;
+    const landlordJoin = message.channel === 'whatsapp' && landlordJoinCodeOf(message.body) !== null;
     const maskedJobId =
       place?.from === 'customer' ? place.session.jobId : place?.from === 'handyman' ? place.jobId : null;
     const turn = await recordInboundTurn(scope, {
@@ -360,6 +369,7 @@ export async function receiveMessage(
       media: message.channel === 'sms' ? [] : (message.media ?? []),
       at,
       jobId: maskedJobId,
+      landlordJoin,
       offerKey:
         message.channel === 'whatsapp' && deps.offerOf
           ? await deps.offerOf(scope, { channel: 'whatsapp', body: message.body }, at)
@@ -371,6 +381,17 @@ export async function receiveMessage(
       channel: message.channel,
       turnId: turn.turnId,
     });
+    if (landlordJoin)
+      await enqueueJob(
+        scope,
+        {
+          type: 'landlord.join',
+          payload: { turnId: turn.turnId },
+          dedupeKey: `landlord.join:${turn.turnId}`,
+          runAt: at,
+        },
+        at,
+      );
     if (place?.from === 'customer' && place.unclear)
       await holdUnclearMaskedTurn(scope, { turnId: turn.turnId, jobId: place.session.jobId, at });
     // STOP is the sender's own opt-out, recorded on their contact above; it is never passed on.
@@ -434,12 +455,7 @@ function emailMedia(email: ReceivedEmail): { media: InboundMedia[]; skipped: num
     if (/^image\//i.test(a.contentType) && a.inline && a.size < MIN_INLINE_IMAGE_BYTES) continue;
     const kind = mediaKind(a.contentType);
     // Other kinds go through as unopened, like WhatsApp's; too many or too large are counted only.
-    if (
-      kind &&
-      (kept >= MAX_EMAIL_MEDIA ||
-        a.size > (kind === 'customer_photo' ? MAX_CUSTOMER_PHOTO_BYTES : MAX_CUSTOMER_VIDEO_BYTES))
-    )
-      skipped += 1;
+    if (kind && (kept >= MAX_EMAIL_MEDIA || a.size > MAX_CUSTOMER_MEDIA_BYTES)) skipped += 1;
     else {
       if (kind) kept += 1;
       media.push({ contentType: a.contentType, ref: `resend/emails/${email.id}/attachments/${a.id}` });
@@ -702,86 +718,137 @@ export async function recordCallStatus(
   deps: InboundDeps = {},
 ): Promise<CallOutcome> {
   const at = clock(deps);
-  const [ours, theirs] = report.direction === 'inbound' ? [report.to, report.from] : [report.from, report.to];
+  const ours = report.direction === 'inbound' ? report.to : report.from;
   return withBusiness(db, context, async (scope) => {
     if (!(await isOwnAddress(scope, 'call', ours))) return { outcome: 'refused', reason: 'not_our_address' };
-    const [known] = await scope.tx
-      .select({ id: calls.id, status: calls.status })
-      .from(calls)
-      .where(and(eq(calls.businessId, scope.businessId), eq(calls.providerCallId, report.providerCallId)))
-      .for('update');
-    const ended = CALL_RANK[report.status] === 3;
-    const finished = ended ? { endedAt: at, durationSeconds: report.durationSeconds ?? null } : {};
+    const known = await lockCall(scope, report.providerCallId);
+    if (known) return moveCall(scope, known, report, at);
+    const recorded = await recordNewCall(scope, report, at);
+    if (recorded) return recorded;
+    // The call bridge committed this call's row while the report was being written, as when a caller
+    // hangs up while the bridge is still answering: the report moves that row, as it would had it
+    // come a moment later.
+    const committed = await lockCall(scope, report.providerCallId);
+    if (!committed) throw new Error('a call row another writer committed is not there');
+    return moveCall(scope, committed, report, at);
+  });
+}
 
-    if (known) {
-      if (CALL_RANK[report.status] <= CALL_RANK[known.status])
-        return { outcome: 'unchanged', callId: known.id };
-      await scope.tx
-        .update(calls)
-        .set({ status: report.status, ...finished })
-        .where(and(eq(calls.businessId, scope.businessId), eq(calls.id, known.id)));
-      await appendEvent(scope, {
-        type: 'call.status_changed',
+async function lockCall(
+  scope: BusinessScope,
+  providerCallId: string,
+): Promise<{ id: string; status: CallStatus } | null> {
+  const [known] = await scope.tx
+    .select({ id: calls.id, status: calls.status })
+    .from(calls)
+    .where(and(eq(calls.businessId, scope.businessId), eq(calls.providerCallId, providerCallId)))
+    .for('update');
+  return known ?? null;
+}
+
+/** When a finished call ended and how long it lasted; nothing for a call still going. */
+const endOf = (report: CallStatusReport, at: Date) =>
+  CALL_RANK[report.status] === 3 ? { endedAt: at, durationSeconds: report.durationSeconds ?? null } : {};
+
+async function moveCall(
+  scope: BusinessScope,
+  known: { id: string; status: CallStatus },
+  report: CallStatusReport,
+  at: Date,
+): Promise<CallOutcome> {
+  if (CALL_RANK[report.status] <= CALL_RANK[known.status]) return { outcome: 'unchanged', callId: known.id };
+  await scope.tx
+    .update(calls)
+    .set({ status: report.status, ...endOf(report, at) })
+    .where(and(eq(calls.businessId, scope.businessId), eq(calls.id, known.id)));
+  await appendEvent(scope, {
+    type: 'call.status_changed',
+    actor: INTAKE,
+    subjectId: known.id,
+    payload: { from: known.status, to: report.status },
+    idempotencyKey: `call.status_changed:${known.id}:${report.status}`,
+    occurredAt: at,
+    channel: 'call',
+  });
+  return { outcome: 'updated', callId: known.id, status: report.status };
+}
+
+/**
+ * The first report of a call, in a savepoint. Its row is written last, and only when no other writer
+ * has one: the bridge locks the caller and their conversation before it writes the same call's row,
+ * so a row written before this report's party and turn would deadlock with it. Null when another
+ * writer's row is there; the party and turn written for it are undone.
+ */
+async function recordNewCall(
+  scope: BusinessScope,
+  report: CallStatusReport,
+  at: Date,
+): Promise<CallOutcome | null> {
+  const taken = new Error('another writer recorded this call');
+  try {
+    return await scope.tx.transaction(async (tx): Promise<CallOutcome> => {
+      const inner = { ...scope, tx };
+      const theirs = report.direction === 'inbound' ? report.from : report.to;
+      const address = parseAddress(theirs);
+      const phone = address?.kind === 'phone_e164' ? address : null;
+      // An inbound call is the caller's turn. An outbound one is put on the conversation by whoever placed it.
+      const from =
+        phone && report.direction === 'inbound'
+          ? await partyArrivedFrom(inner, {
+              address: phone,
+              channel: 'call',
+              createdFrom: 'call',
+              at,
+              by: INTAKE,
+            })
+          : phone
+            ? await findPartyByAddress(inner, phone)
+            : null;
+      const turn =
+        from && report.direction === 'inbound'
+          ? await recordInboundTurn(inner, {
+              from,
+              channel: 'call',
+              body: '',
+              deliveryId: report.providerCallId,
+              at,
+            })
+          : null;
+      const callId = randomUUID();
+      // A row another writer has not committed yet is waited for, then left as theirs.
+      const [inserted] = await tx
+        .insert(calls)
+        .values({
+          id: callId,
+          businessId: scope.businessId,
+          providerCallId: report.providerCallId,
+          direction: report.direction,
+          status: report.status,
+          partyId: from?.partyId ?? null,
+          conversationId: turn?.conversationId ?? null,
+          turnId: turn?.turnId ?? null,
+          occurredAt: at,
+          ...endOf(report, at),
+        })
+        .onConflictDoNothing({ target: [calls.businessId, calls.providerCallId] })
+        .returning({ id: calls.id });
+      if (!inserted) throw taken;
+      await appendEvent(inner, {
+        type: 'call.recorded',
         actor: INTAKE,
-        subjectId: known.id,
-        payload: { from: known.status, to: report.status },
-        idempotencyKey: `call.status_changed:${known.id}:${report.status}`,
+        subjectId: callId,
+        payload: { direction: report.direction, status: report.status },
+        idempotencyKey: `call.recorded:${report.providerCallId}`,
         occurredAt: at,
         channel: 'call',
+        ...(from ? { partyId: from.partyId } : {}),
       });
-      return { outcome: 'updated', callId: known.id, status: report.status };
-    }
-
-    const address = parseAddress(theirs);
-    const phone = address?.kind === 'phone_e164' ? address : null;
-    // An inbound call is the caller's turn. An outbound one is put on the conversation by whoever placed it.
-    const from =
-      phone && report.direction === 'inbound'
-        ? await partyArrivedFrom(scope, {
-            address: phone,
-            channel: 'call',
-            createdFrom: 'call',
-            at,
-            by: INTAKE,
-          })
-        : phone
-          ? await findPartyByAddress(scope, phone)
-          : null;
-    const turn =
-      from && report.direction === 'inbound'
-        ? await recordInboundTurn(scope, {
-            from,
-            channel: 'call',
-            body: '',
-            deliveryId: report.providerCallId,
-            at,
-          })
-        : null;
-    const callId = randomUUID();
-    await scope.tx.insert(calls).values({
-      id: callId,
-      businessId: scope.businessId,
-      providerCallId: report.providerCallId,
-      direction: report.direction,
-      status: report.status,
-      partyId: from?.partyId ?? null,
-      conversationId: turn?.conversationId ?? null,
-      turnId: turn?.turnId ?? null,
-      occurredAt: at,
-      ...finished,
+      return { outcome: 'recorded', callId, turnId: turn?.turnId ?? null, partyId: from?.partyId ?? null };
     });
-    await appendEvent(scope, {
-      type: 'call.recorded',
-      actor: INTAKE,
-      subjectId: callId,
-      payload: { direction: report.direction, status: report.status },
-      idempotencyKey: `call.recorded:${report.providerCallId}`,
-      occurredAt: at,
-      channel: 'call',
-      ...(from ? { partyId: from.partyId } : {}),
-    });
-    return { outcome: 'recorded', callId, turnId: turn?.turnId ?? null, partyId: from?.partyId ?? null };
-  });
+  } catch (error) {
+    if (error === taken) return null;
+    throw error;
+  }
 }
 
 export interface CallRecordingReport {

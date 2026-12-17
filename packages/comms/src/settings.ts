@@ -13,7 +13,7 @@ import {
   PROPOSED_TEMPLATES,
   type Actor,
 } from '@handy-os/contracts';
-import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
+import { readSettingHistory, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { parsePhone } from '@handy-os/identity';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import {
@@ -29,10 +29,11 @@ import {
   MIN_HEADS_UP_SECONDS,
   MIN_OFFICE_RING_SECONDS,
 } from './call-settings';
+import { KNOWN_SUPPLIERS_SETTING, knownSupplierAddresses, supplierAddress } from './prefilter';
 import { lockMasking } from './masked-sessions';
 import { isSwitchable, senderEntry, senderSwitchKey, type SenderKey } from './sender-registry';
 
-const { contractorProfiles } = schema;
+const { contractorProfiles, settings } = schema;
 
 const PUBLIC_ORIGIN = 'app.public_origin';
 
@@ -133,6 +134,55 @@ export async function setSenderSwitch(
     by,
   });
   return { changed };
+}
+
+/** The numbers and addresses whose messages the pre-filter stops (`router.known_suppliers`). */
+export async function knownSuppliersOf(scope: BusinessScope): Promise<Set<string>> {
+  const [row] = await scope.tx
+    .select({ value: settings.value })
+    .from(settings)
+    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, KNOWN_SUPPLIERS_SETTING)));
+  return knownSupplierAddresses(row?.value);
+}
+
+/** Put one number or email address on the known-suppliers list, or take it off. */
+export async function setSupplierListed(
+  scope: BusinessScope,
+  address: string,
+  listed: boolean,
+  by: Actor,
+  at?: Date,
+): Promise<{ changed: boolean }> {
+  const checked = supplierAddress(address);
+  if (!checked)
+    throw new CommsSettingError(KNOWN_SUPPLIERS_SETTING, 'an E.164 number or an email address is needed');
+  // The list is one value: locked before it is read, so two changes at once do not drop one another.
+  const [row] = await scope.tx
+    .select({ value: settings.value })
+    .from(settings)
+    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, KNOWN_SUPPLIERS_SETTING)))
+    .for('update');
+  const list = knownSupplierAddresses(row?.value);
+  if (list.has(checked) === listed) return { changed: false };
+  if (listed) list.add(checked);
+  else list.delete(checked);
+  const { changed } = await writeSetting(scope, {
+    key: KNOWN_SUPPLIERS_SETTING,
+    value: [...list],
+    by,
+    ...(at ? { at } : {}),
+  });
+  return { changed };
+}
+
+/** When a listed address last went on the list, from the setting's history; null when it is not on it. */
+export async function supplierListedSince(scope: BusinessScope, address: string): Promise<Date | null> {
+  let since: Date | null = null;
+  for (const version of await readSettingHistory(scope, KNOWN_SUPPLIERS_SETTING)) {
+    if (!knownSupplierAddresses(version.value).has(address)) break;
+    since = version.changedAt;
+  }
+  return since;
 }
 
 const WRITABLE_CALL_SETTINGS = {

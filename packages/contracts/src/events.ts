@@ -111,6 +111,7 @@ import {
 } from './exceptions';
 import { KB_ENTRY_STATUSES, KB_FACT_CHECKS, KB_SIGNERS, KB_TOPICS } from './knowledge-base';
 import { ContextMarkedPayload, ContextReadPayload } from './customer-context';
+import { TailoringVersion } from './tailoring';
 import { LEAD_STATES } from './lead-agent';
 import { CARD_DECLINE_REASONS, QuotePageInteractionPayload } from './quote-express';
 import { LANDLORD_PLAN_END_REASONS } from './landlord-plan';
@@ -129,6 +130,9 @@ import type { Actor } from './actors';
  * record is append-only, so anything put in it cannot be erased later. The row the event points at
  * holds the personal data; the event says that it changed.
  */
+
+export const SPAM_TAG_STATUSES = ['tagged', 'checked', 'untagged'] as const;
+export type SpamTagStatus = (typeof SPAM_TAG_STATUSES)[number];
 
 /** The tables whose rows are state: every change to one is an event. The database test holds this list to the schema. */
 export const DOMAIN_TABLES = [
@@ -210,14 +214,18 @@ export const DOMAIN_TABLES = [
   'landlord_notes',
   'tenancies',
   'home_papers',
+  'gas_cards',
   'home_issues',
   'home_places',
   'home_items',
   'home_visits',
   'home_visit_checks',
   'landlord_plans',
+  'landlord_recaps',
   'landlord_plan_homes',
   'landlord_charges',
+  'notes',
+  'spam_tags',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -386,9 +394,21 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, kind: z.enum(LANDLORD_KINDS) }),
   },
-  /** A new link to the landlord's own form; the one before it no longer opens. */
+  /** The landlord page's `from` tag was kept on the landlord's row, which holds it. */
+  'landlord.tag_kept': { subject: 'landlords', version: 1, payload: none },
+  /** A new private link for the landlord; the one before it no longer opens. */
   'landlord.link_issued': { subject: 'landlords', version: 1, payload: none },
   'landlord.link_revoked': { subject: 'landlords', version: 1, payload: none },
+  /** The offer form started a WhatsApp confirmation; the one before it no longer confirms. */
+  'landlord.confirmation_started': { subject: 'landlords', version: 1, payload: none },
+  /** The landlord's join message carried the live code from their number: the browser's page opens. */
+  'landlord.number_confirmed': { subject: 'landlords', version: 1, payload: none },
+  /** The join message was answered, so its code confirms nothing more. */
+  'landlord.confirmation_closed': { subject: 'landlords', version: 1, payload: none },
+  /** The office's note on a customer or a home: the words are on the row. */
+  'note.added': { subject: 'notes', version: 1, payload: none },
+  /** The getting-in or parking words of a home were written by the office: the words are on the row. */
+  'property.access_noted': { subject: 'properties', version: 1, payload: none },
   /** Ben's note on a landlord, and whether it records that he spoke to them. */
   'landlord.noted': {
     subject: 'landlord_notes',
@@ -528,6 +548,37 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ visitId: id, state: z.enum(HOME_CHECK_STATES) }),
   },
+  /** The handyman filmed a room: the clip is on the check and Handy is to read it. */
+  'home_visit_check.video_added': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id }),
+  },
+  /** Handy's reading of the room's clip is on the check, for the handyman to confirm or change. */
+  'home_visit_check.drafted': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, items: z.number().int().min(0) }),
+  },
+  /** The handyman confirmed Handy's reading of the room as it stands, with `items` added to the home's file. */
+  'home_visit_check.draft_confirmed': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, items: z.number().int().min(0) }),
+  },
+  /** The score was taken off the visit when an erasure reached it. */
+  'home_visit.upkeep_cleared': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({}),
+  },
+  /** How well the tenant looked after the home, as the handyman scored it for the landlord. */
+  'home_visit.upkeep_scored': {
+    subject: 'home_visits',
+    version: 1,
+    // The score is personal data about a tenant: it stays in home_visits.upkeep_score, never in the record.
+    payload: z.strictObject({}),
+  },
   /** Something that needs more than the visit includes became a repair job to be priced. */
   'home_visit_check.repair_opened': {
     subject: 'home_visit_checks',
@@ -546,6 +597,11 @@ export const EVENT_REGISTRY = {
     subject: 'jobs',
     version: 1,
     payload: z.strictObject({ offerKey: z.string().min(1), source: z.enum(['form', 'whatsapp', 'lead']) }),
+  },
+  'landlord_recap.issued': {
+    subject: 'landlord_recaps',
+    version: 1,
+    payload: z.strictObject({ planId: id }),
   },
   'landlord_plan.started': {
     subject: 'landlord_plans',
@@ -636,6 +692,21 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
   },
+  /** A landlord's own job at a let home was booked, so its tenant is now the one visited. */
+  'job.tenant_noted': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ tenantPartyId: id, propertyId: id }),
+  },
+  /**
+   * The name on the job's quote and invoice was set, changed or taken off. The name itself stays on
+   * the payer's party row.
+   */
+  'job.payer_named': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ payerPartyId: id, cleared: z.boolean() }),
+  },
   /** A tenant's repair booked without asking, within the limit on its landlord's plan. */
   'job.booked_within_limit': {
     subject: 'jobs',
@@ -665,6 +736,15 @@ export const EVENT_REGISTRY = {
     subject: 'jobs',
     version: 1,
     payload: z.strictObject({ step: z.enum(PROGRESS_STEPS) }),
+  },
+  /**
+   * He gave back a job he had set off for or arrived at. His last tap, the step here, no longer
+   * stands: whoever takes the job next taps on my way and arrived for himself.
+   */
+  'job.progress_cleared': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ step: z.enum(['on_my_way', 'arrived']) }),
   },
   /**
    * He said he is running late. `round` counts his reports that day: a customer is told once for
@@ -1025,10 +1105,16 @@ export const EVENT_REGISTRY = {
       jobId: id.optional(),
       candidateJobIds: z.array(id).optional(),
       scopeReadersRequired: z.boolean().optional(),
+      /** A landlord's join message, answered by its own work. */
+      landlordJoin: z.literal(true).optional(),
     }),
-    // Every inbound turn is handed to the desk; an outbound one is the desk's own, or a person's.
+    // Every inbound turn is handed to the desk but a landlord's join message; an outbound one is the
+    // desk's own, or a person's.
     outbox: [DESK_INBOUND_TOPIC],
-    outboxIf: (payload) => (payload as { direction: string }).direction === 'inbound',
+    outboxIf: (payload) => {
+      const turn = payload as { direction: string; landlordJoin?: boolean };
+      return turn.direction === 'inbound' && !turn.landlordJoin;
+    },
   },
   // The desk's record of a conversation (@handy-os/desk). The record itself, with the customer's
   // words, is in the row; these say only that it was opened and that it changed.
@@ -1074,6 +1160,10 @@ export const EVENT_REGISTRY = {
       pictureVersion: z.number().int().nonnegative(),
       receiptId: z.string(),
       purpose: z.enum(['reply', 'quote']),
+      /** The version the customer was placed in; absent for one placed before the test began. */
+      tailoring: TailoringVersion.optional(),
+      /** Whether the desk held a said cue (whose property, urgency, price focus or a worry) at the time. */
+      saidCue: z.boolean().optional(),
     }),
   },
   'case.context_read': {
@@ -1285,6 +1375,22 @@ export const EVENT_REGISTRY = {
       kind: z.enum(PICKS_ALERT_KINDS),
       subjectId: id,
     }),
+  },
+  /** A handyman sent his Gas Safe card for Ben to check. The licence number stays on the row. */
+  'gas_card.sent': { subject: 'gas_cards', version: 1, payload: z.strictObject({ partyId: id }) },
+  /** Ben checked the card against the register. */
+  'gas_card.checked': {
+    subject: 'gas_cards',
+    version: 1,
+    payload: z.strictObject({ partyId: id, registrationEndsOn: day }),
+  },
+  /** Ben refused the card, or a newer one he sent replaced it before Ben looked. */
+  'gas_card.refused': { subject: 'gas_cards', version: 1, payload: z.strictObject({ partyId: id }) },
+  /** A checked card stopped covering gas work: it ran out, or Ben ended it. */
+  'gas_card.lapsed': {
+    subject: 'gas_cards',
+    version: 1,
+    payload: z.strictObject({ partyId: id, by: z.enum(['ran_out', 'ben']) }),
   },
   /** Ben vetted a handyman for customer picks: approved by him, and insured until a day. */
   'contractor.vetted': {
@@ -1592,6 +1698,16 @@ export const EVENT_REGISTRY = {
   /** Completion wakes the desk even when live-confirmed facts have no transcript. */
   'turn.call_completed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
   'turn.call_facts_confirmed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
+  /** Ben unticked its sender's spam tag: the desk reads the turn again, as from a customer. */
+  'turn.spam_released': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
+  'spam_tag.added': {
+    subject: 'spam_tags',
+    version: 1,
+    payload: z.strictObject({ partyId: id, status: z.enum(SPAM_TAG_STATUSES) }),
+  },
+  'spam_tag.checked': { subject: 'spam_tags', version: 1, payload: none },
+  'spam_tag.removed': { subject: 'spam_tags', version: 1, payload: none },
+  'spam_tag.redacted': { subject: 'spam_tags', version: 1, payload: redaction },
   'turn.transcript_recorded': {
     /** A ready transcript wakes the desk after the original ringing turn was recorded. */
     outbox: [DESK_INBOUND_TOPIC],
@@ -2131,7 +2247,8 @@ export const EVENT_REGISTRY = {
   /**
    * A line the customer kept, priced again as if the lines kept were the whole quote, when the
    * customer answered the lines: its adjustment (the job's rules' share, the time block among them)
-   * moved; its labour and materials did not.
+   * moved, and so did its labour when the visit's minimum was shared differently over the lines kept;
+   * its materials did not. The labour figures are absent on events written before the visit minimum.
    */
   'quote.line_kept_repriced': {
     subject: 'quote_lines',
@@ -2140,6 +2257,8 @@ export const EVENT_REGISTRY = {
       quoteVersionId: id,
       fromAdjustmentPence: z.number().int(),
       toAdjustmentPence: z.number().int(),
+      fromLabourPence: z.number().int().optional(),
+      toLabourPence: z.number().int().optional(),
       keptLines: z.number().int().min(1),
     }),
   },
@@ -2604,6 +2723,7 @@ export const EVENT_REGISTRY = {
   'home_place.redacted': { subject: 'home_places', version: 1, payload: redaction },
   'home_item.redacted': { subject: 'home_items', version: 1, payload: redaction },
   'landlord_note.redacted': { subject: 'landlord_notes', version: 1, payload: redaction },
+  'note.redacted': { subject: 'notes', version: 1, payload: redaction },
   /** The handyman's words about a room or check were removed under erasure. */
   'home_visit_check.redacted': { subject: 'home_visit_checks', version: 1, payload: redaction },
   /** A tenant's words on a home's issue or wish were removed under erasure. */

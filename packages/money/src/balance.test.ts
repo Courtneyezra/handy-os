@@ -14,7 +14,14 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { addIdentifier, createParty, liftOptOut, recordOptOut, optOutsOfParty } from '@handy-os/identity';
+import {
+  addIdentifier,
+  createParty,
+  liftOptOut,
+  recordOptOut,
+  optOutsOfParty,
+  setPayerName,
+} from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import { receiveMessage, sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
@@ -279,6 +286,35 @@ describe('presenting the balance', () => {
         .from(schema.jobs)
         .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, prepared.jobId)));
       expect(job?.stage).toBe('done');
+    });
+  });
+
+  // Intent (the approved payer-name plan): the invoice is made out to the payer named on the quote,
+  // and once presented it keeps that name.
+  it('makes the invoice out to the payer named on the quote, and keeps the name after', async () => {
+    const prepared = await first((scope) => readyJob(scope));
+    const name = (to: string | null) =>
+      first((scope) =>
+        setPayerName(scope, { jobId: prepared.jobId, name: to, createdFrom: 'staff', by: TEST }),
+      );
+    expect(await name('Orla Penhallow')).toEqual({ ok: true, changed: true });
+
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      { provider: createFakePaymentProvider(), pdf, deliver: recording().deliver, at },
+    );
+    expect(pdfWords(presented.pdf)).toContain('Orla Penhallow');
+
+    expect(await name('Rowan Penhallow')).toEqual({ ok: false, reason: 'invoiced' });
+    expect(await name(null)).toEqual({ ok: false, reason: 'invoiced' });
+    await first(async (scope) => {
+      const [invoice] = await scope.tx
+        .select({ customer: schema.invoices.customerPartyId })
+        .from(schema.invoices)
+        .where(eq(schema.invoices.id, presented.invoiceId));
+      expect(invoice?.customer).toBe(seeded.first.parties.customer);
     });
   });
 

@@ -120,7 +120,12 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   `apps/api/src/picks-journeys.test.ts` ("a free time inside 48 hours").
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours he is barred from claiming for a week (`dropClaim`).
-  `dropped-claim`.
+  `dropped-claim`. A job given back after he tapped on my way or arrived stays in progress without
+  his tap (`job.progress_cleared`): another handyman's claim, Ben's assign from its card or Ben's
+  placement gives it to someone else, who taps on my way and arrived for himself. A job he has marked
+  complete is refused as `finished`: putting it right stays his. Proved by
+  `apps/api/src/picks-journeys.test.ts` ("a paid instant job keeps its day") and
+  `apps/api/src/desk-team.test.ts` ("a finished job").
 - **A paid job shows him his pay**, never the price the customer paid (`feedPicksOf`).
 - **The extras a customer added** (key collection, an arrival window) are read from the job's newest
   quote version each time the post is shown (`extrasOf`, `extras` on the post), as their own line. They
@@ -185,6 +190,29 @@ because nothing touches them. Every step is an event on the job: `booking.move_r
 `assignment.released`, `assignment.pay_released`, `job_claim.opened`, `job_claim.changed`, `assignment.made`,
 `booking.handyman_changed`, `task.assignee_changed`, `booking.moved`, `booking.move_closed`. Proved by
 `apps/api/src/job-move.test.ts`.
+
+## Cancelling a job
+
+Ben cancels a job we cannot do from the job page (`POST /v1/desk/jobs/:jobId/cancel`, `job-cancel.ts`
+`cancelJob`), keeping the quote page's Handy Guarantee: "If we ever have to cancel, you get a full
+refund of your deposit." Only a job paid for or booked whose work has not started can be cancelled
+(`accepted` or `scheduled`); once the handyman has set off, or the job is over, it is refused and
+nothing changes, so a second press refunds nothing.
+
+In one transaction every place the job holds in a diary is released (`released_reason`
+`job_cancelled`), its claim on the Feed and any open checkout are closed, the handyman holding it is
+released (`job_cancelled`) and his notice queued (`handyman.notify`, `job_cancelled`, linking to his
+working days), the cards about placing it are cleared, and the job moves to `cancelled`. Everything
+the customer paid and has not had back (`paidAndNotRefunded` in `@handy-os/money`: what the provider
+took, never a welcome gift) becomes a refund card that is Ben's at any amount, which the API refunds
+at once through the desk's refund step: only the provider's confirmation is posted to the ledger and
+closes the card, and a refund it refuses or has not confirmed stays on Ben's queue with its reason.
+The customer is then texted in fixed words (`JOB_CANCELLED_WORDS`): the payer what is being refunded,
+a tenant only that the visit is off. A message that cannot go becomes a `message_unsent` card.
+
+A cancel the customer asks for, a refund of part of a price and a double payment are not this step;
+they are refunded from Ben's queue as before. Proved by `apps/api/src/job-cancel.test.ts`, the tenant
+case in `apps/api/src/tenant-repair-booking.test.ts`, and `tools/e2e/desk-cancel.spec.ts`.
 
 ## Extra work and a handyman running late
 
@@ -431,3 +459,16 @@ plan's emergency limit.
 - The notices are fixed words (`NIGHT_VISIT_*_WORDS`) so they can go by text outside WhatsApp's window.
 
 Proved in `apps/worker/src/tenant-repair.test.ts` (the night make-safe describe).
+
+## Gas Safe cards (`gas-card.ts`)
+
+A handyman sends their licence number and both sides of their card from the app's Me tab. Ben gets one queue
+card per card sent, looks the number up on Gas Safe Register (it has no API) and records the registration's
+end date, each kind of gas work with its own end date, that insurance covers gas work and that the engineer is
+listed under Handy's registration. A card Ben checked is the only source of the `gas_safe` accreditation and
+of the kinds of gas work (`gasWorkOn` in `@handy-os/scheduling`); `gas_safe` typed on a profile counts for
+nothing. The worker's watch asks for the new card 28 days before the registration or any kind ends, marks a
+run-out card lapsed and puts each booked gas job a lapsed card leaves uncovered on Ben's queue. Ben can mark a
+checked card lapsed at any time, and closing a card's queue item without checking refuses it. A
+lapsed card's booked job stays on the queue until it leaves him, is cancelled or a new card covers him. Proved in `src/gas-card.test.ts`, and the refusal on close in
+`apps/api/src/held-close.test.ts`.

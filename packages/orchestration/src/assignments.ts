@@ -37,7 +37,7 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import { loadCheckout } from '@handy-os/money';
-import { loadQuoteForJob, loadQuoteVersion, sendHandyPrice } from '@handy-os/quoting';
+import { loadQuoteForJob, loadQuoteVersion, priceDraft } from '@handy-os/quoting';
 import {
   confirmBooking,
   holdSlot,
@@ -91,6 +91,13 @@ const OVER: readonly JobStage[] = ['done', 'closed', 'cancelled'];
 /** Whether a job is still live: not closed, and not done, closed or cancelled. */
 export const isJobOpen = (job: { stage: JobStage; closedAt: Date | null }) =>
   job.closedAt === null && !OVER.includes(job.stage);
+
+/**
+ * Whether a job moves to `scheduled` when a day is booked for its handyman. One given back after its
+ * work began stays `in_progress`, which the stage machine never leaves for `scheduled`: the handyman
+ * taking it taps on my way and arrived afresh (`dropClaim`).
+ */
+export const stillToSchedule = (stage: JobStage) => stage !== 'scheduled' && stage !== 'in_progress';
 
 /** Take the job's row lock: the one every change to who holds it queues behind. */
 export async function lockJobRow(scope: BusinessScope, jobId: string): Promise<LockedJob> {
@@ -251,7 +258,7 @@ export async function releaseLead(
   jobId: string,
   by: Actor,
   now: Date,
-  reason: 'declined' | 'reassigned' | 'moved' | 'claim_dropped',
+  reason: 'declined' | 'reassigned' | 'moved' | 'claim_dropped' | 'job_cancelled',
 ): Promise<string[]> {
   const released = await scope.tx
     .update(assignments)
@@ -463,7 +470,7 @@ export async function assignByOperator(
       occurredAt: now,
       jobId: job.id,
     });
-    if (job.stage !== 'scheduled')
+    if (stillToSchedule(job.stage))
       await transitionJobStage(scope, {
         jobId: job.id,
         to: 'scheduled',
@@ -473,8 +480,9 @@ export async function assignByOperator(
       });
   }
   // A draft held for Ben (a postcode nobody could place) goes to the customer now he has placed it:
-  // Handy's price, approved by the system, as any other.
+  // Handy's price, approved by the system, as any other. Placing it is not passing its price, so one
+  // under the contribution floor stays a draft for its economics card.
   const standing = (await loadQuoteForJob(scope, job.id))?.current;
-  if (standing?.status === 'draft') await sendHandyPrice(scope, standing.id, now);
+  if (standing?.status === 'draft') await priceDraft(scope, job.id, standing.id, now);
   return { assignmentId };
 }

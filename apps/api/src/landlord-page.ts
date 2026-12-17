@@ -1,5 +1,5 @@
 /**
- * The signed-in landlord's routes, and what Ben does for their page: the sign-in invitation and a
+ * The landlord's own routes, signed in or on their private link, and what Ben does for their page: the sign-in invitation and a
  * home's papers. A landlord's route takes no landlord from its address: who is signed in says whose
  * homes it reads and writes.
  */
@@ -24,13 +24,15 @@ import {
   filePaper,
   inviteLandlord,
   newHome,
+  newHomeList,
   NoLandlordFormAddressError,
   type LandlordDeps,
   type LandlordWriter,
   writeHomeFile,
 } from './landlords';
 import { absoluteObjectUrl } from './object-url';
-import { landlordOfParty, myHomeRecord, myLandlord, myRepair } from './views/landlord-page';
+import { myHomeRecord, myLandlord, myRepair } from './views/landlord-page';
+import { landlordOfParty } from '@handy-os/orchestration';
 
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -125,6 +127,10 @@ export function mountLandlordPage<E extends Env & { Variables: { principal: Prin
   post('myAddHome', async ({ principal, body }) => {
     const { landlordId, writer } = await ownRecord(principal);
     return newHome(db, writer, landlordId, LANDLORD_PAGE_ROUTES.myAddHome.body.parse(body), deps);
+  });
+  post('myAddHomeList', async ({ principal, body }) => {
+    const { landlordId, writer } = await ownRecord(principal);
+    return newHomeList(db, writer, landlordId, LANDLORD_PAGE_ROUTES.myAddHomeList.body.parse(body), deps);
   });
   post('myBookVisit', async ({ principal, body }) => {
     const { landlordId, writer } = await ownRecord(principal);

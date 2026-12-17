@@ -4,7 +4,7 @@
  * type, size and sha256, PUT the bytes there, then add the paper. A paper is a `certificate`
  * document, a kept record.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   HOME_PAPER_MAX_BYTES,
   RENTAL_UPDATE_REMINDER_DAY,
@@ -155,6 +155,38 @@ export async function preparePaper(
   return prepareHomeUpload(scope, PAPER, landlord, input, store);
 }
 
+/**
+ * Put bytes the desk already holds, a photo or PDF from a chat, where `addPaper` reads a paper
+ * from: the same record and key as the page's signed upload makes.
+ */
+export async function storePaperBytes(
+  scope: BusinessScope,
+  input: { landlordId: string; propertyId: string; by: Actor; bytes: Uint8Array; contentType: string },
+  store: ObjectStore,
+): Promise<string> {
+  const landlord = await requirePlanHome(scope, input.landlordId, input.propertyId);
+  const sha256 = createHash('sha256').update(input.bytes).digest('hex');
+  const { documentId } = await prepareHomeUpload(
+    scope,
+    PAPER,
+    landlord,
+    {
+      propertyId: input.propertyId,
+      contentType: input.contentType,
+      byteLength: input.bytes.byteLength,
+      sha256,
+      by: input.by,
+    },
+    store,
+  );
+  const [document] = await scope.tx
+    .select({ storageKey: documents.storageKey })
+    .from(documents)
+    .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, documentId)));
+  await store.put(document!.storageKey, input.bytes, input.contentType);
+  return documentId;
+}
+
 /** The bytes are in the store: check they are the file that was named, and file the paper. */
 export async function addPaper(
   scope: BusinessScope,
@@ -274,19 +306,30 @@ export async function setHomeFacts(
 ): Promise<void> {
   await requirePlanHome(scope, input.landlordId, input.propertyId);
   const [held] = await scope.tx
-    .select({ bedrooms: properties.bedrooms, noGas: properties.noGas, dwellingType: properties.propertyType })
+    .select({
+      bedrooms: properties.bedrooms,
+      letRooms: properties.letRooms,
+      noGas: properties.noGas,
+      dwellingType: properties.propertyType,
+    })
     .from(properties)
     .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
   if (
     held &&
     held.bedrooms === input.bedrooms &&
+    held.letRooms === input.letRooms &&
     held.noGas === input.noGas &&
     held.dwellingType === input.dwellingType
   )
     return;
   await scope.tx
     .update(properties)
-    .set({ bedrooms: input.bedrooms, noGas: input.noGas, propertyType: input.dwellingType })
+    .set({
+      bedrooms: input.bedrooms,
+      letRooms: input.letRooms,
+      noGas: input.noGas,
+      propertyType: input.dwellingType,
+    })
     .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
   await appendEvent(scope, {
     type: 'home_facts.set',
@@ -294,6 +337,35 @@ export async function setHomeFacts(
     subjectId: input.propertyId,
     payload: { propertyId: input.propertyId },
     // Each change is its own event; a repeat of the held values returns before this point.
+    idempotencyKey: `home_facts.set:${input.propertyId}:${randomUUID()}`,
+    occurredAt: now,
+  });
+}
+
+/**
+ * Ben's correction of how many rooms a home lets on their own (null: one household), written as the
+ * landlord's own word is. The same count again changes nothing and records nothing.
+ */
+export async function correctLetRooms(
+  scope: BusinessScope,
+  input: { propertyId: string; letRooms: number | null; by: Actor },
+  now: Date,
+): Promise<void> {
+  const [held] = await scope.tx
+    .select({ letRooms: properties.letRooms })
+    .from(properties)
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
+  if (!held) throw new LandlordNotFoundError();
+  if (held.letRooms === input.letRooms) return;
+  await scope.tx
+    .update(properties)
+    .set({ letRooms: input.letRooms })
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
+  await appendEvent(scope, {
+    type: 'home_facts.set',
+    actor: input.by,
+    subjectId: input.propertyId,
+    payload: { propertyId: input.propertyId },
     idempotencyKey: `home_facts.set:${input.propertyId}:${randomUUID()}`,
     occurredAt: now,
   });

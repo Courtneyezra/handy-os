@@ -7,11 +7,14 @@
     "node": ">=24"
   },
   "scripts": {
+    "bench:allocation": "tsx tools/allocation-bench/main.ts",
     "bench:api": "tsx tools/bench/server.ts",
     "bench:web": "vite --config tools/bench/vite.config.ts",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm db:check && pnpm evals:list && pnpm web:build",
     "lint": "node tools/check-turn.mjs lint",
     "format": "prettier --write .",
+    "photos": "playwright test --config playwright.photos.config.ts",
+    "design:md": "tsx packages/ui/src/write-design-md.ts",
     "format:check": "prettier --check .",
     "typecheck": "node tools/check-turn.mjs typecheck",
     "test": "node tools/check-turn.mjs test",
@@ -22,6 +25,7 @@
     "e2e:iphone": "playwright test --project=iphone-webkit",
     "e2e:iphone:local": "playwright test --project=iphone-chromium",
     "evals:quality": "tsx tools/v1/quality-live.ts",
+    "evals:reply-style": "tsx tools/evals/reply-style-live.ts --max-run-gbp 3",
     "evals:call-reply": "tsx tools/v1/call-reply-live.ts",
     "evals:filing": "tsx tools/v1/filing-live.ts",
     "test:contention": "vitest run tools/v1/contact-contention.test.ts --maxWorkers=2",

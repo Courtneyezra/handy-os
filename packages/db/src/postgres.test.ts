@@ -2,7 +2,7 @@ import { createServer, type AddressInfo, type Server, type Socket } from 'node:n
 import tls from 'node:tls';
 import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openDatabase, openSystemPool, runMigrations } from './postgres';
+import { listenToEvents, openDatabase, openSystemPool, runMigrations } from './postgres';
 
 function message(type: string, body: Buffer = Buffer.alloc(0)): Buffer {
   const length = Buffer.alloc(4);
@@ -100,6 +100,69 @@ describe('openDatabase', () => {
 
     await handle.db.execute(sql`select 1`);
     expect(sessions).toHaveLength(2);
+  });
+
+  // The error sweep's 57P01 burst: a Neon restart ends every session at once, including one a
+  // transaction holds between its queries, which the pool does not listen to.
+  it('survives the database ending a connection a transaction holds, and fails only that transaction', async () => {
+    const { server, sessions } = fakePostgres();
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const handle = openDatabase(`postgres://handy:s3cret-password@127.0.0.1:${port}/handy`);
+    opened.push(handle);
+    const held = handle.db.transaction(async (tx) => {
+      await tx.execute(sql`select 1`);
+      sessions[0]!.end(adminShutdown());
+      await vi.waitFor(() => expect(logged).toHaveBeenCalled());
+      await tx.execute(sql`select 1`);
+    });
+
+    await expect(held).rejects.toThrow();
+    const lines = logged.mock.calls.map((call) => call.map(String).join(' '));
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([
+      {
+        about: 'database pool',
+        message: 'error: terminating connection due to administrator command',
+        error: 'error: terminating connection due to administrator command',
+        code: '57P01',
+      },
+    ]);
+    expect(lines.join('\n')).not.toContain('s3cret-password');
+
+    await handle.db.execute(sql`select 1`);
+    expect(sessions).toHaveLength(2);
+  });
+
+  // The sweep names each ended connection by its holder: the api's listener is err-1e8924d1 alone.
+  it('reports the database ending the event listener’s connection once, as the event listener', async () => {
+    const { server, sessions } = fakePostgres();
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const handle = openDatabase(`postgres://handy:invented@127.0.0.1:${port}/handy`);
+    opened.push(handle);
+    const listener = listenToEvents(handle.pool, () => undefined);
+    try {
+      await vi.waitFor(() => expect(sessions).toHaveLength(1));
+      sessions[0]!.end(adminShutdown());
+      await vi.waitFor(() => expect(logged).toHaveBeenCalled());
+    } finally {
+      listener.close();
+    }
+
+    expect(logged.mock.calls.map((call) => JSON.parse(call.map(String).join(' ')) as unknown)).toEqual([
+      {
+        about: 'event listener',
+        message: 'error: terminating connection due to administrator command',
+        error: 'error: terminating connection due to administrator command',
+        code: '57P01',
+      },
+    ]);
   });
 });
 

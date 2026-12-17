@@ -74,6 +74,7 @@ import {
   refundMatch,
   regulatedDenied,
   regulatedMatch,
+  withoutGasRecordAsk,
   SEND_NOTHING,
   stressMatch,
   trustDoubtMatch,
@@ -124,8 +125,9 @@ async function readRoute(
   expiredRefs: ReadonlySet<string>,
   hooks: RouteHooks,
 ): Promise<Route> {
+  const gasWords = file.landlordAccount ? withoutGasRecordAsk(turn.body) : turn.body;
   const belts: Belts = {
-    regulated: regulatedMatch(turn.body),
+    regulated: regulatedMatch(gasWords),
     money: moneyQuestionMatch(turn.body),
     complaint: complaintMatch(turn.body),
     refund: refundMatch(turn.body),
@@ -262,7 +264,8 @@ async function readRoute(
     const stressUnsaid = stressUnsaidNet(ctx, out.exception);
     // The customer said in so many words that it is not gas ("not the boiler or anything gas"): the
     // model's reading of regulated work gives way to it (the sweep's s030, told twice we don't do gas).
-    const gasDenied = regulatedDenied(turn.body);
+    // A landlord asking after their own gas record is answered from it, whatever the model read.
+    const gasDenied = regulatedDenied(turn.body) || (gasWords !== turn.body && !belts.regulated);
     const kept = (e: Exception) => !(e === 'regulated' && gasDenied);
     if (out.exception && out.exception !== 'money' && !stressUnsaid && kept(out.exception))
       raised.add(out.exception);

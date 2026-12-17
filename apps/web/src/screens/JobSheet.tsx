@@ -24,6 +24,7 @@ import {
   wordsOf,
 } from '../lib/format';
 import { MediaStrip } from '../ui/MediaStrip';
+import { AgreedWork } from './AgreedWork';
 import { Muted, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { CustomerPhone } from './CustomerPhone';
@@ -35,6 +36,8 @@ import { RefundReasonPicker } from './PayoutReversal';
 import { DeskJobMoney, JobPay } from './JobMoney';
 import { MarkScoped } from './MarkScoped';
 import { MoveJob } from './MoveJob';
+import { QuoteName } from './QuoteName';
+import { CancelJob } from './CancelJob';
 import { CustomerContextBadge } from './CustomerContextBadge';
 import { ScopeChecks } from './ScopeChecks';
 import { ThreadControl } from './ThreadControl';
@@ -197,6 +200,12 @@ function Address({ visit }: { visit: NonNullable<Sheet['visit']> }) {
             {visit.parkingNotes}
           </p>
         )}
+        {visit.notes?.map((note, index) => (
+          <p key={index}>
+            <b>{note.about === 'home' ? 'About the home: ' : 'About the customer: '}</b>
+            {note.text}
+          </p>
+        ))}
       </div>
     </Card>
   );
@@ -257,6 +266,7 @@ export function JobSheet({
     putRight,
     checkFirst,
     booking,
+    cancel,
     offers,
     timeline,
   } = sheet.data;
@@ -326,7 +336,7 @@ export function JobSheet({
           </div>
         </Card>
       </Section>
-      <ScopeChecks lines={scope.lines} />
+      {sheet.data.agreed ? <AgreedWork work={sheet.data.agreed} /> : <ScopeChecks lines={scope.lines} />}
 
       <Section title="Materials" count={materials.length} about="What to bring or pick up">
         {materials.length ? (
@@ -405,6 +415,9 @@ export function JobSheet({
             <ThreadControl jobId={job.jobId} />
             <MarkScoped key={job.jobId} jobId={job.jobId} stage={job.stage} />
             <CustomerContextBadge key={`context-${job.jobId}`} jobId={job.jobId} />
+            {sheet.data.quoteName && (
+              <QuoteName key={`name-${job.jobId}`} jobId={job.jobId} quoteName={sheet.data.quoteName} />
+            )}
           </Card>
         </Section>
       )}
@@ -438,6 +451,14 @@ export function JobSheet({
               booking={booking}
               handymanName={lead?.name ?? null}
               now={now}
+            />
+          )}
+          {canDecide && (
+            <CancelJob
+              key={`cancel-${job.jobId}`}
+              jobId={job.jobId}
+              cancel={cancel ?? null}
+              handymanName={lead?.name ?? null}
             />
           )}
           <Section title="For Ben">

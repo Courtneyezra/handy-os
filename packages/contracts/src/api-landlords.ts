@@ -1,12 +1,12 @@
 /**
  * Landlords, their homes and their tenants: Ben's Landlords page (`desk…Landlord…` in `API_ROUTES`),
- * and the landlord's own form, which a link opens with no sign-in (`LANDLORD_FORM_API_PATH`).
+ * and the private link that opens a landlord's own page with no sign-in (`LANDLORD_SESSION_API_PATH`).
  *
  * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-handymen, ./api-home-file, ./api-home-visits and zod.
  */
 import { z } from 'zod';
 import { HomeFileView } from './api-home-file';
-import { DeskHomeVisits, OpenVisit } from './api-home-visits';
+import { DeskHomeVisits } from './api-home-visits';
 import { HANDYMAN_LOGIN_STATES } from './api-handymen';
 import { HOME_PAPER_KINDS, JOB_STAGES, LANDLORD_KINDS } from './vocabulary';
 
@@ -27,6 +27,7 @@ const typedPhone = z.string().trim().min(1).max(40);
  *   tenant_is_the_landlord    the tenant's number is the landlord's own
  *   name_missing              a tenant, landlord or owner with no name
  *   already_signed_in         the landlord signs in already, so there is nobody to invite
+ *   held_by_team              a handyman or staff member holds that number, so the offer form takes no landlord
  *   paper_not_uploaded        the paper's file did not arrive as it was named
  *   not_on_plan               the home is not on the landlord plan, which the rental-database pack is part of
  */
@@ -39,6 +40,7 @@ export const LANDLORD_REFUSALS = [
   'tenant_is_the_landlord',
   'name_missing',
   'already_signed_in',
+  'held_by_team',
   'paper_not_uploaded',
   'not_on_plan',
 ] as const;
@@ -96,7 +98,7 @@ export const LandlordLinkRequest = z.strictObject({
 });
 export type LandlordLinkRequest = z.infer<typeof LandlordLinkRequest>;
 
-/** A new link to the landlord's form; any link before it no longer opens. */
+/** A new private link for the landlord; any link before it no longer opens. */
 export const LandlordLinkView = z.object({
   url: z.string().min(1),
   expiresAt: at,
@@ -129,8 +131,27 @@ export const LandlordRow = z.object({
 });
 export type LandlordRow = z.infer<typeof LandlordRow>;
 
+/** A row of Ben's list, with where the landlord stands on the way to a paid month. */
+export const LandlordListRow = LandlordRow.extend({
+  /** The `from` tag of the landlord page address they first sent the form from; null without one. */
+  from: z.string().nullable(),
+  /** They sent the landlord page's form. */
+  sent: z.boolean(),
+  /** They sent the form and their number is proven theirs. */
+  confirmed: z.boolean(),
+  /** They have had a plan that started. */
+  joined: z.boolean(),
+  /** A month of their plan is paid and not given back. */
+  paidMonth: z.boolean(),
+  /** Their homes counted in the founding offer. */
+  foundingHomes: z.number().int().nonnegative(),
+  /** Those of them that a paid month has charged for. */
+  foundingPaying: z.number().int().nonnegative(),
+});
+export type LandlordListRow = z.infer<typeof LandlordListRow>;
+
 /** Those to ring now first, the longest waiting at the top. */
-export const LandlordsView = z.object({ landlords: z.array(LandlordRow) });
+export const LandlordsView = z.object({ landlords: z.array(LandlordListRow) });
 export type LandlordsView = z.infer<typeof LandlordsView>;
 
 export const LandlordHome = z.object({
@@ -185,6 +206,27 @@ export const LANDLORD_LINK_PATTERN = /^[A-Za-z0-9_-]{44}$/;
 /** The page of the app a landlord's link opens. */
 export const landlordFormPath = (token: string): string => `/landlord/${token}`;
 
+/** The tabs of a landlord's own page the desk can send them to; `papers` is a home's own page. */
+export const LANDLORD_PAGE_TABS = ['home', 'repairs', 'visits', 'plan', 'papers'] as const;
+export type LandlordPageTab = (typeof LANDLORD_PAGE_TABS)[number];
+
+const MY_HOMES_PAGE = /^\/my-homes(\/homes(\/[0-9a-f-]{36})?|\/visits|\/plan|\/repairs)?$/;
+
+/** The query on a private link naming the page it opens on. */
+export const LANDLORD_LINK_PAGE_PARAM = 'to';
+
+export function landlordPagePath(tab: LandlordPageTab, propertyId: string | null): string {
+  if (tab === 'home') return '/my-homes';
+  if (tab === 'papers') return propertyId ? `/my-homes/homes/${propertyId}` : '/my-homes/homes';
+  return `/my-homes/${tab}`;
+}
+
+/** The page a link's query names, or their first page when it names none of theirs. */
+export function landlordPageOf(search: string): string {
+  const to = new URLSearchParams(search).get(LANDLORD_LINK_PAGE_PARAM);
+  return to && MY_HOMES_PAGE.test(to) ? to : '/my-homes';
+}
+
 /** The token in a landlord link's path, or null when the path is not one. */
 export function landlordTokenOf(pathname: string): string | null {
   const match = /^\/landlord\/([A-Za-z0-9_-]+)\/?$/.exec(pathname);
@@ -192,31 +234,23 @@ export function landlordTokenOf(pathname: string): string | null {
 }
 
 /**
- * Where the form behind a landlord's link reads and writes: `GET` this plus the token, `POST` a home
- * to `/homes` or a pasted list to `/list` under it. No sign-in: the token is the credential.
+ * The landlord's private link, with no sign-in. `POST` a link's token here to swap it for a session
+ * cookie, which opens that landlord's own routes (`/v1/landlord…`) with the landlord role's rights
+ * until the link runs out or is replaced; `DELETE` forgets the cookie.
  */
-export const LANDLORD_FORM_API_PATH = '/public/v1/landlord';
-
-/**
- * What the link shows: the homes the landlord holds. A tenant's number is shown by its last three
- * digits only, so the link cannot be used to learn a number somebody else typed.
- */
-export const LandlordFormView = z.object({
-  name: z.string(),
-  business: z.string(),
-  kind: z.enum(LANDLORD_KINDS),
-  homes: z.array(
-    z.object({
-      propertyId: id,
-      address: z.string(),
-      ownerName: z.string().nullable(),
-      tenants: z.array(z.object({ name: z.string(), mobileEnding: z.string().nullable() })),
-      /** The home's visit waiting for a day or booked; null while there is none. */
-      visit: OpenVisit.nullable(),
-    }),
-  ),
+export const LANDLORD_SESSION_API_PATH = '/public/v1/landlord-session';
+export const LandlordSessionRequest = z.strictObject({
+  token: z.string().regex(LANDLORD_LINK_PATTERN),
 });
-export type LandlordFormView = z.infer<typeof LandlordFormView>;
+export type LandlordSessionRequest = z.infer<typeof LandlordSessionRequest>;
+export const LandlordSessionView = z.object({ ok: z.literal(true) });
+
+/** `POST` a mobile here to have a fresh private link sent to it, if it is a landlord's. */
+export const LANDLORD_SEND_LINK_API_PATH = '/public/v1/landlord-link';
+export const LandlordSendLinkRequest = z.strictObject({ mobile: typedPhone });
+export type LandlordSendLinkRequest = z.infer<typeof LandlordSendLinkRequest>;
+/** The same answer whatever the number, so it cannot be used to find who is a landlord. */
+export const LandlordSendLinkAccepted = z.object({ ok: z.literal(true) });
 
 /** Ben's Landlords page, as routes. */
 export const LANDLORD_ROUTES = {
@@ -288,6 +322,18 @@ export const LandlordOfferView = z.object({
 });
 export type LandlordOfferView = z.infer<typeof LandlordOfferView>;
 
+/**
+ * The `from` tag of a link to the landlord page (`/landlords?from=ben`): a short word saying where the
+ * link was shared. It starts with a letter, so a phone number is never kept as one.
+ */
+export const LANDLORD_TAG_PATTERN = /^[a-z][a-z0-9-]{0,23}$/;
+
+/** The tag as it is kept, or null when there is none worth keeping. */
+export function landlordTag(raw: string | null | undefined): string | null {
+  const tag = raw?.trim().toLowerCase() ?? '';
+  return LANDLORD_TAG_PATTERN.test(tag) ? tag : null;
+}
+
 export const LandlordOfferRequest = z.strictObject({
   submissionId: id,
   name,
@@ -296,6 +342,8 @@ export const LandlordOfferRequest = z.strictObject({
   homes: z.number().int().min(1).max(500),
   /** Ben rings before anything is sent: no link is texted. */
   callFirst: z.boolean(),
+  /** The page address's `from` tag. Read by `landlordTag`: a bad one is dropped, never refused. */
+  from: z.string().max(200).optional(),
   /** The hidden field a person never sees. */
   honeypot: z.string().max(200).optional(),
   /** How long the form was open before it was sent, in milliseconds. */
@@ -304,5 +352,43 @@ export const LandlordOfferRequest = z.strictObject({
 export type LandlordOfferRequest = z.infer<typeof LandlordOfferRequest>;
 
 /** The same answer for a new landlord and a known number, so the form cannot be used to find who is one. */
-export const LandlordOfferAccepted = z.object({ ok: z.literal(true), callFirst: z.boolean() });
+export const LandlordOfferAccepted = z.object({
+  ok: z.literal(true),
+  callFirst: z.boolean(),
+  /**
+   * How the landlord confirms their number on WhatsApp: absent when Ben rings first, and where the
+   * business has no WhatsApp number, so the link was texted instead.
+   */
+  confirm: z
+    .object({
+      /** The browser's secret for this attempt: once confirmed, it opens their page as a private link does. */
+      token: z.string().regex(LANDLORD_LINK_PATTERN),
+      message: z.string(),
+      /** WhatsApp to Handy's number with the message typed. */
+      url: z.url(),
+    })
+    .optional(),
+});
 export type LandlordOfferAccepted = z.infer<typeof LandlordOfferAccepted>;
+
+/** How long a code sent to WhatsApp confirms a number. */
+export const LANDLORD_JOIN_MINUTES = 30;
+
+export const landlordJoinMessage = (code: string): string => `Join Handy ${code}`;
+
+/** The code in a message that is a join message and nothing else, or null. */
+export const landlordJoinCodeOf = (body: string): string | null =>
+  /^\s*join\s+handy\s+(\d{4})\s*[.!]?\s*$/i.exec(body)?.[1] ?? null;
+
+/** `POST` the browser's token here to ask whether the number is confirmed, so the token is in no address. */
+export const landlordConfirmationPath = (businessId: string): string =>
+  `${landlordOfferPath(businessId)}/confirmation`;
+/** `POST` the browser's token here to have the link texted instead. */
+export const landlordTextLinkPath = (businessId: string): string =>
+  `${landlordOfferPath(businessId)}/text-link`;
+
+export const LandlordConfirmationRequest = z.strictObject({
+  token: z.string().regex(LANDLORD_LINK_PATTERN),
+});
+export const LandlordConfirmationView = z.object({ state: z.enum(['waiting', 'confirmed', 'expired']) });
+export type LandlordConfirmationView = z.infer<typeof LandlordConfirmationView>;

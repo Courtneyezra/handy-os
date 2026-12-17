@@ -96,6 +96,21 @@
 .offer-join .form-note a {
   @apply underline;
 }
+.offer-join a.btn {
+  @apply flex items-center justify-center;
+}
+.offer-join .link-btn {
+  @apply mt-4 w-full text-center text-sm font-semibold text-slate-600 underline disabled:opacity-50;
+}
+/* A code to scan is only any use away from the phone that would send the message. */
+.offer-join .confirm-qr {
+  @apply hidden;
+}
+@media (hover: hover) and (pointer: fine) {
+  .offer-join .confirm-qr {
+    @apply mt-6 grid justify-items-center;
+  }
+}
 
 /*
  * The landlord page's lock-screen story (story-player.ts draws the phone into .hstage). The phone uses

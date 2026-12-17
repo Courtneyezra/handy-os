@@ -2,7 +2,7 @@
  * Ben's 8am brief, read for the desk. The lines are the same words the morning message would carry.
  * This read sends nothing: a message leaves only through the outbound gate.
  */
-import { unreachableNotices } from '@handy-os/comms';
+import { unreachableNotices, liveSpamTags } from '@handy-os/comms';
 import {
   INSURANCE_WARNING_DAYS,
   isNoteItem,
@@ -284,6 +284,7 @@ export async function deskBrief(
     today,
     lines: [
       ...linesOf({ name, now, needsYou: base.needsYou, counted, overnight, today }),
+      ...spamLines((await liveSpamTags(scope)).filter((tag) => tag.status === 'tagged').length),
       ...noticeLines(await unreachableNotices(scope)),
       ...coverLines(vetted, window.day),
       ...(await onCallLines(scope, window.day)),
@@ -293,6 +294,9 @@ export async function deskBrief(
     ],
   };
 }
+
+const spamLines = (waiting: number): string[] =>
+  waiting ? [`${countPhrase(waiting, 'sender', 'senders')} tagged as spam to check.`] : [];
 
 function linesOf(input: {
   name: string;

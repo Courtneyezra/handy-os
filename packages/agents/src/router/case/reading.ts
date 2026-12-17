@@ -61,6 +61,11 @@ export interface OpenCase {
   label: string;
   /** Where the case is: enquiry, quoted, booked, in progress, done. */
   stage: string;
+  /**
+   * A landlord's standing conversation about their own record, which is no piece of work: only a
+   * `landlord_account` message, or one with no case of work to be about, attaches to it.
+   */
+  account?: true;
   /** The last message on it, either way; null when unknown. */
   lastActivityAt: Date | null;
   /**
@@ -96,6 +101,8 @@ const INTENT_LINES: Record<RouterIntent, string> = {
   supplier_or_spam:
     'a supplier, a sales pitch, marketing, a delivery or system notice, anything not a customer',
   unclear: 'nothing to go on: a greeting, a single word, a question mark',
+  landlord_account:
+    'only from a sender who is a landlord: a question about their homes, tenants, visits, papers, plan, charges or their page, or about where a repair at one of their homes stands, that asks for no new work. Also their record kept up to date: a visit day, something to check at the next visit, where a thing is or what an item is, a safety paper or certificate they send, or their yes or no to a question we asked about one of these. A job they want done is a new_enquiry, and the price or booking of a quote sent to them is a quote_followup or booked_job',
 };
 
 const SYSTEM = [
@@ -145,7 +152,13 @@ export function caseRouterUser(input: CaseRouterInput): string {
     : ['- none'];
   return [
     `Channel: ${input.channel}.`,
-    `Sender: ${input.contact.known ? 'known to the business' : 'not known to the business'}.`,
+    `Sender: ${
+      input.contact.kind === 'landlord'
+        ? 'a landlord whose homes we hold on record'
+        : input.contact.known
+          ? 'known to the business'
+          : 'not known to the business'
+    }.`,
     'Open cases:',
     ...cases,
     input.mediaCount ? `The message carries ${input.mediaCount} photo or video attachment(s).` : '',

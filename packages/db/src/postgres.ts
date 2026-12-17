@@ -1,6 +1,6 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import { reportFailure } from '@handy-os/contracts';
 import type { Database } from './client';
 import { migrationsFolder } from './migrations-folder';
@@ -46,15 +46,43 @@ function poolFor(databaseUrl: string, max: number): Pool {
 }
 
 /**
+ * Report each connection the database ends (Neon does on a restart or suspend), idle or held. The
+ * pool listens to a connection only while it is idle, and pg throws an error that has no listener,
+ * which ends the process: a restart also ends a connection a transaction holds between its queries.
+ * The holder still fails at its next query, and the pool drops the connection on its release.
+ *
+ * A holder that listens for itself (`listenToEvents`, the workflow runtime) reports its own. The
+ * socket closing after the database's message is a second error of the same end: only the first is
+ * reported, as the pool does for an idle connection.
+ */
+function reportEndedConnections(pool: Pool, about: string): void {
+  pool.on('error', (error) => reportFailure({ about }, error));
+  const listeners = new WeakMap<PoolClient, (error: Error) => void>();
+  pool.on('acquire', (client) => {
+    let reported = false;
+    const listener = (error: Error) => {
+      if (reported || client.listenerCount('error') > 1) return;
+      reported = true;
+      reportFailure({ about }, error);
+    };
+    listeners.set(client, listener);
+    client.on('error', listener);
+  });
+  pool.on('release', (_error, client) => {
+    const listener = listeners.get(client);
+    if (listener) client.removeListener('error', listener);
+    listeners.delete(client);
+  });
+}
+
+/**
  * A pool for the live database. The URL is the founder's, including `sslmode=require` on the direct
  * Neon host, which the pool connects with as `verify-full`. The pool is not connected until the first
  * query.
  */
 export function openDatabase(databaseUrl: string): ProductionHandle {
   const pool = poolFor(databaseUrl, 10);
-  // The database may end an idle connection (Neon does on a restart or suspend). The pool drops that
-  // client; with no listener the process would die on the event.
-  pool.on('error', (error) => reportFailure({ about: 'database pool' }, error));
+  reportEndedConnections(pool, 'database pool');
   const db = drizzle(pool, { schema: { ...schema, queueJobs } }) as unknown as Database;
   return { db, pool, close: () => pool.end() };
 }
@@ -66,7 +94,7 @@ export function openDatabase(databaseUrl: string): ProductionHandle {
  */
 export function openSystemPool(databaseUrl: string, max = 5): Pool {
   const pool = poolFor(databaseUrl, max);
-  pool.on('error', (error) => reportFailure({ about: 'workflow runtime pool' }, error));
+  reportEndedConnections(pool, 'workflow runtime pool');
   return pool;
 }
 

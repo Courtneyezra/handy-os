@@ -1,0 +1,2 @@
+ALTER TABLE "jobs" ADD COLUMN "payer_party_id" uuid;--> statement-breakpoint
+ALTER TABLE "jobs" ADD CONSTRAINT "jobs_payer_party_fk" FOREIGN KEY ("business_id","payer_party_id") REFERENCES "public"."parties"("business_id","id") ON DELETE no action ON UPDATE no action;

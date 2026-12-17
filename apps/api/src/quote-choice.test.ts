@@ -61,7 +61,13 @@ import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
 import { jobPay } from './job-money';
 import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage } from './quote-choice';
 import { recordedQuoteChoices } from './quote-choices';
-import { offerFlexDays, seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
+import {
+  offerFlexDays,
+  seedFixtureHandyman,
+  seedQuoteFixture,
+  useEachTaskMinimum,
+  type QuoteFixture,
+} from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
@@ -88,6 +94,7 @@ beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   routes = createQuotePageRoutes({ db: t.db, ...deps });
+  await useEachTaskMinimum(t.db, business);
 }, 120_000);
 afterAll(() => t.close());
 
@@ -1156,7 +1163,7 @@ describe('a payment in progress', () => {
     const fixture = await quoted();
     const first = await page(fixture.token);
     await suggest(fixture, [past(first.dates)[0]!.day]);
-    const choice = { tier: 'flex', declined: [keyOf(first, /back door/)], options: ['photo_report'] };
+    const choice = { tier: 'flex', declined: [keyOf(first, /back door/)], options: ['alarm_check'] };
     const expected = await price(fixture.token, choice);
     const view = await paying(fixture, { ...choice, days: [past(first.dates)[0]!.day] });
     expect(view.checkout!.price).toMatchObject({ tier: 'flex', discountPence: expected.discountPence });
@@ -1422,8 +1429,8 @@ describe('the £50 step on a choice', () => {
   it.each([
     // [declined, tier, options, total shown, step taken]
     [['line_2', 'line_3'], 'flex', [], 9_900, 400], // Let us pick's own total, £103 before the step
-    [['line_2'], 'flex', ['photo_report'], 19_900, 400], // a picked extra is in the total the step looks at
-    [['line_2', 'line_3'], undefined, ['photo_report', 'key_collection'], 14_900, 400],
+    [['line_2'], 'flex', ['alarm_check'], 19_900, 400], // a picked extra is in the total the step looks at
+    [['line_2', 'line_3'], undefined, ['alarm_check', 'key_collection'], 14_900, 400],
     [['line_2', 'line_3'], undefined, [], 11_300, 0], // £113 stays exact
     [['line_1'], 'priority', ['key_collection'], 27_200, 0], // Priority's price and a £25 extra, no step
   ])('prices %j at %s with %j as %i, the step taking %i', async (declined, tier, options, total, step) => {

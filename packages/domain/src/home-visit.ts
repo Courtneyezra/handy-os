@@ -37,6 +37,38 @@ export const HOME_VISIT_ROOMS = [
   'Outside',
 ] as const;
 
+/** The diary time a visit holds for each let room beyond the first; an estimate to check against recorded times. */
+export const HOME_VISIT_MINUTES_PER_EXTRA_ROOM = 10;
+
+/** A visit's diary time: longer for a house let room by room (null: let to one household). */
+export function homeVisitMinutes(letRooms: number | null): number {
+  return HOME_VISIT_MINUTES + HOME_VISIT_MINUTES_PER_EXTRA_ROOM * Math.max(0, (letRooms ?? 1) - 1);
+}
+
+/** The name of a let room's checklist line. */
+export const letRoomLine = (position: number): string => `Let room ${position}`;
+export const isLetRoomLine = (name: string): boolean => /^Let room \d+$/.test(name);
+
+/**
+ * A visit's room lines for a home let room by room: the rooms given with the bedroom and any earlier
+ * let-room lines replaced by one line for each let room, where the bedroom stood. Let to one
+ * household (null), the rooms stand as given.
+ */
+export function roomsForLetRooms(rooms: readonly string[], letRooms: number | null): readonly string[] {
+  if (letRooms === null) return rooms;
+  const lines = Array.from({ length: letRooms }, (_, index) => letRoomLine(index + 1));
+  const at = rooms.findIndex((room) => room === 'Bedroom' || isLetRoomLine(room));
+  const rest = rooms.filter((room) => room !== 'Bedroom' && !isLetRoomLine(room));
+  const place = at === -1 ? rest.length : at;
+  return [...rest.slice(0, place), ...lines, ...rest.slice(place)];
+}
+
+/**
+ * The first visit adds one short walk, filmed like a room, that shows and names where the stopcock,
+ * meters, fuse box and boiler are, for the home's file. It is a room line that gives no upkeep.
+ */
+export const HOME_VISIT_WALK = 'Stopcock, meters, fuse box and boiler';
+
 /** The checks every visit makes beside its rooms, in the order they are walked. */
 export const HOME_VISIT_SAFETY_CHECKS = [
   { kind: 'smoke_alarm', name: 'Smoke alarms' },
@@ -91,4 +123,15 @@ export function nextHomeVisitDue(visited: string): string {
 /** Whether notice sent then is in time for a visit that starts then. */
 export function noticeInTime(sentAt: Date, startsAt: Date): boolean {
   return startsAt.getTime() - sentAt.getTime() >= HOME_VISIT_NOTICE_HOURS * 3_600_000;
+}
+
+/**
+ * The upkeep score a visit suggests: the rounded mean of what each confirmed room's clip showed,
+ * from 1 to 5. Null when no room gave one, so the landlord is never shown a score nobody read.
+ */
+export function suggestedUpkeep(rooms: readonly (number | null)[]): number | null {
+  const read = rooms.filter((score): score is number => score !== null);
+  if (!read.length) return null;
+  const mean = read.reduce((sum, score) => sum + score, 0) / read.length;
+  return Math.min(5, Math.max(1, Math.round(mean)));
 }

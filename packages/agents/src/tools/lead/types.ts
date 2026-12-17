@@ -9,6 +9,7 @@
  * here opens a table, names a provider or sends a message.
  */
 import type {
+  LandlordPageTab,
   PresentationDirectives,
   PictureStatement,
   AutonomyLevel,
@@ -21,7 +22,14 @@ import type {
   HouseRules,
   TenantDay,
 } from '@handy-os/contracts';
-import type { ApprovedKnowledge, HandymanRoster, TenantHome } from '@handy-os/desk';
+import type {
+  ApprovedKnowledge,
+  ChatPaperSource,
+  HandymanRoster,
+  LandlordChange,
+  LandlordSummary,
+  TenantHome,
+} from '@handy-os/desk';
 import type { Coverage } from '@handy-os/domain';
 import type { QuotePricedBy } from '@handy-os/quoting';
 import type { z } from 'zod';
@@ -102,6 +110,12 @@ export interface LeadQuoteRef {
    */
   link?: QuoteLinkState;
   /**
+   * The name the quote page greets and the invoice prints when it is not the customer's own
+   * (`payerNameOfJob`, @handy-os/identity); absent when it is theirs. `locked` is why no name can
+   * change now: the invoice has been issued.
+   */
+  nameOnQuote?: { name: string; locked?: boolean };
+  /**
    * What became of a change to the work the customer made on this turn, once the quote was re-priced
    * for it: `unchanged` the price stands and the link is open as it was; `updated` there is a new
    * price and her updated quote goes to her as this turn's reply. `confirm`: she asked about a
@@ -139,8 +153,12 @@ export type LeadChannel = 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
 
 /** The case as the lead agent reads it on one turn. */
 export interface LeadCase {
+  /** How formally the customer writes: the case's stored reading, from the extraction pass; absent reads neutral. */
+  writingStyle?: 'casual' | 'neutral' | 'formal';
   presentation?: PresentationDirectives;
   presentationQuestion?: string;
+  /** The customer sits in the standard version of the tailoring test: replies are not matched to how they write. */
+  standardVersion?: true;
   /**
    * The case already says whose place the job is at (`whosePlaceSaid` in @handy-os/desk): the
    * postcode ask then carries no invitation to say it. Absent reads as not said.
@@ -148,6 +166,16 @@ export interface LeadCase {
   whosePlaceSaid?: boolean;
   /** Set for a tenant who has written from their own number: the home or homes they rent. */
   homes?: TenantHome[];
+  /** The address of the home the landlord lets that this work is at: theirs to scope and pay for. */
+  letHome?: string;
+  /** They said work taken for a let home is somewhere else, and have not given its postcode. */
+  workElsewhere?: true;
+  /** The record of the landlord writing, read for this message. */
+  landlord?: LandlordSummary;
+  /** What their yes in this message did to their record, or why it could not. */
+  landlordDone?: string;
+  /** Whether this conversation has already told them their plan covers it. */
+  planMentioned?: boolean;
   /** Set once this job is a repair the tenant's landlord pays for. */
   tenantRepair?: { priceSentToLandlord: boolean };
   /** Set for a landlord writing while a price for a tenant's repair waits for their yes. */
@@ -311,6 +339,11 @@ export interface QuoteSummary {
   lines: QuoteLineSummary[];
   totalPence: number;
   depositPence: number | null;
+  /**
+   * Once she has paid for it: what she owes in all, has paid and has left to pay, the figures her
+   * quote page shows. The total and deposit above are then the version's, and never said.
+   */
+  paid?: { totalPence: number; paidPence: number; balancePence: number };
   link: string | null;
   /** Its price lock has lapsed, so the link shows it expired; whether its refresh button still works. */
   expired?: { canRefresh: boolean };
@@ -332,7 +365,8 @@ export interface QuoteSummary {
 
 /**
  * The quote page as the customer sees it. `instant`: Handy's fixed price, booked now from the first day
- * it offers (`firstDay`), and with no day at all, none to book online; its date options are
+ * its calendar offers (`firstDay`); with no such day, at Priority's price alone where Priority or today
+ * is on offer, and otherwise not online at all; its date options are
  * Priority, a faster Handy's price, and `relax`, the page's Let us pick, each while the page offers it. `guide`: Handy's
  * guide range, with nothing to book. `full`: the quote page with its own dates,
  * and the date options it offers (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only
@@ -340,7 +374,11 @@ export interface QuoteSummary {
  */
 export interface QuotePageFacts {
   kind: 'instant' | 'guide' | 'full';
-  /** The first day the instant page offers to book, `YYYY-MM-DD`; null where it offers none, and on other pages. */
+  /**
+   * The first day the instant page's calendar offers to pick, `YYYY-MM-DD` (`instantPageStart`): never
+   * one of Priority's days, which `dateOptions` and `today` carry. Null where it offers none, and on
+   * other pages.
+   */
   firstDay: string | null;
   dateOptions: readonly ('pick_a_day' | 'flex' | 'relax' | 'priority')[];
   /** What paying in full takes off, as a whole percent; null where the page offers no saving. */
@@ -391,12 +429,27 @@ export interface QuoteDelivery {
   sent: { turnId: string; channel: string; body: string; answered: boolean } | null;
 }
 
+export interface LandlordChangePorts {
+  /** The free half days for the home's visit, from the diary their page reads. */
+  visitDays(
+    propertyId: string,
+  ): Promise<{ days: { day: string; slot: 'am' | 'pm'; say: string }[] } | { refused: string }>;
+  /** Checks a change could be made and writes the line said back; nothing is changed. */
+  draft(change: LandlordChange): Promise<{ line: string } | { refused: string }>;
+  /** The photo or PDF they sent, `back` files before the newest. Null when there is none. */
+  paper(back: number): Promise<ChatPaperSource | null>;
+  /** What is printed on it. */
+  readPaper(source: ChatPaperSource): Promise<{ reading: string } | { refused: string }>;
+}
+
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
 export interface LeadPorts {
   /** Desk validates the existing extraction before any writer round. No extra inference. */
   readPresentation?(input: {
     signals: { kind: string; quote: string; confidence: number; evidence_message: number }[];
     picture: PictureStatement[];
+    /** How formally they write and the typed message it rests on; kept on the case as a read label. */
+    style?: { style: 'casual' | 'neutral' | 'formal'; message: number };
   }): Promise<PresentationDirectives> | PresentationDirectives;
 
   serviceArea?(postcode: string): Promise<boolean>;
@@ -445,7 +498,18 @@ export interface LeadPorts {
     issueId?: string;
     alone?: boolean;
   }): Promise<void>;
+  /**
+   * Puts a name that is not the customer's own on the job's quote and invoice (`setPayerName`,
+   * @handy-os/identity), which refuses after the invoice is issued, on a tenant's repair and for a
+   * word that is not a name. Absent, no name can be put on a quote.
+   */
+  nameQuote?(input: {
+    name: string;
+    organisation: boolean;
+  }): Promise<{ ok: true; changed: boolean } | { ok: false; reason: string }>;
   transitionStage?(to: JobStage): Promise<void>;
+  /** The small changes a landlord can make to their own record (./landlord-changes.ts). */
+  landlordChanges?: LandlordChangePorts;
   /**
    * The action's level on the autonomy ladder now (`autonomyLevel`, @handy-os/desk), read at
    * decision time on every turn, so a level a person moves holds from the next turn. Absent, each
@@ -533,6 +597,9 @@ export type LeadEffect =
   | { kind: 'customer_name'; name: string }
   /** The customer named the live offer in their own words, in the message numbered `turnN`: the desk tags the job (`LeadDeskDeps.tagOffer`). */
   | { kind: 'offer_mention'; turnN: number }
+  | { kind: 'homes_link'; tab: LandlordPageTab; propertyId: string | null }
+  /** A change said back in `line`, kept as waiting for their yes once the reply that says it has gone. */
+  | { kind: 'landlord_ask'; change: LandlordChange; line: string }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
   | { kind: 'offer_call'; when: 'now' }

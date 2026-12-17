@@ -6,6 +6,8 @@
 import {
   DWELLING_TYPES,
   HOME_BEDROOMS_MAX,
+  HOME_LET_ROOMS_MAX,
+  HOME_LET_ROOMS_MIN,
   HOME_PAPER_KINDS,
   HOME_PAPER_MAX_BYTES,
   HOME_PAPER_TYPES,
@@ -44,9 +46,8 @@ function Answer({ row }: { row: NonNullable<MyHome['rental']>[number] }) {
     <li className="hs-mine-row">
       <span>
         <span className="hs-tiny">{row.question}</span>
-        <br />
         {row.answer !== null ? <b>{row.answer}</b> : <span className="hs-mine-sub">{row.missing}</span>}
-        {row.source && row.answer !== null && <span className="hs-tiny"> · {row.source}</span>}
+        {row.source && row.answer !== null && <span className="hs-tiny">{row.source}</span>}
       </span>
       {row.answer !== null && (
         <Button
@@ -71,11 +72,16 @@ function Answer({ row }: { row: NonNullable<MyHome['rental']>[number] }) {
 function Facts({ home }: { home: MyHome }) {
   const save = usePost('myHomeSetFacts', { propertyId: home.propertyId }, ['myLandlord']);
   const [bedrooms, setBedrooms] = useState(home.bedrooms === null ? '' : String(home.bedrooms));
+  const [letRooms, setLetRooms] = useState(home.letRooms === null ? '' : String(home.letRooms));
   const [dwellingType, setDwellingType] = useState(home.dwellingType ?? '');
   const [noGas, setNoGas] = useState(home.noGas);
   const [said, setSaid] = useState<string | null>(null);
   const number = bedrooms === '' ? null : Number(bedrooms);
-  const valid = number === null || (Number.isInteger(number) && number >= 0 && number <= HOME_BEDROOMS_MAX);
+  const rooms = letRooms === '' ? null : Number(letRooms);
+  const valid =
+    (number === null || (Number.isInteger(number) && number >= 0 && number <= HOME_BEDROOMS_MAX)) &&
+    (rooms === null ||
+      (Number.isInteger(rooms) && rooms >= HOME_LET_ROOMS_MIN && rooms <= HOME_LET_ROOMS_MAX));
   return (
     <form
       className="hs-stack"
@@ -84,7 +90,12 @@ function Facts({ home }: { home: MyHome }) {
         event.preventDefault();
         setSaid(null);
         save
-          .mutateAsync({ bedrooms: number, dwellingType: dwellingType === '' ? null : dwellingType, noGas })
+          .mutateAsync({
+            bedrooms: number,
+            letRooms: rooms,
+            dwellingType: dwellingType === '' ? null : dwellingType,
+            noGas,
+          })
           .then(
             () => setSaid('Saved.'),
             () => setSaid(NOT_SAVED),
@@ -104,6 +115,21 @@ function Facts({ home }: { home: MyHome }) {
         />
       </label>
       <label className="hs-stack">
+        Rooms let on their own
+        <input
+          className="hs-field"
+          type="number"
+          inputMode="numeric"
+          min={HOME_LET_ROOMS_MIN}
+          max={HOME_LET_ROOMS_MAX}
+          value={letRooms}
+          onChange={(event) => setLetRooms(event.target.value)}
+        />
+        <small>
+          Leave blank if the home is let to one household. The handyman checks this at each visit.
+        </small>
+      </label>
+      <label className="hs-stack">
         Dwelling type
         <select
           className="hs-field"
@@ -118,11 +144,11 @@ function Facts({ home }: { home: MyHome }) {
           ))}
         </select>
       </label>
-      <label>
-        <input type="checkbox" checked={noGas} onChange={(event) => setNoGas(event.target.checked)} /> This
-        home has no gas supply
+      <label className="hs-mine-choice">
+        <input type="checkbox" checked={noGas} onChange={(event) => setNoGas(event.target.checked)} />
+        <span>This home has no gas supply</span>
       </label>
-      <Button variant="dark" type="submit" busy={save.isPending} disabled={!valid}>
+      <Button variant="navy" type="submit" busy={save.isPending} disabled={!valid}>
         Save
       </Button>
       {said && <p role="status">{said}</p>}
@@ -251,7 +277,7 @@ function FilePaper({ home }: { home: MyHome }) {
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           />
         </label>
-        <Button variant="dark" type="submit" busy={busy}>
+        <Button variant="navy" type="submit" busy={busy}>
           Keep this paper
         </Button>
         {said && <p role="status">{said}</p>}
@@ -308,15 +334,15 @@ export function RentalPanel({ home }: { home: MyHome }) {
   const [said, setSaid] = useState<string | null>(null);
   if (!home.rental)
     return (
-      <Card className="hs-stack hs-mine-card">
+      <Card className="hs-stack">
         <p>The rental database pack, with your answers ready to copy, is part of the landlord plan.</p>
-        <Link className="hs-mine-rowlink" href="/my-homes/plan">
+        <Link className="hs-mine-file" href="/my-homes/plan">
           See the plan
         </Link>
       </Card>
     );
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <p className="hs-mine-sub">
         You register each home on the rental database yourself. These are the answers Handy can give from your
         record. Copy each one into the service.

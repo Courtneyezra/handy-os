@@ -40,10 +40,18 @@ function firstArrival(versionId: string, tries: Awaited<ReturnType<typeof sendTu
   return first;
 }
 
+/** The message that first carried a version's link to the customer, or null while none has reached them. */
+export async function quoteFirstArrival(
+  scope: BusinessScope,
+  versionId: string,
+): Promise<{ turnId: string; at: Date } | null> {
+  const tries = await sendTurnsByKey(scope, quoteLinkSendKeys(versionId));
+  return firstArrival(versionId, tries) ?? null;
+}
+
 /** When a version's link first reached the customer, or null while it has not. */
 export async function quoteFirstSentAt(scope: BusinessScope, versionId: string): Promise<Date | null> {
-  const tries = await sendTurnsByKey(scope, quoteLinkSendKeys(versionId));
-  return firstArrival(versionId, tries)?.at ?? null;
+  return (await quoteFirstArrival(scope, versionId))?.at ?? null;
 }
 
 /**

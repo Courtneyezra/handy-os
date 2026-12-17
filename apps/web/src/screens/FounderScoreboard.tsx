@@ -41,8 +41,8 @@ const Code = ({ children }: { children: string }) => (
   <code style={{ overflowWrap: 'anywhere' }}>{children}</code>
 );
 
-function Run({ run, label }: { run: EvalScoreboard; label: string }) {
-  const shown = run.topFailures.length;
+/** A run's verdict and where it came from: what stands beside its tables. */
+function RunFacts({ run }: { run: EvalScoreboard }) {
   return (
     <>
       <div className="hs-row">
@@ -59,112 +59,137 @@ function Run({ run, label }: { run: EvalScoreboard; label: string }) {
           ['Spent', poundsLabel(run.spentPence)],
         ]}
       />
+    </>
+  );
+}
 
-      <h3 className="hs-ey">Finish line</h3>
-      {run.finishLine.rows.length ? (
-        <Scrolls>
-          <table className="hs-tiny" aria-label={`Finish line, ${label}`}>
-            <thead>
-              <tr>
-                <th scope="col">Measure</th>
-                <th scope="col">Count</th>
-                <th scope="col">Rate</th>
-                <th scope="col">Bar</th>
-                <th scope="col">Met</th>
-              </tr>
-            </thead>
-            <tbody>
-              {run.finishLine.rows.map((row) => (
-                <tr key={row.measure}>
-                  <th scope="row">{row.label}</th>
-                  <td>
-                    {row.n} of {row.of}
-                  </td>
-                  <td>{percentLabel(row.rate)}</td>
-                  <td>{row.bar}</td>
-                  <td>{row.pass ? 'Yes' : 'No'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Scrolls>
-      ) : (
-        <Muted>Nothing was measured against the finish line.</Muted>
-      )}
-
-      <h3 className="hs-ey">Sets</h3>
-      {run.sets.length ? (
-        <Scrolls>
-          <table className="hs-tiny" aria-label={`Sets, ${label}`}>
-            <thead>
-              <tr>
-                <th scope="col">Set</th>
-                <th scope="col">Status</th>
-                <th scope="col">Passed</th>
-                <th scope="col">Outside</th>
-                <th scope="col">Spent</th>
-                <th scope="col">Time</th>
-              </tr>
-            </thead>
-            <tbody>
-              {run.sets.map((set) => (
-                <tr key={set.set}>
-                  <th scope="row">{wordsOf(set.set)}</th>
-                  <td>
-                    {STATUS_LABEL[set.status]}
-                    {set.note ? <div className="hs-mut">{set.note}</div> : null}
-                  </td>
-                  <td>
-                    {set.passed} of {set.items}
-                  </td>
-                  <td>{set.outside}</td>
-                  <td>{poundsLabel(set.spentPence)}</td>
-                  <td>{durationLabel(Math.round(set.durationMs / 1000))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Scrolls>
-      ) : (
-        <Muted>No set was played.</Muted>
-      )}
-
-      <h3 className="hs-ey">Top failures</h3>
-      {shown ? (
-        <>
-          {run.failureCount > shown ? (
-            <Muted>
-              The worst {shown} of {run.failureCount}.
-            </Muted>
-          ) : null}
+function RunTables({ run, label }: { run: EvalScoreboard; label: string }) {
+  const shown = run.topFailures.length;
+  return (
+    <>
+      <div>
+        <h3>Finish line</h3>
+        {run.finishLine.rows.length ? (
           <Scrolls>
-            <table className="hs-tiny" aria-label={`Top failures, ${label}`}>
+            <table aria-label={`Finish line, ${label}`}>
               <thead>
                 <tr>
-                  <th scope="col">Set</th>
-                  <th scope="col">Id</th>
-                  <th scope="col">Misses</th>
-                  <th scope="col">Detail</th>
+                  <th scope="col">Measure</th>
+                  <th scope="col" className="fp-num">
+                    Count
+                  </th>
+                  <th scope="col" className="fp-num">
+                    Rate
+                  </th>
+                  <th scope="col">Bar</th>
+                  <th scope="col">Met</th>
                 </tr>
               </thead>
               <tbody>
-                {run.topFailures.map((failure) => (
-                  <tr key={`${failure.set}:${failure.id}`}>
-                    <td>{wordsOf(failure.set)}</td>
-                    <td>
-                      <Code>{failure.id}</Code>
+                {run.finishLine.rows.map((row) => (
+                  <tr key={row.measure}>
+                    <th scope="row">{row.label}</th>
+                    <td className="fp-num">
+                      {row.n} of {row.of}
                     </td>
-                    <td>{failure.misses.map(wordsOf).join(', ')}</td>
-                    <td>{failure.detail ?? '—'}</td>
+                    <td className="fp-num">{percentLabel(row.rate)}</td>
+                    <td>{row.bar}</td>
+                    <td>{row.pass ? 'Yes' : 'No'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </Scrolls>
-        </>
-      ) : (
-        <Muted>No failures.</Muted>
-      )}
+        ) : (
+          <Muted>Nothing was measured against the finish line.</Muted>
+        )}
+      </div>
+
+      <div>
+        <h3>Sets</h3>
+        {run.sets.length ? (
+          <Scrolls>
+            <table aria-label={`Sets, ${label}`}>
+              <thead>
+                <tr>
+                  <th scope="col">Set</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="fp-num">
+                    Passed
+                  </th>
+                  <th scope="col" className="fp-num">
+                    Outside
+                  </th>
+                  <th scope="col" className="fp-num">
+                    Spent
+                  </th>
+                  <th scope="col" className="fp-num">
+                    Time
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {run.sets.map((set) => (
+                  <tr key={set.set}>
+                    <th scope="row">{wordsOf(set.set)}</th>
+                    <td>
+                      {STATUS_LABEL[set.status]}
+                      {set.note ? <div className="hs-mut">{set.note}</div> : null}
+                    </td>
+                    <td className="fp-num">
+                      {set.passed} of {set.items}
+                    </td>
+                    <td className="fp-num">{set.outside}</td>
+                    <td className="fp-num">{poundsLabel(set.spentPence)}</td>
+                    <td className="fp-num">{durationLabel(Math.round(set.durationMs / 1000))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Scrolls>
+        ) : (
+          <Muted>No set was played.</Muted>
+        )}
+      </div>
+
+      <div>
+        <h3>Top failures</h3>
+        {shown ? (
+          <>
+            {run.failureCount > shown ? (
+              <Muted>
+                The worst {shown} of {run.failureCount}.
+              </Muted>
+            ) : null}
+            <Scrolls>
+              <table aria-label={`Top failures, ${label}`}>
+                <thead>
+                  <tr>
+                    <th scope="col">Set</th>
+                    <th scope="col">Id</th>
+                    <th scope="col">Misses</th>
+                    <th scope="col">Detail</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {run.topFailures.map((failure) => (
+                    <tr key={`${failure.set}:${failure.id}`}>
+                      <td>{wordsOf(failure.set)}</td>
+                      <td>
+                        <Code>{failure.id}</Code>
+                      </td>
+                      <td>{failure.misses.map(wordsOf).join(', ')}</td>
+                      <td>{failure.detail ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Scrolls>
+          </>
+        ) : (
+          <Muted>No failures.</Muted>
+        )}
+      </div>
     </>
   );
 }
@@ -175,19 +200,24 @@ export function FounderScoreboard() {
   if (view.isError) return <Failed what="the scoreboard" onRetry={() => void view.refetch()} />;
   const { source, tiers, unavailable } = view.data;
   return (
-    <div className="hs-stack hs-span">
-      <PageTitle
-        title="Scoreboard"
-        about="The evaluation harness's latest run of each tier, held to the finish line set for the messaging. Read only."
-      />
-      <div>
+    <div className="fp-page">
+      <div className="fp-head">
+        <PageTitle
+          title="Scoreboard"
+          about="The evaluation harness's latest run of each tier, held to the finish line set for the messaging. Read only."
+        />
         <Chip tone={source === 'none' ? 'a' : 's'}>{SOURCE_LABEL[source]}</Chip>
       </div>
       {unavailable ? <p role="status">{unavailable}</p> : null}
       {tiers.map(({ tier, latest }) => (
-        <section key={tier} aria-label={TIER_LABEL[tier]} className="hs-card hs-stack">
-          <h2 className="hs-big">{TIER_LABEL[tier]}</h2>
-          {latest ? <Run run={latest} label={TIER_LABEL[tier]} /> : <Muted>No {tier} run yet.</Muted>}
+        <section key={tier} aria-label={TIER_LABEL[tier]} className="fp-group">
+          <div className="fp-group-head">
+            <h2>{TIER_LABEL[tier]}</h2>
+            {latest ? <RunFacts run={latest} /> : null}
+          </div>
+          <div className="fp-group-body">
+            {latest ? <RunTables run={latest} label={TIER_LABEL[tier]} /> : <Muted>No {tier} run yet.</Muted>}
+          </div>
         </section>
       ))}
     </div>

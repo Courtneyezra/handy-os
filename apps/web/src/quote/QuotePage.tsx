@@ -14,7 +14,13 @@
  * view carries one from business settings: nothing here invents "insured" or a rating. The page
  * takes the deposit (today's rule) and does not offer pay later.
  */
-import type { DiarySlot, QuoteConcernRequest, QuotePageView, ServiceOption } from '@handy-os/contracts';
+import type {
+  DiarySlot,
+  QuoteConcernRequest,
+  QuotePageView,
+  ServiceOption,
+  TenantAtHome,
+} from '@handy-os/contracts';
 import { Avatar, Button, Card, CheckItem, KeyValue, Photos } from '@handy-os/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -96,6 +102,7 @@ export function QuotePage({
   instantDays = null,
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
+  const [tenant, setTenant] = useState<TenantAtHome>({ firstName: '', mobile: '' });
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const cameBackAt = useRef(Date.now());
   const page = useQuoteView(client, returnedFromPaying ? cameBackAt.current : null);
@@ -169,9 +176,15 @@ export function QuotePage({
         <LandlordApproval
           view={view}
           landlord={view.landlord}
+          days={instantDays ?? view.dates}
           client={client}
           onChanged={() => void page.refetch()}
           returnedFromPaying={returnedFromPaying}
+          offered={view.serviceOptions ?? []}
+          picked={pickedOptions}
+          setPicked={setPickedOptions}
+          tenant={tenant}
+          setTenant={setTenant}
           payCard={
             <QuoteCard
               view={instantDays ? { ...view, dates: instantDays } : view}
@@ -185,6 +198,7 @@ export function QuotePage({
               setDeclined={setDeclined}
               picked={pickedOptions}
               setPicked={setPickedOptions}
+              tenant={tenant}
               gift={gift}
               onGiftChange={onGiftChange}
               calm={returning}
@@ -257,7 +271,9 @@ export function QuotePage({
           )}
           {view.repairHome && (
             <Panel>
-              <p className="font-semibold">Your tenant’s repair at {view.repairHome}</p>
+              <p className="font-semibold">
+                {view.landlord?.ownJob ? 'Your job' : 'Your tenant’s repair'} at {view.repairHome}
+              </p>
               {view.landlord?.bookedUnderLimit && (
                 <p>Booked under your {pounds(view.landlord.limitPence)} limit.</p>
               )}
@@ -268,7 +284,15 @@ export function QuotePage({
               <Explanation text={view.quote.explanation} light />
             </Panel>
           )}
-          {view.state === 'unavailable' || !view.quote ? (
+          {view.cancelled ? (
+            <Panel>
+              <Quiet title="We have had to cancel this job">
+                {view.cancelled.paid
+                  ? 'We’re sorry. As the Handy Guarantee promises, what you paid goes back to the card you paid with. A refund can take 5 to 10 working days to reach it.'
+                  : 'We’re sorry. There is nothing to pay.'}
+              </Quiet>
+            </Panel>
+          ) : view.state === 'unavailable' || !view.quote ? (
             <Panel>
               <Quiet title="Your quote is being updated">
                 We are making a change to your quote. This page will show it as soon as it is ready.

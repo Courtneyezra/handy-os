@@ -22,7 +22,6 @@ import { useNow } from '../lib/clock';
 import { PageTitle } from '../ui/chrome';
 import { CardsSkeleton } from '../ui/skeleton';
 import { Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
 import { HELD_MOVES, HELD_MOVES_EITHER, MOVE_HELD, SHUTS_HELD, SHUTS_WORK, WEEK_LAPSED } from './MyDiary';
 import { visitsOf } from './WeekStrip';
 
@@ -706,13 +705,11 @@ function AvailabilityPanel({
   return (
     <div className={`hs-stack hs-span ${keeper === 'self' ? 'hs-days-self' : 'hs-days-desk'}`}>
       {embedded ? null : keeper === 'desk' ? (
-        <>
-          <DeskTabs />
-          <PageTitle
-            title={`${view.name}: working days`}
-            about="Tap a day to change it: off, full day, morning, afternoon. It saves by itself, in your name."
-          />
-        </>
+        <PageTitle
+          level={2}
+          title={`${view.name}: working days`}
+          about="Tap a day to change it: off, full day, morning, afternoon. It saves by itself, in your name."
+        />
       ) : (
         // No title on his screen: the calendar is the page. It keeps its name for screen readers.
         <h1 className="hs-sr">My working days</h1>

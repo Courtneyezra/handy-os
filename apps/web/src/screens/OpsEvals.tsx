@@ -9,7 +9,6 @@ import { useRoute } from '../api/hooks';
 import { percentLabel, wordsOf } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
 
 const SOURCE_LABEL: Record<OpsEvalsView['source'], string> = {
   langfuse: 'Read from Langfuse',
@@ -43,7 +42,6 @@ export function OpsEvals() {
   const withRuns = suites.filter((suite) => suite.lastRun || suite.latestLabelRun);
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
       <PageTitle
         title="Evals"
         about="Each suite's last live nightly run, and its trend over the last ten live runs."

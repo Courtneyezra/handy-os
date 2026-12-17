@@ -15,7 +15,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import type { PicksFixtures } from './picks-fixtures';
 
-async function signInAs(page: Page, name: 'handyman' | 'operator' | 'picks', to: string) {
+async function signInAs(page: Page, name: 'handyman' | 'owner' | 'picks', to: string) {
   await page.goto('/');
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
   await page.goto(to);
@@ -53,10 +53,14 @@ test('a handyman with nothing booked or up for grabs is told he is up to date, a
   expect(Math.abs(box.y + box.height - bar.y)).toBeLessThanOrEqual(1);
   await shot(page, info, 'feed-01-up-to-date');
 
-  // Ben's list: no form to post by hand, and he takes the shelves down.
-  await signInAs(page, 'operator', '/desk');
-  await page.getByLabel('More pages').tap();
-  await page.getByRole('link', { name: 'Feed', exact: true }).tap();
+  // The founder's list, reached from Settings on the desk: no form to post by hand, and the shelves
+  // come down.
+  await signInAs(page, 'owner', '/desk');
+  await page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true }).tap();
+  await page
+    .getByRole('group', { name: 'The business' })
+    .getByRole('link', { name: 'Feed', exact: true })
+    .tap();
   await expect(page).toHaveURL('/desk/feed');
   const shelves = page.getByRole('listitem', { name: 'Put up three floating shelves' });
   await expect(shelves).toBeVisible();

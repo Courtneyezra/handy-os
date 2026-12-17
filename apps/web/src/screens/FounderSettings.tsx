@@ -22,7 +22,8 @@ import { SettingProposalCard } from './SettingProposal';
 const SOURCE: Record<FounderSettingSource, { label: string; tone: 'a' | 'g' | 's' }> = {
   set: { label: 'Set by you', tone: 'g' },
   default: { label: 'Default', tone: 's' },
-  code: { label: 'Fixed for now', tone: 'a' },
+  // Not amber: nothing here waits on a person.
+  code: { label: 'Fixed for now', tone: 's' },
 };
 
 const SIGNER: Record<FounderSettingView['signer'], string> = {
@@ -45,29 +46,31 @@ function SettingRow({
   const [editing, setEditing] = useState(false);
   const editable = setting.edit !== null && isFounderSettingEditId(setting.id);
   return (
-    <li className="hs-stack">
-      <div className="hs-row">
-        <div className="hs-grow">
+    <li>
+      <div className="fp-setting-head">
+        <div>
           <b>{setting.label}</b>
-          <div className="hs-tiny hs-mut">{setting.summary}</div>
+          <p className="hs-tiny hs-mut">{setting.summary}</p>
         </div>
-        {setting.pending ? <Chip tone="a">Waiting for a co-sign</Chip> : null}
-        <Chip tone={source.tone}>{source.label}</Chip>
-      </div>
-      <div>
-        <Button
-          variant="ghost"
-          size="sm"
-          block={false}
-          aria-expanded={open}
-          aria-controls={details}
-          onClick={onToggle}
-        >
-          {open ? `Hide ${setting.label.toLowerCase()}` : `Show ${setting.label.toLowerCase()}`}
-        </Button>
+        <div className="fp-setting-state">
+          {setting.pending ? <Chip tone="a">Waiting for a co-sign</Chip> : null}
+          <Chip tone={source.tone}>{source.label}</Chip>
+        </div>
+        <div className="fp-show">
+          <Button
+            variant="ghost"
+            size="sm"
+            block={false}
+            aria-expanded={open}
+            aria-controls={details}
+            onClick={onToggle}
+          >
+            {open ? `Hide ${setting.label.toLowerCase()}` : `Show ${setting.label.toLowerCase()}`}
+          </Button>
+        </div>
       </div>
       {open ? (
-        <div id={details} className="hs-stack">
+        <div id={details} className="fp-open">
           {setting.facts.length ? (
             <KeyValue rows={setting.facts.map((fact) => [fact.label, fact.value])} />
           ) : null}
@@ -114,15 +117,17 @@ export function FounderSettings() {
   if (view.isError) return <Failed what="the settings" onRetry={() => void view.refetch()} />;
 
   return (
-    <div className="hs-stack hs-span">
-      <PageTitle title="Settings" />
-      <p className="hs-mut">
-        What the business runs on today. A change shows what it would do before it goes live.
-      </p>
+    <div className="fp-page">
+      <div className="fp-head">
+        <PageTitle
+          title="Settings"
+          about="What the business runs on today. A change shows what it would do before it goes live."
+        />
+      </div>
       {view.data.groups.map((group) => (
-        <section key={group.id} aria-label={group.title} className="hs-card hs-stack">
-          <b>{group.title}</b>
-          <ul className="hs-stack">
+        <section key={group.id} aria-label={group.title} className="fp-group">
+          <h2>{group.title}</h2>
+          <ul className="fp-rows">
             {group.settings.map((setting) => (
               <SettingRow
                 key={setting.id}

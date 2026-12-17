@@ -143,7 +143,7 @@ describe("the quote page's prices whatever the customer context reading", () => 
     );
     // The first open locks the price; every view after it is the one compared.
     await page(fixture.token);
-    const choice = { tier: 'flex', options: ['photo_report', 'arrival_window'] };
+    const choice = { tier: 'flex', options: ['alarm_check', 'arrival_window'] };
     const baseline = { view: await page(fixture.token), priced: await price(fixture.token, choice) };
     expect(baseline.view.quote!.totalPence).toBeGreaterThan(0);
     expect(baseline.view.serviceOptions?.length).toBeGreaterThan(0);

@@ -3,6 +3,7 @@ import { LANDLORD_PLAN_NOTICES } from './landlord-plan';
 import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import {
   CALL_ALERT_KINDS,
+  DIARY_SLOTS,
   HOME_PAPER_NOTICES,
   PICKS_ALERT_KINDS,
   PICKS_CUSTOMER_NOTICE_KINDS,
@@ -85,8 +86,12 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'day_move_sent',
   /** Extra work his customer accepted was given a later visit of its own. */
   'extra_visit_booked',
+  /** The customer agreed more or different work with no later visit of its own. */
+  'work_changed',
   /** A customer complained about the work he did: her words are on his job thread (the founder, 26 Nov 2026). */
   'complaint',
+  /** The desk cancelled a job he held before the work started: his day is free. He no longer holds it. */
+  'job_cancelled',
 ] as const;
 export type HandymanNotifyKind = (typeof HANDYMAN_NOTIFY_KINDS)[number];
 
@@ -282,6 +287,11 @@ export const QUEUE_REGISTRY = {
    */
   'masked.relay': { payload: z.strictObject({ turnId: id }) },
   /**
+   * A WhatsApp message that is a landlord's join message: confirm the number where its code is live,
+   * and reply with the link, or say the code no longer works. The desk never reads it.
+   */
+  'landlord.join': { payload: z.strictObject({ turnId: id }) },
+  /**
    * A job's masked session opened for a new lead (the assignment) after another handyman had it:
    * tell the customer, once, from his number, who has the job now and that he will be in touch.
    */
@@ -301,6 +311,11 @@ export const QUEUE_REGISTRY = {
    */
   'extra.price': {
     payload: z.strictObject({ extraWorkId: id, round: z.number().int().min(0) }),
+    maxAttempts: 3,
+  },
+  /** Read a room's clip from a home visit and draft the room's state, note, file items and upkeep. */
+  'home_visit.room_read': {
+    payload: z.strictObject({ checkId: id, videoId: id }),
     maxAttempts: 3,
   },
   /** A finished home visit found something that needs more than it includes: open the repair and price it. */
@@ -352,7 +367,7 @@ export const QUEUE_REGISTRY = {
    * review (`review_waiting`), his completion came back with what is missing (`completion_returned`),
    * a text to his number was put on the newest of two jobs (`message_filed`), his customer was
    * sent the link to choose another day (`day_move_sent`), and extra work they accepted was given a
-   * later visit (`extra_visit_booked`).
+   * later visit (`extra_visit_booked`) or, with no visit of its own, changed the job (`work_changed`).
    *
    * His customer rang and did not reach him, because he did not take the call or was on another
    * (`customer_rang`, the founder, 24 Nov 2026): the call is his to return, and nobody else's.
@@ -467,6 +482,8 @@ export const QUEUE_REGISTRY = {
   'home_paper.notice': {
     payload: z.strictObject({ paperId: id, notice: z.enum(HOME_PAPER_NOTICES) }),
   },
+  /** Ask a handyman for his new Gas Safe card before an end date on it (orchestration `gas-card.ts`). */
+  'gas_card.renewal': { payload: z.strictObject({ cardId: id, endsOn: z.iso.date() }) },
   /** Book a tenant's repair within its landlord's limit (orchestration `landlord-booking.ts`). */
   'landlord_plan.auto_book': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /** A night make-safe offer's ten minutes ran out, or its alert is due again (orchestration `night-make-safe.ts`). */
@@ -486,7 +503,21 @@ export const QUEUE_REGISTRY = {
    * payment on the quote page it falls due a little later than the first try made there, and does
    * nothing once that has gone.
    */
-  'booking.confirm_notice': { payload: z.strictObject({ bookingId: id }) },
+  'booking.confirm_notice': { payload: z.strictObject({ bookingId: id, moveId: id.optional() }) },
+  /**
+   * The customer's word that the desk cancelled their job, sent until it has gone: queued with the
+   * cancel and due a little after the desk's own first try, sending nothing that try sent. What the
+   * cancel gave up and what it refunds are kept here as they stood, since the cancel changed both.
+   */
+  'job.cancelled_notice': {
+    payload: z.strictObject({
+      jobId: id,
+      refundPence: z.number().int().nonnegative(),
+      /** Earlier refunds gave some of it back: the refund is the rest of what was paid. */
+      refundedBefore: z.boolean(),
+      booked: z.strictObject({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) }).nullable(),
+    }),
+  },
   /** The tenant's link to pick their day, after their landlord paid and left it to them. Sent once. */
   'tenant_picks.link_notice': { payload: z.strictObject({ jobId: id }) },
   /** The days a tenant may pick have passed: the day we named stands and the booking is no longer asked to move. */

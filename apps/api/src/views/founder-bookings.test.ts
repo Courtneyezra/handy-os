@@ -178,6 +178,9 @@ describe('the founder’s who-books screen', () => {
       [
         { dimension: 'property', value: 'landlord' },
         { dimension: 'urgency', value: 'urgent' },
+        // Two worries on one customer (HAO-1096 part 2): counted under each.
+        { dimension: 'concerns', value: 'workmanship' },
+        { dimension: 'concerns', value: 'reliability' },
       ],
       sam,
     );
@@ -193,6 +196,7 @@ describe('the founder’s who-books screen', () => {
       [
         { dimension: 'property', value: 'own_home' },
         { dimension: 'priceSensitivity', value: 'explicitly_comparing' },
+        { dimension: 'concerns', value: 'workmanship' },
       ],
       alex,
     );
@@ -200,7 +204,10 @@ describe('the founder’s who-books screen', () => {
     const denied = await customer(
       'Mend the step',
       'sms',
-      [{ dimension: 'property', value: 'landlord', polarity: 'negated' }],
+      [
+        { dimension: 'property', value: 'landlord', polarity: 'negated' },
+        { dimension: 'concerns', value: 'reliability', polarity: 'negated' },
+      ],
       alex,
     );
 
@@ -230,6 +237,8 @@ describe('the founder’s who-books screen', () => {
     expect(group(data, 'property')).toEqual({ landlord: [1, 1], own_home: [2, 0], unknown: [1, 0] });
     expect(group(data, 'urgency')).toEqual({ urgent: [1, 1], unknown: [3, 0] });
     expect(group(data, 'priceFocus')).toEqual({ explicitly_comparing: [1, 0], none: [3, 1] });
+    // A worry the customer denied is no reading; one with two worries is in both groups.
+    expect(group(data, 'worries')).toEqual({ workmanship: [2, 1], reliability: [1, 1], none: [2, 0] });
     expect(group(data, 'channel')).toEqual({ whatsapp: [2, 1], sms: [2, 0] });
     expect(group(data, 'offer')).toEqual({ 'Christmas offer': [2, 1], 'No offer': [2, 0] });
     // The seeded property is one postcode district; every job is in it.
@@ -411,6 +420,41 @@ describe('the switch for each page test', () => {
       const preview = await previewSettingEdit(scope, 'quote_page_tests', off);
       await saveSettingEdit(scope, 'quote_page_tests', { edit: off, previewKey: preview.previewKey, by });
       expect((await loadQuotePageConfig(scope)).experiments).toEqual(off);
+    });
+  });
+});
+
+describe('the switch and share for the tailoring test', () => {
+  // Intent: HAO-1096 Part 1: the founder changes the share on Who books through the settings preview.
+  it('switches on and sets the share only with its own preview, keeping the first switch-on moment', async () => {
+    const by = systemActor('test');
+    const on = { enabled: true, standardPercent: 50 };
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      expect((await founderBookings(scope, new Date())).tailoring).toMatchObject({
+        enabled: false,
+        standardPercent: 50,
+        since: null,
+      });
+      const preview = await previewSettingEdit(scope, 'tailoring', on);
+      expect(preview.changes).toEqual([{ label: 'The test', before: 'off', after: 'on' }]);
+      await expect(
+        saveSettingEdit(scope, 'tailoring', { edit: on, previewKey: 'not-the-preview', by }),
+      ).rejects.toThrow();
+      expect((await founderBookings(scope, new Date())).tailoring.enabled).toBe(false);
+      await saveSettingEdit(scope, 'tailoring', { edit: on, previewKey: preview.previewKey, by });
+      const first = (await founderBookings(scope, new Date())).tailoring;
+      expect(first).toMatchObject({ enabled: true, standardPercent: 50 });
+      expect(first.since).not.toBeNull();
+
+      const twenty = { enabled: true, standardPercent: 20 };
+      const again = await previewSettingEdit(scope, 'tailoring', twenty);
+      expect(again.changes).toEqual([
+        { label: 'New customers who see the standard version', before: '50%', after: '20%' },
+      ]);
+      await saveSettingEdit(scope, 'tailoring', { edit: twenty, previewKey: again.previewKey, by });
+      const second = (await founderBookings(scope, new Date())).tailoring;
+      expect(second.standardPercent).toBe(20);
+      expect(second.since).toBe(first.since);
     });
   });
 });

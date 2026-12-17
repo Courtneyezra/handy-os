@@ -7,11 +7,13 @@ import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
+import { landlordJoinDoors } from './landlord-join-doors';
 import { seedFeedFixtures } from './feed-fixtures';
 import { PICKS_LOGINS, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
 import { seedLandlordFixtures } from './landlord-fixtures';
 import { seedLandlordApprovalFixtures } from './landlord-approval-fixtures';
 import { addCustomerMedia, seedCustomerPicksFixtures } from './customer-picks-fixtures';
+import { cancelDoors, refundsThrough, seedCancelFixtures } from './cancel-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, createNoticeHub, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -24,7 +26,7 @@ import {
 } from '@handy-os/api/testing';
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { LANDLORD_AGREEMENT, systemActor } from '@handy-os/contracts';
 import { appendEvent, EVENT_CHANNEL, parseNotice, queueSchema, schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, listenOn, seedTestBusinesses } from '@handy-os/db/testing';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -209,17 +211,28 @@ await withBusiness(database.db, business, async (scope) => {
     });
 });
 // `newcomer` is a login nobody has linked: the handyman Ben adds signs in with it from his invitation.
+// `planLandlord` is linked below, once the landlord with a plan and priced repairs is seeded.
 const provider = createStubAuthProvider(
   Object.fromEntries(
-    [...Object.keys(people), 'newcomer'].map((person) => [
+    [...Object.keys(people), 'newcomer', 'planLandlord'].map((person) => [
       person,
       { provider: 'clerk', subject: `iphone_${person}`, expiresAt: new Date('2026-10-08T10:00:00Z') },
     ]),
   ),
 );
 const fake = createFakePaymentProvider({ now });
-// A landlord's two tenants' repairs, priced and sent: the landlord's price-link journey.
+/** Every refund the API asks of the provider, recorded for the cancel spec, which may refuse a job's. */
+const refunds = refundsThrough(fake);
+// A landlord's two tenants' repairs and a job of their own, priced and sent: the landlord's price-link journey.
 const landlordApproval = await seedLandlordApprovalFixtures(database.db, business, now, fake);
+await withBusiness(database.db, business, (scope) =>
+  linkLogin(scope, {
+    partyId: landlordApproval.partyId,
+    provider: 'clerk',
+    subject: 'iphone_planLandlord',
+    by: systemActor('iphone-fixture'),
+  }),
+);
 /** Where each payment returns to once paid, and where its back link goes: the quote page that started it. */
 const returns = new Map<string, string>();
 const cancels = new Map<string, string>();
@@ -234,6 +247,7 @@ const payments = {
     if (request.cancelUrl) cancels.set(payment.reference, path(request.cancelUrl));
     return { ...payment, payUrl: `${origin}/__e2e/pay/${payment.reference}` };
   },
+  refundPayment: refunds.refundPayment,
 };
 const providers = createFakeProviders();
 const photos = memoryObjectStore();
@@ -501,6 +515,10 @@ const app = createApp({
   photos,
   quoteAgent: { client: deskQuoteModel(), vroom: null },
   privacyNotice: { businessId: business.businessId },
+  // The shipped agreement can wait for the captain to approve its words, which shuts joining; the
+  // landlord journey takes the plan as it opens once they do.
+  landlordAgreement: { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-10-01' },
+  businessId: business.businessId,
   quotePage: {
     payments,
     documents,
@@ -533,12 +551,25 @@ const picksContext = {
 };
 const picks = await seedPicksJobs(picksContext);
 const onboarding = onboardingDoors({ db: database.db, business, providers, now });
+const landlordJoin = landlordJoinDoors({ db: database.db, business, providers, now });
+const cancelFixtures = await seedCancelFixtures(database, business, now);
+const cancelling = cancelDoors({
+  database,
+  business,
+  fixtures: cancelFixtures,
+  refunds,
+  providers,
+  now,
+});
 const server = serve({
   hostname: '127.0.0.1',
   port: apiPort,
   fetch: async (request) => {
     const url = new URL(request.url);
-    const door = await onboarding(request, url);
+    const door =
+      (await onboarding(request, url)) ??
+      (await landlordJoin(request, url)) ??
+      (await cancelling(request, url));
     if (door) return door;
     // Takes the live stream away and ends the open ones, or gives it back: what a dropped stream looks like.
     if (url.pathname === '/__e2e/live/drop' && request.method === 'POST') {
@@ -571,8 +602,12 @@ const server = serve({
         businessId: business.businessId,
         landlord,
         refundQuote,
+        // Ben's "Cancel this job": jobs the customer books and pays, for the desk to cancel.
+        cancel: cancelFixtures.quotes,
         addressQuote,
         inboxJobId: business.jobId,
+        // A handyman on the desk's team, for the addresses that name one.
+        handymen: { diary: availabilityHandyman },
         availabilityQuote,
         quote,
         productionQuote,
@@ -586,8 +621,13 @@ const server = serve({
         feed,
         picks,
         landlordApproval: {
-          saved: { token: landlordApproval.tokens.saved },
+          saved: {
+            token: landlordApproval.tokens.saved,
+            jobId: landlordApproval.jobs.saved,
+            propertyId: landlordApproval.homes.saved,
+          },
           payOnly: { token: landlordApproval.tokens.payOnly },
+          ownJob: { token: landlordApproval.tokens.ownJob },
         },
         customerPage: {
           instant: { token: customerPage.tokens.instant },

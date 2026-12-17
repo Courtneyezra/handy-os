@@ -1,9 +1,9 @@
 # What the comms desk should do — the captain's own answers
 
-The test oracle. Confirmed by the captain directly, not inferred from documents.
-Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
+The test oracle: how each answer was reached. For the rules in force read [`desk-rulebook.md`](desk-rulebook.md); answers later overtaken stay here, marked SUPERSEDED.
+Written 8 Sep 2026. Most lines are the captain's answers to questions firstmate put to him; 199, 204 and 212 are firstmate's own, 217 to 225 are his choice of another's wording, and "Revised" lines are later decisions.
 
-AS AT 7 Dec 2026, this record holds 289 answers, the highest being 289. A copy that does not
+AS AT 11 Dec 2026, this record holds 290 answers, the highest being 290. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -60,7 +60,7 @@ what happens on the day. Read back to the customer rather than invented. Current
 
 **8. A customer who is not ready ("I'll get back to you next month").**
 "Acknowledge and stop, no chasing." One reply so they are not left in silence, then leave them
-alone until they write again. No follow-up work, no re-engagement sequence.
+alone until they write again. No follow-up work, no re-engagement sequence. "No follow-up work" is SUPERSEDED in part by answer 281 and the quote follow-ups (founder, 30 Nov 2026).
 
 ## The standing tension, stated once so it is not lost
 
@@ -81,7 +81,7 @@ Every reply type sends on its own; money, complaints, regulated work, trust doub
 still hold for Ben.
 
 **10. First contact.** "The Scoper, from the first message." No fixed acknowledgement; the
-assistant replies naturally, offers a call, asks the first scoping question.
+assistant replies naturally, offers a call, asks the first scoping question. Offering a call in the first reply is SUPERSEDED by answer 289.
 
 **11. Sources for answers.** "The quotes, thread, knowledge base, CRM." All four.
 The knowledge base: "Ben writes it in the admin, seeded by us." We seed a draft from the website
@@ -97,7 +97,7 @@ quote's picker. This narrows the old "dates come with your quote" rule to bookin
 Three or four Meta templates; the desk picks one; freeform resumes on the customer's reply.
 
 **14. While a thread sits with Ben.** "Answer what it can, hand the rest to Ben." The assistant
-keeps replying to anything outside the exception and says Ben will come back on the rest.
+keeps replying to anything outside the exception and says Ben will come back on the rest. Saying Ben will come back is SUPERSEDED by answer 273, and what waits by answer 247.
 
 **15. Ben's handset replies.** "No, Ben replies through the admin only." Nothing to build;
 a handset reply still leaves the thread with Ben. Training, not code.
@@ -119,7 +119,7 @@ T21 left in place. Needs an approved template because a call does not open the W
 
 **21. Which exceptions the desk talks around while a thread is with Ben.** "Money, callbacks and
 date changes only." On complaints, refunds, trust doubts and gas: one fixed line in Ben's words,
-then Ben only. The Scoper does not scope those threads.
+then Ben only. The Scoper does not scope those threads. SUPERSEDED by answers 247, 254 and 283: only the held item waits and the desk handles the rest.
 
 **22. Diary facts.** "Build a proper diary read first", and "Before the flip". One canonical
 booked-date read and a computed lead time land before the desk goes reply-by-default. Pushes the
@@ -171,6 +171,7 @@ Revised 6 Dec 2026 (captain): the monthly fee is built. A landlord pays £30 a m
 least 12 months with 14 days to cancel, and Handy prices their repairs first in that time. Visits go with the paid fee.
 A repair priced within the landlord's limit, £150 to start and £250 in an emergency, is booked and its deposit taken
 without asking; an emergency takes the first free handyman, whatever days the tenant gave. Nobody is charged until the captain has approved the agreement's wording.
+Revised 12 Dec 2026 (captain, asked to re-think pricing per home or per tenant): the plan stays priced per home, never per tenant, and a house let room by room pays £5 a month more for each let room after the first. A home keeps the price it joined at, and homes already on the plan keep £30 with no room fee. A property manager may take the plan without visits at £10 less a home. Any change to the price is a new agreement version with 30 days' notice.
 
 ## Batch 6, answered 10 Sep (closing the fresh-design decisions before the /goal build)
 
@@ -328,15 +329,15 @@ Given on the bearings board, captured result lavish-d6356d3e6027f92c sequence 5,
 
 **67. The owner escalation stays.** On the board he chose "Nobody" as the last person chased; asked about the clash with answer 53, he replied in chat "keep the escualtion". Answer 53 stands: Ben is chased, then the owner. (S15 D9.)
 
-**68. Answered calls: count first.** "Count how often it is missed first". (S15 D11.)
+**68. Answered calls: count first.** "Count how often it is missed first". (S15 D11.) SUPERSEDED by answer 154.
 
-**69. Customer answers may carry one unchecked claim.** "Accept the risk for trust and policy answers". (S10 D1.)
+**69. Customer answers may carry one unchecked claim.** "Accept the risk for trust and policy answers". (S10 D1.) SUPERSEDED by answer 267: a business fact is said only from an approved entry.
 
 **70. A fixed fact inside the desk's own sentence is not a template.** "Not a template: allowed". (S10 D2.)
 
-**71. What the desk may answer by itself.** "Only trust and policy questions", from the facts list. (S10 D3.)
+**71. What the desk may answer by itself.** "Only trust and policy questions", from the facts list. (S10 D3.) SUPERSEDED by answers 267 and 283.
 
-**72. The facts list.** "You write it, Ben checks it against what he actually says". (S10 D4.)
+**72. The facts list.** "You write it, Ben checks it against what he actually says". (S10 D4.) SUPERSEDED by answer 267: approved knowledge-base entries replace the facts list.
 
 **73. Urgent dates.** "Yes": on today, asap or urgent, reply that dates come with the quote as well as asking for details. (S10 D5.)
 
@@ -405,9 +406,9 @@ Also 16 Sep, superseding answer 88: the server was rescaled to 16 GB, and work i
 
 **99. Referrals.** "Contractors they recruited": contractors who referred another contractor.
 **100. Adding contractors.** "Keep self-signup": anyone can sign up, but only Ben can activate them.
-**101. Contractor messages to customers.** "Presets only": arrived, running late, access; no free text.
+**101. Contractor messages to customers.** "Presets only": arrived, running late, access; no free text. SUPERSEDED by answer 262.
 **102. Money in the contractor app.** "Per-job estimate only": no totals or ledger.
-**103. Customer job value in the contractor app.** "Hide it everywhere".
+**103. Customer job value in the contractor app.** "Hide it everywhere". SUPERSEDED by answer 263.
 **104. Paid on Ben's contractor ledger.** "Earned only for now": money stays read-only; payment decided later.
 **105. Accepted jobs.** "All jobs booked to them", upcoming and past.
 **106. VA access to the Contractors page.** "VAs see everything".
@@ -445,7 +446,7 @@ Also 16 Sep, superseding answer 88: the server was rescaled to 16 GB, and work i
 **127. Remaining design-map calls (Q7-Q14, Q16, Q17).** "Take recommendations": drop the dispatch pool and map (Q9); ready-to-price quotes in Needs you (Q12); show the real bubble ceiling in the composer (Q14); keep the reissue strip (Q17); facts behind a toggle (Q13); verbatim last message and the midnight count in the queue (Q16); booking.move only, no booking.create yet (Q8); suggested prices, money on Price and Send and desk messages to contractors later (Q7, Q11, Q10). Price review Q1 ("neutralised to the government") stays unanswered.
 **128. Live Anthropic key.** "Yes, same account": the Railway key is on the topped-up account.
 **129. Old board layout questions (hsa-comms-desk-ui-s34).** "Close": settled by the Handy Desk design.
-**130. Scoper after a deposit.** "No, booked stays with Ben" for now.
+**130. Scoper after a deposit.** "No, booked stays with Ben" for now. SUPERSEDED by answers 156 and 274.
 
 **131. Lifting an opt-out.** "Only fully named": a lift removes an opt-out only when every address on it is named; anything else is reported, not lifted; a whole party is lifted by naming all its addresses.
 
@@ -466,9 +467,9 @@ sends only that reviewed row and refuses when none exists. The sales pitch that 
 and close".
 **136. Reschedule fee.** "Keep £15": free to move up to 24 hours before, £15 inside 24 hours.
 **137. Money card.** "Only if she asks again": the desk clears the card and states a figure only on a
-second ask.
+second ask. SUPERSEDED by answer 238: money is no longer a reason to hold.
 **138. Detail changes.** "One tap on Ben's card" makes "I'll update your details" true; the desk may
-"never" write a customer record field itself.
+"never" write a customer record field itself. SUPERSEDED by answer 253.
 **139. Complaints, refunds, trust.** On email "Stay channel neutral"; with new work in the same message
 "Carry on quoting"; the three reviewed lines are "Rewritten" to keep the meaning and drop the come-back
 promise.
@@ -479,7 +480,7 @@ depending on the job and where you are." Parts: "We supply, they can request". I
 liability current and everyone DBS checked. The business-claim guard: "Widen it".
 Revised 24 Nov 2026 (founder): the desk may state the facts of a customer's own quote, its two prices and its
 Fixed-price guarantee line among them, to the penny and as lines on that quote. What the line gives the customer is
-still said only from an approved entry, and a guarantee in the desk's own words is still refused.
+still said only from an approved entry, and a guarantee in the desk's own words is still refused. SUPERSEDED for the Fixed-price guarantee line and the second price (the total with that line) by the founder, 7 Dec 2026: no new quote carries either, so the desk states no guarantee line and no second price; a quote paid with the line keeps it.
 **141. The delay rule.** Approved, at four working hours of our delay, with manual renewals recording who
 and why. Her line: "Sorry that took a bit longer than it should have, so we've held the price we
 originally quoted you." The 316 existing quotes: "Leave them as they are". The price lock fix goes first.
@@ -491,7 +492,7 @@ CLARIFIED by answer 153: "Automatic" means the five per cent is applied without 
 **143. Calls.** "Stop offering at intake". A surviving callback offer rides "With the quote". An accepted
 call reaches Ben at once and stays on his list "until it is rung or cancelled". The missed-call template
 stays and gets the same reminder behind it. The quote wrap-up promise and the callback line both stay; the
-fault in the wrap-up is delivery, one quote in thirteen sent.
+fault in the wrap-up is delivery, one quote in thirteen sent. When a call is offered is SUPERSEDED by answers 250 and 289.
 **144. When the picker has no dates.** "Hand it to Ben, say nothing about timing". On the lead-time line
 itself he chose "Keep the historical figure". Firstmate's stated reading, put to him and not yet
 confirmed: the general line stays, but a thread the desk sees has no bookable date goes to Ben with no
@@ -525,6 +526,10 @@ Revised 4 Dec 2026 (captain): the two-party repair is built (see 26). A landlord
 still treated as a customer's.
 Revised 6 Dec 2026 (captain): a property manager kept as a landlord joins the plan as any landlord does and pays by
 saved card; one monthly bill for a manager is not built (see 26).
+Revised 10 Dec 2026 (captain): a landlord or property manager writing from their own number is known as one: the desk
+answers from their homes, tenants, visits, repairs, papers and plan, and makes small changes after their yes. Work they
+ask for at one of their let homes is that home's repair, priced to them and booked on a day their tenant is in. Work at
+a home they live in is still a customer's enquiry.
 
 **151. MCP for the desk's tools.** "we will use mcps", 22 Sep 2026, after discussing the rebuilt artifact's
 recommendation of in-process allow-listed shelves. The specialists' tools are served through MCP servers
@@ -560,7 +565,7 @@ the 18 Sep ruling "remove that line entirely", so whatever the desk says about a
 come-back promise.
 **156. A booked job stays conversational.** His words, 22 Sep 2026: "A booked job shouldnt stop the
 conversation, we want to stay conversational". Supersedes answer 130, "No, booked stays with Ben": after
-booking the desk keeps talking. A change to a booked date remains a held item for Ben (answer 21), not a stop.
+booking the desk keeps talking. A change to a booked date remains a held item for Ben (answer 21), not a stop. SUPERSEDED in part by answer 274: once a job is booked its handyman owns the contact.
 **157. Hard rules and soft rules.** His words, 22 Sep 2026: "We need some hard rules for when guard rails
 are triggered and when desk replies are puased via toggle and soft rules for when ben is notifed to keep an
 eye. Things to keep an eye is complexed jobs, big jobs, commercial clients." Three tiers:
@@ -639,12 +644,12 @@ data/hsa-desk-artifact-v2/report.md. Quoted words are the option labels he chose
 
 **169. Regulated work.** "Remove artex; only gas and asbestos".
 **170. When the router or composer fails.** "Fallback route, then hold silently with a page and the card on top".
-Chosen after firstmate had pointed out that silence cuts against answer 4; this is his ruling for failures.
+Chosen after firstmate had pointed out that silence cuts against answer 4; this is his ruling for failures. Silence when the AI fails is SUPERSEDED (founder, 18 Nov 2026): the customer gets one holding line.
 **171. The picker with no dates.** Confirms firstmate's reading of answer 144: "the general line keeps the historical
 figure; a thread with no bookable date goes to Ben with no timing". He added the note "An employee", whose meaning
 is not yet clear.
 **172. Help to book.** "Treat booking help as a callback while booking is broken". Reverses the recommendation
-that it is a scheduling matter, for as long as booking stays broken.
+that it is a scheduling matter, for as long as booking stays broken. SUPERSEDED: it held only while booking was broken, and booking is built.
 **173. After an answered call.** "Unattended, as answer 20: the outcome table decides; an enquiry where media was
 not discussed gets the generic request that claims no agreement".
 **174. Old desk code.** "Port them into the new desk and leave the old copies to be deleted".
@@ -661,7 +666,7 @@ app, not new processes". Settles the grouping left open by answer 151.
 **179. What stops the whole conversation.** "Keep the five as ruled; the change is everywhere else". With answer 156
 removing booked jobs, the whole-conversation stops are complaint, refund, trust doubt and regulated work (answer 21),
 plus opt-outs and a person in control. This settles whether answer 155's "carry as best as possible" reaches
-answer 21's four: it does not. Opt-outs: his comment "stop and flag to ben".
+answer 21's four: it does not. Opt-outs: his comment "stop and flag to ben". The stop for regulated work is SUPERSEDED by answer 254, and the other stops are narrowed by answer 283.
 **180. A quote that lapses again after its one reissue.** "Renew it once more at the reissued price, with no further
 increase". His added note: "and if customer asks why price inceased its because our prices are dynamic and based on
 availability." That explanation is a claim about the business, so the desk may say it only once it is a
@@ -673,7 +678,7 @@ transcribed." Whether that fifth tool stands against "nothing else" is not yet c
 **182. Knowledge base.** "Rows from counted questions, two-tier sign-off, answer as written", read with answer 168,
 fill it as fully as possible.
 **183. Booked jobs, restated.** His comment: "Booked jobs can stay with the comms agent. The agent can help out and
-still flag to ben if needed". Reaffirms answer 156, with the soft flag of answer 157 available.
+still flag to ben if needed". Reaffirms answer 156, with the soft flag of answer 157 available. SUPERSEDED by answer 274 once a job is booked.
 **184. Tools: four, and the price-rise explanation goes in the knowledge base.** His words, 22 Sep 2026: "Stick with
 4, we can add the 5% addional reason ot the knowledge base then." Settles answer 181: the four counted tools only,
 so the confirm-name tool from comment 31 is not added as a tool of its own. The explanation from answer 180,
@@ -686,7 +691,7 @@ the guards refuse is never kept as a sendable draft; it becomes a flagged item l
 different thing and are not affected. His framing: "the agent can send or not if flagged".
 **186. Ben prices every quote.** "Yes, Ben prices every quote", 22 Sep 2026, settling C24: the desk prepares the
 quote once the conversation has confirmed the job and holds a full postcode (answers 167, 175), never straight
-from a call alone, and Ben sets the price and sends it.
+from a call alone, and Ben sets the price and sends it. SUPERSEDED by answer 261.
 **187. Checking the job list.** "Only when unclear", 22 Sep 2026, settling C23: one "is that everything?" only when
 there is more than one job or the customer is still sending; a single clear job goes straight ahead. SUPERSEDED by the captain's answer of 23 Oct 2026 on the golden-conversation review (Q12, "'Is that everything?' with two jobs"): "(b) Never ask it". The desk never asks "is that everything?" or "anything else on the list?": the job list is what the customer has described, and a later message adding a job joins the same case. The original answer stays above.
 **188. A caller who said no to messages.** His choice, 22 Sep 2026: "A generic WhatsApp anyway", reaffirming his
@@ -706,7 +711,7 @@ answer 140 wording, "We're usually able to get to you within a few days, dependi
 with no number; the diary only decides whether it may be said. Resolves the pull between answer 140 and answers 144
 and 171's "keep the historical figure".
 **192. The call offer that rides with the quote.** "Yes, use it", 22 Sep 2026: when a call can still be offered, Ben's
-quote message carries one line he may edit or delete, "Happy to give you a quick call if that's easier." Answer 143.
+quote message carries one line he may edit or delete, "Happy to give you a quick call if that's easier." Answer 143. SUPERSEDED by answers 261 and 264.
 **193. All the product's AI models go through OpenRouter.** His words, 23 Sep 2026: "Can we use openrouter for
 the ai models on this project so we can be ai agnostic. this applies to all models on the project." Every model
 the product calls, the router, the composer, the specialists, media description and voice-note transcription, is
@@ -892,7 +897,7 @@ live quote line cleared every matching card, including one Ben had engaged with.
 (which is how his list filled with stale cards) and over dropping the exception (which would take a card out from
 under him mid-thought). So: a deliberate mark on the card. The desk clears money cards as now, except any card Ben
 has marked, which stays until he deals with it. It is an explicit act rather than an inference from a tap, an open
-or a draft, none of which the desk records anyway.
+or a draft, none of which the desk records anyway. SUPERSEDED by answer 238: money is no longer a reason to hold.
 
 > PROVENANCE NOTE for answers 217 to 225, reconciled 25 Sep 2026. All nine came from the captain
 > DIRECTLY IN THE BUILD HOME'S PANE on 24 and 25 Sep, each time by selecting from options the build
@@ -905,7 +910,7 @@ or a draft, none of which the desk records anyway.
 **217. Who may sign an unclassified knowledge row.** His choice, 24 Sep 2026: any admin may classify and sign an
 unclassified row, EXCEPT where its content touches a topic reserved to him - money, asbestos, complaints, trust.
 Chosen over "any admin, no exceptions" and over keeping it Ben's until classified. Agrees with firstmate's earlier
-ruling on answer 207, which is why it was briefly mistaken for firstmate's own.
+ruling on answer 207, which is why it was briefly mistaken for firstmate's own. The mechanism is SUPERSEDED by answer 226.
 **218. The post-call "as discussed" message.** His choice, 24 Sep 2026: SKIP it when the desk has already replied to
 something newer than the call. Chosen over sending the substance reworded, which was the recommendation, and over
 holding it for Ben.
@@ -917,7 +922,7 @@ it freely and over asking afresh on each job.
 later conversation and over treating it as a full opt-out. Needed no build; it is as the code already had it.
 **222. Keep-an-eye.** His choice, 25 Sep 2026: BADGE EVERY JOB, but TELL BEN ONCE EVER per customer. Chosen over
 once-per-customer including the badge, and over per-conversation as it had shipped. He was told before choosing
-that this also decides, for the first time, that a customer's record may hold a memory of what WE did.
+that this also decides, for the first time, that a customer's record may hold a memory of what WE did. SUPERSEDED by answer 251.
 **223. Two outcome rows fitting one answered call.** His choice, 25 Sep 2026: THE MORE SPECIFIC OUTCOME WINS. Chosen
 over keeping the listed order, and over dictating a row-by-row precedence, which he declined. SCOPE CAUTION, on the
 build supervisor's own disclosure: he ruled on two pairs named in the option text - "everything given" over "media
@@ -1044,7 +1049,7 @@ asking - which is worse than a queue.
 Revised 26 Nov 2026 (founder): a complaint about work done is no longer held for Ben. It goes to the handyman who did
 the job, who is told and deals with it, and Ben is told on a card that holds nothing; the desk replies warmly that the
 handyman who did the job has it and will be in touch, promising no time, refund, redo or price. With no handyman on a
-job of hers, or a complaint about us such as slow replies, it is held for Ben as before.
+job of hers, or a complaint about us such as slow replies, it is held for Ben as before. Holding for anger and stress is SUPERSEDED by answer 283.
 
 **239. A quote priced on a misread address: honour the figure we gave.** His choice, 27 Sep 2026, on quote [quote reference removed], which was
 priced reading the address as OFFICE and where the customer has since given [postcode removed]. Chosen over reissuing at the corrected
@@ -1065,7 +1070,7 @@ price reads badly and invites the complaint it was meant to avoid.
 **242. Unfollowed phone enquiries are Ben ringing them back himself.** His answer, 27 Sep 2026, to firstmate's finding that 12
 of 31 new phone enquiries in the last fortnight had no recorded follow-up. So the system is behaving as intended for calls and
 the finding is closed rather than becoming work. Recorded so it is not re-raised: an absence of automatic follow-up on a CALL is
-by design, and only a WhatsApp or SMS enquiry with no reply is a fault.
+by design, and only a WhatsApp or SMS enquiry with no reply is a fault. SUPERSEDED in part by answer 255: the automatic message after a call stands.
 
 **243. Adding work after a quote is sent: a revised quote REPLACES it, when Ben sends the revision.** His choice, 28 Sep 2026.
 Chosen over a second quote beside the first, and over Ben editing in place. The old link stays payable until the new one goes,
@@ -1248,13 +1253,13 @@ until the quote is accepted and the job is being booked.
 is." Clarifies answer 250's "after the job is described": the offer does not wait for Scoping to have nothing left to
 ask (that never happens live, so the offer never fired). It fires once the customer has said what work they want,
 every job they have listed, and is not still listing more; not in the first reply, not while they are mid-description.
-Remaining details are for the call, or later scoping, not a reason to withhold the offer.
+Remaining details are for the call, or later scoping, not a reason to withhold the offer. When the offer fires is SUPERSEDED by answer 289.
 
 **259. The call is the human touch point, so a customer who has already rung is not offered it.** His words, 3 Oct
 2026: "Callers who have rang first do not need the call as its simply for the human touch point and not necessarily to
 ask scoping questions. We essentially use it to warm incoming leads who haven't spoke to a human yet as we have found the
 human touch point to be paramount." The offer is for leads who have not spoken to a person yet; it is not a scoping
-tool. Keeps the existing exclusion of a party who rang first.
+tool. Keeps the existing exclusion of a party who rang first. The human-touch purpose is SUPERSEDED by answer 289.
 
 **260. Morning briefing for Ben: both a message and the Handy Desk.** His words, 3 Oct 2026: "Morning brief should be
 both". A short 8am message with the headline numbers and a link that opens a "Today" panel on the Handy Desk listing
@@ -1342,7 +1347,7 @@ several jobs, a job hard to judge from a description and photos, work likely to 
 customer who is struggling to explain; a small, clear single job gets no offer and goes straight to photos and the
 quote. A customer who asks for a call is always rung. When it is offered, answers 250, 258 and 259 stand for how: once
 the jobs are described, never in the first reply, not to a customer who has already rung or prefers text, a yes rings
-Ben through the bridge, and a no or no answer goes on to photos.
+Ben through the bridge, and a no or no answer goes on to photos. The reasons for offering a call are SUPERSEDED by answer 289.
 
 **271. Work we don't cover, and customers outside the area: an honest no, and Ben approves the close.** Captain, 25 Oct
 2026, on the golden-conversation review's Q6, choosing "Q6 a": "(a) Desk says it as drafted, Ben approves the close".
@@ -1373,7 +1378,7 @@ review's F5 (who answers quote questions between the quote's delivery and the bo
 context, business context etc". As the build does: from the handyman's acceptance until his approved quote is delivered,
 and once the job is booked, he owns the customer's contact and the desk stays silent (golden-conversation review Q4 b);
 between the quote link and the booking, the desk answers questions about the sent quote itself, reading figures back from
-the quote to the penny and business facts from the knowledge base.
+the quote to the penny and business facts from the knowledge base. SUPERSEDED in part by customer picks (founder, 21 Nov 2026): no handyman approves a quote.
 
 **275. The signed journeys change to match the golden-conversation answers.** Captain, 25 Oct 2026, on the
 golden-conversation review's F6: "F6 yes", then "f6 yes". The journeys that contradicted his answers (the one STOP
@@ -1382,7 +1387,7 @@ confirmation line, and booked customers going to the handyman) are re-signed to 
 **276. Once a handyman accepts the job, the customer is told his name.** Captain, 25 Oct 2026, asked "Once a job is
 accepted by a handyman do we tell them its the handyman name now dealing with them?": "yes raise to £35, and tell them the
 handyman's name". From the handyman's acceptance, the customer is told the name of the handyman doing the job, first with
-the quote he approved. (The "£35" raised the messaging budget, since raised again.)
+the quote he approved. (The "£35" raised the messaging budget, since raised again.) SUPERSEDED in part by customer picks (founder, 21 Nov 2026): no handyman approves a quote.
 
 **277. What does not need to go to Ben.** Captain, 25 Oct 2026, on messaging round 2's list of things held for Ben:
 "discount haggling, anything the knowledge base can't answer yet, "stop" requests sent by mistake, a message from a
@@ -1400,7 +1405,7 @@ message that is not an emergency gets the AI's reply, and Ben gets a card that d
 safety and how-to answers without a knowledge-base entry, with timing and availability only from the knowledge base or
 settings; (3) the daily cap on replies to one customer is 30; and no separate "we won't call ... Reply STOP" confirmation
 is sent after a customer declines the call offer, since the reply already acknowledges it.
-(1)'s card is SUPERSEDED by answer 284: Ben sees a Priority marker on the job, and the reply offers the Priority tier.
+(1)'s card is SUPERSEDED by answer 284: Ben sees a Priority marker on the job, and the reply offers the Priority tier. The daily cap of 30 is SUPERSEDED: the captain removed it on 26 Oct 2026 for a runaway guard.
 
 **279. An emergency: the safety line, a push to call us now, and the conversation carries on.** Captain, 26 Oct 2026: "If
 something is detected as an emergency then push user to call us just incase (if incoming from webfrom/sms/whatsapp) but
@@ -1482,7 +1487,7 @@ else leaves it in place. A customer with two live jobs whose message does not sa
 which, naming the jobs shortly, and files the message on the one they name.
 Revised 26 Nov 2026 (founder): the desk names a saving only if the customer's own quote page shows it. The multi-quote
 page (Handy AI's price and handymen's prices) has no Flex or Relax; they appear only on a handyman's quote where he
-selected them. On a page without them the one saving named is paying in full.
+selected them. On a page without them the one saving named is paying in full. Offering a quick call for an unanswered question is SUPERSEDED by answer 289.
 
 **Answer 276 clarification. The customer hears the handyman's name when he takes the job.** Captain, 25 Oct 2026, on the golden-
 conversation tuning: "tell them the handyman's name". When a handyman accepts a job, or Ben places it with him, the
@@ -1519,6 +1524,24 @@ redrawn screen chose the screen he works from, with this palette: "Infinitary's 
 calm, ember for what needs Ben. It replaces ruling 95's slate and amber on the desk, so the desk no longer matches the
 handyman app." And this type: "Space Grotesk, with JetBrains Mono for times and amounts, as Infinitary uses. The desk
 stops sharing Poppins with the handyman app and the customer pages." The screen is dark by default, with light
-available. The other desk pages keep their look, as do the handyman app, the customer's pages and the founder view.
+available. The other desk pages keep their look, as do the handyman app, the customer's pages and the founder view. SUPERSEDED for the desk pages that fold into Today by answer 290.
 
 **289. A call is offered unprompted only when the chat cannot get what the price needs (supersedes the reasons of 270 and the human-touch purpose of 259).** Captain, 7 Dec 2026: "We need to re-think/refine the logic behind when a call is offered as there is no real advantage of a call at the minute it's offering to jobs we could easily quote via agent scoping." Chosen on the plan's option A: under the default setting the desk offers a call unprompted, in working hours and once, only when the customer says the job is hard to explain in writing, or the job is still unnamed after the desk asked what it is and asked for a video (273's condition; in working hours the call replaces the flag for Ben). Never once a photo or video is in, never on the first reply, never to a customer who asked for text only or has spoken to us. The number of jobs, the likely size or the £300 threshold, a spent question budget, a business question the desk cannot answer and "are you AI?" are no longer reasons. A customer who asks is still rung, and danger now still gets the safety line and "ring us now" (279). How a call works (250), 264, 273, 279 and 282 stand; the quote's call line and Ben's ring are untouched.
+
+**290. The desk is one hub: what it needs folds into Today, in that screen's look (supersedes the last sentence of 288
+for the pages that fold in).** Captain, 11 Dec 2026, on the plan for the desk: "We need to iterate the whole desk as
+this need to become our hub without the need to acces other pages", and of its pages menu: "we are trying to consolidate
+only whats needed into the desk". The plan was saved with its recommended answers standing. Today is the desk's one
+screen, under one top bar: its views (Cards, Pipeline, Team, Landlords), last week's vitals, Settings and New quote. The
+morning brief, live conversations, all jobs, receipts to check and a card's own page were already Today's work, so they
+stop being pages and each old address lands where that work is. A handyman's details, his working days and adding one
+sit inside Team, where Details changes each fact in place. Landlords is a view, those due a call first. Email is a tab
+in Activity with its unread count. Owed money is a Payments due card on the pile while a payment is unfinished, and the
+knowledge base a card while a draft waits for a signature Ben may give. Erasing a person's data is an action on the
+customer's card, for whoever may erase. Vitals: "We only want to show the very main business vitals as a button on the
+desk". They are enquiries, quotes booked as a share of quotes sent, and money paid in, for last week against the week
+before, shown to the founder and Ben. The calendar, with each offer on its dates, opens from Settings ("offers can be
+accessed from a settings menu"). The quote page, the Feed page, the CIS return, the scoreboard, the founder's week, Who
+books, the business settings and the builder's tools are not the desk's: they are the founder's, reached from The
+business in Settings, they keep their own look, and Ben no longer opens them. SUPERSEDED for "they keep their own look" by the captain, 11 Dec 2026: "Change the ruling to the staff look. The founder's pages match the desk and no longer have a look of their own", the earlier plan pick being "One staff look, from the desk, and one customer look". The founder's pages wear the desk's look, Today's palette and type in both themes; the rest of this answer stands, including that they are reached from The business in Settings and Ben does not open them. The pages that fold in wear the Today
+screen's palette and type in both themes. On a phone (98) a view is one column with a way back to the cards.

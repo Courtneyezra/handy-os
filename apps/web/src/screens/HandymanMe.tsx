@@ -10,6 +10,7 @@ import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { ukDayOf } from '../quote/format';
 import { weekGlance } from './WeekStrip';
 import { MyDiary } from './MyDiary';
+import { HandymanGasCard } from './HandymanGasCard';
 
 /**
  * His pay at the top of Me (the founder, 24 Nov 2026): one wallet card holding three figures for this
@@ -72,6 +73,7 @@ export function HandymanMe({
       </header>
       <PayCards />
       {days && <MyDiary partyId={partyId} />}
+      <HandymanGasCard />
     </div>
   );
 }

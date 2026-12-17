@@ -50,6 +50,7 @@ import { postcodeDistrict } from '@handy-os/domain';
 import { partsAsTimed, serviceOptionOfLine } from '@handy-os/quoting';
 import type { ObjectStore } from '@handy-os/money';
 import { and, asc, count, desc, eq, inArray, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
+import { arrivalWindowWords } from '@handy-os/scheduling';
 import { jobPostWords, type JobPostWords } from './feed-job';
 import { shownPost, titleOf, worded, type ShownPart } from './feed-kept';
 import { jobsWithGap } from './gap-offers';
@@ -60,6 +61,7 @@ import { uploadedWorkExample, WorkGalleryError } from './work-gallery';
 
 const {
   assignments,
+  checkouts,
   documents,
   events,
   feedComments,
@@ -106,7 +108,11 @@ const CUSTOMER_MEDIA = ['customer_photo', 'customer_video'] as const;
 
 // ---------------------------------------------------------------- posting
 
-/** The real time of a finished job: his `arrived` tap to his `complete` tap. Null while it is not finished. */
+/**
+ * The real time of a finished job: the `arrived` tap of whoever finished it to his `complete` tap. A
+ * handyman who gave it back arrived before him, so the last arrival is the one. Null while it is not
+ * finished.
+ */
 async function realTime(
   scope: BusinessScope,
   jobId: string,
@@ -114,16 +120,20 @@ async function realTime(
 ): Promise<{ minutes: number; at: Date } | null> {
   if (progressStep !== 'complete') return null;
   const taps = await scope.tx
-    .select({ key: events.idempotencyKey, at: events.occurredAt })
+    .select({ payload: events.payload, at: events.occurredAt })
     .from(events)
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        inArray(events.idempotencyKey, [`progress:${jobId}:arrived`, `progress:${jobId}:complete`]),
+        eq(events.type, 'job.progress_reported'),
+        eq(events.subjectId, jobId),
       ),
-    );
-  const arrived = taps.find((tap) => tap.key.endsWith(':arrived'))?.at;
-  const complete = taps.find((tap) => tap.key.endsWith(':complete'))?.at;
+    )
+    .orderBy(asc(events.seq));
+  const at = (step: string) =>
+    taps.filter((tap) => (tap.payload as { step: string }).step === step).at(-1)?.at;
+  const arrived = at('arrived');
+  const complete = at('complete');
   if (!arrived || !complete) return null;
   const minutes = Math.round((complete.getTime() - arrived.getTime()) / 60_000);
   return minutes > 0 ? { minutes, at: complete } : null;
@@ -897,9 +907,24 @@ async function extrasOf(
     .from(quoteLines)
     .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
     .orderBy(asc(quoteLines.position), asc(quoteLines.id));
+  const [told] = await scope.tx
+    .select({ arrival: checkouts.arrival })
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.jobId, jobId),
+        inArray(checkouts.status, ['open', 'paid']),
+      ),
+    )
+    .orderBy(desc(checkouts.createdAt))
+    .limit(1);
+  // The customer paid to have him arrive in two hours of their choosing: the hours go with the extra.
+  const hours = told?.arrival?.kind === 'window' ? arrivalWindowWords(told.arrival.start) : null;
   return lines.flatMap((line) => {
     const option = line.status === 'declined' ? null : serviceOptionOfLine(line);
-    return option ? [{ option, label: line.label }] : [];
+    if (!option) return [];
+    return [{ option, label: option === 'arrival_window' && hours ? `${line.label}: ${hours}` : line.label }];
   });
 }
 

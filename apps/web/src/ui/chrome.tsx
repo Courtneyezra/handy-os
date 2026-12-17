@@ -2,10 +2,12 @@
 import type { ReactNode } from 'react';
 import { Link } from 'wouter';
 
-export function PageTitle({ title, about }: { title: string; about?: string }) {
+/** A page's title. A page opened inside the desk's one screen is a part of it, so its title is a second-level heading. */
+export function PageTitle({ title, about, level = 1 }: { title: string; about?: string; level?: 1 | 2 }) {
+  const Heading = level === 1 ? 'h1' : 'h2';
   return (
     <header className="hs-stack hs-span">
-      <h1 className="hs-big">{title}</h1>
+      <Heading className="hs-big">{title}</Heading>
       {about ? <p className="hs-tiny hs-mut">{about}</p> : null}
     </header>
   );

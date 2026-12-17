@@ -133,6 +133,11 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     flags.enabled = (edit as FounderSettingEdit<'quote_call'>).enabled;
   } else if (id === 'ring_line') {
     fields.line = asPounds((edit as FounderSettingEdit<'ring_line'>).pence);
+  } else if (id === 'spam_floor') {
+    fields.percent = String((edit as FounderSettingEdit<'spam_floor'>).percent);
+  } else if (id === 'tailoring') {
+    flags.enabled = (edit as FounderSettingEdit<'tailoring'>).enabled;
+    fields.percent = String((edit as FounderSettingEdit<'tailoring'>).standardPercent);
   } else {
     fields.limit = asPounds((edit as FounderSettingEdit<'refund_limit'>).pence);
   }
@@ -252,6 +257,14 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
   if (id === 'ring_line') {
     const line = toPence(fields.line!);
     return all({ pence: line }, [line]);
+  }
+  if (id === 'spam_floor') {
+    const percent = toWhole(fields.percent!);
+    return all({ percent }, [percent]);
+  }
+  if (id === 'tailoring') {
+    const standardPercent = toWhole(fields.percent!);
+    return all({ enabled: flags.enabled ?? false, standardPercent }, [standardPercent]);
   }
   const limit = toPence(fields.limit!);
   return all({ pence: limit }, [limit]);
@@ -683,6 +696,34 @@ function Fields({
         value={form.fields.line!}
         onChange={field('line')}
       />
+    );
+  if (id === 'spam_floor')
+    return (
+      <Amount
+        label="Tag a stranger as spam when the desk is at least this sure"
+        unit="%"
+        value={form.fields.percent!}
+        onChange={field('percent')}
+      />
+    );
+  if (id === 'tailoring')
+    return (
+      <>
+        <label className="hs-row">
+          <input
+            type="checkbox"
+            checked={form.flags.enabled ?? false}
+            onChange={(e) => set((f) => ({ ...f, flags: { ...f.flags, enabled: e.target.checked } }))}
+          />
+          <span>Compare today&apos;s tailoring against a standard version</span>
+        </label>
+        <Amount
+          label="New customers who see the standard version"
+          unit="%"
+          value={form.fields.percent!}
+          onChange={field('percent')}
+        />
+      </>
     );
   return (
     <Amount label="Ben may refund on a job" unit="£" value={form.fields.limit!} onChange={field('limit')} />

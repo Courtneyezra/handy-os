@@ -16,7 +16,14 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { loadCaseFile } from '@handy-os/desk';
-import { decideQuoteLines, deliverApprovedQuote, draftAgentQuote, loadQuoteForJob } from '@handy-os/quoting';
+import {
+  decideQuoteLines,
+  deliverApprovedQuote,
+  draftAgentQuote,
+  loadQuoteForJob,
+  loadQuoteVersion,
+  recordQuoteOpened,
+} from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 import { leadAgentFor } from './lead-agent';
 
@@ -24,6 +31,9 @@ const TEST = systemActor('test');
 const now = () => new Date('2026-10-20T10:00:00Z');
 let t: TestDatabase;
 let business: SeededBusiness;
+// One for the file: a fresh fake numbers its deliveries from the start again, and the database refuses
+// a delivery id it has already recorded.
+const providers = createFakeProviders();
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
@@ -122,7 +132,7 @@ async function sentQuote(): Promise<{ jobId: string; quoteId: string; versionId:
       jobId,
       quoteId: quote!.quoteId,
       versionId: draft.versionId,
-      providers: createFakeProviders(),
+      providers,
       publicSiteOrigin: 'https://quotes.example.invalid',
       now: now(),
     }),
@@ -130,8 +140,8 @@ async function sentQuote(): Promise<{ jobId: string; quoteId: string; versionId:
   return { jobId, quoteId: quote!.quoteId, versionId: draft.versionId };
 }
 
-it("reads each line's answer: unanswered until the customer chooses, then accepted or declined", async () => {
-  const { jobId, quoteId, versionId } = await sentQuote();
+/** The lead agent's case for that customer, on the quote they were sent, read by the worker at `at`. */
+async function quotedCase(jobId: string, quoteId: string, at: Date) {
   const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
   if (!held) throw new Error('missing case');
   const c: LeadCase = {
@@ -152,7 +162,26 @@ it("reads each line's answer: unanswered until the customer chooses, then accept
     repliesToday: 0,
     humanHoldsThread: false,
   };
-  const ports = leadAgentFor(t.db, business, now).ports(held.file, c);
+  const ports = leadAgentFor(t.db, business, () => at).ports(held.file, c);
+  const ctx: LeadToolContext = {
+    leadCase: c,
+    config: stateConfigMap().get('quoted')!,
+    ports,
+    state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+    effects: [],
+    now: at,
+  };
+  return { ports, ctx };
+}
+
+const leaveOutDoor = (versionId: string) =>
+  withBusiness(t.db, business, (scope) =>
+    decideQuoteLines(scope, { versionId, declined: ['door'], by: partyActor(business.parties.customer) }),
+  );
+
+it("reads each line's answer: unanswered until the customer chooses, then accepted or declined", async () => {
+  const { jobId, quoteId, versionId } = await sentQuote();
+  const { ports, ctx } = await quotedCase(jobId, quoteId, now());
   const answers = async () =>
     (await ports.readQuote!(quoteId))!.lines.map((line) => [line.label, line.status]);
 
@@ -162,9 +191,7 @@ it("reads each line's answer: unanswered until the customer chooses, then accept
     ['Ease the door', 'unanswered'],
   ]);
 
-  await withBusiness(t.db, business, (scope) =>
-    decideQuoteLines(scope, { versionId, declined: ['door'], by: partyActor(business.parties.customer) }),
-  );
+  await leaveOutDoor(versionId);
   expect(await answers()).toEqual([
     ['Fix the tap', 'accepted'],
     ['Put up shelves', 'accepted'],
@@ -172,14 +199,6 @@ it("reads each line's answer: unanswered until the customer chooses, then accept
   ]);
 
   // And the tool hands the model the same answers.
-  const ctx: LeadToolContext = {
-    leadCase: c,
-    config: stateConfigMap().get('quoted')!,
-    ports,
-    state: { reply: null, slots: [], quotePence: [], quoteLink: null },
-    effects: [],
-    now: now(),
-  };
   const read = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
   expect(read.refused).toBeUndefined();
   expect((read.result as { lines: { label: string; status: string }[] }).lines).toEqual([
@@ -190,6 +209,38 @@ it("reads each line's answer: unanswered until the customer chooses, then accept
   // The version's total and deposit still count the door she left out, so neither is handed over
   // to be said, and no payment sentence is offered.
   expect(read.result).toMatchObject({ totalPence: null, depositPence: null, paymentSentence: null });
+  const whole = (await ports.readQuote!(quoteId))!;
+  expect(ctx.state.quotePence).not.toContain(whole.totalPence);
+  expect(ctx.state.quotePence).not.toContain(whole.depositPence);
+});
+
+// The no-day and expired reads return before the left-out one, so they too must blank the figures that
+// still count the door (a fault found once a lapsed usual week left the day picker with no day).
+it.each([
+  ["no day shows because the handyman's usual week was last confirmed over 14 days ago", 'no_days'],
+  ['the price hold has lapsed', 'expired'],
+] as const)('hands over no total or deposit for a line left out when %s', async (_, mode) => {
+  const { jobId, quoteId, versionId } = await sentQuote();
+  await leaveOutDoor(versionId);
+  const lock =
+    mode === 'expired'
+      ? await withBusiness(t.db, business, async (scope) =>
+          recordQuoteOpened(scope, (await loadQuoteVersion(scope, versionId))!, now()),
+        )
+      : null;
+  const at =
+    mode === 'expired'
+      ? new Date(lock!.lockedUntil!.getTime() + 1)
+      : new Date(now().getTime() + 15 * 24 * 60 * 60_000);
+  const { ports, ctx } = await quotedCase(jobId, quoteId, at);
+
+  const read = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
+  expect(read.refused).toBeUndefined();
+  expect(read.result).toMatchObject(
+    mode === 'expired' ? { expired: { canRefresh: true } } : { picker: 'no_days' },
+  );
+  expect(read.result).toMatchObject({ totalPence: null, depositPence: null, paymentSentence: null });
+  expect((read.result as { note: string }).note).toMatch(/left out the lines marked declined/);
   const whole = (await ports.readQuote!(quoteId))!;
   expect(ctx.state.quotePence).not.toContain(whole.totalPence);
   expect(ctx.state.quotePence).not.toContain(whole.depositPence);

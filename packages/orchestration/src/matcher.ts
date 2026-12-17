@@ -50,6 +50,9 @@ import {
   jobNeeds,
   startDays,
   ukDay,
+  accreditationsOf,
+  currentGasCards,
+  gasWorkOn,
 } from '@handy-os/scheduling';
 import { and, eq, max } from 'drizzle-orm';
 import { readMatchingSettings } from './settings';
@@ -157,6 +160,7 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     .from(contractorProfiles)
     .where(eq(contractorProfiles.businessId, scope.businessId));
   const lastJobs = await lastJobOf(scope);
+  const gas = await currentGasCards(scope);
   const { softRadiusMiles } = await readMatchingSettings(scope);
   const candidates: MatchCandidate[] = [];
   const waiting: MatchCandidate[] = [];
@@ -164,7 +168,8 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     if (exclude.has(profile.partyId)) continue;
     // Skills: all of them. Somebody who covers part of a job is not offered it.
     if (!needs.skills.every((skill) => holdsNeededSkill(needs, profile.skills, skill))) continue;
-    if (!needs.accreditations.every((held) => profile.accreditations.includes(held))) continue;
+    const accredited = accreditationsOf(profile.accreditations, gasWorkOn(gas.get(profile.partyId), today));
+    if (!needs.accreditations.every((held) => accredited.includes(held))) continue;
 
     // Area: inside his radius from his base, or a little past it (asked last). A handyman nobody
     // has placed on the map has no area, so he is offered nothing until Ben gives him a base.

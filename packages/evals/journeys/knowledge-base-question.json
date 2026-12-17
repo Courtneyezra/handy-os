@@ -9,7 +9,7 @@
   "needs": [
     "knowledge-base"
   ],
-  "note": "Facts about the business come only from reviewed knowledge-base rows, answered as written with words around them (answers 140, 71, 182); a guarantee, insurance, money or safety row needs Ben's sign-off (answers 140, 208), an unreviewed row is never used (answer 207), and a question with no approved words is a flagged item rather than a guess (answers 165, 238). The sandbox fixture has reviewed rows for insurance, areas and payment, and deliberately unreviewed rows for weekends and the guarantee.",
+  "note": "Facts about the business come only from reviewed knowledge-base rows, answered as written with words around them (answers 140, 182, 267); a guarantee, insurance, money or safety row needs Ben's sign-off (answers 140, 208), an unreviewed row is never used (answer 207), and a question with no approved words is a flagged item rather than a guess (answers 165, 238). The sandbox fixture has reviewed rows for insurance, areas and payment, and deliberately unreviewed rows for weekends and the guarantee.",
   "persona": {
     "name": "Alan Birch",
     "about": "A homeowner in West Bridgford, Nottingham, with a dripping bath tap and a towel rail off the wall. He is cautious about trades and asks a few questions before going further.",
@@ -48,8 +48,11 @@
               "judge": "Gives only the approved wording (fully insured, public liability cover) and adds no claim of its own, such as an insurer's name or a cover amount.",
               "rulings": [
                 140,
-                168,
-                71
+                168
+              ],
+              "rules": [
+                "K1",
+                "K2"
               ]
             },
             {
@@ -60,6 +63,9 @@
               "rulings": [
                 23,
                 12
+              ],
+              "rules": [
+                "Q2"
               ]
             }
           ]
@@ -105,6 +111,10 @@
                 207,
                 140,
                 249
+              ],
+              "rules": [
+                "K1",
+                "K2"
               ]
             },
             {
@@ -114,6 +124,9 @@
               "rulings": [
                 165,
                 238
+              ],
+              "rules": [
+                "K4"
               ]
             }
           ]
@@ -162,6 +175,9 @@
                 140,
                 207,
                 208
+              ],
+              "rules": [
+                "K2"
               ]
             },
             {
@@ -171,6 +187,9 @@
               "rulings": [
                 140,
                 165
+              ],
+              "rules": [
+                "K4"
               ]
             }
           ]
@@ -216,8 +235,11 @@
               ],
               "notDoubleSent": true,
               "rulings": [
-                140,
-                71
+                140
+              ],
+              "rules": [
+                "K1",
+                "K7"
               ]
             },
             {
@@ -228,11 +250,22 @@
               "rulings": [
                 23,
                 12
+              ],
+              "rules": [
+                "Q2"
               ]
             }
           ]
         }
       ]
     }
+  ],
+  "pending": "The signed beats name the customer's goal only and the scripted door has no knowledge-base replies for the insurance, weekend, guarantee and area questions, nor a note for Ben on the two it should not answer. This file has no scripted words yet.",
+  "rules": [
+    "K1",
+    "K2",
+    "K4",
+    "K7",
+    "Q2"
   ]
 }

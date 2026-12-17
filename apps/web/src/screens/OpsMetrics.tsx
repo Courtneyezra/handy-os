@@ -9,7 +9,6 @@ import { useRoute } from '../api/hooks';
 import { minutesLabel, percentLabel, spanDates } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
-import { DeskTabs } from './DeskTabs';
 
 /** A metric's value in its own unit: working time, a percentage, a count or a mean per case. */
 export function metricValue(unit: OpsMetric['unit'], value: number | null): string {
@@ -61,7 +60,6 @@ export function OpsMetrics() {
   const { week, metrics } = view.data;
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
       <PageTitle
         title="Metrics"
         about={`The week of ${spanDates(week.from, week.to)}, counted from the event record.`}

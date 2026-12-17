@@ -63,7 +63,7 @@ const booked: Partial<JobSheet> = {
   job: job(7, { title: 'Repair the garden fence', stage: 'scheduled', area: 'Nottingham NG2' }),
   lead: { partyId: uuid(901), name: 'Ravi Example', assignedAt: minutesAgo(200) },
   booking: { days: ['2026-11-10'], slot: 'am', movable: true, dayMovable: true, move: null },
-  desk: { quote: null, paidPence: 4900, refundedPence: 0, leftPence: 37100 },
+  desk: { versions: [], quote: null, paidPence: 4900, refundedPence: 0, leftPence: 37100 },
 };
 
 const sheetOf = (over: Partial<JobSheet> = booked) =>
@@ -513,6 +513,24 @@ describe('the cards that need Ben, one layout each', () => {
     expect(within(card).getByText('Move the booking')).toBeVisible();
   });
 
+  // The production error sweep's err-000630cb: Call on a desk card about a job went through the
+  // handyman's own button, which was refused while he held no Handy number. Ben's Call is his own call.
+  it('a booked day now shut, on a phone: Call rings the customer through Ben, not the handyman', async () => {
+    asPhone();
+    const { calls } = open(
+      [held('date_clash')],
+      answer('deskJobCall', { bridgeId: uuid(77), status: 'ringing_assignee' }, { jobId: uuid(7) }),
+    );
+    const card = await settled(['Booked: Tue 10 Nov, morning', 'With: Ravi Example']);
+    await userEvent.click(within(card).getByRole('button', { name: 'Call' }));
+    expect(await within(card).findByRole('status')).toHaveTextContent(
+      'Calling Priya through the Handy number.',
+    );
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
+      API_ROUTES.deskJobCall.path.replace(':jobId', uuid(7)),
+    ]);
+  });
+
   it('a complaint: what is paid and refunded, who did it, the refund and the close', async () => {
     open([{ ...base, id: `complaint:${uuid(1)}`, kind: 'complaint', reason: 'complaint', refundedPence: 0 }]);
     const card = await settled(['Paid: £49.00', 'Refunded: £0.00', 'Done by: Ravi Example']);
@@ -521,6 +539,66 @@ describe('the cards that need Ben, one layout each', () => {
     expect(buttons(card)).toEqual(['Close, no refund']);
     await userEvent.type(within(card).getByRole('textbox', { name: 'Refund, in pounds' }), '45');
     expect(buttons(card)).toEqual(['Refund £45.00', 'Close, no refund']);
+  });
+
+  // Intent: HAO-453 review, a refund the Handy Guarantee owes is worked out again when it is pressed,
+  // so the card shows what is owed now and its press names no amount it may no longer give back.
+  it('a refund we owe because we cancelled: what is owed, and its press answered without an amount', async () => {
+    const item: ExceptionItem = {
+      ...base,
+      id: `refund:${uuid(4)}`,
+      kind: 'refund',
+      reason: 'cancelled',
+      amountPence: 4900,
+      guarantee: true,
+    };
+    open([item], answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }));
+    const card = await settled(['Owed: £49.00', 'Paid: £49.00', 'With: You']);
+    await userEvent.click(within(card).getByRole('button', { name: 'Refund £49.00' }));
+    expect(
+      await screen.findByText('What was left of what Priya paid is going back to their card.'),
+    ).toBeVisible();
+  });
+
+  // Intent: HAO-453 review, a refund we owe with nothing left, earlier refunds having given it all back,
+  // is closed by its press, which is named for that and says nothing went back.
+  it('a refund we owe with nothing left: closed, never a refund of nothing', async () => {
+    const item: ExceptionItem = {
+      ...base,
+      id: `refund:${uuid(5)}`,
+      kind: 'refund',
+      reason: 'cancelled',
+      amountPence: 0,
+      guarantee: true,
+    };
+    open([item], answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }));
+    const card = await settled(['Owed: £0.00', 'Paid: £49.00', 'With: You']);
+    expect(decision(card)).toBe('Nothing is left to give back to Priya');
+    expect(buttons(card)).not.toContain('Refund £0.00');
+    await userEvent.click(within(card).getByRole('button', { name: 'Close it, nothing is left to refund' }));
+    expect(
+      await screen.findByText('Nothing was left of what Priya paid to give back. It is off your list.'),
+    ).toBeVisible();
+  });
+
+  // Intent: HAO-453 review, money paid on an older scope that a refund gave back needs no placing: its
+  // card asks only for the scope check it was also held for.
+  it('money paid on an older scope and refunded: the scope to check, nothing to place', async () => {
+    open([
+      {
+        ...base,
+        id: `unallocated_payment:${uuid(7)}`,
+        kind: 'unallocated_payment',
+        amountPence: 2500,
+        needsScopeReview: true,
+        returned: true,
+      },
+    ]);
+    const card = await settled(['Arrived: Tue 6 Oct, 9:30', 'Amount: £25.00', 'Money: Refunded']);
+    expect(label(card)).toBe('Scope to check');
+    expect(decision(card)).toBe('Check the quote’s scope');
+    expect(buttons(card)).toContain('Close, the scope is checked');
+    expect(buttons(card)).not.toContain('Close, it is placed');
   });
 
   it('money that is wrong: the new total against what was paid, write or settle', async () => {
@@ -570,6 +648,37 @@ describe('the cards that need Ben, one layout each', () => {
     expect(buttons(card)).toEqual(['Call Ravi', 'Done, Ravi knows']);
     expect(bar(card)).toEqual([]);
     expect(card).not.toHaveTextContent('No job yet');
+  });
+
+  // A renewal ask that cannot be sent goes to Ben, who must know whom to ring.
+  it('an unsent message to a handyman with no job: named for them, with a call to them', async () => {
+    asPhone();
+    open(
+      [
+        {
+          ...base,
+          id: `message_unsent:gas_card.renewal:${uuid(902)}:2026-10-31`,
+          kind: 'message_unsent',
+          reason: 'handyman_notice_no_address',
+          job: null,
+          customerName: 'Ravi Example',
+          customerPartyId: uuid(901),
+        },
+      ],
+      answer('deskHandymen', {
+        people: [deskHandyman({ partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900123' })],
+        spareMaskedNumbers: [],
+      }),
+    );
+    const card = await settled(['To: Ravi Example', 'Tried: Tue 6 Oct, 9:30', 'Why: No number or email']);
+    expect(decision(card)).toBe('Ravi did not get a message');
+    expect(await within(card).findByRole('link', { name: 'Call Ravi' })).toHaveAttribute(
+      'href',
+      'tel:+447700900123',
+    );
+    expect(card).not.toHaveTextContent('The handyman did not');
+    expect(card).not.toHaveTextContent('No job yet');
+    expect(card).not.toHaveTextContent('job update');
   });
 
   it('something good to know: one Got it that clears it and says so, with nothing written', async () => {
@@ -748,7 +857,9 @@ describe('an opened job, in the same layout', () => {
       job: job(7, { title: 'Repair the garden fence', stage: 'quoted' }),
       booking: null,
       desk: {
+        versions: [],
         quote: {
+          fromOldApp: false,
           totalPence: 42000,
           lines: [{ description: 'Replace two fence panels', pence: 42000 }],
           sentAt: '2026-10-05T08:00:00.000Z',
@@ -776,7 +887,9 @@ describe('an opened job, in the same layout', () => {
       job: job(7, { title: 'Repair the garden fence', stage: 'chat_scoping' }),
       booking: null,
       desk: {
+        versions: [],
         quote: {
+          fromOldApp: false,
           totalPence: 42000,
           lines: [{ description: 'Replace two fence panels', pence: 42000 }],
           sentAt: null,

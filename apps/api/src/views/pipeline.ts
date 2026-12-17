@@ -68,8 +68,13 @@ interface Thread {
   answered: boolean;
   /** The customer has written, and not only rung. */
   written: boolean;
+  /** The customer has written or rung. */
+  heard: boolean;
   personHolds: boolean;
 }
+
+/** How far a job's quote has got. `old_app`: its price moved over, and the old app sent it. */
+export type QuoteProgress = 'drafted' | 'sent' | 'old_app';
 
 /** Each job's messages and calls with its own contact (`jobContactPartyId`), summed up in one read. */
 async function threadsOf(scope: BusinessScope, jobIds: string[]): Promise<Map<string, Thread>> {
@@ -87,6 +92,7 @@ async function threadsOf(scope: BusinessScope, jobIds: string[]): Promise<Map<st
       >`(array_agg(${turns.direction} order by ${turns.occurredAt} desc, ${turns.id} desc) filter (where ${went}))[1]`,
       answered: sql<boolean>`bool_or(${turns.direction} = 'outbound' and ${went} and ${turns.approver} is distinct from 'system:call_bridge')`,
       written: sql<boolean>`bool_or(${turns.direction} = 'inbound' and ${turns.channel} <> 'call')`,
+      heard: sql<boolean>`bool_or(${turns.direction} = 'inbound')`,
       personHolds: sql<boolean>`bool_or(${conversations.humanHoldsThread})`,
     })
     .from(turns)
@@ -164,7 +170,7 @@ interface Position {
 /** Where a job stands, holds aside. Null for a job booked only for a later week. */
 function positionOf(
   job: PipelineJob,
-  quote: 'drafted' | 'sent' | undefined,
+  quote: QuoteProgress | undefined,
   thread: Thread | undefined,
   lastCall: Call | undefined,
   weekEnd: string,
@@ -183,6 +189,8 @@ function positionOf(
   }
   if (job.stage === 'accepted')
     return { place: 'paid', standing: job.lead ? 'needs_day' : 'needs_handyman', since: null };
+  // A quote moved over from the old app is not live work here until the customer is heard from.
+  if (quote === 'old_app' && !thread?.heard && !lastCall) return null;
   if (quote === 'sent') return { place: 'sent', standing: 'quote_sent', since: null };
   if (quote === 'drafted') return { place: 'pricing', standing: 'quote_drafted', since: null };
   const unanswered = thread ? !thread.answered && !thread.personHolds : job.stage === 'enquiry';
@@ -221,7 +229,7 @@ export async function pipelineOf(
   now: Date,
   input: {
     live: readonly PipelineJob[];
-    quotes: ReadonlyMap<string, 'drafted' | 'sent'>;
+    quotes: ReadonlyMap<string, QuoteProgress>;
     /** The queue's cards that ask something of somebody, watches left out, most urgent first. */
     cards: readonly ExceptionItem[];
     names: ReadonlyMap<string, string>;

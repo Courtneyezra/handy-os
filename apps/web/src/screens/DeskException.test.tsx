@@ -2,6 +2,7 @@
 /** One exception: the times, and no price. */
 import type { ExceptionItem } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { job, meAs, minutesAgo } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
@@ -26,7 +27,7 @@ const ME = answer('me', meAs('operator', 'Test Operator'));
 
 describe('one exception', () => {
   it('shows the estimate, his limit and what he asks, in minutes and with no price', async () => {
-    renderApp({
+    const { path } = renderApp({
       answers: { ...ME, ...answer('deskExceptions', { items: [outside] }) },
       at: `/desk/item/${encodeURIComponent(outside.id)}`,
     });
@@ -37,7 +38,11 @@ describe('one exception', () => {
     expect(times).not.toHaveTextContent('£');
     expect(screen.getByRole('heading', { name: 'Fit a new kitchen worktop' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: "Approve the handyman's time" })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to what needs you' })).toHaveAttribute('href', '/desk');
+    // Ruling 290: the card in full is a sheet on Today, and leaving it goes back to the cards.
+    await userEvent.click(
+      within(screen.getByRole('region', { name: 'Card' })).getByRole('button', { name: 'Back to cards' }),
+    );
+    expect(path()).toBe('/desk');
   });
 
   it.each([

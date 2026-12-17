@@ -164,7 +164,7 @@ describe('the state config store', () => {
       ),
     };
     const changed = await withBusiness(t.db, second, (scope) => syncStateConfig(scope, file, BY));
-    expect(changed).toEqual(['quoted', 'booked', 'post_job', 'not_serviceable']);
+    expect(changed).toEqual(['quoted', 'booked', 'post_job', 'not_serviceable', 'landlord']);
     expect(await withBusiness(t.db, second, (scope) => syncStateConfig(scope, file, BY))).toEqual([]);
     expect((await withBusiness(t.db, second, (scope) => loadStateConfig(scope))).size).toBe(
       LEAD_STATES.length,
@@ -241,7 +241,10 @@ describe('the lead states', () => {
 
   it('reads conversation stages independently of the terminal job stage', () => {
     const reached = new Set(STAGES.map((stage) => leadStateOf(stage)));
-    expect([...reached].sort()).toEqual(LEAD_STATES.filter((s) => s !== 'not_serviceable').sort());
+    // A landlord asking about their record is no piece of work, so no job stage reads as that state.
+    expect([...reached].sort()).toEqual(
+      LEAD_STATES.filter((s) => s !== 'not_serviceable' && s !== 'landlord').sort(),
+    );
     expect(leadStateOf('first_contact')).toBe('chat_scoping');
     expect(leadStateOf('scoping')).toBe('chat_scoping');
     expect(leadStateOf('accepted')).toBe('quoted');

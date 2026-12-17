@@ -1,5 +1,11 @@
 import { jobsNamed } from '../job-coverage';
-import { presentationOf, nextPictureQuestion, whosePlaceSaid } from '@handy-os/desk';
+import {
+  inStandardVersion,
+  presentationOf,
+  nextPictureQuestion,
+  whosePlaceSaid,
+  writingStyleOf,
+} from '@handy-os/desk';
 /**
  * The desk's conversation record as the lead agent reads it, and the agent's brief written back.
  *
@@ -15,6 +21,7 @@ import {
   leadStateOf,
   isAgentTurn,
   recordFact,
+  LANDLORD_PLAN_MENTIONED,
   turnsAsRead,
   windowOf,
   formReach,
@@ -345,6 +352,13 @@ const channelOf = (turn: Turn): LeadChannel =>
 /** The channels a message proves the case's own number on (PRD.md section 7, rule 5). */
 const PROVING: ReadonlySet<LeadChannel> = new Set<LeadChannel>(['whatsapp', 'sms', 'call']);
 
+/** The channels a landlord's record is told on: never a web form or a call. */
+const LANDLORD_CHANNELS: ReadonlySet<Turn['channel']> = new Set<Turn['channel']>([
+  'whatsapp',
+  'sms',
+  'email',
+]);
+
 /** Who sent the after-call message: the call bridge, which is a system actor and not the desk or Ben. */
 const CALL_BRIDGE = 'system:call_bridge';
 
@@ -416,9 +430,22 @@ export function leadCaseOf(
   return {
     caseId: file.id,
     presentation: presentationOf(file),
+    writingStyle: writingStyleOf(file),
+    ...(inStandardVersion(file) ? { standardVersion: true as const } : {}),
     presentationQuestion: nextPictureQuestion(file) ?? undefined,
     whosePlaceSaid: whosePlaceSaid(file),
-    ...(party.role === 'tenant' && file.homes ? { homes: file.homes } : {}),
+    // A job at a home they let is not their repair as a tenant, whatever else they rent.
+    ...(file.homes && !file.letHome ? { homes: file.homes } : {}),
+    ...(file.letHome ? { letHome: file.letHome.address } : {}),
+    ...(file.letHomeElsewhere && !file.job.location ? { workElsewhere: true as const } : {}),
+    // Only to the message that proves them: a web form or a call is never told a landlord's record.
+    ...(file.landlord && LANDLORD_CHANNELS.has(turn.channel) ? { landlord: file.landlord } : {}),
+    ...(file.landlordDone &&
+    [turn.id, ...(turn.burst ?? [])].includes(file.landlordDone.turnId) &&
+    LANDLORD_CHANNELS.has(turn.channel)
+      ? { landlordDone: file.landlordDone.text }
+      : {}),
+    ...(file.facts.some((f) => f.key === LANDLORD_PLAN_MENTIONED) ? { planMentioned: true } : {}),
     jobId: opts.jobId,
     coveredEmergencies: emergenciesCoveredByCall(
       file,
@@ -432,7 +459,7 @@ export function leadCaseOf(
     requests: file.requests
       ?.filter((request) => request.turnId === turn.id && request.outcome === 'unresolved')
       .map(({ id, intent, words }) => ({ id, intent, words })),
-    state: leadStateOf(file.stage),
+    state: file.landlordAccount ? 'landlord' : leadStateOf(file.stage),
     thread: messages,
     channel,
     window: { open: windowOf(party, reply, opts.now).state === 'open' },

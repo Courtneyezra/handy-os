@@ -143,7 +143,7 @@ export type QuoteWalletKind = (typeof QUOTE_WALLET_KINDS)[number];
  * Why a tap on Book, or on a way to pay, did not go on to paying: no day to book, no day chosen, a
  * Priority day without the early start request, a price that is not in, or card fields unfinished.
  */
-export const QUOTE_BOOK_BLOCKS = ['no_days', 'day', 'early_start', 'pricing', 'card'] as const;
+export const QUOTE_BOOK_BLOCKS = ['no_days', 'day', 'early_start', 'window', 'pricing', 'card'] as const;
 export type QuoteBookBlock = (typeof QUOTE_BOOK_BLOCKS)[number];
 
 /** How the customer left Review and pay without paying: closed it, or went back to change a choice. */

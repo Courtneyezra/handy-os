@@ -26,6 +26,7 @@ import {
   WelcomeGiftGrant,
   isUuid,
   systemActor,
+  type ArrivalTold,
   type Actor,
   type CheckoutStatus,
   type PaymentKind,
@@ -124,6 +125,8 @@ export interface OpenCheckout {
   terms?: PaymentTerms;
   /** The welcome gift the customer picked, checked by the caller: done free on the booked visit. */
   welcomeGift?: WelcomeGiftGrant | null;
+  /** What the customer was told of the time of the visit: kept so its messages say no more than that. */
+  arrival?: ArrivalTold;
 }
 
 export interface OpenedCheckout {
@@ -220,7 +223,8 @@ export async function openCheckout(
       open.bookingId === input.bookingId &&
       open.paymentOption === input.paymentOption &&
       open.amountPence === plan.dueOnAcceptancePence &&
-      (open.welcomeGift?.skuId ?? null) === (gift?.data?.skuId ?? null);
+      (open.welcomeGift?.skuId ?? null) === (gift?.data?.skuId ?? null) &&
+      JSON.stringify(open.arrival ?? null) === JSON.stringify(input.arrival ?? null);
     if (same && (open.payUrl || open.expiresAt.getTime() === input.expiresAt.getTime()))
       return { checkout: open, plan, created: false };
     if (open.payUrl) throw new PaymentInProgressError(input.jobId);
@@ -240,6 +244,7 @@ export async function openCheckout(
       terms: { ...terms },
       amountPence: plan.dueOnAcceptancePence,
       welcomeGift: gift?.data ?? null,
+      arrival: input.arrival ?? null,
       expiresAt: input.expiresAt,
       createdAt: now,
     })

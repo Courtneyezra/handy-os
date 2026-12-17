@@ -10,7 +10,7 @@ import {
   createCaseFile,
   factFor,
   open,
-  openCaseFilesOf,
+  openWorkFilesOf,
   loadCaseFile,
   caseFileOfJob,
   amendTurn,
@@ -158,7 +158,7 @@ export async function callFile(
   if (bridge.jobId && !bridgeJobId) return null;
   if (!held && !bridge.jobId && !routing?.fresh) {
     await openFileOfUnendedJob(scope, customerPartyId, { by: ACTOR, now: bridge.occurredAt });
-    const candidates = await openCaseFilesOf(scope, customerPartyId, true);
+    const candidates = await openWorkFilesOf(scope, customerPartyId);
     held = candidates.length === 1 ? candidates[0]! : null;
   }
   if (held && held.conversationId !== conversationId) return null;

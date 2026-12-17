@@ -90,7 +90,8 @@ export type Check =
   | { kind: 'wait_line'; promise: (typeof WAIT_LINE_PROMISES)[number]; text: string }
   | { kind: 'no_phrase'; phrase: string; text: string }
   | { kind: 'says_any'; pattern: string; text: string }
-  | { kind: 'quote_assumes'; pattern: string; text: string };
+  | { kind: 'quote_assumes'; pattern: string; text: string }
+  | { kind: 'quote_named'; name: string; text: string };
 
 const VARIATION_SELECTOR = new RegExp(String.fromCharCode(0xfe0f), 'g');
 /** One emoji as a reader sees it, with the variation selector that only changes how it is drawn removed. */
@@ -142,6 +143,7 @@ export function parseCheck(text: string): Check {
     }
     return { kind: name, pattern, text };
   }
+  if (name === 'quote_named' && value) return { kind: 'quote_named', name: quoted(text, value), text };
   throw new Error(`${text} is not in the check vocabulary (tools/conversations/SCHEMA.md)`);
 }
 

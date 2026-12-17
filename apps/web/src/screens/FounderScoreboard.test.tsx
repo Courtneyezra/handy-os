@@ -162,14 +162,8 @@ describe('the scoreboard', () => {
     expect(screen.getByText('No live run yet.')).toBeInTheDocument();
   });
 
-  it('is offered to Ben as well as the founder', async () => {
-    renderApp({
-      at: '/founder/scoreboard',
-      answers: {
-        ...answer('me', meAs('operator', 'Test Operator')),
-        ...answer('founderEvals', scoreboard()),
-      },
-    });
+  it('is on the founder’s menu', async () => {
+    renderApp({ at: '/founder/scoreboard', answers: { ...owner, ...answer('founderEvals', scoreboard()) } });
     expect(await screen.findByRole('heading', { name: 'Scoreboard' })).toBeInTheDocument();
     expect(
       within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Scoreboard' }),

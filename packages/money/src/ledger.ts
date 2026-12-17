@@ -11,7 +11,7 @@ import {
   type PostingDirection,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import { isoDate } from './dates';
 
 const { ledgerEntries, ledgerPostings } = schema;
@@ -194,6 +194,37 @@ export async function accountBalance(
   const debits = Number(row?.debits ?? 0);
   const credits = Number(row?.credits ?? 0);
   return debitNormal(LEDGER_ACCOUNT_TYPE[account]) ? debits - credits : credits - debits;
+}
+
+/** The kinds of entry by which a customer's money arrives. */
+const RECEIPT_KINDS: readonly LedgerEntryKind[] = ['customer_payment', 'unallocated_receipt', 'plan_fee'];
+
+/**
+ * What customers paid in from `start` up to, but not at, `end`, in pence: the money that reached the
+ * payment provider or the bank on a payment, on a receipt that paid for nothing, or on a landlord's
+ * monthly fee. Refunds are not taken off: this is money in, not money kept.
+ */
+export async function paidInPence(scope: BusinessScope, window: { start: Date; end: Date }): Promise<number> {
+  const [row] = await scope.tx
+    .select({ pence: signed('debit') })
+    .from(ledgerPostings)
+    .innerJoin(
+      ledgerEntries,
+      and(
+        eq(ledgerEntries.businessId, ledgerPostings.businessId),
+        eq(ledgerEntries.id, ledgerPostings.entryId),
+      ),
+    )
+    .where(
+      and(
+        eq(ledgerPostings.businessId, scope.businessId),
+        inArray(ledgerPostings.account, ['provider_clearing', 'bank']),
+        inArray(ledgerEntries.kind, [...RECEIPT_KINDS]),
+        gte(ledgerEntries.occurredAt, window.start),
+        lt(ledgerEntries.occurredAt, window.end),
+      ),
+    );
+  return Number(row?.pence ?? 0);
 }
 
 export interface TrialBalanceRow {

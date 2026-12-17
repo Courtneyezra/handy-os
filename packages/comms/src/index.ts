@@ -25,8 +25,10 @@ export {
   onInboundDialEnded,
   placeAssignedCall,
   checkMissedCall,
+  raiseCardForMissedCall,
   benMissedMessage,
   placeBenCall,
+  placeBenJobCall,
   ringWaitingCall,
   waitingForReady,
   beginOfficeDial,
@@ -88,6 +90,9 @@ export {
   setCallSetting,
   setPublicOrigin,
   setSenderSwitch,
+  knownSuppliersOf,
+  setSupplierListed,
+  supplierListedSince,
   type CallSettingName,
 } from './settings';
 export {
@@ -257,6 +262,7 @@ export {
   type ServiceBalance,
 } from './providers/balances';
 export {
+  answerLandlordJoin,
   landlordFormUrl,
   sendLandlordLink,
   sendTenantWelcomes,
@@ -393,12 +399,12 @@ export {
   storeCustomerTurnMedia,
   transcribeCustomerVoiceNotes,
   inboundDocumentIds,
+  inboundPdfs,
   inboundUnopened,
   inboundVoiceNotes,
   meterVoiceNotes,
   validCustomerMedia,
-  MAX_CUSTOMER_PHOTO_BYTES,
-  MAX_CUSTOMER_VIDEO_BYTES,
+  MAX_CUSTOMER_MEDIA_BYTES,
   type CustomerMediaDeps,
   type TranscribedVoiceNote,
   type VoiceNoteDeps,
@@ -413,6 +419,7 @@ export {
   ignoredReason,
   KNOWN_SUPPLIERS_SETTING,
   knownSupplierAddresses,
+  supplierAddress,
   parseMailbox,
   prefilter,
   systemSmsReason,
@@ -450,3 +457,16 @@ export { recordClassifiedOptOut } from './classified-opt-out';
 export { hasNewerInbound, customerInputSequence } from './inbound-currentness';
 export { isOfficeSip, sipDialledNumber } from './sip-address';
 export { closeCallCards } from './call-card-sweep';
+export {
+  checkSpamTags,
+  isSpamAddress,
+  isSpamParty,
+  liveSpamTags,
+  setSpamTagFloor,
+  spamTagFloorOf,
+  lowestSpamTagFloorOf,
+  spamTagsOn,
+  tagSpam,
+  untagSpam,
+  type SpamTag,
+} from './spam-tags';

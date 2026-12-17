@@ -173,8 +173,6 @@ async function bookedWith(options: string[] | undefined) {
 it('offers the extras on Handy’s price at the business’s prices, none chosen', async () => {
   const { page } = await bookedWith(undefined);
   expect(page.serviceOptions?.map((o) => [o.option, o.fixedPence])).toEqual([
-    ['photo_report', 1_500],
-    ['tenant_liaison', expect.any(Number)],
     ['arrival_window', expect.any(Number)],
     ['key_collection', 2_500],
     ['alarm_check', 1_500],
@@ -185,13 +183,13 @@ it('offers the extras on Handy’s price at the business’s prices, none chosen
 it('charges the extras she added as lines of the booking, and nothing for the ones she did not', async () => {
   const plain = await bookedWith(undefined);
   expect(plain.status).toBe(200);
-  const extras = await bookedWith(['photo_report', 'key_collection']);
+  const extras = await bookedWith(['alarm_check', 'key_collection']);
   expect(extras.status).toBe(200);
   expect(extras.lines.length).toBe(plain.lines.length + 2);
   // £15 and £25: the business's own prices for the two extras, which come after the work. The £50
   // step takes a different amount off the work of each total, so the extras are read as their own
   // lines, not as a difference of totals.
-  expect(extras.lines.slice(plain.lines.length).map((line) => line.grossPence)).toEqual([1_500, 2_500]);
+  expect(extras.lines.slice(plain.lines.length).map((line) => line.grossPence)).toEqual([2_500, 1_500]);
 }, 120_000);
 
 it('refuses an extra the business has switched off, and books nothing', async () => {
@@ -257,7 +255,7 @@ it('refuses a repeat booking of the same job with different extras once its firs
       paymentOption: 'deposit_then_balance',
       options,
     });
-  expect((await book(['photo_report'])).status).toBe(200);
+  expect((await book(['alarm_check'])).status).toBe(200);
   const other = await book(['key_collection']);
   expect([other.status, await other.json()]).toEqual([409, { error: 'lines_fixed' }]);
 }, 120_000);
@@ -355,9 +353,6 @@ it('offers the extras she did not take once she has paid, and adds them to what 
   const before = await view();
   expect(before.state).toBe('accepted');
   expect(before.extrasToAdd?.map((o) => [o.option, o.pricePence])).toEqual([
-    ['photo_report', 1_500],
-    ['tenant_liaison', 2_500],
-    ['arrival_window', expect.any(Number)],
     ['key_collection', 2_500],
     ['alarm_check', 1_500],
   ]);
@@ -365,29 +360,29 @@ it('offers the extras she did not take once she has paid, and adds them to what 
   const paidBefore = before.booking!.paidPence;
   const was = await stored();
 
-  const added = await addExtras(['photo_report', 'key_collection', 'alarm_check']);
+  const added = await addExtras(['key_collection', 'alarm_check']);
   expect(added.status).toBe(200);
   const after = QuotePageView.parse(await added.json());
-  // £15, £25 and £15 more after the job; nothing more is paid now.
-  expect(after.booking!.balancePence).toBe(owedBefore + 5_500);
+  // £25 and £15 more after the job; nothing more is paid now.
+  expect(after.booking!.balancePence).toBe(owedBefore + 4_000);
   expect(after.booking!.paidPence).toBe(paidBefore);
-  expect(after.extrasToAdd?.map((o) => o.option)).toEqual(['tenant_liaison', 'arrival_window']);
+  expect(after.extrasToAdd ?? []).toEqual([]);
   expect(after.quote!.lines.filter((line) => line.serviceOption).map((line) => line.pricePence)).toEqual([
-    1_500, 2_500, 1_500,
+    2_500, 1_500,
   ]);
-  // The invoice carries the three lines and the visit is 15 + 30 + 15 minutes longer.
+  // The invoice carries the two lines and the visit is 30 + 15 minutes longer.
   const now = await stored();
-  expect(now.invoiceTotal).toBe(was.invoiceTotal + 5_500);
-  expect(now.visitMinutes).toBe(was.visitMinutes + 60);
+  expect(now.invoiceTotal).toBe(was.invoiceTotal + 4_000);
+  expect(now.visitMinutes).toBe(was.visitMinutes + 45);
   // The page read again says the same.
-  expect((await view()).booking!.balancePence).toBe(owedBefore + 5_500);
+  expect((await view()).booking!.balancePence).toBe(owedBefore + 4_000);
 }, 180_000);
 
 it('adds an extra once: asked again it is refused and the balance stays', async () => {
   const { view, addExtras, stored } = await paidPlain();
-  expect((await addExtras(['photo_report'])).status).toBe(200);
+  expect((await addExtras(['alarm_check'])).status).toBe(200);
   const once = (await view()).booking!.balancePence;
-  const again = await addExtras(['photo_report']);
+  const again = await addExtras(['alarm_check']);
   expect([again.status, await again.json()]).toEqual([409, { error: 'option_unavailable' }]);
   expect((await view()).booking!.balancePence).toBe(once);
   const { invoiceTotal } = await stored();
@@ -397,10 +392,19 @@ it('adds an extra once: asked again it is refused and the balance stays', async 
 it('prices an extra after paying exactly as it was priced before: the same for anyone', async () => {
   const { view, addExtras } = await paidPlain();
   const offered = (await view()).extrasToAdd!;
-  const arrival = offered.find((o) => o.option === 'arrival_window')!;
+  const keys = offered.find((o) => o.option === 'key_collection')!;
   const { booking: before } = await view();
-  const after = QuotePageView.parse(await (await addExtras(['arrival_window'])).json());
-  expect(after.booking!.balancePence - before!.balancePence).toBe(arrival.pricePence);
+  const after = QuotePageView.parse(await (await addExtras(['key_collection'])).json());
+  expect(after.booking!.balancePence - before!.balancePence).toBe(keys.pricePence);
+}, 180_000);
+
+// Intent: the paid arrival window is two hours inside the part of the day she picked, so it is sold
+// while booking and cannot be added once the part is fixed.
+it('does not offer or accept the arrival window after paying', async () => {
+  const { view, addExtras } = await paidPlain();
+  expect((await view()).extrasToAdd?.some((o) => o.option === 'arrival_window')).toBe(false);
+  const refused = await addExtras(['arrival_window']);
+  expect([refused.status, await refused.json()]).toEqual([409, { error: 'option_unavailable' }]);
 }, 180_000);
 
 it('stops offering and refuses extras from the day of the visit', async () => {
@@ -409,7 +413,7 @@ it('stops offering and refuses extras from the day of the visit', async () => {
   // Midday on the day of the visit: the day before has passed.
   clock.at = new Date(`${visitDay}T11:00:00Z`);
   expect((await view()).extrasToAdd).toBeUndefined();
-  const late = await addExtras(['photo_report']);
+  const late = await addExtras(['alarm_check']);
   expect([late.status, await late.json()]).toEqual([409, { error: 'not_booked' }]);
 }, 180_000);
 
@@ -430,7 +434,7 @@ it('refuses a name that is not one of the extras, and extras on a quote not yet 
     new Request(`${API}${QUOTE_PAGE_ROUTES.extras.replace(':token', fixture.token)}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ options: ['photo_report'] }),
+      body: JSON.stringify({ options: ['alarm_check'] }),
     }),
   );
   expect([unpaid.status, await unpaid.json()]).toEqual([409, { error: 'not_booked' }]);
@@ -438,7 +442,7 @@ it('refuses a name that is not one of the extras, and extras on a quote not yet 
 
 it('widens the one option entry of the price record when she adds extras in two goes', async () => {
   const { addExtras, fixture } = await paidPlain();
-  expect((await addExtras(['photo_report'])).status).toBe(200);
+  expect((await addExtras(['alarm_check'])).status).toBe(200);
   expect((await addExtras(['key_collection'])).status).toBe(200);
   const [version] = await t.admin<{ entries: { inputs: { options: { option: string }[] } }[] }>(
     `select jsonb_path_query_array(pricing, '$.factors[*] ? (@.name == "service_option")') as entries
@@ -446,8 +450,5 @@ it('widens the one option entry of the price record when she adds extras in two 
     [business.businessId, fixture.quoteId],
   );
   expect(version!.entries).toHaveLength(1);
-  expect(version!.entries[0]!.inputs.options.map((o) => o.option)).toEqual([
-    'photo_report',
-    'key_collection',
-  ]);
+  expect(version!.entries[0]!.inputs.options.map((o) => o.option)).toEqual(['alarm_check', 'key_collection']);
 }, 180_000);

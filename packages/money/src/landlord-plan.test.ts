@@ -3,13 +3,13 @@
  * "a monthly charge for each home, leaving", checked by "each home is charged once a month and never
  * twice; a failed payment is retried, then reaches Ben; adding or removing a home changes the next
  * charge; leaving stops charges; the ledger balances". The agreement's words add the days of the
- * retries, the 14 days to cancel and reminders in months 6, 11, 18, 24 and every six after, and no
- * landlord is charged before that wording is approved. An
+ * retries, the 14 days to cancel and reminders every six months; the approved recap adds a yearly
+ * reminder seven days before month 11 and each following year. No landlord is charged before that wording is approved. An
  * embedded Postgres and the fake card provider; every person and address is invented, on Ofcom's
  * drama numbers.
  */
-import { FOUNDING_OFFER, LANDLORD_AGREEMENT, systemActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { FOUNDING_OFFER, LANDLORD_AGREEMENT, LANDLORD_PLAN, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -58,7 +58,7 @@ afterEach(() => t?.close());
 
 const scoped = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, business, work);
 
-async function aLandlord(homeCount: number) {
+async function aLandlord(homeCount: number, kind: 'landlord' | 'manager' = 'landlord') {
   const phone = `+447700900${serial++}`;
   return scoped(async (scope) => {
     const writing = { by: BY, createdFrom: 'staff' as const };
@@ -66,7 +66,7 @@ async function aLandlord(homeCount: number) {
       ...writing,
       name: 'Robin Example',
       phone,
-      kind: 'landlord',
+      kind,
     });
     const homes: string[] = [];
     for (let number = 0; number < homeCount; number += 1)
@@ -641,9 +641,15 @@ describe('money taken for a month no longer owed', () => {
 });
 
 describe('reminders', () => {
-  it('go in the 6th month, before the first year ends and every six months after, once each', async () => {
+  it('sends a yearly recap reminder seven days before month 11, and the other reminders once each (HAO-568)', async () => {
     const plan = await aPlan(1);
     for (let month = 1; month <= 24; month += 1) {
+      if (month === 11 || month === 23) {
+        const year = month === 11 ? '2027' : '2028';
+        await clock(plan, `${year}-08-30`);
+        await clock(plan, `${year}-08-31`);
+        await clock(plan, `${year}-08-31`);
+      }
       const day = new Date(Date.UTC(2026, 9 + month, 7)).toISOString().slice(0, 10);
       await clock(plan, day);
       await clock(plan, day);
@@ -652,26 +658,245 @@ describe('reminders', () => {
       "select to_char(run_at, 'YYYY-MM-DD') as day from queue.jobs where business_id = $1 and type = 'landlord_plan.notice' and payload->>'notice' = 'reminder' order by run_at",
       [business.businessId],
     );
-    expect(queued.map((row) => row.day)).toEqual(['2027-04-07', '2027-09-07', '2028-04-07', '2028-10-07']);
+    expect(queued.map((row) => row.day)).toEqual([
+      '2027-04-07',
+      '2027-08-31',
+      '2028-04-07',
+      '2028-08-31',
+      '2028-10-07',
+    ]);
   });
 });
 
-describe('the notice of version 3, which the agreement promises 30 days ahead', () => {
+describe('each home pays the price it joined at (HAO-1043 part 1)', () => {
+  const homeRows = (planId: string) =>
+    t.admin<{ joined_pence: number; joined_room_fee_pence: number }>(
+      'select joined_pence, joined_room_fee_pence from landlord_plan_homes where business_id = $1 and plan_id = $2 order by added_at, id',
+      [business.businessId, planId],
+    );
+
+  it('records the price and room fee on each home that joins, and each month charges the sum of the recorded prices, keeping each home’s price on the charge', async () => {
+    const plan = await aPlan(2);
+    expect(await homeRows(plan.planId)).toEqual([
+      { joined_pence: LANDLORD_PLAN.monthlyFeePence, joined_room_fee_pence: LANDLORD_PLAN.roomFeePence },
+      { joined_pence: LANDLORD_PLAN.monthlyFeePence, joined_room_fee_pence: LANDLORD_PLAN.roomFeePence },
+    ]);
+    // One home joined earlier, at a price the plan no longer asks of new homes.
+    await scoped(async (scope) => {
+      const [row] = await scope.tx
+        .select()
+        .from(schema.landlordPlanHomes)
+        .where(
+          and(
+            eq(schema.landlordPlanHomes.businessId, scope.businessId),
+            eq(schema.landlordPlanHomes.planId, plan.planId),
+          ),
+        )
+        .orderBy(asc(schema.landlordPlanHomes.addedAt), asc(schema.landlordPlanHomes.id))
+        .limit(1);
+      await scope.tx
+        .update(schema.landlordPlanHomes)
+        .set({ joinedPence: 2000, joinedRoomFeePence: 0 })
+        .where(
+          and(
+            eq(schema.landlordPlanHomes.businessId, scope.businessId),
+            eq(schema.landlordPlanHomes.id, row!.id),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'landlord_plan_home.added',
+        actor: BY,
+        subjectId: row!.id,
+        payload: { planId: plan.planId, propertyId: row!.propertyId },
+        idempotencyKey: `test-earlier-price:${row!.id}`,
+        occurredAt: JOINED,
+      });
+    });
+    await clock(plan, '2026-11-07');
+    expect(await months(plan.planId)).toEqual([
+      ['2026-10-07', 6000, 'paid'],
+      ['2026-11-07', 5000, 'paid'],
+    ]);
+    expect((await charges(plan.planId)).map((charge) => charge.homePence)).toEqual([
+      [3000, 3000],
+      [2000, 3000],
+    ]);
+  });
+});
+
+describe('a home added to a plan agreed under version 3 (HAO-1043 part 1)', () => {
+  it('records no room fee, because that landlord agreed to £30 a home', async () => {
+    const plan = await aPlan(2, 1, 3);
+    await scoped((scope) =>
+      setPlanHome(scope, {
+        planId: plan.planId,
+        propertyId: plan.homes[1]!,
+        onPlan: true,
+        by: BY,
+        now: on('2026-10-10'),
+      }),
+    );
+    const fees = await t.admin<{ joined_room_fee_pence: number }>(
+      'select joined_room_fee_pence from landlord_plan_homes where business_id = $1 and plan_id = $2',
+      [business.businessId, plan.planId],
+    );
+    expect(fees).toHaveLength(2);
+    expect(fees.map((row) => row.joined_room_fee_pence)).toEqual([0, 0]);
+  });
+});
+
+describe('each let room after the first adds the room fee (agreement version 4)', () => {
+  /** A home's let rooms as the landlord states them on their page or Ben corrects them: null is one household. */
+  const letRooms = (propertyId: string, count: number | null, day: string) =>
+    scoped(async (scope) => {
+      await scope.tx
+        .update(schema.properties)
+        .set({ letRooms: count })
+        .where(and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, propertyId)));
+      await appendEvent(scope, {
+        type: 'home_facts.set',
+        actor: BY,
+        subjectId: propertyId,
+        payload: { propertyId },
+        idempotencyKey: `test-let-rooms:${propertyId}:${day}`,
+        occurredAt: on(day),
+      });
+    });
+
+  it('charges the rooms on record from the next month raised, and keeps each month at the price it took', async () => {
+    const plan = await aPlan(2);
+    await letRooms(plan.homes[0]!, 4, '2026-10-20');
+    await clock(plan, '2026-11-07');
+    await letRooms(plan.homes[0]!, null, '2026-11-20');
+    await clock(plan, '2026-12-07');
+
+    // £30 a home, and £30 + 3 × £5 = £45 for the home with 4 let rooms.
+    expect(await months(plan.planId)).toEqual([
+      ['2026-10-07', 6000, 'paid'],
+      ['2026-11-07', 7500, 'paid'],
+      ['2026-12-07', 6000, 'paid'],
+    ]);
+    const [shared, single] = plan.homes as [string, string];
+    expect(
+      (await charges(plan.planId)).map((charge) =>
+        Object.fromEntries(charge.homes.map((home, i) => [home, charge.homePence[i]])),
+      ),
+    ).toEqual([
+      { [shared]: 3000, [single]: 3000 },
+      { [shared]: 4500, [single]: 3000 },
+      { [shared]: 3000, [single]: 3000 },
+    ]);
+    expect(taken(plan.provider)).toEqual([6000, 7500, 6000]);
+  });
+
+  it('counts the rooms already on record in the month taken at joining', async () => {
+    const landlord = await aLandlord(1);
+    await letRooms(landlord.homes[0]!, 3, '2026-10-01');
+    const { planId, provider } = await joinedPlan(t.db, business, {
+      landlordId: landlord.landlordId,
+      propertyIds: landlord.homes,
+      at: JOINED,
+    });
+
+    expect(await months(planId)).toEqual([['2026-10-07', 4000, 'paid']]);
+    expect(taken(provider)).toEqual([4000]);
+  });
+
+  it('keeps £30 for a shared house on a plan agreed under version 3, which has no room fee', async () => {
+    const plan = await aPlan(1, 1, 3);
+    await letRooms(plan.homes[0]!, 6, '2026-10-20');
+    await clock(plan, '2026-11-07');
+
+    expect(await months(plan.planId)).toEqual([
+      ['2026-10-07', 3000, 'paid'],
+      ['2026-11-07', 3000, 'paid'],
+    ]);
+  });
+});
+
+describe('the manager plan without visits (HAO-1043 part 4)', () => {
+  const join = (landlordId: string, propertyIds: string[]) =>
+    scoped((scope) =>
+      startPlan(scope, {
+        landlordId,
+        agreementVersion: APPROVED.version,
+        propertyIds,
+        by: BY,
+        now: JOINED,
+        agreement: APPROVED,
+        visits: false,
+      }),
+    );
+
+  it('charges a manager the home price less £10 for each home, including a home added later', async () => {
+    const manager = await aLandlord(2, 'manager');
+    const provider = createFakePaymentProvider({ now: () => now });
+    const { planId } = await joinedPlan(t.db, business, {
+      landlordId: manager.landlordId,
+      propertyIds: [manager.homes[0]!],
+      at: JOINED,
+      provider,
+      visits: false,
+    });
+    await scoped((scope) =>
+      setPlanHome(scope, {
+        planId,
+        propertyId: manager.homes[1]!,
+        onPlan: true,
+        by: BY,
+        now: on('2026-10-10'),
+      }),
+    );
+    const rows = await t.admin<{ joined_pence: number }>(
+      'select joined_pence from landlord_plan_homes where business_id = $1 and plan_id = $2',
+      [business.businessId, planId],
+    );
+    expect(rows.map((row) => row.joined_pence)).toEqual([2000, 2000]);
+    expect((await planRow(planId)).visits).toBe(false);
+    expect(await months(planId)).toEqual([['2026-10-07', 2000, 'paid']]);
+  });
+
+  it('is refused to a landlord who is not a property manager, and nothing is kept', async () => {
+    const landlord = await aLandlord(1);
+    await expect(join(landlord.landlordId, landlord.homes)).rejects.toMatchObject({ why: 'managers_only' });
+    expect(
+      await t.admin('select id from landlord_plans where landlord_id = $1', [landlord.landlordId]),
+    ).toEqual([]);
+  });
+});
+
+describe('the notice of a new agreement version, which the agreement promises 30 days ahead', () => {
   const termsNotices = (planId: string) =>
     t.admin<{ id: string }>(
       "select id from queue.jobs where business_id = $1 and type = 'landlord_plan.notice' and payload->>'notice' = 'terms_change' and payload->>'planId' = $2",
       [business.businessId, planId],
     );
+  const runClock = async (
+    plan: Plan,
+    day: string,
+    agreement: { version: number; approvedOn: string | null },
+  ) => {
+    now = on(day);
+    await runLandlordPlanClock(plan.money, now, agreement);
+  };
 
-  it('goes once to a landlord who joined under version 2 and to nobody who joined under version 3', async () => {
-    const old = await aPlan(1, 1, 2);
+  it('goes once to a landlord on an earlier version and to nobody on the current one', async () => {
+    const earlier = await aPlan(1, 1, 2);
     const current = await aPlan(1);
-    for (const plan of [old, current]) {
-      await clock(plan, '2026-11-07');
-      await clock(plan, '2026-11-08');
+    const approved = { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-12-09' };
+    for (const plan of [earlier, current]) {
+      await runClock(plan, '2026-11-07', approved);
+      await runClock(plan, '2026-11-08', approved);
     }
-    expect(await termsNotices(old.planId)).toHaveLength(1);
+    expect(await termsNotices(earlier.planId)).toHaveLength(1);
     expect(await termsNotices(current.planId)).toHaveLength(0);
+  });
+
+  it('goes to nobody while the captain has not approved the new version’s words', async () => {
+    const earlier = await aPlan(1, 1, 2);
+    const unapproved = { version: LANDLORD_AGREEMENT.version, approvedOn: null };
+    await runClock(earlier, '2026-11-07', unapproved);
+    expect(await termsNotices(earlier.planId)).toHaveLength(0);
   });
 });
 

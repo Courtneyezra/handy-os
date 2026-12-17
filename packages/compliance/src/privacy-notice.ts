@@ -8,6 +8,7 @@
  *   how long records last   the retention policy, and only while its sweep is switched on: a period
  *                           the sweep does not apply is not promised
  *   how prices are set      whether prices follow the customer, so the notice describes it only while on
+ *   which way opens         whether the quote page has three ways to book, so the same holds of that
  *   who else handles it     the processors the register records as in use, in the register's words,
  *                           so the notice changes with the register and holds no list of its own
  *
@@ -15,7 +16,7 @@
  */
 import { PrivacyContact, type Actor, type PrivacyNoticeView } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
-import { loadCustomerPriceConfig } from '@handy-os/quoting';
+import { loadCustomerPriceConfig, loadQuotePageConfig } from '@handy-os/quoting';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { PROCESSORS } from './processors';
 import { loadRetentionPolicy } from './retention-policy';
@@ -86,6 +87,7 @@ export async function loadPrivacyNotice(scope: BusinessScope): Promise<PrivacyNo
         }
       : null,
     customerPrice: await pricesFollowCustomer(scope),
+    threeWays: (await loadQuotePageConfig(scope)).checkout.ways === 'three_ways',
     processors: PROCESSORS.filter((processor) => processor.status === 'in_use').map((processor) => ({
       name: processor.name,
       purpose: processor.purpose,
