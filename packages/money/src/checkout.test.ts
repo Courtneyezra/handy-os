@@ -643,6 +643,37 @@ describe('a checkout', () => {
     });
   });
 
+  // Intent: the captain's choice to match a late charge to its checkout. A saved-card charge the
+  // provider accepted but whose answer was lost has no reference; its authenticated receipt names the
+  // checkout, which may have closed since. The receipt is bound once and a replay reads that binding.
+  it('settles the receipt of a closed checkout that never took a reference, once, however often it is told', async () => {
+    await inFirst(async (scope) => {
+      const ready = await readyToPay(scope);
+      const { checkout } = await openCheckout(
+        scope,
+        { ...ready, lines: REPAIR_LINES, paymentOption: 'deposit_then_balance', by: TEST },
+        NOW,
+      );
+      await closeCheckoutsOfVersion(scope, { quoteVersionId: ready.quoteVersionId, by: TEST }, NOW);
+      const receipt = {
+        provider: 'fake',
+        providerReference: `lost_answer_${randomUUID()}`,
+        checkoutId: checkout.id,
+        amountPence: 4_100,
+        by: TEST,
+        receivedAt: NOW,
+      };
+      const first = await settleCheckout(scope, receipt);
+      expect(first).not.toBeNull();
+      expect(first).toMatchObject({ checkoutId: checkout.id });
+      expect(await loadCheckout(scope, checkout.id)).toMatchObject({
+        providerReference: receipt.providerReference,
+      });
+      const again = await settleCheckout(scope, receipt);
+      expect(again).toMatchObject({ outcome: first!.outcome, checkoutId: checkout.id, recorded: false });
+    });
+  });
+
   it('holds a late payment unallocated: after the lock lapsed, or after the version was superseded', async () => {
     await inFirst(async (scope) => {
       // Paid after the lock lapsed, before the clock closed it.

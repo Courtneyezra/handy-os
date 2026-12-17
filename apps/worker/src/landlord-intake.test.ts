@@ -16,7 +16,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openCaseFileOf } from '@handy-os/desk';
+import { openCaseFileOf, repairRecordOf } from '@handy-os/desk';
 import { loadJourneys, playJourney, type Beat, type JourneyDoor } from '@handy-os/evals';
 import { addHome, addLandlord, homesOf } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
@@ -530,6 +530,9 @@ describe('work a landlord asks for', () => {
       propertyId: home!.propertyId,
       address: expect.stringContaining('70 Test Road'),
     });
+    // Intent: the captain's choice to record a repair only for a verified address. A home the desk
+    // guessed from the one they let is a suggestion, so nothing is recorded yet.
+    expect(await withBusiness(t.db, first, (scope) => repairRecordOf(scope, turn.stored.jobId!))).toBeNull();
     expect(turn.shown).toContain('let home: this job is at 70 Test Road');
     expect(turn.shown).toContain('unless they say it is somewhere else');
     // The tenant is told nothing of work they did not ask for.
@@ -555,6 +558,10 @@ describe('work a landlord asks for', () => {
     const named = await writesIn(phone, 'It is the one at Sample Close', working());
     expect(await jobRows(named.partyId)).toEqual([expect.objectContaining({ postcode: 'NG9 3CD' })]);
     expect(named.stored.file.letHome?.address).toContain('5 Sample Close');
+    // Named by the landlord from their own number, so the address is verified and the repair recorded.
+    expect(
+      await withBusiness(t.db, first, (scope) => repairRecordOf(scope, named.stored.jobId!)),
+    ).not.toBeNull();
   });
 
   it('at a home they say they live in stays an ordinary enquiry', async () => {

@@ -34,13 +34,15 @@ import {
   signOffHeld,
   SignOffHandOffRefusedError,
 } from '@handy-os/desk';
-import { deliveryReported, receiveMessage } from '@handy-os/comms';
+import { customerInputSequence, deliveryReported, receiveMessage, sendMessage } from '@handy-os/comms';
 import {
   createQuoteLink,
   findQuoteLink,
   findQuoteLinkForJob,
   newQuoteLinkToken,
+  quoteSendIdentity,
   reissueHeldLink,
+  rotateJobQuoteLinks,
 } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { sendLandlordFinishedNotice } from './landlord-notice';
@@ -49,6 +51,7 @@ import {
   isRepairJob,
   linkMayAct,
   linkNeedsReview,
+  markRepairIntakeStarted,
   recordRepairAtIntake,
   repairRecordOf,
 } from '@handy-os/desk';
@@ -841,7 +844,7 @@ describe('a link made before links were checked', () => {
   it('is held when its repair cannot be told from an ordinary quote, and reissued on the desk’s word', async () => {
     const repair = await aRepair(a);
     let legacyToken = '';
-    const quoteId = await as(a, async (scope) => {
+    const { quoteId, versionId } = await as(a, async (scope) => {
       await scope.tx
         .update(schema.jobs)
         .set({ tenantPartyId: null })
@@ -897,7 +900,7 @@ describe('a link made before links were checked', () => {
         payload: {},
         idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:legacy`,
       });
-      return drafted.quoteId;
+      return { quoteId: drafted.quoteId, versionId: drafted.versionId };
     });
     expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(true);
     expect(await as(a, (scope) => linkMayAct(scope, repair.jobId, 'sign_off'))).toBe(false);
@@ -940,6 +943,9 @@ describe('a link made before links were checked', () => {
     expect(reissued).not.toBeNull();
     const sent = { token: reissued! };
     expect(sent.token).not.toBe(routine.token);
+    // Intent: the captain's choice to count only the delivery of the replacement. Its send keys are
+    // named after it, so a success recorded for the retired token answers for nothing.
+    expect(await as(a, (scope) => quoteSendIdentity(scope, quoteId, versionId))).toBe(`${versionId}:r1`);
     expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(false);
     expect(await as(a, (scope) => findQuoteLink(scope, routine.token))).toBeNull();
     expect((await as(a, (scope) => findQuoteLink(scope, sent.token)))?.jobId).toBe(repair.jobId);
@@ -963,9 +969,16 @@ describe('which jobs are repairs', () => {
       });
     });
 
-  it('counts a tenant’s repair and a manager’s own home, and not an ordinary job of a landlord-record customer', async () => {
+  // Intent: the captain's choice to carry a verified address through the repair record, so that who
+  // holds a home today never classifies work.
+  it('counts a tenant’s repair and a verified let-home job, and not one placed only by who holds the home', async () => {
     const repair = await aRepair(a);
     expect(await as(a, (scope) => isRepairJob(scope, repair.jobId))).toBe(true);
+    const guessed = await aRepair(a);
+    await unset(guessed.jobId, { tenantPartyId: null });
+    expect(await as(a, (scope) => isRepairJob(scope, guessed.jobId))).toBe(false);
+    await as(a, (scope) => recordRepairAtIntake(scope, guessed.jobId, BY));
+    expect(await as(a, (scope) => isRepairJob(scope, guessed.jobId))).toBe(true);
     // The same customer's job at a home that is not theirs, with no tenant: an ordinary quote.
     const other = await aRepair(a);
     await unset(other.jobId, { tenantPartyId: null, propertyId: a.propertyId });
@@ -987,11 +1000,12 @@ describe('which jobs are repairs', () => {
 
   // Chosen at review: only an unclear first link, on a job from before intake recorded repairs, waits for the desk.
   it.each([
-    ['from before intake recorded repairs', new Date('2026-06-01T00:00:00Z'), true],
-    ['made since intake recorded repairs', new Date('2099-01-01T00:00:00Z'), false],
+    ['from before intake recorded repairs', new Date('2026-06-01T00:00:00Z'), true, true],
+    ['made since intake recorded repairs', new Date('2099-01-01T00:00:00Z'), true, false],
   ])(
     'a landlord’s job with no tenant at another’s home, %s, has its first link held: %s',
-    async (_name, createdAt, held) => {
+    async (_name, createdAt, _started, held) => {
+      await as(a, (scope) => markRepairIntakeStarted(scope, BY));
       const job = await aRepair(a);
       await unset(job.jobId, { tenantPartyId: null, propertyId: a.propertyId, createdAt });
       const link = await as(a, async (scope) => {
@@ -1008,8 +1022,8 @@ describe('which jobs are repairs', () => {
   it('keeps counting a repair after its home has been handed to another manager', async () => {
     const repair = await aRepair(a);
     await unset(repair.jobId, { tenantPartyId: null });
+    await as(a, (scope) => recordRepairAtIntake(scope, repair.jobId, BY));
     expect(await as(a, (scope) => isRepairJob(scope, repair.jobId))).toBe(true);
-    await as(a, (scope) => openRepair(scope, repair.jobId, BY));
     await as(a, async (scope) => {
       await scope.tx
         .update(schema.properties)
@@ -1042,5 +1056,55 @@ describe('which jobs are repairs', () => {
         }),
       ),
     ).rejects.toThrow();
+  });
+});
+
+describe('a message carrying a quote link', () => {
+  // Intent: the captain's choice to check the exact link and its recipient at the existing gate, for
+  // any sender and each fallback.
+  it('goes only with the link the job has now, and a replaced link stops at the gate', async () => {
+    const repair = await aRepair(a);
+    const quoteId = await as(a, async (scope) => {
+      const drafted = await draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      return drafted.quoteId;
+    });
+    const first = await as(a, (scope) => createQuoteLink(scope, { quoteId, by: BY }));
+    await receiveMessage(
+      t.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    const reply = async (token: string) =>
+      sendMessage(
+        t.db,
+        a,
+        {
+          preparedThrough: await as(a, (scope) => customerInputSequence(scope, repair.managerId)),
+          sender: 'desk.human_reply',
+          approver: `party:${a.parties.operator}` as const,
+          toPartyId: repair.managerId,
+          jobId: repair.jobId,
+          body: `Your quote: https://app.example.invalid/quote/${token}`,
+          idempotencyKey: `test:${randomUUID()}`,
+        },
+        { providers, now: () => new Date('2026-12-18T10:00:00Z') },
+      );
+    const before = providers.messaging.sent.length;
+    expect(await reply(first.token)).toMatchObject({ outcome: 'sent' });
+    // The desk hands the sign-off on and the link is replaced: a copy prepared with the old one stops.
+    await as(a, (scope) => rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'g1', by: BY }));
+    const sentBefore = providers.messaging.sent.length;
+    expect(await reply(first.token)).toMatchObject({ outcome: 'failed' });
+    expect(providers.messaging.sent.length).toBe(sentBefore);
+    expect(sentBefore).toBeGreaterThan(before);
   });
 });

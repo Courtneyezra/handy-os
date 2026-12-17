@@ -1631,7 +1631,9 @@ async function mayDeliver(
       return (
         (await remainsUnanswered(scope, plan)) &&
         (plan.entry.kind === 'person' ||
-          ((contact.control !== 'human' || !!plan.entry.passesPersonControl) && !contact.humanHoldsThread))
+          ((contact.control !== 'human' || !!plan.entry.passesPersonControl) && !contact.humanHoldsThread)) &&
+        // A quote link in the words goes only while it is current and the recipient's, whoever sends.
+        (await quoteLinkAllowed(scope, plan))
       );
     });
     return authorized;
