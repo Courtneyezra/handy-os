@@ -16,6 +16,7 @@ import {
   QuoteCheckoutStarted,
   QuotePageView,
   QuotePicksView,
+  RUNNING_LATE_MINUTES,
   systemActor,
   type ApiRouteKey,
 } from '@handy-os/contracts';
@@ -41,12 +42,20 @@ import {
   loadQuoteVersion,
   type FlexDays,
 } from '@handy-os/quoting';
-import { jobNeeds, setStandingDay, ukDay, ukInstant, type LatLng } from '@handy-os/scheduling';
+import {
+  jobNeeds,
+  setStandingDay,
+  SLOT_HOLD_MINUTES,
+  ukDay,
+  ukInstant,
+  type LatLng,
+} from '@handy-os/scheduling';
 import { createWorker, queueHandlers } from '@handy-os/worker';
 import { BENCH_DISTRICTS } from '../bench/postcodes';
 import type { ScenarioClock } from './clock';
 import { addDays, draws, weekdayOf, type Month, type PlayedJob } from './scenario';
-import type { Outcome, Visit } from './score';
+import { walkDay, type WalkVisit } from './day-walk';
+import { LATE_REPORT_MINUTES, noChanges, type Cause, type Outcome, type Visit } from './score';
 import type { Variant } from './variants';
 
 const BENCH = systemActor('allocation-bench');
@@ -72,7 +81,16 @@ interface Booked {
   job: PlayedJob;
   jobId: string;
   token: string;
+  /** The diary's minutes for the job, as booked. */
+  minutes: number;
 }
+
+/** A customer's number, as `enquire` gives it. */
+const phoneOf = (job: PlayedJob) => `+447700900${String(job.index % 1000).padStart(3, '0')}`;
+const clockWords = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(Math.round(minutes % 60)).padStart(2, '0')}`;
+/** A half day holds this many minutes of work: 09:00 to 13:00, and 14:00 to 18:00. */
+const HALF_DAY_MINUTES = 240;
 
 export async function playMonth(input: {
   t: TestDatabase;
@@ -84,7 +102,11 @@ export async function playMonth(input: {
   const { t, business, month, variant, clock } = input;
   const { scenario, seed } = month;
   const scoped = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, business, work);
-  const providers = createFakeProviders();
+  /** Every message a customer or handyman was sent, with the moment, so who was told can be read back. */
+  const sent: Array<{ at: number; to: string }> = [];
+  const providers = createFakeProviders('', (message) => {
+    sent.push({ at: Date.now(), to: message.to });
+  });
   const payments = createFakePaymentProvider({ now: () => new Date() });
   const documents = createFakeDocumentStore();
 
@@ -100,9 +122,14 @@ export async function playMonth(input: {
     movedByCustomer: 0,
     handedBackLate: 0,
     problems: [],
+    unplacedJobs: [],
+    changes: noChanges(),
     visits: [],
     homes: {},
   };
+  const { changes } = outcome;
+  /** Jobs Ben cancelled, which are neither placed nor unplaced at the end. */
+  const cancelled = new Set<string>();
   const booked = new Map<string, Booked>();
   const handymen = new Map<string, string>();
   const nameOf = new Map<string, string>();
@@ -113,11 +140,13 @@ export async function playMonth(input: {
     at: number;
     order: number;
     run: () => Promise<void>;
+    cause: Cause;
   }
   const events: Event[] = [];
   let order = 0;
-  const schedule = (at: Date, run: () => Promise<void>) => {
-    events.push({ at: at.getTime(), order: order++, run });
+  /** `cause`: who made what the event changes in a diary: a customer, an illness, or Handy's own rules. */
+  const schedule = (at: Date, run: () => Promise<void>, cause: Cause = 'system') => {
+    events.push({ at: at.getTime(), order: order++, run, cause });
   };
   const started = ukInstant(scenario.start, '06:00');
   clock.set(started);
@@ -234,23 +263,46 @@ export async function playMonth(input: {
   }
   await scheduleVouch();
 
+  const ben = randomUUID();
+  await scoped(async (scope) => {
+    await scope.tx.insert(schema.parties).values({
+      id: ben,
+      businessId: scope.businessId,
+      kind: 'person',
+      displayName: 'Ben',
+      createdFrom: 'staff',
+    });
+    await appendEvent(scope, {
+      type: 'party.created',
+      actor: BENCH,
+      subjectId: ben,
+      payload: { kind: 'person', createdFrom: 'staff' },
+      idempotencyKey: `bench:party:${ben}`,
+      partyId: ben,
+    });
+    await assignRole(scope, { partyId: ben, role: 'owner', by: BENCH });
+    await linkLogin(scope, { partyId: ben, provider: 'clerk', subject: 'bench_ben', by: BENCH });
+  });
+
   const expiresAt = new Date(started.getTime() + 400 * 24 * HOUR);
   const app = createApp({
     auth: {
       db: t.db,
       provider: createStubAuthProvider(
-        Object.fromEntries(
-          scenario.handymen.map((handyman, index) => [
+        Object.fromEntries([
+          ...scenario.handymen.map((handyman, index) => [
             handyman.name,
             { provider: 'clerk' as const, subject: `bench_${index}`, expiresAt },
           ]),
-        ),
+          ['Ben', { provider: 'clerk' as const, subject: 'bench_ben', expiresAt }],
+        ]),
       ),
       clerkWebhookSigningSecret: null,
       now: () => new Date(),
     },
     photos: memoryObjectStore(),
     notices: { providers, now: () => new Date() },
+    payments,
     quotePage: {
       payments,
       documents,
@@ -305,6 +357,7 @@ export async function playMonth(input: {
 
   async function enquire(job: PlayedJob): Promise<void> {
     outcome.enquiries += 1;
+    if (job.ask !== 'normal') changes.sameDayAsked += 1;
     const jobId = randomUUID();
     await scoped(async (scope) => {
       const { tx, businessId } = scope;
@@ -406,9 +459,10 @@ export async function playMonth(input: {
     );
     if (await scoped((scope) => nobodyEligible(scope, jobId, new Date())))
       return void outcome.nobodyCouldTake.push(label);
-    // The link goes, and the customer reads it some hours later.
+    // The link goes, and the customer reads it some hours later: one who asks for today or Priority at once.
     const later = draws(scenario.name, seed, 'reads', job.index)();
-    schedule(new Date(Date.now() + (1 + later * 24) * HOUR), () => book(job, jobId, token));
+    const reads = job.ask === 'normal' ? (1 + later * 24) * HOUR : (1 + later * 9) * 60_000;
+    schedule(new Date(Date.now() + reads), () => book(job, jobId, token), 'customer');
   }
 
   /**
@@ -472,7 +526,21 @@ export async function playMonth(input: {
       band?: { pence: number };
     }>;
     const [first] = (picks.instant?.days ?? []).map((d) => d.day).sort();
-    if (first) outcome.daysToFirstDate.push((Date.parse(first) - Date.parse(today)) / (24 * HOUR));
+    if (first && job.ask === 'normal')
+      outcome.daysToFirstDate.push((Date.parse(first) - Date.parse(today)) / (24 * HOUR));
+    if (job.ask !== 'normal') {
+      // Today's part, or Priority's soonest day, at Priority's price, with the early-start request it needs.
+      const sooner = job.ask === 'today' ? picks.instant?.today : picks.instant?.priority;
+      if (!sooner) return;
+      const started = await page(token, 'bookInstant', {
+        paymentOption: 'deposit_then_balance',
+        tier: 'priority',
+        ...('slots' in sooner ? { day: sooner.day, slot: sooner.slots[0] } : {}),
+        startWithinCancellationPeriod: true,
+      });
+      if (!started.ok) return refused('same-day booking', started);
+      return pay(job, jobId, token, started);
+    }
     const days = offered
       .filter((d) => d.day > today && d.day <= through)
       .sort((a, b) =>
@@ -490,6 +558,11 @@ export async function playMonth(input: {
         : { ...(tier ? { tier: 'pick_a_day' } : {}), day: chosen!.day, slot: chosen!.slots[0] }),
     });
     if (!started.ok) return refused('booking', started);
+    return pay(job, jobId, token, started);
+  }
+
+  /** The customer pays what the checkout asked, as the payment provider's webhook says. */
+  async function pay(job: PlayedJob, jobId: string, token: string, started: Response): Promise<void> {
     const reference = QuoteCheckoutStarted.parse(await started.json())
       .payUrl.split('/')
       .at(-1)!;
@@ -501,8 +574,11 @@ export async function playMonth(input: {
       headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
     });
     if (!paid.ok) return refused('payment', paid);
-    booked.set(jobId, { job, jobId, token });
+    const entry = { job, jobId, token, minutes: 0 };
+    booked.set(jobId, entry);
+    if (job.ask !== 'normal') changes.sameDaySold += 1;
     await runClocks(now);
+    entry.minutes = (await scoped((scope) => jobNeeds(scope, jobId))).minutes;
     await afterBooking(jobId);
     watchFeed(jobId);
   }
@@ -511,7 +587,7 @@ export async function playMonth(input: {
 
   /** The things this job's customer or handyman will do about the day now booked for it. */
   async function afterBooking(jobId: string): Promise<void> {
-    const { job, token } = booked.get(jobId)!;
+    const { job } = booked.get(jobId)!;
     const booking = await bookingOf(jobId);
     if (!booking) return;
     const dayStarts = ukInstant(booking.first_day, '09:00').getTime();
@@ -541,31 +617,49 @@ export async function playMonth(input: {
         });
     }
     if (job.moves && dayStarts - now > 4 * 24 * HOUR) {
-      schedule(new Date(dayStarts - 3 * 24 * HOUR), async () => {
-        if (!(await still())) return;
-        job.moves = false;
-        if (await moveDay(token)) {
-          outcome.movedByCustomer += 1;
-          await afterBooking(jobId);
-        }
-      });
-    }
-    if (job.runsLate)
       schedule(
-        new Date(ukInstant(booking.first_day, booking.slot === 'pm' ? '14:00' : '09:00')),
+        new Date(dayStarts - 3 * 24 * HOUR),
         async () => {
-          const lead = (await still()) && (await leadOf(jobId));
-          if (!lead) return;
-          const told = await asHandyman(lead, 'jobRunningLate', { jobId }, { minutes: 30 });
-          if (!told.ok) return refused('running late', told);
-          job.runsLate = false;
-          await runClocks(now);
+          if (!(await still())) return;
+          job.moves = false;
+          if (await moveDay(jobId, { lapses: job.lapsesReschedule })) {
+            outcome.movedByCustomer += 1;
+            await afterBooking(jobId);
+          }
         },
+        'customer',
       );
+    }
+    if (job.benCancels) {
+      // Before the work starts: the booked part opens at 09:00, or 14:00 for the afternoon.
+      const starts = ukInstant(booking.first_day, booking.slot === 'pm' ? '14:00' : '09:00').getTime();
+      const at = Math.max(starts - (2 + next() * 46) * HOUR, now + 30 * 60_000);
+      if (at < starts)
+        schedule(new Date(at), async () => {
+          if (!(await still())) return;
+          job.benCancels = false;
+          const cancelledNow = await asHandyman('Ben', 'deskCancelJob', { jobId }, {});
+          if (!cancelledNow.ok) {
+            // A cancel refused because the work has started is the app's ordinary answer.
+            if (cancelledNow.status === 409) return;
+            return refused('cancel', cancelledNow);
+          }
+          const answer = (await cancelledNow.json()) as { refund?: string };
+          cancelled.add(jobId);
+          changes.cancelledByBen += 1;
+          if (answer.refund === 'on_your_list') changes.cancelRefundsOnList += 1;
+          await runClocks(now);
+        });
+    }
+    // Planned afresh each morning; a visit placed for today after that is planned when it is placed.
+    if (booking.first_day === ukDay(new Date()))
+      await planDay(nameOf.get(booking.contractor_party_id)!, booking.first_day);
   }
 
   /** The customer moves to the first other day their page offers. False when it offers none. */
-  async function moveDay(token: string): Promise<boolean> {
+  async function moveDay(jobId: string, how: { lapses?: boolean } = {}): Promise<boolean> {
+    const { token } = booked.get(jobId)!;
+    const before = await bookingOf(jobId);
     const opened = await page(token, 'view');
     if (!opened.ok) return refused('quote page', opened).then(() => false);
     const view = QuotePageView.parse(await opened.json());
@@ -574,11 +668,34 @@ export async function playMonth(input: {
     const held = await page(token, 'holdDateChange', { day: choice.day, slot: choice.slots[0] });
     if (!held.ok) return refused('date change', held).then(() => false);
     const hold = (await held.json()) as { changeId: string; feePence: number };
+    if (how.lapses) {
+      // She never confirms: the new day's hold runs out and the booking she has must stand as it was.
+      changes.lapsedReschedules += 1;
+      schedule(new Date(now + (SLOT_HOLD_MINUTES + 10) * 60_000), async () => {
+        const after = await bookingOf(jobId);
+        const [live] = await t.admin(
+          `select 1 from bookings where job_id = $1 and status = 'held' and hold_expires_at > $2`,
+          [jobId, new Date(now)],
+        );
+        if (
+          before &&
+          after?.contractor_party_id === before.contractor_party_id &&
+          after.first_day === before.first_day &&
+          after.slot === before.slot &&
+          !live
+        )
+          changes.originalKept += 1;
+        else outcome.problems.push(`a lapsed reschedule left job ${jobId} changed or still held`);
+      });
+      return false;
+    }
     const confirmed = await page(token, 'confirmDateChange', {
       changeId: hold.changeId,
       acceptedFeePence: hold.feePence,
     });
     if (!confirmed.ok) return refused('date change', confirmed).then(() => false);
+    if (hold.feePence === 0) changes.feeFreeMoves += 1;
+    else changes.paidMoves += 1;
     await runClocks(now);
     return true;
   }
@@ -646,13 +763,224 @@ export async function playMonth(input: {
     for (const { job_id: jobId } of theirs) {
       const entry = booked.get(jobId);
       if (!entry) continue;
-      schedule(new Date(now + HOUR), async () => {
-        if (await moveDay(entry.token)) {
-          outcome.movedAfterSickness += 1;
+      // Another qualified handyman took the same day, so she has no new day to pick.
+      const after = await bookingOf(jobId);
+      if (after && after.first_day === on && after.contractor_party_id !== partyId) {
+        changes.qualifiedCoverUsed += 1;
+        continue;
+      }
+      schedule(
+        new Date(now + HOUR),
+        async () => {
+          if (await moveDay(jobId)) {
+            outcome.movedAfterSickness += 1;
+            await afterBooking(jobId);
+          }
+        },
+        'illness',
+      );
+    }
+  }
+
+  // ------------------------------------------------------------ the day itself
+
+  /** What the handyman's Day showed each morning: the jobs on his list, by handyman and day. */
+  const dayShown = new Map<string, Set<string>>();
+  const planned = new Set<string>();
+  const earlyOffered = new Set<string>();
+
+  /**
+   * Walks a handyman's day as it will really run (the drawn overruns, the merchant stops) against
+   * what his diary says, and schedules what he does about it: taps running late when he is behind, and
+   * offers free time to a waiting customer when he finishes early, each as the app lets him.
+   */
+  async function planDay(name: string, day: string): Promise<void> {
+    const partyId = handymen.get(name)!;
+    const rows = await t.admin<{ job_id: string; slot: Visit['slot']; days: unknown[] }>(
+      `select job_id, slot, days from bookings
+       where contractor_party_id = $1 and status = 'confirmed' and change_of_booking_id is null and $2::date = any(days)`,
+      [partyId, day],
+    );
+    const visits = rows.flatMap((row): WalkVisit[] => {
+      const entry = booked.get(row.job_id);
+      if (!entry) return [];
+      return [
+        {
+          jobIndex: entry.job.index,
+          slot: row.slot,
+          place: { latitude: entry.job.latitude, longitude: entry.job.longitude },
+          minutes: entry.minutes / row.days.length,
+          overrun: entry.job.overrun,
+          counterDelay: entry.job.counterDelay,
+        },
+      ];
+    });
+    // What his Day shows at this moment, to be read against the promise at the end.
+    const shown = await asHandyman(name, 'handymanDay', {});
+    if (shown.ok) {
+      const view = (await shown.json()) as { day: string; stops: Array<{ jobId: string | null }> };
+      dayShown.set(
+        `${name}\n${view.day}`,
+        new Set(view.stops.flatMap((stop) => (stop.jobId ? [stop.jobId] : []))),
+      );
+    }
+    if (!visits.length) return;
+    const home = outcome.homes[name]!;
+    const drive = await benchDrive([home, ...visits.map((visit) => visit.place)]);
+    const { walked } = walkDay(home, visits, drive);
+    const jobOf = new Map([...booked.values()].map((entry) => [entry.job.index, entry]));
+    walked.forEach((w, i) => {
+      const entry = jobOf.get(w.visit.jobIndex)!;
+      const key = `${w.visit.jobIndex}:${day}`;
+      if (planned.has(key)) return;
+      planned.add(key);
+      if (w.earlyBy >= scenario.events.earlyFinishMinutes) changes.earlyFinishes += 1;
+      if (w.lateBy >= LATE_REPORT_MINUTES && entry.job.runsLate) {
+        // He taps once he knows: as the visit before it should have ended, or half an hour out for the first.
+        const knows = i === 0 ? w.scheduledArrival - 30 : walked[i - 1]!.scheduledEnd;
+        const minutes = RUNNING_LATE_MINUTES.find((m) => m >= w.lateBy) ?? 240;
+        schedule(new Date(Math.max(ukInstant(day, clockWords(knows)).getTime(), now)), async () => {
+          const lead = await leadOf(entry.jobId);
+          const current = await bookingOf(entry.jobId);
+          if (!lead || current?.first_day !== day) return;
+          const before = sent.length;
+          const told = await asHandyman(lead, 'jobRunningLate', { jobId: entry.jobId }, { minutes });
+          if (!told.ok) return refused('running late', told);
+          entry.job.runsLate = false;
+          changes.tappedJobs.push(entry.job.index);
+          changes.tappedMinutes.push(minutes);
+          await runClocks(now);
+          changes.arrivalUpdatesSent += sent
+            .slice(before)
+            .filter((m) => m.to.endsWith(phoneOf(entry.job).slice(-12))).length;
+        });
+      }
+      const asks = draws(scenario.name, seed, 'earlyAsk', name, day)() < scenario.events.handymanAsksShare;
+      if (w.earlyBy >= scenario.events.earlyFinishMinutes && asks && !earlyOffered.has(`${name}\n${day}`)) {
+        earlyOffered.add(`${name}\n${day}`);
+        schedule(new Date(Math.max(ukInstant(day, clockWords(w.end)).getTime(), now)), () =>
+          offerFreeTime(name),
+        );
+      }
+    });
+  }
+
+  /** He has finished early and offers a free time that starts soon to a flexible job's customer. */
+  async function offerFreeTime(name: string): Promise<void> {
+    const feed = await asHandyman(name, 'feed', {});
+    if (!feed.ok) return refused('feed', feed);
+    const { posts } = (await feed.json()) as {
+      posts: Array<{
+        id: string;
+        picks?: {
+          jobId: string;
+          gap?: { times: Array<{ day: string; slot: string }>; asked: unknown } | null;
+        } | null;
+      }>;
+    };
+    const post = posts.find((p) => p.picks?.gap?.times.length && !p.picks.gap.asked);
+    const time = post?.picks?.gap?.times[0];
+    if (!post || !time) return;
+    const offered = await asHandyman(
+      name,
+      'feedOfferGap',
+      { postId: post.id },
+      { day: time.day, slot: time.slot },
+    );
+    if (!offered.ok) {
+      // Asked once a day and only in asking hours: the app's ordinary answers.
+      if (offered.status === 409 || offered.status === 422) return;
+      return refused('gap offer', offered);
+    }
+    changes.gapsOffered += 1;
+    const jobId = post.picks!.jobId;
+    const entry = booked.get(jobId);
+    const [offer] = await t.admin<{ id: string }>(
+      `select id from gap_offers where job_id = $1 and status = 'pending'`,
+      [jobId],
+    );
+    if (!entry || !offer || entry.job.earlyReply === 'silence') return;
+    const take = entry.job.earlyReply === 'yes';
+    const replies = draws(scenario.name, seed, 'gapReply', entry.job.index)();
+    schedule(
+      new Date(now + (5 + replies * 55) * 60_000),
+      async () => {
+        const before = await bookingOf(jobId);
+        const answered = await page(entry.token, 'earlier', { offerId: offer.id, take });
+        if (!answered.ok) {
+          // The offer ran out, or the time was taken: the app's ordinary answer.
+          if (answered.status === 409) return;
+          return refused('gap answer', answered);
+        }
+        await runClocks(now);
+        const after = await bookingOf(jobId);
+        if (take && after && (after.first_day !== before?.first_day || after.slot !== before?.slot)) {
+          changes.gapsFilled += 1;
+          changes.gapFilledJobs.push(entry.job.index);
           await afterBooking(jobId);
         }
+      },
+      'customer',
+    );
+  }
+
+  // ------------------------------------------------------------ what each event left in the diary
+
+  const lastKnown = new Map<string, string>();
+  const firstPlaced = new Map<number, { day: string; slot: string }>();
+  const doubleHeld = new Set<string>();
+  const place = (row: { contractor_party_id: string; first_day: string; slot: string }) =>
+    `${row.contractor_party_id}|${row.first_day}|${row.slot}`;
+
+  /** Reads the diary after an event: what changed and who made it, and whether it holds two of anything. */
+  async function observe(cause: Cause): Promise<void> {
+    const rows = await t.admin<{
+      job_id: string;
+      contractor_party_id: string;
+      first_day: string;
+      slot: string;
+    }>(
+      `select job_id, contractor_party_id, to_char(first_day, 'YYYY-MM-DD') as first_day, slot from bookings
+       where status = 'confirmed' and change_of_booking_id is null`,
+    );
+    for (const row of rows) {
+      const before = lastKnown.get(row.job_id);
+      const now_ = place(row);
+      lastKnown.set(row.job_id, now_);
+      const entry = booked.get(row.job_id);
+      if (entry && !before) firstPlaced.set(entry.job.index, { day: row.first_day, slot: row.slot });
+      if (!before || before === now_ || !entry) continue;
+      const [, oldDay, oldSlot] = before.split('|');
+      changes.changes.push({
+        jobIndex: entry.job.index,
+        at: now,
+        cause,
+        dayChanged: oldDay !== row.first_day || oldSlot !== row.slot,
+        to: { day: row.first_day, slot: row.slot },
+        told: false,
       });
     }
+    // A customer holding two places at once, or a half day sold past its hours.
+    const held = await t.admin<{ job_id: string; n: number }>(
+      `select job_id, count(*)::int as n from bookings
+       where status = 'held' and hold_expires_at > $1 group by job_id having count(*) > 1`,
+      [new Date(now)],
+    );
+    for (const row of held) doubleHeld.add(`job:${row.job_id}`);
+    // A full day takes both halves whole, so it holds each half's hours whatever its minutes.
+    const live = await t.admin<{ contractor_party_id: string; day: string; half: string }>(
+      `select b.contractor_party_id, to_char(d, 'YYYY-MM-DD') as day, h.half
+       from bookings b, unnest(b.days) d,
+            lateral (select unnest(case when b.slot = 'full_day' then array['am','pm'] else array[b.slot] end) as half) h
+       where (b.status = 'confirmed' or (b.status = 'held' and b.hold_expires_at > $1))
+         and b.change_of_booking_id is null
+       group by b.contractor_party_id, d, h.half
+       having count(distinct b.job_id) > 1
+          and sum(case when b.slot = 'full_day' then $2 else b.minutes end) > $2`,
+      [new Date(now), HALF_DAY_MINUTES],
+    );
+    for (const row of live) doubleHeld.add(`half:${row.contractor_party_id}:${row.day}:${row.half}`);
+    changes.doubleHolds = doubleHeld.size;
   }
 
   // ------------------------------------------------------------ the month
@@ -660,13 +988,20 @@ export async function playMonth(input: {
   for (const job of month.jobs) {
     // Spread over the working day, in the order drawn.
     const minute = Math.floor(draws(scenario.name, seed, 'arrives', job.index)() * 8 * 60);
-    const at = ukInstant(job.arrives, '09:00').getTime() + minute * 60_000;
-    schedule(new Date(at), () => enquire(job));
+    // One who asks for today or Priority writes at the time she asked.
+    const at =
+      job.ask === 'normal'
+        ? ukInstant(job.arrives, '09:00').getTime() + minute * 60_000
+        : ukInstant(job.arrives, clockWords(job.askedAtMinute)).getTime();
+    schedule(new Date(at), () => enquire(job), 'customer');
   }
   const days = scenario.weeks * 7 + TAIL_DAYS;
   for (let d = 0; d < days; d += 1) {
     const on = addDays(scenario.start, d);
     if (weekdayOf(on) === 1) schedule(ukInstant(on, '06:30'), scheduleVouch);
+    for (const handyman of scenario.handymen)
+      if (handyman.weekdays.includes(weekdayOf(on)) && d < scenario.weeks * 7 + 14)
+        schedule(ukInstant(on, '07:00'), () => planDay(handyman.name, on));
   }
   for (const [name, ill] of month.sick)
     for (const on of ill) schedule(ukInstant(addDays(on, -1), '18:00'), () => fallIll(name, on));
@@ -678,6 +1013,7 @@ export async function playMonth(input: {
     if (!event || event.at > end) break;
     await runClocks(event.at);
     await event.run();
+    await observe(event.cause);
   }
   await runClocks(end);
 
@@ -697,8 +1033,11 @@ export async function playMonth(input: {
       [jobId],
     );
     outcome.booked += 1;
+    // Cancelled by Ben, and everything paid refunded: nothing is owed a handyman.
+    if (cancelled.has(jobId)) continue;
     if (!booking || !lead || claim?.status === 'open') {
       outcome.paidWithoutHandyman += 1;
+      outcome.unplacedJobs.push(job.index);
       continue;
     }
     const { guide, needs, version } = await scoped(async (scope) => {
@@ -722,10 +1061,86 @@ export async function playMonth(input: {
         place: { latitude: job.latitude, longitude: job.longitude },
         minutes: needs.minutes / dates.length,
         overrun: job.overrun,
+        counterDelay: job.counterDelay,
         payPence: Math.round(guide!.handyPayPence / dates.length),
         premiumPence: Math.round(premiumPence / dates.length),
         jobIndex: job.index,
       });
   }
+  await checkRecord();
   return outcome;
+
+  // ------------------------------------------------------------ what was told and promised
+
+  /**
+   * Reads back what the customers were told and what the handymen's screens show: which changes of
+   * day were followed by a word to the customer, what money was taken twice, and whether the day and
+   * part each customer was promised is the one his Day, Work and Feed show.
+   */
+  async function checkRecord(): Promise<void> {
+    const byJob = new Map([...booked.values()].map((entry) => [entry.job.index, entry]));
+    for (const change of changes.changes)
+      change.told = sent.some(
+        (message) =>
+          message.at >= change.at - 60_000 &&
+          message.at <= change.at + 12 * HOUR &&
+          message.to.endsWith(phoneOf(byJob.get(change.jobIndex)!.job).slice(-12)),
+      );
+    const [dupes] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from (select job_id, kind from payments group by job_id, kind having count(*) > 1) d`,
+    );
+    changes.duplicateCharges = dupes?.n ?? 0;
+
+    // The promise starts as the day and part she was first given, and follows each change she made
+    // herself or was told of; Work, Feed and the morning's Day must then agree with it.
+    const standing = new Map(
+      (
+        await t.admin<{ job_id: string; contractor_party_id: string; first_day: string; slot: string }>(
+          `select job_id, contractor_party_id, to_char(first_day, 'YYYY-MM-DD') as first_day, slot from bookings
+           where status = 'confirmed' and change_of_booking_id is null`,
+        )
+      ).map((row) => [row.job_id, row]),
+    );
+    const works = new Map<string, Awaited<ReturnType<typeof readWork>>>();
+    for (const [jobId, entry] of booked) {
+      const row = standing.get(jobId);
+      if (!row || cancelled.has(jobId)) continue;
+      const name = nameOf.get(row.contractor_party_id)!;
+      const work = works.get(name) ?? (await readWork(name));
+      works.set(name, work);
+      const card = work.booked.find((c) => c.jobId === jobId);
+      const mine = work.mine.find((item) => item.picks.jobId === jobId)?.picks.yourClaim;
+      const shown = dayShown.get(`${name}\n${row.first_day}`);
+      const promised = promiseOf(entry.job.index, row);
+      const workDisagrees = !card || card.bookingDay !== promised.day || card.bookingSlot !== promised.slot;
+      const feedDisagrees = Boolean(mine) && (mine!.day !== promised.day || mine!.slot !== promised.slot);
+      const dayDisagrees = shown !== undefined && !shown.has(jobId);
+      if (workDisagrees || feedDisagrees || dayDisagrees) changes.promiseMismatches += 1;
+    }
+  }
+
+  /** The day and part the customer holds as promised: the first placed, then each change she knows of. */
+  function promiseOf(jobIndex: number, row: { first_day: string; slot: string }) {
+    const first = firstPlaced.get(jobIndex);
+    let promised = first ?? { day: row.first_day, slot: row.slot };
+    for (const change of changes.changes.filter((c) => c.jobIndex === jobIndex))
+      if (change.cause !== 'system' || change.told) promised = change.to;
+    return promised;
+  }
+
+  async function readWork(name: string) {
+    const work = await asHandyman(name, 'handymanWork', {});
+    const mine = await asHandyman(name, 'feedMine', {});
+    const parsed = work.ok
+      ? ((await work.json()) as {
+          booked: Array<{ jobId: string; bookingDay?: string; bookingSlot?: string }>;
+        })
+      : { booked: [] };
+    const claims = mine.ok
+      ? ((await mine.json()) as {
+          items: Array<{ picks: { jobId: string; yourClaim: { day: string; slot: string } | null } }>;
+        })
+      : { items: [] };
+    return { booked: parsed.booked, mine: claims.items };
+  }
 }
