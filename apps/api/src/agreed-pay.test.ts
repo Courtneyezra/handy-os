@@ -14,7 +14,7 @@ import { systemActor } from '@handy-os/contracts';
 import { DEFAULT_PAY_TIERS } from '@handy-os/domain';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses, type SeededBusinesses } from '@handy-os/db/testing';
-import { payChangeWords, recordedPayChange } from '@handy-os/comms';
+import { payChangePending, payChangeWords, recordedPayChange } from '@handy-os/comms';
 import { loadPrincipal } from '@handy-os/identity';
 import {
   backfillAgreedPay,
@@ -679,10 +679,6 @@ describe('a change an older build accepted without writing a row', () => {
     await heldAgain(null);
     expect(await live()).toMatchObject({ totalPence: AGREED, quoteVersionId: versionId });
 
-    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 1 });
-    const brought = await live();
-    expect(brought).toMatchObject({ basis: 'backfilled', quoteVersionId: offered.versionId });
-    expect(brought!.totalPence).toBeGreaterThan(AGREED);
     // The recovered change carries the acceptance, so his delayed notice of that extra work can tell him it.
     const extraWorkId = randomUUID();
     await client.exec('ALTER TABLE extra_work DISABLE TRIGGER require_event');
@@ -691,11 +687,19 @@ describe('a change an older build accepted without writing a row', () => {
       [extraWorkId, seeded.first.businessId, jobId, offered.versionId],
     );
     await client.exec('ALTER TABLE extra_work ENABLE TRIGGER require_event');
+    // Until the catch-up reaches it, his notice of that extra work waits: a missing change is not a zero.
+    const noticeOf = { jobId, contractorPartyId: joel(), subjectId: extraWorkId };
+    expect(await first((scope) => payChangePending(scope, noticeOf, NOW))).toBe(true);
+    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 1 });
+    const brought = await live();
+    expect(brought).toMatchObject({ basis: 'backfilled', quoteVersionId: offered.versionId });
+    expect(brought!.totalPence).toBeGreaterThan(AGREED);
     expect(
       await first((scope) =>
         recordedPayChange(scope, { jobId, contractorPartyId: joel(), subjectId: extraWorkId }),
       ),
     ).toBe(brought!.totalPence - AGREED);
+    expect(await first((scope) => payChangePending(scope, noticeOf, NOW))).toBe(false);
     // Said again, and his agreement is left as it is.
     expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
     expect(await live()).toEqual(brought);
@@ -872,7 +876,7 @@ describe('a job that was paid for', () => {
 });
 
 describe('a lead Ben places after the customer accepted more work on a paid job', () => {
-  it('agrees the version standing now, with the paid band and gift, never the first paid version', async () => {
+  it('agrees the version she last accepted, with the paid band and gift, never the first paid version or a desk edit since', async () => {
     const { jobId, versionId } = await unheldJob();
     const offered = await approveOrEditQuote(db, seeded.first, {
       versionId,
@@ -891,6 +895,13 @@ describe('a lead Ben places after the customer accepted more work on a paid job'
       versionId: offered.versionId,
       byPartyId: seeded.first.parties.customer,
     });
+    // Ben then edits the accepted version at his desk: the replacement is hers to accept, not his to be placed on.
+    const edit = await approveOrEditQuote(db, seeded.first, {
+      versionId: offered.versionId,
+      byPartyId: seeded.first.parties.operator,
+      edit: { lines: [{ lineKey: 'extra-1', minutes: 120 }] },
+    });
+    expect(edit.versionId).not.toBe(offered.versionId);
     await paidCheckout(jobId, versionId, { band: { bandPence: 2_000, vatPence: 333 }, gift: true });
     // The record has the acceptance after the payment, as when the customer accepts the extra after paying.
     await client.exec(`SET session_replication_role = replica`);

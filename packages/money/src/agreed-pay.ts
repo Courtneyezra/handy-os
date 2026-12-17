@@ -192,9 +192,9 @@ async function acceptedAfterPaying(
         eq(events.subjectId, checkoutId),
       ),
     );
-  if (!paidEvent) return false;
+  if (!paidEvent) return null;
   const [later] = await scope.tx
-    .select({ id: events.id })
+    .select({ versionId: events.subjectId })
     .from(events)
     .where(
       and(
@@ -213,8 +213,9 @@ async function acceptedAfterPaying(
         ),
       ),
     )
+    .orderBy(desc(events.seq))
     .limit(1);
-  return Boolean(later);
+  return later?.versionId ?? null;
 }
 
 export interface AgreedPayWritten {
@@ -267,17 +268,11 @@ export async function agreePay(
       : await loadPaidCheckout(scope, input.jobId);
   const paid = settled?.status === 'paid' && settled.jobId === input.jobId ? settled : null;
   // Work the customer accepted after paying (extra work, options added after booking) is part of what a
-  // lead placed later agrees to: the version standing now, with the paid checkout's band and gift.
-  const grown =
-    paid && !input.quoteVersionId ? await acceptedAfterPaying(scope, paid.id, input.jobId) : false;
+  // lead placed later agrees to: the version she last accepted, never a desk edit or draft since, with the
+  // paid checkout's band and gift.
+  const grown = paid && !input.quoteVersionId ? await acceptedAfterPaying(scope, paid.id, input.jobId) : null;
   const version = paid
-    ? await loadQuoteVersion(
-        scope,
-        grown
-          ? ((await loadCurrentQuoteVersions(scope, [input.jobId])).get(input.jobId)?.id ??
-              paid.quoteVersionId)
-          : paid.quoteVersionId,
-      )
+    ? await loadQuoteVersion(scope, grown ?? paid.quoteVersionId)
     : input.quoteVersionId
       ? await loadQuoteVersion(scope, input.quoteVersionId)
       : (await loadCurrentQuoteVersions(scope, [input.jobId])).get(input.jobId);
@@ -598,11 +593,11 @@ export async function reconcileAgreedPay(
         )
     ).map((row) => row.cause),
   );
-  const newest = accepted.at(-1);
-  if (!newest || answered.has(causeOf(newest))) return null;
+  // Only what follows the newest acceptance a row answers is written: an older one is never appended after a newer row.
+  const lastAnswered = accepted.findLastIndex((event) => answered.has(causeOf(event)));
+  const pending = accepted.slice(lastAnswered + 1);
   let last: AgreedPayWritten | null = null;
-  for (const event of accepted) {
-    if (answered.has(causeOf(event))) continue;
+  for (const event of pending) {
     const written = await agreePay(
       scope,
       event.type === 'checkout.paid'
