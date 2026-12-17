@@ -71,6 +71,7 @@ type Login = (typeof LOGINS)[number];
 
 let t: TestDatabase;
 let business: SeededBusiness;
+let second: SeededBusiness;
 let providers: FakeProviders;
 let app: ReturnType<typeof createApp>;
 const priya = { landlordId: '', partyId: '', elm: '', ash: '' };
@@ -177,7 +178,9 @@ beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   t = await createTestDatabase();
-  business = (await seedTestBusinesses(t.db)).first;
+  const seeded = await seedTestBusinesses(t.db);
+  business = seeded.first;
+  second = seeded.second;
   providers = createFakeProviders();
   app = appWith(WEB);
   await scoped(async (scope) => {
@@ -519,6 +522,110 @@ describe("a repair's price on the landlord's page", () => {
 
     const repair = (await myPage()).repairs.find((each) => each.jobId === priced);
     expect(repair).toMatchObject({ state: 'needs_yes', quotePath: quotePagePath(token) });
+  });
+});
+
+describe('a repair kept in view from its approved price', () => {
+  /** A job of Priya's at her second home, with an invented gate repair drafted at £90. */
+  async function gateJob(note: string) {
+    await says(PRIYA, note);
+    const id = await addTestJob(t.db, business, {
+      customerPartyId: priya.partyId,
+      postcode: 'NG9 2AD',
+      skills: ['door_fitting'],
+    });
+    await scoped(async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId: priya.ash })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, id)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: id,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `landlord-page:kept:${id}`,
+        jobId: id,
+      });
+    });
+    const drafted = await scoped((scope) =>
+      draftTestQuote(scope, id, [{ title: 'Rehang the gate', category: 'door_fitting', pricePence: 9000 }]),
+    );
+    return { id, ...drafted };
+  }
+  const repairOfJob = async (id: string) => (await myPage()).repairs.find((each) => each.jobId === id);
+  const linksOf = (using: SeededBusiness, quoteId: string) =>
+    withBusiness(t.db, using, (scope) =>
+      scope.tx
+        .select({ token: schema.quoteLinks.token })
+        .from(schema.quoteLinks)
+        .where(
+          and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)),
+        ),
+    );
+
+  it('shows a held draft for nobody until Handy approves its price', async () => {
+    const gate = await gateJob('The gate drags on the ground.');
+    expect(await repairOfJob(gate.id)).toBeUndefined();
+    expect(await linksOf(business, gate.quoteId)).toEqual([]);
+  });
+
+  it('shows an approved price whose message was refused, with Approve, and makes its link', async () => {
+    const gate = await gateJob('The gate latch has gone.');
+    await approveOrEditQuote(t.db, business, {
+      versionId: gate.versionId,
+      byPartyId: business.parties.operator,
+    });
+    expect(await linksOf(business, gate.quoteId)).toEqual([]);
+
+    const repair = await repairOfJob(gate.id);
+    const [link] = await linksOf(business, gate.quoteId);
+    expect(link).toBeDefined();
+    expect(repair).toMatchObject({
+      state: 'needs_yes',
+      step: 'priced',
+      quotePath: quotePagePath(link!.token),
+      price: { totalPence: expect.any(Number) },
+    });
+    expect(repair!.price!.totalPence).toBeGreaterThan(0);
+    expect(await linksOf(second, gate.quoteId)).toEqual([]);
+    expect((await myRepair(gate.id)).repair.quotePath).toBe(quotePagePath(link!.token));
+  });
+
+  it('shows a finished repair with its link to confirm the work, though no message went', async () => {
+    const gate = await gateJob('The gate post is loose.');
+    await approveOrEditQuote(t.db, business, {
+      versionId: gate.versionId,
+      byPartyId: business.parties.operator,
+    });
+    const completionId = randomUUID();
+    await scoped(async (scope) => {
+      await scope.tx.insert(schema.jobCompletions).values({
+        id: completionId,
+        businessId: scope.businessId,
+        jobId: gate.id,
+        completedBy: BY,
+        completedAt: new Date(),
+        verdict: 'happy',
+        nothingToReport: true,
+        validationStatus: 'awaiting_customer',
+      });
+      await appendEvent(scope, {
+        type: 'job.completed',
+        actor: BY,
+        subjectId: completionId,
+        jobId: gate.id,
+        payload: { jobId: gate.id, signOff: 'happy' },
+        idempotencyKey: `completed:${gate.id}`,
+      });
+    });
+    const repair = await repairOfJob(gate.id);
+    const [link] = await linksOf(business, gate.quoteId);
+    expect(repair).toMatchObject({
+      toConfirm: true,
+      state: 'needs_yes',
+      quotePath: quotePagePath(link!.token),
+    });
   });
 });
 

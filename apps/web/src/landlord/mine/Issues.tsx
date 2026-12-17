@@ -101,7 +101,7 @@ function WishRow({ wish }: { wish: MyWish }) {
         </span>
       )}
       {wish.state === 'next_visit' && <Chip tone="s">On the next visit</Chip>}
-      {wish.state === 'priced' && <Chip tone="g">Priced as a repair</Chip>}
+      {wish.state === 'priced' && <Chip tone="g">Handy is pricing it</Chip>}
       {said && <span role="alert">{said}</span>}
     </li>
   );
