@@ -862,6 +862,16 @@ describe('an inbound email', () => {
     ],
     ['below a quote', '<blockquote>Your quote is ready</blockquote><p>STOP</p>', 'all'],
     ['quoted only', '<p>Thanks, the date is fine.</p><blockquote>Reply STOP to stop</blockquote>', null],
+    [
+      'above a single-quoted Gmail wrapper',
+      "<p>STOP</p><div class='gmail_quote'><div>Reply STOP to stop</div></div>",
+      'all',
+    ],
+    [
+      'quoted only in a Yahoo wrapper',
+      '<p>Thanks.</p><div class=yahoo_quoted><div>Reply STOP to stop</div></div>',
+      null,
+    ],
     ['beside a nested quote', '<p>STOP</p><blockquote>a<blockquote>b</blockquote>c</blockquote>', 'all'],
   ] as const)('reads an HTML email stop %s', async (_name, html, optOut) => {
     const result = await take(email({ subject: 'Re: Your quote', text: null, html }));
@@ -876,6 +886,17 @@ describe('an inbound email', () => {
         html: '<p>Thanks.</p><div id="divRplyFwdMsg"><b>From:</b> Handy</div><p>Send me your offers</p>',
       }),
     );
+    const single = await take(
+      email({
+        subject: 'Re: Your quote',
+        text: null,
+        html: "<div class='gmail_quote'><div>Send me your offers</div></div>",
+      }),
+    );
+    if (single.outcome !== 'recorded') throw Error('not recorded');
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, single.partyId)),
+    ).toBe(false);
     if (result.outcome !== 'recorded') throw Error('not recorded');
     expect(
       await withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, result.partyId)),

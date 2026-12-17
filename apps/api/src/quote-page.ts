@@ -311,6 +311,7 @@ import {
   accessTenantOf,
   noteAccessTenant,
   recordMarketingConsent,
+  stoppedSince,
   recordTenantAtJobHome,
   LandlordRefusedError,
   payerNameOfJob,
@@ -2544,9 +2545,13 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     scope: BusinessScope,
     standing: { jobId: string; customerPartyId: string },
     by: Actor,
+    tickedAt: Date,
   ): Promise<void> {
     if (await payerNameOfJob(scope, standing.jobId)) return;
     const partyId = standing.customerPartyId;
+    // A STOP sent since the box was ticked wins, now and after a later lift of it, and the person's
+    // lock orders the two: the payment's outcome is untouched.
+    if (await stoppedSince(scope, partyId, tickedAt)) return;
     const [address] = await addressesOfParty(scope, partyId);
     if (address)
       await recordMarketingConsent(scope, {
@@ -2601,6 +2606,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     ticked = false,
   ): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
+    const tickedAt = clock();
     let started;
     try {
       started = await inBusinessOf(token, start);
@@ -2637,7 +2643,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // The tick counts once the checkout is accepted: every refusal below answers 409 first, so a
     // refused attempt keeps no consent.
     const keepTick = () =>
-      ticked ? inBusinessOf(token, (scope) => recordConsentFromPage(scope, standing, by)) : Promise.resolve();
+      ticked
+        ? inBusinessOf(token, (scope) => recordConsentFromPage(scope, standing, by, tickedAt))
+        : Promise.resolve();
     // A choice this one replaced was closed with it, and the queue withdraws its payment.
     if (!row.payUrl) {
       // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
@@ -3007,6 +3015,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           scope,
           { jobId: found.jobId, customerPartyId: found.customerPartyId },
           partyActor(found.customerPartyId),
+          now,
         ),
       );
     return view(token, false);

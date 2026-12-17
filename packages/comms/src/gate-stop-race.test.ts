@@ -21,8 +21,6 @@ import { customerInputSequence } from './inbound-currentness';
 import { createFakeProviders } from './providers/fakes';
 
 const NOW = new Date('2026-10-06T12:00:00Z');
-/** Longest the test waits for the delivery to queue on the lock the STOP holds. */
-const LOCK_WAIT_MS = 10_000;
 
 let pg: RealPostgres;
 let business: SeededBusiness;
@@ -34,8 +32,10 @@ afterAll(async () => {
   if (pg) await pg.close();
 });
 
-it('sends nothing when a STOP commits under the contact lock before the broadcast reads consent', async () => {
-  const phone = '+447700900811';
+let people = 0;
+/** A person of the business who has opted in to marketing, on a phone of their own. */
+async function consenting() {
+  const phone = `+4477009008${String(11 + people++).padStart(2, '0')}`;
   const arrived = await receiveMessage(
     pg.db,
     business,
@@ -53,19 +53,49 @@ it('sends nothing when a STOP commits under the contact lock before the broadcas
     `select id from party_identifiers where business_id = $1 and value = $2`,
     [business.businessId, phone],
   );
-  const who = { partyId: arrived.partyId, identifierId: identifier!.id };
+  const who = { phone, partyId: arrived.partyId, identifierId: identifier!.id };
   await withBusiness(pg.db, business, (scope) =>
     recordMarketingConsent(scope, { ...who, channel: 'form', by: partyActor(who.partyId) }),
   );
+  return who;
+}
 
+/**
+ * A broadcast to `target` whose delivery guard opens while `stopper` has a STOP written and not yet
+ * committed. The STOP is committed once the delivery is seen waiting on a lock, or after `lockWaitMs`;
+ * both sessions are over when this returns, whatever happened to either.
+ */
+async function broadcastDuringStop(
+  target: Awaited<ReturnType<typeof consenting>>,
+  stopper: Awaited<ReturnType<typeof consenting>>,
+  lockWaitMs: number,
+) {
   const providers = createFakeProviders();
   let stopWritten = () => {};
   let stopCommit = () => {};
   const written = new Promise<void>((resolve) => (stopWritten = resolve));
   const commit = new Promise<void>((resolve) => (stopCommit = resolve));
-  let stopping: Promise<unknown> = Promise.resolve();
+  let stopping: Promise<void> = Promise.resolve();
+  let poll: Promise<boolean> = Promise.resolve(false);
   let guards = 0;
-  let reachedLock = false;
+  let cancelled = false;
+
+  // True when the delivery is seen queued on a lock; false when the wait ran out or was cancelled.
+  const lockSeen = async (): Promise<boolean> => {
+    const deadline = Date.now() + lockWaitMs;
+    try {
+      while (!cancelled && Date.now() < deadline) {
+        const [waiting] = await pg.admin<{ n: number }>(
+          `select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock'`,
+        );
+        if (waiting!.n > 0) return true;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return false;
+    } finally {
+      stopCommit();
+    }
+  };
 
   const sending = sendMessage(
     pg.db,
@@ -73,10 +103,10 @@ it('sends nothing when a STOP commits under the contact lock before the broadcas
     {
       sender: 'system.broadcast',
       preparedThrough: await withBusiness(pg.db, business, (scope) =>
-        customerInputSequence(scope, who.partyId),
+        customerInputSequence(scope, target.partyId),
       ),
       approver: systemActor('broadcast'),
-      toPartyId: who.partyId,
+      toPartyId: target.partyId,
       body: 'Our spring offers are out.',
       idempotencyKey: `test:${randomUUID()}`,
     },
@@ -89,48 +119,60 @@ it('sends nothing when a STOP commits under the contact lock before the broadcas
         if (guards !== 2) return;
         stopping = withBusiness(pg.db, business, async (scope) => {
           await recordOptOut(scope, {
-            ...who,
+            identifierId: stopper.identifierId,
+            partyId: stopper.partyId,
             scope: 'marketing',
             channel: 'whatsapp',
-            by: partyActor(who.partyId),
+            by: partyActor(stopper.partyId),
           });
           stopWritten();
           await commit;
         });
         await Promise.race([written, stopping]);
-        // Let the delivery reach the person's lock, held by the STOP, then commit the STOP. Bounded, so
-        // a delivery that never waits fails the test and still releases the STOP's session.
-        void (async () => {
-          try {
-            const deadline = Date.now() + LOCK_WAIT_MS;
-            for (;;) {
-              const [waiting] = await pg.admin<{ n: number }>(
-                `select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock'`,
-              );
-              if (waiting!.n > 0) {
-                reachedLock = true;
-                break;
-              }
-              if (Date.now() > deadline) break;
-              await new Promise((resolve) => setTimeout(resolve, 20));
-            }
-          } finally {
-            stopCommit();
-          }
-        })().catch(() => {});
+        poll = lockSeen();
       },
     },
   );
-  // Both sessions end however the delivery goes: the STOP's is committed even if the delivery threw.
-  const settled = await Promise.allSettled([sending]);
+  const sent = await Promise.allSettled([sending]);
+  // However the delivery ended, the poll stops and its result is read, and the STOP is committed.
+  cancelled = true;
+  const reachedLock = await poll;
   stopCommit();
-  await Promise.allSettled([stopping]);
-  const result = settled[0];
-  if (result.status === 'rejected') throw result.reason;
+  await stopping;
+  const [result] = sent;
+  if (result!.status === 'rejected') throw result!.reason;
+  return { outcome: result!.value.outcome, guards, reachedLock, providers };
+}
 
-  expect(reachedLock).toBe(true);
-  expect(guards).toBe(2);
-  expect(result.value.outcome).not.toBe('sent');
-  expect(providers.messaging.sent.filter((m) => m.to === phone)).toEqual([]);
-  expect(await withBusiness(pg.db, business, (scope) => hasMarketingConsent(scope, who.partyId))).toBe(false);
+const idleInTransaction = async () =>
+  (
+    await pg.admin<{ n: number }>(
+      `select count(*)::int as n from pg_stat_activity where datname = current_database() and state like 'idle in transaction%'`,
+    )
+  )[0]!.n;
+
+it('sends nothing when a STOP commits under the contact lock before the broadcast reads consent', async () => {
+  const person = await consenting();
+  const run = await broadcastDuringStop(person, person, 10_000);
+
+  expect(run.guards).toBe(2);
+  expect(run.reachedLock).toBe(true);
+  expect(run.outcome).not.toBe('sent');
+  expect(run.providers.messaging.sent.filter((m) => m.to === person.phone)).toEqual([]);
+  expect(await withBusiness(pg.db, business, (scope) => hasMarketingConsent(scope, person.partyId))).toBe(
+    false,
+  );
+  expect(await idleInTransaction()).toBe(0);
+}, 120_000);
+
+// The observer fails, rather than hangs, where the delivery never waits on the STOP's lock: here the
+// STOP is another person's, so nothing queues, and both sessions are still released.
+it('reports no lock wait and releases both sessions when the STOP is not the recipient’s', async () => {
+  const recipient = await consenting();
+  const other = await consenting();
+  const run = await broadcastDuringStop(recipient, other, 300);
+
+  expect(run.reachedLock).toBe(false);
+  expect(run.outcome).toBe('sent');
+  expect(await idleInTransaction()).toBe(0);
 }, 120_000);

@@ -7,16 +7,16 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { LANDLORD_JOIN_MINUTES, partyActor, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, gt, gte, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, gt } from 'drizzle-orm';
 import { parsePhone } from './addresses';
 import { issueLandlordLink, LandlordRefusedError } from './homes';
-import { recordMarketingConsent } from './consent';
+import { lockPartyForConsent, recordMarketingConsent, stoppedSince } from './consent';
 import { hashLinkToken, newInvitationToken } from './logins';
 import { findPartyByAddress } from './parties';
 import { can } from './permissions';
 import { loadPrincipal } from './roles';
 
-const { consents, landlords, partyIdentifiers } = schema;
+const { landlords } = schema;
 
 /** A number a handyman or staff member holds is theirs: the offer form makes no landlord of it. */
 export async function refuseTeamNumber(scope: BusinessScope, typed: string): Promise<void> {
@@ -118,6 +118,8 @@ export async function confirmLandlordCode(
   scope: BusinessScope,
   input: { partyId: string; code: string; by: Actor; now: Date; identifierId?: string },
 ): Promise<{ landlordId: string; token: string; partyId: string } | null> {
+  // The person before the landlord, as a STOP takes them: the other order lets the two wait on each other.
+  await lockPartyForConsent(scope, input.partyId);
   const [row] = await scope.tx
     .select({
       id: landlords.id,
@@ -153,7 +155,7 @@ export async function confirmLandlordCode(
     row.askedFor &&
     row.askedAt &&
     row.askedFor === input.identifierId &&
-    !(await stopped(scope, input.partyId, row.askedAt))
+    !(await stoppedSince(scope, input.partyId, row.askedAt))
   )
     await recordMarketingConsent(scope, {
       identifierId: input.identifierId,
@@ -189,32 +191,4 @@ export async function closeLandlordConfirmation(
     payload: {},
     idempotencyKey: `landlord.confirmation_closed:${randomUUID()}`,
   });
-}
-
-/**
- * Whether the party holds a marketing or all-messages STOP: one still live, which an earlier STOP
- * repeated since the form keeps at its old time, or one sent at or after the form, lifted since or not.
- */
-async function stopped(scope: BusinessScope, partyId: string, since: Date): Promise<boolean> {
-  const [stop] = await scope.tx
-    .select({ id: consents.id })
-    .from(consents)
-    .innerJoin(
-      partyIdentifiers,
-      and(
-        eq(partyIdentifiers.businessId, consents.businessId),
-        eq(partyIdentifiers.id, consents.partyIdentifierId),
-      ),
-    )
-    .where(
-      and(
-        eq(consents.businessId, scope.businessId),
-        eq(partyIdentifiers.partyId, partyId),
-        eq(consents.kind, 'opt_out'),
-        ne(consents.scope, 'call'),
-        or(isNull(consents.liftedAt), gte(consents.recordedAt, since)),
-      ),
-    )
-    .limit(1);
-  return Boolean(stop);
 }

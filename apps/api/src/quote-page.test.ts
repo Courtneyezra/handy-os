@@ -19,6 +19,7 @@ import {
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   agentActor,
+  partyActor,
   API_ROUTES,
   BUSINESS_HEADER,
   invoicePdfPath,
@@ -64,7 +65,9 @@ import {
   setPayerName,
   createStubAuthProvider,
   hasMarketingConsent,
+  liftOptOut,
   linkLogin,
+  recordOptOut,
   loadPrincipal,
 } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
@@ -1531,6 +1534,40 @@ describe('book and pay in one step', () => {
     );
     await checkout(fixture.token, { ...DEPOSIT, marketingConsent: true });
     expect(await consents()).toBe(before);
+  });
+
+  // Rule O6: a STOP sent after the box was ticked wins, and lifting it later does not bring the tick back.
+  it('records no marketing consent where the person sent a STOP since ticking, even once it is lifted', async () => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const customer = await seedFixtureCustomer(t.db, seeded.first);
+    const identifierId = await withBusiness(t.db, seeded.first, async (scope) => {
+      return addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: '+447700900851' },
+        source: 'test',
+        by: TEST,
+      });
+    });
+    const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const stop = await recordOptOut(scope, {
+        identifierId,
+        partyId: customer,
+        scope: 'marketing',
+        channel: 'whatsapp',
+        by: partyActor(customer),
+        recordedAt: NOW,
+      });
+      await liftOptOut(scope, { consentId: stop.consentId, by: TEST });
+    });
+    const started = await post(path('checkout', fixture.token), { ...DEPOSIT, marketingConsent: true });
+    expect(started.status).toBe(200);
+    expect(
+      await t.admin(
+        `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where i.party_id = $1 and c.kind = 'consent'`,
+        [customer],
+      ),
+    ).toEqual([]);
   });
 
   it('holds the date and starts one payment for the deposit', async () => {

@@ -26,7 +26,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor, Channel, ConsentScope, OutboundPurpose, StopLiftReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, isNotNull, isNull, ne, or } from 'drizzle-orm';
 
 const { consents, partyIdentifiers, settings } = schema;
 
@@ -55,7 +55,7 @@ export interface NewOptOut {
  * comes wholly before the STOP or reads it: no message is handed to a provider on consent that a
  * committing STOP has just withdrawn.
  */
-async function lockPartyForConsent(scope: BusinessScope, partyId: string): Promise<void> {
+export async function lockPartyForConsent(scope: BusinessScope, partyId: string): Promise<void> {
   await scope.tx
     .select({ id: schema.parties.id })
     .from(schema.parties)
@@ -168,6 +168,37 @@ export async function recordOptOut(
  * Every STOP does, a repeat of one already live too: that one keeps its old time and is lifted later,
  * and a tick still waiting would then be written as if nobody had stopped it.
  */
+/**
+ * Whether the person holds a marketing or all-messages STOP that overrides a tick given at `since`: one
+ * still live, which an earlier STOP repeated since keeps at its old time, or one recorded at or after
+ * `since`, lifted again or not (a lift restores service contact and gives no marketing consent). Takes
+ * the person's lock first, so a STOP committing now is seen and one arriving later waits for the write.
+ */
+export async function stoppedSince(scope: BusinessScope, partyId: string, since: Date): Promise<boolean> {
+  await lockPartyForConsent(scope, partyId);
+  const [stop] = await scope.tx
+    .select({ id: consents.id })
+    .from(consents)
+    .innerJoin(
+      schema.partyIdentifiers,
+      and(
+        eq(schema.partyIdentifiers.businessId, consents.businessId),
+        eq(schema.partyIdentifiers.id, consents.partyIdentifierId),
+      ),
+    )
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(schema.partyIdentifiers.partyId, partyId),
+        eq(consents.kind, 'opt_out'),
+        ne(consents.scope, 'call'),
+        or(isNull(consents.liftedAt), gte(consents.recordedAt, since)),
+      ),
+    )
+    .limit(1);
+  return Boolean(stop);
+}
+
 async function cancelPendingLandlordTick(scope: BusinessScope, optOut: NewOptOut): Promise<void> {
   const cancelled = await scope.tx
     .update(schema.landlords)

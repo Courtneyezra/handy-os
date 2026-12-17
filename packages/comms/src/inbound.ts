@@ -464,9 +464,12 @@ const header = (email: ReceivedEmail, name: string): string | null => {
   return null;
 };
 
-/** Where an HTML reply's quoted earlier message opens, in the mail programs that mark it. */
+/**
+ * Where an HTML reply's quoted earlier message opens: a blockquote, or a tag carrying one of the
+ * names mail programs give their quote wrapper, in any attribute form (single, double or no quotes).
+ */
 const QUOTE_OPENER =
-  /<(?:blockquote\b|[a-z]+[^>]*(?:class|id)="[^"]*\b(?:gmail_quote|yahoo_quoted|moz-cite-prefix|divRplyFwdMsg|appendonsend|protonmail_quote)\b)/i;
+  /<(?:blockquote\b|[a-z][^>]*\b(?:gmail_quote|yahoo_quoted|moz-cite-prefix|divRplyFwdMsg|appendonsend|protonmail_quote)\b)/i;
 
 /**
  * What the sender wrote in an email: the text part, or the HTML cut at the first quote opener, so a
@@ -482,13 +485,14 @@ export function emailAuthoredText(email: ReceivedEmail): string {
 }
 
 /**
- * The words a stop is read from. Unlike `emailAuthoredText`, each blockquote that closes is cut out
- * alone, so a STOP written below a quoted message is still found, and the quoted message's own words
- * never read as a stop. A quote left open is cut from its opener. A stop read wrongly costs one
- * message; one hidden under a quote keeps sending to someone who asked us not to.
+ * The texts an exact stop is looked for in, best first: the authored text (the same quote boundary as
+ * for consent), then the text with each blockquote that closes cut out alone, so a STOP written below
+ * a quoted message is still found. A quote left open is cut from its opener. A stop read wrongly costs
+ * one message; one hidden under a quote keeps sending to someone who asked us not to.
  */
-export function emailStopText(email: ReceivedEmail): string {
-  if (email.text?.trim()) return emailText(email);
+export function emailStopTexts(email: ReceivedEmail): string[] {
+  const authored = emailAuthoredText(email);
+  if (email.text?.trim()) return [authored];
   let html = email.html ?? '';
   const closed = /<blockquote\b[^>]*>(?:(?!<blockquote\b)[\s\S])*?<\/blockquote>/gi;
   for (let before = ''; before !== html;) {
@@ -496,7 +500,7 @@ export function emailStopText(email: ReceivedEmail): string {
     html = html.replace(closed, '');
   }
   const open = html.search(/<blockquote\b/i);
-  return emailText({ ...email, html: open < 0 ? html : html.slice(0, open) });
+  return [authored, emailText({ ...email, html: open < 0 ? html : html.slice(0, open) })];
 }
 
 /** An email's words: its text part, or its HTML with the markup taken off. */
@@ -603,7 +607,8 @@ export async function receiveEmail(
       ...(keyed ? { joins: keyed.partyId } : {}),
     });
     const body = emailText(email);
-    const stopBody = emailStopText(email);
+    const stopTexts = emailStopTexts(email);
+    const stopBody = stopTexts.find((text) => detectOptOut(ownWords(text))) ?? stopTexts[0]!;
     const { media, skipped } = emailMedia(email);
     const turn = await recordInboundTurn(scope, {
       from,
