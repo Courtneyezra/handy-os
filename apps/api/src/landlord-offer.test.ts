@@ -354,6 +354,12 @@ describe('the landlord offer form', () => {
       await whatsapp('+447700900389', 'STOP');
       await whatsapp('+447700900389', joined.message);
       expect(await consented('+447700900389')).toBe(false);
+      // Not merely masked by the STOP: no consent was written at all.
+      expect(
+        await t.admin(
+          `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where c.kind = 'consent' and c.scope = 'marketing' and i.value = '+447700900389'`,
+        ),
+      ).toEqual([]);
     });
 
     it('takes an earlier tick back when the form is sent again unticked', async () => {
