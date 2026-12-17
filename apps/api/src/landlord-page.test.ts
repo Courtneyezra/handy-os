@@ -23,6 +23,7 @@ import {
   partyActor,
   systemActor,
   quotePagePath,
+  exceptionKey,
   type ApiResponse,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -42,7 +43,7 @@ import {
   liveTenanciesOf,
   partyForTypedPhone,
 } from '@handy-os/identity';
-import { memoryObjectStore } from '@handy-os/money';
+import { credit, debit, memoryObjectStore, postEntry } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import { setUpkeepScoreEnabled } from '@handy-os/orchestration';
 import { addTestJob } from '@handy-os/orchestration/testing';
@@ -51,6 +52,7 @@ import { draftTestQuote } from '@handy-os/quoting/testing';
 import { planHomeVisits } from '@handy-os/scheduling';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { raiseException } from '@handy-os/desk';
 import { createApp } from './app';
 
 const API = 'https://api.handy.example.invalid';
@@ -984,5 +986,219 @@ describe('the tenant’s upkeep on a landlord’s page', () => {
         priya.ash,
       ]),
     ).toEqual([{ upkeep_score: 4 }]);
+  });
+});
+
+describe("where a landlord's confirmed repair stands", () => {
+  const TOTAL = 15500;
+  const DEPOSIT = 6900;
+  const JO = '+447700900975';
+  const larch = { home: '', tenantPartyId: '' };
+
+  beforeAll(async () => {
+    // Maya's tenancy is ended by an earlier test, so these repairs are a new tenant's.
+    await scoped(async (scope) => {
+      larch.home = (
+        await addHome(scope, {
+          ...writing,
+          landlordId: priya.landlordId,
+          address: '17 Test Grove, Beeston, NG9 2AE',
+          tenants: [{ name: 'Jo Example', phone: JO }],
+        })
+      ).propertyId;
+      larch.tenantPartyId = (
+        await partyForTypedPhone(scope, { ...writing, name: 'Jo Example', phone: JO })
+      ).partyId;
+    });
+  });
+
+  /**
+   * A finished repair of Priya's at Maya's home as the record holds it after the landlord answered.
+   * `check` is the completion check's result; `holding` puts the open card that holds it on the job.
+   */
+  async function finished(options: {
+    verdict: 'happy' | 'not_happy';
+    check: 'failed' | 'passed';
+    holding?: boolean;
+    paidPence: number;
+    payUrl?: string;
+  }) {
+    const id = await aTenantRepair(larch.home, larch.tenantPartyId, JO);
+    const passed = options.check === 'passed';
+    const completionId = randomUUID();
+    const invoiceId = randomUUID();
+    const at = new Date();
+    await scoped(async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: passed ? 'done' : 'verifying', progressStep: 'complete' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, id)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: id,
+        payload: { scopeVersion: 2 },
+        idempotencyKey: `landlord-page:finished:${id}`,
+        jobId: id,
+      });
+      await scope.tx.insert(schema.jobCompletions).values({
+        id: completionId,
+        businessId: scope.businessId,
+        jobId: id,
+        completedBy: BY,
+        completedAt: at,
+        verdict: options.verdict,
+        reason: options.verdict === 'not_happy' ? 'The fan still rattles.' : null,
+        nothingToReport: true,
+        customerSignedBy: partyActor(priya.partyId),
+        customerSignedAt: at,
+        validationStatus: options.check,
+        validationFailures: passed ? [] : ['open_exceptions'],
+      });
+      await appendEvent(scope, {
+        type: 'job.completed',
+        actor: BY,
+        subjectId: completionId,
+        jobId: id,
+        payload: { jobId: id, signOff: options.verdict },
+        idempotencyKey: `landlord-page:completed:${id}`,
+      });
+      if (options.holding)
+        await raiseException(scope, {
+          kind: 'held',
+          reason: 'completion_validation_failed',
+          key: exceptionKey.completionValidation(id),
+          context: { completionId, failures: ['open_exceptions'] },
+          jobId: id,
+          by: BY,
+          at,
+        });
+      if (!passed) return;
+      const paid = options.paidPence;
+      await scope.tx.insert(schema.invoices).values({
+        id: invoiceId,
+        businessId: scope.businessId,
+        jobId: id,
+        customerPartyId: priya.partyId,
+        number: 900 + Math.floor(Math.random() * 90),
+        lines: [],
+        paymentOption: 'deposit_then_balance',
+        totalGrossPence: TOTAL,
+        vatPence: 0,
+        dueOnAcceptancePence: DEPOSIT,
+        cisInScope: false,
+        status: paid >= TOTAL ? 'paid' : 'open',
+        issuedAt: at,
+        ...(options.payUrl
+          ? {
+              balancePresentedAt: at,
+              balanceDueOn: '2026-12-18',
+              balanceProvider: 'fixture',
+              balanceProviderReference: `ref-${invoiceId}`,
+              balancePayUrl: options.payUrl,
+            }
+          : {}),
+      });
+      await appendEvent(scope, {
+        type: 'invoice.issued',
+        actor: BY,
+        subjectId: invoiceId,
+        jobId: id,
+        payload: {
+          jobId: id,
+          paymentOption: 'deposit_then_balance',
+          totalGrossPence: TOTAL,
+          vatPence: 0,
+          dueOnAcceptancePence: DEPOSIT,
+          cisInScope: false,
+        },
+        idempotencyKey: `invoice:${invoiceId}`,
+      });
+      const paymentId = randomUUID();
+      const entry = await postEntry(scope, {
+        kind: 'customer_payment',
+        jobId: id,
+        occurredAt: at,
+        postings: [debit('provider_clearing', paid), credit('sales', paid)],
+        by: BY,
+        idempotencyKey: `payment:${paymentId}`,
+      });
+      await scope.tx.insert(schema.payments).values({
+        id: paymentId,
+        businessId: scope.businessId,
+        invoiceId,
+        jobId: id,
+        kind: paid >= TOTAL ? 'full' : 'deposit',
+        amountPence: paid,
+        taxPoint: at.toISOString().slice(0, 10),
+        vatPence: 0,
+        vatDuePence: 0,
+        vatScheme: 'not_registered',
+        provider: 'fixture',
+        providerReference: paymentId,
+        ledgerEntryId: entry.entryId,
+        receivedAt: at,
+      });
+      await appendEvent(scope, {
+        type: 'payment.received',
+        actor: BY,
+        subjectId: paymentId,
+        jobId: id,
+        payload: {
+          invoiceId,
+          kind: paid >= TOTAL ? 'full' : 'deposit',
+          amountPence: paid,
+          taxPoint: at.toISOString().slice(0, 10),
+          vatDuePence: 0,
+        },
+        idempotencyKey: `received:${paymentId}`,
+      });
+    });
+    return id;
+  }
+  const repairOnPage = async (id: string) => (await myPage()).repairs.find((each) => each.jobId === id)!;
+
+  it('is not done while the completion check holds a confirm for Ben, whose card is open', async () => {
+    const id = await finished({ verdict: 'happy', check: 'failed', holding: true, paidPence: DEPOSIT });
+    expect(await repairOnPage(id)).toMatchObject({
+      state: 'booked',
+      step: 'booked',
+      signOff: 'checking',
+      confirmed: true,
+      toConfirm: false,
+      invoicePence: null,
+      owedPence: 0,
+      payUrl: null,
+    });
+    expect((await myRepair(id)).invoice).toBeNull();
+  });
+
+  it('reads a dispute as asking Handy to look at it, not as a confirm', async () => {
+    const id = await finished({ verdict: 'not_happy', check: 'failed', holding: true, paidPence: DEPOSIT });
+    expect(await repairOnPage(id)).toMatchObject({ state: 'booked', signOff: 'asked', confirmed: false });
+  });
+
+  it('shows what is owed and its pay link once the check passed', async () => {
+    const payUrl = 'https://pay.example.invalid/balance/larch';
+    const id = await finished({ verdict: 'happy', check: 'passed', paidPence: DEPOSIT, payUrl });
+    expect(await repairOnPage(id)).toMatchObject({
+      state: 'done',
+      step: 'done',
+      signOff: 'none',
+      invoicePence: TOTAL,
+      owedPence: TOTAL - DEPOSIT,
+      payUrl,
+    });
+  });
+
+  it('shows a repair paid in full as owing nothing, with its invoice', async () => {
+    const id = await finished({ verdict: 'happy', check: 'passed', paidPence: TOTAL });
+    expect(await repairOnPage(id)).toMatchObject({
+      state: 'done',
+      invoicePence: TOTAL,
+      owedPence: 0,
+      payUrl: null,
+    });
+    expect((await myRepair(id)).invoice).toMatchObject({ totalPence: TOTAL });
   });
 });

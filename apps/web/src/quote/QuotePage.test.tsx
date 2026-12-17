@@ -1141,6 +1141,32 @@ describe('the customer’s quote', () => {
     expect(harness.confirmations).toEqual([{ verdict: 'happy' }]);
   });
 
+  it('says a confirm is being checked, with no second confirm button', async () => {
+    renderQuote([
+      booked({
+        visit: 'done',
+        photos: [{ label: 'Finished work' }],
+        completion: { customerSigned: true, verdict: 'happy', status: 'failed' },
+      }),
+    ]);
+    expect(await screen.findByText(/You confirmed it\. Handy is checking it\./)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'I confirm the work is complete' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask Ben to help' })).toBeNull();
+  });
+
+  it('says a dispute asked Handy to look at it', async () => {
+    renderQuote([
+      booked({
+        visit: 'done',
+        photos: [{ label: 'Finished work' }],
+        completion: { customerSigned: true, verdict: 'not_happy', status: 'failed' },
+      }),
+    ]);
+    expect(await screen.findByText(/You asked Handy to look at it\./)).toBeVisible();
+    expect(screen.queryByText(/You confirmed it/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'I confirm the work is complete' })).toBeNull();
+  });
+
   it('shows configured insurance proof and omits it when the business has not set it', async () => {
     const insurance = {
       insurer: 'Example Mutual',

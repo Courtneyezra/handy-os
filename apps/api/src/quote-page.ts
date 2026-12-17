@@ -1322,6 +1322,7 @@ async function visitOnPage(
     .select({
       status: schema.jobCompletions.validationStatus,
       customerSignedAt: schema.jobCompletions.customerSignedAt,
+      verdict: schema.jobCompletions.verdict,
     })
     .from(schema.jobCompletions)
     .where(
@@ -1335,7 +1336,13 @@ async function visitOnPage(
     })),
     balancePayUrl: invoice?.payUrl ?? null,
     ...(completion
-      ? { completion: { status: completion.status, customerSigned: !!completion.customerSignedAt } }
+      ? {
+          completion: {
+            status: completion.status,
+            customerSigned: !!completion.customerSignedAt,
+            verdict: completion.verdict,
+          },
+        }
       : {}),
   };
 }

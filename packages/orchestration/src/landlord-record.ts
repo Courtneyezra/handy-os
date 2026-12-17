@@ -14,6 +14,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { refundsOfJobs } from '@handy-os/desk';
 import { addressLine, homesOf, phonesOfParties, repairLandlordStands } from '@handy-os/identity';
+import { balanceInvoice } from '@handy-os/money';
 import {
   createQuoteLink,
   findQuoteLinkForJob,
@@ -147,10 +148,18 @@ export async function repairOf(
     .where(and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.jobId, job.id)))
     .orderBy(desc(jobCompletions.completedAt))
     .limit(1);
-  const confirmed = !!completion?.customerSignedAt;
-  const done = confirmed || FINISHED.includes(job.stage);
-  const toConfirm = !done && !!completion && !job.closedAt;
-  const unpaid = !done && !toConfirm && UNPAID.includes(job.stage);
+  const signed = !!completion?.customerSignedAt;
+  // The landlord's answer, a dispute included, is not the end: the job is Done only once the
+  // completion check passed, and until then Ben's card may still hold it.
+  const onHold = signed && completion?.validationStatus !== 'passed' && !FINISHED.includes(job.stage);
+  const done = !onHold && (completion?.validationStatus === 'passed' || FINISHED.includes(job.stage));
+  const toConfirm = !done && !onHold && !!completion && !job.closedAt;
+  const unpaid = !done && !onHold && !toConfirm && UNPAID.includes(job.stage);
+  const signOff: MyRepair['signOff'] = !onHold
+    ? 'none'
+    : completion?.verdict === 'not_happy'
+      ? 'asked'
+      : 'checking';
 
   let price: MyRepair['price'] = null;
   if (unpaid && approved) {
@@ -198,6 +207,10 @@ export async function repairOf(
     paid.reduce((sum, row) => sum + row.amountPence, 0) -
     refunded.reduce((sum, row) => sum + row.amountPence, 0);
   const invoice = done ? await invoiceOf(scope, job.id) : null;
+  const owedPence =
+    invoice && invoice.status === 'open'
+      ? Math.max(0, (await balanceInvoice(scope, invoice.id)).balancePence)
+      : 0;
 
   // The newest tenancy of this tenant at this home: whether they live there now decides their number.
   const tenancy = job.tenantPartyId
@@ -231,7 +244,10 @@ export async function repairOf(
     finishedAt: done
       ? ((completion?.customerSignedAt ?? completion?.completedAt ?? job.closedAt)?.toISOString() ?? null)
       : (completion?.completedAt.toISOString() ?? null),
-    confirmed,
+    confirmed: signed && completion?.verdict !== 'not_happy',
+    signOff,
+    owedPence,
+    payUrl: owedPence > 0 ? (invoice?.balancePayUrl ?? null) : null,
   };
 }
 

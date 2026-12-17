@@ -134,7 +134,18 @@ export const MyRepair = z.object({
   invoicePence: pence.nullable(),
   /** When the landlord confirmed the finished work, or else when it was finished. */
   finishedAt: at.nullable(),
+  /** The landlord confirmed it as fine. A dispute is not a confirm. */
   confirmed: z.boolean(),
+  /**
+   * Where the landlord's answer to finished work stands while the completion check has not passed:
+   * `checking` is a confirm Handy is still checking, `asked` a dispute Handy was asked to look at.
+   * Only `none` can be Done.
+   */
+  signOff: z.enum(['none', 'checking', 'asked']),
+  /** What is still owed on the finished repair's invoice; 0 when paid or not yet billed. */
+  owedPence: pence,
+  /** The invoice's balance pay link, while something is owed and the link exists. */
+  payUrl: z.string().nullable(),
 });
 export type MyRepair = z.infer<typeof MyRepair>;
 

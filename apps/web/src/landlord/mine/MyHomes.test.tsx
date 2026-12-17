@@ -41,6 +41,9 @@ const priced: MyRepair = {
   invoicePence: null,
   finishedAt: null,
   confirmed: false,
+  signOff: 'none',
+  owedPence: 0,
+  payUrl: null,
 };
 const booked: MyRepair = {
   ...priced,
@@ -225,6 +228,67 @@ describe('a signed-in landlord’s repairs', () => {
     expect(rows[1]).toHaveTextContent('A phone call');
     expect(rows[2]).toHaveTextContent('A message Handy keeps to itself');
     expect(screen.queryByRole('link', { name: 'Ask Handy' })).toBeNull();
+  });
+});
+
+describe('where a landlord’s confirmed repair stands', () => {
+  const finished: MyRepair = {
+    ...booked,
+    title: 'Extractor fan is noisy',
+    quotePath: null,
+    finishedAt: '2026-12-10T12:00:00.000Z',
+    confirmed: true,
+    invoicePence: 15500,
+  };
+  async function open(repair: MyRepair) {
+    renderApp({
+      at: `/my-homes/repairs/${repair.jobId}`,
+      answers: {
+        ...base,
+        ...answer(
+          'myRepair',
+          { repair, whatsapp: null, messages: [], messagesHeld: null, photos: [], invoice: null },
+          { jobId: repair.jobId },
+        ),
+      },
+    });
+    return screen.findByRole('heading', { name: repair.title });
+  }
+
+  it('says a confirm Handy is still checking is not done, with nothing to confirm again', async () => {
+    await open({ ...finished, signOff: 'checking', invoicePence: null, finishedAt: null });
+    expect(screen.getByText('You confirmed it. Handy is checking it.')).toBeVisible();
+    expect(screen.getByText('Handy is checking it')).toBeVisible();
+    expect(screen.queryByText('Done and paid')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Confirm the work' })).toBeNull();
+    expect(screen.queryByText(/invoice are kept/)).toBeNull();
+  });
+
+  it('says a dispute asked Handy to look at it, never that the landlord confirmed', async () => {
+    await open({ ...finished, signOff: 'asked', confirmed: false, invoicePence: null, finishedAt: null });
+    expect(screen.getByText('You asked Handy to look at it.')).toBeVisible();
+    expect(screen.queryByText(/You confirmed it/)).toBeNull();
+  });
+
+  it('shows what is still owed on a done repair with a Pay button to its balance link', async () => {
+    await open({
+      ...finished,
+      state: 'done',
+      step: 'done',
+      owedPence: 8600,
+      payUrl: 'https://pay.example.invalid/balance/larch',
+    });
+    expect(screen.getByText('£86 to pay')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Pay £86' })).toHaveAttribute(
+      'href',
+      'https://pay.example.invalid/balance/larch',
+    );
+  });
+
+  it('shows a done repair that is paid as Paid, with no Pay button', async () => {
+    await open({ ...finished, state: 'done', step: 'done' });
+    expect(screen.getByText('Paid')).toBeVisible();
+    expect(screen.queryByRole('link', { name: /^Pay / })).toBeNull();
   });
 });
 
