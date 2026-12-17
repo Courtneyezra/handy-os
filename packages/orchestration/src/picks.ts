@@ -2475,7 +2475,14 @@ export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Da
       jobId,
       others.map((h) => h.partyId),
       now,
-      { onDay: booking.firstDay, persist: false, strategy: packer.strategy },
+      {
+        onDay: booking.firstDay,
+        persist: false,
+        strategy: packer.strategy,
+        // The booked half and length, so a handyman who cannot take that part of the day is not weighed.
+        slot: booking.slot === 'am' || booking.slot === 'pm' ? booking.slot : undefined,
+        minutes: booking.minutes,
+      },
     ),
     null,
     now,
