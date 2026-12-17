@@ -1,7 +1,7 @@
 /**
  * THE CUSTOMER PRIVACY NOTICE, as published at `/privacy`.
  *
- * Signed off by: the founder (Handy Services) · Date: 10 December 2026 (the paragraph on which booking option a quote opens on, printed only while the page has three ways to book); 8 December 2026 (the paragraph on prices that follow the customer, printed only while that is switched on); 7 December 2026 (the quote-reminder paragraph); the rest 6 November 2026 · Live on the notice from: first production deploy
+ * Signed off by: the founder (Handy Services) · Date: 10 December 2026 (the paragraph on Your homes accounts is NOT yet signed off: the founder signs it before it merges); 10 December 2026 (the paragraph on which booking option a quote opens on, printed only while the page has three ways to book); 8 December 2026 (the paragraph on prices that follow the customer, printed only while that is switched on); 7 December 2026 (the quote-reminder paragraph); the rest 6 November 2026 · Live on the notice from: first production deploy
  *
  * The wording is this file's. It was made from the two signed drafts
  * (docs/compliance/privacy-notice-customer-context-draft.md, whose paragraph on tailored presentation
@@ -27,6 +27,9 @@ export const PRIVACY_NOTICE_SIGN_OFF = {
 
 const BOOKING_OPTION_NOTICE =
   'We also use what you tell us about a job to choose the booking option your quote opens on. If the job is urgent or needed within days, that can be the fastest option, which costs more; if you are comparing prices, it can be the cheaper one where we pick the day. You can choose another before you pay.';
+
+const PORTAL_NOTICE =
+  'After you have paid for a job you can choose to keep it in Your homes. We then record that you have an account, which is your name and number, the job you kept it from and when, and we text a private link to that number. The link works for 30 days and no password is kept. It opens a page of your jobs, invoices, photos of finished work and the notes you give us about getting in and parking, which your handyman reads before a visit. You can ask for a new link with your number, or close the account from the page. Closing it, or asking us to erase your information, stops the link. Your jobs and invoices stay on our records.';
 
 export const ICO_COMPLAINT_URL = 'https://ico.org.uk/make-a-complaint/';
 
@@ -112,6 +115,7 @@ function Notice({ view }: { view: PrivacyNoticeView }) {
             time.
           </p>
           {view.threeWays ? <p>{BOOKING_OPTION_NOTICE}</p> : null}
+          <p>{PORTAL_NOTICE}</p>
         </section>
 
         <section className="hs-stack" aria-labelledby="privacy-price">

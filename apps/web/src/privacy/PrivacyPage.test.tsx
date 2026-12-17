@@ -122,6 +122,15 @@ describe('the privacy notice', () => {
     expect(article).not.toHaveTextContent('[');
   });
 
+  // Intent: the approved homeowner-portal plan prints a paragraph on the Your homes account in the notice.
+  it('says what a Your homes account holds, for how long its link works and how it ends', async () => {
+    show(VIEW);
+    const article = await screen.findByRole('article');
+    expect(article).toHaveTextContent('keep it in Your homes');
+    expect(article).toHaveTextContent('The link works for 30 days and no password is kept.');
+    expect(article).toHaveTextContent('Closing it, or asking us to erase your information, stops the link.');
+  });
+
   it('lists the processors the API gave, each with what it is for, what reaches it and where', async () => {
     show(VIEW);
     const list = await screen.findByRole('list', { name: 'Service providers' });
