@@ -743,6 +743,16 @@ const paidCheckout = async (
   await client.exec(`SET session_replication_role = origin`);
   await first((scope) =>
     appendEvent(scope, {
+      type: 'checkout.paid',
+      actor: BY,
+      subjectId: id,
+      payload: { invoiceId: randomUUID(), paymentId: randomUUID() },
+      idempotencyKey: `checkout.paid:${id}`,
+      jobId,
+    }),
+  );
+  await first((scope) =>
+    appendEvent(scope, {
       type: 'quote.date_route_chosen',
       actor: BY,
       subjectId: versionId,
@@ -858,5 +868,40 @@ describe('a job that was paid for', () => {
     await paidCheckout(jobId, versionId, { band: { bandPence: 2_000, vatPence: 0 }, legacyEvent: true });
     await take(jobId, joel());
     expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toMatchObject({ routeBandPence: 1_667 });
+  });
+});
+
+describe('a lead Ben places after the customer accepted more work on a paid job', () => {
+  it('agrees the version standing now, with the paid band and gift, never the first paid version', async () => {
+    const { jobId, versionId } = await unheldJob();
+    const offered = await approveOrEditQuote(db, seeded.first, {
+      versionId,
+      byPartyId: seeded.first.parties.operator,
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          {
+            lineKey: 'extra-1',
+            add: { title: 'Board over the hole', category: 'general_fixing', minutes: 30 },
+          },
+        ],
+      },
+    });
+    await acceptOfferedQuote(db, seeded.first, {
+      versionId: offered.versionId,
+      byPartyId: seeded.first.parties.customer,
+    });
+    await paidCheckout(jobId, versionId, { band: { bandPence: 2_000, vatPence: 333 }, gift: true });
+    // The record has the acceptance after the payment, as when the customer accepts the extra after paying.
+    await client.exec(`SET session_replication_role = replica`);
+    await client.query(
+      `insert into events overriding system value select (jsonb_populate_record(null::events, to_jsonb(e) || jsonb_build_object('id', gen_random_uuid(), 'idempotency_key', e.idempotency_key || ':after', 'seq', (select max(seq) + 1 from events)))).* from events e where e.idempotency_key = $1`,
+      [`quote.version_accepted:${offered.versionId}`],
+    );
+    await client.exec(`SET session_replication_role = origin`);
+    await take(jobId, joel());
+    const row = await first((scope) => liveAgreedPayOf(scope, jobId));
+    expect(row).toMatchObject({ quoteVersionId: offered.versionId, routeBandPence: 1_667, giftPence: 2_700 });
+    expect(row!.labourPence).toBeGreaterThan(AGREED);
   });
 });

@@ -176,6 +176,47 @@ async function routeBandOf(
   return { bandPence: payload.bandPence, vatPence: vatWithin(payload.bandPence, vatRateBps) };
 }
 
+/** Whether the customer accepted more work on the job after this checkout was paid. */
+async function acceptedAfterPaying(
+  scope: BusinessScope,
+  checkoutId: string,
+  jobId: string,
+): Promise<boolean> {
+  const [paidEvent] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'checkout.paid'),
+        eq(events.subjectId, checkoutId),
+      ),
+    );
+  if (!paidEvent) return false;
+  const [later] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.jobId, jobId),
+        gt(events.seq, paidEvent.seq),
+        or(
+          and(
+            eq(events.type, 'quote.version_approved'),
+            like(events.idempotencyKey, 'quote.version_accepted:%'),
+          ),
+          and(
+            eq(events.type, 'quote.service_options_chosen'),
+            like(events.idempotencyKey, 'quote.service_options_chosen:%:%'),
+          ),
+        ),
+      ),
+    )
+    .limit(1);
+  return Boolean(later);
+}
+
 export interface AgreedPayWritten {
   row: AgreedPayRow;
   /** What he is told: the new figure less the one he held before, or less the standing figure the caller read when he had no row yet (the whole figure when it has none). */
@@ -225,8 +266,18 @@ export async function agreePay(
       ? null
       : await loadPaidCheckout(scope, input.jobId);
   const paid = settled?.status === 'paid' && settled.jobId === input.jobId ? settled : null;
+  // Work the customer accepted after paying (extra work, options added after booking) is part of what a
+  // lead placed later agrees to: the version standing now, with the paid checkout's band and gift.
+  const grown =
+    paid && !input.quoteVersionId ? await acceptedAfterPaying(scope, paid.id, input.jobId) : false;
   const version = paid
-    ? await loadQuoteVersion(scope, paid.quoteVersionId)
+    ? await loadQuoteVersion(
+        scope,
+        grown
+          ? ((await loadCurrentQuoteVersions(scope, [input.jobId])).get(input.jobId)?.id ??
+              paid.quoteVersionId)
+          : paid.quoteVersionId,
+      )
     : input.quoteVersionId
       ? await loadQuoteVersion(scope, input.quoteVersionId)
       : (await loadCurrentQuoteVersions(scope, [input.jobId])).get(input.jobId);
@@ -238,7 +289,7 @@ export async function agreePay(
     paid && version
       ? await routeBandOf(
           scope,
-          version.id,
+          paid.quoteVersionId,
           paid.id,
           Math.max(
             0,

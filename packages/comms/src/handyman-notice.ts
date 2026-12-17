@@ -319,6 +319,33 @@ export async function recordedPayChange(
   return recorded?.change == null ? null : Number(recorded.change);
 }
 
+const PAY_CHANGE_WAIT_MS = 30 * 60 * 1000;
+
+/** Whether the notice's extra work was accepted a short while ago with no pay change recorded for it. */
+async function payChangePending(
+  scope: BusinessScope,
+  notice: Pick<HandymanNotice, 'jobId' | 'subjectId'>,
+  now: Date,
+): Promise<boolean> {
+  if (!notice.subjectId) return false;
+  const [extra] = await scope.tx
+    .select({ versionId: schema.extraWork.quoteVersionId })
+    .from(schema.extraWork)
+    .where(and(eq(schema.extraWork.businessId, scope.businessId), eq(schema.extraWork.id, notice.subjectId)));
+  if (!extra) return false;
+  const [accepted] = await scope.tx
+    .select({ at: schema.events.recordedAt })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'quote.version_approved'),
+        eq(schema.events.idempotencyKey, `quote.version_accepted:${extra.versionId}`),
+      ),
+    );
+  return Boolean(accepted) && now.getTime() - accepted!.at.getTime() < PAY_CHANGE_WAIT_MS;
+}
+
 /** Whether the notice's handyman leads its job. */
 async function leads(
   scope: BusinessScope,
@@ -520,7 +547,13 @@ export async function notifyHandyman(
     // His own pay is the one figure he is told: the guard against a price in a notice reads the rest.
     if (!isSafeHandymanNotice(`${lead} ${rest}`)) return { skip: 'unsafe_notice' as const };
     if (notice.kind === 'work_changed' || notice.kind === 'extra_visit_booked') {
-      const words = payChangeWords((await recordedPayChange(scope, notice)) ?? 0);
+      const change = await recordedPayChange(scope, notice);
+      // An acceptance an older build took and the catch-up has not reached yet is not a change of nothing:
+      // the notice is tried again (the queue retries a handler that throws) until the record answers or the
+      // catch-up has had its time.
+      if (change === null && (await payChangePending(scope, notice, (deps.now ?? (() => new Date()))())))
+        throw new Error(`the pay change of ${notice.subjectId} is not recorded yet`);
+      const words = payChangeWords(change ?? 0);
       if (words) lead = `${lead} ${words}`;
     }
     const body = `${lead} ${rest}`;
