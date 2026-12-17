@@ -1139,10 +1139,8 @@ describe('the quote behind a link', () => {
     const { token, versionId } = await quoted();
     // The engine's words as a draft kept them while its approved claims still offered a 90-day
     // workmanship guarantee: the record as it may stand in a live database.
-    await withBusiness(t.db, seeded.first, async (scope) => {
-      const version = await loadQuoteVersion(scope, versionId);
-      await setTestQuoteMessaging(scope, versionId, {
-        ...version!.messaging!,
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setTestQuoteMessaging(scope, versionId, {
         contextualMessage:
           'We’ll sort the tap and the shelves in one visit, backed by our 90-day workmanship guarantee.',
         valueBullets: [
@@ -1150,8 +1148,8 @@ describe('the quote behind a link', () => {
           '90-day workmanship guarantee',
           'Photo report on completion',
         ],
-      });
-    });
+      }),
+    );
     expect((await page(token)).quote).toMatchObject({
       headline: 'Taps Fixed, Shelves Up',
       message: null,

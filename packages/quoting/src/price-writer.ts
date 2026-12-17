@@ -1606,18 +1606,21 @@ export async function draftQuote(
   });
 }
 
-/** Install the words a draft kept under earlier approved claims, for fixtures of a stored version. */
+/**
+ * Install words a draft kept under earlier approved claims over the version's own, for fixtures of a
+ * stored version.
+ */
 export async function setTestQuoteMessaging(
   scope: BusinessScope,
   versionId: string,
-  messaging: QuoteMessaging,
+  words: Partial<QuoteMessaging>,
 ): Promise<void> {
   refuseProductionHost('setting synthetic quote words');
   const version = await loadQuoteVersion(scope, versionId);
   if (!version) throw new QuoteVersionNotFoundError(versionId);
   await scope.tx
     .update(quoteVersions)
-    .set({ messaging })
+    .set({ messaging: { ...(version.messaging as Partial<QuoteMessaging> | null), ...words } })
     .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
   await appendEvent(scope, {
     type: 'quote.version_drafted',
