@@ -19,7 +19,7 @@ test.beforeAll(() => mkdir(evidence, { recursive: true }));
 type Job = { jobId: string; token: string };
 interface Fixture {
   businessId: string;
-  cancel: Record<'deposit' | 'inFull' | 'refused' | 'started', Job>;
+  cancel: Record<'deposit' | 'inFull' | 'refused' | 'started' | 'kept', Job>;
 }
 /** What a cancel left behind, as the fixture host reads it. */
 interface State {

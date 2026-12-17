@@ -1,0 +1,58 @@
+/**
+ * A homeowner keeps a paid job in Your homes, on an iPhone. Intent: the approved homeowner-portal plan:
+ * after paying, the booked page offers one tap; it texts a 30-day private link to the number the job
+ * was booked with; the link opens Your homes with the job, its day and who is coming; Message Handy
+ * opens a chat with the job named; leaving closes the link. The customer pays through the fake
+ * provider's page; the text is read from the fixture host's messages. Everyone here is invented.
+ */
+import { expect, test, type APIRequestContext } from '@playwright/test';
+
+interface State {
+  toCustomer: string[];
+}
+const textsOf = async (request: APIRequestContext, jobId: string) =>
+  ((await (await request.get(`/__e2e/cancel/state/${jobId}`)).json()) as State).toCustomer;
+
+test('a homeowner pays, keeps the job in Your homes, opens it on the texted link and leaves', async ({
+  page,
+  request,
+}) => {
+  const { cancel } = (await (await request.get('/__e2e/fixture')).json()) as {
+    cancel: { kept: { jobId: string; token: string } };
+  };
+  const job = cancel.kept;
+
+  await page.goto(`/quote/${job.token}`);
+  await page.getByRole('region', { name: 'Book and pay' }).getByRole('button', { name: /^Book/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Book your visit' });
+  await sheet.getByRole('button', { name: /^Pay £.*by card$/ }).click();
+  await page.getByRole('button', { name: 'Pay with fake provider' }).click();
+  await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const keep = page.getByRole('region', { name: 'Keep this job in Your homes' });
+  await keep.scrollIntoViewIfNeeded();
+  await keep.getByRole('button', { name: 'Keep this job' }).tap();
+  await expect(page.getByRole('heading', { name: 'Kept in Your homes' })).toBeVisible();
+
+  const link = (await textsOf(request, job.jobId))
+    .map((body) => /\/landlord\/([\w-]+)/.exec(body)?.[1])
+    .find(Boolean);
+  expect(link).toBeTruthy();
+
+  await page.goto(`/landlord/${link}`);
+  await expect(page.getByRole('navigation', { name: 'Your homes' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Your next visit' })).toBeVisible();
+  await expect(page.getByText('Hang the synthetic shelf').first()).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/my-homes');
+  await expect(page.getByRole('link', { name: 'Message Handy' }).first()).toHaveAttribute(
+    'href',
+    /About%20my%20job%3A(%20|\+)Hang(%20|\+)the(%20|\+)synthetic(%20|\+)shelf/,
+  );
+
+  await page.getByRole('navigation', { name: 'Your homes' }).getByRole('link', { name: 'Account' }).tap();
+  await page.getByRole('button', { name: 'Leave Your homes' }).tap();
+  await page.getByRole('button', { name: 'Yes, close my account' }).tap();
+  await expect(page.getByText('You have closed your private page')).toBeVisible();
+  expect((await request.post('/v1/landlord/session', { data: { token: link } })).status()).toBe(404);
+});

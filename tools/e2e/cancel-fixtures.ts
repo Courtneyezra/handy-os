@@ -22,7 +22,7 @@ const HIS_PHONE = '+447700900741';
 export interface CancelFixtures {
   handyman: string;
   /** Each a quote the customer books and pays on its page, for Ben to cancel one way or another. */
-  quotes: Record<'deposit' | 'inFull' | 'refused' | 'started', { jobId: string; token: string }>;
+  quotes: Record<'deposit' | 'inFull' | 'refused' | 'started' | 'kept', { jobId: string; token: string }>;
 }
 
 /**
@@ -66,6 +66,8 @@ export async function seedCancelFixtures(
       inFull: await quote('Refit the synthetic kitchen doors', 240),
       refused: await quote('Mend the synthetic fence panel'),
       started: await quote('Hang the synthetic blinds'),
+      // The customer keeps this one in Your homes (portal.spec.ts); nobody cancels it.
+      kept: await quote('Hang the synthetic shelf'),
     },
   };
 }
