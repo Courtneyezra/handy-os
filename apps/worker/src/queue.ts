@@ -39,7 +39,7 @@ import {
   type Transaction,
 } from '@handy-os/db';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
-import { recordRuleAction } from '@handy-os/desk';
+import { recordRuleAction, ruleJobId } from '@handy-os/desk';
 import { assertRoutingConfigured } from '@handy-os/orchestration';
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
@@ -265,13 +265,13 @@ export function createWorker(options: WorkerOptions): Worker {
 
   /** A rule's action goes on the decision record, with its skill; the rule's name is its reason. */
   const recordRule = (work: QueueWork, at: Date) =>
-    withBusiness(db, { businessId: work.businessId }, (scope) => {
-      const jobId = (work.payload as { jobId?: unknown }).jobId;
+    withBusiness(db, { businessId: work.businessId }, async (scope) => {
+      const jobId = await ruleJobId(scope, work.type, work.payload);
       return recordRuleAction(scope, {
         queueJobId: work.id,
         rule: work.type,
         at,
-        ...(typeof jobId === 'string' ? { jobId } : {}),
+        ...(jobId ? { jobId } : {}),
       });
     });
 

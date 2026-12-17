@@ -8,7 +8,7 @@
  * so.
  */
 import { jobOwner, systemActor, type ExceptionKind, type JobOwner } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, isNull, notInArray, sql } from 'drizzle-orm';
 
 const { events, exceptions, jobs } = schema;
@@ -28,17 +28,16 @@ export async function liveJobIds(scope: BusinessScope): Promise<string[]> {
   return rows.map((row) => row.id);
 }
 
-/** The owner last recorded for a job, and how many owners it has had. */
+/**
+ * The owner last recorded for a job, and how many owners it has had. It reads by `jobId`, which
+ * `events_job_idx` covers, so a sweep over many jobs never scans the event record.
+ */
 async function recorded(scope: BusinessScope, jobId: string) {
   const rows = await scope.tx
     .select({ owner: sql<string>`${events.payload}->>'owner'` })
     .from(events)
     .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'job.owner_set'),
-        eq(events.subjectId, jobId),
-      ),
+      and(eq(events.businessId, scope.businessId), eq(events.jobId, jobId), eq(events.type, 'job.owner_set')),
     )
     .orderBy(desc(events.seq));
   return { last: (rows[0]?.owner as JobOwner | undefined) ?? null, count: rows.length };
@@ -72,15 +71,21 @@ export async function recordJobOwner(
   const owner = jobOwner({ stage: job.stage, openCardKinds: open.map((row) => row.kind as ExceptionKind) });
   const { last, count } = await recorded(scope, jobId);
   if (!owner || owner === last) return null;
-  await appendEvent(scope, {
-    type: 'job.owner_set',
-    actor: JOB_OWNERS_ACTOR,
-    subjectId: jobId,
-    jobId,
-    payload: { owner, previous: last },
-    // The count makes a job that returns to an earlier owner a new event, and a retry of one the same.
-    idempotencyKey: `job.owner_set:${jobId}:${count + 1}`,
-    ...(at ? { occurredAt: at } : {}),
-  });
+  try {
+    await appendEvent(scope, {
+      type: 'job.owner_set',
+      actor: JOB_OWNERS_ACTOR,
+      subjectId: jobId,
+      jobId,
+      payload: { owner, previous: last },
+      // The count makes a job that returns to an earlier owner a new event, and a retry of one the same.
+      idempotencyKey: `job.owner_set:${jobId}:${count + 1}`,
+      ...(at ? { occurredAt: at } : {}),
+    });
+  } catch (error) {
+    // The other writer recorded this very change first, so the job is settled.
+    if (error instanceof DuplicateEventError) return null;
+    throw error;
+  }
   return owner;
 }

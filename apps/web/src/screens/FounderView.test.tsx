@@ -114,12 +114,12 @@ describe('the founder’s week', () => {
     view.week.untouched = { rate: 0.75, numerator: 3, denominator: 4, jobs: [door] };
     view.previousWeek.untouched = { rate: 0.5, numerator: 1, denominator: 2, jobs: [] };
     renderApp({ answers: { ...owner, ...answer('founderView', view) } });
-    const first = (await screen.findByText('Paid jobs nobody touched')).closest('.hs-kpi')!;
+    const first = (await screen.findByText('Fully paid jobs nobody touched')).closest('.hs-kpi')!;
     expect(first.parentElement!.firstElementChild).toBe(first);
     expect(first).toHaveTextContent('75%');
     expect(first).toHaveTextContent('3 of 4 · 25 points up');
-    await userEvent.click(screen.getByRole('button', { name: 'Show the 1 paid job nobody touched' }));
-    const list = screen.getByRole('list', { name: 'Show the 1 paid job nobody touched' });
+    await userEvent.click(screen.getByRole('button', { name: 'Show the 1 fully paid job nobody touched' }));
+    const list = screen.getByRole('list', { name: 'Show the 1 fully paid job nobody touched' });
     expect(within(list).getByRole('link', { name: 'Hang a door' })).toBeInTheDocument();
   });
 

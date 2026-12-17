@@ -395,6 +395,22 @@ share. The settings page's edits make it live, with both names in the setting's 
 someone other than the asker co-signs it and only while the setting still holds the value it
 replaces; otherwise it goes stale (`apps/api` `routes.test.ts`).
 
+## Job owners and the decision record (HAO-1117)
+
+Every live job has an owner on the event record: the skill its stage picks, the rules while that skill
+is not built, or a seat of people while a card only a person keeps is open on it (`jobOwner` in
+`@handy-os/contracts`). `recordJobOwner` writes `job.owner_set` when the owner changes; the worker
+sweeps live jobs every five minutes and reads each job's last owner by `jobId`. An owner is a record
+for Oversee and the 8am brief, not the contact lock, not a capability and not authority to charge or
+change anything: every action still passes `can` and the one-path rules.
+
+A rule-run piece of queued work is `rule.acted` with its skill and its own name as the reason, and the
+agent's choices are `agent.decided`. `ruleJobId` finds the job a piece of work is about, from the
+payload's `jobId` or the invoice, checkout, booking, claim, offer, extra work, assignment, case file,
+turn, exception, bridge call, document, quote version or home check it names, so Oversee reads rule
+actions by job. The founder's week counts a job when its invoice was paid in the week, and a card, a
+person taking the thread or a person's own reply counts only when it came before that payment.
+
 ## The house rules
 
 `readHouseRules` and `setHouseRule` in `business-policy.ts` read and write the business's house rules

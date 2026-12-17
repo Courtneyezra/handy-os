@@ -205,28 +205,37 @@ async function checkoutSteps(scope: BusinessScope, jobIds: readonly string[], en
 }
 
 /**
- * The jobs paid for in the window, and what touched each before the window's end: a card raised on
- * the job or on its conversation, a person taking the conversation, or a person's own reply. A job
- * with none of these was nobody's but the system's.
+ * The jobs fully paid for in the window (their invoice was paid in it), and what touched each before
+ * that payment: a card raised on the job or on its conversation, a person taking the conversation, or
+ * a person's own reply. A job with none of these was nobody's but the system's. The cutoff is each
+ * job's own payment, so what happens after it never changes a closed week.
  */
 async function paidTouches(scope: BusinessScope, window: DateWindow) {
   const paidRows = await scope.tx
-    .selectDistinct({ jobId: events.jobId })
+    .select({ jobId: events.jobId, at: sql<Date>`min(${events.occurredAt})` })
     .from(events)
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        eq(events.type, 'checkout.paid'),
+        eq(events.type, 'invoice.paid'),
         isNotNull(events.jobId),
         gte(events.occurredAt, window.start),
         lt(events.occurredAt, window.end),
       ),
-    );
-  const paid = paidRows.flatMap((row) => (row.jobId ? [row.jobId] : []));
+    )
+    .groupBy(events.jobId);
+  const cutoff = new Map(
+    paidRows.flatMap((row) => (row.jobId ? [[row.jobId, new Date(row.at)] as const] : [])),
+  );
+  const paid = [...cutoff.keys()];
   const touches = new Map<string, FounderWeek['touched'][number]['touches']>();
   if (!paid.length) return { paid, untouched: [] as string[], touches };
-  const touch = (jobId: string | null, entry: FounderWeek['touched'][number]['touches'][number]) => {
-    if (!jobId) return;
+  const touch = (
+    jobId: string | null,
+    at: Date,
+    entry: FounderWeek['touched'][number]['touches'][number],
+  ) => {
+    if (!jobId || at.getTime() >= (cutoff.get(jobId)?.getTime() ?? 0)) return;
     const have = touches.get(jobId) ?? [];
     if (!have.some((row) => row.by === entry.by && row.why === entry.why)) have.push(entry);
     touches.set(jobId, have);
@@ -248,7 +257,12 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
     jobId ?? (conversationId ? (jobOfConversation.get(conversationId) ?? null) : null);
 
   const cards = await scope.tx
-    .select({ jobId: exceptions.jobId, conversationId: exceptions.conversationId, kind: exceptions.kind })
+    .select({
+      jobId: exceptions.jobId,
+      conversationId: exceptions.conversationId,
+      kind: exceptions.kind,
+      at: exceptions.raisedAt,
+    })
     .from(exceptions)
     .where(
       and(
@@ -260,11 +274,13 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
         ),
       ),
     );
-  for (const card of cards) touch(jobOf(card.jobId, card.conversationId), { by: 'card', why: card.kind });
+  for (const card of cards)
+    touch(jobOf(card.jobId, card.conversationId), card.at, { by: 'card', why: card.kind });
 
   const people = await scope.tx
     .select({
       type: events.type,
+      at: events.occurredAt,
       jobId: events.jobId,
       subjectId: events.subjectId,
       conversationId: sql<string | null>`${events.payload}->>'conversationId'`,
@@ -299,7 +315,7 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
       ),
     );
   for (const row of people)
-    touch(jobOf(row.jobId, row.type === 'human.took_thread' ? row.subjectId : row.conversationId), {
+    touch(jobOf(row.jobId, row.type === 'human.took_thread' ? row.subjectId : row.conversationId), row.at, {
       by: 'person',
       why: row.type === 'human.took_thread' ? 'took_thread' : 'replied',
     });

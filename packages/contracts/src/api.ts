@@ -1941,10 +1941,10 @@ export const FounderWeek = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
   /**
-   * The share the Vision is judged by: of the jobs paid for in the week, those nobody touched. A job
-   * is touched by a card raised on it, or by a person taking its thread, at any time before the
-   * week's end: a card raised on it or its conversation, a person taking the conversation, or a
-   * person's own reply. `jobs` are the untouched ones.
+   * The share the Vision is judged by: of the jobs fully paid in the week (their invoice was paid in
+   * it), those nobody touched. A job is touched by a card raised on it or its conversation, a person
+   * taking the conversation, or a person's own reply, at any time before that payment. Closed weeks
+   * stay fixed because the cutoff is the job's own payment. `jobs` are the untouched ones.
    */
   untouched: Rate,
   /** The paid jobs that were touched, each with who touched it (a card, or a person) and why. */
