@@ -418,6 +418,8 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
       api.cancels += 1;
       return api.page;
     },
+    access: async () => api.page,
+    keepInPortal: async () => api.page,
     acceptExtraWork: async () => api.page,
     declineExtraWork: async () => api.page,
     concern: async () => api.page,

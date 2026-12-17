@@ -941,6 +941,12 @@ export const jobs = pgTable(
     stage: text('stage', { enum: JOB_STAGES }).notNull().default('enquiry'),
     /** The handyman's last tap: on my way, arrived, complete. Null until he sets off. */
     progressStep: text('progress_step', { enum: PROGRESS_STEPS }),
+    /**
+     * How to get in and where to park, as the customer wrote them on this job's booked page. Kept on
+     * the job, for this visit; the home's own words change only from the customer's private page.
+     */
+    visitAccessNotes: text('visit_access_notes'),
+    visitParkingNotes: text('visit_parking_notes'),
     complexity: text('complexity', { enum: JOB_COMPLEXITIES }),
     regulatedFlags: text('regulated_flags')
       .array()

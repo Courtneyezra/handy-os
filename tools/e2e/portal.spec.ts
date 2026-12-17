@@ -24,8 +24,10 @@ test('a homeowner pays, keeps the job in Your homes, opens it on the texted link
   const sheet = page.getByRole('dialog', { name: 'Book your visit' });
   await sheet.getByRole('button', { name: /^Pay £.*by card$/ }).click();
   await page.getByRole('button', { name: 'Pay with fake provider' }).click();
-  await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
-  await page.keyboard.press('Escape');
+  const booked = page.getByRole('dialog', { name: /^You’re booked/ });
+  await expect(booked).toBeVisible();
+  await booked.getByRole('button', { name: 'See my booking' }).tap();
+  await expect(booked).toBeHidden();
 
   const keep = page.getByRole('region', { name: 'Keep this job in Your homes' });
   await keep.scrollIntoViewIfNeeded();

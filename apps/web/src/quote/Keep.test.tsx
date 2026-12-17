@@ -82,6 +82,26 @@ describe('what the page says of the text', () => {
     expect(counted).not.toHaveBeenCalled();
   });
 
+  it('asks to recover by number, and keeps the tap, when no number can be trusted', async () => {
+    const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
+    await tap({ state: 'offer', delivery: 'no_number', joined: true });
+    expect(await screen.findByRole('alert')).toHaveTextContent('by your mobile number');
+    expect(screen.getByRole('button', { name: 'Keep this job' })).toBeInTheDocument();
+    expect(counted.mock.calls).toEqual([['portal_joined']]);
+  });
+
+  it('says nothing of delivery on a reload of a kept page, and offers the tap afresh after it was confirmed', async () => {
+    const keepInPortal = vi.fn().mockResolvedValue(booked({ portal: { state: 'kept', delivery: 'sent' } }));
+    const { rerender } = render(
+      <KeepJob view={booked({ portal: { state: 'kept' } })} client={asClient({ keepInPortal })} />,
+    );
+    expect(screen.getByRole('status')).not.toHaveTextContent('We have texted');
+    expect(screen.getByRole('status')).not.toHaveTextContent('We are sending');
+    rerender(<KeepJob view={booked({ portal: { state: 'offer' } })} client={asClient({ keepInPortal })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Keep this job' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('We have texted a private link');
+  });
+
   it('follows a fresh page that no longer offers or keeps the job', async () => {
     const keepInPortal = vi.fn().mockResolvedValue(booked({ portal: { state: 'kept', delivery: 'sent' } }));
     const { rerender, container } = render(

@@ -28,8 +28,8 @@ export const PortalJob = z.object({
   /** Each job opens on its own quote link, as it always has. */
   quotePath: z.string().nullable(),
   invoice: z.object({ number: z.number().int(), totalPence: pence, url: z.string().nullable() }).nullable(),
-  /** Finished-work photos, once the job is done and they are served. */
-  photos: z.array(z.object({ url: z.string() })),
+  /** How many finished-work photos there are; each job's own read serves them (`myPortalPhotos`). */
+  photoCount: z.number().int().nonnegative(),
   createdAt: at,
 });
 export type PortalJob = z.infer<typeof PortalJob>;
@@ -41,6 +41,13 @@ export const PortalHome = z.object({
   parkingNotes: z.string().nullable(),
   /** The words are this customer's to change; where Handy wrote them they are Handy's. */
   editable: z.boolean(),
+  /**
+   * What they left for a visit on a booked page, where it differs from the words kept for the home: it
+   * is used for that visit only, until they confirm it here for every visit.
+   */
+  fromBooking: z
+    .object({ accessNotes: z.string().nullable(), parkingNotes: z.string().nullable() })
+    .nullable(),
 });
 export type PortalHome = z.infer<typeof PortalHome>;
 
@@ -57,6 +64,9 @@ export const MyPortalView = z.object({
 });
 export type MyPortalView = z.infer<typeof MyPortalView>;
 
+export const PortalPhotos = z.object({ photos: z.array(z.object({ url: z.string() })) });
+export type PortalPhotos = z.infer<typeof PortalPhotos>;
+
 export const PortalDoneView = z.object({ ok: z.literal(true) });
 
 /** The most characters a customer's own getting-in or parking note may hold. */
@@ -71,6 +81,11 @@ export type QuoteAccessRequest = z.infer<typeof QuoteAccessRequest>;
 
 export const PORTAL_ROUTES = {
   myPortal: { path: '/v1/landlord/portal', anyOf: ['portal.use_own'], response: MyPortalView },
+  myPortalPhotos: {
+    path: '/v1/landlord/portal/jobs/:jobId/photos',
+    anyOf: ['portal.use_own'],
+    response: PortalPhotos,
+  },
   myPortalAccess: {
     path: '/v1/landlord/portal/homes/:propertyId/access',
     method: 'POST',

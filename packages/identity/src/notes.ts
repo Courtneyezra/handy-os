@@ -8,7 +8,7 @@ import type { Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 
-const { events, notes, parties, properties } = schema;
+const { events, jobs, notes, parties, properties } = schema;
 
 /** Exactly one of the two, as the row's own check requires. */
 export type NoteSubject = { partyId: string } | { propertyId: string };
@@ -205,7 +205,12 @@ export async function clearDoorNotesWrittenBy(
   await lockSubject(scope, { propertyId: input.propertyId });
   const author = await doorNotesAuthor(scope, input.propertyId);
   if (!author || !input.authors.includes(author as Actor)) return false;
-  await setAccessNotes(scope, { propertyId: input.propertyId, accessNotes: '', parkingNotes: '', by: input.by });
+  await setAccessNotes(scope, {
+    propertyId: input.propertyId,
+    accessNotes: '',
+    parkingNotes: '',
+    by: input.by,
+  });
   return true;
 }
 
@@ -222,5 +227,45 @@ export async function setCustomerDoorNotes(
     accessNotes: input.accessNotes,
     parkingNotes: input.parkingNotes,
     by: input.customer,
+  });
+}
+
+/** The words the customer left for this job's visit, or null where none were written. */
+export async function jobDoorNotes(scope: BusinessScope, jobId: string): Promise<DoorNotes | null> {
+  const [job] = await scope.tx
+    .select({ accessNotes: jobs.visitAccessNotes, parkingNotes: jobs.visitParkingNotes })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return job && (job.accessNotes !== null || job.parkingNotes !== null) ? job : null;
+}
+
+/**
+ * The customer's words for this job's visit, written from its booked page. They stay on the job: the
+ * home's own words change only from the customer's private page, which asks them to confirm.
+ */
+export async function setJobDoorNotes(
+  scope: BusinessScope,
+  input: { jobId: string; accessNotes: string; parkingNotes: string; by: Actor },
+): Promise<void> {
+  const next = {
+    visitAccessNotes: input.accessNotes.trim() || null,
+    visitParkingNotes: input.parkingNotes.trim() || null,
+  };
+  const where = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+  const [held] = await scope.tx
+    .select({ a: jobs.visitAccessNotes, p: jobs.visitParkingNotes })
+    .from(jobs)
+    .where(where)
+    .for('update');
+  if (!held) throw new NoteSubjectNotFoundError();
+  if (held.a === next.visitAccessNotes && held.p === next.visitParkingNotes) return;
+  await scope.tx.update(jobs).set(next).where(where);
+  await appendEvent(scope, {
+    type: 'job.access_noted',
+    actor: input.by,
+    subjectId: input.jobId,
+    payload: {},
+    idempotencyKey: `job.access_noted:${input.jobId}:${randomUUID()}`,
+    jobId: input.jobId,
   });
 }

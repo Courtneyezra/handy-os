@@ -314,14 +314,12 @@ import {
   recordedServiceOptions,
 } from '@handy-os/quoting';
 import {
-  customerDoorNotes,
-  DoorNotesNotTheirsError,
+  jobDoorNotes,
   keepJobInPortal,
   restorePortalLink,
-  NoteSubjectNotFoundError,
   PortalRefusedError,
   portalStandingOfJob,
-  setCustomerDoorNotes,
+  setJobDoorNotes,
   type DoorNotes,
   landlordOwnJobOf,
   accessTenantOf,
@@ -361,7 +359,7 @@ import {
   priorityWithheldOn,
   planHomeVisits,
 } from '@handy-os/scheduling';
-import { and, asc, eq, isNull, sql, TransactionRollbackError } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql, TransactionRollbackError } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
 import {
   answersOf,
@@ -1392,7 +1390,7 @@ async function pageOf(
   const portal = paid ? await portalStandingOfJob(scope, standing.jobId, now) : null;
   return {
     ...body,
-    ...(doorNotes ? { access: doorNotes.notes } : {}),
+    ...(doorNotes ? { access: doorNotes } : {}),
     ...(portal ? { portal: { state: portal } } : {}),
     ...(body.serviceAddress && express.addressSearch
       ? { serviceAddress: { ...body.serviceAddress, search: true as const } }
@@ -1423,24 +1421,50 @@ async function pageOf(
 }
 
 /**
- * The door notes of the job's home where the customer's link may ask for them: a job still to be
- * done, with a home on record, whose notes are the customer's to write (`customerDoorNotes`).
+ * The words the customer left for this job's visit, where its link may ask for them: a job still to
+ * be done. They are the job's, not the home's: the home's own words change only from the customer's
+ * private page, which asks them to confirm.
  */
-async function doorNotesOf(
-  scope: BusinessScope,
-  standing: Standing,
-): Promise<{ propertyId: string; notes: DoorNotes } | null> {
+async function doorNotesOf(scope: BusinessScope, standing: Standing): Promise<DoorNotes | null> {
   if ((ENDED_JOB_STAGES as readonly string[]).includes(standing.stage)) return null;
-  const [job] = await scope.tx
-    .select({ propertyId: schema.jobs.propertyId })
-    .from(schema.jobs)
-    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, standing.jobId)));
-  if (!job?.propertyId) return null;
-  const notes = await customerDoorNotes(scope, {
-    propertyId: job.propertyId,
-    customer: partyActor(standing.customerPartyId),
-  });
-  return notes ? { propertyId: job.propertyId, notes } : null;
+  return (await jobDoorNotes(scope, standing.jobId)) ?? { accessNotes: null, parkingNotes: null };
+}
+
+/**
+ * The number a first private link may go to: the customer's only live number, or, where they hold
+ * several, the one the job's own messages came from. Null where that is not certain: the link then
+ * is not sent, and they ask for it by number.
+ */
+async function jobNumberOf(scope: BusinessScope, jobId: string, partyId: string): Promise<string | null> {
+  const { partyIdentifiers, turns } = schema;
+  const live = await scope.tx
+    .select({ id: partyIdentifiers.id, value: partyIdentifiers.value })
+    .from(partyIdentifiers)
+    .where(
+      and(
+        eq(partyIdentifiers.businessId, scope.businessId),
+        eq(partyIdentifiers.partyId, partyId),
+        eq(partyIdentifiers.kind, 'phone_e164'),
+        isNull(partyIdentifiers.erasedAt),
+      ),
+    );
+  if (live.length === 1) return live[0]!.value;
+  if (live.length === 0) return null;
+  const heard = await scope.tx
+    .selectDistinct({ id: turns.partyIdentifierId })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.jobId, jobId),
+        eq(turns.direction, 'inbound'),
+        inArray(
+          turns.partyIdentifierId,
+          live.map((row) => row.id),
+        ),
+      ),
+    );
+  return heard.length === 1 ? (live.find((row) => row.id === heard[0]!.id)?.value ?? null) : null;
 }
 
 /** Whether the customer was placed on the standard half of the tailoring test, whose page does not change. */
@@ -3960,24 +3984,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const standing = await standingOf(scope, token);
         if (!standing) return null;
         const page = await pageOf(scope, standing, now, false, apiBase, payable, choices, express(token));
-        const home = page.access ? await doorNotesOf(scope, standing) : null;
-        if (!home) return { refused: 'not_available' };
-        try {
-          await setCustomerDoorNotes(scope, {
-            propertyId: home.propertyId,
-            ...parsed.data,
-            customer: partyActor(standing.customerPartyId),
-          });
-        } catch (error) {
-          if (error instanceof DoorNotesNotTheirsError || error instanceof NoteSubjectNotFoundError)
-            return { refused: 'not_available' };
-          throw error;
-        }
-        // The page read before the write, with the notes as they now stand.
-        const saved = await doorNotesOf(scope, standing);
-        const after = { ...page };
-        if (saved) after.access = saved.notes;
-        else delete after.access;
+        if (!page.access) return { refused: 'not_available' };
+        await setJobDoorNotes(scope, {
+          jobId: standing.jobId,
+          ...parsed.data,
+          by: partyActor(standing.customerPartyId),
+        });
+        // The page read before the write, with the words as they now stand.
+        const after = { ...page, access: (await doorNotesOf(scope, standing)) ?? page.access };
         return { page: after };
       },
     );
@@ -4000,6 +4014,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       issuedHash: string;
       partyId: string;
       url: string | null;
+      toPhone: string | null;
       joined: boolean;
     };
     const kept = await inBusinessOf(
@@ -4023,6 +4038,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               issuedHash: made.link.issuedHash,
               partyId: made.partyId,
               url: await landlordFormUrl(scope, made.link.token, deps.webBaseUrl),
+              toPhone: await jobNumberOf(scope, standing.jobId, standing.customerPartyId),
             },
           };
         } catch (error) {
@@ -4037,15 +4053,16 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // The page says a text went out only when the gate confirms it. Handed on or unknown, the link stays
     // and the page says so; a text that did not go drops the link, so asking by number is not held back
     // by a link nobody received (the hourly limit still counts the attempt).
-    let delivery: 'sent' | 'unconfirmed' | 'failed' | null = null;
+    let delivery: 'sent' | 'unconfirmed' | 'failed' | 'no_number' | null = null;
     if (kept.made) {
-      let outcome: 'sent' | 'unconfirmed' | 'failed' = 'failed';
+      let outcome: 'sent' | 'unconfirmed' | 'failed' | 'no_number' = 'failed';
       try {
-        if (kept.made.url && deps.notices) {
+        if (!kept.made.toPhone) outcome = 'no_number';
+        else if (kept.made.url && deps.notices) {
           const result = await sendLandlordLink(
             deps.db,
             { businessId },
-            { partyId: kept.made.partyId, url: kept.made.url, homeowner: true },
+            { partyId: kept.made.partyId, url: kept.made.url, homeowner: true, toPhone: kept.made.toPhone },
             { ...deps.notices, whatsappInWindow: true },
           );
           outcome =
@@ -4056,10 +4073,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
                 : 'failed';
         }
       } catch (error) {
+        // A call that threw may still have gone out: the link stays, and the page says it is not confirmed.
         deps.onError?.(error, 'quotes/portal');
+        outcome = 'unconfirmed';
       }
       delivery = outcome;
-      if (outcome === 'failed')
+      if (outcome === 'failed' || outcome === 'no_number')
         await withBusiness(deps.db, { businessId }, (scope) =>
           restorePortalLink(scope, {
             accountId: kept.made!.accountId,

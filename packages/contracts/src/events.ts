@@ -604,6 +604,8 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ visitId: id, jobId: id }),
   },
   'objective.created': { subject: 'objectives', version: 1, payload: none },
+  /** The customer wrote how to get in and park for this job's visit: the words are on the job row. */
+  'job.access_noted': { subject: 'jobs', version: 1, payload: none },
   'job.created': {
     subject: 'jobs',
     version: 1,

@@ -33,7 +33,7 @@ const view: MyPortalView = {
       paidPence: 4500,
       quotePath: '/quote/abc',
       invoice: null,
-      photos: [],
+      photoCount: 0,
       createdAt: '2026-10-01T09:00:00.000Z',
     },
   ],
@@ -44,6 +44,7 @@ const view: MyPortalView = {
       accessNotes: 'Side gate is open',
       parkingNotes: null,
       editable: true,
+      fromBooking: null,
     },
   ],
 };
@@ -56,7 +57,8 @@ const linked = (): Answers => ({
 });
 
 function open(at: string, extra: Answers = {}, held: MyPortalView = view) {
-  const api = fakeApi({ ...linked(), ...extra });
+  const answers: Answers = { ...linked(), ...extra };
+  const api = fakeApi(answers);
   const location = memoryLocation({ path: at, record: true });
   render(
     <Router hook={location.hook}>
@@ -67,7 +69,7 @@ function open(at: string, extra: Answers = {}, held: MyPortalView = view) {
       />
     </Router>,
   );
-  return { calls: api.calls, path: () => location.history?.at(-1) };
+  return { calls: api.calls, answers, path: () => location.history?.at(-1) };
 }
 
 describe('a homeowner’s private link', () => {
@@ -147,6 +149,59 @@ describe('a homeowner’s private link', () => {
     expect(await screen.findByRole('textbox', { name: 'Getting in' })).toHaveValue('Key safe by the porch');
     expect(screen.getByRole('textbox', { name: 'Parking' })).toHaveValue('Front drive');
     expect(calls.filter((call) => call.path === API_ROUTES.myPortal.path)).toHaveLength(reads);
+  });
+
+  it('takes a page that was read off the screen when a later read is refused as forbidden', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { answers } = open(`/landlord/${TOKEN}`);
+    expect(await screen.findByRole('heading', { name: 'Hello Marguerite' })).toBeInTheDocument();
+    answers[API_ROUTES.myPortal.path] = refusal(403, 'forbidden');
+    // The page's own half-minute read.
+    await vi.advanceTimersByTimeAsync(31_000);
+    vi.useRealTimers();
+    expect(await screen.findByText('Your private page has closed')).toBeInTheDocument();
+    expect(screen.queryByText('Fix the dripping kitchen tap')).not.toBeInTheDocument();
+  });
+
+  it('offers the words left on a booked page for confirmation, and says they were for one visit', async () => {
+    const withWords: MyPortalView = {
+      ...view,
+      homes: [
+        {
+          ...view.homes[0]!,
+          accessNotes: null,
+          fromBooking: { accessNotes: 'Key under the pot', parkingNotes: 'Drive' },
+        },
+      ],
+    };
+    open('/my-homes/home', answer('myPortal', withWords), withWords);
+    expect(await screen.findByRole('note')).toHaveTextContent('for that visit only');
+    expect(screen.getByRole('textbox', { name: 'Getting in' })).toHaveValue('Key under the pot');
+    expect(screen.getByRole('textbox', { name: 'Parking' })).toHaveValue('Drive');
+  });
+
+  it('reads a job’s photos only while the Jobs history is on screen', async () => {
+    const done: MyPortalView = {
+      ...view,
+      next: null,
+      jobs: [{ ...view.jobs[0]!, state: 'done', photoCount: 2 }],
+    };
+    const photosPath = API_ROUTES.myPortalPhotos.path.replace(':jobId', JOB);
+    const { calls } = open(
+      '/my-homes',
+      {
+        ...answer('myPortal', done),
+        [photosPath]: { photos: [{ url: '/p/1.jpg' }, { url: '/p/2.jpg' }] },
+      },
+      done,
+    );
+    expect(await screen.findByRole('heading', { name: 'No visit booked' })).toBeInTheDocument();
+    expect(calls.filter((call) => call.path === photosPath)).toHaveLength(0);
+    await userEvent.click(
+      within(screen.getByRole('navigation', { name: 'Your homes' })).getByRole('link', { name: 'Jobs' }),
+    );
+    expect(await screen.findAllByRole('img', { name: 'Finished work' })).toHaveLength(2);
+    expect(calls.filter((call) => call.path === photosPath)).toHaveLength(1);
   });
 
   it('counts a visit once the page has opened, and not when the read is refused', async () => {

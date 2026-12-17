@@ -14,6 +14,8 @@ import './keep.css';
 
 const COULD_NOT_KEEP = 'We could not do that just now. Please try again.';
 const COULD_NOT_TEXT = 'We could not text your link just now. Please try again in a moment.';
+const NO_NUMBER =
+  'We could not tell which number to text. Ask for your private link by your mobile number on Your homes.';
 const COULD_NOT_SAVE = 'We could not save that. Please try again.';
 const NOT_HERE = 'We could not save that here. Please message us instead.';
 
@@ -29,12 +31,16 @@ export function KeepJob({
 }) {
   const current = view.portal?.state;
   const [state, setState] = useState(current);
-  const [delivery, setDelivery] = useState<'sent' | 'unconfirmed'>('sent');
+  // What the tap's own answer said; a page that is only read again says nothing of delivery.
+  const [delivery, setDelivery] = useState<'sent' | 'unconfirmed' | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const heading = useId();
   // The page's own word wins whenever it changes; the tap's answer holds only until the page is read again.
-  useEffect(() => setState(current), [current]);
+  useEffect(() => {
+    setState(current);
+    if (current !== 'kept') setDelivery(null);
+  }, [current]);
   if (view.state !== 'accepted' || !client.keepInPortal || !current) return null;
 
   const keep = async () => {
@@ -47,6 +53,10 @@ export function KeepJob({
       if (page.portal?.joined) trackPortal('portal_joined');
       if (page.portal?.delivery === 'failed') {
         setProblem(COULD_NOT_TEXT);
+        return;
+      }
+      if (page.portal?.delivery === 'no_number') {
+        setProblem(NO_NUMBER);
         return;
       }
       setDelivery(page.portal?.delivery === 'sent' ? 'sent' : 'unconfirmed');
@@ -67,8 +77,10 @@ export function KeepJob({
       {kept ? (
         <p role="status">
           {delivery === 'sent'
-            ? 'We have texted a private link to the number you booked with.'
-            : 'We are sending a private link to the number you booked with. If it has not arrived in a few minutes, ask for a new one by number.'}{' '}
+            ? 'We have texted a private link to the number you booked with. '
+            : delivery === 'unconfirmed'
+              ? 'We are sending a private link to the number you booked with. If it has not arrived in a few minutes, ask for a new one by number. '
+              : ''}
           It works for 30 days, and you can ask for a new one by number any time.
         </p>
       ) : (
@@ -92,10 +104,9 @@ export function KeepJob({
 }
 
 /**
- * The ask once a customer has paid: how to get in and where to park. What they write is saved on the
- * home's record, which the handyman's job sheet reads, so it is asked once for every visit there.
- * The API decides whether the page may ask (`access` on the view): where the home's words are someone
- * else's, nothing is shown.
+ * The ask once a customer has paid: how to get in and where to park. What they write is saved for this
+ * visit only, which the handyman's job sheet reads; the home's own words change only when they confirm
+ * them in Your homes. The API decides whether the page may ask (`access` on the view).
  */
 export function GettingIn({
   view,
@@ -134,7 +145,7 @@ export function GettingIn({
     return (
       <section className="kp" aria-labelledby={`${ids}-title`}>
         <h2 id={`${ids}-title`}>Getting in and parking</h2>
-        <p role="status">Saved for every visit to this home.</p>
+        <p role="status">Saved for this visit. Confirm it in Your homes to use it every time.</p>
         <dl className="kp-words">
           {current.accessNotes && (
             <div>
@@ -188,7 +199,10 @@ export function GettingIn({
   return (
     <form className="kp" noValidate aria-labelledby={`${ids}-title`} onSubmit={(event) => void save(event)}>
       <h2 id={`${ids}-title`}>Getting in and parking</h2>
-      <p>Keys, a gate code, where {who} can park. Saved for every visit to this home.</p>
+      <p>
+        Keys, a gate code, where {who} can park. Saved for this visit. Confirm it in Your homes to use it
+        every time.
+      </p>
       <label htmlFor={`${ids}-access`}>
         Getting in<span> (optional)</span>
       </label>

@@ -11,13 +11,14 @@ import {
   type JobStage,
   type MyPortalView,
   type PortalJob,
+  type PortalPhotos,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { addressLine, customerDoorNotes } from '@handy-os/identity';
-import { invoicePdfTokenOfJob } from '@handy-os/money';
+import { businessOfInvoicePdfToken } from '@handy-os/money';
 import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { ukDay } from '@handy-os/scheduling';
-import { and, asc, desc, eq, exists, inArray, isNull, notInArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, notInArray, or } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { customerVisit } from '../quote-page';
 
@@ -36,9 +37,8 @@ const {
 } = schema;
 
 const BEFORE_PAYING = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
-/** Finished jobs whose photos are signed on one read, newest first, and the photos of each: the page is read every half minute. */
-const PHOTO_JOBS = 12;
-const PHOTOS_PER_JOB = 6;
+/** The most photos one job's own read signs. */
+const PHOTOS_PER_JOB = 12;
 /** Jobs that never became work: kept in history only when something was paid for them. */
 const CANCELLED = ['cancelled', 'not_serviceable'];
 
@@ -91,13 +91,84 @@ async function homeOf(
     .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, propertyId)));
   if (!home) return null;
   const words = await customerDoorNotes(scope, { propertyId, customer: partyActor(partyId) });
+  // The newest words they left for a visit here, offered for confirmation while they differ from the home's.
+  const [visit] = await scope.tx
+    .select({ accessNotes: jobs.visitAccessNotes, parkingNotes: jobs.visitParkingNotes })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.customerPartyId, partyId),
+        eq(jobs.propertyId, propertyId),
+        or(isNotNull(jobs.visitAccessNotes), isNotNull(jobs.visitParkingNotes)),
+      ),
+    )
+    .orderBy(desc(jobs.createdAt), desc(jobs.id))
+    .limit(1);
+  const differs =
+    visit &&
+    (visit.accessNotes !== (words?.accessNotes ?? null) ||
+      visit.parkingNotes !== (words?.parkingNotes ?? null));
   return {
     propertyId,
     address: addressLine(home.address, home.postcode),
     accessNotes: words?.accessNotes ?? null,
     parkingNotes: words?.parkingNotes ?? null,
     editable: words !== null,
+    fromBooking: differs ? visit : null,
   };
+}
+
+/**
+ * The finished-work photos of one job of this customer, signed for this read. Null for a job that is not
+ * theirs, or not finished.
+ */
+export async function myPortalPhotos(
+  scope: BusinessScope,
+  partyId: string,
+  jobId: string,
+  store: ObjectStore,
+  requestUrl: string,
+): Promise<PortalPhotos | null> {
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage, progressStep: jobs.progressStep })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.id, jobId),
+        eq(jobs.customerPartyId, partyId),
+        isNull(jobs.tenantPartyId),
+      ),
+    );
+  if (
+    !job ||
+    CANCELLED.includes(job.stage) ||
+    customerVisit(job.stage as JobStage, job.progressStep) !== 'done'
+  )
+    return null;
+  const files = await scope.tx
+    .select({ storageKey: documents.storageKey, durability: documents.durability })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, jobId),
+        eq(documents.kind, 'after'),
+        isNull(documents.erasedAt),
+      ),
+    )
+    .orderBy(asc(documents.createdAt), asc(documents.id))
+    .limit(PHOTOS_PER_JOB);
+  const photos: PortalPhotos['photos'] = [];
+  for (const file of files) {
+    const signed = await signDocumentRead(store, {
+      storageKey: file.storageKey,
+      durability: file.durability as 'stored' | 'local_only',
+    });
+    if (signed) photos.push({ url: absoluteObjectUrl(requestUrl, signed) });
+  }
+  return { photos };
 }
 
 export async function myPortal(
@@ -202,24 +273,47 @@ export async function myPortal(
   const isDone = (job: (typeof rows)[number]['job']) =>
     !CANCELLED.includes(job.stage) && customerVisit(job.stage as JobStage, job.progressStep) === 'done';
   const doneIds = rows.filter(({ job }) => isDone(job)).map(({ job }) => job.id);
-  const finishedFiles = doneIds.length
+  const photoRows = doneIds.length
     ? await scope.tx
-        .select({
-          jobId: documents.jobId,
-          storageKey: documents.storageKey,
-          durability: documents.durability,
-        })
+        .select({ jobId: documents.jobId, count: count() })
         .from(documents)
         .where(
           and(
             eq(documents.businessId, scope.businessId),
-            inArray(documents.jobId, doneIds.slice(0, PHOTO_JOBS)),
+            inArray(documents.jobId, doneIds),
             eq(documents.kind, 'after'),
             isNull(documents.erasedAt),
           ),
         )
+        .groupBy(documents.jobId)
+    : [];
+  const photoCountOf = new Map(photoRows.map((row) => [row.jobId, row.count]));
+
+  // One read for every invoice PDF: the oldest document of each job, as `invoicePdfTokenOfJob` reads it.
+  const pdfRows = doneIds.length
+    ? await scope.tx
+        .select({ jobId: documents.jobId, storageKey: documents.storageKey })
+        .from(documents)
+        .where(
+          and(
+            eq(documents.businessId, scope.businessId),
+            inArray(documents.jobId, doneIds),
+            eq(documents.kind, 'invoice_pdf'),
+          ),
+        )
         .orderBy(asc(documents.createdAt), asc(documents.id))
     : [];
+  const pdfTokenOf = new Map<string, string>();
+  for (const row of pdfRows) {
+    const token = row.storageKey.match(/^invoice-pdf\/(.+)\.pdf$/)?.[1];
+    if (
+      row.jobId &&
+      token &&
+      !pdfTokenOf.has(row.jobId) &&
+      businessOfInvoicePdfToken(token) === scope.businessId
+    )
+      pdfTokenOf.set(row.jobId, token);
+  }
 
   const linkRows = kept.length
     ? await scope.tx
@@ -256,15 +350,7 @@ export async function myPortal(
     const booked = cancelled ? undefined : bookedOf.get(job.id);
     const token = tokenOf.get(job.id);
     const invoice = done ? (invoiceOf.get(job.id) ?? null) : null;
-    const invoiceToken = invoice ? await invoicePdfTokenOfJob(scope, job.id) : null;
-    const photos: PortalJob['photos'] = [];
-    for (const file of finishedFiles.filter((f) => f.jobId === job.id).slice(0, PHOTOS_PER_JOB)) {
-      const signed = await signDocumentRead(store, {
-        storageKey: file.storageKey,
-        durability: file.durability as 'stored' | 'local_only',
-      });
-      if (signed) photos.push({ url: absoluteObjectUrl(requestUrl, signed) });
-    }
+    const invoiceToken = invoice ? (pdfTokenOf.get(job.id) ?? null) : null;
     list.push({
       jobId: job.id,
       title,
@@ -281,7 +367,7 @@ export async function myPortal(
             url: invoiceToken ? absoluteObjectUrl(requestUrl, invoicePdfPath(invoiceToken)) : null,
           }
         : null,
-      photos,
+      photoCount: done ? (photoCountOf.get(job.id) ?? 0) : 0,
       createdAt: job.createdAt.toISOString(),
     });
   }

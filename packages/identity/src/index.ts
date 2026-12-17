@@ -160,6 +160,8 @@ export {
   clearDoorNotesWrittenBy,
   customerDoorNotes,
   setCustomerDoorNotes,
+  setJobDoorNotes,
+  jobDoorNotes,
   DoorNotesNotTheirsError,
   type DoorNotes,
   type Note,

@@ -115,6 +115,8 @@ export async function loadJobs(
       postcode: properties.postcode,
       accessNotes: properties.accessNotes,
       parkingNotes: properties.parkingNotes,
+      visitAccessNotes: jobs.visitAccessNotes,
+      visitParkingNotes: jobs.visitParkingNotes,
     })
     .from(jobs)
     .innerJoin(
@@ -216,8 +218,9 @@ export async function loadJobs(
       scopeLines,
       materials,
       address,
-      accessNotes: text(row.accessNotes),
-      parkingNotes: text(row.parkingNotes),
+      // What the customer left for this visit comes before the home's standing words.
+      accessNotes: text(row.visitAccessNotes ?? row.accessNotes),
+      parkingNotes: text(row.visitParkingNotes ?? row.parkingNotes),
     });
   }
   return records;

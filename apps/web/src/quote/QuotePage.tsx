@@ -843,11 +843,14 @@ function Tracker({
   quote,
   booking,
   client,
+  prompts,
 }: {
   view: QuotePageView;
   quote: Quote;
   booking: NonNullable<QuotePageView['booking']> & { slot: DiarySlot };
   client: QuoteClient;
+  /** False where the page's router already draws the getting-in and keep prompts. */
+  prompts: boolean;
 }) {
   const now = useNow(60_000);
   const visit = view.visit ?? 'booked';

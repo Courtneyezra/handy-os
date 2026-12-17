@@ -32,7 +32,14 @@ import {
   PortalRefusedError,
   restorePortalLink,
 } from './portal';
-import { clearDoorNotesWrittenBy, customerDoorNotes, setAccessNotes, setCustomerDoorNotes } from './notes';
+import {
+  clearDoorNotesWrittenBy,
+  customerDoorNotes,
+  jobDoorNotes,
+  setAccessNotes,
+  setCustomerDoorNotes,
+  setJobDoorNotes,
+} from './notes';
 import { loadPrincipal } from './roles';
 
 const by = systemActor('test');
@@ -346,6 +353,48 @@ describe('the getting-in words on a home', () => {
       });
       expect(await clearDoorNotesWrittenBy(scope, { propertyId, authors: [customer], by })).toBe(false);
       expect(await customerDoorNotes(scope, { propertyId, customer })).toBeNull();
+    });
+  });
+});
+
+describe('the words left for one visit', () => {
+  it('stay on the job: the home is untouched, an unchanged save records nothing, and a blank clears', async () => {
+    await withBusiness(t.db, first, async (scope) => {
+      const { partyId, jobId } = await aJob(scope, '790');
+      const customer = partyActor(partyId);
+      expect(await jobDoorNotes(scope, jobId)).toBeNull();
+      const noted = async () =>
+        (
+          await scope.tx
+            .select({ id: schema.events.id })
+            .from(schema.events)
+            .where(
+              and(
+                eq(schema.events.businessId, scope.businessId),
+                eq(schema.events.subjectId, jobId),
+                eq(schema.events.type, 'job.access_noted'),
+              ),
+            )
+        ).length;
+      await setJobDoorNotes(scope, { jobId, accessNotes: ' Side gate ', parkingNotes: '', by: customer });
+      expect(await jobDoorNotes(scope, jobId)).toEqual({ accessNotes: 'Side gate', parkingNotes: null });
+      expect(await noted()).toBe(1);
+      await setJobDoorNotes(scope, { jobId, accessNotes: 'Side gate', parkingNotes: '', by: customer });
+      expect(await noted()).toBe(1);
+      const [home] = await scope.tx
+        .select({ words: schema.properties.accessNotes })
+        .from(schema.jobs)
+        .innerJoin(
+          schema.properties,
+          and(
+            eq(schema.properties.businessId, schema.jobs.businessId),
+            eq(schema.properties.id, schema.jobs.propertyId),
+          ),
+        )
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      expect(home!.words).toBeNull();
+      await setJobDoorNotes(scope, { jobId, accessNotes: '', parkingNotes: '', by: customer });
+      expect(await jobDoorNotes(scope, jobId)).toBeNull();
     });
   });
 });

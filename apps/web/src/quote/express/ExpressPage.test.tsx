@@ -2767,6 +2767,28 @@ describe('booked', () => {
     expect(await screen.findByRole('region', { name: "You're booked" })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  // Intent: the booked sheet and the tracker are one render, and each prompt is drawn once, by one owner.
+  it('draws the getting-in and keep prompts once, with no WhatsApp fallback where the form is offered', async () => {
+    show(
+      expressView({
+        ...ACCEPTED,
+        portal: { state: 'offer' },
+        access: { accessNotes: null, parkingNotes: null },
+      }),
+    );
+    expect(await screen.findByRole('region', { name: "You're booked" })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { name: 'Getting in and parking' })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { name: 'Keep this job in Your homes' })).toHaveLength(1);
+    expect(screen.queryByText(/Two quick things for the day/)).not.toBeInTheDocument();
+  });
+
+  it('falls back to a WhatsApp reply for the day’s details where no form is offered', async () => {
+    show(expressView({ ...ACCEPTED }));
+    expect(await screen.findByRole('region', { name: "You're booked" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Two quick things for the day/)).toHaveLength(1);
+    expect(screen.queryByRole('heading', { name: 'Getting in and parking' })).not.toBeInTheDocument();
+  });
 });
 
 // Intent: payment needs only a full postcode, so the booked page asks for the address first. A

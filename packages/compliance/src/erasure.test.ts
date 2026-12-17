@@ -3,7 +3,7 @@ import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
-import { setPayerName } from '@handy-os/identity';
+import { setJobDoorNotes, setPayerName } from '@handy-os/identity';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -738,6 +738,7 @@ describe("the customer's words on the job's own records", () => {
     assumption: 'Odalys will clear the cupboard first',
     reason: 'He left mud on my hall carpet and I am not happy',
     accessNotes: 'Key safe by the side gate, code from Odalys',
+    visitAccess: 'Gate code 4471, Odalys will be upstairs',
     explanation: 'Odalys, this covers the dripping tap under your stairs.',
     clarification: 'Spoke to Odalys, the stopcock is behind her washing machine.',
     question: 'Is the stopcock the one Odalys showed in her video?',
@@ -879,6 +880,15 @@ describe("the customer's words on the job's own records", () => {
         jobId: history.jobId,
       });
     });
+    // What she left for this visit on the booked page.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setJobDoorNotes(scope, {
+        jobId: history.jobId,
+        accessNotes: WORDS.visitAccess,
+        parkingNotes: '',
+        by: partyActor(history.partyId),
+      }),
+    );
     return { files, history, by, completionId, versionId: draft.versionId, objectiveId: job!.objective_id };
   }
 

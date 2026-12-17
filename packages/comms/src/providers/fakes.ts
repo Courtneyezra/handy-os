@@ -22,6 +22,8 @@ export interface FakeMessagingProvider extends MessagingProvider {
   >;
   /** Refuse the next sends on a channel to a number with a provider error code (null: no code at all). */
   failNext(channel: 'whatsapp' | 'sms', to: string, code: number | null): void;
+  /** Time out the next sends on a channel to a number: the provider may or may not have taken them. */
+  loseNext(channel: 'whatsapp' | 'sms', to: string): void;
   /** Accept sends on a channel to a number again after `failNext` refused them. */
   recover(channel: 'whatsapp' | 'sms', to: string): void;
   /**
@@ -48,8 +50,10 @@ export function createFakeMessagingProvider(
   const paced: number[] = [];
   const typing: Array<{ to: string; messageId: string }> = [];
   let n = 0;
+  const lost = new Set<string>();
   const refuse = (channel: string, to: string) => {
     const key = `${channel}:${to}`;
+    if (lost.has(key)) throw new ProviderSendError(`fake ${channel} timed out`, null, 408);
     if (!failures.has(key)) return;
     const code = failures.get(key) ?? null;
     throw new ProviderSendError(`fake ${channel} refused (${code ?? 'no code'})`, code, 400);
@@ -67,7 +71,11 @@ export function createFakeMessagingProvider(
       paced.push(ms);
     },
     failNext: (channel, to, code) => void failures.set(`${channel}:${to}`, code),
-    recover: (channel, to) => void failures.delete(`${channel}:${to}`),
+    loseNext: (channel, to) => void lost.add(`${channel}:${to}`),
+    recover: (channel, to) => {
+      failures.delete(`${channel}:${to}`);
+      lost.delete(`${channel}:${to}`);
+    },
     async lineType(phone) {
       lookedUp.push(phone);
       const set = lineTypes.get(phone);

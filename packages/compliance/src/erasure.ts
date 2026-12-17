@@ -75,7 +75,13 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { clearDoorNotesWrittenBy, endTenancy, leavePortal, revokeLandlordLink } from '@handy-os/identity';
+import {
+  clearDoorNotesWrittenBy,
+  endTenancy,
+  setJobDoorNotes,
+  leavePortal,
+  revokeLandlordLink,
+} from '@handy-os/identity';
 import { endPlansForErasure } from '@handy-os/money';
 import { clearVisitUpkeep, revokeVisitReportLink, unbookHomeVisit } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNotNull, isNull, like, notInArray, or, sql } from 'drizzle-orm';
@@ -764,6 +770,19 @@ async function completeRequest(
       authors: partyIds.map((id) => partyActor(id)),
       by: ask.by,
     });
+  // The words they left for a visit stay on the job, which stays: they go too.
+  const withWords = await tx
+    .select({ id: schema.jobs.id })
+    .from(schema.jobs)
+    .where(
+      and(
+        eq(schema.jobs.businessId, businessId),
+        inArray(schema.jobs.customerPartyId, partyIds),
+        or(isNotNull(schema.jobs.visitAccessNotes), isNotNull(schema.jobs.visitParkingNotes)),
+      ),
+    );
+  for (const job of withWords)
+    await setJobDoorNotes(scope, { jobId: job.id, accessNotes: '', parkingNotes: '', by: ask.by });
   // Notes on the person go; notes on a home go with its address, so a shared home keeps them.
   const droppedPropertyIds = ids(linkedProperties).filter((id) => !keptPropertyIds.has(id));
   const writtenDown = await tx

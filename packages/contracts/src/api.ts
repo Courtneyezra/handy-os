@@ -3073,8 +3073,9 @@ export const QuotePageView = z.object({
       /**
        * Only on the answer to the tap. `sent`: the gate confirmed the text. `unconfirmed`: it was handed on
        * or its outcome is not known, and the link stays. `failed`: it did not go, and the link was not kept.
+       * `no_number`: no number is reliably the job's, so nothing was sent; they ask for the link by number.
        */
-      delivery: z.enum(['sent', 'unconfirmed', 'failed']).optional(),
+      delivery: z.enum(['sent', 'unconfirmed', 'failed', 'no_number']).optional(),
       /** Only on the answer to the tap that opened the account: counted once, whatever became of the text. */
       joined: z.boolean().optional(),
     })

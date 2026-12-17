@@ -15,7 +15,7 @@ import {
 } from '@handy-os/identity';
 import type { ObjectStore } from '@handy-os/orchestration';
 import type { Env, Hono } from 'hono';
-import { myPortal, portalHome, portalHomeIds } from './views/portal';
+import { myPortal, myPortalPhotos, portalHome, portalHomeIds } from './views/portal';
 
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -40,6 +40,18 @@ export function mountPortal<E extends Env & { Variables: { principal: Principal 
       myPortal(scope, principal.partyId, store, c.req.url, deps.now?.() ?? new Date()),
     );
     return view ? answer(200, read.response.parse(view)) : answer(404, { error: 'not_found' });
+  });
+
+  const photosRoute = API_ROUTES.myPortalPhotos;
+  app.get(photosRoute.path, async (c) => {
+    const principal = c.get('principal');
+    if (!allowed(principal, photosRoute)) return answer(403, { error: 'forbidden' });
+    const jobId = c.req.param('jobId');
+    if (!isUuid(jobId)) return answer(404, { error: 'not_found' });
+    const view = await withBusiness(db, principal, (scope) =>
+      myPortalPhotos(scope, principal.partyId, jobId, store, c.req.url),
+    );
+    return view ? answer(200, photosRoute.response.parse(view)) : answer(404, { error: 'not_found' });
   });
 
   const access = API_ROUTES.myPortalAccess;

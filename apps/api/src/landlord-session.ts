@@ -180,8 +180,9 @@ export function mountLandlordSession<E extends Env>(
         ...(deps.now ? { now: deps.now } : {}),
       });
     } finally {
-      // A text that did not go must not cost them the link they had: it is put back, and asking again is not throttled.
-      if (replaced && (!sent || sent.outcome === 'refused' || sent.outcome === 'failed'))
+      // Only a send known to have failed puts the old link back. One that threw may still have gone out
+      // with the new link, which stays. Either way the attempt counts toward the hourly limit.
+      if (replaced && sent && (sent.outcome === 'refused' || sent.outcome === 'failed'))
         await withBusiness(db, context, (scope) =>
           restorePortalLink(scope, {
             accountId: replaced.accountId,

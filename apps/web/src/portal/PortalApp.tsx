@@ -51,6 +51,19 @@ const STATE_WORDS: Readonly<Record<PortalJob['state'], { tone: 'a' | 'g' | 's'; 
   done: { tone: 'g', words: 'Done' },
 };
 
+/** Read only while the Jobs history is on screen, one job at a time, so the page's half-minute read signs nothing. */
+function JobPhotos({ jobId }: { jobId: string }) {
+  const read = useRoute('myPortalPhotos', { jobId });
+  if (!read.data?.photos.length) return null;
+  return (
+    <div className="hs-mine-photos" aria-label="Photos of the finished work">
+      {read.data.photos.map((photo) => (
+        <img key={photo.url} src={photo.url} alt="Finished work" loading="lazy" />
+      ))}
+    </div>
+  );
+}
+
 function JobCard({ job, whatsapp }: { job: PortalJob; whatsapp: string | null }) {
   return (
     <Card className="hs-stack">
@@ -77,13 +90,7 @@ function JobCard({ job, whatsapp }: { job: PortalJob; whatsapp: string | null })
           )}
         </p>
       )}
-      {job.photos.length > 0 && (
-        <div className="hs-mine-photos" aria-label="Photos of the finished work">
-          {job.photos.map((photo) => (
-            <img key={photo.url} src={photo.url} alt="Finished work" loading="lazy" />
-          ))}
-        </div>
-      )}
+      {job.photoCount > 0 && <JobPhotos jobId={job.jobId} />}
       <div className="hs-mine-ask">
         {job.quotePath && (
           <a className="hs-btn hs-btn-line hs-mine-action" href={job.quotePath}>
@@ -157,8 +164,8 @@ function HomeRecord({ home }: { home: PortalHome }) {
   // The answer is the home as it now stands: it replaces that home in what is shown, with no second read.
   const queries = useQueryClient();
   const save = usePost('myPortalAccess', { propertyId: home.propertyId }, []);
-  const [access, setAccess] = useState(home.accessNotes ?? '');
-  const [parking, setParking] = useState(home.parkingNotes ?? '');
+  const [access, setAccess] = useState(home.fromBooking?.accessNotes ?? home.accessNotes ?? '');
+  const [parking, setParking] = useState(home.fromBooking?.parkingNotes ?? home.parkingNotes ?? '');
   const refused = refusalOf(save.error) === 'not_available';
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -168,7 +175,10 @@ function HomeRecord({ home }: { home: PortalHome }) {
         onSuccess: (saved) =>
           queries.setQueryData<MyPortalView>(routeKey('myPortal'), (old) =>
             old
-              ? { ...old, homes: old.homes.map((each) => (each.propertyId === saved.propertyId ? saved : each)) }
+              ? {
+                  ...old,
+                  homes: old.homes.map((each) => (each.propertyId === saved.propertyId ? saved : each)),
+                }
               : old,
           ),
       },
@@ -179,6 +189,12 @@ function HomeRecord({ home }: { home: PortalHome }) {
       <h2>{home.address}</h2>
       {home.editable ? (
         <form className="hs-stack" onSubmit={submit}>
+          {home.fromBooking && (
+            <p role="note">
+              You left these words for a visit. They are used for that visit only. Save them here to use them
+              for every visit to this home.
+            </p>
+          )}
           <label htmlFor={`${ids}-access`}>Getting in</label>
           <textarea
             id={`${ids}-access`}
