@@ -2480,6 +2480,8 @@ export const EVENT_REGISTRY = {
       bandPence: pence,
       /** The evening visit's fee the checkout charged; absent when the booking is not an evening. */
       eveningPence: pence.optional(),
+      /** The VAT inside the band: his pay takes the band net of it. Absent on a choice recorded before it was kept. */
+      vatPence: pence.optional(),
     }),
   },
   'quote.line_material_priced': {
