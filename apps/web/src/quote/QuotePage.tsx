@@ -1102,7 +1102,9 @@ function JobDone({
       )}
       {booking.balancePence === 0 && (
         <p>
-          {view.landlord && view.completion?.status === 'passed' ? 'Paid in full.' : 'Nothing left to pay.'}
+          {view.landlord && view.completion?.status === 'passed' && booking.invoiceUrl
+            ? 'Paid in full.'
+            : 'Nothing left to pay.'}
         </p>
       )}
       {booking.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}

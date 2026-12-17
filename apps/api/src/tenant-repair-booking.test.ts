@@ -54,6 +54,7 @@ import {
   partyForTypedPhone,
 } from '@handy-os/identity';
 import {
+  completeJob as presentBalance,
   createFakeDocumentStore,
   createFakePaymentProvider,
   type FakePaymentProvider,
@@ -1830,8 +1831,35 @@ describe("where a landlord's confirmed repair stands, on the quote page and in Y
       resolveException(scope, { key: `test_issue:${repair.jobId}`, resolution: 'cleared', by: BY }),
     );
     await revalidateCustomerCompletion(t.db, business, repair.jobId, photos);
-    expect((await pageOf(repair.token)).completion).toMatchObject({ status: 'passed' });
-    expect((await homeOf(repair)).repair).toMatchObject({ state: 'done', signOff: 'none' });
+    const passed = await pageOf(repair.token);
+    expect(passed.completion).toMatchObject({ status: 'passed' });
+    // The balance is presented by the worker afterwards: until then both pages owe it and link nothing.
+    expect(passed.booking).toMatchObject({ balancePayUrl: null, invoiceUrl: null });
+    expect((await homeOf(repair)).repair).toMatchObject({
+      state: 'done',
+      signOff: 'none',
+      owedPence: passed.booking!.balancePence,
+      payUrl: null,
+    });
+    expect(passed.booking!.balancePence).toBeGreaterThan(0);
+
+    await presentBalance(
+      t.db,
+      business,
+      { jobId: repair.jobId, by: BY },
+      {
+        provider: payments,
+        pdf: { documents: createFakeDocumentStore(), publicBaseUrl: API },
+        deliver: async () => {},
+      },
+    );
+    const presented = await pageOf(repair.token);
+    expect(presented.booking?.balancePayUrl).toBeTruthy();
+    expect(presented.booking?.invoiceUrl).toBeTruthy();
+    expect((await homeOf(repair)).repair).toMatchObject({
+      owedPence: presented.booking!.balancePence,
+      payUrl: presented.booking!.balancePayUrl,
+    });
   });
 
   it('reads a dispute as asked, then a confirm of the corrected work shows what is owed with its link, then Paid', async () => {

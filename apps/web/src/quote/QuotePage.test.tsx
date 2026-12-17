@@ -1203,6 +1203,17 @@ describe('the customer’s quote', () => {
     expect(screen.queryByRole('link', { name: /Pay the £/ })).toBeNull();
   });
 
+  it('does not say Paid in full when the check passed but the invoice is not ready yet', async () => {
+    renderQuote([
+      finishedFor({
+        completion: { customerSigned: true, verdict: 'happy', status: 'passed' },
+        booking: { ...settled, invoiceUrl: null },
+      }),
+    ]);
+    expect(await screen.findByText('Nothing left to pay.')).toBeVisible();
+    expect(screen.queryByText('Paid in full.')).toBeNull();
+  });
+
   it('does not say Paid in full while a prepaid landlord’s sign-off is still held', async () => {
     renderQuote([
       finishedFor({
