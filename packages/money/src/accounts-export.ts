@@ -374,11 +374,11 @@ export interface VatReturnBoxes {
 export type VatSettlement = 'payable' | 'reclaimable' | 'nil';
 
 export interface VatReturn {
-  /** The scheme the quarter's payments were taken under, or `mixed` when it changed inside the quarter. */
+  /** The scheme the quarter's proved sales and purchases were taken under; `mixed` when records prove more than one, `unknown` when none proves any. */
   /** `unknown`: the quarter has entries but no record proves the scheme of any sale in it. */
   scheme: VatScheme | 'mixed' | 'unknown';
   schemes: VatScheme[];
-  /** `recorded`: every entry's scheme is proved by its payment, its job's payments or the dated history. `current_fallback`: some are not (or the quarter is empty), and no scheme is claimed for them. */
+  /** `recorded`: every entry's scheme is proved by its payment, its job's payments or the dated history. `current_fallback`: some are not, and no scheme is claimed for them. */
   schemeBasis: 'recorded' | 'current_fallback';
   /** Today's Flat Rate percentage when any of the quarter was on the scheme; the scheme's rate by quarter is not recorded. */
   flatRateBps: number | null;
@@ -443,7 +443,7 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
       if (new Set(all).size > 1) unprovedSales += 1;
     }
   }
-  const schemeBasis = recorded.size && !unresolved ? 'recorded' : 'current_fallback';
+  const schemeBasis = unresolved ? 'current_fallback' : 'recorded';
   // Where the records disagree or say nothing, the figure that depends on it is withheld, never guessed.
   const unprovenBoxes: { box: string; reason: string }[] = [];
   if (unprovedSales)

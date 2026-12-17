@@ -447,7 +447,7 @@ export type CisReturnView = z.infer<typeof CisReturnView>;
 
 /** A quarter's VAT return figures, worked from the ledger. Nothing here is filed with HMRC. */
 export const VatReturnView = z.object({
-  /** The scheme the quarter's payments were taken under; `mixed` when it changed inside the quarter, `unknown` when no record proves it. */
+  /** The scheme the records prove for the quarter's sales and purchases; `mixed` when they prove more than one, `unknown` when none is proved. */
   scheme: z.enum(['not_registered', 'standard', 'flat_rate', 'mixed', 'unknown']),
   schemes: z.array(z.enum(['not_registered', 'standard', 'flat_rate'])),
   /** `current_fallback`: some entry has no provable scheme, so none is claimed for it. */

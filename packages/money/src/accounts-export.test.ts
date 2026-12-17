@@ -713,8 +713,12 @@ describe('the warning for a scheme no record proves', () => {
     const refund = book.rows.find((r) => r.reference === jobId)!;
     expect([q.boxes.salesPence, q.unprovenBoxes.map((u) => u.box)]).toEqual([null, ['Box 6']]);
     expect([refund.type, refund.cashPence, refund.vatChargedPence]).toEqual(['Refund', -12_000, null]);
-    expect(q.boxes.vatDueOnSalesPence).toBe(refund.vatLiabilityPence);
-    expect(refund.vatLiabilityPence).not.toBe(0);
+    // £60 under Flat Rate at 9.5% (£5.70) plus £60 under standard (£10.00): the refund reverses the pooled £15.70.
+    expect([refund.vatLiabilityPence, q.boxes.vatDueOnSalesPence]).toEqual([-1_570, -1_570]);
+    const line = csvRows(book.csv)
+      .find((l) => l.split(',')[2] === jobId)!
+      .split(',');
+    expect([line[1], line[3], line[6], line[7]]).toEqual(['Refund', '-120.00', '', '-15.70']);
   });
 
   // Intent: a plan receipt is taxed under the scheme at settlement, which can differ from its provider date.
@@ -731,10 +735,11 @@ describe('the warning for a scheme no record proves', () => {
             kind: 'plan_fee',
             occurredAt: new Date('2037-03-10T10:00:00Z'),
             taxPoint: '2037-03-10',
+            // What the plan writer posts when it settles under standard accounting: £20 on £120.
             postings: [
               debit('provider_clearing', 12_000),
-              credit('vat_control', 1_140),
-              credit('sales', 10_860),
+              credit('vat_control', 2_000),
+              credit('sales', 10_000),
             ],
             by: TEST,
             idempotencyKey: 'plan-receipt-settled-after-switch',
@@ -749,10 +754,20 @@ describe('the warning for a scheme no record proves', () => {
     await t.admin('SET session_replication_role = origin');
     const q = await second((scope) => vatReturnFor(scope, '2037-01-01'));
     const book = await second((scope) => bookkeepingExportFor(scope, '2037-03-10', '2037-03-10'));
-    expect([q.boxes.salesPence, q.boxes.vatDueOnSalesPence]).toEqual([null, 1_140]);
-    expect(book.rows.map((r) => [r.type, r.cashPence, r.vatChargedPence, r.vatLiabilityPence])).toEqual([
-      ['Sale', 12_000, null, 1_140],
+    expect([q.boxes.salesPence, q.boxes.vatDueOnSalesPence]).toEqual([null, 2_000]);
+    const line = csvRows(book.csv)[1]!.split(',');
+    expect([line[0], line[1], line[3], line[6], line[7]]).toEqual([
+      '2037-03-10',
+      'Sale',
+      '120.00',
+      '',
+      '20.00',
     ]);
+  });
+
+  it('carries no warning for a quarter with no entries', async () => {
+    const q = await first((scope) => vatReturnFor(scope, '2019-01-01'));
+    expect([q.schemeBasis, warns(q.csv)]).toEqual(['recorded', false]);
   });
 
   it('withholds nothing in a quarter every record proves', async () => {
