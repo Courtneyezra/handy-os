@@ -579,15 +579,14 @@ export async function notifyHandyman(
     // His own pay is the one figure he is told: the guard against a price in a notice reads the rest.
     if (!isSafeHandymanNotice(`${lead} ${rest}`)) return { skip: 'unsafe_notice' as const };
     if (notice.kind === 'work_changed' || notice.kind === 'extra_visit_booked') {
+      // The acceptance's state is read before its change: catch-up that commits between the two reads is
+      // seen by the second, never missed. A missing change is not a zero: an acceptance an older build took
+      // and the catch-up has not reached is tried again (the queue retries a handler that throws), and one
+      // still unreached after the wait is held for Ben and tried again by the queue, never sent without its figure.
+      const state = await payChangeState(scope, notice, (deps.now ?? (() => new Date()))());
+      if (state === 'pending') throw new Error(`the pay change of ${notice.subjectId} is not recorded yet`);
       const change = await recordedPayChange(scope, notice);
-      if (change === null) {
-        // A missing change is not a zero. An acceptance an older build took and the catch-up has not reached
-        // is tried again (the queue retries a handler that throws), and one still unreached after the wait is
-        // held for Ben rather than sent without its figure.
-        const state = await payChangeState(scope, notice, (deps.now ?? (() => new Date()))());
-        if (state === 'pending') throw new Error(`the pay change of ${notice.subjectId} is not recorded yet`);
-        if (state === 'unresolved') return { skip: 'pay_unresolved' as const };
-      }
+      if (change === null && state === 'unresolved') return { skip: 'pay_unresolved' as const };
       const words = payChangeWords(change ?? 0);
       if (words) lead = `${lead} ${words}`;
     }
@@ -614,6 +613,9 @@ export async function notifyHandyman(
   if ('skip' in prepared && prepared.skip) {
     if (prepared.skip === 'unsafe_notice' || prepared.skip === 'pay_unresolved')
       await holdHandymanNotice(db, context, notice, prepared.skip, deps.now);
+    // An unresolved pay change keeps the original notice recoverable: the job fails and the queue tries it again.
+    if (prepared.skip === 'pay_unresolved')
+      throw new Error(`the pay change of ${notice.subjectId} is still not recorded`);
     return { outcome: 'skipped', reason: prepared.skip };
   }
   if (!('message' in prepared)) return { outcome: 'skipped', reason: 'no_job' };
