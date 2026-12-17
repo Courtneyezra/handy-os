@@ -36,6 +36,12 @@ test('a homeowner pays, keeps the job in Your homes, opens it on the texted link
   await keep.getByRole('button', { name: 'Keep this job' }).tap();
   await expect(page.getByRole('heading', { name: 'Kept in Your homes' })).toBeVisible();
 
+  // The booked page's second ask: words for the visit, offered back to the homeowner in Your home.
+  const form = page.locator('form.kp');
+  await form.getByRole('textbox').nth(0).fill('Side gate is open; key under the blue pot.');
+  await form.getByRole('button', { name: 'Save' }).tap();
+  await expect(page.getByText('Saved for this visit')).toBeVisible();
+
   const link = (await textsOf(request, job.jobId))
     .map((body) => /\/landlord\/([\w-]+)/.exec(body)?.[1])
     .find(Boolean);
@@ -54,6 +60,9 @@ test('a homeowner pays, keeps the job in Your homes, opens it on the texted link
   // The cookie the link set resumes Your homes through the browser's own entry, with no link in the address.
   await page.goto('/my-homes');
   await expect(page.getByRole('heading', { level: 2, name: 'Your next visit' })).toBeVisible();
+
+  await page.getByRole('navigation', { name: 'Your homes' }).getByRole('link', { name: 'Your home' }).tap();
+  await expect(page.locator('textarea').first()).toHaveValue('Side gate is open; key under the blue pot.');
 
   await page.getByRole('navigation', { name: 'Your homes' }).getByRole('link', { name: 'Account' }).tap();
   await page.getByRole('button', { name: 'Leave Your homes' }).tap();
