@@ -634,26 +634,27 @@ describe('the allocation week', () => {
     await lead(annPm, people.ann, { day: '2027-03-02', slot: 'pm' });
     await lead(bea, people.bea, { day: '2027-03-03', slot: 'am' });
     await lead(annUnpaid, people.ann, { day: '2027-03-04', slot: 'am' });
-    await statement(annAm, people.ann, 9_000);
-    await statement(annPm, people.ann, 7_000);
+    await statement(annAm, people.ann, 2_000);
+    await statement(annPm, people.ann, 1_000);
     await statement(bea, people.bea, 5_000);
     const week = await inBusiness((scope) => allocationWeek(scope, WEEK, NOW));
     const by = (key: string) => week.measures.find((m) => m.key === key)!;
     expect(week.strategy).toBe('full_days');
-    // Ann's 02 March (£160) and Bea's 03 March (£50), each handyman day once: £105 on average.
-    expect(by('pay_per_handyman_day')).toMatchObject({ value: 10_500, unit: 'pence' });
+    // Ann's 02 March (£30) and Bea's 03 March (£50), each handyman day once: £40 on average.
+    expect(by('pay_per_handyman_day')).toMatchObject({ value: 4_000, unit: 'pence' });
     expect(by('pay_per_handyman_day').jobIds.sort()).toEqual([annAm, annPm, bea].sort());
     expect(by('pay_per_handyman_day').note).toBe('1 of 3 days have no payout statement yet.');
     // Bea's 60-minute booking is the only job of her day; Ann's unpaid day is also a lone job.
     expect(by('small_lone_visits')).toMatchObject({ value: 2, unit: 'jobs' });
     expect(by('small_lone_visits').jobIds.sort()).toEqual([bea, annUnpaid].sort());
-    // Bea has the lowest weekly pay of those measured.
+    // Ann's £30 is partial (her 04 March day has no statement), so it is not ranked: Bea's £50 is the lowest.
     expect(by('lowest_weekly_pay')).toMatchObject({ value: 5_000, jobIds: [bea] });
     // Never an estimate: drive minutes are not kept after the visit.
     expect(by('drive_minutes').value).toBeNull();
     expect(by('drive_minutes').note).toMatch(/Not measured/);
-    // Payment on 9 November, visits on 2, 3 and 4 March: the lag is a number of days, not null.
-    expect(by('days_to_first_date').value).toBeGreaterThan(100);
+    // No payment record exists for these jobs, so the lag is not measured, never read from the booking.
+    expect(by('days_to_first_date')).toMatchObject({ value: null });
+    expect(by('days_to_first_date').note).toMatch(/No payment on record/);
   });
 
   it('names the strategy that stood at the end of the week and leaves an empty week null', async () => {
