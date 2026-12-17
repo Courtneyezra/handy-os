@@ -90,7 +90,7 @@ export function onlyPriority(state: ExpressChoice, handyPrice: HandyPrice | null
  * What the sheet quotes while Priority is all there is and is not yet chosen: the Priority tier's
  * own amounts, so the figure by the button is the one choosing it leads to.
  */
-function priorityAmounts(state: ExpressChoice) {
+export function priorityAmounts(state: ExpressChoice) {
   const tier = tierNamed(state.tiers, 'priority');
   if (!tier) return null;
   const deposit = {
@@ -522,7 +522,14 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
               <SharedWindowNote
                 window={view.window}
                 datesEmpty={view.dates.length === 0}
-                widening={widening}
+                // The first press shows the dates: the visit already chosen would not change to show them.
+                widening={{
+                  ...widening,
+                  go: () => {
+                    widening.go();
+                    setDaysOpen(true);
+                  },
+                }}
               />
             )}
             <div

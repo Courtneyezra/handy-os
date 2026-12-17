@@ -3226,18 +3226,24 @@ describe('a paid instant job keeps its day', () => {
     it('records the customer’s yes on its claim and its booking, once', async () => {
       const job = await herJob({ drafted: true, only: 'Dev' });
       await job.pay(await job.book(PRIORITY));
-      const say = () =>
+      const say = (how: 'door' | 'message' = 'door', at = YES_AT) =>
         scoped((scope) =>
           recordEarlyStartRequest(
             scope,
-            { jobId: job.jobId, how: 'door', wording: DOOR_WORDS, by: BY },
-            YES_AT,
+            {
+              jobId: job.jobId,
+              how,
+              wording: how === 'door' ? DOOR_WORDS : 'Yes, start early (the message words).',
+              by: BY,
+            },
+            at,
           ),
         );
       const first = await say();
       expect(first.claims).toBe(1);
       expect(first.bookings).toBe(1);
-      expect(await say()).toEqual({ bookings: 0, claims: 0 });
+      // A different yes at a later time, on a row that holds one, changes neither words nor time.
+      expect(await say('message', new Date('2026-11-25T09:00:00Z'))).toEqual({ bookings: 0, claims: 0 });
       expect(
         await t.admin(
           `select type from events where business_id = $1 and type like '%.early_start_requested' order by type`,

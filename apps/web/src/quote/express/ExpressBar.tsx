@@ -52,6 +52,8 @@ export interface ExpressBarProps {
    * Pressed in the grown bar with nothing chosen, the bar itself then answers the press.
    */
   onBook: () => void;
+  /** Book takes the one Priority visit, which `state` already carries with its amounts. */
+  priorityBook?: boolean;
   busy: boolean;
   toast: string | null;
   nudge: string | null;
@@ -111,7 +113,9 @@ export function ExpressBar(props: ExpressBarProps) {
       : `Book · ${today}`
     : props.wayName
       ? `Book ${props.wayName}`
-      : 'Book';
+      : props.priorityBook
+        ? 'Book Priority'
+        : 'Book';
   return (
     <div className="ex-bar-layer">
       {open && <button type="button" className="ex-scrim" aria-label="Close" onClick={props.onClose} />}

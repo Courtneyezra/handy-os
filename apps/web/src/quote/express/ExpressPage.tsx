@@ -87,7 +87,13 @@ import {
 import { FlexibleDetail, soonestPriority } from './Choosing';
 import { ExtrasBeforeBook, extrasOnCard, WaysToBook } from './Ways';
 import { CardFields } from './CardFields';
-import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from './CheckoutSheet';
+import {
+  CheckoutSheet,
+  onlyPriority,
+  priorityAmounts,
+  type BlockedPress,
+  type CardPath,
+} from './CheckoutSheet';
 import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
@@ -486,6 +492,18 @@ export function ExpressPage({
   const handyPrice = instantOn
     ? { priorityPence: priorityOffer?.totalPence ?? null, today: todayOffer, flexible: flexibleOffer }
     : null;
+  // Where Priority is the only visit free (Today is its own row, so it is no sole visit), Book takes it:
+  // the bar and the headline already show Priority's own amounts, named, before the press.
+  const soleVisit =
+    sheetSettings &&
+    state.choice.kind === 'none' &&
+    !view.checkout &&
+    !handyPrice?.today &&
+    onlyPriority(state, handyPrice)
+      ? soonestPriority(state, handyPrice)
+      : null;
+  const soleDue = soleVisit ? (priorityAmounts(state)?.due ?? null) : null;
+  const barState = soleVisit && soleDue ? { ...state, choice: soleVisit, due: soleDue } : state;
   // The three ways to book on the price card, where the business has them on. With fewer than two
   // the quote can book there is no choice to show, and the page is the one-Book page.
   const ways =
@@ -544,13 +562,8 @@ export function ExpressPage({
     track({ name: 'book_tapped' });
     if (sheetSettings) {
       if (noDays) return track({ name: 'book_blocked', reason: 'no_days' });
-      // Where Priority is the only visit free and nothing is chosen, Book takes it: the sheet opens on
-      // its price, with no second tap. Today and later dates stay on offer in the sheet.
-      const sole =
-        state.choice.kind === 'none' && !view.checkout && onlyPriority(state, handyPrice)
-          ? soonestPriority(state, handyPrice)
-          : null;
-      if (sole) state.choose(sole);
+      // The sole Priority visit the bar names is the one Book takes; the sheet opens on its price.
+      if (soleVisit) state.choose(soleVisit);
       return openSheet('book');
     }
     const toSheet = state.ready;
@@ -970,7 +983,7 @@ export function ExpressPage({
                             className="text-5xl font-black tabular-nums text-white"
                             data-testid="quote-total"
                           >
-                            {due ? pounds(due.totalPence) : '…'}
+                            {barState.due ? pounds(barState.due.totalPence) : '…'}
                           </div>
                         )}
                         {/* The insurer's cover, straight under the price. */}
@@ -1185,7 +1198,8 @@ export function ExpressPage({
                 open={open}
                 onOpen={sheetSettings ? () => openSheet('change') : openPanel}
                 onClose={() => setOpen(false)}
-                state={state}
+                state={barState}
+                priorityBook={Boolean(soleVisit && soleDue)}
                 client={client}
                 datesEmpty={view.dates.length === 0}
                 {...(view.window ? { searched: view.window } : {})}

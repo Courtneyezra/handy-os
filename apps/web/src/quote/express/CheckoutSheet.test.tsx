@@ -104,7 +104,7 @@ async function ready(today = PRESET_TODAY) {
   await waitFor(() => expect(bar().querySelector('.ex-bar-now')!.textContent).toContain(today));
 }
 async function book() {
-  fireEvent.click(within(bar()).getByRole('button', { name: 'Book' }));
+  fireEvent.click(within(bar()).getByRole('button', { name: /^Book/ }));
   await screen.findByRole('dialog', { name: 'Book your visit' });
 }
 /** On a phone with no wallet, once the card fields are there. */
@@ -328,7 +328,7 @@ describe('no press does nothing', () => {
     const card = fakeCard();
     const { user, api } = show(only, { wallet: fakeWallet(null), card });
     await screen.findByRole('heading', { name: 'Hi Priya,' });
-    await waitFor(() => expect(within(bar()).getByRole('button', { name: 'Book' })).toBeEnabled());
+    await waitFor(() => expect(within(bar()).getByRole('button', { name: /^Book/ })).toBeEnabled());
     await book();
     expect(priority()).toHaveAttribute('aria-pressed', 'true');
     expect(within(sheet()).queryByRole('checkbox')).toBeNull();
@@ -347,7 +347,7 @@ describe('no press does nothing', () => {
       card,
     });
     await screen.findByRole('heading', { name: 'Hi Priya,' });
-    await waitFor(() => expect(within(bar()).getByRole('button', { name: 'Book' })).toBeEnabled());
+    await waitFor(() => expect(within(bar()).getByRole('button', { name: /^Book/ })).toBeEnabled());
     await book();
     expect(visit()).toHaveTextContent('Pick a day');
     await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
@@ -391,7 +391,7 @@ describe('a window with no day on the calendar and later dates free', () => {
       return shown.api.page;
     };
     await screen.findByRole('heading', { name: 'Hi Priya,' });
-    await waitFor(() => expect(within(bar()).getByRole('button', { name: 'Book' })).toBeEnabled());
+    await waitFor(() => expect(within(bar()).getByRole('button', { name: /^Book/ })).toBeEnabled());
     await book();
     return shown;
   }
@@ -401,10 +401,7 @@ describe('a window with no day on the calendar and later dates free', () => {
     // Book took Priority; the later dates are still one press away, beside it.
     expect(visit()).toHaveTextContent('Priority');
     await user.click(within(visit()).getByRole('button', { name: 'Later dates are free. Show them' }));
-    await waitFor(() =>
-      expect(within(visit()).queryByRole('button', { name: 'Later dates are free. Show them' })).toBeNull(),
-    );
-    await user.click(within(visit()).getByRole('button', { name: /^Change/ }));
+    // One press shows the widened dates, with no second tap on Change.
     await waitFor(() => expect(sheet()).toHaveTextContent('14£180Nearby'));
   });
 
