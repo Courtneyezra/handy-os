@@ -5,7 +5,7 @@ pages, the recruiting pages and the privacy page. It is plain HTML written at bu
 (`pnpm --filter @handy-os/website build [folder]`, `src/build.ts`), with no sign-in, and no script except
 the enquiry form, the landlord offer form (it posts to the API and reads the count of founding homes left; the offer page's own script, `src/landing/offer-client.tsx`, reads the same count for its badge and phone bar), the showcase and cancellation-terms readers of the public read, and PostHog's visit counting.
 
-It imports only `@handy-os/contracts`, for the form route's path.
+It imports only `@handy-os/contracts`, for the form routes and the figures a page states from it.
 
 ## The city pages and the landlord offer page
 
@@ -39,6 +39,11 @@ deployment's variables and the build stops when one is missing:
 | `WEBSITE_POSTHOG_HOST` | PostHog's ingestion host (default `https://us.i.posthog.com`, the old site's project region) |
 
 A new brand domain is a change of these variables, not of pages.
+
+The guarantee runs for the quote page's months (`QUOTE_GUARANTEE_MONTHS` in `@handy-os/contracts`,
+ruling 140). `src/facts.ts` reads them from there; the city and offer pages' script does not bundle the
+contracts, so it carries the same months in `src/landing/guarantee.ts`, and `src/guarantee.test.ts`
+fails when any built page or script states another guarantee period.
 
 ## How it is served
 

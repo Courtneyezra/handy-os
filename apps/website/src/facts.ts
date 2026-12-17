@@ -3,6 +3,7 @@
  * deployment's (`config.ts`); the rest are carried over from the old site's single facts file, which
  * is where each figure was confirmed.
  */
+import { QUOTE_GUARANTEE_MONTHS } from '@handy-os/contracts';
 import { site } from './config';
 
 export interface BrandCity {
@@ -82,8 +83,9 @@ export const BRAND_FACTS = {
   paymentAccepted: 'Cash, Credit Card, Debit Card, Apple Pay, Google Pay',
   insuredAmount: '£2M',
   insuredShort: '£2M insured',
-  guaranteeShort: '90-day guarantee',
-  guarantee: '90-day guarantee: if anything is not right, we come back and fix it free',
+  // The quote page's guarantee (ruling 140), so the site and the quote promise the same months.
+  guaranteeShort: `${QUOTE_GUARANTEE_MONTHS}-month guarantee`,
+  guarantee: `${QUOTE_GUARANTEE_MONTHS}-month guarantee: if anything is not right, we come back and fix it free`,
   vetting: 'Vetted, DBS-checked tradespeople',
   quoteSteps: [
     'Send a photo or short video of the job by WhatsApp, or call.',
