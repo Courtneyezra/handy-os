@@ -28,6 +28,7 @@ import {
   exceptionKey,
   partyActor,
   QUOTE_UNSENT_AFTER_HOURS,
+  UNSENT_DRAFT_GRACE_MS,
   systemActor,
   type Actor,
   type QuoteAvailabilityNotice,
@@ -100,7 +101,7 @@ const REASON = 'quote_not_sent';
 const HOUR = 60 * 60_000;
 const ENDED: readonly string[] = ENDED_JOB_STAGES;
 /** A draft this new may still be going out on the desk's turn that made it. */
-export const DRAFT_GRACE_MS = 10 * 60_000;
+export const DRAFT_GRACE_MS = UNSENT_DRAFT_GRACE_MS;
 /**
  * The words of a hold the desk used to put on a draft that waited for answers no question would
  * fetch. Nothing writes it now; the draft goes to AI approval once it is released.

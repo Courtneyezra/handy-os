@@ -4,7 +4,14 @@
  * (`RULE_SKILL`) and the rule's own name as its reason, since a rule is fixed code. The worker records
  * one when a piece of queued work finishes.
  */
-import { CLOCK_ACTORS, RULE_SKILL, systemActor, type QueueJobType, type SkillId } from '@handy-os/contracts';
+import {
+  CLOCK_ACTORS,
+  CLOCK_EFFECTS,
+  RULE_SKILL,
+  systemActor,
+  type QueueJobType,
+  type SkillId,
+} from '@handy-os/contracts';
 import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
 
@@ -52,20 +59,26 @@ export interface ClockAction {
 }
 
 /**
- * What the clocks outside the queue did in a window, read from the events they wrote under their own
- * actors (`CLOCK_ACTORS`), oldest first, so the decision record shows them beside `rule.acted`
- * without a second writer.
+ * What the clocks outside the queue did in a window, read from events that already exist, oldest first,
+ * so the decision record shows them beside `rule.acted` without a second writer: whatever a clock wrote
+ * under its own actor (`CLOCK_ACTORS`) and the effects it has through other writers' events
+ * (`CLOCK_EFFECTS`: the watch's approvals and the home-visit notices).
  */
 export async function readClockActions(
   scope: BusinessScope,
   window: { from: Date; to: Date },
 ): Promise<ClockAction[]> {
-  const { events } = schema;
+  const { events, quoteVersions } = schema;
+  const actors = new Set<string>([
+    ...Object.keys(CLOCK_ACTORS),
+    ...CLOCK_EFFECTS.map((effect) => effect.actor),
+  ]);
   const rows = await scope.tx
     .select({
       id: events.id,
       type: events.type,
       actor: events.actor,
+      subjectId: events.subjectId,
       jobId: events.jobId,
       at: events.occurredAt,
     })
@@ -73,21 +86,49 @@ export async function readClockActions(
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        inArray(events.actor, Object.keys(CLOCK_ACTORS)),
+        inArray(events.actor, [...actors]),
         gte(events.occurredAt, window.from),
         lt(events.occurredAt, window.to),
       ),
     )
     .orderBy(asc(events.seq));
-  return rows.map((row) => {
-    const clock = CLOCK_ACTORS[row.actor as keyof typeof CLOCK_ACTORS];
-    return {
+  const effectOf = (row: { type: string; actor: string }) =>
+    CLOCK_EFFECTS.find((effect) => effect.type === row.type && effect.actor === row.actor);
+  const approvals = rows.filter((row) => effectOf(row)?.type === 'quote.version_approved');
+  const made = new Map<string, Date>();
+  if (approvals.length) {
+    const versions = await scope.tx
+      .select({ id: quoteVersions.id, createdAt: quoteVersions.createdAt })
+      .from(quoteVersions)
+      .where(
+        and(
+          eq(quoteVersions.businessId, scope.businessId),
+          inArray(
+            quoteVersions.id,
+            approvals.map((row) => row.subjectId),
+          ),
+        ),
+      );
+    for (const version of versions) made.set(version.id, version.createdAt);
+  }
+  const actions: ClockAction[] = [];
+  for (const row of rows) {
+    const own = CLOCK_ACTORS[row.actor as keyof typeof CLOCK_ACTORS];
+    const effect = own ? undefined : effectOf(row);
+    const clock = own ?? effect;
+    if (!clock) continue;
+    if (effect && 'standingFor' in effect) {
+      const created = made.get(row.subjectId);
+      if (!created || row.at.getTime() - created.getTime() < effect.standingFor) continue;
+    }
+    actions.push({
       eventId: row.id,
       type: row.type,
       skill: clock.skill,
       reason: clock.reason,
       jobId: row.jobId,
       at: row.at,
-    };
-  });
+    });
+  }
+  return actions;
 }

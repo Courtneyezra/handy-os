@@ -3,6 +3,8 @@
  * rules did, so a clock that found nothing due, a notice already sent, a checkout that had not
  * expired or a retired clock leaves no `rule.acted`. A handler that returns nothing, or an answer not
  * listed here, acted: the list is closed and each word or count is one a handler returns today.
+ * A dead handler's recovery is stricter: it must answer that it did something, since several return
+ * early on work that no longer needs them, and `recovered ?? false` reads silence there as nothing.
  */
 const DID_NOTHING = new Set([
   'retired',

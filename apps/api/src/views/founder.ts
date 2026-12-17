@@ -226,8 +226,8 @@ async function checkoutSteps(scope: BusinessScope, jobIds: readonly string[], en
  *
  * A touch is a card raised, a person taking the conversation, or a person's own reply, each read from
  * the event record as it was made. One naming a job belongs to it. One naming only a conversation
- * belongs to the job that conversation had at the time: its latest job created by then, or its first
- * when the touch came before any. A customer's one chat then never lends an earlier job's take-over
+ * belongs to the job that conversation was linked to at the time (`conversation.job_linked`), or, before
+ * its first link, the job its turns and files name. A customer's one chat then never lends an earlier job's take-over
  * to a later job, whichever paid first. A job with no touch was nobody's but the system's.
  */
 async function paidTouches(scope: BusinessScope, window: DateWindow) {
@@ -277,7 +277,7 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
   const paid = [...cutoff.keys()];
   if (!paid.length) return { paid, untouched: [] as string[], touches };
 
-  // Each conversation's jobs with when they began, for a touch that names no job.
+  // The jobs each conversation's turns and files name, for a touch that names no job.
   const links = await scope.tx
     .selectDistinct({ conversationId: schema.turns.conversationId, jobId: schema.turns.jobId })
     .from(schema.turns)
@@ -326,10 +326,18 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
   const unlinked = new Map<string, string>();
   for (const row of [...links, ...fileLinks])
     if (row.jobId && !historyOf.has(row.conversationId)) unlinked.set(row.conversationId, row.jobId);
+  const earlier = new Map<string, string[]>();
+  for (const row of [...links, ...fileLinks])
+    if (row.jobId) earlier.set(row.conversationId, [...(earlier.get(row.conversationId) ?? []), row.jobId]);
   const jobAtTime = (conversationId: string, at: Date): string | null => {
     const history = historyOf.get(conversationId);
     if (!history?.length) return unlinked.get(conversationId) ?? null;
-    return (history.filter((row) => row.at.getTime() <= at.getTime()).at(-1) ?? history[0]!).jobId;
+    const known = history.filter((row) => row.at.getTime() <= at.getTime()).at(-1);
+    if (known) return known.jobId;
+    // Before the chat's first recorded link it was on the job its turns and files name, which a later
+    // job's first link must not take over.
+    const first = history[0]!.jobId;
+    return earlier.get(conversationId)?.find((jobId) => jobId !== first) ?? first;
   };
 
   const record = await scope.tx

@@ -261,6 +261,19 @@ describe('a landlord’s home on the visits’ clock', () => {
     expect(textsTo(LANDLORD)).toEqual([expect.stringContaining('Thursday 8 October')]);
     // Told once: the clock's next pass texts nobody again.
     expect(await clockAt(NOW)).toEqual({ planned: 0, booked: 0, sent: 0 });
+    // Each notice the clock sent is on the record from its own event, with the clock's skill and a reason.
+    const told = await withBusiness(t.db, business, (scope) =>
+      readClockActions(scope, { from: new Date(0), to: new Date('2100-01-01T00:00:00Z') }),
+    );
+    expect(
+      told
+        .filter((action) => action.type.startsWith('home_visit.') && action.type.endsWith('_told'))
+        .map((action) => [action.type, action.skill, action.reason])
+        .sort(),
+    ).toEqual([
+      ['home_visit.landlord_told', 'landlord', 'home_visit_notice'],
+      ['home_visit.tenant_told', 'landlord', 'home_visit_notice'],
+    ]);
 
     const onTheDay = new Date('2026-10-08T09:00:00Z');
     const findingId = await walkWithFinding(visitId, onTheDay);
