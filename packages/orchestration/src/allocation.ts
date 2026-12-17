@@ -13,7 +13,7 @@ import { and, desc, eq, gt, inArray, max, ne } from 'drizzle-orm';
 import type { BestFit } from './day';
 import { readAllocationSettings, type AllocationSettings } from './settings';
 
-const { assignments, jobClaims, jobs, quotes, quoteVersions } = schema;
+const { assignments, jobClaims, jobCompletions, jobs, quotes, quoteVersions } = schema;
 
 /** The settings while the packer is on; null while `allocation.strategy` is `as_built`. */
 export async function packerSettings(
@@ -47,7 +47,7 @@ export async function handBackBarEnds(
 }
 
 /**
- * Who last finished a job at this job's property, or null: the handyman who knows the home. Only
+ * Who last finished a job at this job's property, by the completion record, or null: the handyman who knows the home. Only
  * the property itself counts here, not the landlord's other homes.
  */
 export async function lastAtProperty(scope: BusinessScope, jobId: string): Promise<string | null> {
@@ -58,18 +58,25 @@ export async function lastAtProperty(scope: BusinessScope, jobId: string): Promi
   if (!job?.propertyId) return null;
   const [last] = await scope.tx
     .select({ partyId: assignments.contractorPartyId })
-    .from(assignments)
-    .innerJoin(jobs, and(eq(jobs.businessId, assignments.businessId), eq(jobs.id, assignments.jobId)))
+    .from(jobCompletions)
+    .innerJoin(jobs, and(eq(jobs.businessId, jobCompletions.businessId), eq(jobs.id, jobCompletions.jobId)))
+    .innerJoin(
+      assignments,
+      and(
+        eq(assignments.businessId, jobs.businessId),
+        eq(assignments.jobId, jobs.id),
+        eq(assignments.role, 'lead'),
+      ),
+    )
     .where(
       and(
-        eq(assignments.businessId, scope.businessId),
-        eq(assignments.role, 'lead'),
+        eq(jobCompletions.businessId, scope.businessId),
         eq(jobs.propertyId, job.propertyId),
         ne(jobs.id, jobId),
         inArray(jobs.stage, ['done', 'closed']),
       ),
     )
-    .orderBy(desc(assignments.assignedAt))
+    .orderBy(desc(jobCompletions.completedAt), desc(assignments.assignedAt))
     .limit(1);
   return last?.partyId ?? null;
 }
@@ -91,8 +98,10 @@ export async function packedOrder<T extends PackedHandyman>(
   fits: ReadonlyMap<string, BestFit>,
   holder: string | null,
   now: Date,
+  /** The caller's own read of the settings, so one choice sees one snapshot. */
+  known?: NonNullable<Awaited<ReturnType<typeof packerSettings>>>,
 ): Promise<T[] | null> {
-  const settings = await packerSettings(scope);
+  const settings = known ?? (await packerSettings(scope));
   if (!settings) return null;
   const atHome = await lastAtProperty(scope, jobId);
   const lastGiven = new Map(
@@ -113,11 +122,29 @@ export async function packedOrder<T extends PackedHandyman>(
         .groupBy(assignments.contractorPartyId)
     ).map((row) => [row.partyId, row.last]),
   );
+  const bars = new Map(
+    (
+      await scope.tx
+        .select({ partyId: jobClaims.contractorPartyId, until: max(jobClaims.barsUntil) })
+        .from(jobClaims)
+        .where(
+          and(
+            eq(jobClaims.businessId, scope.businessId),
+            inArray(
+              jobClaims.contractorPartyId,
+              handymen.map((h) => h.partyId),
+            ),
+            gt(jobClaims.barsUntil, now),
+          ),
+        )
+        .groupBy(jobClaims.contractorPartyId)
+    ).map((row) => [row.partyId, row.until]),
+  );
   const rows = new Map<string, T>(handymen.map((h) => [h.partyId, h]));
   const candidates: Array<PackerCandidate> = [];
   for (const handyman of handymen) {
     const fit = fits.get(handyman.partyId);
-    const barred = await handBackBarEnds(scope, handyman.partyId, now);
+    const barred = bars.get(handyman.partyId) ?? null;
     candidates.push({
       partyId: handyman.partyId,
       // A handyman no day takes the job on is last in his band; his own booking still decides below.

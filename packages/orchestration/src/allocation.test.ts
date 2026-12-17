@@ -204,7 +204,10 @@ describe('the Feed alert', () => {
         (job.payload as { subjectId: string }).subjectId === claim.claimId,
     );
     expect(second?.runAt.toISOString()).toBe(new Date(NOW.getTime() + 10 * 60_000).toISOString());
-    expect(ourAlerts(await alerts(claim, true))).toEqual([people.ann]);
+    // The rest wave also hands back the first pick's saved notice, so a retry after an interruption
+    // loses none; the gate keys each notice by its alert, so he is not told twice.
+    expect(ourAlerts(await alerts(claim, true)).sort()).toEqual([people.bea, people.ann].sort());
+    expect(ourAlerts(await alerts(claim, true)).sort()).toEqual([people.bea, people.ann].sort());
   });
 
   it('goes to everyone at once when the head start is 0', async () => {
@@ -312,6 +315,24 @@ describe('the handyman who last worked at a home', () => {
         idempotencyKey: `allocation-test:done:${earlier}`,
         jobId: earlier,
       });
+      const completionId = randomUUID();
+      await scope.tx.insert(schema.jobCompletions).values({
+        id: completionId,
+        businessId: scope.businessId,
+        jobId: earlier,
+        completedBy: BY,
+        completedAt: NOW,
+        verdict: 'happy',
+        nothingToReport: true,
+      });
+      await appendEvent(scope, {
+        type: 'job.completed',
+        actor: BY,
+        subjectId: completionId,
+        jobId: earlier,
+        payload: { jobId: earlier, signOff: 'happy' },
+        idempotencyKey: `allocation-test:completed:${earlier}`,
+      });
       await scope.tx
         .update(schema.jobs)
         .set({ propertyId })
@@ -330,18 +351,30 @@ describe('the handyman who last worked at a home', () => {
   });
 });
 
+const shut = (partyId: string, day: string) =>
+  inBusiness((scope) => setTypedDay(scope, { partyId, day, isAvailable: false, by: BY }, NOW));
+
 // Intent: plan card "sick_day": keep the customer's day with another handyman before the date picker.
 describe('a handyman shutting a booked day', () => {
   it('stays on the same day with another handyman, who has the usual hour to hand it back', async () => {
     await strategy('full_days');
     const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
     await lead(jobId, people.bea, { day: '2026-11-19', slot: 'pm' });
+    await shut(people.bea, '2026-11-19');
     const moved = await inBusiness((scope) => handOnShutDay(scope, jobId, NOW));
     expect(moved).toBe(people.ann);
     expect(await holder(jobId)).toBe(people.ann);
     expect(await inBusiness((scope) => leadOf(scope, jobId))).toBe(people.ann);
     const booking = await inBusiness((scope) => loadJobBooking(scope, jobId));
     expect(booking?.firstDay).toBe('2026-11-19');
+  });
+
+  it('leaves a replayed clash alone once his diary can take the day again', async () => {
+    await strategy('full_days');
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    await lead(jobId, people.bea, { day: '2026-11-20', slot: 'pm' });
+    expect(await inBusiness((scope) => handOnShutDay(scope, jobId, NOW))).toBeNull();
+    expect(await holder(jobId)).toBe(people.bea);
   });
 
   it('is left for the date picker while the packer is off', async () => {
@@ -356,9 +389,8 @@ describe('a handyman shutting a booked day', () => {
     await strategy('full_days');
     const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
     await lead(jobId, people.bea, { day: '2026-11-16', slot: 'pm' });
-    await inBusiness((scope) =>
-      setTypedDay(scope, { partyId: people.ann, day: '2026-11-16', isAvailable: false, by: BY }, NOW),
-    );
+    await shut(people.bea, '2026-11-16');
+    await shut(people.ann, '2026-11-16');
     expect(await inBusiness((scope) => handOnShutDay(scope, jobId, NOW))).toBeNull();
     expect(await holder(jobId)).toBe(people.bea);
   });

@@ -90,7 +90,7 @@ function JobGuide() {
         {guide.headStartMinutes > 0
           ? ` That handyman hears about a job on the Feed ${guide.headStartMinutes} minutes before the others.`
           : ''}{' '}
-        If you last worked at the home, you come first.
+        Among handymen whose day fits the job equally well, the one who last worked at the home comes first.
       </p>
       <p>
         {guide.lateHandback === 'last_in_line'
