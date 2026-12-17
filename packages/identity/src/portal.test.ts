@@ -29,7 +29,9 @@ import {
   portalOfLink,
   portalStandingOfJob,
   PortalRefusedError,
+  restorePortalLink,
 } from './portal';
+import { clearDoorNotesWrittenBy, customerDoorNotes, setAccessNotes, setCustomerDoorNotes } from './notes';
 import { loadPrincipal } from './roles';
 
 const by = systemActor('test');
@@ -141,7 +143,7 @@ describe('keeping a paid job in Your homes', () => {
       expect(
         await portalLinkPrincipal(scope, kept.link!.token, new Date(NOW.getTime() + 31 * DAY)),
       ).toBeNull();
-      expect(await portalStandingOfJob(scope, jobId)).toBe('kept');
+      expect(await portalStandingOfJob(scope, jobId, NOW)).toBe('kept');
     });
   });
 
@@ -173,7 +175,7 @@ describe('keeping a paid job in Your homes', () => {
       ).rejects.toMatchObject({
         refusal,
       });
-      expect(await portalStandingOfJob(scope, jobId)).toBeNull();
+      expect(await portalStandingOfJob(scope, jobId, NOW)).toBeNull();
     });
   });
 
@@ -190,7 +192,7 @@ describe('keeping a paid job in Your homes', () => {
       await expect(
         keepJobInPortal(scope, { jobId: landlord.jobId, by: partyActor(landlord.partyId) }),
       ).rejects.toBeInstanceOf(PortalRefusedError);
-      expect(await portalStandingOfJob(scope, landlord.jobId)).toBeNull();
+      expect(await portalStandingOfJob(scope, landlord.jobId, NOW)).toBeNull();
 
       const tenant = await partyForTypedPhone(scope, {
         phone: '+447700900721',
@@ -216,7 +218,7 @@ describe('leaving, and asking for a link by number', () => {
       expect(await portalLinkPrincipal(scope, kept.link!.token, NOW)).toBeNull();
       expect((await loadPrincipal(scope, partyId))?.roles).toEqual([]);
       expect(await portalAccountWithPhone(scope, '+447700900730')).toBeNull();
-      expect(await portalStandingOfJob(scope, jobId)).toBe('offer');
+      expect(await portalStandingOfJob(scope, jobId, NOW)).toBe('offer');
 
       const again = await keepJobInPortal(scope, { jobId, by: partyActor(partyId), now: NOW });
       expect(again.link!.token).not.toBe(kept.link!.token);
@@ -270,6 +272,79 @@ describe('two businesses', () => {
       expect(await portalAccountWithPhone(scope, '+447700900750')).toBeNull();
       const rows = await scope.tx.select().from(schema.portalAccounts);
       expect(rows.every((row) => row.businessId === scope.businessId)).toBe(true);
+    });
+  });
+});
+
+describe('a link that was never delivered', () => {
+  it('is offered again, and the next tap makes the link without a second join', async () => {
+    await withBusiness(t.db, first, async (scope) => {
+      const { partyId, jobId } = await aJob(scope, '760');
+      const one = await keepJobInPortal(scope, { jobId, by: partyActor(partyId), now: NOW });
+      await restorePortalLink(scope, {
+        accountId: one.accountId,
+        replaced: { hash: null, expiresAt: null, issuedHash: one.link!.issuedHash },
+        by: by,
+      });
+      expect(await portalOfLink(scope, one.link!.token, NOW)).toBeNull();
+      expect(await portalStandingOfJob(scope, jobId, NOW)).toBe('offer');
+      const again = await keepJobInPortal(scope, { jobId, by: partyActor(partyId), now: NOW });
+      expect(again.link).not.toBeNull();
+      expect(await portalOfLink(scope, again.link!.token, NOW)).not.toBeNull();
+      expect((await eventsOf(scope, 'portal.joined', one.accountId)).length).toBe(1);
+    });
+  });
+
+  it('puts back the link it replaced, only while the new one is still the live one', async () => {
+    await withBusiness(t.db, first, async (scope) => {
+      const { partyId, jobId } = await aJob(scope, '761');
+      const one = await keepJobInPortal(scope, { jobId, by: partyActor(partyId), now: NOW });
+      const later = new Date(NOW.getTime() + 2 * 3_600_000);
+      const next = await issuePortalLinkUnlessRecent(scope, {
+        accountId: one.accountId,
+        by,
+        now: later,
+        minAgeMs: 3_600_000,
+      });
+      await restorePortalLink(scope, { accountId: one.accountId, replaced: next!.replaced, by });
+      expect(await portalOfLink(scope, one.link!.token, later)).not.toBeNull();
+      expect(await portalOfLink(scope, next!.token, later)).toBeNull();
+    });
+  });
+});
+
+describe('the getting-in words on a home', () => {
+  it('stay the customer’s after an unrelated event on the home, and are never the office’s to lose silently', async () => {
+    await withBusiness(t.db, first, async (scope) => {
+      const { partyId, jobId } = await aJob(scope, '770');
+      const [job] = await scope.tx
+        .select({ propertyId: schema.jobs.propertyId })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      const propertyId = job!.propertyId!;
+      const customer = partyActor(partyId);
+      await setCustomerDoorNotes(scope, { propertyId, accessNotes: 'Side gate', parkingNotes: '', customer });
+      await appendEvent(scope, {
+        type: 'property.created',
+        actor: by,
+        subjectId: propertyId,
+        payload: {},
+        idempotencyKey: `unrelated:${randomUUID()}`,
+      });
+      expect(await customerDoorNotes(scope, { propertyId, customer })).toMatchObject({
+        accessNotes: 'Side gate',
+      });
+
+      // Erasing the author clears their words; the office's words are left.
+      expect(await clearDoorNotesWrittenBy(scope, { propertyId, authors: [customer], by })).toBe(true);
+      await setAccessNotes(scope, {
+        propertyId,
+        accessNotes: 'Alarm code with the office',
+        parkingNotes: '',
+        by,
+      });
+      expect(await clearDoorNotesWrittenBy(scope, { propertyId, authors: [customer], by })).toBe(false);
+      expect(await customerDoorNotes(scope, { propertyId, customer })).toBeNull();
     });
   });
 });

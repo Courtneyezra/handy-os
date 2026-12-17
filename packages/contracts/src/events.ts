@@ -425,7 +425,7 @@ export const EVENT_REGISTRY = {
   'portal.left': { subject: 'portal_accounts', version: 1, payload: none },
   /** The office's note on a customer or a home: the words are on the row. */
   'note.added': { subject: 'notes', version: 1, payload: none },
-  /** The getting-in or parking words of a home were written by the office: the words are on the row. */
+  /** The getting-in or parking words of a home were written, by the office or by the customer: the words are on the row, and the event's actor says whose they are. */
   'property.access_noted': { subject: 'properties', version: 1, payload: none },
   /** Ben's note on a landlord, and whether it records that he spoke to them. */
   'landlord.noted': {
