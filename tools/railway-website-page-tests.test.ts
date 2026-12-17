@@ -289,7 +289,7 @@ describe('a visitor who is not placed in a test', () => {
 
   it('shows a browser that asks not to be tracked the standard page and sets no cookie', async () => {
     running = { home: { state: 'running', share: 100, lockedTo: 'standard' } };
-    for (const header of [{ 'sec-gpc': '1' }, { dnt: '1' }]) {
+    for (const header of [{ 'sec-gpc': '1' }, { dnt: '1' }] as Record<string, string>[]) {
       const reply = await get('/', { ...asBrowser(), ...header });
       expect(reply.body).toContain(STANDARD_H1);
       expect(tagOf(reply)).toBe('');
