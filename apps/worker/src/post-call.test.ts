@@ -24,7 +24,12 @@ import {
   sendProposedReply,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeTranscriber } from '@handy-os/comms/testing';
-import { APPROVED_TEMPLATES, partyActor, systemActor } from '@handy-os/contracts';
+import {
+  APPROVED_TEMPLATES,
+  POST_CALL_BENS_ASK_TEMPLATE,
+  partyActor,
+  systemActor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -1180,6 +1185,113 @@ describe('post-call template selection and delivery', () => {
       expect(healthy.messaging.sent).toHaveLength(2);
     },
   );
+});
+
+// Intent (captain, 17 Dec 2026, rule C9): an unclear call where Ben asked for photos or a video gets
+// his ask in words that claim the conversation, not the job or a price; the time the customer asked
+// to be rung is a note for whoever rings next, in no message and no booking (rule C3). Replay 904.
+describe('an unclear call where Ben asked for photos (rule C9, replay 904)', () => {
+  const unclear = (ringAt: string | null = 'after 5') =>
+    new FakeModelClient({
+      router: () => routerReading({ turnKind: 'answer' }),
+      specialist: (call) =>
+        call.system.includes('completed call with Ben')
+          ? { ...reading, facts: { ...facts, fit: 'uncertain' as const }, fitEvidence: '', ringAt }
+          : scopingReading({ facts: [], answeredSubjects: [] }),
+      composer: () => composerWrites('Thanks. A photo of the tap would help if easy.'),
+    });
+  const callOf = (ask: string, customerWords = 'Can you ring me after 5?') =>
+    `[Customer]: I am Alex. The postcode is NG9 2AB. I need help with a leaking kitchen tap. ${customerWords}\n[Handyman]: ${ask}`;
+  const windowOpen = (phone: string) =>
+    receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: phone,
+        to: seeded.first.businessPhone,
+        body: 'Please help with the tap.',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => new Date(at.getTime() - 60_000) },
+    );
+  const configure = (value: Record<string, unknown>) =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      writeSetting(scope, { key: 'comms.approved_templates', value, by: actor }),
+    );
+
+  it("sends Ben's ask in the open window, claims neither the job nor a price, and keeps the ring time as a note only", async () => {
+    const phone = `+447700900${phoneIndex++}`;
+    await windowOpen(phone);
+    const call = await inbound(phone);
+    await finish(call, callOf('Send the photos when you can.'));
+    await work(unclear());
+    expect(sent(call)).toHaveLength(1);
+    expect(sent(call)[0]?.body).toBe(
+      'Hi Alex, good to speak just now about your leaking kitchen tap. Whenever you can, send us the photos we talked about and we will take a look.',
+    );
+    expect(sent(call)[0]?.body).not.toMatch(/price|after 5|ring|call you/i);
+    const held = (await file(call))!;
+    expect(factFor(held.file, 'call_back_time')?.value).toBe('after 5');
+    expect(held.file.stage).not.toBe('scoping');
+    // No call time is booked (rule C3).
+    expect(held.file.callOffer?.history.some((event) => /book/i.test(event.event)) ?? false).toBe(false);
+  });
+
+  it('asks for a video in the same words when that is what Ben asked for', async () => {
+    const phone = `+447700900${phoneIndex++}`;
+    await windowOpen(phone);
+    const call = await inbound(phone);
+    await finish(call, callOf('Please send a video of the tap.', 'Thanks.'));
+    await work(unclear(null));
+    expect(sent(call)[0]?.body).toBe(
+      'Hi Alex, good to speak just now about your leaking kitchen tap. Whenever you can, send us the video we talked about and we will take a look.',
+    );
+    expect(factFor((await file(call))!.file, 'call_back_time')).toBeNull();
+  });
+
+  it('sends the new utility template once approved, and the generic request until then', async () => {
+    const sid = 'HX0123456789abcdef0123456789abcdef';
+    const run = async () => {
+      const call = await inbound();
+      await finish(call, callOf('Send the photos when you can.'));
+      await work(unclear());
+      return sent(call);
+    };
+    expect(await run()).toMatchObject([{ template: { id: APPROVED_TEMPLATES.video_request!.id } }]);
+    await configure({ [POST_CALL_BENS_ASK_TEMPLATE]: { id: sid, approved: true } });
+    try {
+      expect(await run()).toMatchObject([
+        { template: { id: sid, variables: { '1': 'Alex', '2': 'your leaking kitchen tap' } } },
+      ]);
+    } finally {
+      await configure({});
+    }
+  });
+
+  it('keeps only a ring time the customer said, and puts it on the card of a request that could not be sent', async () => {
+    const call = await inbound();
+    await finish(call, callOf('Send the photos when you can.'));
+    await optOut(call);
+    await work(unclear('at 9'));
+    expect(factFor((await file(call))!.file, 'call_back_time')).toBeNull();
+    const again = await inbound();
+    await finish(again, callOf('Send the photos when you can.'));
+    await optOut(again);
+    await work(unclear());
+    const conversationId = (await file(again))?.conversationId;
+    const [card] = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+      (e) => e.conversationId === conversationId,
+    );
+    expect(card).toMatchObject({ reason: 'call_fit_uncertain', context: { ringNote: 'after 5' } });
+  });
+
+  it('still sends the generic request when Ben asked for nothing', async () => {
+    const call = await inbound();
+    await finish(call, callOf('Let me check and come back to you.', 'Thanks.'));
+    await work(unclear(null));
+    expect(sent(call)).toMatchObject([{ template: { id: APPROVED_TEMPLATES.video_request!.id } }]);
+  });
 });
 
 describe('the words a follow-up uses for the job and the name', () => {
