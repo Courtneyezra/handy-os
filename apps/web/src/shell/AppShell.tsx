@@ -5,9 +5,10 @@
  */
 import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import { Body, Button, HandymanTabs, OutlineIcon, Screen, TopBar } from '@handy-os/ui';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, useApiClient, useRoute } from '../api/hooks';
 import handyMark from '../assets/handy-mark.png';
 import { useNow } from '../lib/clock';
 import { builderToolsFor, FEED_AGAIN, navFor, type NavItem } from './nav';
@@ -15,6 +16,9 @@ import { DeskShell } from './DeskShell';
 import { FounderShell, founderPlace } from './FounderShell';
 import { ServicesChip } from './ServicesChip';
 import { deskPlace } from '../lib/deskPlace';
+
+/** Away this long, his app opens on the Feed again and not on the page he left. */
+export const REOPEN_ON_FEED_MS = 30 * 60_000;
 
 function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
   return (
@@ -46,6 +50,16 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
     enabled: enabled && items.some((item) => item.route === 'handymanInbox'),
     refetchInterval: LIVE_REFRESH_MS,
   });
+  // The jobs he can quote or claim, counted across the whole Feed by the server. One post is read for
+  // it; the key sits under the Feed's own, so the Feed reading itself again reads this again too.
+  const client = useApiClient();
+  const openJobs = useQuery({
+    queryKey: ['feed', 'count'],
+    queryFn: () => client.get('feed', undefined, { limit: '1' }),
+    enabled: enabled && items.some((item) => item.href === '/feed'),
+    refetchInterval: LIVE_REFRESH_MS,
+  });
+  const feedCount = openJobs.data && !openJobs.isError ? openJobs.data.toAct : undefined;
   const now = useNow(1_000);
   const workCount =
     work.data && !work.isError
@@ -59,7 +73,14 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
   return (
     <HandymanTabs>
       {items.map((item) => {
-        const count = item.href === '/work' ? workCount : item.href === '/messages' ? replyCount : undefined;
+        const count =
+          item.href === '/work'
+            ? workCount
+            : item.href === '/messages'
+              ? replyCount
+              : item.href === '/feed'
+                ? feedCount
+                : undefined;
         const current =
           location === item.href ||
           (item.href === '/work' && location.startsWith('/jobs') && !inThread) ||
@@ -107,7 +128,9 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
               {!!count && (
                 <span
                   className="hs-handyman-tab-badge"
-                  aria-label={`${count} ${item.href === '/work' ? 'need you' : 'need a reply'}`}
+                  aria-label={`${count} ${
+                    item.href === '/work' ? 'need you' : item.href === '/feed' ? 'open jobs' : 'need a reply'
+                  }`}
                 >
                   {count}
                 </span>
@@ -130,7 +153,7 @@ export function AppShell({
   onSignOut: () => void;
   children: ReactNode;
 }) {
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
   const items = navFor(me.capabilities);
   // The desk's own top bar is Ben's only navigation; the founder's pages have a frame of their own.
   const deskOnly = routeOpenTo('deskHome', me.capabilities) && !routeOpenTo('founderView', me.capabilities);
@@ -153,6 +176,24 @@ export function AppShell({
       // Storage is refused in some private modes: the splash is then only on his own addresses.
     }
   }, [his]);
+  // His app opens on the Feed (the founder, 24 Nov 2026). A cold start already lands there; an app
+  // brought back after it has been away a while does too, where a phone would otherwise show the page he
+  // left hours ago. A short trip away (a call, the camera, a message) leaves him where he was.
+  useEffect(() => {
+    if (!his) return undefined;
+    let hiddenAt: number | null = null;
+    const seen = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      const away = hiddenAt == null ? 0 : Date.now() - hiddenAt;
+      hiddenAt = null;
+      if (away >= REOPEN_ON_FEED_MS && window.location.pathname !== '/feed') navigate('/feed');
+    };
+    document.addEventListener('visibilitychange', seen);
+    return () => document.removeEventListener('visibilitychange', seen);
+  }, [his, navigate]);
   if (homes) return <>{children}</>;
   if (handyman) {
     // The brand, and nothing else: his diary, his working days and Sign out are on Me.

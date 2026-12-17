@@ -121,6 +121,60 @@ describe('the handyman Feed', () => {
     expect(screen.queryByRole('slider')).toBeNull();
   });
 
+  // Found 24 Nov 2026: a handyman nobody had approved was told he was up to date.
+  it('tells a handyman who is not set up why he sees no jobs, and never that he is up to date', async () => {
+    const blocked = (reason: 'not_approved' | 'not_insured') => ({
+      ...feedPicksOpen(),
+      state: 'unavailable' as const,
+      action: 'none' as const,
+      why: 'not_eligible' as const,
+      notEligible: { reason, trades: [] },
+    });
+    renderApp({
+      answers: { ...answer('me', meAs('contractor')), ...feedOf(post(1, { picks: blocked('not_insured') })) },
+      at: '/feed',
+    });
+    const waiting = await screen.findByRole('region', { name: 'Not set up for jobs yet' });
+    expect(waiting).toHaveTextContent('You cannot take jobs yet');
+    expect(waiting).toHaveTextContent('Handy needs your insurance details.');
+    expect(waiting).not.toHaveTextContent('You are up to date');
+    expect(within(waiting).getByRole('link', { name: 'Message Handy' })).toHaveAttribute('href', '/messages');
+    expect(screen.queryByRole('article')).toBeNull();
+  });
+
+  it('asks a handyman who is set up to open more trades when jobs on the Feed need ones he lacks', async () => {
+    const lacking = (trades: string[]) => ({
+      ...feedPicksOpen(),
+      state: 'unavailable' as const,
+      action: 'none' as const,
+      why: 'not_eligible' as const,
+      notEligible: { reason: 'trade' as const, trades },
+    });
+    renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...feedOf(
+          post(1, { picks: lacking(['tiling']) }),
+          post(2, { picks: lacking(['tiling', 'plumbing']) }),
+          post(3, {
+            picks: { ...lacking([]), notEligible: { reason: 'area', trades: [] } },
+          }),
+        ),
+      },
+      at: '/feed',
+    });
+    const waiting = await screen.findByRole('region', { name: 'Waiting for jobs' });
+    expect(waiting).toHaveTextContent('Nothing for your trades right now');
+    expect(waiting).toHaveTextContent(
+      '2 jobs on the Feed need trades you are not set up for: Tiling, Plumbing.',
+    );
+    expect(waiting).toHaveTextContent('1 job outside your area.');
+    expect(within(waiting).getByRole('link', { name: 'Ask Handy to add a trade' })).toHaveAttribute(
+      'href',
+      '/messages',
+    );
+  });
+
   it('is not a screen for the desk', async () => {
     renderApp({ answers: { ...answer('me', meAs('operator')) }, at: '/feed' });
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();

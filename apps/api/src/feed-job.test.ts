@@ -15,11 +15,13 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  FeedError,
   feedPostView,
+  vetHandyman,
   memoryObjectStore,
   readFeed,
   setFeedGuess,
-  vetHandyman,
+  setFeedPass,
 } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { and, eq } from 'drizzle-orm';
@@ -182,6 +184,30 @@ describe("a job's Feed post", () => {
     expect(atDesk.parts.map((part) => part.supply)).toEqual(post.parts.map((part) => part.supply));
   });
 
+  it('counts, on its first page only, the jobs booked for him or his to claim: the posts that ask him to', async () => {
+    const feed = await withBusiness(t.db, business, (scope) =>
+      readFeed(scope, handyman(), { limit: 20 }, files),
+    );
+    expect(feed.next).toBeNull();
+    const asking = feed.posts.filter(
+      (post) =>
+        post.kind === 'job' &&
+        post.parts.length > 0 &&
+        post.picks &&
+        (post.picks.action === 'hand_back' ||
+          !!post.picks.gap ||
+          (!post.passed &&
+            ((post.picks.action === 'claim' && !!post.picks.day) ||
+              (post.picks.action === 'pick' && !!post.picks.flexible?.days.length)))),
+    );
+    expect(feed.toAct).toBe(asking.length);
+    // The next pages and Ben's view carry no count.
+    const desk = await withBusiness(t.db, business, (scope) =>
+      readFeed(scope, { partyId: business.parties.operator, plays: false }, {}, files),
+    );
+    expect(desk.toAct).toBeUndefined();
+  });
+
   it('follows the scope when it is revised, with nothing on the post to bring up to date', async () => {
     await withBusiness(t.db, business, async (scope) => {
       const where = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixture.jobId));
@@ -232,5 +258,84 @@ describe("a job's Feed post", () => {
     expect(post.parts.map((part) => part.detail)).toEqual([undefined, undefined, undefined]);
     expect(post.media).not.toHaveLength(0);
     expect(post.media.every((item) => item.caption === undefined)).toBe(true);
+  });
+});
+
+// "Not for me" (the founder, 27 Nov 2026): the job leaves his Feed and its count; Undo brings it back.
+describe('a handyman passing on a job', () => {
+  const pass = (passed: boolean, reason: 'too_far' | 'no_time' | null, at: Date) =>
+    withBusiness(t.db, business, (scope) =>
+      setFeedPass(scope, { postId: fixture.postId, reader: handyman(), passed, reason, now: at }),
+    );
+  const counted = async () =>
+    (await withBusiness(t.db, business, (scope) => readFeed(scope, handyman(), { limit: 20 }, files))).toAct!;
+  const passEvents = () =>
+    withBusiness(t.db, business, (scope) =>
+      scope.tx
+        .select({ payload: schema.events.payload })
+        .from(schema.events)
+        .where(and(eq(schema.events.businessId, scope.businessId), eq(schema.events.type, 'feed_pass.set')))
+        .orderBy(schema.events.occurredAt),
+    );
+
+  it('takes the job off his Feed and its count, keeps the reason he gives, and Undo brings it back', async () => {
+    const before = await counted();
+    // Counted only while it still asks him: a paid job that is his to claim.
+    const post = await seen();
+    const asking =
+      !post.picks?.gap &&
+      ((post.picks?.action === 'claim' && !!post.picks.day) ||
+        (post.picks?.action === 'pick' && !!post.picks.flexible?.days.length));
+    const already = (await passEvents()).length;
+
+    await pass(true, null, new Date(NOW.getTime() + 1_000));
+    expect((await seen()).passed).toEqual({ reason: null });
+    expect(await counted()).toBe(before - (asking ? 1 : 0));
+
+    // The reason comes after, on the same pass; sent again without one, it is kept.
+    await pass(true, 'too_far', new Date(NOW.getTime() + 2_000));
+    await pass(true, null, new Date(NOW.getTime() + 3_000));
+    expect((await seen()).passed).toEqual({ reason: 'too_far' });
+
+    await pass(false, 'no_time', new Date(NOW.getTime() + 4_000));
+    expect((await seen()).passed).toBeNull();
+    expect(await counted()).toBe(before);
+
+    // Each change is one event, carrying ids and state only; the unchanged resend wrote none.
+    expect((await passEvents()).slice(already).map((row) => row.payload)).toEqual([
+      { postId: fixture.postId, passed: true, reason: null },
+      { postId: fixture.postId, passed: true, reason: 'too_far' },
+      { postId: fixture.postId, passed: false, reason: null },
+    ]);
+  });
+
+  it('is only his: Ben cannot pass, and nobody else sees it', async () => {
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        setFeedPass(scope, {
+          postId: fixture.postId,
+          reader: { partyId: business.parties.operator, plays: false },
+          passed: true,
+          reason: null,
+          now: NOW,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(FeedError);
+    expect((await seen({ partyId: business.parties.operator, plays: false })).passed ?? null).toBeNull();
+  });
+});
+
+// An empty Feed says what is in his way (the founder, 24 Nov 2026): the post carries why he may not take it.
+describe('a handyman who may not take the job', () => {
+  it('is told which part of the rule he falls at, and one who may is told nothing', async () => {
+    const reader = { partyId: business.parties.contractor, plays: true };
+    const picks = (await seen(reader)).picks!;
+    expect([picks.why, picks.action]).toEqual(['not_eligible', 'none']);
+    // He is approved and insured; the job wants trades he is not matched on.
+    expect(picks.notEligible?.reason).toBe('trade');
+    expect(picks.notEligible?.trades.length).toBeGreaterThan(0);
+    const his = (await seen()).picks!;
+    expect(his.why).not.toBe('not_eligible');
+    expect(his.notEligible ?? null).toBeNull();
   });
 });

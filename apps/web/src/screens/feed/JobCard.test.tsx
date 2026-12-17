@@ -117,13 +117,13 @@ const lastSlide = async (card: HTMLElement, name: 'Check and claim' | 'Pick your
 afterEach(() => vi.restoreAllMocks());
 
 describe('the job card: page one', () => {
-  it('says it is up for grabs, with the job, its district, his pay, her day and its pictures', async () => {
+  it('says it is up for grabs, with the job, his pay, her day and its pictures, and no district', async () => {
     const { card } = await open(full(feedPicksClaimable()));
     expect(slideOf(card)).toBe(0);
     const page = within(card).getByRole('group', { name: 'The job' });
     expect(page).toHaveTextContent('Up for grabs');
     expect(within(page).getByRole('heading', { name: 'Bathroom floor and door' })).toBeVisible();
-    expect(page).toHaveTextContent('NG5');
+    expect(page).not.toHaveTextContent('NG5');
     expect(page).toHaveTextContent('£143.50 for you');
     expect(page).toHaveTextContent('Thu 3 Dec, morning');
     // Never her price, and nothing to price or time.
@@ -249,8 +249,9 @@ describe('the job card: a part', () => {
     expect(slide).toHaveTextContent('Adhesive and grout');
     expect(within(slide).getByRole('heading', { name: 'Not included' })).toBeVisible();
     expect(slide).toHaveTextContent('Levelling the floor');
-    expect(within(slide).getByRole('heading', { name: 'Check on arrival' })).toBeVisible();
-    expect(slide).toHaveTextContent('Whether the boards are sound');
+    // What to check on arrival is not on the card.
+    expect(within(slide).queryByRole('heading', { name: 'Check on arrival' })).toBeNull();
+    expect(slide).not.toHaveTextContent('Whether the boards are sound');
     expect(slide).not.toHaveTextContent('Nothing more has been recorded');
     expect(within(slide).queryByRole('slider')).toBeNull();
     await userEvent.click(within(card).getByRole('button', { name: 'Show less' }));
@@ -577,5 +578,43 @@ describe('the job card: who gets it', () => {
       expect(screen.queryByRole('slider')).toBeNull();
       unmount();
     }
+  });
+});
+
+// "Not for me" (the founder, 27 Nov 2026): a cross on the picture, a reason if he likes, and Undo.
+describe('the job card: not for me', () => {
+  const passUrl = `/v1/feed/${uuid(1)}/pass`;
+  const passed = (reason: 'too_far' | null) => ({ ...full(feedPicksClaimable()), passed: { reason } });
+
+  it('passes on the job with one tap, then takes the reason he taps, and the Feed moves on', async () => {
+    const { card, calls, feedNow } = await open(full(feedPicksClaimable()), {
+      ...answer('feedPass', passed(null), { postId: uuid(1) }),
+    });
+    await userEvent.click(within(card).getByRole('button', { name: 'Not for me' }));
+    expect(within(card).getByRole('status')).toHaveTextContent('Off your Feed');
+    expect(sent(calls, passUrl).map((call) => call.body)).toEqual([{ passed: true, reason: null }]);
+    feedNow();
+    await userEvent.click(within(card).getByRole('button', { name: 'Too far' }));
+    expect(sent(calls, passUrl).map((call) => call.body)).toEqual([
+      { passed: true, reason: null },
+      { passed: true, reason: 'too_far' },
+    ]);
+    await waitFor(() =>
+      expect(screen.queryByRole('article', { name: card.getAttribute('aria-label')! })).toBeNull(),
+    );
+  });
+
+  it('Undo puts the job back on his Feed, and the card stays', async () => {
+    const { card, calls } = await open(full(feedPicksClaimable()), {
+      ...answer('feedPass', passed(null), { postId: uuid(1) }),
+    });
+    await userEvent.click(within(card).getByRole('button', { name: 'Not for me' }));
+    await userEvent.click(within(card).getByRole('button', { name: 'Undo' }));
+    expect(sent(calls, passUrl).map((call) => call.body)).toEqual([
+      { passed: true, reason: null },
+      { passed: false, reason: null },
+    ]);
+    expect(within(card).queryByText('Off your Feed')).toBeNull();
+    expect(within(card).getByRole('button', { name: 'Not for me' })).toBeVisible();
   });
 });
