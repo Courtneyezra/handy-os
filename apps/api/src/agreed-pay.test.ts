@@ -26,7 +26,12 @@ import {
 import { addCompletionPhoto, addValidatedCompletion, pay, REPAIR_LINES } from '@handy-os/money/testing';
 import { assignLead, releaseLead } from '@handy-os/orchestration';
 import { setMoneySetting } from '@handy-os/money';
-import { acceptOfferedQuote, approveForPicks, approveOrEditQuote } from '@handy-os/quoting';
+import {
+  acceptOfferedQuote,
+  approveForPicks,
+  approveOrEditQuote,
+  setQuotingSetting,
+} from '@handy-os/quoting';
 import { deskJobMoney, jobPay, signOffFromDesk } from './job-money';
 import { seedQuoteFixture } from './quote-fixtures';
 import { handymanWork } from './views/handyman';
@@ -149,6 +154,31 @@ const payByTiers = async (versionId: string) => {
   await client.exec('ALTER TABLE quote_versions ENABLE TRIGGER require_event');
 };
 
+/** The time the job really took, as its Feed post records it once he has finished. */
+const recordMinutes = (jobId: string, minutes: number) =>
+  first(async (scope) => {
+    const id = randomUUID();
+    await scope.tx.insert(schema.feedPosts).values({
+      id,
+      businessId: scope.businessId,
+      kind: 'job',
+      jobId,
+      customerPartyId: seeded.first.parties.customer,
+      doneByPartyId: joel(),
+      title: 'Fix the tap and put up shelves',
+      actualMinutes: minutes,
+      postedBy: BY,
+    });
+    await appendEvent(scope, {
+      type: 'feed_post.posted',
+      actor: BY,
+      subjectId: id,
+      payload: { kind: 'job', jobId, parts: 0, media: 0 },
+      idempotencyKey: `test:feed:${id}`,
+      jobId,
+    });
+  });
+
 describe('writing the agreed pay', () => {
   it('agrees the version’s pay tiers when the job becomes his, and pays that figure at sign-off', async () => {
     const { jobId, versionId } = await unheldJob();
@@ -157,6 +187,18 @@ describe('writing the agreed pay', () => {
     const row = await first((scope) => liveAgreedPayOf(scope, jobId));
     expect(row).toMatchObject({ payRule: 'tiers', payRuleVersion: 1, basis: 'assigned' });
     expect(row!.totalPence).toBe(TIER_PAY);
+    // The business's tiers move on, and the job takes three hours: the version's snapshot of version 1 is what he agreed to.
+    await first((scope) =>
+      setQuotingSetting(
+        scope,
+        'quoting.pay_tiers',
+        { ...DEFAULT_PAY_TIERS, version: 2, fallbackTier: 'outdoor' },
+        BY,
+      ),
+    );
+    await recordMinutes(jobId, 180);
+    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
+    expect((await first((scope) => liveAgreedPayOf(scope, jobId)))?.totalPence).toBe(TIER_PAY);
     await readyToSignOff(jobId);
     await signOff(jobId);
     expect(await rows(`select labour_pence from payouts where job_id = $1`, [jobId])).toEqual([
@@ -234,7 +276,7 @@ describe('writing the agreed pay', () => {
     await signOff(jobId);
 
     expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toMatchObject({
-      basis: 'assigned',
+      basis: 'backfilled',
       totalPence: AGREED,
     });
     expect(await rows(`select labour_pence from payouts where job_id = $1`, [jobId])).toEqual([
@@ -254,7 +296,7 @@ describe('writing the agreed pay', () => {
     const shown = [...(work.completed ?? []), ...(work.booked ?? []), ...(work.verifying ?? [])].find(
       (j) => j.jobId === jobId,
     );
-    expect(shown?.pay?.approvedPayPence).toBe(AGREED);
+    expect(shown?.pay).toMatchObject({ approvedPayPence: AGREED, agreedPayPence: AGREED, materialsPence: 0 });
 
     const signed = await signOff(jobId);
     expect(signed).toMatchObject({ status: 'owed', approvedPayPence: AGREED });
@@ -305,28 +347,7 @@ describe('writing the agreed pay', () => {
   it('is not moved by the time the job really took (T2)', async () => {
     const { jobId } = await unheldJob();
     await take(jobId, joel());
-    await first(async (scope) => {
-      const id = randomUUID();
-      await scope.tx.insert(schema.feedPosts).values({
-        id,
-        businessId: scope.businessId,
-        kind: 'job',
-        jobId,
-        customerPartyId: seeded.first.parties.customer,
-        doneByPartyId: joel(),
-        title: 'Fix the tap and put up shelves',
-        actualMinutes: 180,
-        postedBy: BY,
-      });
-      await appendEvent(scope, {
-        type: 'feed_post.posted',
-        actor: BY,
-        subjectId: id,
-        payload: { kind: 'job', jobId, parts: 0, media: 0 },
-        idempotencyKey: `test:feed:${id}`,
-        jobId,
-      });
-    });
+    await recordMinutes(jobId, 180);
     await readyToSignOff(jobId);
     await signOff(jobId);
     expect((await first((scope) => liveAgreedPayOf(scope, jobId)))?.totalPence).toBe(AGREED);
@@ -350,14 +371,30 @@ describe('the same version worked out differently', () => {
     await changeShare(versionId, 50);
     expect(await revise(at(4))).toMatchObject({ written: true, changePence: AGREED - 10_500 });
 
-    expect(
-      await rows(`select labour_pence, basis from agreed_pay where job_id = $1 order by created_at`, [jobId]),
-    ).toEqual([
-      { labour_pence: AGREED, basis: 'assigned' },
-      { labour_pence: 10_500, basis: 'quote_revised' },
-      { labour_pence: AGREED, basis: 'quote_revised' },
+    const history = () =>
+      rows<{ labour_pence: number; basis: string; revision: number }>(
+        `select labour_pence, basis, revision from agreed_pay where job_id = $1 order by revision`,
+        [jobId],
+      );
+    expect(await history()).toEqual([
+      { labour_pence: AGREED, basis: 'assigned', revision: 1 },
+      { labour_pence: 10_500, basis: 'quote_revised', revision: 2 },
+      { labour_pence: AGREED, basis: 'quote_revised', revision: 3 },
     ]);
     expect((await first((scope) => liveAgreedPayOf(scope, jobId)))?.totalPence).toBe(AGREED);
+
+    // Clocks can tie or step back: the third row, written last, is still the one he agreed to, and a
+    // later change is judged against it.
+    await client.exec('ALTER TABLE agreed_pay DISABLE TRIGGER require_event');
+    await client.query(
+      `update agreed_pay set created_at = '2020-01-01T00:00:00Z' where job_id = $1 and revision = 3`,
+      [jobId],
+    );
+    await client.exec('ALTER TABLE agreed_pay ENABLE TRIGGER require_event');
+    expect((await first((scope) => liveAgreedPayOf(scope, jobId)))?.totalPence).toBe(AGREED);
+    await changeShare(versionId, 60);
+    expect(await revise(at(5))).toMatchObject({ written: true, changePence: 10_500 - AGREED });
+    expect((await history()).map((row) => row.revision)).toEqual([1, 2, 3, 4]);
   });
 });
 
@@ -366,11 +403,18 @@ describe('the change he is told of', () => {
     const { jobId, versionId } = await unheldJob();
     await take(jobId, joel());
     await changeShare(versionId, 60);
-    await first((scope) => reviseAgreedPay(scope, { jobId, by: BY, at: new Date(NOW.getTime() + 1000) }));
+    await first((scope) =>
+      reviseAgreedPay(scope, { jobId, causeId: versionId, by: BY, at: new Date(NOW.getTime() + 1000) }),
+    );
+    // A later, unrelated change on the same version (his share moves again) is not what this notice is about.
+    await changeShare(versionId, 70);
+    await first((scope) =>
+      reviseAgreedPay(scope, { jobId, causeId: randomUUID(), by: BY, at: new Date(NOW.getTime() + 2000) }),
+    );
     const extraWorkId = randomUUID();
     await client.exec('ALTER TABLE extra_work DISABLE TRIGGER require_event');
     await client.query(
-      `insert into extra_work (id, business_id, job_id, quote_version_id, status, booked_minutes) values ($1, $2, $3, $4, 'proposed', 30)`,
+      `insert into extra_work (id, business_id, job_id, quote_version_id, line_key, status, booked_minutes) values ($1, $2, $3, $4, 'extra-1', 'proposed', 30)`,
       [extraWorkId, seeded.first.businessId, jobId, versionId],
     );
     await client.exec('ALTER TABLE extra_work ENABLE TRIGGER require_event');
@@ -380,8 +424,9 @@ describe('the change he is told of', () => {
         recordedPayChange(scope, { jobId, contractorPartyId: joel(), ...(subjectId ? { subjectId } : {}) }),
       );
     expect(await told(extraWorkId)).toBe(10_500 - AGREED);
-    expect(payChangeWords(10_500 - AGREED)).toBe('Your pay for it goes up by £17.00.');
+    // An option addition has no extra-work row: its own id is the cause.
     expect(await told(randomUUID())).toBeNull();
+    expect(payChangeWords(10_500 - AGREED)).toBe('Your pay for it goes up by £17.00.');
     expect(await told(undefined)).toBeNull();
   });
 });
@@ -536,5 +581,101 @@ describe('the backfill', () => {
       basis: 'backfilled',
       totalPence: AGREED,
     });
+  });
+});
+
+describe('extra work approved while a lead has no row yet', () => {
+  it('tells him the rise over the figure standing before it, not the whole amount, and binds the notice to that acceptance', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await legacyLead(jobId, joel());
+    const offered = await approveOrEditQuote(db, seeded.first, {
+      versionId,
+      byPartyId: joel(),
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          {
+            lineKey: 'extra-1',
+            add: { title: 'Board over the hole', category: 'general_fixing', minutes: 30 },
+          },
+        ],
+      },
+    });
+    await acceptOfferedQuote(db, seeded.first, {
+      versionId: offered.versionId,
+      byPartyId: seeded.first.parties.customer,
+    });
+
+    const revised = await first((scope) => liveAgreedPayOf(scope, jobId));
+    expect(revised).toMatchObject({ basis: 'assigned', quoteVersionId: offered.versionId });
+    const [written] = await payAgreedEvents(jobId);
+    expect(written!.payload).toMatchObject({
+      causeId: offered.versionId,
+      changePence: revised!.totalPence - AGREED,
+    });
+
+    const extraWorkId = randomUUID();
+    await client.exec('ALTER TABLE extra_work DISABLE TRIGGER require_event');
+    await client.query(
+      `insert into extra_work (id, business_id, job_id, quote_version_id, line_key, status, booked_minutes) values ($1, $2, $3, $4, 'extra-1', 'proposed', 30)`,
+      [extraWorkId, seeded.first.businessId, jobId, offered.versionId],
+    );
+    await client.exec('ALTER TABLE extra_work ENABLE TRIGGER require_event');
+    expect(
+      await first((scope) =>
+        recordedPayChange(scope, { jobId, contractorPartyId: joel(), subjectId: extraWorkId }),
+      ),
+    ).toBe(revised!.totalPence - AGREED);
+  });
+});
+
+describe('a change an older build accepted without writing a row', () => {
+  it('is picked up by the next backfill pass and at sign-off, and a valid agreement is not repriced', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await take(jobId, joel());
+    const live = () => first((scope) => liveAgreedPayOf(scope, jobId));
+    const heldAgain = async (releasedAt: string | null) => {
+      await client.exec('ALTER TABLE assignments DISABLE TRIGGER require_event');
+      await client.query(
+        `update assignments set released_at = $2::timestamptz, released_reason = case when $2::timestamptz is null then null else 'reassigned' end where job_id = $1 and role = 'lead'`,
+        [jobId, releasedAt],
+      );
+      await client.exec('ALTER TABLE assignments ENABLE TRIGGER require_event');
+    };
+    const offered = await approveOrEditQuote(db, seeded.first, {
+      versionId,
+      byPartyId: joel(),
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          {
+            lineKey: 'extra-1',
+            add: { title: 'Board over the hole', category: 'general_fixing', minutes: 30 },
+          },
+        ],
+      },
+    });
+    // The older build approved the customer's extra work while he held the job and wrote no row for it:
+    // here, with no lead live to write one.
+    await heldAgain('2026-10-12T10:00:30Z');
+    await acceptOfferedQuote(db, seeded.first, {
+      versionId: offered.versionId,
+      byPartyId: seeded.first.parties.customer,
+    });
+    await heldAgain(null);
+    expect(await live()).toMatchObject({ totalPence: AGREED, quoteVersionId: versionId });
+
+    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 1 });
+    const brought = await live();
+    expect(brought).toMatchObject({ basis: 'backfilled', quoteVersionId: offered.versionId });
+    expect(brought!.totalPence).toBeGreaterThan(AGREED);
+    // Said again, and his agreement is left as it is.
+    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
+    expect(await live()).toEqual(brought);
+
+    // A figure a share change would give is no change an older build accepted: nothing followed his row.
+    await changeShare(offered.versionId, 90);
+    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
+    expect(await live()).toEqual(brought);
   });
 });

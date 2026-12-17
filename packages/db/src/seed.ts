@@ -1767,6 +1767,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       routeBandPence: 0,
       giftPence: 0,
       basis: 'assigned',
+      revision: 1,
       payRule: 'tiers',
       payRuleVersion: 1,
       agreedAt: new Date('2026-10-05T09:00:00Z'),
