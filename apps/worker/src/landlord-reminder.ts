@@ -84,6 +84,10 @@ export async function sendLandlordReminder(
         now: () => now,
         assertCurrent: async (scope: BusinessScope) => {
           await claim.assertCurrent(scope);
+          // The send this step was timed from and the link it carries are read again where the
+          // message goes: a replacement sent to the landlord since the first read supersedes the step.
+          const again = await reminderDue(scope, work.payload, now, deps.publicSiteOrigin);
+          if (!again || again.linkToken !== linkToken) throw new StaleLinkError();
           await assertLinkStillTheirs(scope, work.payload.jobId, message.toPartyId, linkToken);
         },
       },

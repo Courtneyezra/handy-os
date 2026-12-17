@@ -14,7 +14,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { blockFinishedNotice, openException, openRepair } from '@handy-os/desk';
+import { blockFinishedNotice, openException, openRepair, signOffHeld } from '@handy-os/desk';
 import { addHome, addLandlord, revokeRole } from '@handy-os/identity';
 import { approveOrEditQuote, newQuoteLinkToken, rotateJobQuoteLinks } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
@@ -247,6 +247,29 @@ describe('the desk recovering a repair’s held link', () => {
     await expect(press(repair)).rejects.toMatchObject({ status: 400, code: 'bad_request' });
 
     expect(providers.messaging.sent.length).toBe(before);
+    expect(await cardOpen(repair.jobId)).toBe(true);
+  });
+  // Intent: "close only after the matching send": after a refused send the hand-off already stands, but
+  // a plain clearing of the card is not that send and leaves it up.
+  it('does not close the card by clearing it while its replacement has not gone', async () => {
+    const repair = await aHeldRepair(714);
+    providers.messaging.failNext('whatsapp', repair.successorPhone, 63016);
+    providers.messaging.failNext('sms', repair.successorPhone, 63016);
+    providers.email.failNext(repair.successorPhone);
+    await expect(press(repair)).rejects.toMatchObject({ code: 'send_failed' });
+    expect(await withBusiness(t.db, business, (scope) => signOffHeld(scope, repair.jobId))).toBe(true);
+
+    await expect(
+      resolveDeskException(
+        t.db,
+        principal(),
+        signOffHoldKey(repair.jobId),
+        'cleared',
+        new Date('2026-12-18T10:05:00Z'),
+        'The payer holds the home again.',
+      ),
+    ).rejects.toMatchObject({ status: 400, code: 'bad_request' });
+
     expect(await cardOpen(repair.jobId)).toBe(true);
   });
 });
