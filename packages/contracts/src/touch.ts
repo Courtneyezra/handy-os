@@ -5,6 +5,7 @@
  * without refusing the enquiry that carried it.
  */
 import { z } from 'zod';
+import { WEBSITE_VERSION_TOKEN } from './website-tests';
 
 /** A tag's value (`utm_source`, `utm_medium`, `utm_campaign`), lower case. */
 export const TOUCH_TAG = /^[a-z0-9][a-z0-9-]{0,47}$/;
@@ -20,11 +21,19 @@ export interface Touch {
   source?: string;
   medium?: string;
   campaign?: string;
+  /** The version of a tested page the visitor was shown on that first landing: `home-price-first`. */
+  version?: string;
 }
 
 /** What a form carries. A field of the wrong kind is dropped here, so a bad tag never fails a form. */
 const claim = z.string().max(200).optional().catch(undefined);
-export const TouchClaim = z.object({ page: claim, source: claim, medium: claim, campaign: claim });
+export const TouchClaim = z.object({
+  page: claim,
+  source: claim,
+  medium: claim,
+  campaign: claim,
+  version: claim,
+});
 
 /** The same shape as an event payload carries it. */
 export const TouchPayload = z.strictObject({
@@ -32,6 +41,7 @@ export const TouchPayload = z.strictObject({
   source: z.string().regex(TOUCH_TAG).optional(),
   medium: z.string().regex(TOUCH_TAG).optional(),
   campaign: z.string().regex(TOUCH_TAG).optional(),
+  version: z.string().regex(WEBSITE_VERSION_TOKEN).optional(),
   via: z.enum(TOUCH_VIAS),
 });
 
@@ -59,6 +69,9 @@ export function cleanTouch(raw: unknown): Touch | null {
     ...(tagOf(claimed.source) ? { source: tagOf(claimed.source)! } : {}),
     ...(tagOf(claimed.medium) ? { medium: tagOf(claimed.medium)! } : {}),
     ...(tagOf(claimed.campaign) ? { campaign: tagOf(claimed.campaign)! } : {}),
+    ...(typeof claimed.version === 'string' && WEBSITE_VERSION_TOKEN.test(claimed.version.trim())
+      ? { version: claimed.version.trim() }
+      : {}),
   };
   return Object.keys(touch).length ? touch : null;
 }
@@ -73,11 +86,12 @@ export function touchRef(touch: Touch | null): string | null {
   const clean = cleanTouch(touch);
   if (!clean) return null;
   const page = clean.page ? (clean.page === '/' ? '_' : clean.page.slice(1).replaceAll('/', '_')) : '-';
-  return `(ref ${page}.${clean.source ?? '-'}.${clean.medium ?? '-'}.${clean.campaign ?? '-'})`;
+  const version = clean.version ? `.${clean.version}` : '';
+  return `(ref ${page}.${clean.source ?? '-'}.${clean.medium ?? '-'}.${clean.campaign ?? '-'}${version})`;
 }
 
 const REF_AT_END =
-  /\s*\(ref ([a-z0-9_-]{1,300})\.([a-z0-9-]{1,48})\.([a-z0-9-]{1,48})\.([a-z0-9-]{1,48})\)\s*$/i;
+  /\s*\(ref ([a-z0-9_-]{1,300})\.([a-z0-9-]{1,48})\.([a-z0-9-]{1,48})\.([a-z0-9-]{1,48})(?:\.([a-z0-9-]{1,48}))?\)\s*$/i;
 
 /**
  * A message's words without the reference at their end, and the touch it named (null when it
@@ -86,7 +100,14 @@ const REF_AT_END =
 export function splitTouchRef(body: string): { body: string; touch: Touch | null } {
   const found = REF_AT_END.exec(body);
   if (!found) return { body, touch: null };
-  const [, page, source, medium, campaign] = found as unknown as [string, string, string, string, string];
+  const [, page, source, medium, campaign, version] = found as unknown as [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string | undefined,
+  ];
   const field = (value: string): string | undefined => (value === '-' ? undefined : value);
   const words = body.slice(0, found.index).trim();
   return {
@@ -96,6 +117,7 @@ export function splitTouchRef(body: string): { body: string; touch: Touch | null
       source: field(source),
       medium: field(medium),
       campaign: field(campaign),
+      version: version?.toLowerCase(),
     }),
   };
 }

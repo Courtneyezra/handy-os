@@ -15,6 +15,8 @@ import {
   SEO_BRAND,
   SEO_THIN_CONTENT,
 } from './contract';
+import { websiteVersionToken, type WebsitePageVersion } from '@handy-os/contracts';
+import { PRICE_FIRST } from '../content/page-tests';
 import { content } from './content';
 import { renderLayout, type OgTag } from './layout';
 import { absUrl, sitePagePaths } from './site-pages';
@@ -506,6 +508,7 @@ function finalize(
     waHref?: string;
     /** Rollout gate: when true, force noindex regardless of content depth. */
     forceNoindex?: boolean;
+    pageVersion?: string;
   },
   faqCount: number,
 ): RenderResult {
@@ -535,6 +538,7 @@ function finalize(
     noindex,
     ctaHref: parts.ctaHref,
     waHref: parts.waHref,
+    ...(parts.pageVersion !== undefined ? { pageVersion: parts.pageVersion } : {}),
   });
 
   return { html };
@@ -545,7 +549,7 @@ function finalize(
 export function renderServiceCity(
   citySlug: string,
   serviceSlug: string,
-  opts?: { indexable?: boolean },
+  opts?: { indexable?: boolean; version?: WebsitePageVersion },
 ): RenderResult {
   const city = content.getCity(citySlug);
   const service = content.getService(serviceSlug);
@@ -556,7 +560,8 @@ export function renderServiceCity(
 
   const title = subst(service.metaTitleTemplate, v);
   const metaDescription = subst(service.metaDescriptionTemplate, v);
-  const h1 = subst(service.h1Template, v);
+  const priceFirst = opts?.version === 'price-first';
+  const h1 = priceFirst ? PRICE_FIRST.service.h1(service.label, city.name) : subst(service.h1Template, v);
   const intro = subst(service.intro, v);
 
   const suburbs = content.getSuburbs(citySlug);
@@ -641,6 +646,8 @@ export function renderServiceCity(
       waHref: waLink(city.name, service.label, canonical),
       // Rollout gate: T2 is indexable only when its trade is published.
       forceNoindex: opts?.indexable === false,
+      // Both versions are the one page to a search engine: the same canonical address, tagged by version.
+      pageVersion: opts?.version ? websiteVersionToken('service', opts.version) : '',
     },
     faq.length,
   );

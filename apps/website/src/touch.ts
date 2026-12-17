@@ -1,5 +1,6 @@
 /**
- * The first touch, kept in the visitor's browser: the page they first landed on and the campaign tags
+ * The first touch, kept in the visitor's browser: the page they first landed on (and, when it was a tested
+ * page, the version they were shown, read from its `hs-page-version` tag) and the campaign tags
  * (`utm_source`, `utm_medium`, `utm_campaign`) of the first address that carried them. The enquiry
  * form sends it, and a WhatsApp button adds a short reference to its prefilled words, so the paid
  * job can be traced to the page and campaign that began it. Nothing is kept for a visitor who opted
@@ -17,17 +18,19 @@ export const TOUCH_KEY = 'hs_touch';
 // page that must carry no WhatsApp link, and this script is on every page.
 const SCRIPT = `(function(){var K=${JSON.stringify(TOUCH_KEY)};
 try{if(localStorage.getItem(${JSON.stringify(OPT_OUT_KEY)})==='1'||navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1')return}catch(e){return}
-var TAG=/^[a-z0-9][a-z0-9-]{0,47}$/,PAGE=/^\\/(?:[a-z0-9-]{1,48}(?:\\/[a-z0-9-]{1,48}){0,5})?$/;
+var VERSION=/^(home|city|service)-(standard|price-first)$/,TAG=/^[a-z0-9][a-z0-9-]{0,47}$/,PAGE=/^\\/(?:[a-z0-9-]{1,48}(?:\\/[a-z0-9-]{1,48}){0,5})?$/;
 function tag(v){v=(v||'').trim().toLowerCase();return TAG.test(v)?v:undefined}
 var t={};try{t=JSON.parse(localStorage.getItem(K)||'{}')||{}}catch(e){t={}}
 var p=location.pathname.toLowerCase().replace(/(.)\\/+$/,'$1');
-if(!t.page&&PAGE.test(p))t.page=p;
+if(!t.page&&PAGE.test(p)){t.page=p;
+var m=document.querySelector('meta[name="hs-page-version"]'),mv=m&&m.getAttribute('content');
+if(mv&&VERSION.test(mv))t.version=mv}
 var q=new URLSearchParams(location.search);
 ['source','medium','campaign'].forEach(function(n){if(!t[n]){var v=tag(q.get('utm_'+n));if(v)t[n]=v}});
 try{localStorage.setItem(K,JSON.stringify(t))}catch(e){}
 window.hsTouch=t;
-function ref(){if(!t.page&&!t.source&&!t.medium&&!t.campaign)return'';
-return'(ref '+(t.page?(t.page==='/'?'_':t.page.slice(1).split('/').join('_')):'-')+'.'+(t.source||'-')+'.'+(t.medium||'-')+'.'+(t.campaign||'-')+')'}
+function ref(){if(!t.page&&!t.source&&!t.medium&&!t.campaign&&!t.version)return'';
+return'(ref '+(t.page?(t.page==='/'?'_':t.page.slice(1).split('/').join('_')):'-')+'.'+(t.source||'-')+'.'+(t.medium||'-')+'.'+(t.campaign||'-')+(t.version?'.'+t.version:'')+')'}
 document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href^="https://wa'+'.me/"]');if(!a)return;
 var r=ref();if(!r)return;var u;try{u=new URL(a.href)}catch(x){return}
 var words=u.searchParams.get('text')||'';if(words.indexOf('(ref ')>-1)return;

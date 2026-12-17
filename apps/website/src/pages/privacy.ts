@@ -14,9 +14,12 @@ export function renderPrivacy(): string {
 <p>You can stop it now: use the switch below, or turn on the Global Privacy Control or Do Not Track setting in your browser, and the website loads PostHog for you no more.</p>
 <div class="prose">${analyticsFooter().replace('class="futil"', 'class="futil" style="opacity:1;font-size:16px"')}</div>`
     : '';
+  const versions = `<h2>Comparing two versions of a page</h2>
+<p>From time to time we show some visitors one wording of a page and the rest another, to learn which is clearer. While we do, a small cookie in your browser remembers which wording you were shown, so the page does not change between visits. It holds one word and nothing about you. If you send us a quote request, we note which wording the first page you saw had, so we can tell which one helped. Search engines, and browsers that send the Global Privacy Control or Do Not Track signal, are always shown the standard page and given no cookie.</p>`;
   const body = `<section class="block"><div class="container prose"><h1 style="color:var(--navy)">Privacy</h1>
 <p>The full privacy notice, with who we are, what we keep about customers and how long, who we share it with and how to ask for your information to be corrected or removed, is at <a href="${escapeHtml(appOrigin)}/privacy">${escapeHtml(appOrigin.replace('https://', ''))}/privacy</a>.</p>
 ${counting}
+${versions}
 <h2>The form on this website</h2>
 <p>What you type into the quote form goes to ${escapeHtml(BRAND_FACTS.name)}'s own system. We use it only to reply to you and to do the work.</p></div></section>`;
   return renderLayout({

@@ -55,6 +55,27 @@ gallery read (`/public/v1/showcase/…`) and the seasonal offer read (`/public/v
 `WEBSITE_LEGACY_ORIGIN` (default `www.<WEBSITE_ADDRESS>`) with the path and query kept. Retired pages
 forward to the home page.
 
+## Page tests
+
+The home page, each city page and each service page in a city can be tested: two versions of the page
+(`standard`, and `price-first`, whose opening leads with the fixed price; the words are in
+`src/content/page-tests.ts`), both written at build time. The standard page is the file at the page's
+address; the price-first page is a file under `_v/price-first/`, which the build lists in `_routes.json`
+(`pageTests`) and the web service sends in its place. The founder starts, stops and locks a test on the
+who-books screen (`quoting.website_tests`); the service reads which tests run from the API's public read
+about once a minute, so no new build is needed. A visitor in a running test is drawn once by the share and keeps
+the version in a first-party cookie (`hs_pt_<test>`, 90 days). A stopped test, an unreadable API, a bot, a
+browser that sends Global Privacy Control or Do Not Track, and a visitor with no cookie while the test
+is off are all shown the standard page, untagged. Both versions have the one canonical address and
+the same indexing, and the folder of built versions is closed in `robots.txt` and never served by address.
+
+A tested page carries `<meta name="hs-page-version">`: empty on the standard page, which the service
+fills in (`home-standard`) only for a visitor it placed in a running test, and set on the price-first
+page. The first-touch script keeps it with the first page, so the version rides the enquiry (form or
+WhatsApp reference) onto the party and the job, and PostHog adds it to each event as `page_test_version`
+(live site only). While a seasonal offer is live the city page's hero is the offer's, so a city test
+shows no difference in that hero until the offer ends.
+
 ## Reviews
 
 No rating, review count or review link is written into a page. The pages that carry the showcase slot read them, with the reviews, gallery, team and videos, from the public read of the quote page's settings, and show them only while set (`src/pages/showcase.ts`).
