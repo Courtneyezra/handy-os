@@ -7,14 +7,28 @@
 import type { SuggestedDatesView, SuggestedDayView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
-import { suggestedDates, suggestedDay } from '@handy-os/orchestration';
+import { suggestedDates, suggestedDay, supplierPartsFor } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
 
 const { jobs } = schema;
 
 /** One handyman's suggested day. Empty when he has nothing packed; never a missing page. */
-export function handymanDay(scope: BusinessScope, partyId: string, now: Date): Promise<SuggestedDayView> {
-  return suggestedDay(scope, partyId, now);
+export async function handymanDay(
+  scope: BusinessScope,
+  partyId: string,
+  now: Date,
+): Promise<SuggestedDayView> {
+  const day = await suggestedDay(scope, partyId, now);
+  const jobIds = day.stops.flatMap((stop) => (stop.jobId ? [stop.jobId] : []));
+  // Where to collect each job's parts, by merchant: the stop is his own, and no cost goes with it.
+  const parts = await supplierPartsFor(scope, jobIds, partyId);
+  return {
+    ...day,
+    stops: day.stops.map((stop) => {
+      const held = stop.jobId ? parts.get(stop.jobId) : undefined;
+      return held ? { ...stop, parts: held } : stop;
+    }),
+  };
 }
 
 /**

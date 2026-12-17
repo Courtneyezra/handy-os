@@ -531,6 +531,7 @@ export {
   type WelcomeGiftOffer,
   type WelcomeGiftOption,
 } from './welcome-gift';
+export { agreedLinesOf, agreementsOf, laterAgreements, type AgreedLine, type Agreement } from './agreements';
 export {
   isServiceOptionLine,
   priceServiceOptions,
