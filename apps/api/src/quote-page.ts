@@ -3008,9 +3008,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       try {
         const found = payments.chargeFee
           ? await payments.chargeFee(event.reference)
-          : await payments
-              .getPayment(event.reference)
-              .then((p) => (p ? { ...p, reference: event.reference } : null));
+          : await payments.getPayment(event.reference);
         if (!found) return json(200, { ok: true, outcome: 'nothing_to_do' });
         // A payment of ours whose fee is not there yet, or whose reference is not stored yet, is asked for again:
         // a 503 has the provider deliver the notice later. A fee already booked answers 200 whatever the repeat.
