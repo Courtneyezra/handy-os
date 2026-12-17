@@ -138,12 +138,12 @@ it('refunds and frees the day when Ben cancels before the work starts', async ()
   expect(cancelled.outcome.changes.cancelRefundsOnList).toBe(0);
 }, 180_000);
 
-it('does not cover an illness with another qualified handyman: today the customer picks another day', async () => {
-  // The customer who takes the soonest day has Monday 8 March; Ash is ill that day.
+it('moves the customer to another day when her handyman is ill and nobody else works that Monday', async () => {
+  // The customer who takes the soonest day has Monday 8 March; Ash is ill that day and Bea, who does the same work, works Tuesdays only.
   const ill = await play({
     handymen: [
       { ...ash, weekdays: [1], illOn: ['2027-03-08'] },
-      { ...ash, name: 'Bea', weekdays: [1], daysOff: ['2027-03-08', '2027-03-15'] },
+      { ...ash, name: 'Bea', weekdays: [2] },
     ],
     jobs: [{ arrives: '2027-03-01', district: 'NG9', lines: fixing(60), takesSoonest: true }],
   });
