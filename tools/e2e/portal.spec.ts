@@ -59,5 +59,5 @@ test('a homeowner pays, keeps the job in Your homes, opens it on the texted link
   await page.getByRole('button', { name: 'Leave Your homes' }).tap();
   await page.getByRole('button', { name: 'Yes, close my account' }).tap();
   await expect(page.getByText('You have closed your private page')).toBeVisible();
-  expect((await request.post('/v1/landlord/session', { data: { token: link } })).status()).toBe(404);
+  expect((await request.post('/public/v1/landlord-session', { data: { token: link } })).status()).toBe(404);
 });
