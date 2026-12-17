@@ -364,9 +364,16 @@ describe('the landlord offer form', () => {
 
     it('is dropped by a repeated STOP, even where an earlier STOP already blocks the person', async () => {
       await whatsapp('+447700900390', 'STOP');
-      const joined = await join({ mobile: '07700 900390', marketingConsent: true });
-      await whatsapp('+447700900390', 'STOP');
-      await whatsapp('+447700900390', joined.message);
+      // The form is sent after that STOP was recorded, so only a STOP still live can hold the tick back.
+      const saved = clock;
+      clock = new Date(Date.now() + 24 * 60 * 60_000);
+      try {
+        const joined = await join({ mobile: '07700 900390', marketingConsent: true });
+        await whatsapp('+447700900390', 'STOP');
+        await whatsapp('+447700900390', joined.message);
+      } finally {
+        clock = saved;
+      }
       expect(
         await t.admin(
           `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where c.kind = 'consent' and c.scope = 'marketing' and i.value = '+447700900390'`,
