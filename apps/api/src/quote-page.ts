@@ -3014,12 +3014,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!found) return json(200, { ok: true, outcome: 'nothing_to_do' });
         // A payment of ours whose fee is not there yet, or whose reference is not stored yet, is asked for again:
         // a 503 has the provider deliver the notice later. A fee already booked answers 200 whatever the repeat.
-        if (!found.feePence) return json(503, { error: 'fee_not_ready', outcome: 'fee_not_ready' });
+        // Absent is not zero: a fee of nothing is a fee that is ready, and needs no later delivery.
+        if (found.feePence === undefined)
+          return json(503, { error: 'fee_not_ready', outcome: 'fee_not_ready' });
         const posted = await withBusiness(deps.db, { businessId }, (scope) =>
           recordProviderFee(scope, {
             provider: payments.name,
             providerReference: found.reference,
-            feePence: found.feePence!,
+            feePence: found.feePence,
             at: found.feeAt ?? event.occurredAt,
             by: PROVIDER_ACTOR,
           }),

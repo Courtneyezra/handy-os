@@ -609,6 +609,10 @@ describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout 
   it('says in the downloaded return when a scheme could not be proved from the records', async () => {
     const held = await first((scope) => bookkeepingExportFor(scope, '2025-10-01', '2025-12-31'));
     expect(held.rows.map((r) => r.type)).toEqual(['Unallocated receipt', 'Unallocated refund', 'Fee']);
+    // A quarter whose every entry is proved by its payment carries no warning, so the line says something.
+    const proved = await first((scope) => vatReturnFor(scope, '2026-04-01'));
+    expect(proved.schemeBasis).toBe('recorded');
+    expect(csvRows(proved.csv).some((row) => row.includes('Warning:'))).toBe(false);
     const q = await first((scope) => vatReturnFor(scope, '2025-10-01'));
     expect(q.schemeBasis).toBe('current_fallback');
     expect(csvRows(q.csv).at(-1)).toBe(

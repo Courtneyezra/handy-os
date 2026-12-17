@@ -30,6 +30,7 @@ import {
   PUBLIC_SHOWCASE_ROUTES,
   PublicShowcaseView,
   QuotePageView,
+  LANDLORD_AGREEMENT,
   systemActor,
   type QuoteCheckoutRequest,
 } from '@handy-os/contracts';
@@ -47,13 +48,23 @@ import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   memoryObjectStore,
+  planCharges,
   setMoneySetting,
+  settleCharge,
   signFakeWebhook,
+  startPlan,
   type FakeDocumentStore,
   type FakePaymentProvider,
   type PaymentProvider,
 } from '@handy-os/money';
-import { addIdentifier, createStubAuthProvider, linkLogin, loadPrincipal } from '@handy-os/identity';
+import {
+  addHome,
+  addIdentifier,
+  addLandlord,
+  createStubAuthProvider,
+  linkLogin,
+  loadPrincipal,
+} from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import {
   arrangeTeam,
@@ -1965,34 +1976,97 @@ describe('the payment provider’s webhook', () => {
     expect([after.entries - before.entries, after.pence - before.pence]).toEqual([1, 37]);
   });
 
-  // Intent: a fee heard before the payment's reference is stored (a landlord plan charge settles later) is asked for again, not dropped.
-  it('asks Stripe to deliver again a fee notice for a payment whose reference is not stored yet, and books nothing meanwhile', async () => {
+  // Intent: a fee heard before a landlord plan's charge stores its reference is asked for again, and booked once the plan settles.
+  it('asks Stripe to deliver a plan charge’s fee notice again until the plan settles, then books it once', async () => {
+    const business = { businessId: seeded.first.businessId };
+    const at = minutesOn(0);
+    const { chargeId, pence } = await withBusiness(t.db, business, async (scope) => {
+      const writing = { by: TEST, createdFrom: 'staff' as const };
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Example',
+        phone: '+447700900321',
+        kind: 'landlord',
+      });
+      const home = await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '3 Test Road, Beeston, NG9 2AB',
+        tenants: [],
+      });
+      const { planId } = await startPlan(scope, {
+        landlordId: landlord.landlordId,
+        agreementVersion: LANDLORD_AGREEMENT.version,
+        propertyIds: [home.propertyId],
+        by: TEST,
+        now: at,
+        agreement: { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-01-01' },
+      });
+      const [charge] = await planCharges(scope, planId);
+      return { chargeId: charge!.id, pence: charge!.pence };
+    });
     const lone = await payments.requestPayment({
       idempotencyKey: 'plan-charge-before-settlement',
-      amountPence: 12000,
+      amountPence: pence,
       currency: 'GBP',
-      jobId: crypto.randomUUID(),
-      businessId: seeded.first.businessId,
+      jobId: randomUUID(),
+      businessId: business.businessId,
     });
     payments.settlePayment(lone.reference, minutesOn(1));
     payments.setFee(lone.reference, 43);
-    const delivery = payments.feeWebhookFor(lone.reference, SECRET, minutesOn(2));
-    const send = () =>
-      routes(
-        new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+    now = minutesOn(2);
+    const send = () => {
+      const delivery = payments.feeWebhookFor(lone.reference, SECRET, now);
+      return routes(
+        new Request(`${API}/webhooks/payments/${business.businessId}`, {
           method: 'POST',
           body: delivery.rawBody,
           headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
         }),
       );
+    };
     const count = `select count(*)::int as entries from ledger_entries where kind = 'provider_fee' and business_id = $1`;
-    const before = (await one<{ entries: number }>(count, [seeded.first.businessId]))!.entries;
+    const before = (await one<{ entries: number }>(count, [business.businessId]))!.entries;
     const early = await send();
     expect([early.status, await early.json()]).toEqual([
       503,
       { error: 'fee_payment_not_stored', outcome: 'fee_not_ready' },
     ]);
-    expect((await one<{ entries: number }>(count, [seeded.first.businessId]))!.entries).toBe(before);
+    expect((await one<{ entries: number }>(count, [business.businessId]))!.entries).toBe(before);
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        settleCharge(scope, {
+          chargeId,
+          provider: payments.name,
+          reference: lone.reference,
+          pence,
+          at: minutesOn(1),
+        }),
+      ),
+    ).toBe('paid');
+    const late = await send();
+    expect([late.status, await late.json()]).toEqual([200, { ok: true, outcome: 'fee_recorded' }]);
+    const repeat = await send();
+    expect([repeat.status, await repeat.json()]).toEqual([200, { ok: true, outcome: 'nothing_to_do' }]);
+    expect((await one<{ entries: number }>(count, [business.businessId]))!.entries).toBe(before + 1);
+  });
+
+  // Intent: a fee of nothing is a ready fee, so the provider is not asked to deliver its notice again.
+  it('acknowledges a fee of nothing without a posting or a retry', async () => {
+    const { token } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(1));
+    payments.setFee(reference, 0);
+    now = minutesOn(2);
+    const delivery = payments.feeWebhookFor(reference, SECRET, now);
+    const answered = await routes(
+      new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+        method: 'POST',
+        body: delivery.rawBody,
+        headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+      }),
+    );
+    expect([answered.status, await answered.json()]).toEqual([200, { ok: true, outcome: 'nothing_to_do' }]);
   });
 
   // Intent: a fee is dated by the provider's balance transaction, so delivery order never moves it to another month.
@@ -2004,27 +2078,37 @@ describe('the payment provider’s webhook', () => {
       const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
       payments.settlePayment(reference, minutesOn(1));
       payments.setFee(reference, 41, monthEnd);
+      const feeEntries = async () =>
+        (await one<{ entries: number }>(
+          `select count(*)::int as entries from events where idempotency_key = $1 and business_id = $2`,
+          [`ledger.entry_posted:provider_fee:${payments.name}:${reference}`, seeded.first.businessId],
+        ))!.entries;
       const succeed = async () => {
         now = new Date('2026-11-03T09:00:00Z');
-        await webhook(reference);
+        expect((await webhook(reference)).status).toBe(200);
       };
       const notify = async () => {
-        const delivery = payments.feeWebhookFor(reference, SECRET, new Date('2026-11-04T09:00:00Z'));
-        await routes(
+        // Signed at the route's own clock, inside its five-minute window.
+        now = new Date('2026-11-04T09:00:00Z');
+        const delivery = payments.feeWebhookFor(reference, SECRET, now);
+        const answered = await routes(
           new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
             method: 'POST',
             body: delivery.rawBody,
             headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
           }),
         );
+        expect(answered.status).toBe(200);
       };
       if (order === 'success-first') {
         await succeed();
         await notify();
       } else {
         await notify();
+        expect(await feeEntries()).toBe(1);
         await succeed();
       }
+      expect(await feeEntries()).toBe(1);
       const [row] = await t.admin(
         `select l.occurred_at from ledger_entries l join events e on e.business_id = l.business_id and e.subject_id = l.id
          where e.idempotency_key = $1`,
