@@ -1926,6 +1926,41 @@ describe('the payment provider’s webhook', () => {
     expect([after!.pence - before!.pence, after!.entries - before!.entries]).toEqual([29, 1]);
   });
 
+  // Intent: the captain chose Stripe notifications so a fee that appears after the payment succeeded is booked.
+  it('books a fee that appears after the payment succeeded, once, however many times the notice arrives', async () => {
+    const { token } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    payments.settlePayment(reference, minutesOn(1));
+    now = minutesOn(2);
+    const fees = `select count(distinct e.id)::int as entries, coalesce(sum(case when p.direction = 'debit' then p.amount_pence else 0 end), 0)::int as pence
+      from ledger_postings p join ledger_entries e on e.business_id = p.business_id and e.id = p.entry_id
+      where e.kind = 'provider_fee' and p.account = 'payment_fees' and p.business_id = $1`;
+    const before = (await one<{ entries: number; pence: number }>(fees, [seeded.first.businessId]))!;
+    // The payment succeeds with no fee yet: it books, and no fee row exists.
+    expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
+    const none = (await one<{ entries: number }>(fees, [seeded.first.businessId]))!;
+    expect(none.entries).toBe(before.entries);
+    const notice = () => {
+      const delivery = payments.feeWebhookFor(reference, SECRET, now);
+      return routes(
+        new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+          method: 'POST',
+          body: delivery.rawBody,
+          headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+        }),
+      );
+    };
+    // The notice before Stripe has the fee books nothing.
+    expect(await (await notice()).json()).toEqual({ ok: true, outcome: 'fee_not_ready' });
+    payments.setFee(reference, 37);
+    expect(await (await notice()).json()).toEqual({ ok: true, outcome: 'fee_recorded' });
+    expect(await (await notice()).json()).toEqual({ ok: true, outcome: 'nothing_to_do' });
+    // A late repeat of the payment's success is the same fee, not another.
+    await webhook(reference);
+    const after = (await one<{ entries: number; pence: number }>(fees, [seeded.first.businessId]))!;
+    expect([after.entries - before.entries, after.pence - before.pence]).toEqual([1, 37]);
+  });
+
   // Intent: the captain chose to record fees, and a failed fee lookup must not cost the customer their booking.
   it('books the deposit when the fee lookup fails, and books the fee once on the redelivery', async () => {
     const { token, jobId } = await quoted();

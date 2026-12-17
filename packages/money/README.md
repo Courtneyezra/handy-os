@@ -301,8 +301,7 @@ keeps every request it was asked. It refuses to exist on the production host.
   today's setting, and fees are the ones the provider reported (`recordProviderFee`, read and booked after
   the webhook settles the payment, apart from it: a failed or slow lookup still books the payment and the
   webhook answers 503 so the provider delivers again; a payment taken before that, a fee that
-  appears on the charge later, or a saved-card or plan charge settled without a webhook, has
-  none). The figures those need are in the ledger (`vat_control`, `cis_control`) and on the
+  appears on the charge later is booked from Stripe's `charge.updated` event, by the same key; a payment taken before this shipped has none, and nothing backfills it). The figures those need are in the ledger (`vat_control`, `cis_control`) and on the
   payouts.
 - A refund Ben resolves, or the founder once a refund Ben chooses to give takes the job's refunds
   together past £250, goes back through the provider's `refundPayment` first. A refund for a job the

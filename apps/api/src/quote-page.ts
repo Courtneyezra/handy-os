@@ -3002,6 +3002,33 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(200, { ok: true, outcome: 'card_page' });
     }
 
+    // The provider has the fee on a payment already told of, which may be days after it succeeded, or
+    // before the success was heard. It moves no booking: only the ledger's fee row, once, by its key.
+    if (event.type === 'payment.fee_ready') {
+      try {
+        const found = payments.chargeFee
+          ? await payments.chargeFee(event.reference)
+          : await payments
+              .getPayment(event.reference)
+              .then((p) => (p?.feePence ? { reference: event.reference, feePence: p.feePence } : null));
+        if (!found) return json(200, { ok: true, outcome: 'fee_not_ready' });
+        const posted = await withBusiness(deps.db, { businessId }, (scope) =>
+          recordProviderFee(scope, {
+            provider: payments.name,
+            providerReference: found.reference,
+            feePence: found.feePence,
+            at: event.occurredAt,
+            by: PROVIDER_ACTOR,
+          }),
+        );
+        return json(200, { ok: true, outcome: posted.recorded ? 'fee_recorded' : 'nothing_to_do' });
+      } catch (error) {
+        deps.onError?.(error, 'payments/webhook');
+        // Asks the provider to deliver again; the fee row is keyed, so a repeat posts nothing twice.
+        return json(503, { error: 'fee_not_recorded' });
+      }
+    }
+
     const payment = { provider: payments.name, providerReference: event.reference, by: PROVIDER_ACTOR };
     // Set only when confirmBooking kept the date, including a retry of a payment already booked.
     // An unallocated payment returns before that, so it never texts.
