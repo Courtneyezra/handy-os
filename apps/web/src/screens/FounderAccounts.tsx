@@ -50,7 +50,9 @@ function VatReturnFigures({ quarterStart }: { quarterStart: string }) {
       <p className="hs-tiny hs-mut">
         {periodStart} to {periodEnd}:{' '}
         {scheme === 'not_registered'
-          ? 'not registered for VAT, so nothing is owed.'
+          ? view.data.schemeBasis === 'recorded'
+            ? 'not registered for VAT, so nothing is owed.'
+            : 'not registered for VAT on the entries that show a scheme.'
           : scheme === 'flat_rate'
             ? `Flat Rate Scheme${flatRateBps === null ? '' : ` (today's rate is ${flatRateBps / 100}%)`}.`
             : scheme === 'unknown'

@@ -680,6 +680,7 @@ describe('the warning for a scheme no record proves', () => {
 
   it('states no scheme for a quarter whose only sale no record explains, and keeps its posted VAT', async () => {
     const q = await first((scope) => vatReturnFor(scope, '2024-10-01'));
+    expect([q.schemes, q.flatRateBps]).toEqual([[], null]);
     expect([q.scheme, q.schemeBasis, q.boxes.vatDueOnSalesPence, q.boxes.salesPence]).toEqual([
       'unknown',
       'current_fallback',

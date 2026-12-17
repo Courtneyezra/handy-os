@@ -378,7 +378,7 @@ export interface VatReturn {
   /** `unknown`: the quarter has entries but no record proves the scheme of any sale in it. */
   scheme: VatScheme | 'mixed' | 'unknown';
   schemes: VatScheme[];
-  /** `recorded`: every entry's scheme is proved by its payment, its job's payments or the dated history. `current_fallback`: some are not, and are read under today's setting. */
+  /** `recorded`: every entry's scheme is proved by its payment, its job's payments or the dated history. `current_fallback`: some are not (or the quarter is empty), and no scheme is claimed for them. */
   schemeBasis: 'recorded' | 'current_fallback';
   /** Today's Flat Rate percentage when any of the quarter was on the scheme; the scheme's rate by quarter is not recorded. */
   flatRateBps: number | null;
@@ -406,8 +406,9 @@ export function vatQuarterEnd(periodStart: string): string {
  * The return's figures for the quarter that begins on `periodStart` (the first of a month: a
  * business's quarters follow its own VAT stagger). The scheme of each payment is the one recorded
  * on it, so standard accounting, the Flat Rate Scheme and an unregistered stretch each read as they
- * were taxed; the VAT amounts are the ones posted. A quarter with no payment in it is read under
- * today's setting, and so is one with a sale or refund no payment explains; both say so.
+ * were taxed; the VAT amounts are the ones posted. An entry no record
+ * proves the scheme of is claimed under none: the return says so, withholds the boxes that depend on it
+ * and keeps the VAT posted.
  */
 export async function vatReturnFor(scope: BusinessScope, periodStart: string): Promise<VatReturn> {
   const periodEnd = vatQuarterEnd(periodStart);
@@ -454,13 +455,13 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
       box: 'Box 7',
       reason: `${unprovedPurchases} handyman payout entries have no recorded scheme at purchase`,
     });
-  const schemes: VatScheme[] = recorded.size ? [...recorded].sort() : [current.scheme];
-  const fallback = schemes.length === 1 ? schemes[0]! : current.scheme;
+  // Only schemes some record proves: none is borrowed from today's setting.
+  const schemes: VatScheme[] = [...recorded].sort();
   // A purchase is registered when it reclaimed or reverse-charged VAT or was approved while registered.
   const registered = (e: DatedEntry) =>
     net(e, 'vat_control') !== 0 ||
     e.reverseChargePence !== 0 ||
-    (e.purchaseScheme ?? fallback) !== 'not_registered';
+    (e.purchaseScheme !== null && e.purchaseScheme !== 'not_registered');
 
   let vatDue = 0;
   let sales = 0;
@@ -476,7 +477,7 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
     } else if (isPayoutAccrual(entry.kind) && registered(entry)) {
       reclaimed += net(entry, 'vat_control');
       // Notice 700/12: a Flat Rate purchase counts in Box 7 only when it is reverse-charged, judged by the scheme at the purchase.
-      if ((entry.purchaseScheme ?? fallback) !== 'flat_rate' || entry.reverseChargePence !== 0)
+      if (entry.purchaseScheme !== 'flat_rate' || entry.reverseChargePence !== 0)
         purchases += net(entry, 'subcontract_labour') + net(entry, 'materials');
       reverseCharge += entry.reverseChargePence;
     }
@@ -492,8 +493,7 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
     purchasesPence: unprovedPurchases ? null : purchases,
   };
   const settlement: VatSettlement = box1 > box4 ? 'payable' : box1 < box4 ? 'reclaimable' : 'nil';
-  const schemeName =
-    recorded.size === 0 && unresolved ? 'unknown' : schemes.length > 1 ? 'mixed' : schemes[0]!;
+  const schemeName = schemes.length === 0 ? 'unknown' : schemes.length > 1 ? 'mixed' : schemes[0]!;
   const flatRateBps =
     schemes.includes('flat_rate') && current.scheme === 'flat_rate' ? current.flatRateBps : null;
   const settles = {
@@ -513,7 +513,7 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
     ...VAT_RETURN_UNAVAILABLE_BOXES.map((box): [string, string] => [`${box} not supplied`, '']),
     ...(schemeBasis === 'current_fallback'
       ? [
-          ["Warning: some entries have no provable scheme and are read under today's setting", ''] as [
+          ['Warning: some entries have no provable scheme, so none is claimed for them', ''] as [
             string,
             string,
           ],
