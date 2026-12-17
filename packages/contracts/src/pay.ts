@@ -9,6 +9,8 @@ const id = z.uuid();
 /** His money only: the approved amount before tax, and what remains owed or has been paid. */
 export const JobPayView = z.object({
   approvedPayPence: z.number().int().nonnegative().nullable(),
+  /** The pay he agreed to take, before the materials repaid at cost on top of it: what a job's headline says. Absent on a visit. */
+  agreedPayPence: z.number().int().nonnegative().nullable().optional(),
   materialsPence: z.number().int().nonnegative(),
   owedPence: z.number().int().nonnegative(),
   paidPence: z.number().int().nonnegative(),

@@ -134,6 +134,7 @@ import {
   closeCheckoutsOfVersion,
   noteReplacedPaidVersion,
   reviseAgreedPay,
+  standingPayPence,
   pricedLinesOfQuote,
   type PaymentTerms,
 } from '@handy-os/money';
@@ -5429,6 +5430,8 @@ export async function acceptOfferedWithin(
   if (!still) throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
 
   const economics = await checkStoredEconomics(scope, version);
+  // The figure a lead with no row yet held until this extra: read while that version still stands.
+  const baselinePence = await standingPayPence(scope, version.jobId);
   const { current } = await liveVersions(scope, version.quoteId);
   if (current)
     await supersede(scope, current, {
@@ -5485,7 +5488,14 @@ export async function acceptOfferedWithin(
       });
     }
   }
-  await reviseAgreedPay(scope, { jobId: version.jobId, quoteVersionId: version.id, by, at: new Date() });
+  await reviseAgreedPay(scope, {
+    jobId: version.jobId,
+    quoteVersionId: version.id,
+    causeId: version.id,
+    by,
+    at: new Date(),
+    ...(baselinePence !== null ? { baselinePence } : {}),
+  });
   return offeredDecision(version, 'approved');
 }
 
@@ -6171,11 +6181,13 @@ export async function addServiceOptionLines(
 export async function addServiceOptionLinesAfterBooking(
   scope: BusinessScope,
   /** `at` is when they added them, kept on the event: the job sheet dates the lines by it. */
-  input: ServiceOptionsChoice & { at: Date },
+  input: ServiceOptionsChoice & { at: Date; causeId?: string },
 ): Promise<PricedServiceOption[]> {
   const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
   if (!version) throw new QuoteVersionNotFoundError(input.versionId);
   if (version.status !== 'approved') throw new StaleQuoteVersionError(version.id, version.status, 'approved');
+  // Before the lines are added: the figure a lead with no row yet held until now.
+  const baselinePence = await standingPayPence(scope, version.jobId);
   await scope.tx
     .select({ id: quoteLines.id })
     .from(quoteLines)
@@ -6216,6 +6228,8 @@ export async function addServiceOptionLinesAfterBooking(
       quoteVersionId: version.id,
       by: input.by,
       at: input.at,
+      ...(input.causeId ? { causeId: input.causeId } : {}),
+      ...(baselinePence !== null ? { baselinePence } : {}),
     });
   return priced;
 }

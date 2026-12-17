@@ -289,8 +289,10 @@ export function payChangeWords(changePence: number): string | null {
 }
 
 /**
- * The change the pay record made when the customer approved this extra work for him: the new agreed
- * figure less the one he held, as the `pay.agreed` event of the extra's quote version recorded it.
+ * The change the pay record made for the one acceptance this notice is about: the extra work's own
+ * version, or an option addition, as the `pay.agreed` events that named it as their cause recorded
+ * it. Another transition of the same job (a later extra, a checkout) never counts, and a notice sent
+ * again says the same words. Null when the acceptance changed no figure.
  */
 export async function recordedPayChange(
   scope: BusinessScope,
@@ -301,21 +303,19 @@ export async function recordedPayChange(
     .select({ versionId: schema.extraWork.quoteVersionId })
     .from(schema.extraWork)
     .where(and(eq(schema.extraWork.businessId, scope.businessId), eq(schema.extraWork.id, notice.subjectId)));
-  if (!extra?.versionId) return null;
+  const cause = extra?.versionId ?? notice.subjectId;
   const [recorded] = await scope.tx
-    .select({ change: sql<string | null>`${schema.events.payload}->>'changePence'` })
+    .select({ change: sql<string | null>`sum((${schema.events.payload}->>'changePence')::integer)` })
     .from(schema.events)
     .where(
       and(
         eq(schema.events.businessId, scope.businessId),
         eq(schema.events.type, 'pay.agreed'),
         eq(schema.events.jobId, notice.jobId),
-        sql`${schema.events.payload}->>'quoteVersionId' = ${extra.versionId}`,
+        sql`${schema.events.payload}->>'causeId' = ${cause}`,
         sql`${schema.events.payload}->>'contractorPartyId' = ${notice.contractorPartyId}`,
       ),
-    )
-    .orderBy(desc(schema.events.seq))
-    .limit(1);
+    );
   return recorded?.change == null ? null : Number(recorded.change);
 }
 

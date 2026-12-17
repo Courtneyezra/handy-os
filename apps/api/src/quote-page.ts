@@ -3215,9 +3215,17 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         now,
       );
       // Checkout settled the lines she kept or declined, the options she bought, her route band and the
-      // gift: the handyman who holds the job agrees to what was finally paid for. Said again, it adds nothing.
+      // gift: the handyman who holds the job agrees to what was finally paid for, on the version the customer
+      // paid, which Ben may have replaced since. Said again, it adds nothing.
       if (settled.recorded)
-        await reviseAgreedPay(scope, { jobId: settled.jobId, by: PROVIDER_ACTOR, at: now });
+        await reviseAgreedPay(scope, {
+          jobId: settled.jobId,
+          quoteVersionId: settled.quoteVersionId,
+          paidFor: true,
+          causeId: settled.checkoutId,
+          by: PROVIDER_ACTOR,
+          at: now,
+        });
       await clearPaymentFailed(scope, {
         jobId: settled.jobId,
         stage: 'deposit',
@@ -3714,6 +3722,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (parsed.data.options.includes('arrival_window')) throw new ExtrasRefused('option_unavailable');
         const by = partyActor(standing.customerPartyId);
         let priced;
+        // The id of this addition: his pay change is recorded under it, and his notice reads it back.
+        const addition = randomUUID();
         try {
           priced = await addServiceOptionLinesAfterBooking(scope, {
             versionId: open.version.id,
@@ -3721,6 +3731,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             workPence: open.workPence,
             by,
             at: now,
+            causeId: addition,
           });
         } catch (error) {
           if (error instanceof ServiceOptionUnavailableError || error instanceof QuoteLinesFixedError)
@@ -3746,7 +3757,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           by,
           additionKey: `${open.version.id}:${priced.map((o) => o.option).join(',')}`,
         });
-        const addition = randomUUID();
         await nudgeHandyman(
           scope,
           {

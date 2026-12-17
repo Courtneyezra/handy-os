@@ -30,10 +30,10 @@ import {
   payTiersOf,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, max, or } from 'drizzle-orm';
 import { loadPaidCheckout } from './checkout';
 
-const { agreedPay, assignments, jobs } = schema;
+const { agreedPay, assignments, checkouts, events, jobs } = schema;
 
 /** What a version's own pay rule works out for a lead, before it is written. */
 export interface WorkedOutPay {
@@ -108,6 +108,8 @@ export interface AgreedPayRow {
   basis: AgreedPayBasis;
   payRule: PayRule;
   payRuleVersion: number;
+  /** 1 for his first row of the assignment, then one more for each: the order the rows were agreed in. */
+  revision: number;
   agreedAt: Date;
 }
 
@@ -124,16 +126,20 @@ const rowOf = (row: typeof agreedPay.$inferSelect): AgreedPayRow => ({
   basis: row.basis,
   payRule: row.payRule,
   payRuleVersion: row.payRuleVersion,
+  revision: row.revision,
   agreedAt: row.agreedAt,
 });
 
-/** The newest row of an assignment, or null: by when it was written, not the clock a caller passed in. */
+/**
+ * The newest row of an assignment, or null: by its revision, never a clock. Two rows can share a
+ * moment, and a return to an earlier amount is still the newer row.
+ */
 async function newestRow(scope: BusinessScope, assignmentId: string): Promise<AgreedPayRow | null> {
   const [row] = await scope.tx
     .select()
     .from(agreedPay)
     .where(and(eq(agreedPay.businessId, scope.businessId), eq(agreedPay.assignmentId, assignmentId)))
-    .orderBy(desc(agreedPay.createdAt))
+    .orderBy(desc(agreedPay.revision))
     .limit(1);
   return row ? rowOf(row) : null;
 }
@@ -165,13 +171,19 @@ export async function agreePay(
     at: Date;
     /** The version just approved, when the caller has it; otherwise the job's current one. */
     quoteVersionId?: string;
+    /** `quoteVersionId` is the version a checkout was paid on: it may have been replaced since, and is still what he agrees to. */
+    paidFor?: boolean;
+    /** The acceptance this write follows (extra work's version, a checkout, an option addition): his notice of it reads this write's change. */
+    causeId?: string;
+    /** What he held before the change when he has no row yet: the standing figure, so a first write is not counted as a raise from nothing. */
+    baselinePence?: number;
   },
 ): Promise<AgreedPayWritten | null> {
   const version = input.quoteVersionId
     ? await loadQuoteVersion(scope, input.quoteVersionId)
     : (await loadCurrentQuoteVersions(scope, [input.jobId])).get(input.jobId);
   const gift = (await loadPaidCheckout(scope, input.jobId))?.welcomeGift ?? null;
-  const pay = workOutPay(version, gift);
+  const pay = workOutPay(version, gift, input.paidFor === true);
   if (!version || !pay) return null;
   const before = await newestRow(scope, input.assignmentId);
   // The same version can work out differently once checkout or a payable extra changes it: only a row that
@@ -184,6 +196,10 @@ export async function agreePay(
   )
     return { row: before, changePence: 0, written: false };
   const id = crypto.randomUUID();
+  const [latest] = await scope.tx
+    .select({ revision: max(agreedPay.revision) })
+    .from(agreedPay)
+    .where(and(eq(agreedPay.businessId, scope.businessId), eq(agreedPay.assignmentId, input.assignmentId)));
   await scope.tx.insert(agreedPay).values({
     id,
     businessId: scope.businessId,
@@ -197,9 +213,10 @@ export async function agreePay(
     basis: input.basis,
     payRule: pay.payRule,
     payRuleVersion: pay.payRuleVersion,
+    revision: (latest?.revision ?? 0) + 1,
     agreedAt: input.at,
   });
-  const changePence = totalOf(pay) - (before?.totalPence ?? 0);
+  const changePence = totalOf(pay) - (before?.totalPence ?? input.baselinePence ?? 0);
   await appendEvent(scope, {
     type: 'pay.agreed',
     actor: input.by,
@@ -215,6 +232,7 @@ export async function agreePay(
       routeBandPence: pay.routeBandPence,
       giftPence: pay.giftPence,
       changePence,
+      ...(input.causeId ? { causeId: input.causeId } : {}),
     },
     idempotencyKey: `pay.agreed:${id}`,
     occurredAt: input.at,
@@ -234,7 +252,15 @@ export async function agreePay(
  */
 export async function reviseAgreedPay(
   scope: BusinessScope,
-  input: { jobId: string; by: Actor; at: Date; quoteVersionId?: string },
+  input: {
+    jobId: string;
+    by: Actor;
+    at: Date;
+    quoteVersionId?: string;
+    paidFor?: boolean;
+    causeId?: string;
+    baselinePence?: number;
+  },
 ): Promise<AgreedPayWritten | null> {
   const [lead] = await scope.tx
     .select({ id: assignments.id, partyId: assignments.contractorPartyId })
@@ -258,7 +284,21 @@ export async function reviseAgreedPay(
     by: input.by,
     at: input.at,
     ...(input.quoteVersionId ? { quoteVersionId: input.quoteVersionId } : {}),
+    ...(input.paidFor ? { paidFor: true } : {}),
+    ...(input.causeId ? { causeId: input.causeId } : {}),
+    ...(input.baselinePence !== undefined ? { baselinePence: input.baselinePence } : {}),
   });
+}
+
+/**
+ * What the job's standing approved version works out to for a handyman now, or null: the baseline of
+ * a lead who has no row yet, read before the change that is about to raise or lower it.
+ */
+export async function standingPayPence(scope: BusinessScope, jobId: string): Promise<number | null> {
+  const version = (await loadCurrentQuoteVersions(scope, [jobId])).get(jobId);
+  const gift = (await loadPaidCheckout(scope, jobId))?.welcomeGift ?? null;
+  const pay = workOutPay(version, gift);
+  return pay ? totalOf(pay) : null;
 }
 
 /**
@@ -290,7 +330,7 @@ export async function liveAgreedPay(
         ...(partyId ? [eq(agreedPay.contractorPartyId, partyId)] : []),
       ),
     )
-    .orderBy(asc(agreedPay.createdAt));
+    .orderBy(asc(agreedPay.revision));
   for (const { row } of rows) out.set(row.jobId, rowOf(row));
   return out;
 }
@@ -331,12 +371,89 @@ export async function flagPayDifferingFromAgreed(
 }
 
 /**
+ * A live lead's row, brought up to a change an older build accepted without writing one: a version
+ * approved, an option added or a checkout paid after his newest row was agreed. The newest of those
+ * decides what he agrees to (a checkout's own version when the payment is the later, otherwise the
+ * job's current one). A row nothing has followed is left exactly as it is, and an agreement that
+ * already says the figures is a repeat, so a valid agreement is never repriced.
+ */
+export async function reconcileAgreedPay(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor; at: Date },
+): Promise<AgreedPayWritten | null> {
+  const [lead] = await scope.tx
+    .select({ id: assignments.id, partyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, input.jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  if (!lead) return null;
+  const held = await newestRow(scope, lead.id);
+  const base = {
+    assignmentId: lead.id,
+    jobId: input.jobId,
+    contractorPartyId: lead.partyId,
+    basis: 'backfilled' as const,
+    by: input.by,
+    at: input.at,
+  };
+  if (!held) return agreePay(scope, base);
+  const [recorded] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'pay.agreed'),
+        eq(events.subjectId, held.id),
+      ),
+    );
+  const checkoutIds = await scope.tx
+    .select({ id: checkouts.id, quoteVersionId: checkouts.quoteVersionId })
+    .from(checkouts)
+    .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.jobId, input.jobId)));
+  const [later] = await scope.tx
+    .select({ type: events.type, subjectId: events.subjectId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        gt(events.seq, recorded?.seq ?? 0),
+        or(
+          and(
+            eq(events.jobId, input.jobId),
+            inArray(events.type, ['quote.version_approved', 'quote.service_options_chosen']),
+          ),
+          and(
+            eq(events.type, 'checkout.paid'),
+            inArray(
+              events.subjectId,
+              checkoutIds.length ? checkoutIds.map((checkout) => checkout.id) : [crypto.randomUUID()],
+            ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(1);
+  if (!later) return null;
+  const paid = later.type === 'checkout.paid' ? checkoutIds.find((c) => c.id === later.subjectId) : null;
+  return agreePay(scope, paid ? { ...base, quoteVersionId: paid.quoteVersionId, paidFor: true } : base);
+}
+
+/**
  * Once per business: a `backfilled` row for each live lead on a job with an approved version who has
- * none. A second run writes nothing, as a lead with any row is skipped.
+ * none, and a new row for one an older build left behind a change it accepted (`reconcileAgreedPay`).
+ * A second run writes nothing that the first already says.
  */
 export async function backfillAgreedPay(scope: BusinessScope, at: Date): Promise<{ written: number }> {
   const leads = await scope.tx
-    .select({ id: assignments.id, jobId: assignments.jobId, partyId: assignments.contractorPartyId })
+    .select({ id: assignments.id, jobId: assignments.jobId })
     .from(assignments)
     .where(
       and(
@@ -349,29 +466,14 @@ export async function backfillAgreedPay(scope: BusinessScope, at: Date): Promise
   let written = 0;
   for (const lead of leads) {
     // The job's row is held while its lead is read again: a release, a new lead or a revision that
-    // landed since the list was read is seen, and a lead who already has a row is left alone.
+    // landed since the list was read is seen.
     await scope.tx
       .select({ id: jobs.id })
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, lead.jobId)))
       .for('no key update');
-    const [live] = await scope.tx
-      .select({ id: assignments.id })
-      .from(assignments)
-      .where(
-        and(
-          eq(assignments.businessId, scope.businessId),
-          eq(assignments.id, lead.id),
-          eq(assignments.role, 'lead'),
-          isNull(assignments.releasedAt),
-        ),
-      );
-    if (!live || (await newestRow(scope, lead.id))) continue;
-    const result = await agreePay(scope, {
-      assignmentId: lead.id,
+    const result = await reconcileAgreedPay(scope, {
       jobId: lead.jobId,
-      contractorPartyId: lead.partyId,
-      basis: 'backfilled',
       by: systemActor('agreed_pay_backfill'),
       at,
     });

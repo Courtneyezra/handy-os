@@ -266,6 +266,28 @@ describe('the handyman’s work', () => {
     expect(within(region).getByRole('link')).toHaveAttribute('href', `/jobs/${finished.jobId}`);
   });
 
+  // HAO-1283: the headline is the pay he agreed to; the materials repaid at cost are on their own line, and what he is owed still includes them.
+  it('says the agreed pay on its own, apart from materials, on a booked card', async () => {
+    const pay = {
+      approvedPayPence: 9200,
+      agreedPayPence: 8800,
+      materialsPence: 400,
+      owedPence: 9200,
+      paidPence: 0,
+      status: 'awaiting_sign_off' as const,
+      paidOn: null,
+    };
+    renderApp({
+      at: '/work',
+      answers: { ...ME, ...work({ booked: [assigned(1, { title: 'With parts', pay })] }) },
+    });
+    const card = within(await found('Booked')).getByRole('link', { name: /With parts/ });
+    expect(card).toHaveTextContent('About £88.00');
+    expect(card).not.toHaveTextContent('About £92.00');
+    expect(card).toHaveTextContent('Materials £4.00');
+    expect(card).toHaveTextContent('Owed £92.00 · Paid £0.00');
+  });
+
   it.each([
     ['quoted', 'With the customer'],
     ['booked', 'Booked'],

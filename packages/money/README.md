@@ -399,10 +399,17 @@ invoice collection and its stricter opt-out rules are owned by
   Feed after claim, Work, Day, the desk, statements and sign-off read the live row (`liveAgreedPay`);
   a handyman's own screen asks for his own row, so a job that changed hands never shows him the next
   lead's figure. Before a claim the Feed shows the quote's figure. Checkout writes the row again when it
-  settles what she kept, the options, the route band and the gift. A later row for the same version is
-  written when its figures change, and an unchanged repeat adds nothing. The worker runs the backfill
-  from its start and again after the deploy overlap, never as a queue job or a migration: a lead with no
-  row gets a `backfilled` one, and sign-off writes the row for any lead still without one.
+  settles what she kept, the options, the route band and the gift, on the version she paid, which Ben
+  may have replaced since. A later row for the same version is written when its figures change, and an
+  unchanged repeat adds nothing. Rows of an assignment are ordered by `revision` (1, 2, 3), never a
+  clock, so a return to an earlier amount is still the newest row. The `pay.agreed` event carries the
+  `causeId` of the acceptance (extra work's version, an option addition, a checkout) and its change is
+  the new figure less the one he held, or the standing figure when he had no row: a notice of that
+  acceptance reads it back by that id. The worker runs the backfill from its start and again after the
+  deploy overlap, never as a queue job or a migration, and tries a failed pass again: a lead with no row
+  gets a `backfilled` one, and one whose job an older build changed after his newest row (a version
+  approved, an option added, a checkout paid) gets a new `backfilled` row from the later of those. Sign-off
+  does the same for its own job.
 - The agreed pay is worked out from the approved quote through
   [`payOf`](../quoting/README.md#the-quote-agents-draft-wp5). Legacy versions preserve their approved
   labour share rather than applying a later pricing setting. Revisions with answered lines retain

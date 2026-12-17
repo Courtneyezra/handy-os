@@ -1228,7 +1228,20 @@ export async function instantBookingPaid(
     dated = (await bookForLead(scope, claim, lead, now)) !== null;
   }
   // The lead Ben placed while she paid holds a row worked out before her gift was paid for.
-  if (lead) await reviseAgreedPay(scope, { jobId: input.jobId, by: PICKS, at: now });
+  if (lead) {
+    // On the version this checkout was paid on: Ben may have replaced the standing one since.
+    const [paid] = await scope.tx
+      .select({ quoteVersionId: checkouts.quoteVersionId })
+      .from(checkouts)
+      .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, input.checkoutId)));
+    await reviseAgreedPay(scope, {
+      jobId: input.jobId,
+      ...(paid ? { quoteVersionId: paid.quoteVersionId, paidFor: true } : {}),
+      causeId: input.checkoutId,
+      by: PICKS,
+      at: now,
+    });
+  }
   if (!dated) {
     if (claim.status === 'awaiting_payment')
       await setClaim(

@@ -394,7 +394,7 @@ A release is a merge to `main` whose checks pass. `railway.ts` declares each ser
 
 Because the order is not fixed, a migration must be safe while the previous version still serves. A worker or a web app can start before the API's pre-deploy command has finished. The pending migrations run in one transaction that holds every table it locks until it commits, so a migration takes `events` before `event_outbox`, the order the event path and the desk queue's claim take them; `handy_apply_guards()` keeps that order.
 
-The agreed-pay backfill is not a queue job and not a migration. The new worker runs it from its start and again 15 minutes later, after the older worker has gone, so an assignment the older build wrote during the overlap still gets its row. It is idempotent, and sign-off writes the row for any lead still without one.
+The agreed-pay backfill is not a queue job and not a migration. The new worker runs it from its start and again 15 minutes later, after the older worker has gone, so an assignment the older build wrote during the overlap still gets its row, and a lead whose job that build changed after his row (a version approved, an option added, a checkout paid) gets a new row for it. A pass that fails is tried again every minute until it has run. It is idempotent, and sign-off brings the row of its own job up to date the same way.
 
 **A new worker waits for its migrations.** Before it starts anything that reads the database (the
 queue, the desk, the durable workflows and every clock), the worker compares the migrations its

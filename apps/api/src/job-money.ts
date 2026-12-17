@@ -25,7 +25,7 @@ import {
   flagPayDifferingFromAgreed,
   liveAgreedPay,
   liveAgreedPayOf,
-  reviseAgreedPay,
+  reconcileAgreedPay,
   totalOf,
   workOutPay,
   type AgreedPayRow,
@@ -263,6 +263,7 @@ export function payView(
   f: {
     payout: typeof payouts.$inferSelect | undefined;
     approvedPayPence: number | null;
+    labourPence?: number | null;
     materialsPence: number;
   },
   /** A visit is owed once he finishes it; a job only once sign-off has approved a payout. */ owedBeforePayout = false,
@@ -272,6 +273,9 @@ export function payView(
   const reversed = f.payout?.status === 'reversed';
   return {
     approvedPayPence: f.payout ? f.payout.labourPence + f.payout.materialsPence : f.approvedPayPence,
+    ...(f.payout || f.labourPence !== undefined
+      ? { agreedPayPence: f.payout ? f.payout.labourPence : (f.labourPence ?? null) }
+      : {}),
     materialsPence: f.payout?.materialsPence ?? f.materialsPence,
     // Nothing is owed until sign-off approves a payout; before it the approved pay is only what he is due.
     owedPence:
@@ -403,11 +407,11 @@ export async function signOffFromDesk(scope: BusinessScope, principal: Principal
     throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
   let f = await facts(scope, jobId, now, true);
   if (!f.payout) {
-    // A lead with no row yet (placed before the record, or before the version was approved) gets the row now,
-    // so the payout always pays a stored figure.
-    if (f.lead && !(await liveAgreedPayOf(scope, jobId))) {
-      await reviseAgreedPay(scope, { jobId, by: partyActor(principal.partyId), at: now });
-      f = await facts(scope, jobId, now, true);
+    // A lead with no row yet, or one an older build left behind a change it accepted, is brought up to date
+    // now, so the payout always pays a stored figure that says what was agreed.
+    if (f.lead) {
+      const brought = await reconcileAgreedPay(scope, { jobId, by: partyActor(principal.partyId), at: now });
+      if (brought?.written) f = await facts(scope, jobId, now, true);
     }
     if (f.blockers.length || !f.lead || f.labourPence === null)
       throw new MoneyRuleError(`payout approval is waiting: ${f.blockers.join(', ')}`);

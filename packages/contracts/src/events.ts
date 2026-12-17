@@ -1834,6 +1834,8 @@ export const EVENT_REGISTRY = {
       routeBandPence: Pence,
       giftPence: Pence,
       changePence: z.number().int(),
+      /** The acceptance this agreement followed (extra work's version, an option addition): the notice of it reads this change. */
+      causeId: id.optional(),
     }),
   },
   'payout.approved': {

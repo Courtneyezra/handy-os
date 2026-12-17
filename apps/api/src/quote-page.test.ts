@@ -2409,6 +2409,13 @@ describe('the payment provider’s webhook', () => {
     expect(await exceptionsOf(jobId)).toMatchObject([
       { kind: 'held', reason: 'paid_version_replaced', since: minutesOn(1).toISOString() },
     ]);
+    // The handyman who holds the job agrees to what the customer paid for, not to the version that replaced it.
+    expect(
+      await t.admin(
+        `select quote_version_id, revision from agreed_pay where job_id = $1 order by revision desc limit 1`,
+        [jobId],
+      ),
+    ).toEqual([{ quote_version_id: versionId, revision: expect.any(Number) }]);
   });
 
   it('raises the difference when the handyman changes a quote already paid for, without the customer', async () => {

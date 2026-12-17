@@ -57,6 +57,8 @@ export function AssignedRow({
   const visit = visitToShow(job, today);
   const isToday = visit?.days.includes(today) ?? false;
   const displayDay = isToday ? today : visit?.days[0];
+  // The pay he agreed to, apart from the materials repaid at cost, which the card names on their own line.
+  const agreed = job.pay?.agreedPayPence ?? job.pay?.approvedPayPence ?? null;
   return (
     <li className="hs-stack">
       <Link href={href} className="hs-work-link">
@@ -87,10 +89,8 @@ export function AssignedRow({
               </p>
             )}
             {state === 'customer' &&
-              (job.pay?.approvedPayPence !== null && job.pay?.approvedPayPence !== undefined ? (
-                <p className="hs-tiny hs-mut">
-                  Quote sent · about {formatPence(job.pay.approvedPayPence)} for you
-                </p>
+              (agreed !== null ? (
+                <p className="hs-tiny hs-mut">Quote sent · about {formatPence(agreed)} for you</p>
               ) : (
                 <p className="hs-tiny hs-mut">Quote sent</p>
               ))}
@@ -114,11 +114,9 @@ export function AssignedRow({
                   Owed {formatPence(job.pay.owedPence)} · Paid {formatPence(job.pay.paidPence)}
                 </p>
               )}
-            {state === 'booked' &&
-              job.pay?.approvedPayPence !== null &&
-              job.pay?.approvedPayPence !== undefined && (
-                <p className="hs-work-status good">About {formatPence(job.pay.approvedPayPence)}</p>
-              )}
+            {state === 'booked' && agreed !== null && (
+              <p className="hs-work-status good">About {formatPence(agreed)}</p>
+            )}
             {state === 'verifying' && <p className="hs-work-status good">Done · payment being checked</p>}
             {job.pay && job.pay.materialsPence > 0 && (
               <p className="hs-tiny hs-mut">Materials {formatPence(job.pay.materialsPence)}</p>

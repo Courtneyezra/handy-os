@@ -1142,6 +1142,8 @@ export const agreedPay = pgTable(
     /** His pay for the welcome gift's visit time. */
     giftPence: integer('gift_pence').notNull().default(0),
     basis: text('basis', { enum: AGREED_PAY_BASES }).notNull(),
+    /** The order of the assignment's rows: 1, 2, 3. A clock can tie or step back; a return to an earlier amount is still the newer row. */
+    revision: integer('revision').notNull(),
     /** Which rule of the version worked it out, and that rule's own version (the pay tiers' version; 0 for a card or a share). */
     payRule: text('pay_rule', { enum: PAY_RULES }).notNull(),
     payRuleVersion: integer('pay_rule_version').notNull().default(0),
@@ -1170,11 +1172,12 @@ export const agreedPay = pgTable(
       [quoteVersions.businessId, quoteVersions.id],
     ),
     index('agreed_pay_job_idx').on(t.businessId, t.jobId),
+    uniqueIndex('agreed_pay_revision_uq').on(t.businessId, t.assignmentId, t.revision),
     oneOf('agreed_pay_basis_check', t.basis, AGREED_PAY_BASES),
     oneOf('agreed_pay_rule_check', t.payRule, PAY_RULES),
     check(
       'agreed_pay_pence_check',
-      sql`${t.labourPence} >= 0 and ${t.routeBandPence} >= 0 and ${t.giftPence} >= 0 and ${t.payRuleVersion} >= 0`,
+      sql`${t.labourPence} >= 0 and ${t.routeBandPence} >= 0 and ${t.giftPence} >= 0 and ${t.payRuleVersion} >= 0 and ${t.revision} >= 1`,
     ),
   ],
 );
