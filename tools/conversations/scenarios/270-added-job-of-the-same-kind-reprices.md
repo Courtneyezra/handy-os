@@ -22,16 +22,9 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: one quote message on the turn, nothing saying it is coming; 1 line, 1 version.
 
 **Customer:** Could you also fit an outside tap in the garden? It is the same sort of tap as the kitchen one
-> We can do both on the one visit.
-> Shall we update your quote to include the outside tap?
-
-Checks: nothing re-priced (still 1 version); asks once whether to update the quote; never "stays exactly as quoted",
-"has been updated" or "on its way"; nothing for Ben.
-
-**Customer:** Yes please
 > Your quote for the *kitchen tap* has been updated, on the same link.
 > ...
 > 👉 See your quote: [link]
 
-Checks: the outside tap is a line of its own (2 lines); her yes re-priced it to a second version; the updated quote message
+Checks: the outside tap is a line of its own (2 lines); an outright ask re-priced it at once to a second version; the updated quote message
 is the turn's one message; nothing for Ben.

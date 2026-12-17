@@ -33,7 +33,7 @@ turns:
     sample: ['That''s everything we need.']
     checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise, 'no_phrase:"Handy Services"', 'no_phrase:"Hi Imogen"']
 # She asks about a change. Nothing is re-priced, held or frozen: the desk answers and asks once.
-- customer: ['Could you do the one in the utility room as well, so two taps?']
+- customer: ['What if I had the one in the utility room done as well, so two taps?']
   media: []
   expect:
     sample: ['We can do both on the one visit.', 'Two taps then, shall we update your quote?']

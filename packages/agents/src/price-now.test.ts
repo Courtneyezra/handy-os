@@ -54,7 +54,7 @@ function inbound(file: CaseFile, body: string, when: string) {
 
 function deskWith(
   read: Parameters<typeof routerReading>[0],
-  reprice: { begin: ReturnType<typeof vi.fn> },
+  reprice: { begin: ReturnType<typeof vi.fn>; handyPriced?: () => Promise<boolean> },
   leadFlagCard: () => Promise<void> = async () => undefined,
 ) {
   return new Desk({
@@ -67,6 +67,7 @@ function deskWith(
     quoteOf: async (file: CaseFile) => file.job.quoteRef,
     reprice: {
       repricesItself: async () => true,
+      handyPriced: reprice.handyPriced,
       unsent: async () => false,
       begin: reprice.begin,
       settle: async () => 'updated',
@@ -115,6 +116,24 @@ it('prices an outright ask for added work at once, with no question', async () =
   ).handleTurn(file, turn);
   expect(begin).toHaveBeenCalledTimes(1);
   expect(file.requoteAskedTurnId).toBeUndefined();
+});
+
+// Intent: X13 limits the outright shortcut to a quote Handy priced; one a handyman approved keeps the question.
+it('asks first about an outright ask on a price a handyman approved', async () => {
+  const file = quotedGate();
+  const words = 'Could you also fit a mirror in the bathroom?';
+  const turn = inbound(file, words, '2026-12-09T13:09:00Z');
+  const begin = vi.fn(async () => ({ settled: 'updated' as const }));
+  await deskWith(
+    {
+      intent: 'after_quote',
+      proposedStage: 'quoted',
+      scopeAmendment: { words, added: ['fit a mirror in the bathroom'], asksOutright: true },
+    },
+    { begin, handyPriced: async () => false },
+  ).handleTurn(file, turn);
+  expect(begin).not.toHaveBeenCalled();
+  expect(file.requoteAskedTurnId).toBe(turn.id);
 });
 
 it('still asks "shall we update?" once for a change that asks for no price', async () => {

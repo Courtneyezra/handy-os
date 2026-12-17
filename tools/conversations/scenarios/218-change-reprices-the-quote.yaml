@@ -36,7 +36,7 @@ turns:
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', no_photo_ask]
 # The work is now twice what was priced. Since 26 Nov 2026 the desk confirms first (the founder):
 # nothing is re-priced, held or frozen until she says yes.
-- customer: ['Could you do the one in the utility room as well, same again? So that''s two taps to fit']
+- customer: ['What if I had the one in the utility room done as well, same again? So that''s two taps to fit']
   media: []
   expect:
     sample: ['We can do both on the one visit.', 'Two taps then, shall we update your quote?']

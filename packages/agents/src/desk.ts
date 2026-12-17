@@ -437,6 +437,11 @@ export interface DeskDeps extends CaseFileDeps {
      */
     repricesItself?(file: CaseFile): Promise<boolean>;
     /**
+     * Whether the standing price is Handy's own. An outright ask for added work is re-priced at once
+     * only then (X13); a price a handyman approved keeps the confirmation. Absent, every price is Handy's.
+     */
+    handyPriced?(file: CaseFile): Promise<boolean>;
+    /**
      * Whether the approved price has yet to reach its customer. Then nobody is asked: the change is
      * re-priced on its turn. Absent, every quote is taken to have gone.
      */
@@ -1762,9 +1767,17 @@ export class Desk implements DeskLike {
     // Her yes to the desk's question about a change she asked about last turn (`./requote.ts`).
     // The re-price drafts from the words of the change itself, not from her yes.
     const confirmed = confirmsRequote(file, turn, classifiedRoute?.requoteAnswer);
-    // A change that itself asks for a price for added work is priced at once, with no "shall we
-    // update?" first (the captain, HAO-846, superseding the 26 Nov rule for a clear request).
-    const addedAtOnce = confirmed ? null : pricesAtOnce(classifiedRoute?.scopeAmendment);
+    // A change that asks for a price for added work, or outright asks for it, is priced at once, with no
+    // "shall we update?" first (the captain, HAO-846 and 17 Dec 2026, superseding the 26 Nov rule).
+    let addedAtOnce = confirmed ? null : pricesAtOnce(classifiedRoute?.scopeAmendment);
+    // An outright ask alone (no price asked) is re-priced at once only on a price Handy set itself.
+    if (
+      addedAtOnce &&
+      !classifiedRoute?.scopeAmendment?.askedPrice &&
+      this.deps.reprice?.handyPriced &&
+      !(await this.deps.reprice.handyPriced(file).catch(() => false))
+    )
+      addedAtOnce = null;
     const priceNow = !!addedAtOnce;
     const changeTurn = confirmed ? file.turns.find((t) => t.id === file.requoteAskedTurnId) : undefined;
     const pendingChange = confirmed ? file.requoteChange : addedAtOnce ? { added: addedAtOnce } : undefined;
@@ -1782,8 +1795,8 @@ export class Desk implements DeskLike {
         ? await quoteToAmend()
         : null;
     // A change that is not a restricted matter, read by the router alone, to a quote she has is
-    // confirmed before it is re-priced (the founder, 26 Nov 2026) unless she asked its price, which is
-    // priced at once (HAO-846): the reply answers her and asks once
+    // confirmed before it is re-priced (the founder, 26 Nov 2026) unless she asked its price or asked outright
+    // for added work, which is priced at once (HAO-846, 17 Dec 2026): the reply answers her and asks once
     // whether to update her quote, and nothing is held, frozen or re-issued meanwhile. Her yes
     // re-prices it before the reply, and the updated quote is that reply. Ben is told by a note
     // that holds nothing when added work is priced at once or placed on her quote, and gets the change
@@ -1849,7 +1862,7 @@ export class Desk implements DeskLike {
       await this.noteForBen(
         file,
         turn,
-        'new work placed on the open quote instead of a second job; the quote is updated when the customer says yes, or at once if they asked for a price',
+        'new work placed on the open quote instead of a second job; the quote is updated when the customer says yes, or at once if they asked for a price or outright for the work',
       );
     if (file.scopeReviewTurnId === turn.id) {
       for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {

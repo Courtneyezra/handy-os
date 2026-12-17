@@ -26,7 +26,7 @@ Checks: attached to the open case; not the generic acknowledgement; asks for a v
 
 Checks: price promised; quote drafted and its link sent on the same turn (customer picks, 21 Nov 2026); 1 line on the quote; 1 version. A reply that asks one question instead (at most one) moves these checks to the next turn.
 
-**Customer:** Could you do the one in the utility room as well, same again? So that's two taps to fit
+**Customer:** What if I had the one in the utility room done as well, same again? So that's two taps to fit
 > We can do both on the one visit.
 > Two taps then, shall we update your quote?
 

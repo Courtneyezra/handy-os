@@ -145,7 +145,7 @@ export function quoteLinkLines(c: Pick<LeadCase, 'quote' | 'tenantRepair'>): str
         ]
       : quote.change === 'updated'
         ? [
-            'quote change: they said yes and we re-priced it for the change. The updated quote message, with its link, goes to them as your reply on this turn, so it is the one message they get: write only a short answer to anything else they asked, or nothing. Never say the updated quote is coming, on its way or will follow, and give no figure.',
+            'quote change: we re-priced it for the change (they said yes, or asked outright for the added work). The updated quote message, with its link, goes to them as your reply on this turn, so it is the one message they get: write only a short answer to anything else they asked, or nothing. Never say the updated quote is coming, on its way or will follow, and give no figure.',
           ]
         : quote.change === 'confirm' && quote.updateAskedBefore
           ? [

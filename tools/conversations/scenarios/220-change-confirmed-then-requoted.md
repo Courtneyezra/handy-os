@@ -23,7 +23,7 @@ Each line of a Ben block is one WhatsApp bubble.
 
 Checks: one quote message on the turn, nothing saying it is coming; 1 line, 1 version.
 
-**Customer:** Could you do the one in the utility room as well, so two taps?
+**Customer:** What if I had the one in the utility room done as well, so two taps?
 > We can do both on the one visit.
 > Two taps then, shall we update your quote?
 

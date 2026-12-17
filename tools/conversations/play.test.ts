@@ -741,7 +741,7 @@ it('holds the change and tells Ben the quote is frozen when the re-price cannot 
 
 // Intent (6 Dec 2026, a tester's conversation): a mirror added after the tap quote was never recorded, the
 // re-price came back with the tap's line alone, and the desk called the quote unchanged and sent the old link.
-it('records a job added after the quote, gives it a line, and re-prices it on her yes', async () => {
+it('records a job added after the quote, gives it a line, and re-prices an outright ask at once', async () => {
   const root = place('added-job');
   const exit = await conversationsMain(['--fake', '--only', '269'], {
     guardDir: join(root, 'guard'),
@@ -751,8 +751,10 @@ it('records a job added after the quote, gives it a line, and re-prices it on he
   const turns = reportIn(root).json.scenarios[0]!.paths[0]!.turns;
   const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
   expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
-  // The ask never says the price stands, and her yes carries the updated quote as its one message.
-  expect(turns.at(-2)!.replies.join('\n')).not.toMatch(/stays exactly as quoted|price stays/i);
+  // An outright ask is re-priced on the turn, with no question: the updated quote is its one message.
+  expect(turns.at(-1)!.replies.join('\n')).not.toMatch(
+    /stays exactly as quoted|price stays|shall we update/i,
+  );
   expect(turns.at(-1)!.replies.join('\n')).toMatch(/has been updated/);
 }, 600_000);
 
