@@ -697,8 +697,8 @@ export const QUOTE_SPOKE_LINE = 'It was good to speak with you.';
 
 /**
  * The months the quote page's guarantee runs for (apps/web/src/quote/Protection.tsx: "put it right at
- * no charge within 12 months of the job"; ruling 140's guarantee row), so the desk and the public
- * website say the same.
+ * no charge within 12 months of the job"; ruling 140's guarantee row), so the desk, the quote
+ * engine's guarantee claim and the public website say the same.
  */
 export const QUOTE_GUARANTEE_MONTHS = 12;
 

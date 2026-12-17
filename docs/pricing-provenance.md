@@ -28,7 +28,7 @@ pass every copied file went through.
 | `shared/pricing-settings.ts` (`PricingSettings`, the defaults)                             | `packages/quoting/src/settings.ts`                                   | the pricing dials and their default values; stored as typed rows, validated when read                                                                |
 | `server/contextual-pricing/sku-resolver.ts`                                                | `packages/quoting/src/sku.ts`                                        | the resolver, as a pure function over a row; the lookup is handed in                                                                                 |
 | `generateMultiLinePrice` in `server/contextual-pricing/multi-line-engine.ts`               | `packages/quoting/src/engine.ts` (`price`)                           | ported: `price(request, { settings, skuLookup, llm })`                                                                                               |
-| `server/contextual-pricing/multi-line-llm.ts`                                              | `packages/quoting/src/pricing-model.ts`                              | the words of the prompts, the approved claims and the banned phrases, verbatim                                                                       |
+| `server/contextual-pricing/multi-line-llm.ts`                                              | `packages/quoting/src/pricing-model.ts`                              | the words of the prompts, the approved claims and the banned phrases, verbatim but for the guarantee claim (below)                                   |
 | `shared/contextual-pricing-types.ts`                                                       | `packages/quoting/src/engine-types.ts`                               | the multi-line request and result, narrowed                                                                                                          |
 | `server/estimator/quote-estimator.ts` (the system prompt)                                  | `packages/quoting/src/estimator.ts`                                  | the prompt, with two lines changed (below)                                                                                                           |
 | `server/comms-v2/ported/agents/estimator.ts`                                               | `packages/quoting/src/estimator.ts`                                  | the belt, the compact shape, the history range, the fold, the one retry                                                                              |
@@ -56,6 +56,9 @@ references, photos and credentials before anything from it landed here.
 Left in, on purpose: the twenty approved claims and the banned phrases (the business's own public
 wording, including its review count and insurance cover), the fourteen accepted price ranges in the
 pricing prompt (ranges for kinds of work, not anybody's job), and the city the rates were collected for.
+One claim was changed: the source's "90-day workmanship guarantee" reads "12-month workmanship
+guarantee" (`GUARANTEE_CLAIM`, from `QUOTE_GUARANTEE_MONTHS`), the quote page's own Handy Guarantee
+under ruling 140, so a quote the engine words cannot state two guarantees.
 
 The fixture catalogue (`packages/db/src/sku-fixtures.ts`) is invented for this repository. The
 business's real catalogue was not read for it and is not imported: that is a later change with a

@@ -1606,6 +1606,33 @@ export async function draftQuote(
   });
 }
 
+/** Install the words a draft kept under earlier approved claims, for fixtures of a stored version. */
+export async function setTestQuoteMessaging(
+  scope: BusinessScope,
+  versionId: string,
+  messaging: QuoteMessaging,
+): Promise<void> {
+  refuseProductionHost('setting synthetic quote words');
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version) throw new QuoteVersionNotFoundError(versionId);
+  await scope.tx
+    .update(quoteVersions)
+    .set({ messaging })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await appendEvent(scope, {
+    type: 'quote.version_drafted',
+    actor: 'system:test',
+    subjectId: version.id,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      totalPence: version.totalPence,
+      depositPence: version.depositPence,
+    },
+    idempotencyKey: `test-messaging:${version.id}`,
+  });
+}
+
 /** Install an invented historical pricing snapshot for charge-boundary regression fixtures. */
 export async function setTestQuotePricing(
   scope: BusinessScope,

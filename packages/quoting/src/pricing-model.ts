@@ -6,9 +6,10 @@
  *
  * The words of the prompts, the approved claims and the banned phrases are the business's own
  * pricing knowledge, lifted from handyservices-app `server/contextual-pricing/multi-line-llm.ts`
- * and `multi-line-engine.ts`; see docs/pricing-provenance.md. What changed is the plumbing: the
- * answer is structured output validated by a schema, the client is injected, and the fallback when
- * the model cannot be used is reported, not silent.
+ * and `multi-line-engine.ts`; see docs/pricing-provenance.md. One claim is this repository's own: the
+ * guarantee states the quote page's months (`GUARANTEE_CLAIM`), where the source said 90 days. What
+ * changed besides is the plumbing: the answer is structured output validated by a schema, the client
+ * is injected, and the fallback when the model cannot be used is reported, not silent.
  */
 import { z } from 'zod';
 import {
@@ -18,6 +19,7 @@ import {
   type PricingAdjustmentFactor,
   type QuoteMessaging,
 } from './engine-types';
+import { GUARANTEE_CLAIM } from './guarantee';
 import type { ModelClient } from './model';
 import { getPricingConfig } from './pricing-models';
 import type { ReferenceRate } from './reference-rates';
@@ -34,7 +36,7 @@ export const APPROVED_CLAIMS = [
   'Same-week scheduling',
   'Direct contact line',
   'Free small fix while on site',
-  '90-day workmanship guarantee',
+  GUARANTEE_CLAIM,
   'Before and after photos',
   'Key collection available',
   'Materials sourced for you',
