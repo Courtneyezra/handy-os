@@ -8,10 +8,12 @@
  */
 import {
   partyActor,
+  POSTCODE_DISTRICT_POINTS,
   type DiarySlot,
   type GasCardDecision,
   type GasCardPhotoUploadRequest,
   type GasCardSendRequest,
+  type MerchantBranchSave,
 } from '@handy-os/contracts';
 import { searchMaterialsCatalogue } from '@handy-os/quoting';
 import {
@@ -34,6 +36,9 @@ import {
   deskGasCard,
   GasCardError,
   handymanGasCard,
+  listMerchantBranches,
+  MerchantBranchError,
+  saveMerchantBranch,
   prepareGasCardPhoto,
   sendGasCard,
 } from '@handy-os/orchestration';
@@ -208,6 +213,31 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
       return deskGasCard(scope, params.partyId!, photos, now);
     }),
   );
+
+  // Ben's merchant branches: where each merchant's parts are collected from.
+  opsRead(ctx, 'deskMerchantBranches', async ({ scope }) => ({
+    branches: await listMerchantBranches(scope),
+  }));
+  opsWrite(ctx, 'deskMerchantBranchSave', async ({ principal, scope, body, now }) => {
+    const asked = body as MerchantBranchSave;
+    const district = /^([A-Z]{1,2}\d[A-Z\d]?)(?:\s*\d[A-Z]{2})?$/.exec(
+      asked.postcode.trim().toUpperCase(),
+    )?.[1];
+    const point =
+      asked.point ??
+      (district && Object.hasOwn(POSTCODE_DISTRICT_POINTS, district)
+        ? POSTCODE_DISTRICT_POINTS[district]
+        : null);
+    if (!point) throw new OpsRefusal(422, 'unplaced');
+    try {
+      await saveMerchantBranch(scope, { ...asked, point }, partyActor(principal.partyId), now);
+    } catch (error) {
+      if (error instanceof MerchantBranchError)
+        throw new OpsRefusal(error.refusal === 'not_found' ? 404 : 409, error.refusal);
+      throw error;
+    }
+    return { branches: await listMerchantBranches(scope) };
+  });
 
   opsRead(ctx, 'feedMine', ({ principal, scope, now }) =>
     refused(() => feedMine(scope, principal.partyId, now)),

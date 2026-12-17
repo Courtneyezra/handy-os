@@ -52,6 +52,7 @@ import {
   configuredVroom,
   queueExpiringPapers,
   watchGasCards,
+  sweepSupplierOrders,
   imageForReading,
   videoForReading,
   watchUnsentQuotes,
@@ -101,6 +102,7 @@ const TENANT_WELCOME_INTERVAL_MS = 60_000;
 const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
 const HOME_VISIT_INTERVAL_MS = 60_000;
 const HOME_PAPER_INTERVAL_MS = 6 * 60 * 60_000;
+const SUPPLIER_ORDER_INTERVAL_MS = 5 * 60_000;
 const LANDLORD_PLAN_INTERVAL_MS = 5 * 60_000;
 const STRICT_HANDOFFS_INTERVAL_MS = 15 * 60_000;
 
@@ -409,6 +411,16 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     HOME_PAPER_INTERVAL_MS,
   );
+  // Each booked job's parts are listed by merchant once its lead has held it past his hand-back time,
+  // and listed again when its agreed work, day or lead changes. Nothing is issued or bought.
+  const supplierOrders = startDeskLoop(
+    () =>
+      withBusiness(handle.db, context, async (scope) => {
+        const { failed } = await sweepSupplierOrders(scope, new Date());
+        for (const { jobId, error } of failed) reportFailure({ about: 'supplier orders', jobId }, error);
+      }).catch((error: unknown) => reportFailure({ about: 'supplier orders' }, error)),
+    SUPPLIER_ORDER_INTERVAL_MS,
+  );
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
     () =>
@@ -526,6 +538,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const landlordPlansStopped = landlordPlans.stop();
     const homePapersStopped = homePapers.stop();
     const gasCardsStopped = gasCards.stop();
+    const supplierOrdersStopped = supplierOrders.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const callCardsStopped = callCards.stop();
@@ -544,6 +557,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         landlordPlansStopped,
         homePapersStopped,
         gasCardsStopped,
+        supplierOrdersStopped,
         homeVisitsStopped,
         stallWatchStopped,
         strictHandoffsStopped,

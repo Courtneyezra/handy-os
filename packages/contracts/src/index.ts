@@ -33,6 +33,7 @@ export * from './api-landlord-page';
 export * from './landlord-plan';
 export * from './landlord-recap';
 export * from './api-picks';
+export * from './api-parts';
 export * from './api-gas-card';
 export * from './events';
 export * from './exceptions';

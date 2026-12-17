@@ -124,6 +124,7 @@ import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { clearProgress } from './job-progress';
 import { readHandBackMinutes } from './settings';
+import { supplierPartsFor } from './supplier-orders';
 import { shownPost } from './feed-kept';
 
 const {
@@ -1714,6 +1715,12 @@ export async function putBackOnFeed(
 
 // ---------------------------------------------------------------- what the Feed shows him
 
+/** The parts listed for the job by merchant, when there are any: never a cost. */
+async function partsOf(scope: BusinessScope, jobId: string, partyId: string) {
+  const parts = (await supplierPartsFor(scope, [jobId], partyId)).get(jobId);
+  return parts ? { parts } : {};
+}
+
 /**
  * The picks block on a job's post, as this handyman sees it. Null when the job has nothing to claim
  * or offer for and nothing of his on it (a finished job, a job nobody can pick any more).
@@ -1752,6 +1759,7 @@ export async function feedPicksOf(
             CLAIM_DROP_BAR_WITHIN_HOURS * HOUR,
           // Sent once passed too: it is what says the job was booked into his diary, not claimed.
           handBackUntil: claim.handBackUntil?.toISOString() ?? null,
+          ...(await partsOf(scope, jobId, reader.partyId)),
         }
       : null;
 
