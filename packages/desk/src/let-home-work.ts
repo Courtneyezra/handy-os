@@ -308,9 +308,11 @@ export async function noteLetHomeWork(
       !moved &&
       job?.propertyId === home.propertyId &&
       UNQUOTED_STAGES.has(job.stage) &&
-      // Said to be their own place, or the guessed home alone is turned down: it comes off with no
-      // replacement invented (another let home they name is moved to below).
-      ((ELSEWHERE.test(placeText) && !stays) || (!kept && rulesOut(placeWords, home)))
+      // Said to be their own place, or the guessed home turned down, with no let home named in the
+      // same words: it comes off with no replacement invented. A let home they do name is moved to
+      // below, so the old one is not cleared first.
+      !kept &&
+      (ELSEWHERE.test(placeText) || rulesOut(placeWords, home))
     ) {
       await leaveHome(scope, { jobId, propertyId: home.propertyId, by: input.by });
       forgetHomeFact(file);
@@ -409,14 +411,17 @@ export async function noteLetHomeWork(
   if (ELSEWHERE.test(latestPlace) && !letHomeKept(placeWords, letHomes, false)) return false;
   // Homes the latest place message rules out are set aside before the words choose among them.
   const open = letHomes.filter((candidate) => !rulesOut(latestPlace, candidate));
-  const home = letHomeNamed(provenWords, open, onlyHome && open.length === letHomes.length);
+  // A home the latest place message affirms stands over what earlier messages named; only when it
+  // names none do the words so far choose, and only a lone let home is guessed.
+  const affirmed = letHomeKept(placeWords, letHomes, false);
+  const home = affirmed ?? letHomeNamed(provenWords, open, onlyHome && open.length === letHomes.length);
   if (!home) return false;
   // A postcode they gave themselves for another place stands over the home.
   const saidPostcode = located ? fullPostcodeIn(located.value) : null;
   if (saidPostcode && saidPostcode !== fullPostcodeIn(home.postcode)) return false;
   // The repair is recorded only when they named the home; the only let home taken as a guess is
   // placed but not recorded, so a correction leaves nothing behind.
-  const named = letHomeKept(placeWords, letHomes, false)?.propertyId === home.propertyId;
+  const named = affirmed?.propertyId === home.propertyId;
   await placeAtHome(scope, {
     jobId,
     partyId,

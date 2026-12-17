@@ -236,6 +236,7 @@ export async function repairsAwaitingLandlord(
       quoteId: quotes.id,
       title: objectives.title,
       days: jobs.tenantDays,
+      scopeVersion: jobs.scopeVersion,
       address: properties.address,
       postcode: properties.postcode,
     })
@@ -257,12 +258,14 @@ export async function repairsAwaitingLandlord(
     )
     .orderBy(desc(jobs.createdAt), desc(jobs.id));
   const out: RepairAwaitingLandlord[] = [];
-  for (const { address, postcode, days, ...row } of rows) {
+  for (const { address, postcode, days, scopeVersion, ...row } of rows) {
     const version = await lastSentQuote(scope, row.quoteId);
     if (!version) continue;
     if (!(await repairLandlordStands(scope, row.jobId))) continue;
     // Listed for any price it was ever sent (`version`); chased only from the send of the standing
-    // version's current link, as the reminder reads it. An approved reprice not yet sent, or a link
+    // version's current link. The standing version is the latest approved one for the job's current
+    // scope: a scope review advances the scope without un-approving the version, and that price is
+    // then not what the landlord is asked to book. An approved reprice not yet sent, or a link
     // rotated and not yet sent, is no live chase, though the earlier price stays in history.
     const [standing] = await scope.tx
       .select({ id: quoteVersions.id })
@@ -272,6 +275,7 @@ export async function repairsAwaitingLandlord(
           eq(quoteVersions.businessId, scope.businessId),
           eq(quoteVersions.quoteId, row.quoteId),
           eq(quoteVersions.status, 'approved'),
+          eq(quoteVersions.scopeVersion, scopeVersion),
         ),
       )
       .orderBy(desc(quoteVersions.versionNo))

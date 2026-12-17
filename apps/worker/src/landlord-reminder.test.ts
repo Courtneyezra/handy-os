@@ -19,6 +19,7 @@ import {
   approveOrEditQuote,
   createQuoteLink,
   repairsAwaitingLandlord,
+  reviewQuoteScope,
   rotateJobQuoteLinks,
   sendQuoteLinkAgain,
 } from '@handy-os/quoting';
@@ -252,6 +253,24 @@ describe('the landlord’s price reminders', () => {
       edit: { lines: [{ lineKey: 'line_1', minutes: 240 }] },
     });
     expect(repriced.versionId).not.toBe(repair.versionId);
+
+    expect(await chased()).toEqual(expect.objectContaining({ jobId: repair.jobId, chased: false }));
+  });
+
+  // Intent: the same choice for a scope the landlord has since amended: the sent version stays approved
+  // but prices an older scope, so it is no live chase.
+  it('does not count the repair as chased once its sent price no longer covers the scope', async () => {
+    const repair = await priceSentTwice();
+    const chased = () =>
+      withBusiness(t.db, business, async (scope) =>
+        (await repairsAwaitingLandlord(scope, repair.landlordId, new Date('2026-12-10T14:30:00Z'))).find(
+          (r) => r.jobId === repair.jobId,
+        ),
+      );
+    expect((await chased())?.chased).toBe(true);
+    await withBusiness(t.db, business, (scope) =>
+      reviewQuoteScope(scope, { jobId: repair.jobId, turnId: randomUUID(), by: systemActor('test') }),
+    );
 
     expect(await chased()).toEqual(expect.objectContaining({ jobId: repair.jobId, chased: false }));
   });
