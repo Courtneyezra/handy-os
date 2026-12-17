@@ -1220,7 +1220,12 @@ export const EVENT_REGISTRY = {
   'rule.acted': {
     subject: 'businesses',
     version: 1,
-    payload: z.strictObject({ rule: z.enum(QUEUE_JOB_TYPES), skill: z.enum(SKILL_IDS) }),
+    payload: z.strictObject({
+      rule: z.enum(QUEUE_JOB_TYPES),
+      skill: z.enum(SKILL_IDS),
+      /** Present when the queue had given the work up and a recovery handler acted on it. */
+      phase: z.literal('recovered').optional(),
+    }),
   },
   'router.decided': {
     subject: 'turns',

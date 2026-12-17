@@ -268,11 +268,11 @@ export function queueHandlers({
       await storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);
     },
     'call.summarise': async (work, now) => {
-      if (callSummaries)
-        await summariseCall(db, { businessId: work.businessId }, work.payload.turnId, {
-          client: callSummaries,
-          now,
-        });
+      if (!callSummaries) return 'skipped';
+      return summariseCall(db, { businessId: work.businessId }, work.payload.turnId, {
+        client: callSummaries,
+        now,
+      });
     },
     'call.remind': (work, now) =>
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
@@ -753,8 +753,9 @@ export function queueHandlers({
       withBusiness(db, { businessId: work.businessId }, async (scope) => {
         const { checkoutId } = work.payload;
         const expired = await expireCheckout(scope, checkoutId, now);
-        await closeInstantCheckout(scope, { checkoutId, by: CHECKOUT_CLOCK }, now);
-        return expired;
+        const released = await closeInstantCheckout(scope, { checkoutId, by: CHECKOUT_CLOCK }, now);
+        // A checkout already closed can still hold a claim's day; that release is the rule's action too.
+        return expired || released ? 'expired' : 'unchanged';
       }),
     // The provider is asked outside any transaction, after the close has committed.
     'checkout.cancel_payment': async (work, now) => {

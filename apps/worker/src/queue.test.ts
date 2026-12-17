@@ -6,7 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { keepInboundForRetry, retryInboundReceipt } from '@handy-os/comms';
-import { enqueueJob, listDeadLetters, withBusiness } from '@handy-os/db';
+import { appendEvent, enqueueJob, listDeadLetters, withBusiness } from '@handy-os/db';
+import { systemActor } from '@handy-os/contracts';
 import {
   createTestDatabase,
   refuseInserts,
@@ -909,4 +910,70 @@ it('commits durable terminal work and dead status together, rolling both back wh
   expect(await stateOf(childKey)).toMatchObject({ status: 'done', attempts: 1 });
   expect(recoveryAttempts).toBe(2);
   expect(dead).toHaveBeenCalledTimes(1);
+});
+
+describe('a rule’s recovery on the decision record', () => {
+  // Intent: HAO-1117 review, "a recovery is its own recorded action, and a refused record never undoes it".
+  const recovered = (dedupeKey: string) =>
+    t.admin<{ payload: unknown }>(
+      `select e.payload from events e join queue.jobs q on e.idempotency_key = 'rule.acted:' || q.id::text || ':recovered'
+       where q.dedupe_key = $1`,
+      [dedupeKey],
+    );
+  const effects = (key: string) =>
+    t.admin(`select id from events where idempotency_key = $1`, [`test:recovery:${key}`]);
+
+  const dying = async () => {
+    await drain();
+    const job = await queue('checkout.expire', { maxAttempts: 1 });
+    const failing = recording({ 'checkout.expire': () => Promise.reject(new Error('no')) });
+    const deadHandlers = {
+      'checkout.expire': (work: QueueWork<'checkout.expire'>, scope: Parameters<typeof appendEvent>[0]) =>
+        appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: systemActor('test'),
+          subjectId: seeded.first.jobId,
+          payload: { from: 'quoted', to: 'quoted' },
+          idempotencyKey: `test:recovery:${work.payload.checkoutId}`,
+        }),
+    };
+    return { job, failing, deadHandlers };
+  };
+
+  it('is recorded as the recovery, apart from the work, when the queue gave the work up', async () => {
+    const { job, failing, deadHandlers } = await dying();
+    const w = worker({ handlers: failing.handlers, deadHandlers, clock: testClock().read });
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 1 });
+    expect(await recovered(job.dedupeKey)).toEqual([
+      { payload: { rule: 'checkout.expire', skill: 'money', phase: 'recovered' } },
+    ]);
+  });
+
+  it('keeps the recovery and the dead status when its record is refused', async () => {
+    const { job, failing, deadHandlers } = await dying();
+    await t.admin(
+      `create function refuse_rule_record() returns trigger language plpgsql as $$
+         begin if new.type = 'rule.acted' then raise exception 'refused'; end if; return new; end $$`,
+    );
+    await t.admin(
+      `create trigger refuse_rule_record before insert on events for each row execute function refuse_rule_record()`,
+    );
+    const told: unknown[] = [];
+    try {
+      const w = worker({
+        handlers: failing.handlers,
+        deadHandlers,
+        clock: testClock().read,
+        onError: (error) => told.push(error),
+      });
+      expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 1 });
+    } finally {
+      await t.admin(`drop trigger refuse_rule_record on events`);
+      await t.admin(`drop function refuse_rule_record()`);
+    }
+    expect(told).toHaveLength(1);
+    expect(await stateOf(job.dedupeKey)).toMatchObject({ status: 'dead' });
+    expect(await effects(job.id)).toHaveLength(1);
+    expect(await recovered(job.dedupeKey)).toEqual([]);
+  });
 });

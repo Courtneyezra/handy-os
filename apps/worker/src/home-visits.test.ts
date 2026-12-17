@@ -20,6 +20,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { readClockActions } from '@handy-os/desk';
 import { addHome, addLandlord, partyForTypedPhone } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import {
@@ -240,6 +241,14 @@ describe('a landlord’s home on the visits’ clock', () => {
     await joinedPlan(t.db, business, { landlordId, propertyIds: [propertyId], at: NOW });
 
     expect(await clockAt(NOW)).toEqual({ planned: 1, booked: 0, sent: 0 });
+    // The clock runs outside the queue, so the decision reader names its planning from its own events.
+    const planned = await withBusiness(t.db, business, (scope) =>
+      readClockActions(scope, { from: new Date(0), to: new Date('2100-01-01T00:00:00Z') }),
+    );
+    expect(planned.length).toBeGreaterThan(0);
+    expect(planned.map((action) => [action.skill, action.reason])).toEqual(
+      planned.map(() => ['landlord', 'home_visit_clock']),
+    );
     const [visit] = await t.admin<{ id: string }>('select id from home_visits where landlord_id = $1', [
       landlordId,
     ]);

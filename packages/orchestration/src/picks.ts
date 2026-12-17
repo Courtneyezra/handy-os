@@ -1165,18 +1165,19 @@ export async function closeInstantCheckout(
   scope: BusinessScope,
   input: { checkoutId: string; by: Actor },
   now: Date,
-): Promise<void> {
+): Promise<boolean> {
   const [checkout] = await scope.tx
     .select({ jobId: checkouts.jobId, status: checkouts.status })
     .from(checkouts)
     .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, input.checkoutId)));
-  if (!checkout || checkout.status === 'open' || checkout.status === 'paid') return;
+  if (!checkout || checkout.status === 'open' || checkout.status === 'paid') return false;
   await lockJob(scope, checkout.jobId);
   const claim = await liveClaimOf(scope, checkout.jobId);
-  if (claim?.status !== 'awaiting_payment' || claim.checkoutId !== input.checkoutId) return;
+  if (claim?.status !== 'awaiting_payment' || claim.checkoutId !== input.checkoutId) return false;
   await setClaim(scope, claim, { status: 'cancelled', closedAt: now }, input.by, now);
   const refused = checkout.status === 'failed' || checkout.status === 'expired';
   await releaseClaimDay(scope, checkout.jobId, refused ? 'payment_failed' : 'replaced', input.by, now);
+  return true;
 }
 
 /**

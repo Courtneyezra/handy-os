@@ -269,6 +269,19 @@ export function jobOwner(job: { stage: JobStage; openCardKinds: readonly Excepti
 }
 
 /**
+ * The clocks that run beside the queue (the unsent-quote watch, the home-visit planner) have no
+ * queue job to record, so they are not written to the decision record a second time: what they do
+ * is already an ordinary event under the clock's own actor. The decision reader (`readClockActions`,
+ * @handy-os/desk) names those events by actor, with the skill whose stage the clock keeps moving and
+ * the clock's own name as its reason, as `RULE_SKILL` does for queued work.
+ */
+export const CLOCK_ACTORS = {
+  'system:unsent_quotes': { skill: 'quoted', reason: 'unsent_quote_watch' },
+  'system:home_visit_planner': { skill: 'landlord', reason: 'home_visit_clock' },
+} as const satisfies Record<string, { skill: SkillId; reason: string }>;
+export type ClockActor = keyof typeof CLOCK_ACTORS;
+
+/**
  * The skill a rule-run piece of queued work belongs to. A rule is fixed code, so its reason on the
  * decision record is its own name; the skill says whose stage it keeps moving.
  */

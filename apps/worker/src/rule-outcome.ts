@@ -2,7 +2,7 @@
  * Whether a handler's own typed answer says its rule did something. The decision record is of what
  * rules did, so a clock that found nothing due, a notice already sent, a checkout that had not
  * expired or a retired clock leaves no `rule.acted`. A handler that returns nothing, or an answer not
- * listed here, acted: the list is closed and each word is one a handler returns today.
+ * listed here, acted: the list is closed and each word or count is one a handler returns today.
  */
 const DID_NOTHING = new Set([
   'retired',
@@ -12,14 +12,17 @@ const DID_NOTHING = new Set([
   'already',
   'refused',
   'completion_held',
+  'gave_up',
 ]);
 
 export function ruleActed(result: unknown): boolean {
   if (result === false || result === null) return false;
   if (typeof result === 'string') return !DID_NOTHING.has(result);
-  if (typeof result === 'object' && result !== null && 'outcome' in result) {
-    const { outcome } = result as { outcome: unknown };
-    return typeof outcome !== 'string' || !DID_NOTHING.has(outcome);
+  if (typeof result === 'object' && result !== null) {
+    const answer = result as { outcome?: unknown; sent?: unknown; alerted?: unknown };
+    if (typeof answer.outcome === 'string' && DID_NOTHING.has(answer.outcome)) return false;
+    // The counts a reminder and an alert run answer with: none sent, or none chosen, is nothing done.
+    if (answer.sent === 0 || answer.alerted === 0) return false;
   }
   return true;
 }

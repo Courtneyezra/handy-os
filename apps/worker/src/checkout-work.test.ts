@@ -17,6 +17,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  cancelCheckout,
   closeCheckoutsOfVersion,
   createFakePaymentProvider,
   loadCheckout,
@@ -258,5 +259,44 @@ describe('a checkout on the queue', () => {
 
     expect(await worker(at).runDue()).toMatchObject({ retried: 0, dead: 0 });
     expect(await claimAndDay(jobId)).toEqual({ claim: 'cancelled', booking: 'released', reason: 'replaced' });
+  });
+});
+
+describe('what the checkout clock records as a rule action', () => {
+  // Intent: HAO-1117 review, "the decision record counts what a rule did, not that its callback returned".
+  const expireRecords = async (jobId: string) =>
+    t.admin<{ payload: unknown }>(
+      `select payload from events where business_id = $1 and job_id = $2 and type = 'rule.acted'
+         and payload->>'rule' = 'checkout.expire'`,
+      [seeded.first.businessId, jobId],
+    );
+
+  it('records the expiry that closed a checkout, on its job', async () => {
+    const at = { now: T0 };
+    const { jobId } = await checkoutWaiting();
+    at.now = LOCKED_UNTIL;
+    await worker(at).runDue();
+    expect(await expireRecords(jobId)).toEqual([{ payload: { rule: 'checkout.expire', skill: 'money' } }]);
+  });
+
+  it('records nothing when the checkout was already closed and no claim waited on it', async () => {
+    const at = { now: T0 };
+    const { jobId } = await checkoutWaiting();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      closeCheckoutsOfVersion(scope, { quoteVersionId: seeded.first.quoteVersionId, by: TEST }, T0),
+    );
+    at.now = LOCKED_UNTIL;
+    await worker(at).runDue();
+    expect(await expireRecords(jobId)).toEqual([]);
+  });
+
+  it('records the release of a claim’s day when the customer had already abandoned the checkout', async () => {
+    const at = { now: T0 };
+    const { jobId, checkoutId } = await checkoutWaiting({ instant: true });
+    await withBusiness(t.db, seeded.first, (scope) => cancelCheckout(scope, { checkoutId, by: TEST }, T0));
+    at.now = LOCKED_UNTIL;
+    await worker(at).runDue();
+    expect((await claimAndDay(jobId))?.claim).toBe('cancelled');
+    expect(await expireRecords(jobId)).toEqual([{ payload: { rule: 'checkout.expire', skill: 'money' } }]);
   });
 });
