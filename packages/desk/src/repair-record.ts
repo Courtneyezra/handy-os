@@ -108,14 +108,6 @@ export async function recordRepairAtIntake(scope: BusinessScope, jobId: string, 
   if (await atLetHome(scope, jobId)) await openRepair(scope, jobId, by);
 }
 
-/** A repeat job inherits the repair of the job it repeats, never a home it only shares. */
-export async function inheritRepairFrom(
-  scope: BusinessScope,
-  input: { jobId: string; fromJobId: string; by: Actor },
-): Promise<void> {
-  if (await repairRecordOf(scope, input.fromJobId)) await openRepair(scope, input.jobId, input.by);
-}
-
 /**
  * Whether a job is a repair the contract covers: one a tenant reported, or one that has its record
  * at a home. The record comes only from verified intake (`recordRepairAtIntake`), never from who

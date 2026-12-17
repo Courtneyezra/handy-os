@@ -37,7 +37,7 @@ import { EXTRAS_AFTER_PAYMENT_FOR, EXTRAS_FOR, GUARANTEE_FOR, pictureOf } from '
 import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds, resolveException } from './exceptions';
 import { draftRetriesOf, draftSuperseded, modelRetriesOf, releaseOvertakenFailures } from './model-retry';
-import { inheritRepairFrom, markRepairIntakeStarted } from './repair-record';
+import { markRepairIntakeStarted } from './repair-record';
 import { transitionJobStage } from './transition';
 
 const { caseFiles, events, invoices, jobs, landlords, objectives } = schema;
@@ -669,6 +669,9 @@ export async function openEnquiryJob(
             ),
           )
       : [];
+  // Before the job row: its database-clock creation time must not read as older than the rollout it starts.
+  await markRepairIntakeStarted(scope, enquiry.by);
+  // A repeat enquiry's inherited home is a suggestion: its repair is recorded only once the new work's home is verified.
   const [objective] = await scope.tx
     .insert(objectives)
     .values({
@@ -707,8 +710,6 @@ export async function openEnquiryJob(
     jobId,
     partyId: enquiry.customerPartyId,
   });
-  await markRepairIntakeStarted(scope, enquiry.by);
-  if (previous?.propertyId) await inheritRepairFrom(scope, { jobId, fromJobId: previous.id, by: enquiry.by });
   return { jobId, objectiveId };
 }
 
