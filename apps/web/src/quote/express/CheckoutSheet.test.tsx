@@ -301,9 +301,13 @@ describe('no press does nothing', () => {
     act(() => {
       wallet.handlers!.onClick('apple');
     });
+    let approval: unknown;
     await act(async () => {
-      await wallet.handlers!.onApprove(undefined);
+      approval = await wallet.handlers!.onApprove(undefined);
     });
+    expect(approval).toMatchObject({ kind: 'started' });
+    act(() => wallet.handlers!.onPaid(null));
+    await paidScreen();
     expect(api.cancels).toBe(0);
     expect(api.walletCheckouts).toEqual([
       expect.objectContaining({ tier: 'priority', day: '2026-10-07', slot: 'am' }),
