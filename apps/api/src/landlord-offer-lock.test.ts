@@ -88,7 +88,7 @@ it('answers an offer form sent again while another request holds the person and 
   let second: Promise<Response | Error> = Promise.resolve(new Error('not sent'));
   try {
     await Promise.race([holding, held]);
-    second = submit(mobile).catch((error: unknown) => error as Error);
+    second = Promise.resolve(submit(mobile)).catch((error: unknown) => error as Error);
     const deadline = Date.now() + LOCK_WAIT_MS;
     let queued = false;
     while (!queued && Date.now() < deadline) {
