@@ -645,8 +645,14 @@ describe('delivery of the private link', () => {
       )[0]!.link_token_hash;
     const before = await hashOf();
     for (const channel of ['whatsapp', 'sms'] as const) providers.messaging.loseNext(channel, number);
+    const accepted = () => providers.messaging.sent.filter((each) => each.body.includes('/landlord/')).length;
+    const acceptedBefore = accepted();
+    const attemptedBefore = providers.messaging.attempted.length;
     await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
     await Promise.all(sending);
+    // The send was tried and timed out: the provider accepted no receipt, so its outcome is unknown, not refused.
+    expect(providers.messaging.attempted.length).toBeGreaterThan(attemptedBefore);
+    expect(accepted()).toBe(acceptedBefore);
     // The link in the lost text: the provider may have taken it, so it must open.
     const attempt = providers.messaging.attempted.filter((each) => /\/landlord\//.test(each.body));
     expect(attempt.length).toBeGreaterThan(0);
@@ -659,6 +665,7 @@ describe('delivery of the private link', () => {
     const held = await hashOf();
     expect(held).not.toBeNull();
     expect(held).not.toBe(before);
+    // On an unknown outcome the earlier link is not restored (a known refusal restores it, as the test above shows).
     expect((await getWith(API_ROUTES.myPortal.path, cookie)).status).toBe(401);
     expect(link).toBeTruthy();
   });
