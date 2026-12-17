@@ -91,11 +91,14 @@ export function confirmsRequote(
 export const PENDING_UPDATE_DAYS = 2;
 
 /**
- * The work a router reading says the customer asked to have priced, to be re-priced at once; null
+ * The work a router reading says the customer asked to have priced, or outright asked to have added
+ * (the captain, 17 Dec 2026; a what-if is not outright), to be re-priced at once; null
  * where it only mentions or describes the work, or names none (the "shall we update?" path then asks).
  */
-export function pricesAtOnce(read: { added?: string[]; askedPrice?: boolean } | undefined): string[] | null {
-  return read?.askedPrice && read.added?.length ? read.added : null;
+export function pricesAtOnce(
+  read: { added?: string[]; askedPrice?: boolean; asksOutright?: boolean } | undefined,
+): string[] | null {
+  return (read?.askedPrice || read?.asksOutright) && read.added?.length ? read.added : null;
 }
 
 /**

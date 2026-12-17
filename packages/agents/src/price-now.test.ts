@@ -99,6 +99,24 @@ it('prices added work at once when the customer asks for a price, and tells Ben 
   expect(file.held.filter((item) => item.reason.startsWith('scope_changed:'))).toEqual([]);
 });
 
+// Intent: the captain, 17 Dec 2026 (A5, A6): an outright ask for added work is re-priced at once, no question.
+it('prices an outright ask for added work at once, with no question', async () => {
+  const file = quotedGate();
+  const words = 'Could you also fit a mirror in the bathroom?';
+  const turn = inbound(file, words, '2026-12-09T13:09:00Z');
+  const begin = vi.fn(async () => ({ settled: 'updated' as const }));
+  await deskWith(
+    {
+      intent: 'after_quote',
+      proposedStage: 'quoted',
+      scopeAmendment: { words, added: ['fit a mirror in the bathroom'], asksOutright: true },
+    },
+    { begin },
+  ).handleTurn(file, turn);
+  expect(begin).toHaveBeenCalledTimes(1);
+  expect(file.requoteAskedTurnId).toBeUndefined();
+});
+
 it('still asks "shall we update?" once for a change that asks for no price', async () => {
   const file = quotedGate();
   const words = 'Actually I might want two signs as well';
