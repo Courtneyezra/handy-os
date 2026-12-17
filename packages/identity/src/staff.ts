@@ -85,13 +85,18 @@ export async function inviteStaff(
     if (to) {
       const holder = await findPartyByAddress(scope, to);
       if (holder && holder.partyId !== partyId) throw new StaffRefusedError('contact_taken');
+      // An unsaved address another record is already invited at stays that record's.
+      const pending = await partyInvitedAt(scope, to.value, now);
+      if (pending && pending !== partyId) throw new StaffRefusedError('contact_taken');
     }
   } else {
     if (!to) throw new StaffRefusedError('contact_invalid');
     const held = await findPartyByAddress(scope, to);
     // An unsaved address names no party, so a repeated invitation to it finds its earlier one by the
     // proof it was issued with. Reusing that record lets the replacement withdraw the earlier grant.
-    const pending = held ? null : await partyInvitedAt(scope, to.value, now);
+    const pending = await partyInvitedAt(scope, to.value, now);
+    // The address was saved on one record after another was invited at it: neither may take it over.
+    if (held && pending && held.partyId !== pending) throw new StaffRefusedError('contact_taken');
     partyId =
       held?.partyId ??
       pending ??

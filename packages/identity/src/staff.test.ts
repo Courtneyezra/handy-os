@@ -23,7 +23,7 @@ import {
   resolveLogin,
   revokeLoginsOf,
 } from './logins';
-import { addIdentifier } from './parties';
+import { addIdentifier, createParty } from './parties';
 import { assignRole, loadPrincipal } from './roles';
 import { inviteStaff, listStaff } from './staff';
 
@@ -188,6 +188,50 @@ describe('staff and ordinary invitations stay apart', () => {
     expect(
       (await inFirst((scope) => listStaff(scope, NOW))).filter((m) => m.name === 'Rae Example'),
     ).toHaveLength(1);
+  });
+
+  it('an address another record is invited at is refused to a second record, and when later saved elsewhere', async () => {
+    const by = partyActor(seeded.first.parties.owner);
+    const address = 'shared@example.invalid';
+    const first = await inFirst((scope) =>
+      inviteStaff(scope, { name: 'Sol Example', email: address, role: 'operator', by }, NOW),
+    );
+    // The existing-staff form, for a different record at the same unsaved address.
+    await expect(
+      inFirst((scope) =>
+        inviteStaff(scope, { partyId: seeded.first.parties.admin, email: address, role: 'admin', by }, NOW),
+      ),
+    ).rejects.toMatchObject({ refusal: 'contact_taken' });
+    // Ordinary intake then saves the address on another record: the new-person form refuses both.
+    const other = await inFirst((scope) =>
+      createParty(scope, { displayName: 'Customer Example', createdFrom: 'staff', by }),
+    );
+    await inFirst((scope) =>
+      addIdentifier(scope, {
+        partyId: other,
+        address: { kind: 'email', value: address },
+        source: 'staff',
+        by,
+      }),
+    );
+    await expect(
+      inFirst((scope) => inviteStaff(scope, { name: 'Sol Example', email: address, role: 'admin', by }, NOW)),
+    ).rejects.toMatchObject({ refusal: 'contact_taken' });
+    const claim = await inFirst((scope) =>
+      claimInvitation(
+        scope,
+        {
+          token: first.token,
+          provider: 'clerk',
+          subject: subject(),
+          by: WEBHOOK,
+          verifiedContacts: [address],
+        },
+        NOW,
+      ),
+    );
+    expect(claim).not.toBe('refused');
+    expect((await inFirst((scope) => loadPrincipal(scope, first.partyId)))?.roles).toEqual(['operator']);
   });
 
   it('an expired invitation loses its contact proof, still reads as expired, and cannot be claimed', async () => {
