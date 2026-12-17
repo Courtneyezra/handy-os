@@ -137,9 +137,10 @@ export async function createQuoteLink(
     .select({ id: quoteLinks.id, token: quoteLinks.token })
     .from(quoteLinks)
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.quoteId, quote.id)));
-  // A link is checked once, as a repair's or not, when it is made, except the first link of a job
-  // that predates intake recording and is still unclear, which is held unchecked (see below). A link made before this check existed is held while `linkNeedsReview` says so,
-  // and is checked and renewed by `reissueHeldLink` on the desk's word; a hold the system has recorded stays until then.
+  // A new link is classified when it is made, as a repair's or not, with two exceptions: a job that
+  // predates intake recording and is still unclear gets its first link unchecked (not held, not
+  // classified), and a link already held stays held. A link made before classification existed is
+  // held while `linkNeedsReview` says so, and `reissueHeldLink` checks and renews it on the desk's word.
   const repair = await isRepairJob(scope, quote.jobId);
   if (repair) await openRepair(scope, quote.jobId, input.by);
   if (held) {

@@ -390,7 +390,8 @@ export async function resolveDeskException(
           ...(delivery.compose ? { compose: delivery.compose } : {}),
           pageStart: instantPageWhen,
         });
-        // A send queued for retry has not gone: the hold stays for the desk to press again.
+        // Only on this ordinary branch: a send queued for retry has not gone, so the hold stays for
+        // the desk to press again. The repair branch above has already handed sign-off off.
         if (sent.outcome !== 'sent') throw new DeskActionError(502, 'send_failed');
         if (verifiedAs === 'ordinary')
           await withBusiness(db, principal, (scope) =>
