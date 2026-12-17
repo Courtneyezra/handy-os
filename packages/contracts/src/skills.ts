@@ -16,7 +16,7 @@ import type { AgentTool, AutonomyLevel } from './agent-tools';
 import type { ExceptionKind } from './exceptions';
 import { LEAD_AUTONOMY_AT_LAUNCH, type LeadState, type LeadTool } from './lead-agent';
 import type { QueueJobType } from './queue';
-import type { JobStage } from './vocabulary';
+import type { JobStage, QuoteApprovalSource } from './vocabulary';
 
 export const SKILL_IDS = [
   'scoping',
@@ -281,14 +281,11 @@ export const CLOCK_ACTORS = {
 } as const satisfies Record<string, { skill: SkillId; reason: string }>;
 export type ClockActor = keyof typeof CLOCK_ACTORS;
 
-/** How long a draft stands before the unsent-quote watch takes it to AI approval. */
-export const UNSENT_DRAFT_GRACE_MS = 10 * 60_000;
-
 /**
  * Effects a clock has through another writer's events, with the clock's skill and reason: the home-visit
  * clock's notices come from its own actor, and the watch's approvals are written as the picks
- * approver, so one counts only when it came after a draft had stood for `UNSENT_DRAFT_GRACE_MS`, which
- * the approval at a price's making never does.
+ * approver, so one counts only when its payload names `source: 'unsent_quote_watch'`; approvals made
+ * before that marker existed stay unattributed.
  */
 export const CLOCK_EFFECTS = [
   {
@@ -296,7 +293,7 @@ export const CLOCK_EFFECTS = [
     actor: 'agent:picks',
     skill: 'quoted',
     reason: 'unsent_quote_watch',
-    standingFor: UNSENT_DRAFT_GRACE_MS,
+    source: 'unsent_quote_watch',
   },
   {
     type: 'home_visit.tenant_told',
@@ -315,7 +312,7 @@ export const CLOCK_EFFECTS = [
   actor: string;
   skill: SkillId;
   reason: string;
-  standingFor?: number;
+  source?: QuoteApprovalSource;
 }[];
 
 /**

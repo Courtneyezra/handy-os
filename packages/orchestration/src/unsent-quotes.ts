@@ -28,7 +28,6 @@ import {
   exceptionKey,
   partyActor,
   QUOTE_UNSENT_AFTER_HOURS,
-  UNSENT_DRAFT_GRACE_MS,
   systemActor,
   type Actor,
   type QuoteAvailabilityNotice,
@@ -101,7 +100,7 @@ const REASON = 'quote_not_sent';
 const HOUR = 60 * 60_000;
 const ENDED: readonly string[] = ENDED_JOB_STAGES;
 /** A draft this new may still be going out on the desk's turn that made it. */
-export const DRAFT_GRACE_MS = UNSENT_DRAFT_GRACE_MS;
+export const DRAFT_GRACE_MS = 10 * 60_000;
 /**
  * The words of a hold the desk used to put on a draft that waited for answers no question would
  * fetch. Nothing writes it now; the draft goes to AI approval once it is released.
@@ -468,7 +467,7 @@ async function sendStandingDraft(scope: BusinessScope, versionId: string, now: D
       attemptKey: `unsent:${version.id}`,
       now,
     });
-  if (!(await priceDraft(scope, jobId, version.id, now))) return false;
+  if (!(await priceDraft(scope, jobId, version.id, now, undefined, 'unsent_quote_watch'))) return false;
   // No turn of the desk's is under way to ask for them.
   if (state === 'awaiting_days') await tellAvailability(scope, jobId, versionId, 'tenant_days', now);
   if (!led) await afterSending(scope, jobId, UNSENT_QUOTES, now);

@@ -87,6 +87,7 @@ import {
   PICKS_ALERT_KINDS,
   JOB_OFFER_OUTCOMES,
   OPEN_QUESTION_IMPACTS,
+  QUOTE_APPROVAL_SOURCES,
 } from './vocabulary';
 import {
   AGREEMENT_CLAUSES,
@@ -2245,6 +2246,8 @@ export const EVENT_REGISTRY = {
       depositPence: pence,
       /** Where the version sat when it was approved: outside means the operator stood behind it. */
       envelope: z.enum(ENVELOPE_CHECKS),
+      /** Set when a clock approved it, so the decision record can tell its action from a person's. */
+      source: z.enum(QUOTE_APPROVAL_SOURCES).optional(),
     }),
   },
   'quote.version_held_for_review': {
