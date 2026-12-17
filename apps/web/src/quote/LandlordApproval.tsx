@@ -5,7 +5,7 @@
  * it is hidden from the person who pays. On their own job no tenant gives days, so the landlord picks
  * the day Approve books, or, where someone rents the home, leaves it to their tenant.
  */
-import type { DiarySlot, QuotePageView } from '@handy-os/contracts';
+import type { DiarySlot, QuotePageView, ServiceOption, TenantAtHome } from '@handy-os/contracts';
 import { Button, Card } from '@handy-os/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -13,6 +13,7 @@ import { QuoteFailure, type QuoteClient } from './api';
 import { YourPhotos } from './express/YourPhotos';
 import { bookingLabel, dayLabel, pounds, SLOT_LABELS, whatsappLink } from './format';
 import { PICKS_QUERY_KEY } from './picks/usePicks';
+import { optionPriceWords } from './ServiceOptions';
 
 type Landlord = NonNullable<QuotePageView['landlord']>;
 type Place = { day: string; slot: DiarySlot };
@@ -82,6 +83,64 @@ function WhoPicks({
   );
 }
 
+/**
+ * The day picker as an extra beside the pay sheet: the tenant is sent a link, with no price, to move
+ * the visit. Where nobody is on record at the home, the landlord gives their first name and mobile.
+ */
+function TenantPickerOffer({
+  offer,
+  on,
+  onToggle,
+  needsTenant,
+  tenant,
+  setTenant,
+}: {
+  offer: NonNullable<QuotePageView['serviceOptions']>[number];
+  on: boolean;
+  onToggle: () => void;
+  needsTenant: boolean;
+  tenant: TenantAtHome;
+  setTenant: (next: TenantAtHome) => void;
+}) {
+  return (
+    <Card className="hs-stack">
+      <label className="flex items-start gap-3 cursor-pointer">
+        <input type="checkbox" className="mt-1 h-5 w-5" checked={on} onChange={onToggle} />
+        <span className="space-y-1">
+          <span className="block font-bold text-slate-900">
+            {offer.label} <span className="font-normal text-slate-600">· {optionPriceWords(offer)}</span>
+          </span>
+          <span className="block text-slate-600">{offer.summary}</span>
+        </span>
+      </label>
+      {on && needsTenant && (
+        <div className="space-y-2">
+          <p className="text-slate-700">Nobody is on record at this home. Who lives there?</p>
+          <label className="block text-sm font-bold text-slate-900">
+            Your tenant’s first name
+            <input
+              className="mt-1 block w-full rounded-lg border-2 border-slate-200 px-3 py-2 font-normal"
+              autoComplete="off"
+              value={tenant.firstName}
+              onChange={(e) => setTenant({ ...tenant, firstName: e.target.value })}
+            />
+          </label>
+          <label className="block text-sm font-bold text-slate-900">
+            Their mobile number
+            <input
+              className="mt-1 block w-full rounded-lg border-2 border-slate-200 px-3 py-2 font-normal"
+              type="tel"
+              autoComplete="off"
+              value={tenant.mobile}
+              onChange={(e) => setTenant({ ...tenant, mobile: e.target.value })}
+            />
+          </label>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function LandlordApproval({
   view,
   landlord,
@@ -89,6 +148,11 @@ export function LandlordApproval({
   client,
   onChanged,
   returnedFromPaying,
+  offered,
+  picked: pickedOptions,
+  setPicked,
+  tenant,
+  setTenant,
   payCard,
   below,
 }: {
@@ -100,6 +164,12 @@ export function LandlordApproval({
   onChanged: () => void;
   /** Back from paying on the card page: Approve must not start a second payment. */
   returnedFromPaying: boolean;
+  /** The extras on offer, the ones picked, and the tenant given: the day picker is one of them. */
+  offered: NonNullable<QuotePageView['serviceOptions']>;
+  picked: ServiceOption[];
+  setPicked: (next: ServiceOption[]) => void;
+  tenant: TenantAtHome;
+  setTenant: (next: TenantAtHome) => void;
   /** The pay sheet, offered where there is no saved card or the card did not go through. */
   payCard: ReactNode;
   /** The guarantee, the handyman, videos, insurance and what is included. */
@@ -152,6 +222,11 @@ export function LandlordApproval({
   const keepsSheet =
     approve.error instanceof QuoteFailure &&
     ['payment_in_progress', 'slot_unavailable', 'pick_a_day'].includes(approve.error.code);
+  const showsSheet = !canApprove || other || (refusal !== null && !lapsed && !keepsSheet);
+  // The day picker is sold only on their own job, before anything is paid, and only to a page that prices it.
+  const pickerOffer =
+    own && !view.checkout && client.price ? offered.find((o) => o.option === 'tenant_liaison') : undefined;
+  const pickerOn = pickedOptions.includes('tenant_liaison');
   const who = view.handymanName ? `${view.handymanName} will come` : 'We will send a handyman';
   const cardWords = card?.last4
     ? `${card.brand ?? 'your card'} ending ${card.last4}`
@@ -330,7 +405,23 @@ export function LandlordApproval({
             )}
           </div>
         )}
-        {!notNow && (!canApprove || other || (refusal !== null && !lapsed && !keepsSheet)) && payCard}
+        {!notNow && showsSheet && pickerOffer && (
+          <TenantPickerOffer
+            offer={pickerOffer}
+            on={pickerOn}
+            onToggle={() =>
+              setPicked(
+                pickerOn
+                  ? pickedOptions.filter((o) => o !== 'tenant_liaison')
+                  : [...pickedOptions, 'tenant_liaison'],
+              )
+            }
+            needsTenant={landlord.tenantAtHome !== true}
+            tenant={tenant}
+            setTenant={setTenant}
+          />
+        )}
+        {!notNow && showsSheet && payCard}
       </div>
       {below}
     </div>

@@ -27,6 +27,7 @@ const home: MyHome = {
   address: '14 Test Road, Beeston, NG9 2AB',
   ownerName: null,
   bedrooms: null,
+  letRooms: null,
   dwellingType: null,
   noGas: false,
   rental: null,

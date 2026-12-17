@@ -9,8 +9,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { receiveMessage } from '@handy-os/comms';
-import { createFakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { createFakeProviders, triedThroughSuspension } from '@handy-os/comms/testing';
+import { queueMaxAttempts, systemActor } from '@handy-os/contracts';
 import { withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -23,7 +23,14 @@ import { addIdentifier } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { dayCapacity, scheduleWeekNudges, setStandingDay, standingWeek } from '@handy-os/scheduling';
+import {
+  dayCapacity,
+  scheduleWeekNudges,
+  sendWeekConfirmed,
+  sendWeekNudge,
+  setStandingDay,
+  standingWeek,
+} from '@handy-os/scheduling';
 import { handleInboundTurn } from './desk-intake';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
@@ -159,6 +166,33 @@ describe('the Sunday question', () => {
     });
     expect(message).not.toHaveProperty('template');
   });
+
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  it('goes on the last try of its job while Twilio refuses every send before it', async () => {
+    await set('comms.approved_templates', { week_confirm_v1: { id: SID, approved: true } });
+    const his = await handyman(new Date('2026-10-06T09:00:00Z'));
+    now = new Date('2026-10-18T17:00:00Z');
+    const tries = queueMaxAttempts('availability.nudge');
+    const asked = await triedThroughSuspension(tries, (providers) =>
+      sendWeekNudge(
+        t.db,
+        business,
+        { partyId: his.partyId, day: '2026-10-18' },
+        { providers, now: () => now },
+      ),
+    );
+    expect(asked.outcomes).toEqual([...Array<string>(tries - 1).fill('retry'), 'sent']);
+    expect(asked.sent).toEqual([
+      expect.objectContaining({
+        to: his.phone,
+        template: {
+          id: SID,
+          variables: { '1': 'Dave', '2': 'Mon to Fri 09:00 to 18:00', '3': `${ORIGIN}/days` },
+        },
+      }),
+    ]);
+  });
 });
 
 describe('his Yes', () => {
@@ -196,6 +230,29 @@ describe('his Yes', () => {
       lastConfirmedBy: `party:${his.partyId}`,
       lapsedDays: [],
     });
+  });
+
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  it('thanks him on the last try of its job while Twilio refuses every send before it', async () => {
+    const his = await asked();
+    now = new Date('2026-10-18T17:05:00Z');
+    await (await writes(his.phone, 'Yes')).read();
+    const [job] = await t.admin<{ payload: { partyId: string; turnId: string } }>(
+      `select payload from queue.jobs where business_id = $1 and type = 'availability.week_confirmed'`,
+      [business.businessId],
+    );
+    const tries = queueMaxAttempts('availability.week_confirmed');
+    const thanked = await triedThroughSuspension(tries, (providers) =>
+      sendWeekConfirmed(t.db, business, job!.payload, { providers, now: () => now }),
+    );
+    expect(thanked.outcomes).toEqual([...Array<string>(tries - 1).fill('retry'), 'sent']);
+    expect(thanked.sent).toEqual([
+      expect.objectContaining({
+        to: his.phone,
+        body: 'Thanks, your usual days are confirmed for the next 14 days.',
+      }),
+    ]);
   });
 
   it.each(['No', 'Yes but not Friday', 'yesterday was fine'])('is not read from "%s"', async (body) => {

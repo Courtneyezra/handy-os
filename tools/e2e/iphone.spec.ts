@@ -402,18 +402,14 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await expect(decline).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/1 job saved for another visit/)).toBeVisible();
   await shot(page, info, 'wp7-02-line-declined');
-  // She adds the photo report on the price card, above Book, at the one price for everyone, then
-  // offers a second nearby day in the sheet.
+  // The price card offers its first extra above Book, at the one price for everyone. That is the
+  // arrival window, which needs a single day picked, so on Flex she adds her extra once she has paid.
   const extras = page.getByRole('list', { name: 'Add to this visit' });
-  await expect(extras).toContainText('Photo report +£15');
-  const add = extras.getByRole('button', { name: 'Add Photo report' });
-  await expect(add).toHaveAttribute('aria-pressed', 'false');
-  await add.tap();
-  await expect(extras.getByRole('button', { name: 'Remove Photo report' })).toHaveAttribute(
+  await expect(extras).toContainText('Guaranteed 2-hour arrival window +£15');
+  await expect(extras.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' })).toHaveAttribute(
     'aria-pressed',
-    'true',
+    'false',
   );
-  await shot(page, info, 'wp7-02b-photo-report-added');
   // The nearest nearby day is already hers, at the Flex price. Change opens the sheet.
   const bar = bookBar(page);
   await bar.getByRole('button', { name: 'Change' }).tap();
@@ -446,7 +442,7 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
     'aria-pressed',
     'true',
   );
-  // Wait for the add-on to be priced: until then the sheet does not know how many nearby days Flex takes.
+  // A second day is taken only once the sheet knows Flex takes up to three.
   await expect(visit).toContainText('Pick up to 3');
   await calendar.getByRole('button', { name: /Tue,? 13 Oct/ }).tap();
   await expect(visit).toContainText('Mon 12, Tue 13');
@@ -456,6 +452,12 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const bookedScreen = page.getByRole('dialog', { name: /^You’re booked/ });
+  // The extra she adds once she has paid goes on what she pays after the job.
+  const afterPaying = bookedScreen.getByRole('region', { name: /^Add to your visit/ });
+  await afterPaying.getByRole('button', { name: 'Add Key collection' }).tap();
+  await afterPaying.getByRole('button', { name: 'Add to my visit · +£25 after the job' }).tap();
+  await expect(bookedScreen.getByText('Added. You pay £25 more after the job.')).toBeVisible();
+  await shot(page, info, 'wp7-03b-extra-added');
   await bookedScreen.getByRole('button', { name: 'See my booking' }).tap();
   const status = page.getByRole('region', { name: 'Your booking' });
   await expect(status).toBeVisible();
@@ -989,6 +991,36 @@ test('Ben takes a thread on the job and releases it, and marks a held case scope
     deskCard(page).getByRole('status').filter({ hasText: 'Marked scoped. The quote is being drafted.' }),
   ).toBeVisible();
   await shot(page, info, 'ben-marked-scoped');
+});
+
+// The record screens (hub plan, piece 4) on a phone: a landlord's home opens one column wide with
+// Back to cards, and a tenant's customer card has Notes that say who reads them. It writes nothing.
+test('Ben reads a customer’s notes and a home’s record on his phone and goes back to the cards', async ({
+  page,
+}) => {
+  await person(page, 'operator');
+  const openElm = async () => {
+    await page.goto('/desk/landlords');
+    await page.getByRole('link', { name: /Priya Shah/ }).tap();
+    const elm = page.getByRole('listitem').filter({ hasText: '14 Elm Road' });
+    await elm.getByRole('link', { name: 'Open the home record' }).tap();
+    return page.getByRole('region', { name: 'Home', exact: true });
+  };
+  const home = await openElm();
+  await expect(home.getByRole('heading', { name: /14 Elm Road/ })).toBeVisible();
+  expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  );
+  await home.getByRole('button', { name: 'Back to cards' }).tap();
+  await expect(page).toHaveURL('/desk');
+  await expect(home).toHaveCount(0);
+
+  await openElm();
+  await home.getByRole('button', { name: /Maya Example/ }).tap();
+  const customer = page.getByRole('region', { name: 'Customer', exact: true });
+  await customer.getByRole('tab', { name: /^Notes/ }).tap();
+  await expect(customer.getByText(/handyman on this customer’s jobs reads these notes/)).toBeVisible();
+  await expect(customer.getByRole('textbox', { name: 'Note' })).toBeVisible();
 });
 
 test('Ben records HMRC verification and a bank payee; the owner exports the CIS return and erases a customer; the handyman reads his weekly pay', async ({

@@ -25,6 +25,7 @@ import {
 } from '../lib/format';
 import { MediaStrip } from '../ui/MediaStrip';
 import { AgreedWork } from './AgreedWork';
+import { SupplierCosting, SupplierParts } from './SupplierParts';
 import { Muted, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { CustomerPhone } from './CustomerPhone';
@@ -37,6 +38,7 @@ import { DeskJobMoney, JobPay } from './JobMoney';
 import { MarkScoped } from './MarkScoped';
 import { MoveJob } from './MoveJob';
 import { QuoteName } from './QuoteName';
+import { CancelJob } from './CancelJob';
 import { CustomerContextBadge } from './CustomerContextBadge';
 import { ScopeChecks } from './ScopeChecks';
 import { ThreadControl } from './ThreadControl';
@@ -265,6 +267,7 @@ export function JobSheet({
     putRight,
     checkFirst,
     booking,
+    cancel,
     offers,
     timeline,
   } = sheet.data;
@@ -335,6 +338,11 @@ export function JobSheet({
         </Card>
       </Section>
       {sheet.data.agreed ? <AgreedWork work={sheet.data.agreed} /> : <ScopeChecks lines={scope.lines} />}
+
+      {sheet.data.parts && <SupplierParts parts={sheet.data.parts} />}
+      {viewer === 'desk' && sheet.data.desk?.supplierOrders && (
+        <SupplierCosting orders={sheet.data.desk.supplierOrders} />
+      )}
 
       <Section title="Materials" count={materials.length} about="What to bring or pick up">
         {materials.length ? (
@@ -449,6 +457,14 @@ export function JobSheet({
               booking={booking}
               handymanName={lead?.name ?? null}
               now={now}
+            />
+          )}
+          {canDecide && (
+            <CancelJob
+              key={`cancel-${job.jobId}`}
+              jobId={job.jobId}
+              cancel={cancel ?? null}
+              handymanName={lead?.name ?? null}
             />
           )}
           <Section title="For Ben">

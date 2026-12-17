@@ -37,6 +37,7 @@ import {
   type TenantDay,
   type HandymanSceneSlot,
   type ImageVariants,
+  type HomeRecapSnapshot,
   ACTOR_PATTERN,
   ASSIGNMENT_ROLES,
   BOOKING_MOVE_KINDS,
@@ -137,6 +138,8 @@ import {
   KB_VERSION_STATUSES,
   MATERIAL_GROUPS,
   MATERIAL_SUPPLIERS,
+  SUPPLIER_ORDER_STATES,
+  SUPPLIER_ORDER_WITHDRAWALS,
   MATERIAL_IMPORT_SOURCES,
   MATERIAL_IMPORT_OUTCOMES,
   SKU_SHAPES,
@@ -153,11 +156,14 @@ import {
   type MonthlyCisStatementDocument,
   type PostalAddress,
   type PricedLine,
+  type RoomDraft,
   type WelcomeGiftGrant,
+  type ArrivalTold,
   type SendLine,
   LANDLORD_CHARGE_STATUSES,
   LANDLORD_PLAN_END_REASONS,
   LANDLORD_PLAN_STATUSES,
+  type TouchPayload,
 } from '@handy-os/contracts';
 
 // ---------------------------------------------------------------- column and constraint helpers
@@ -229,6 +235,8 @@ export const parties = pgTable(
     /** Set when this party was merged into another; the other is the one to use. */
     mergedIntoPartyId: uuid('merged_into_party_id'),
     createdFrom: text('created_from', { enum: PARTY_SOURCES }).notNull(),
+    /** The page and campaign tags of the first contact that carried any, set once with its event. A closed shape, never words. */
+    firstTouch: jsonb('first_touch').$type<TouchPayload>(),
     /** Set when the person's personal data was erased (@handy-os/compliance); the name is gone. */
     erasedAt: at('erased_at'),
     createdAt: createdAt(),
@@ -440,6 +448,8 @@ export const properties = pgTable(
     propertyType: text('property_type'),
     /** What the landlord said, for the rental database; null until they have. */
     bedrooms: integer('bedrooms'),
+    /** How many rooms are let on their own, from 2; null is a home let to one household. */
+    letRooms: integer('let_rooms'),
     /** The landlord said the home has no gas supply, so there is no gas safety record to keep. */
     noGas: boolean('no_gas').notNull().default(false),
     ownerPartyId: uuid('owner_party_id'),
@@ -487,6 +497,8 @@ export const landlords = pgTable(
      */
     browserHash: text('browser_hash'),
     browserLinkHash: text('browser_link_hash'),
+    /** The landlord page address's `from` tag when they first sent its form with one. */
+    fromTag: text('from_tag'),
     addedBy: text('added_by').notNull(),
     createdAt: createdAt(),
   },
@@ -622,6 +634,10 @@ export const homeVisits = pgTable(
     finishedBy: uuid('finished_by'),
     /** What finishing it earns the handyman, before any deduction, as it stood when he finished. */
     payPence: integer('pay_pence'),
+    /** The let rooms the handyman found at this visit; null when the home has none or it was not finished. */
+    letRoomsSeen: integer('let_rooms_seen'),
+    /** How well the tenant looked after the home, 1 to 5, for the landlord. Null where nobody lives or it was not scored. */
+    upkeepScore: integer('upkeep_score'),
     /** The sha256 of the live link to its report, hex. Never the token itself. */
     reportTokenHash: text('report_token_hash'),
     reportExpiresAt: at('report_expires_at'),
@@ -658,6 +674,7 @@ export const homeVisits = pgTable(
       'home_visits_pay_check',
       sql`${t.payPence} is null or (${t.status} = 'done' and ${t.payPence} > 0)`,
     ),
+    check('home_visits_upkeep_check', sql`${t.upkeepScore} is null or ${t.upkeepScore} between 1 and 5`),
     check('home_visits_report_check', sql`(${t.reportTokenHash} is null) = (${t.reportExpiresAt} is null)`),
   ],
 );
@@ -680,6 +697,11 @@ export const homeVisitChecks = pgTable(
     fixMinutes: integer('fix_minutes').notNull().default(0),
     /** The repair opened from it, for something that needs more than the visit includes. */
     repairJobId: uuid('repair_job_id'),
+    /** The narrated clip of the room. It counts as the room's photo. */
+    videoId: uuid('video_id'),
+    /** Handy's reading of that clip, for the handyman to confirm. Null until read. */
+    draft: jsonb('draft').$type<RoomDraft>(),
+    draftConfirmedAt: at('draft_confirmed_at'),
     redactedAt: at('redacted_at'),
   },
   (t) => [
@@ -688,6 +710,7 @@ export const homeVisitChecks = pgTable(
     within('home_visit_checks_photo_fk', [t.businessId, t.photoId], [documents.businessId, documents.id]),
     within('home_visit_checks_before_fk', [t.businessId, t.beforeId], [documents.businessId, documents.id]),
     within('home_visit_checks_after_fk', [t.businessId, t.afterId], [documents.businessId, documents.id]),
+    within('home_visit_checks_video_fk', [t.businessId, t.videoId], [documents.businessId, documents.id]),
     within('home_visit_checks_repair_fk', [t.businessId, t.repairJobId], [jobs.businessId, jobs.id]),
     unique('home_visit_checks_position_key').on(t.businessId, t.visitId, t.position),
     oneOf('home_visit_checks_kind_check', t.kind, HOME_CHECK_KINDS),
@@ -929,6 +952,8 @@ export const jobs = pgTable(
     escalatedToOperatorAt: at('escalated_to_operator_at'),
     /** The seasonal offer the customer came from (`marketing.offers`), set once, with its event. */
     offerKey: text('offer_key'),
+    /** The customer's first touch when the job was opened, copied once with its event. */
+    firstTouch: jsonb('first_touch').$type<TouchPayload>(),
     closedAt: at('closed_at'),
     createdAt: createdAt(),
   },
@@ -2148,6 +2173,130 @@ export const materialImports = pgTable(
       sql`${t.added} >= 0 and ${t.priced} >= 0 and ${t.skipped} >= 0 and ${t.step} >= 0 and ${t.itemsRead} >= 0 and ${t.finishedAt} >= ${t.startedAt}`,
     ),
     check('material_imports_running_check', sql`(${t.outcome} = 'running') = (${t.finishedAt} is null)`),
+  ],
+);
+
+/**
+ * A branch of a merchant where a handyman can collect a job's parts, kept by Ben on the desk. The
+ * point is what the nearest-branch choice reads; `opens_at` is the hour its counter opens on a
+ * working day, as the handyman's own start is read against.
+ */
+export const merchantBranches = pgTable(
+  'merchant_branches',
+  {
+    id: id(),
+    businessId: businessId(),
+    merchant: text('merchant', { enum: MATERIAL_SUPPLIERS }).notNull(),
+    name: text('name').notNull(),
+    postcode: text('postcode').notNull(),
+    latitude: doublePrecision('latitude').notNull(),
+    longitude: doublePrecision('longitude').notNull(),
+    opensAt: text('opens_at').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('merchant_branches_name_key').on(t.businessId, t.merchant, t.name),
+    oneOf('merchant_branches_merchant_check', t.merchant, MATERIAL_SUPPLIERS),
+    isTimeOfDay('merchant_branches_opens_check', t.opensAt),
+    check(
+      'merchant_branches_point_check',
+      sql`${t.latitude} between -90 and 90 and ${t.longitude} between -180 and 180`,
+    ),
+  ],
+);
+
+/**
+ * A job's parts for one merchant, listed by code for the day and lead that hold the job. Nothing is
+ * issued, bought or posted from it: it is what the handyman is shown he collects, and what Ben
+ * compares with the quote's allowance. A job has one prepared order for each merchant at a time; a
+ * new list replaces the old, which stays here withdrawn.
+ */
+export const supplierOrders = pgTable(
+  'supplier_orders',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    /** The lead assignment the list was made for. */
+    assignmentId: uuid('assignment_id').notNull(),
+    /** The agreed quote version the list was read from, or the latest of those it was read from. */
+    quoteVersionId: uuid('quote_version_id').notNull(),
+    merchant: text('merchant', { enum: MATERIAL_SUPPLIERS }).notNull(),
+    /** Null when no branch of the merchant is open by his start. */
+    branchId: uuid('branch_id'),
+    /** The working day he collects them. */
+    day: date('day').notNull(),
+    state: text('state', { enum: SUPPLIER_ORDER_STATES }).notNull().default('prepared'),
+    withdrawnReason: text('withdrawn_reason', { enum: SUPPLIER_ORDER_WITHDRAWALS }),
+    withdrawnAt: at('withdrawn_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('supplier_orders_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'supplier_orders_assignment_fk',
+      [t.businessId, t.assignmentId],
+      [assignments.businessId, assignments.id],
+    ),
+    within(
+      'supplier_orders_quote_version_fk',
+      [t.businessId, t.quoteVersionId],
+      [quoteVersions.businessId, quoteVersions.id],
+    ),
+    within(
+      'supplier_orders_branch_fk',
+      [t.businessId, t.branchId],
+      [merchantBranches.businessId, merchantBranches.id],
+    ),
+    uniqueIndex('supplier_orders_live_key')
+      .on(t.businessId, t.jobId, t.merchant)
+      .where(sql`${t.state} = 'prepared'`),
+    index('supplier_orders_job_idx').on(t.businessId, t.jobId),
+    oneOf('supplier_orders_merchant_check', t.merchant, MATERIAL_SUPPLIERS),
+    oneOf('supplier_orders_state_check', t.state, SUPPLIER_ORDER_STATES),
+    oneOf('supplier_orders_withdrawn_reason_check', t.withdrawnReason, SUPPLIER_ORDER_WITHDRAWALS),
+    check(
+      'supplier_orders_withdrawn_check',
+      sql`(${t.state} = 'withdrawn') = (${t.withdrawnAt} is not null) and (${t.state} = 'withdrawn') = (${t.withdrawnReason} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * One price-list material on a supplier order: the SKU, how many, its supplier's item number, and
+ * its cost before VAT when the list was made, beside what the quote allowed for the same parts.
+ * Never edited: a new list is a new order.
+ */
+export const supplierOrderLines = pgTable(
+  'supplier_order_lines',
+  {
+    id: id(),
+    businessId: businessId(),
+    orderId: uuid('order_id').notNull(),
+    skuId: uuid('sku_id').notNull(),
+    /** The SKU's name and the supplier's number for it, as they stood when the list was made. */
+    name: text('name').notNull(),
+    supplierItemNumber: text('supplier_item_number').notNull(),
+    quantity: integer('quantity').notNull(),
+    unitCostPence: integer('unit_cost_pence').notNull(),
+    /** What the quote's materials for this SKU cost the business at its own prices, `lineMaterialsCost`. */
+    allowancePence: integer('allowance_pence').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'supplier_order_lines_order_fk',
+      [t.businessId, t.orderId],
+      [supplierOrders.businessId, supplierOrders.id],
+    ),
+    within('supplier_order_lines_sku_fk', [t.businessId, t.skuId], [skus.businessId, skus.id]),
+    unique('supplier_order_lines_sku_key').on(t.businessId, t.orderId, t.skuId),
+    check('supplier_order_lines_quantity_check', sql`${t.quantity} >= 1`),
+    check('supplier_order_lines_pence_check', sql`${t.unitCostPence} >= 0 and ${t.allowancePence} >= 0`),
   ],
 );
 
@@ -3448,6 +3597,8 @@ export const landlordPlans = pgTable(
     cardPageExpiresAt: at('card_page_expires_at'),
     spendingLimitPence: integer('spending_limit_pence').notNull(),
     emergencyLimitPence: integer('emergency_limit_pence').notNull(),
+    /** False for a property manager's plan without visits: its homes join at less and get none booked. */
+    visits: boolean('visits').notNull().default(true),
     /** The first day the plan no longer covers: set when the landlord asks to leave. */
     endsOn: date('ends_on'),
     endReason: text('end_reason', { enum: LANDLORD_PLAN_END_REASONS }),
@@ -3472,6 +3623,30 @@ export const landlordPlans = pgTable(
   ],
 );
 
+/** A time-bounded, read-only recap link and the figures it carried when issued. */
+export const landlordRecaps = pgTable(
+  'landlord_recaps',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    planId: uuid('plan_id').notNull(),
+    fromAt: at('from_at').notNull(),
+    untilAt: at('until_at').notNull(),
+    snapshot: jsonb('snapshot').$type<HomeRecapSnapshot[]>().notNull(),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: at('expires_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('landlord_recaps_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('landlord_recaps_plan_fk', [t.businessId, t.planId], [landlordPlans.businessId, landlordPlans.id]),
+    unique('landlord_recaps_token_key').on(t.businessId, t.tokenHash),
+    check('landlord_recaps_period_check', sql`${t.fromAt} < ${t.untilAt}`),
+  ],
+);
+
 /** One home on a plan. Taking it off ends the row; putting it back is a new one. */
 export const landlordPlanHomes = pgTable(
   'landlord_plan_homes',
@@ -3484,9 +3659,14 @@ export const landlordPlanHomes = pgTable(
     removedAt: at('removed_at'),
     /** The founding offer made this home's first month free: its plan's first charge leaves it out, and the home never gets that month free again. */
     freeMonth: boolean('free_month').notNull().default(false),
+    /** The monthly price this home joined at, before any room fee: what every later month charges for it. Homes put on before this column existed joined at £30. */
+    joinedPence: integer('joined_pence').notNull(),
+    /** The fee for each let room after the first that this home joined under. Homes put on before the room fee existed pay none, so a shared house already on the plan keeps £30. */
+    joinedRoomFeePence: integer('joined_room_fee_pence').notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
+    check('landlord_plan_homes_joined_check', sql`${t.joinedPence} > 0 and ${t.joinedRoomFeePence} >= 0`),
     within(
       'landlord_plan_homes_plan_fk',
       [t.businessId, t.planId],
@@ -3518,6 +3698,8 @@ export const landlordCharges = pgTable(
     periodStart: date('period_start').notNull(),
     pence: pence('pence'),
     homes: uuid('homes').array().notNull(),
+    /** What each of `homes` was charged, in the same order, so a month can be explained later. Months raised before this column have none. */
+    homePence: integer('home_pence').array().notNull(),
     status: text('status', { enum: LANDLORD_CHARGE_STATUSES }).notNull().default('due'),
     /** Tries of the saved card that were declined. */
     declines: integer('declines').notNull().default(0),
@@ -3718,6 +3900,12 @@ export const checkouts = pgTable(
     amountPence: pence('amount_pence'),
     /** The welcome gift the customer picked, done free on the visit this payment books. Null for none. */
     welcomeGift: jsonb('welcome_gift').$type<WelcomeGiftGrant>(),
+    /**
+     * What the customer was told to expect of the time of the visit this payment books: the part of
+     * the day they picked, the day only, or the two hours they paid for. Null on a checkout opened
+     * before this was kept: the visit's messages then name the part of the day it holds.
+     */
+    arrival: jsonb('arrival').$type<ArrivalTold>(),
     /** When its payment window ends, with the held date and never after the price lock: the provider takes no payment for it after this. */
     expiresAt: at('expires_at').notNull(),
     status: text('status', { enum: CHECKOUT_STATUSES }).notNull().default('open'),
@@ -4404,8 +4592,8 @@ export const spamTags = pgTable(
 /**
  * One thing that needs a person (@handy-os/desk, `raiseException`). Open rows are Ben's queue,
  * ranked by urgency and then by age. Resolving closes the row; the same public key may be raised
- * again afterwards. A refund that takes a job past £250 has assignee `founder`: Ben sees it and does
- * not decide it.
+ * again afterwards. A refund Ben chooses to give that takes a job past £250 has assignee `founder`:
+ * Ben sees it and does not decide it. A refund the Handy Guarantee owes is his at any amount.
  */
 export const exceptions = pgTable(
   'exceptions',

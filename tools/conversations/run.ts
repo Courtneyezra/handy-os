@@ -143,6 +143,7 @@ const QUOTE_CHECKS = new Set<Check['kind']>([
   'quote_lines',
   'quote_versions',
   'quote_assumes',
+  'quote_named',
   'rate_card_priced',
   'excluded_line',
   'wait_line',

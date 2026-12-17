@@ -7,8 +7,18 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
-import { systemActor, type QueueJobPayload, type RunningLateMinutes } from '@handy-os/contracts';
+import {
+  createFakeProviders,
+  setTestSetting,
+  triedThroughSuspension,
+  type FakeProviders,
+} from '@handy-os/comms/testing';
+import {
+  queueMaxAttempts,
+  systemActor,
+  type QueueJobPayload,
+  type RunningLateMinutes,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -1656,6 +1666,28 @@ describe('running late', () => {
     await sendQueued('2027-03-01');
     expect(heard(arrival('30 minutes', 'between 9.30am and 1.30pm'))).toBe(1);
     expect(heard(arrival('30 minutes', 'between 2pm and 6pm'))).toBe(1);
+  });
+
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  it('tells the customer on the last try of the notice’s job while Twilio refuses every send before it', async () => {
+    const day = '2027-05-24';
+    vi.setSystemTime(halfNine(day));
+    const morning = await newJob();
+    await book(morning, day, 'am', 180);
+    expect(await late(morning, 30)).toEqual({ told: 1, toMove: 0 });
+    const [job] = await t.admin<{ payload: QueueJobPayload<'booking.late_notice'> }>(
+      `select payload from queue.jobs where type = 'booking.late_notice' and payload->>'jobId' = $1`,
+      [morning],
+    );
+    const tries = queueMaxAttempts('booking.late_notice');
+    const told = await triedThroughSuspension(tries, (suspended) =>
+      sendLateNotice(t.db, seeded.first, job!.payload, { gate: { providers: suspended }, now: new Date() }),
+    );
+    expect(told.outcomes).toEqual([...Array<string>(tries - 1).fill('retry'), 'sent']);
+    expect(told.sent).toEqual([
+      expect.objectContaining({ body: arrival('30 minutes', 'between 9.30am and 1.30pm') }),
+    ]);
   });
 
   it('sends only what he said last when he says again before the first has gone', async () => {

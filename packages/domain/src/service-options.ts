@@ -38,6 +38,8 @@ export interface ChosenServiceOption extends ServiceOptionRule {
   /** What the work kept came to at the tier, VAT included: the percentage's base. */
   workPence: number;
   pricePence: number;
+  /** Why it costs nothing here, when it does: a landlord's first job, or their plan. */
+  free?: 'first_job' | 'plan';
 }
 
 /**
@@ -57,18 +59,23 @@ export function serviceOptionEntry(
     stage: 'customer_choice' as const,
     appliesTo: 'total' as const,
     inputs: {
-      options: chosen.map(({ option, lineKey, fixedPence, percentBps, workPence }) => ({
+      options: chosen.map(({ option, lineKey, fixedPence, percentBps, workPence, free }) => ({
         option,
         lineKey,
         fixedPence,
         percentBps,
         workPence,
+        ...(free ? { free } : {}),
       })),
     },
     effectPence: effect,
     perLinePence: lineKeys.map((key) => chosen.find((option) => option.lineKey === key)?.pricePence ?? 0),
     label: chosen
-      .map((option) => `${option.option.replaceAll('_', ' ')} +${formatPence(option.pricePence)}`)
+      .map((option) =>
+        option.free
+          ? `${option.option.replaceAll('_', ' ')} free (${option.free === 'plan' ? 'on the plan' : 'first job'})`
+          : `${option.option.replaceAll('_', ' ')} +${formatPence(option.pricePence)}`,
+      )
       .join('; '),
     settingsVersion,
   };

@@ -195,8 +195,9 @@ restricted to Clerk's own invitations, because Handy's link is the invitation. A
 signs up without a link is still nobody to the API.
 
 Every booking with a day sends the customer a dated confirmation, and a reminder goes at 6pm UK
-the evening before each booked day: the handyman's first name, the day and the arrival window of
-the slot she chose. A booking waiting to be moved, to another day or another handyman, gets no
+the evening before each booked day: the handyman's first name, the day and what she was told of the
+time: the part of the day she picked, the two hours she paid for, or "sometime during the day" when she
+picked none (Priority, Let us pick). A booking waiting to be moved, to another day or another handyman, gets no
 reminder. Both go on WhatsApp as free text inside her window. Once it has shut they use the proposed
 `booking_confirmation_v1` and `booking_reminder_v1` utility templates, each sent only after Meta
 approves that exact copy and it is configured in `comms.approved_templates` as
@@ -945,7 +946,7 @@ Deposits use card-only hosted Checkout, with the recorded checkout expiry and me
 
 Balances use card-only Payment Links, limited to one completed payment. The link remains usable after the invoice's fourteen-day due date and opens a fresh Checkout session when the customer returns. Its completed session is mapped back to the persisted Payment Link reference before posting the balance.
 
-Approve refunds through Ben's exceptions queue, which retains the existing per-job founder limit. The adapter uses only payments recorded for that business and job, including unallocated receipts. Stripe's charge limits also refuse more than the job paid. A refund can span deposit and balance charges; successful portions survive an interrupted retry, and a pending or partially failed aggregate is not posted until the whole approved amount succeeds. Refund confirmation webhooks reuse the original approval and ledger key. Refunds created manually in the Stripe Dashboard do not carry that approval metadata and are ignored; they require separate reconciliation.
+Approve the refunds Ben chooses to give through his exceptions queue, which retains the existing per-job founder limit. A refund the Handy Guarantee owes because the desk cancelled the job has no limit: it is asked for at once, for what the job was paid and has not had back, and stays on that queue only when Stripe does not confirm it. The adapter uses only payments recorded for that business and job, including unallocated receipts. Stripe's charge limits also refuse more than the job paid. A refund can span deposit and balance charges; successful portions survive an interrupted retry, and a pending or partially failed aggregate is not posted until the whole approved amount succeeds. Refund confirmation webhooks reuse the original approval and ledger key. Refunds created manually in the Stripe Dashboard do not carry that approval metadata and are ignored; they require separate reconciliation.
 
 ### Wallet payments on the quote page
 

@@ -208,6 +208,23 @@ describe('what the API is asked to book', () => {
     expect(checkoutRequestFor({ kind: 'none' }, TIERS, EXTRAS)).toBeNull();
   });
 
+  // Intent: the paid 2-hour window is two hours inside the part she picked, so only Pick a day sends it.
+  it('sends the two hours she picked only with Pick a day and a window inside her part', () => {
+    const window = { ...EXTRAS, options: ['arrival_window' as const] };
+    const morning: VisitChoice = { kind: 'day', day: '2026-10-13', slot: 'am' };
+    expect(checkoutRequestFor(morning, TIERS, { ...window, arrivalWindow: '10:00' })).toMatchObject({
+      options: ['arrival_window'],
+      arrivalWindow: '10:00',
+    });
+    for (const unsent of [
+      checkoutRequestFor(morning, TIERS, { ...window, arrivalWindow: '15:00' }),
+      checkoutRequestFor(morning, TIERS, window),
+      checkoutRequestFor({ kind: 'relax' }, TIERS, { ...window, arrivalWindow: '10:00' }),
+      checkoutRequestFor(morning, TIERS, { ...EXTRAS, arrivalWindow: '10:00' }),
+    ])
+      expect(unsent).not.toHaveProperty('arrivalWindow');
+  });
+
   it('carries Priority’s express request, the gift, the add-ons and the lines left out', () => {
     expect(
       checkoutRequestFor({ kind: 'priority', day: '2026-10-07', slot: 'am' }, TIERS, {

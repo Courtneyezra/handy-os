@@ -3,6 +3,7 @@ import { AnimatePresence, m } from 'framer-motion';
 import { BadgeCheck, MessageCircle, ScanLine, ShieldCheck, Star, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useCtaClick, useLanding, whatsappUrl } from './context';
+import { GUARANTEE_SHORT } from './guarantee';
 import ben from './images/ben-estimator.webp';
 import { AxaLogo } from './parts';
 
@@ -204,7 +205,7 @@ export function ChatPopup() {
               </span>
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                 <BadgeCheck className="w-3.5 h-3.5 shrink-0 text-[#5a8209]" strokeWidth={2.4} />
-                90-day guarantee
+                {GUARANTEE_SHORT}
               </span>
             </div>
           </m.div>

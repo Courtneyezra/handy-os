@@ -258,9 +258,9 @@ export function faceLabel(item: ExceptionItem): string {
     case 'complaint':
       return 'Complaint';
     case 'refund':
-      return 'Refund asked for';
+      return item.guarantee ? 'We cancelled: refund owed' : 'Refund asked for';
     case 'unallocated_payment':
-      return 'Money with no job';
+      return item.returned ? 'Scope to check' : 'Money with no job';
     case 'paid_without_date':
       return 'Paid, no day';
     case 'receipt_to_check':
@@ -299,6 +299,9 @@ export const hasNoCustomer = (item: ExceptionItem): boolean =>
   (item.kind === 'unallocated_payment' && !item.job) ||
   (item.kind === 'held' &&
     ['withheld_call', 'desk_model_unavailable', 'call_pool_unconfigured'].includes(item.reason));
+
+/** A refund we owe with nothing left: its press closes it once that is checked again, giving nothing. */
+export const NOTHING_LEFT = 'Close it, nothing is left to refund';
 
 const done = (words: string) => (next: FaceAction) =>
   'resolution' in next.body && next.body.resolution === 'cleared' && !('reply' in next.body)
@@ -462,20 +465,41 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     case 'refund':
       return {
         ...base,
-        decision: item.assignee === 'founder' ? 'This refund is the founder’s' : `Refund ${payer}?`,
+        decision:
+          item.assignee === 'founder'
+            ? 'This refund is the founder’s'
+            : item.guarantee && !item.amountPence
+              ? `Nothing is left to give back to ${payer}`
+              : `Refund ${payer}?`,
         facts: [
-          { label: 'Asked for', value: poundsLabel(item.amountPence) },
+          { label: item.guarantee ? 'Owed' : 'Asked for', value: poundsLabel(item.amountPence) },
           paid,
           { label: 'With', value: item.assignee === 'founder' ? 'The founder' : 'You' },
         ],
         panels: words,
         rename: (next) => {
           if (!('resolution' in next.body)) return undefined;
-          if (next.body.resolution === 'refunded') return `Refund ${poundsLabel(item.amountPence)}`;
+          if (next.body.resolution === 'refunded')
+            return item.guarantee && !item.amountPence
+              ? NOTHING_LEFT
+              : `Refund ${poundsLabel(item.amountPence)}`;
           return next.body.resolution === 'declined' ? 'Refuse' : undefined;
         },
       };
     case 'unallocated_payment':
+      if (item.returned)
+        return {
+          ...base,
+          decision: 'Check the quote’s scope',
+          facts: [
+            { label: 'Arrived', value: dayTimeLabel(item.since) },
+            { label: 'Amount', value: poundsLabel(item.amountPence) },
+            { label: 'Money', value: 'Refunded' },
+          ],
+          panels: item.job ? job : undefined,
+          way: page('Open the job', fullJob),
+          rename: done('Close, the scope is checked'),
+        };
       return {
         ...base,
         decision: 'Where does this money go?',

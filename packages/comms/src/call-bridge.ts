@@ -1422,6 +1422,35 @@ export async function placeBenCall(
 }
 
 /**
+ * Ben's Call on a desk card about a job: his own call (`placeBenCall`) to the job's contact, rung on
+ * the office at once and kept on the job. It is not the job's own call (`placeAssignedCall`), which
+ * rings the job's handyman from his Handy number and is refused while he holds none.
+ */
+export async function placeBenJobCall(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; runId: string },
+  deps: BridgeDeps,
+): Promise<PlaceCallResult> {
+  const conversationId = await withBusiness(db, context, async (scope) => {
+    const [job] = await scope.tx
+      .select({ contactPartyId: jobContactPartyId })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+      .limit(1);
+    if (!job) return null;
+    return (await ensureConversation(scope, job.contactPartyId, BRIDGE)).conversationId;
+  });
+  if (!conversationId) return { ok: false, reason: 'not_found' };
+  return placeBenCall(
+    db,
+    context,
+    { conversationId, runId: input.runId, jobId: input.jobId, immediate: true },
+    deps,
+  );
+}
+
+/**
  * The queue's `call.ring`: the one decision on a heads-up of a call waiting for Ready. `expired` is
  * the end of the wait with no Ready, or of the line's wait: the bridge becomes a miss, so the customer
  * is told at once. `back` and a Ready that finds a live call on the line put the call back in the

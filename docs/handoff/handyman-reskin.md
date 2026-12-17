@@ -1,5 +1,9 @@
 # Handyman re-skin on existing data
 
+The colours and type described here were replaced by the staff look of `DESIGN.md` in the handyman
+app's first design round ([its log](../design-system/rounds/handyman-app.md)). What this document
+records still holds for where the screens' structure came from and what data they left out.
+
 The original re-skin's visual source was `origin/feat/handyman-offer-glance`: `WorkVariants.tsx`,
 `OfferVariants.tsx`, `QuoteVariants.tsx` (B, lean), and `TodayVariants.tsx`.
 The three handoff documents on that branch were read against the current contracts.

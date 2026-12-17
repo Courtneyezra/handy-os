@@ -216,6 +216,26 @@ describe('the founder', () => {
   });
 });
 
+describe('the pages that left the desk', () => {
+  // The captain's round for the nine other founder screens: one bar from the week to each of them.
+  it.each([
+    '/desk/cis-return',
+    '/desk/quote-page',
+    '/desk/feed',
+    '/desk/config',
+    '/desk/evals',
+    '/desk/ladder',
+    '/desk/review',
+    '/desk/metrics',
+    '/desk/queue',
+  ])('wears the founder’s bar at %s, with the four pages as its tabs', async (at) => {
+    renderApp({ answers: answer('me', meAs('owner', 'Test Owner')), at });
+    expect(await screen.findByRole('link', { name: 'Desk' })).toHaveAttribute('href', '/desk');
+    expect(navLabels()).toEqual(['The week', 'Who books', 'Settings', 'Scoreboard']);
+    expect(screen.getByRole('navigation', { name: 'Other pages' })).toBeInTheDocument();
+  });
+});
+
 describe('office staff', () => {
   it('keeps the desk and the settings, and is not offered the founder’s week', async () => {
     renderApp({ answers: { ...answer('me', meAs('admin', 'Test Admin')), ...EMPTY_QUEUE } });

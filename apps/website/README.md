@@ -5,7 +5,7 @@ pages, the recruiting pages and the privacy page. It is plain HTML written at bu
 (`pnpm --filter @handy-os/website build [folder]`, `src/build.ts`), with no sign-in, and no script except
 the enquiry form, the landlord offer form (it posts to the API and reads the count of founding homes left; the offer page's own script, `src/landing/offer-client.tsx`, reads the same count for its badge and phone bar), the showcase and cancellation-terms readers of the public read, and PostHog's visit counting.
 
-It imports only `@handy-os/contracts`, for the form route's path.
+It imports only `@handy-os/contracts`, for the form routes and the figures a page states from it.
 
 ## The city pages and the landlord offer page
 
@@ -40,15 +40,41 @@ deployment's variables and the build stops when one is missing:
 
 A new brand domain is a change of these variables, not of pages.
 
+The guarantee runs for the quote page's months (`QUOTE_GUARANTEE_MONTHS` in `@handy-os/contracts`,
+ruling 140). `src/facts.ts` reads them from there; the city and offer pages' script does not bundle the
+contracts, so it carries the same months in `src/landing/guarantee.ts`, and `src/guarantee.test.ts`
+fails when any built page or script states another guarantee period.
+
 ## How it is served
 
 `deploy/railway/web.mjs` serves the build (`/srv/site`) to `WEBSITE_ADDRESS` and the app to every
 other address. From the website's address only the enquiry form route (`/v1/forms/…`), the landlord offer form
-and its count (`/public/v1/landlord-offer/…`) and the public
-gallery read (`/public/v1/showcase/…`) reach the API. Old customer-link paths (`/quote`, `/pay`,
+and its count (`/public/v1/landlord-offer/…`), the public
+gallery read (`/public/v1/showcase/…`) and the seasonal offer read (`/public/v1/offer/…`) reach the API. Old customer-link paths (`/quote`, `/pay`,
 `/admin`, the old shop and the rest, listed in `src/routes.ts`) pass to the old app on
 `WEBSITE_LEGACY_ORIGIN` (default `www.<WEBSITE_ADDRESS>`) with the path and query kept. Retired pages
 forward to the home page.
+
+## Page tests
+
+The home page, each city page and each service page in a city can be tested: two versions of the page
+(`standard`, and `price-first`, whose opening leads with the fixed price; the words are in
+`src/content/page-tests.ts`), both written at build time. The standard page is the file at the page's
+address; the price-first page is a file under `_v/price-first/`, which the build lists in `_routes.json`
+(`pageTests`) and the web service sends in its place. The founder starts, stops and locks a test on the
+who-books screen (`quoting.website_tests`); the service reads which tests run from the API's public read
+about once a minute, so no new build is needed. A visitor in a running test is drawn once by the share and keeps
+the version in a first-party cookie (`hs_pt_<test>`, 90 days). A stopped test, an unreadable API, a bot, a
+browser that sends Global Privacy Control or Do Not Track, and a visitor with no cookie while the test
+is off are all shown the standard page, untagged. Both versions have the one canonical address and
+the same indexing, and the folder of built versions is closed in `robots.txt` and never served by address.
+
+A tested page carries `<meta name="hs-page-version">`: empty on the standard page, which the service
+fills in (`home-standard`) only for a visitor it placed in a running test, and set on the price-first
+page. The first-touch script keeps it with the first page, so the version rides the enquiry (form or
+WhatsApp reference) onto the party and the job, and PostHog adds it to each event as `page_test_version`
+(live site only). While a seasonal offer is live the city page's hero is the offer's, so a city test
+shows no difference in that hero until the offer ends.
 
 ## Reviews
 

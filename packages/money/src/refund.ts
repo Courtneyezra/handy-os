@@ -1,13 +1,14 @@
 /**
- * A refund Ben (or the founder, past £250 on the job) has decided, once the payment provider has
- * confirmed it went back. Money leaves as one ledger adjustment: income already taken is reversed
+ * A refund the payment provider has confirmed went back: one Ben chose to give (the founder, past the
+ * business's refund limit on the job), or one the Handy Guarantee owes because the desk cancelled the
+ * job, which nobody approves. Money leaves as one ledger adjustment: income already taken is reversed
  * first, then anything still held unallocated. The invoice is not voided or reissued. A retry of the
  * same key posts nothing again.
  */
 import type { Actor } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { customerRefundEntryKey } from '@handy-os/desk';
-import { and, eq } from 'drizzle-orm';
+import { customerRefundEntryKey, refundedOnJob } from '@handy-os/desk';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { checkJobMoney } from './anomalies';
 import { lockJobMoney } from './job-lock';
 import { ukDate } from './dates';
@@ -15,7 +16,7 @@ import { MoneyRuleError } from './errors';
 import { accountBalance, credit, debit, postEntry } from './ledger';
 import { pence, ratio } from './pence';
 
-const { events } = schema;
+const { events, ledgerEntries, ledgerPostings } = schema;
 
 export interface CustomerRefund {
   jobId: string;
@@ -28,8 +29,39 @@ export interface CustomerRefund {
 
 const entryKey = (key: string) => `ledger.entry_posted:${customerRefundEntryKey(key)}`;
 
+/** What this job's welcome gifts were sold at: income on the ledger that nobody paid. */
+async function giftSales(scope: BusinessScope, jobId: string): Promise<number> {
+  const [row] = await scope.tx
+    .select({ total: sql<string>`coalesce(sum(${ledgerPostings.amountPence}), 0)` })
+    .from(ledgerPostings)
+    .innerJoin(
+      ledgerEntries,
+      and(
+        eq(ledgerEntries.businessId, ledgerPostings.businessId),
+        eq(ledgerEntries.id, ledgerPostings.entryId),
+      ),
+    )
+    .where(
+      and(
+        eq(ledgerPostings.businessId, scope.businessId),
+        eq(ledgerPostings.jobId, jobId),
+        eq(ledgerPostings.account, 'sales'),
+        eq(ledgerPostings.direction, 'credit'),
+        eq(ledgerEntries.kind, 'welcome_gift'),
+      ),
+    );
+  return Number(row?.total ?? 0);
+}
+
+/**
+ * What this job has received that a refund may reverse. A welcome gift's sale is left out: it was
+ * never paid, so counting it would give back money nobody took and leave part of the VAT behind.
+ */
 async function received(scope: BusinessScope, jobId: string) {
-  const sales = Math.max(0, await accountBalance(scope, 'sales', { jobId }));
+  const sales = Math.max(
+    0,
+    (await accountBalance(scope, 'sales', { jobId })) - (await giftSales(scope, jobId)),
+  );
   // A cutover job's income stands in owner equity: what of its opening balance has been collected.
   const opening = Math.max(
     0,
@@ -54,6 +86,36 @@ export async function assertRefundable(scope: BusinessScope, jobId: string, amou
       `a refund of ${amount} pence is more than the ${job.available} pence this job has received`,
     );
   return job;
+}
+
+/**
+ * What the customer has paid on this job and not had back, in pence: the money the payment provider
+ * took for it, as a payment or held unallocated, less the refunds already posted. Never more than the
+ * ledger would let a refund reverse. A welcome gift is sold on the ledger but was never paid, so it
+ * is not counted: a refund of it would ask the provider for money it never took.
+ */
+export async function paidAndNotRefunded(scope: BusinessScope, jobId: string): Promise<number> {
+  const [row] = await scope.tx
+    .select({ total: sql<string>`coalesce(sum(${ledgerPostings.amountPence}), 0)` })
+    .from(ledgerPostings)
+    .innerJoin(
+      ledgerEntries,
+      and(
+        eq(ledgerEntries.businessId, ledgerPostings.businessId),
+        eq(ledgerEntries.id, ledgerPostings.entryId),
+      ),
+    )
+    .where(
+      and(
+        eq(ledgerPostings.businessId, scope.businessId),
+        eq(ledgerPostings.jobId, jobId),
+        eq(ledgerPostings.account, 'provider_clearing'),
+        eq(ledgerPostings.direction, 'debit'),
+        inArray(ledgerEntries.kind, ['customer_payment', 'unallocated_receipt']),
+      ),
+    );
+  const taken = Number(row?.total ?? 0) - (await refundedOnJob(scope, jobId));
+  return Math.max(0, Math.min(taken, (await received(scope, jobId)).available));
 }
 
 /**

@@ -9,7 +9,7 @@
  * the day too. The drive is the approved plan's 15 minutes of the 45 the diary keeps between jobs: the
  * other 30 are spare, there to take up lateness, so `scheduling.between_jobs_minutes` is not read here.
  */
-import type { HomeVisitSlot } from '@handy-os/contracts';
+import { partyActor, type HomeVisitSlot } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { capacityOverDays, heldExtraVisits, heldHomeVisits, vouchedWeek } from './resolver';
@@ -138,6 +138,7 @@ export async function lateDay(
   const arrived = new Set([
     ...(await arrivedOn(
       scope,
+      contractorPartyId,
       reached.flatMap((visit) => (visit.jobId ? [visit.jobId] : [])),
       day,
     )),
@@ -180,7 +181,13 @@ async function startedVisits(scope: BusinessScope, visitIds: string[]): Promise<
   return rows.flatMap((row) => (row.startedAt ? [row.id] : []));
 }
 
-async function arrivedOn(scope: BusinessScope, jobIds: string[], day: string): Promise<Set<string>> {
+/** The jobs he has arrived at today: another handyman's arrival on a job given back is not his. */
+async function arrivedOn(
+  scope: BusinessScope,
+  contractorPartyId: string,
+  jobIds: string[],
+  day: string,
+): Promise<Set<string>> {
   if (!jobIds.length) return new Set();
   const taps = await scope.tx
     .select({ jobId: events.subjectId, payload: events.payload, at: events.occurredAt })
@@ -189,6 +196,7 @@ async function arrivedOn(scope: BusinessScope, jobIds: string[], day: string): P
       and(
         eq(events.businessId, scope.businessId),
         eq(events.type, 'job.progress_reported'),
+        eq(events.actor, partyActor(contractorPartyId)),
         inArray(events.subjectId, jobIds),
       ),
     );

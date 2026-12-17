@@ -18,8 +18,9 @@ export const OPT_OUT_KEY = 'hs_visits_off';
 
 /** The script in the page's head, or nothing while no project key is set. */
 export function analyticsHead(): string {
-  const { posthogKey, posthogHost } = site();
-  if (!posthogKey) return '';
+  const { indexable, posthogKey, posthogHost } = site();
+  // Visits are counted on the live site only: a staging build never loads PostHog, whatever key it was given.
+  if (!posthogKey || !indexable) return '';
   const config = JSON.stringify({
     api_host: posthogHost,
     person_profiles: 'identified_only',
@@ -33,13 +34,17 @@ export function analyticsHead(): string {
   return (
     `    <script>(function(){var off=false;try{off=localStorage.getItem(${JSON.stringify(OPT_OUT_KEY)})==='1'` +
     `||navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1'}catch(e){}` +
-    `if(off)return;${SNIPPET}posthog.init(${key},${config})})();</script>`
+    `if(off)return;${SNIPPET}var cfg=${config};` +
+    // The version of a tested page rides every event (the first pageview too), so visits are counted per version.
+    `cfg.before_send=function(e){var m=document.querySelector('meta[name="hs-page-version"]'),v=m&&m.getAttribute('content');` +
+    `if(v&&e&&e.properties)e.properties.page_test_version=v;return e};` +
+    `posthog.init(${key},cfg)})();</script>`
   );
 }
 
 /** The footer's statement and the opt-out switch. */
 export function analyticsFooter(): string {
-  if (!site().posthogKey) return '';
+  if (!site().posthogKey || !site().indexable) return '';
   const key = JSON.stringify(OPT_OUT_KEY);
   return (
     '            <p class="futil" id="visit-note">We count visits to this site, without recording your screen, to see which pages help. ' +

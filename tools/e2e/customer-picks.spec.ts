@@ -261,7 +261,7 @@ test('the three ways on the instant price take an extra added before Book', asyn
   await expect(dayStrip(page)).toBeVisible();
   await ways.scrollIntoViewIfNeeded();
   await shot(page, info, 'ways-instant-01-arrival');
-  await page.getByRole('button', { name: 'Add Photo report' }).tap();
+  await page.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }).tap();
   // The ways not chosen rise by the extra. Pick a day, chosen on arrival, is the total itself, and
   // can rise by more where the extra takes the total past a £50 step it had been dropped to.
   let chosenAt = -1;

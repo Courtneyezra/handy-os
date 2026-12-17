@@ -210,7 +210,7 @@ describe('the lead turn loop', () => {
     expect(result.decisions[1]!.arguments).toEqual({
       chars: 'Thanks. Is it a mixer tap with one lever?'.length,
     });
-    // Three rounds of the loop, then the extraction pass (run beside them), which this script does not answer.
+    // Three rounds of the loop, then the extraction pass (read before them), which this script does not answer.
     expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'lead', 'specialist']);
     // The stale send gets a closing instruction, and the next round requests only the final answer.
     const third = client.calls.filter((c) => c.role === 'lead')[2]!;
@@ -693,7 +693,7 @@ describe('the lead turn loop', () => {
     ]);
   });
 
-  it('shows the model and the extraction pass the thread’s own photo description, and reads the brief beside the loop, not after it', async () => {
+  it('shows the model and the extraction pass the thread’s own photo description, and reads the brief before the first round, not after the loop', async () => {
     const events: string[] = [];
     const pause = () => new Promise((resolve) => setTimeout(resolve, 10));
     let extractionRead = '';
@@ -716,6 +716,7 @@ describe('the lead turn loop', () => {
         events.push('extraction');
         extractionRead = user;
         await pause();
+        events.push('extraction done');
         return { error: 'not scripted' };
       },
     });
@@ -739,8 +740,8 @@ describe('the lead turn loop', () => {
     const offered = client.calls.filter((c) => c.role === 'lead').flatMap((c) => c.tools ?? []);
     expect(offered.length).toBeGreaterThan(0);
     expect(offered.map((t) => t.name)).not.toContain('analyse_media');
-    // The extraction started while the loop's first round was still running.
-    expect(events.indexOf('extraction')).toBeLessThan(events.indexOf('lead 2'));
+    // The extraction finished before the loop's first round began.
+    expect(events.indexOf('extraction done')).toBeLessThan(events.indexOf('lead 1'));
     expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
   });
 
@@ -1068,7 +1069,7 @@ describe('a safety emergency', () => {
     // The model is asked, not the safety line sent again; its silent close is told once that the
     // message is owed a reply.
     expect(after.reply).toBeNull();
-    // The extraction pass runs beside the loop, so only the count of each is fixed, not their order.
+    // The extraction pass runs before the loop's first round; only the count of each call is fixed here.
     expect(client.calls.map((call) => call.role).sort()).toEqual(['lead', 'lead', 'specialist']);
   });
 

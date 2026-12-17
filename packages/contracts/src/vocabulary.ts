@@ -269,6 +269,11 @@ export const DOCUMENT_KINDS = [
   'email_attachment',
   /** A photo of one side of a handyman's Gas Safe card, sent by him. It belongs to his party. */
   'gas_safe_card',
+  /**
+   * A handyman's narrated clip of one room of a let home on a visit. It shows rooms, not people, and
+   * is kept for its own period (`visit_video` in @handy-os/compliance's retention policy).
+   */
+  'visit_video',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
@@ -344,6 +349,13 @@ export const HOME_ISSUE_STATUSES = [
 export type HomeIssueStatus = (typeof HOME_ISSUE_STATUSES)[number];
 /** The longest title an issue keeps. */
 export const HOME_ISSUE_TITLE_MAX = 120;
+/** The longest clip of a room a visit takes, and the most bytes it may be: the phone's recording rate fits the one in the other. */
+export const HOME_VISIT_VIDEO_MAX_SECONDS = 60;
+export const HOME_VISIT_VIDEO_MAX_BYTES = 20 * 1024 * 1024;
+export const HOME_VISIT_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'] as const;
+
+/** How well a tenant looked after the home over a visit: 1 is poor, 5 is excellent. Seen by the landlord only. */
+export const UPKEEP_SCORES = [1, 2, 3, 4, 5] as const;
 
 /** A paper kept for a let home, each with the date it runs out. `licence` is a council licence. */
 export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy', 'licence'] as const;
@@ -624,8 +636,33 @@ export type SkuKind = (typeof SKU_KINDS)[number];
 export const MATERIAL_SUPPLIERS = ['screwfix', 'travis_perkins', 'jewson', 'selco'] as const;
 export type MaterialSupplier = (typeof MATERIAL_SUPPLIERS)[number];
 
+/** How each merchant is named to a person. */
+export const MATERIAL_SUPPLIER_NAMES: Readonly<Record<MaterialSupplier, string>> = {
+  screwfix: 'Screwfix',
+  travis_perkins: 'Travis Perkins',
+  jewson: 'Jewson',
+  selco: 'Selco',
+};
+
 export const isMaterialSupplier = (value: unknown): value is MaterialSupplier =>
   (MATERIAL_SUPPLIERS as readonly unknown[]).includes(value);
+
+/**
+ * Where an order of a job's parts for one merchant stands. `prepared`: the list stands for the day
+ * and lead it was made for. `withdrawn`: the job was cancelled, or its agreed work, day or lead
+ * changed and a new list took its place. Nothing is issued, bought or posted from either.
+ */
+export const SUPPLIER_ORDER_STATES = ['prepared', 'withdrawn'] as const;
+export type SupplierOrderState = (typeof SUPPLIER_ORDER_STATES)[number];
+
+/** Why a prepared order was withdrawn. */
+export const SUPPLIER_ORDER_WITHDRAWALS = [
+  'job_cancelled',
+  'work_changed',
+  'day_changed',
+  'lead_changed',
+] as const;
+export type SupplierOrderWithdrawal = (typeof SUPPLIER_ORDER_WITHDRAWALS)[number];
 
 /** Which kind of supplier a material comes from: the Screwfix counter or a builders' merchant. */
 export const SUPPLY_ROUTES = ['screwfix', 'merchant'] as const;
@@ -874,6 +911,8 @@ export const BOOKING_RELEASE_REASONS = [
   'claim_dropped',
   // An earlier time held while a flexible customer decided, which they did not take.
   'gap_not_taken',
+  // The desk cancelled the job before its work started.
+  'job_cancelled',
 ] as const;
 export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 
@@ -1022,7 +1061,7 @@ export const INSURANCE_WARNING_DAYS = 30;
  *   open              paid and up on the Feed: the first eligible handyman to claim it gets it
  *   claimed           a handyman holds it, booked to him as it was paid or claimed since
  *   dropped           he gave it back; a new `open` claim follows, urgent unless handed back in time
- *   cancelled         the payment never came, or Ben placed it himself
+ *   cancelled         the payment never came, Ben placed it himself, or the desk cancelled the job
  */
 export const JOB_CLAIM_STATUSES = ['awaiting_payment', 'open', 'claimed', 'dropped', 'cancelled'] as const;
 export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];

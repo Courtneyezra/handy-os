@@ -83,6 +83,7 @@ import {
   instantPageFlexible,
   instantPagePriority,
   instantPageStart,
+  instantPageWhen,
   instantPageToday,
   nobodyEligible,
   quotePicksView,
@@ -127,7 +128,14 @@ import {
   weekdayOf,
   priorityWithheldOn,
 } from '@handy-os/scheduling';
-import { confirmPartyName, issueLandlordLink, knownLandlordOf } from '@handy-os/identity';
+import {
+  confirmPartyName,
+  issueLandlordLink,
+  knownLandlordOf,
+  payerNameLockOf,
+  payerNameOfJob,
+  setPayerName,
+} from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql, type AnyColumn } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
@@ -776,6 +784,8 @@ export function leadAgentFor(
           : null;
         const checking = !!quote && !sent && (await jobAwaitsReview(scope, jobId));
         const tenantsRepair = await isTenantsRepair(scope, jobId, owner.partyId);
+        const payer = quote && !tenantsRepair ? await payerNameOfJob(scope, jobId) : null;
+        const nameLocked = quote && !tenantsRepair ? await payerNameLockOf(scope, jobId) : null;
         return {
           ...leadCase,
           state,
@@ -790,6 +800,9 @@ export function leadAgentFor(
                   ? { link: link.standing }
                   : {}),
                 ...(revising && sent ? { revising: true } : {}),
+                ...(payer || nameLocked
+                  ? { nameOnQuote: { name: payer?.name ?? '', ...(nameLocked ? { locked: true } : {}) } }
+                  : {}),
                 ...(checking ? { checking: true as const } : {}),
               }
             : leadCase.quote,
@@ -871,7 +884,7 @@ export function leadAgentFor(
                     ? { publicSiteOrigin: quoteDelivery.publicSiteOrigin }
                     : {}),
                   ...(quoteDelivery.compose ? { compose: quoteDelivery.compose } : {}),
-                  pageStart: instantPageStart,
+                  pageStart: instantPageWhen,
                   now: now(),
                   jobId,
                   quoteId: standing.quoteId,
@@ -905,6 +918,18 @@ export function leadAgentFor(
           withBusiness(db, context, (scope) =>
             recordKnowledgeGap(scope, { question, note }, systemActor('lead'), now()).then(() => undefined),
           ),
+        nameQuote: async ({ name, organisation }) => {
+          if (!c.jobId) return { ok: false, reason: 'not_found' };
+          return withBusiness(db, context, (scope) =>
+            setPayerName(scope, {
+              jobId: c.jobId!,
+              name,
+              kind: organisation ? 'org' : 'person',
+              createdFrom: 'whatsapp',
+              by: systemActor('lead'),
+            }),
+          );
+        },
         recordHomeIssue: ({ issue, title, propertyId, issueId, alone }) =>
           withBusiness(db, context, async (scope) => {
             const by = systemActor('lead');
@@ -1208,6 +1233,14 @@ export function leadNudgeDue(
     const held = await withBusiness(db, context, async (scope) => {
       const stored = await loadCaseFile(scope, caseFileId);
       if (!stored) return null;
+      // A schedule outlives an erasure or a retention sweep of its conversation. A redacted record is
+      // never written again, and redaction put its placeholder words where the record kept its job
+      // id, so a nudge turn on it would read a job by those words.
+      const [row] = await scope.tx
+        .select({ redactedAt: schema.caseFiles.redactedAt })
+        .from(schema.caseFiles)
+        .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, caseFileId)));
+      if (row?.redactedAt) return null;
       // The record of turns, not the conversation's copy: a message still in its quiet window is
       // on the record before the desk has put it on the conversation.
       const [sent] = await scope.tx

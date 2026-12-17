@@ -25,6 +25,7 @@ import {
   entriesUpdated,
   homeFilesOf,
   homeIssuesOf,
+  latestLandlordRecap,
   nightVisitsOfHome,
   papersOfLandlord,
   heldBy,
@@ -35,6 +36,7 @@ import {
   invoiceOf,
   type Held,
   type JobRow,
+  readUpkeepScoreEnabled,
   signDocumentRead,
   type ObjectStore,
 } from '@handy-os/orchestration';
@@ -122,6 +124,7 @@ const daysAfter = (day: string, days: number) =>
 
 interface HomeFacts {
   bedrooms: number | null;
+  letRooms: number | null;
   noGas: boolean;
   dwellingType: string | null;
 }
@@ -132,6 +135,7 @@ async function factsOf(scope: BusinessScope, propertyIds: string[]): Promise<Map
         .select({
           id: properties.id,
           bedrooms: properties.bedrooms,
+          letRooms: properties.letRooms,
           noGas: properties.noGas,
           dwellingType: properties.propertyType,
         })
@@ -278,6 +282,7 @@ async function visitsOf(scope: BusinessScope, held: Held, now: Date): Promise<My
       last: last
         ? {
             finishedAt: last.finishedAt!.toISOString(),
+            upkeep: (await readUpkeepScoreEnabled(scope)) ? last.upkeepScore : null,
             checks: checks.flatMap(({ kind, name, state, note }) =>
               state && state !== 'not_here' ? [{ kind, name, state, note }] : [],
             ),
@@ -358,6 +363,7 @@ export async function myLandlord(
       address,
       ownerName: ownerNames.get(propertyId) ?? null,
       bedrooms: facts.get(propertyId)!.bedrooms,
+      letRooms: facts.get(propertyId)!.letRooms,
       dwellingType: facts.get(propertyId)!.dwellingType,
       noGas: facts.get(propertyId)!.noGas,
       rental: onPlan.has(propertyId)
@@ -402,6 +408,7 @@ export async function myLandlord(
     homes,
     visits: await visitsOf(scope, held, now),
     costs: costs.map(({ propertyId: _, ...cost }) => cost),
+    recap: await latestLandlordRecap(scope, landlord.id),
     ...(await issuesOf(scope, held)),
   };
 }

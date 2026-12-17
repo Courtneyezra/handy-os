@@ -5188,6 +5188,44 @@ describe("the customer context, read in the shadow version (the segmentation des
   });
 });
 
+describe('how the customer writes, stored when read and followed on later turns (HAO-1101 part 1)', () => {
+  it('keeps the register the extraction read with the turn it rests on, and a reminder turn is written under it', async () => {
+    const asked = { name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } };
+    const seen: (string | undefined)[] = [];
+    const { door } = leadDoor(
+      [{ tools: [asked] }, final(), { tools: [asked] }, final()],
+      {
+        enrich: (_file, c) => {
+          seen.push(c.writingStyle);
+          return c;
+        },
+      },
+      () => false,
+      {
+        models: {
+          specialist: ({ user, system }) =>
+            !system.startsWith('You read one customer')
+              ? scopingReading()
+              : user.startsWith('Choose the job category')
+                ? { category: 'odd_jobs', style: 'formal' }
+                : { statements: [], fields: [], flags: [], counts: [], terms: [], style: 'formal' },
+        },
+      },
+    );
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Good morning. I would be grateful if you could quote for a new bath tap.',
+    });
+    const first = file.turns.find((t) => t.direction === 'inbound')!;
+    expect(file.context?.writingStyle).toMatchObject({ style: 'formal', turnId: first.id });
+    const source = file.turns.findLast((t) => t.direction === 'outbound')!;
+    seen.length = 0;
+    await door.desk.nudge(file, { fromTurnId: source.id, nudge: 1, workingHoursOnly: true });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen)).toEqual(new Set(['formal']));
+  });
+});
+
 // Ruling 276: the production reply "Your job has been offered to <him>, who'll be the one doing it."
 // named a handyman whose offer was still open. It is held for Ben and nothing is sent.
 describe('a reply naming a handyman who has not accepted the job', () => {

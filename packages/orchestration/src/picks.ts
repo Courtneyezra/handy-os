@@ -65,6 +65,7 @@ import {
   type Actor,
   type DiarySlot,
   type FeedPicksView,
+  type JobStage,
   type PicksNotEligible,
   type PicksAlertKind,
   type PicksHandymanRefusal,
@@ -87,6 +88,7 @@ import {
   priorityReachEnds,
   routeBanded,
   tierDays,
+  type InstantPageStart,
   type QuoteVersionView,
   withdrawOwnPrice,
 } from '@handy-os/quoting';
@@ -120,10 +122,12 @@ import {
 } from '@handy-os/scheduling';
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne } from 'drizzle-orm';
-import { assignLead, bookPaidDay, releaseLead } from './assignments';
+import { assignLead, bookPaidDay, releaseLead, stillToSchedule } from './assignments';
 import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from './flexible';
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
+import { clearProgress } from './job-progress';
 import { readHandBackMinutes } from './settings';
+import { supplierPartsFor } from './supplier-orders';
 import { shownPost } from './feed-kept';
 
 const {
@@ -327,6 +331,7 @@ export async function lockJob(scope: BusinessScope, jobId: string) {
       stage: jobs.stage,
       closedAt: jobs.closedAt,
       customerPartyId: jobs.customerPartyId,
+      progressStep: jobs.progressStep,
     })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
@@ -366,6 +371,8 @@ export async function liveClaimOf(scope: BusinessScope, jobId: string) {
 const SLOT_ORDER: Record<DiarySlot, number> = { am: 0, full_day: 0, pm: 1 };
 
 const isOpenStage = (stage: string) => (OPEN_STAGES as readonly string[]).includes(stage);
+/** A job its handyman has signed off: from here on it is his to put right, never to give back. */
+const FINISHED_STAGES: readonly JobStage[] = ['verifying', 'done', 'closed'];
 
 /** The job a live Feed post is of, or null: Handy's own posts and taken-down posts have none to pick. */
 export async function jobOfPost(scope: BusinessScope, postId: string): Promise<string | null> {
@@ -434,10 +441,12 @@ export async function alertUnclaimed(
   now: Date,
 ): Promise<'alerted' | 'skipped'> {
   if (!isUuid(claimId)) return 'skipped';
-  const [claim] = await scope.tx
-    .select()
-    .from(jobClaims)
-    .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claimId)));
+  const named = and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claimId));
+  const [found] = await scope.tx.select({ jobId: jobClaims.jobId }).from(jobClaims).where(named);
+  if (!found) return 'skipped';
+  // The job first, as the desk's cancel locks it: a cancel that lands first has closed the claim.
+  await lockJob(scope, found.jobId);
+  const [claim] = await scope.tx.select().from(jobClaims).where(named);
   if (!claim || claim.status !== 'open') return 'skipped';
   await raiseUnassigned(scope, { jobId: claim.jobId, reason: unclaimedReason(claim), by: PICKS, at: now });
   return 'alerted';
@@ -753,6 +762,27 @@ export async function instantPageStart(
     : dates.map((date) => date.day);
   const [day] = offered.sort();
   return day ? { day } : null;
+}
+
+/**
+ * When Handy's price's page can be booked, as the quote message that takes her the link says it: the
+ * first day its calendar offers (`instantPageStart`); with none, Priority while the page sells it
+ * (`instantPagePriority`), else a part of today at Priority's price (`instantPageToday`); null when it
+ * books nothing, where the page says it has no dates (apps/web's express/choice.ts `noDayOnOffer`).
+ * Exception 12e9e3d0, 9 Dec 2026: a page sold Priority on its only two days while its quote message
+ * said there were no dates online.
+ */
+export async function instantPageWhen(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  now: Date,
+): Promise<InstantPageStart> {
+  const start = await instantPageStart(scope, jobId, version, now);
+  if (start) return start;
+  if (await instantPagePriority(scope, jobId, version, now)) return { day: null, sooner: 'priority' };
+  if (await instantPageToday(scope, jobId, version, now)) return { day: null, sooner: 'today' };
+  return null;
 }
 
 /** The day a claim is for, how long its work takes, and her request to start early with it. */
@@ -1539,7 +1569,7 @@ export async function claimJob(
  */
 export async function takeClaim(
   scope: BusinessScope,
-  job: { stage: string },
+  job: { stage: JobStage },
   claim: ClaimRow,
   input: { contractorPartyId: string; picked: { day: string; slot: DiarySlot } | null; by: Actor },
   now: Date,
@@ -1569,7 +1599,7 @@ export async function takeClaim(
     by,
     now,
   );
-  if (job.stage !== 'scheduled')
+  if (stillToSchedule(job.stage))
     await transitionJobStage(scope, {
       jobId,
       to: 'scheduled',
@@ -1608,7 +1638,9 @@ export async function jobsToHandBack(scope: BusinessScope, partyId: string, now:
  * He gives back a job he holds from a claim. Handed back within the time a payment's booking gave him,
  * it goes back up on the same day with no bar, and Ben is alerted only if it stays unclaimed. After
  * that, or for a job he claimed: inside 48 hours of its start he is barred from claiming for a week,
- * the job goes back up urgent, and Ben is alerted at once.
+ * the job goes back up urgent, and Ben is alerted at once. Given back after he set off or arrived, it
+ * stays in progress without his tap, for whoever takes it next. One he has marked complete is refused:
+ * the guarantee sends the handyman who did the work back to put it right.
  */
 export async function dropClaim(
   scope: BusinessScope,
@@ -1620,6 +1652,8 @@ export async function dropClaim(
   const claim = await liveClaimOf(scope, input.jobId);
   if (!claim || claim.status !== 'claimed' || claim.contractorPartyId !== input.contractorPartyId)
     throw new PicksRefusal('not_yours');
+  if (job.progressStep === 'complete' || FINISHED_STAGES.includes(job.stage))
+    throw new PicksRefusal('finished');
   const by = partyActor(input.contractorPartyId);
   const [booking] = claim.bookingId
     ? await scope.tx
@@ -1638,6 +1672,7 @@ export async function dropClaim(
   if (booking?.status === 'confirmed' && !booking.moveKind)
     await requestBookingMove(scope, { booking, kind: 'handyman', reason: 'handyman_notice', by }, now);
   await releaseLead(scope, input.jobId, by, now, 'claim_dropped');
+  await clearProgress(scope, { jobId: input.jobId, step: job.progressStep, key: claim.id, by }, now);
   await setClaim(
     scope,
     claim,
@@ -1754,6 +1789,12 @@ export async function putBackOnFeed(
 
 // ---------------------------------------------------------------- what the Feed shows him
 
+/** The parts listed for the job by merchant, when there are any: never a cost. */
+async function partsOf(scope: BusinessScope, jobId: string, partyId: string) {
+  const parts = (await supplierPartsFor(scope, [jobId], partyId)).get(jobId);
+  return parts ? { parts } : {};
+}
+
 /**
  * The picks block on a job's post, as this handyman sees it. Null when the job has nothing to claim
  * or offer for and nothing of his on it (a finished job, a job nobody can pick any more).
@@ -1794,6 +1835,7 @@ export async function feedPicksOf(
             CLAIM_DROP_BAR_WITHIN_HOURS * HOUR,
           // Sent once passed too: it is what says the job was booked into his diary, not claimed.
           handBackUntil: claim.handBackUntil?.toISOString() ?? null,
+          ...(await partsOf(scope, jobId, reader.partyId)),
         }
       : null;
 

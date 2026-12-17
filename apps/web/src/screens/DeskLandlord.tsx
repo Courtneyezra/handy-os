@@ -15,6 +15,8 @@ import {
 import { Button, Chip } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'wouter';
+import { homePath } from '../lib/deskPlace';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
 import { HomeFileEditor } from '../landlord/HomeFileEditor';
 import { HomeAccess, HomeFileRead, homeFileEmpty } from '../landlord/HomeFileRead';
@@ -255,6 +257,9 @@ function Home({ view, home, canManage }: { view: LandlordView; home: LandlordHom
   return (
     <li className="hs-card hs-stack">
       <b>{home.address}</b>
+      <Link href={homePath(home.propertyId)} className="dk-link">
+        Open the home record
+      </Link>
       {home.ownerName && <p className="hs-tiny">Owner: {home.ownerName}</p>}
       {home.tenants.length ? (
         <ul aria-label={`Tenants at ${home.address}`} className="hs-stack">

@@ -17,6 +17,7 @@ import type {
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
+  addressLine,
   can,
   notesAbout,
   payerNameLockOf,
@@ -28,7 +29,10 @@ import {
   extraWorkForHandyman,
   homeFileOf,
   jobBookingState,
+  jobCancelState,
   signDocumentRead,
+  supplierCostingOf,
+  supplierPartsFor,
   wordsToPutRight,
   type ObjectStore,
 } from '@handy-os/orchestration';
@@ -45,7 +49,7 @@ import { extraVisitsOfJob } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { absoluteObjectUrl, photoSigner } from '../object-url';
 import { agreedWorkOf } from './agreed-work';
-import { FROM_OLD_APP, quoteRows } from './customer-records';
+import { cancelledOf, FROM_OLD_APP, quoteRows } from './customer-records';
 import { loadJobs, PHOTO_KINDS } from './jobs';
 import { loadOfferTrails } from './offers';
 
@@ -89,7 +93,25 @@ async function deskFacts(scope: BusinessScope, jobId: string, now: Date): Promis
   const version = (await loadCurrentQuoteVersions(scope, [jobId])).get(jobId);
   const invoiceId = await liveInvoiceId(scope, jobId);
   const invoice = invoiceId ? await invoiceBalance(scope, invoiceId) : null;
+  const [place] = await scope.tx
+    .select({
+      propertyId: schema.properties.id,
+      address: schema.properties.address,
+      postcode: schema.properties.postcode,
+    })
+    .from(schema.jobs)
+    .innerJoin(
+      schema.properties,
+      and(
+        eq(schema.properties.businessId, schema.jobs.businessId),
+        eq(schema.properties.id, schema.jobs.propertyId),
+      ),
+    )
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
   return {
+    home: place
+      ? { propertyId: place.propertyId, address: addressLine(place.address, place.postcode) }
+      : null,
     versions: await quoteRows(scope, [jobId], now),
     quote: version
       ? {
@@ -106,7 +128,11 @@ async function deskFacts(scope: BusinessScope, jobId: string, now: Date): Promis
       : null,
     paidPence: invoice?.paidPence ?? 0,
     refundedPence: await refundedOnJob(scope, jobId),
-    leftPence: invoice?.outstandingPence ?? null,
+    leftPence: !invoice
+      ? null
+      : (await cancelledOf(scope, [jobId])).has(jobId)
+        ? 0
+        : invoice.outstandingPence,
   };
 }
 
@@ -320,6 +346,9 @@ export async function jobSheet(
     if (lead?.partyId === principal.partyId) {
       const agreed = await agreedWorkOf(scope, jobId);
       if (agreed) sheet.agreed = agreed;
+      // Where to collect the parts, by merchant: names, quantities and item numbers, never a cost.
+      const parts = (await supplierPartsFor(scope, [jobId], principal.partyId)).get(jobId);
+      if (parts) sheet.parts = parts;
     }
   }
   if (viewer !== 'desk') return sheet;
@@ -340,7 +369,10 @@ export async function jobSheet(
           : null,
       }
     : null;
+  sheet.cancel = await jobCancelState(scope, jobId);
   sheet.desk = await deskFacts(scope, jobId, now);
+  const supplierOrders = await supplierCostingOf(scope, jobId);
+  if (supplierOrders) sheet.desk.supplierOrders = supplierOrders;
   const payer = await payerNameOfJob(scope, jobId);
   sheet.quoteName = {
     name: payer?.name ?? null,

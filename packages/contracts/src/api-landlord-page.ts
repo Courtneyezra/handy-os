@@ -6,7 +6,9 @@
  * ./api-home-file and zod.
  */
 import { z } from 'zod';
+import { LetRoomsCount } from './let-rooms';
 import { LandlordBookVisitRequest, OpenVisit } from './api-home-visits';
+import { LandlordRecapView } from './landlord-recap';
 import {
   AddItemRequest,
   HomeFileView,
@@ -177,6 +179,8 @@ export const MyHome = z.object({
   ownerName: z.string().nullable(),
   /** Written by the landlord; null until they have. */
   bedrooms: z.number().int().nullable(),
+  /** Rooms let on their own, as the landlord said; null when the home is let to one household. */
+  letRooms: z.number().int().nullable(),
   dwellingType: z.string().nullable(),
   noGas: z.boolean(),
   /** The answers for the rental database; null while the home is not on the landlord plan. */
@@ -215,6 +219,8 @@ export const MyVisit = z.object({
   last: z
     .object({
       finishedAt: at,
+      /** How well the tenant kept the home, 1 to 5, for the landlord; null when it was not scored. */
+      upkeep: z.number().int().min(1).max(5).nullable(),
       checks: z.array(
         z.object({
           kind: z.enum(HOME_CHECK_KINDS),
@@ -285,6 +291,8 @@ export const MyLandlordView = z.object({
   sorted: z.array(MySortedIssue),
   /** Requests that can wait, newest first. */
   wishes: z.array(MyWish),
+  /** The latest issued year in review, where there is one. */
+  recap: LandlordRecapView.nullable().optional(),
 });
 export type MyLandlordView = z.infer<typeof MyLandlordView>;
 
@@ -357,6 +365,7 @@ export const DWELLING_TYPES = ['Detached house', 'Semi-detached house', 'Terrace
 /** What the landlord knows about a home that Handy cannot read from a paper. A null clears it. */
 export const SetHomeFactsRequest = z.strictObject({
   bedrooms: z.number().int().min(0).max(HOME_BEDROOMS_MAX).nullable(),
+  letRooms: LetRoomsCount,
   dwellingType: z.enum(DWELLING_TYPES).nullable(),
   noGas: z.boolean(),
 });

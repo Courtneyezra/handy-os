@@ -22,6 +22,8 @@ import {
   QUOTE_CALL_LINE,
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_PAGE_TEST_WORDS,
+  WEBSITE_PAGE_TESTS,
+  WEBSITE_PAGE_TEST_WORDS,
   FOUNDER_SETTING_EDITS,
   FOUNDER_SETTINGS,
   refundAssignee,
@@ -43,7 +45,9 @@ import {
   refundedOnJob,
   setCancellationPolicy,
   setHouseRule,
+  readTailoring,
   setRefundLimit,
+  setTailoring,
   setServiceAreas,
   type CosignSigner,
 } from '@handy-os/desk';
@@ -64,6 +68,7 @@ import {
   loadPriceCard,
   loadPricingSettings,
   loadQuotePageConfig,
+  loadWebsiteTestsConfig,
   loadServiceOptionsConfig,
   loadWelcomeGiftConfig,
   setPricingSetting,
@@ -501,6 +506,43 @@ const quotePageTests: Editable<'quote_page_tests'> = {
   },
 };
 
+const websitePageTests: Editable<'website_page_tests'> = {
+  async current(scope) {
+    return { ...(await loadWebsiteTestsConfig(scope)).tests };
+  },
+  check: (edit) =>
+    WEBSITE_PAGE_TESTS.flatMap((test) =>
+      edit[test].state === 'locked' && edit[test].lockedTo === 'standard'
+        ? [`Locking ${WEBSITE_PAGE_TEST_WORDS[test]} to the standard page is the same as switching it off.`]
+        : [],
+    ),
+  changes: (before, after) =>
+    WEBSITE_PAGE_TESTS.flatMap((test) => {
+      const words = (e: typeof before.home) =>
+        e.state === 'running'
+          ? `running, ${e.share}% see the price-first page`
+          : e.state === 'locked'
+            ? `locked: everyone sees the ${e.lockedTo === 'standard' ? 'standard' : 'price-first'} page`
+            : 'off';
+      return changed(WEBSITE_PAGE_TEST_WORDS[test], words(before[test]), words(after[test]));
+    }),
+  async effects(_scope, edit) {
+    const live = WEBSITE_PAGE_TESTS.filter((test) => edit[test].state !== 'off');
+    return {
+      quotes: [],
+      notes: [
+        'No price changes: a version changes the page’s opening words only.',
+        live.length
+          ? 'A visitor keeps the version they were first shown on that browser. Search engines and bots always see the standard page. The website reads this within about a minute, with no new build.'
+          : 'Every visitor sees the standard page.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setQuotingSetting(scope, 'quoting.website_tests', { tests: edit }, by, reason);
+  },
+};
+
 const welcomeGift: Editable<'welcome_gift'> = {
   async current(scope) {
     const gift = await loadWelcomeGiftConfig(scope);
@@ -624,9 +666,15 @@ const refundLimit: Editable<'refund_limit'> = {
           gte(exceptions.raisedAt, since),
         ),
       );
+    // A guarantee refund, for a job we cancelled, goes back at any amount: no limit would have moved it.
     const requests = rows.flatMap((row) => {
-      const amount = (row.context as { amountPence?: unknown }).amountPence;
-      return typeof amount === 'number' && row.jobId ? [{ ...row, amount, jobId: row.jobId }] : [];
+      const { amountPence: amount, guarantee } = row.context as {
+        amountPence?: unknown;
+        guarantee?: unknown;
+      };
+      return typeof amount === 'number' && row.jobId && guarantee !== true
+        ? [{ ...row, amount, jobId: row.jobId }]
+        : [];
     });
     const refunds: { amount: number; prior: number }[] = [];
     for (const request of requests)
@@ -648,6 +696,38 @@ const refundLimit: Editable<'refund_limit'> = {
   },
   async apply(scope, edit, by, reason) {
     await setRefundLimit(scope, { pence: edit.pence, by, reason });
+  },
+};
+
+const tailoring: Editable<'tailoring'> = {
+  async current(scope) {
+    const { enabled, standardPercent } = await readTailoring(scope);
+    return { enabled, standardPercent };
+  },
+  check: () => [],
+  changes: (before, after) => [
+    ...changed('The test', before.enabled ? 'on' : 'off', after.enabled ? 'on' : 'off'),
+    ...changed(
+      'New customers who see the standard version',
+      `${before.standardPercent}%`,
+      `${after.standardPercent}%`,
+    ),
+  ],
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: [
+        'No price changes. A customer is placed once, when their first conversation opens, and keeps that version for every job; only customers who have not yet written are placed by the new share.',
+        !edit.enabled
+          ? 'Off: no new customer is placed, and a customer already placed keeps their version.'
+          : edit.standardPercent === 0
+            ? "With none on the standard version there is nothing to compare today's tailoring against."
+            : 'The standard version has the standard page order and opening, no lines for what a customer said, replies not matched to how they write, and your fixed reminder words.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setTailoring(scope, { enabled: edit.enabled, percent: edit.standardPercent, by, reason });
   },
 };
 
@@ -929,10 +1009,12 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   date_options: dateOptions,
   quote_page: quotePage,
   quote_page_tests: quotePageTests,
+  website_page_tests: websitePageTests,
   welcome_gift: welcomeGift,
   service_options: serviceOptions,
   refund_limit: refundLimit,
   spam_floor: spamFloor,
+  tailoring,
   deposit,
   pay_share: payShare,
   service_area: serviceArea,

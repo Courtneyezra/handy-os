@@ -1225,6 +1225,27 @@ describe('the web form', () => {
     expect((await post(enquiry({ message: 'x'.repeat(40_000) }))).status).toBe(413);
   });
 
+  it('keeps the page and campaign tags a form carries, and takes a forged tag without refusing the form', async () => {
+    const tagged = enquiry({ touch: { page: '/boiler-repair/leeds', source: 'seo', campaign: 'leeds' } });
+    expect((await post(tagged)).status).toBe(201);
+    const forged = enquiry({ touch: { page: 7, source: { x: 1 }, campaign: '<b>' } });
+    expect((await post(forged)).status).toBe(201);
+    const touchOfForm = async (form: { submissionId: string }) =>
+      (
+        await t.admin<{ first_touch: unknown }>(
+          `select p.first_touch from parties p join party_identifiers i on i.party_id = p.id join turns u on u.party_identifier_id = i.id where u.delivery_id = $1`,
+          [form.submissionId],
+        )
+      )[0]!.first_touch;
+    expect(await touchOfForm(tagged)).toEqual({
+      page: '/boiler-repair/leeds',
+      source: 'seo',
+      campaign: 'leeds',
+      via: 'form',
+    });
+    expect(await touchOfForm(forged)).toBeNull();
+  });
+
   it('is not found for a business that does not exist', async () => {
     expect((await post(enquiry(), randomUUID())).status).toBe(404);
   });

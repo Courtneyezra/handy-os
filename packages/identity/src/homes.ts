@@ -135,6 +135,33 @@ export async function landlordForPhone(
   return { ...(await addLandlord(scope, input)), created: true };
 }
 
+/** Keep where a landlord's form was first sent from. The first tag stands. */
+export async function keepLandlordTag(
+  scope: BusinessScope,
+  input: { landlordId: string; tag: string; by: Actor; at: Date },
+): Promise<void> {
+  const [kept] = await scope.tx
+    .update(landlords)
+    .set({ fromTag: input.tag })
+    .where(
+      and(
+        eq(landlords.businessId, scope.businessId),
+        eq(landlords.id, input.landlordId),
+        isNull(landlords.fromTag),
+      ),
+    )
+    .returning({ id: landlords.id });
+  if (!kept) return;
+  await appendEvent(scope, {
+    type: 'landlord.tag_kept',
+    actor: input.by,
+    subjectId: input.landlordId,
+    payload: {},
+    idempotencyKey: `landlord.tag_kept:${input.landlordId}`,
+    occurredAt: input.at,
+  });
+}
+
 /** The properties that are this landlord's homes, as a condition. */
 const homeOf = (partyId: string) =>
   or(
@@ -149,6 +176,7 @@ export async function homesOf(scope: BusinessScope, landlordPartyId: string) {
       address: properties.address,
       postcode: properties.postcode,
       ownerPartyId: properties.ownerPartyId,
+      letRooms: properties.letRooms,
     })
     .from(properties)
     .where(and(eq(properties.businessId, scope.businessId), homeOf(landlordPartyId)))
@@ -214,6 +242,41 @@ export async function accessTenantOf(
     lived.map((tenancy) => tenancy.tenantPartyId),
   );
   return lived.find((tenancy) => phones.has(tenancy.tenantPartyId))?.tenantPartyId ?? null;
+}
+
+/**
+ * Make sure the day picker has a tenant to be sent to at the home of a landlord's own job: one already
+ * on record is kept and the details given are not used; with none, the name and number given are
+ * recorded as living there. True when a tenancy was recorded. With none on record and no details
+ * given, or a number that cannot be used, `LandlordRefusedError` (`phone_invalid`).
+ */
+export async function recordTenantAtJobHome(
+  scope: BusinessScope,
+  input: { jobId: string; name?: string; phone?: string } & Writing,
+): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({
+      customerPartyId: jobs.customerPartyId,
+      propertyId: jobs.propertyId,
+      landlordId: landlords.id,
+    })
+    .from(jobs)
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, jobs.businessId), eq(landlords.partyId, jobs.customerPartyId)),
+    )
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  if (!job?.propertyId) throw new LandlordNotFoundError();
+  if (await accessTenantOf(scope, job)) return false;
+  if (!input.name || !input.phone) throw new LandlordRefusedError('phone_invalid');
+  const { added } = await addTenant(scope, {
+    ...input,
+    name: input.name,
+    phone: input.phone,
+    landlordId: job.landlordId,
+    propertyId: job.propertyId,
+  });
+  return added;
 }
 
 /**

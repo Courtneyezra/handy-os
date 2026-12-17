@@ -11,6 +11,7 @@ import {
   type HeldReplyRefusal,
   exceptionTitle,
   BEN_REFUND_LIMIT_PENCE,
+  EARLIER_REFUND_OUTSTANDING,
   HANDYMAN_NOTICE_REFUSAL,
   isNoteItem,
   refundAssignee,
@@ -34,6 +35,7 @@ import {
   faceOf,
   firstName,
   hasNoCustomer,
+  NOTHING_LEFT,
   unsentToHandyman,
   useCardData,
   type Way,
@@ -289,6 +291,25 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           : ['Answer the customer and close it'],
       };
     case 'refund':
+      if (item.guarantee)
+        return {
+          happened: (
+            <>
+              <p>
+                {item.amountPence
+                  ? `We cancelled the job, so the Handy Guarantee gives back ${poundsLabel(item.amountPence)}, what is left of what the customer paid.`
+                  : 'We cancelled the job. Earlier refunds have given back everything the customer paid, so nothing is left to give back.'}
+              </p>
+              {item.refundFailed && (
+                <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} guarantee />
+              )}
+            </>
+          ),
+          stopped: item.amountPence
+            ? 'The payment provider has not confirmed the refund. It is owed at any amount.'
+            : 'Nothing more goes back. Closing it checks that again first.',
+          options: [item.amountPence ? 'Refund it' : 'Close it'],
+        };
       return {
         happened: (
           <>
@@ -305,6 +326,17 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         options: item.assignee === 'founder' ? ['Leave it with the founder'] : ['Refund it', 'Decline it'],
       };
     case 'unallocated_payment':
+      if (item.returned)
+        return {
+          happened: (
+            <p>
+              {poundsLabel(item.amountPence)} arrived for a version of the quote whose scope has changed
+              since. It has been refunded.
+            </p>
+          ),
+          stopped: 'Nothing is left to place. The quote’s scope still needs checking.',
+          options: ['Check the scope'],
+        };
       return {
         happened: <p>{poundsLabel(item.amountPence)} arrived and is not on a job yet.</p>,
         stopped: 'The money is received. It needs placing.',
@@ -1100,13 +1132,28 @@ export const CALL_CARDS: Readonly<Record<string, { happened: string; stopped: st
     },
   };
 
-/** Why the last refund tried on a card did not go back to the customer. */
-function RefundFailed({ reason, pendingPence }: { reason: string; pendingPence?: number }) {
+/** Why the last refund tried on a card did not go back to the customer, or why it waits. */
+function RefundFailed({
+  reason,
+  pendingPence,
+  guarantee = false,
+}: {
+  reason: string;
+  pendingPence?: number;
+  /** A refund we owe, which gives back what is left when tried; any other asks for its amount in full. */
+  guarantee?: boolean;
+}) {
   return (
     <p className="hs-alert">
-      {pendingPence === undefined
-        ? `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`
-        : `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`}
+      {pendingPence !== undefined
+        ? `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`
+        : reason === EARLIER_REFUND_OUTSTANDING
+          ? `The last try waited for an earlier refund on this job that the payment provider had not settled. ${
+              guarantee
+                ? 'Trying again gives back only what is left.'
+                : 'Trying again asks for the amount in full, and is refused if less than that is left to give back.'
+            }`
+          : `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`}
     </p>
   );
 }
@@ -1303,6 +1350,8 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
     return [
       { label: 'Close, no refund', key: 'resolveException', body: { resolution: 'cleared' }, needs: 'note' },
     ];
+  if (item.kind === 'refund' && item.guarantee)
+    return [item.amountPence ? done(item) : { ...done(item), label: NOTHING_LEFT }];
   if (item.kind === 'refund')
     return [
       done(item),
@@ -1478,7 +1527,12 @@ function saidOf(item: ExceptionItem, next: Action): string {
     return item.kind === 'held' ? `The quote is on its way to ${payer}.` : 'Saved. It is off your list.';
   if (item.kind === 'held' && item.reason === 'quote_review') return `The quote is on its way to ${payer}.`;
   if (item.kind === 'refund' && carries(next, 'refunded'))
-    return `${poundsLabel(item.amountPence)} is on its way back to ${payer}.`;
+    // A guarantee refund gives back what is left when it is pressed, which may be less than shown.
+    return item.guarantee
+      ? item.amountPence
+        ? `What was left of what ${payer} paid is going back to their card.`
+        : `Nothing was left of what ${payer} paid to give back. It is off your list.`
+      : `${poundsLabel(item.amountPence)} is on its way back to ${payer}.`;
   if ('reoffer' in next.body) return 'It is being offered round again.';
   if (next.needs === 'handyman') return 'The job has a handyman now, and they have been told.';
   if ('to' in next.body) return 'It is yours now.';
@@ -1532,7 +1586,7 @@ export function ExceptionCard({
   onWrite?: (ask: WriteAsk) => void;
   now: Date;
   canManage: boolean;
-  /** The business's refund limit: past it on the job, a refund is the founder's. */
+  /** The business's refund limit: past it on the job, a refund Ben chooses is the founder's. */
   refundLimitPence?: number;
 }) {
   const kind = EXCEPTION_KIND_WORDS[item.kind];
@@ -1877,7 +1931,11 @@ export function ExceptionCard({
         <Facts facts={face.facts} />
         {item.assignee === 'founder' && <Chip tone="s">With the founder</Chip>}
         {(item.kind === 'complaint' || item.kind === 'refund') && item.refundFailed && (
-          <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} />
+          <RefundFailed
+            reason={item.refundFailed}
+            pendingPence={item.pendingPence}
+            guarantee={item.kind === 'refund' && item.guarantee === true}
+          />
         )}
         {face.panels}
         {inputs}

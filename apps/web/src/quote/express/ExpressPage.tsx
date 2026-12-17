@@ -117,6 +117,10 @@ export const EXPRESS_PACE = { toastAfterMs: 1_500, toastForMs: 3_000, nudgeAfter
 const STRIP_DAYS = 6;
 
 const PRICE_MOVED = 'The price changed while you were paying, so we stopped. Please check it and book again.';
+// The payment already under way sits on the page behind the sheet, so the sheet has to say why it
+// started nothing: usually the same quote is being paid in another window or tab.
+const PAYMENT_UNDER_WAY =
+  'A payment for this quote is already under way, perhaps in another window or tab, so we have not started another. Finish it there, or see its status to cancel it and choose again.';
 
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' });
 /** When the price stops being held, as the customer reads it: "Thu 11:00". */
@@ -429,12 +433,22 @@ export function ExpressPage({
     }
     setProblem(
       REFUSALS[code] ??
-        (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code) ? null : fallback),
+        (code === 'payment_in_progress'
+          ? PAYMENT_UNDER_WAY
+          : ['quote_expired', 'already_accepted'].includes(code)
+            ? null
+            : fallback),
     );
     state.refresh();
     // Whatever changed under the customer, the page shows it as it stands now.
     onChanged();
   };
+  // The refusal speaks of the payment under way on this page, so it goes once the page no longer
+  // has that payment: cancelled here, ended in the other window, or lapsed.
+  const checkoutOnPage = Boolean(view.checkout);
+  useEffect(() => {
+    if (!checkoutOnPage) setProblem((was) => (was === PAYMENT_UNDER_WAY ? null : was));
+  }, [checkoutOnPage]);
   const pay = useMutation({
     mutationFn: () => client.checkout(state.request!),
     onSuccess: (started) => onPay(started.payUrl),

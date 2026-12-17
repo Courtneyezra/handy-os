@@ -110,6 +110,20 @@ export {
   releaseLead,
 } from './assignments';
 export {
+  cancelJob,
+  cancelledJob,
+  cancelWords,
+  closeUnallocatedRefunded,
+  JOB_CANCELLED_RETRY_DELAY_MS,
+  jobCancelState,
+  JobCancelRefusedError,
+  retellCustomerOfCancel,
+  tellCustomerOfCancel,
+  type CancelFacts,
+  type CancelNotice,
+  type JobCancelled,
+} from './job-cancel';
+export {
   askCustomerForAnotherDay,
   askForAnotherDayAutomatically,
   jobBookingState,
@@ -165,6 +179,9 @@ export {
   DEFAULT_OFFER_TIMEOUT_MINUTES,
   HAND_BACK_SETTING,
   HAND_BACK_MINUTES_RANGE,
+  readUpkeepScoreEnabled,
+  setUpkeepScoreEnabled,
+  UPKEEP_SCORE_SETTING,
   readHandBackMinutes,
   setHandBackMinutes,
   MatchingSettingError,
@@ -344,6 +361,7 @@ export {
   instantPagePriority,
   instantPageStart,
   instantPageToday,
+  instantPageWhen,
   picksDiary,
   picksToday,
   jobOfPost,
@@ -376,18 +394,27 @@ export {
 export { videoForReading } from './video-poster';
 export {
   addVisitRoom,
+  attachRoomVideo,
+  confirmRoomDraft,
   confirmVisitPhoto,
   doVisitWish,
+  confirmVisitVideo,
   finishHomeVisit,
   handymanVisitView,
   openFindingRepair,
   prepareVisitPhoto,
+  prepareVisitVideo,
+  recordRoomDraft,
+  roomClipToRead,
   saveVisitCheck,
+  setVisitUpkeep,
   startHomeVisit,
   visitReport,
+  type RoomClipToRead,
 } from './home-visits';
 export {
   addPaper,
+  correctLetRooms,
   entriesUpdated,
   markEntryUpdated,
   papersOfLandlord,
@@ -482,3 +509,17 @@ export {
 } from './landlord-record';
 export { myPlan, type MyPlanDeps } from './landlord-plan-view';
 export { LANDLORD_HOMES_IN_FULL, landlordSummary } from './landlord-summary';
+
+export { landlordRecapFacts, type HomeRecapFacts } from './landlord-recap';
+export { issueLandlordRecap, landlordRecapOfLink, latestLandlordRecap } from './landlord-recap-link';
+export {
+  listMerchantBranches,
+  MerchantBranchError,
+  nearestBranch,
+  prepareSupplierOrders,
+  saveMerchantBranch,
+  supplierCostingOf,
+  supplierPartsFor,
+  sweepSupplierOrders,
+  withdrawSupplierOrders,
+} from './supplier-orders';

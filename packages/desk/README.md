@@ -163,7 +163,9 @@ helper in `src/exceptions.ts`, with ids, closed words and pence only on the card
 
 Refund authority uses the business limit read by [`readRefundLimit`](src/refund-limit.ts).
 It compares the requested amount plus earlier refunds on the job with that limit; above it, the
-founder decides. The reader owns the default and valid range. Owners and admins can change it
+founder decides. A refund raised by cancelling a job (`raiseRefund` with `guarantee`, its context
+`guarantee: true`) is Ben's at any amount: it gives back only what the customer paid
+([cancelling a job](../orchestration/README.md#cancelling-a-job)). The reader owns the default and valid range. Owners and admins can change it
 through the [founder settings preview](../../apps/web/README.md#founder-settings).
 
 Every refund closed as `refunded` records why on `exception.resolved` (`refundReason`, one of
@@ -429,11 +431,11 @@ Ben's suggestions and unattributed transcripts do not. Replaced source turns exp
 Corrections and withdrawals retain their superseded evidence in the erasable case record.
 
 The existing lead extraction is awaited and validated before the reply writer; there is no second
-presentation inference. The lead's reply style adds one unrecorded reading, formality and length of the customer's own messages (`packages/agents/src/turn/reply-style.ts`); it is not part of the picture, so Ben cannot see or correct it. When category selection finds no job category, that same response carries
-context and picture statements without another extraction request. Writers receive
+presentation inference. The lead's reply style adds one reading, how formally the customer writes (casual, neutral or formal), made by the same extraction response (step 5, `packages/agents/src/turn/extract.ts`) and kept on the case's customer context as `writingStyle` with the turn it rests on (`recordWritingStyle`); it is a read label, not part of the picture, never something the customer said. Length is counted in `packages/agents/src/turn/reply-style.ts`. When category selection finds no job category, that same response carries
+context, picture and writing style statements without another extraction request. Writers receive
 `PresentationDirectives` with evidence ids. Quote copy selection happens after estimation, with the
 same estimate prompt, work, materials and price inputs.
-`case.picture_updated` and `case.presentation_selected` carry versions and receipt ids only. The
+`case.picture_updated` and `case.presentation_selected` carry versions and receipt ids only, and, for a customer placed in the tailoring test (`desk.tailoring`, `./tailoring.ts`), the closed word `tailored` or `standard` and whether a said cue was read. A standard customer gets standard directives and the neutral reply style; a tenant's repair a landlord pays for is marked `excluded` and always tailored. The
 case's receipts link the directive snapshot to its source turn and the resulting reply or draft.
 Quote receipts are bound to the persisted quote version; retries and later case saves preserve the
 original directives and their evidence rather than selecting from a newer picture.
@@ -444,7 +446,7 @@ none was kept ([store tests](src/database-store.test.ts)). A receipt a newer rel
 field this one does not know is read without that field, so a rollback keeps each quote's set-out;
 one holding a value it does not know reads as none. On a tenant's repair that the home's landlord or
 property manager is to pay for, the Handy Guarantee's order and worried questions, and the order of
-the extras, are the ones for them whatever the receipt holds, since the receipt was set out from the tenant's case.
+the extras, are the ones for them whatever the receipt holds, since the receipt was set out from the tenant's case; the promise a kept worry asks about (done properly, turning up) still leads the guarantee.
 Ben's context panel shows the evidence and an optional gaps-only call checklist. Its read revision
 includes lazy migration without persisting a read; saving accepts that revision and refuses it after
 a successful write. Initial callers may also send zero for a case with no persisted picture. Chat

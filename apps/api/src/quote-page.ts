@@ -183,6 +183,8 @@ import {
   attachClaimCheckout,
   instantBookingPaid,
   noteBookedWithinLimit,
+  cancelledJob,
+  closeUnallocatedRefunded,
   noteNightVisitPaid,
   PicksBookRefusal,
   picksDiary,
@@ -197,6 +199,7 @@ import {
   instantPageFlexible,
   startInstantBooking,
   paidDayPicker,
+  openTenantPicks,
   PaidDayUnavailableError,
   pickPaidDay,
 } from '@handy-os/orchestration';
@@ -297,11 +300,14 @@ import {
   loadPriceBandPercent,
   landlordQuoteOf,
   raiseRepairHomeGone,
+  recordedServiceOptions,
 } from '@handy-os/quoting';
 import {
   landlordOwnJobOf,
   accessTenantOf,
   noteAccessTenant,
+  recordTenantAtJobHome,
+  LandlordRefusedError,
   payerNameOfJob,
   repairLandlordStands,
   type AddressLookup,
@@ -342,6 +348,7 @@ import {
   chargeFor,
   chargeOptions,
   ChoiceRefused,
+  arrivalTold,
   chargeChoice,
   chargedDue,
   checkoutPriceOf,
@@ -405,6 +412,8 @@ export interface QuotePageDeps {
   /** The origin of the web app, where the customer reads the quote. */
   webBaseUrl: string;
   now?: () => Date;
+  /** Staging: the only numbers a tenant may be recorded on from the page. */
+  allowedPhones?: readonly string[];
   /** Told of a failure behind a route. It is given the route and the error, never a body. */
   onError?: (error: unknown, route: string) => void;
   /**
@@ -741,7 +750,8 @@ async function bookedExtras(
   if (!version || booking?.status !== 'confirmed') return null;
   if ((ENDED_JOB_STAGES as readonly string[]).includes(standing.stage)) return null;
   if (ukDay(now) >= booking.firstDay) return null;
-  const offered = await serviceOptionsLeft(scope, version);
+  // The window is two hours inside the part of the day picked while booking: it cannot be added after.
+  const offered = (await serviceOptionsLeft(scope, version)).filter((o) => o.option !== 'arrival_window');
   if (!offered.length) return null;
   return { version, offered, workPence: optionWorkPence(version, chargedLines) };
 }
@@ -1434,8 +1444,11 @@ async function pageBody(
     ...(await customerMediaOnPage(scope, standing, apiBase)),
   } satisfies Partial<QuotePageView>;
 
-  const booking = await loadJobBooking(scope, standing.jobId);
   const paid = await loadPaidCheckout(scope, standing.jobId);
+  // A job we cancelled offers nothing to pay, pick, book or move: the page says it is off.
+  if (standing.stage === 'cancelled')
+    return { ...base, state: 'unavailable', quote: null, cancelled: { paid: paid !== null } };
+  const booking = await loadJobBooking(scope, standing.jobId);
   if (paid) {
     // Accepted: what they paid for, or, once extra work has been accepted, the job's approved version
     // as it now stands; what they paid, and the date if it was kept. What is paid and left to pay is
@@ -1952,6 +1965,7 @@ async function startCheckout(
   const priority = choice.tier === 'priority';
   if (priority && request.startWithinCancellationPeriod !== true)
     throw new CheckoutRefused('early_start_required');
+  const arrival = arrivalTold(choice, request.options ?? [], request.arrivalWindow);
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
@@ -1969,6 +1983,7 @@ async function startCheckout(
       samePlace &&
       inProgress.quoteVersionId === version.id &&
       inProgress.paymentOption === request.paymentOption &&
+      JSON.stringify(inProgress.arrival ?? null) === JSON.stringify(arrival) &&
       (inProgress.welcomeGift?.skuId ?? null) === (gift?.skuId ?? null) &&
       sameCharge(inProgress.lines as PricedLine[], choice.charged.lines);
     if (!same) throw new CheckoutRefused('payment_in_progress');
@@ -2074,6 +2089,7 @@ async function startCheckout(
         by,
         terms: checkedEconomics.terms,
         welcomeGift: gift,
+        arrival,
       },
       now,
     );
@@ -2118,6 +2134,22 @@ async function startCheckout(
     if (error instanceof PaymentInProgressError) throw new CheckoutRefused('payment_in_progress');
     throw error;
   }
+}
+
+/**
+ * A landlord who paid with the day picker among their extras: their tenant is sent the link to move
+ * the day booked, as when they left it to the tenant on their plan's card. Nothing when the job has
+ * no tenant noted or the extra was not bought. Safe to repeat.
+ */
+async function openPickerIfBought(
+  scope: BusinessScope,
+  jobId: string,
+  versionId: string,
+  now: Date,
+): Promise<void> {
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version || !recordedServiceOptions(version).includes('tenant_liaison')) return;
+  await openTenantPicks(scope, { jobId, by: PROVIDER_ACTOR }, now);
 }
 
 /** Move a job forward to a stage on a payment. A job already there, or past it, is left where it is. */
@@ -2467,17 +2499,51 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(409, { error: 'wallet_unavailable' satisfies QuoteCheckoutRefusal }, cors);
 
     const now = clock();
-    return pay(token, inWallet, (scope) =>
-      startCheckout(
+    return pay(token, inWallet, async (scope) =>
+      withTenantAtHome(
         scope,
-        token,
         parsed.data,
-        payments.minSessionMinutes,
+        await startCheckout(
+          scope,
+          token,
+          parsed.data,
+          payments.minSessionMinutes,
+          now,
+          choices,
+          payments.name === 'stripe',
+        ),
         now,
-        choices,
-        payments.name === 'stripe',
       ),
     );
+  }
+
+  /**
+   * The day picker needs a tenant to send the link to: the one on record, else the one the landlord
+   * named, recorded as living at the home in the checkout's transaction. With neither, or a number
+   * that cannot be used, the checkout is refused as `tenant_invalid` before anything is held. A
+   * checkout without the extra records nobody.
+   */
+  async function withTenantAtHome<T extends { standing: { jobId: string }; by: Actor }>(
+    scope: BusinessScope,
+    request: Pick<QuoteCheckoutRequest, 'options' | 'tenant'>,
+    started: T | null,
+    now: Date,
+  ): Promise<T | null> {
+    if (!started || !request.options?.includes('tenant_liaison')) return started;
+    try {
+      await recordTenantAtJobHome(scope, {
+        jobId: started.standing.jobId,
+        ...(request.tenant ? { name: request.tenant.firstName, phone: request.tenant.mobile } : {}),
+        by: started.by,
+        createdFrom: 'web_form',
+        at: now,
+        ...(deps.allowedPhones ? { allowedPhones: deps.allowedPhones } : {}),
+      });
+    } catch (error) {
+      if (error instanceof LandlordRefusedError) throw new CheckoutRefused('tenant_invalid');
+      throw error;
+    }
+    return started;
   }
 
   type Started = NonNullable<Awaited<ReturnType<typeof startCheckout>>>;
@@ -2563,7 +2629,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (row.status !== 'open')
       return json(409, { error: 'quote_changed' satisfies QuoteCheckoutRefusal }, cors);
     if (inWallet) {
-      // The same wallet payment asked for again is answered with its secret while it still waits.
+      // The same wallet payment asked for again is answered with its secret only while nobody is
+      // confirming it: one the bank is checking, from this window or another, is refused.
       clientSecret ??= row.providerReference
         ? await askProvider(payments.wallet!.secretFor(row.providerReference))
         : null;
@@ -2797,8 +2864,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const sessionMinutes = payments.minSessionMinutes;
     // The checkout every booking takes: her kept lines, her tier, her answers recorded, the
     // contribution checked; the place is a claim that waits for her payment.
-    return pay(token, inWallet, (scope) =>
-      startCheckout(scope, token, read.data, sessionMinutes, now, choices, payments.name === 'stripe', true),
+    return pay(token, inWallet, async (scope) =>
+      withTenantAtHome(
+        scope,
+        read.data,
+        await startCheckout(
+          scope,
+          token,
+          read.data,
+          sessionMinutes,
+          now,
+          choices,
+          payments.name === 'stripe',
+          true,
+        ),
+        now,
+      ),
     );
   }
 
@@ -2954,13 +3035,21 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           .where(
             and(eq(schema.exceptions.businessId, businessId), eq(schema.exceptions.id, refund.ledgerKey)),
           );
+        // That card alone: one opened since under its key is about another refund.
         if (exception)
           await resolveException(scope, {
             key: exception.publicKey,
+            id: exception.id,
             resolution: 'refunded',
             by: PROVIDER_ACTOR,
             at: event.occurredAt,
           });
+        if (exception?.kind === 'refund' && (exception.context as { guarantee?: true }).guarantee)
+          await closeUnallocatedRefunded(
+            scope,
+            { jobId: refund.jobId, by: PROVIDER_ACTOR },
+            event.occurredAt,
+          );
         return result.recorded ? 'refunded' : 'already_refunded';
       }
       if (balanceId && event.type === 'payment.failed') {
@@ -3060,6 +3149,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (!settled) return null;
       // Money for a checkout that no longer stood books nothing: it waits for the desk's refund decision.
       if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
+      // Nor does a payment on a cancelled job, told again: the cancel's refund gives that back.
+      if (await cancelledJob(scope, settled.jobId))
+        return settled.recorded ? 'job_cancelled' : 'already_settled';
       // An instant booking at Handy's price (customer picks): paid with no handyman on the job. The day
       // is booked to the handyman whose diary holds it. With the day gone, it is Ben's as paid with no
       // date.
@@ -3089,6 +3181,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (place?.dated) {
           await noteBookedWithinLimit(scope, settled.checkoutId, now);
           await noteAccessTenant(scope, { jobId: settled.jobId, by: PROVIDER_ACTOR, at: now });
+          await openPickerIfBought(scope, settled.jobId, settled.quoteVersionId, now);
         }
         await noteNightVisitPaid(scope, settled.checkoutId, now);
         return place && !place.dated ? 'paid_without_date' : 'booked';
@@ -3612,6 +3705,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ? await bookedExtras(scope, standing, paid.lines as PricedLine[], booking, now)
           : null;
         if (!open || !booking) throw new ExtrasRefused('not_booked');
+        // Its two hours are picked while booking, inside the part of the day she chose.
+        if (parsed.data.options.includes('arrival_window')) throw new ExtrasRefused('option_unavailable');
         const by = partyActor(standing.customerPartyId);
         let priced;
         try {

@@ -15,9 +15,11 @@
  * own card on the time kept (call C5a): an option's minutes pay him as any line's do.
  */
 import { SERVICE_OPTIONS, type PricedLine, type ServiceOption } from '@handy-os/contracts';
-import { isTenantsRepair, type BusinessScope } from '@handy-os/db';
+import { isTenantsRepair, schema, type BusinessScope } from '@handy-os/db';
 import { serviceOptionPence, type ChosenServiceOption } from '@handy-os/domain';
-import { pricedLinesOfQuote } from '@handy-os/money';
+import { landlordOwnJobOf } from '@handy-os/identity';
+import { activePlanHomeIds, pricedLinesOfQuote } from '@handy-os/money';
+import { and, eq, ne } from 'drizzle-orm';
 import {
   CommercialSnapshotSchema,
   loadServiceOptionsConfig,
@@ -34,6 +36,8 @@ export interface ServiceOptionOffered {
   fixedPence: number;
   percentBps: number;
   minutes: number;
+  /** Why it costs nothing to this landlord, when it does (`tenantPickerTerms`). */
+  free?: 'first_job' | 'plan';
 }
 
 /** One option chosen, priced on the work it is added to. */
@@ -77,6 +81,9 @@ const pricedAtPriceCard = (version: Pick<QuoteVersionView, 'pricing'>): boolean 
 /** What a landlord is not charged for on a repair their tenant reported: both come with it. */
 export const TENANT_REPAIR_INCLUDED = ['photo_report', 'tenant_liaison'] as const satisfies ServiceOption[];
 
+/** Free on every job: never sold, whatever the business's settings say (the pricing review, HAO-1046). */
+export const INCLUDED_ON_EVERY_JOB = ['photo_report'] as const satisfies ServiceOption[];
+
 /** The options switched on, in the vocabulary's order. */
 const enabledOf = (config: ServiceOptionsConfig): ServiceOptionOffered[] =>
   SERVICE_OPTIONS.flatMap((option) => {
@@ -105,8 +112,93 @@ async function enabledFor(scope: BusinessScope, version: QuoteVersionView): Prom
     frozen.success && frozen.data.serviceOptions
       ? frozen.data.serviceOptions
       : enabledOf(await loadServiceOptionsConfig(scope));
-  if (!(await isTenantsRepair(scope, version.jobId))) return offered;
-  return offered.filter((o) => !(TENANT_REPAIR_INCLUDED as readonly ServiceOption[]).includes(o.option));
+  const sold = offered.filter((o) => !(INCLUDED_ON_EVERY_JOB as readonly ServiceOption[]).includes(o.option));
+  if (await isTenantsRepair(scope, version.jobId))
+    return sold.filter((o) => !(TENANT_REPAIR_INCLUDED as readonly ServiceOption[]).includes(o.option));
+  const picker = await tenantPickerTerms(scope, version);
+  return sold.flatMap((o) => {
+    if (o.option !== 'tenant_liaison') return [o];
+    if (!picker) return [];
+    return [
+      {
+        ...o,
+        label: TENANT_PICKER_LABEL,
+        summary: TENANT_PICKER_SUMMARY,
+        ...(picker.free ? { fixedPence: 0, percentBps: 0, free: picker.free } : {}),
+      },
+    ];
+  });
+}
+
+/**
+ * What tenant liaison is: the tenant's day picker. The meaning is the code's, so these words
+ * replace the ones a version froze before it.
+ */
+const TENANT_PICKER_LABEL = 'Your tenant picks the day';
+const TENANT_PICKER_SUMMARY =
+  'We text your tenant a link with no price on it. They can move your visit to any weekday within three days, and are told the day and when we arrive.';
+
+/**
+ * Whether the day picker is on offer for this version's job, and whether it costs this landlord
+ * nothing. It is offered only on a landlord's own job at a home on their record: nobody else has a
+ * tenant to give a day to. It is free on a home of their running plan, and on the first job of a
+ * landlord who has not yet paid for it on another job (the trial); otherwise the option's own price.
+ */
+async function tenantPickerTerms(
+  scope: BusinessScope,
+  version: Pick<QuoteVersionView, 'jobId'>,
+): Promise<{ free: 'plan' | 'first_job' | null } | null> {
+  if (!(await landlordOwnJobOf(scope, version.jobId))) return null;
+  const { jobs, landlords, quoteLines, quoteVersions, quotes, checkouts } = schema;
+  const [job] = await scope.tx
+    .select({
+      customerPartyId: jobs.customerPartyId,
+      propertyId: jobs.propertyId,
+      landlordId: landlords.id,
+    })
+    .from(jobs)
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, jobs.businessId), eq(landlords.partyId, jobs.customerPartyId)),
+    )
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)));
+  if (!job) return null;
+  if (job.propertyId && (await activePlanHomeIds(scope, job.landlordId)).includes(job.propertyId))
+    return { free: 'plan' };
+  // A choice that was never paid for does not use the trial up.
+  const [used] = await scope.tx
+    .select({ id: quoteLines.id })
+    .from(quoteLines)
+    .innerJoin(
+      quoteVersions,
+      and(
+        eq(quoteVersions.businessId, quoteLines.businessId),
+        eq(quoteVersions.id, quoteLines.quoteVersionId),
+      ),
+    )
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+    .innerJoin(
+      checkouts,
+      and(
+        eq(checkouts.businessId, jobs.businessId),
+        eq(checkouts.jobId, jobs.id),
+        eq(checkouts.status, 'paid'),
+      ),
+    )
+    .where(
+      and(
+        eq(quoteLines.businessId, scope.businessId),
+        eq(quoteLines.lineKey, serviceOptionLineKey('tenant_liaison')),
+        eq(jobs.customerPartyId, job.customerPartyId),
+        ne(jobs.id, version.jobId),
+      ),
+    )
+    .limit(1);
+  return { free: used ? null : 'first_job' };
 }
 
 /**

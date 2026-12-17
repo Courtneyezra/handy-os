@@ -15,6 +15,7 @@ import { Address } from './Address';
 
 const REFUSED: Readonly<Record<string, string>> = {
   joining_closed: 'Joining is not open yet.',
+  managers_only: 'The plan without visits is for property managers.',
   agreement_changed: 'The terms have changed since you opened this page. Reload it and read them again.',
   cards_unavailable: 'Cards cannot be saved just now. Try again later.',
 };
@@ -22,6 +23,9 @@ const saidOf = (error: unknown): string =>
   REFUSED[refusalOf(error) ?? ''] ?? 'That was not saved. Check your connection and try again.';
 
 const homesWords = (count: number) => `${count} ${count === 1 ? 'home' : 'homes'}`;
+
+const priceWords = (home: MyPlan['homes'][number]) =>
+  `${pounds(home.monthlyPence)} a month${home.letRooms ? ` for ${home.letRooms} let rooms` : ''}`;
 
 /** The way to the payment provider's page, where the card is saved and anything owed is paid. */
 function useCardPage() {
@@ -60,7 +64,7 @@ function Agreement() {
 
 function Offer({ plan }: { plan: MyPlan }) {
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <h2>{pounds(plan.monthlyFeePence)} a month for each home</h2>
       <ul className="hs-mine-points">
         {LANDLORD_AGREEMENT.sections
@@ -70,8 +74,9 @@ function Offer({ plan }: { plan: MyPlan }) {
           ))}
       </ul>
       <p className="hs-mine-sub">
-        VAT included, for at least {LANDLORD_PLAN.minimumMonths} months. Repairs each have their own price. We
-        do no gas work.
+        VAT included, for at least {LANDLORD_PLAN.minimumMonths} months. A house let room by room pays{' '}
+        {pounds(LANDLORD_PLAN.roomFeePence)} more a month for each let room after the first, and a home keeps
+        the price it joined at. Repairs each have their own price. We do no gas work.
       </p>
     </Card>
   );
@@ -81,13 +86,20 @@ function Join({ plan }: { plan: MyPlan }) {
   const join = usePost('myPlanJoin', {}, ['myPlan']);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [agreed, setAgreed] = useState(false);
+  const [noVisits, setNoVisits] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const chosen = plan.homes.filter((home) => !left.has(home.propertyId));
-  const free = Math.min(chosen.filter((home) => !home.freeMonthUsed).length, plan.foundingHomesLeft);
+  const cheaper = plan.monthlyFeePence - (plan.noVisitsFeePence ?? plan.monthlyFeePence);
+  const priceOf = (home: { monthlyPence: number }) => home.monthlyPence - (noVisits ? cheaper : 0);
+  const freeHomes = chosen.filter((home) => !home.freeMonthUsed).slice(0, plan.foundingHomesLeft);
+  const free = freeHomes.length;
+  const today =
+    chosen.reduce((sum, home) => sum + priceOf(home), 0) -
+    freeHomes.reduce((sum, home) => sum + priceOf(home), 0);
   if (!plan.open) return <p role="status">Joining is not open yet. We will tell you when you can join.</p>;
   if (!plan.homes.length) return <p role="status">Add a home under Homes, then you can join.</p>;
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <form
         className="hs-stack"
         noValidate
@@ -99,7 +111,11 @@ function Join({ plan }: { plan: MyPlan }) {
           if (!agreed) return setSaid('Tick the box to agree to the terms.');
           setSaid(null);
           join.mutate(
-            { agreementVersion: plan.agreementVersion, propertyIds: chosen.map((home) => home.propertyId) },
+            {
+              agreementVersion: plan.agreementVersion,
+              propertyIds: chosen.map((home) => home.propertyId),
+              ...(noVisits ? { visits: false } : {}),
+            },
             {
               onSuccess: ({ url }) => window.location.assign(url),
               onError: (error) => setSaid(saidOf(error)),
@@ -123,26 +139,43 @@ function Join({ plan }: { plan: MyPlan }) {
                   })
                 }
               />
-              <span>
-                <Address address={home.address} />
+              <span className="hs-mine-rowtext">
+                <span>
+                  <Address address={home.address} />
+                </span>
+                <span className="hs-mine-sub">{priceWords({ ...home, monthlyPence: priceOf(home) })}</span>
               </span>
             </label>
           ))}
         </fieldset>
+        {plan.noVisitsFeePence !== null && (
+          <fieldset className="hs-mine-choices">
+            <legend>For property managers</legend>
+            <label className="hs-mine-choice">
+              <input type="radio" name="visits" checked={!noVisits} onChange={() => setNoVisits(false)} />
+              <span>The plan with two planned visits a year, {pounds(plan.monthlyFeePence)} a home</span>
+            </label>
+            <label className="hs-mine-choice">
+              <input type="radio" name="visits" checked={noVisits} onChange={() => setNoVisits(true)} />
+              <span>
+                The manager plan without visits, {pounds(plan.noVisitsFeePence)} a home. No visits are booked
+                for its homes.
+              </span>
+            </label>
+          </fieldset>
+        )}
         <Agreement />
         <label className="hs-mine-choice">
           <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
           <span>I agree to these terms</span>
         </label>
         {free > 0 && (
-          <p className="hs-mine-day">
+          <p>
             {free === 1 ? 'One home has' : `${free} homes have`} their first month free, taken a month from
             now; {free === 1 ? 'its' : 'their'} first visit is booked once that month is paid.
           </p>
         )}
-        <p className="hs-mine-day">
-          {pounds((chosen.length - free) * plan.monthlyFeePence)} today, then each month
-        </p>
+        <p className="hs-cday">{pounds(today)} today, then each month</p>
         <Button variant="hy" type="submit" busy={join.isPending}>
           Save my card and pay
         </Button>
@@ -156,7 +189,7 @@ function Joining({ plan }: { plan: MyPlan }) {
   const card = useCardPage();
   const cancel = usePost('myPlanLeave', {}, ['myPlan']);
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <h2>Your plan has not started</h2>
       <p>
         {homesWords(plan.homes.filter((home) => home.onPlan).length)}. Your plan starts once your card is
@@ -177,7 +210,7 @@ function Owed({ plan }: { plan: MyPlan }) {
   const card = useCardPage();
   const owed = plan.owed!;
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <p className="hs-mine-due">{pounds(owed.pence)} has not gone through</p>
       <p>
         {owed.state === 'retrying' && owed.nextTryOn
@@ -202,7 +235,7 @@ function Owed({ plan }: { plan: MyPlan }) {
 function Money({ plan }: { plan: MyPlan }) {
   const card = useCardPage();
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <p>
         <Chip tone="g">On the plan</Chip>
       </p>
@@ -228,14 +261,18 @@ function PlanHomes({ plan }: { plan: MyPlan }) {
   const change = usePost('myPlanHome', {}, ['myPlan', 'myLandlord']);
   const pressed = (change.variables as { propertyId?: string } | undefined)?.propertyId;
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <h2>Your homes on the plan</h2>
       <ul aria-label="Homes on the plan">
         {plan.homes.map((home) => (
           <li key={home.propertyId} className="hs-mine-row">
             <span>
-              <Address address={home.address} />
-              <span className="hs-mine-sub">{home.onPlan ? 'On the plan' : 'Not on the plan'}</span>
+              <span>
+                <Address address={home.address} />
+              </span>
+              <span className="hs-mine-sub">
+                {home.onPlan ? `On the plan, ${priceWords(home)}` : 'Not on the plan'}
+              </span>
             </span>
             <Button
               variant="line"
@@ -279,7 +316,7 @@ function Limits({ plan }: { plan: MyPlan }) {
     </label>
   );
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <h2>Booking without asking you</h2>
       <form
         className="hs-stack"
@@ -320,7 +357,7 @@ function Leaving({ plan }: { plan: MyPlan }) {
   const said = leave.error ? <p role="status">{saidOf(leave.error)}</p> : null;
   if (plan.endsOn)
     return (
-      <Card className="hs-stack hs-mine-card">
+      <Card className="hs-stack">
         <h2>Your plan ends on {dateWords(plan.endsOn)}</h2>
         <Button variant="line" busy={leave.isPending} onClick={() => leave.mutate({ leave: false })}>
           Stay on the plan
@@ -337,7 +374,7 @@ function Leaving({ plan }: { plan: MyPlan }) {
       </Button>
     );
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <h2>Leave the plan?</h2>
       <p>
         {would.refundPence
@@ -362,7 +399,7 @@ function Leaving({ plan }: { plan: MyPlan }) {
 function Payments({ plan }: { plan: MyPlan }) {
   if (!plan.payments.length) return null;
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <h2>Your payments</h2>
       <ul aria-label="Payments">
         {plan.payments.map((payment, index) => (

@@ -14,7 +14,8 @@ import { renderLanding } from './pages/landing';
 import { renderLandlordOffer } from './pages/landlord-offer';
 import { renderNotFound } from './pages/not-found';
 import { renderPrivacy } from './pages/privacy';
-import { siteRoutes } from './routes';
+import { siteRoutes, VARIANTS_FOLDER } from './routes';
+import type { WebsitePageTest } from '@handy-os/contracts';
 import { content } from './seo/content';
 import { renderLlmsFullTxt, renderLlmsTxt } from './seo/llms';
 import { renderJobSuburb, renderServiceCity, renderSitemapXml } from './seo/render';
@@ -30,7 +31,16 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
     files.set(path === '' ? 'index.html' : `${path}/index.html`, html);
   };
 
+  // A tested page is built twice. The standard page is the page at its address; the price-first page is
+  // a file under `_v/`, which the web service sends in its place to a visitor it placed in a running test.
+  const tested: Record<string, WebsitePageTest> = {};
+  const variant = (test: WebsitePageTest, path: string, html: string): void => {
+    tested[`/${path}`] = test;
+    files.set(`${VARIANTS_FOLDER}/price-first/${path === '' ? 'index.html' : `${path}/index.html`}`, html);
+  };
+
   page('', await renderHome());
+  variant('home', '', await renderHome('price-first'));
   page('privacy', renderPrivacy());
   for (const landing of [businesses, cleaning, seasonalGuide]) page(landing.path, renderLanding(landing));
   // The offer page is at its own address for referrals, and the old address serves the same page.
@@ -68,16 +78,21 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
     );
 
   const landings = await renderCityLandings();
-  for (const { path, html } of landings.pages) page(path, html);
+  for (const { path, html, priceFirst } of landings.pages) {
+    page(path, html);
+    variant('city', path, priceFirst);
+  }
   for (const [path, body] of landings.files) files.set(path, body);
 
   for (const city of content.listCities()) {
     if (!PUBLISHED_TRADES.has(city.slug)) continue;
     for (const service of content.listServices()) {
-      page(
+      const indexable = isTradePublished(city.slug, service.slug);
+      page(`${city.slug}/${service.slug}`, renderServiceCity(city.slug, service.slug, { indexable }).html);
+      variant(
+        'service',
         `${city.slug}/${service.slug}`,
-        renderServiceCity(city.slug, service.slug, { indexable: isTradePublished(city.slug, service.slug) })
-          .html,
+        renderServiceCity(city.slug, service.slug, { indexable, version: 'price-first' }).html,
       );
       for (const suburb of content.getSuburbs(city.slug))
         page(
@@ -90,12 +105,12 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
   files.set('sitemap.xml', renderSitemapXml(PUBLISHED_TRADES, { includeSuburbs: ROLLOUT.T3_INDEXABLE }));
   files.set(
     'robots.txt',
-    `User-agent: *\n${site().indexable ? 'Allow: /' : 'Disallow: /'}\n\nSitemap: ${site().origin}/sitemap.xml\n`,
+    `User-agent: *\n${site().indexable ? `Allow: /\nDisallow: /${VARIANTS_FOLDER}/` : 'Disallow: /'}\n\nSitemap: ${site().origin}/sitemap.xml\n`,
   );
   files.set('llms.txt', renderLlmsTxt(PUBLISHED_TRADES));
   files.set('llms-full.txt', renderLlmsFullTxt(PUBLISHED_TRADES));
   files.set('logo.svg', LOGO_SVG);
   files.set('404.html', renderNotFound());
-  files.set('_routes.json', JSON.stringify(siteRoutes(), null, 2));
+  files.set('_routes.json', JSON.stringify(siteRoutes(tested), null, 2));
   return files;
 }

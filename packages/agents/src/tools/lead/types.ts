@@ -110,6 +110,12 @@ export interface LeadQuoteRef {
    */
   link?: QuoteLinkState;
   /**
+   * The name the quote page greets and the invoice prints when it is not the customer's own
+   * (`payerNameOfJob`, @handy-os/identity); absent when it is theirs. `locked` is why no name can
+   * change now: the invoice has been issued.
+   */
+  nameOnQuote?: { name: string; locked?: boolean };
+  /**
    * What became of a change to the work the customer made on this turn, once the quote was re-priced
    * for it: `unchanged` the price stands and the link is open as it was; `updated` there is a new
    * price and her updated quote goes to her as this turn's reply. `confirm`: she asked about a
@@ -147,8 +153,12 @@ export type LeadChannel = 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
 
 /** The case as the lead agent reads it on one turn. */
 export interface LeadCase {
+  /** How formally the customer writes: the case's stored reading, from the extraction pass; absent reads neutral. */
+  writingStyle?: 'casual' | 'neutral' | 'formal';
   presentation?: PresentationDirectives;
   presentationQuestion?: string;
+  /** The customer sits in the standard version of the tailoring test: replies are not matched to how they write. */
+  standardVersion?: true;
   /**
    * The case already says whose place the job is at (`whosePlaceSaid` in @handy-os/desk): the
    * postcode ask then carries no invitation to say it. Absent reads as not said.
@@ -438,6 +448,8 @@ export interface LeadPorts {
   readPresentation?(input: {
     signals: { kind: string; quote: string; confidence: number; evidence_message: number }[];
     picture: PictureStatement[];
+    /** How formally they write and the typed message it rests on; kept on the case as a read label. */
+    style?: { style: 'casual' | 'neutral' | 'formal'; message: number };
   }): Promise<PresentationDirectives> | PresentationDirectives;
 
   serviceArea?(postcode: string): Promise<boolean>;
@@ -486,6 +498,15 @@ export interface LeadPorts {
     issueId?: string;
     alone?: boolean;
   }): Promise<void>;
+  /**
+   * Puts a name that is not the customer's own on the job's quote and invoice (`setPayerName`,
+   * @handy-os/identity), which refuses after the invoice is issued, on a tenant's repair and for a
+   * word that is not a name. Absent, no name can be put on a quote.
+   */
+  nameQuote?(input: {
+    name: string;
+    organisation: boolean;
+  }): Promise<{ ok: true; changed: boolean } | { ok: false; reason: string }>;
   transitionStage?(to: JobStage): Promise<void>;
   /** The small changes a landlord can make to their own record (./landlord-changes.ts). */
   landlordChanges?: LandlordChangePorts;

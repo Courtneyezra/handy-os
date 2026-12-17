@@ -1,5 +1,11 @@
 import { jobsNamed } from '../job-coverage';
-import { presentationOf, nextPictureQuestion, whosePlaceSaid } from '@handy-os/desk';
+import {
+  inStandardVersion,
+  presentationOf,
+  nextPictureQuestion,
+  whosePlaceSaid,
+  writingStyleOf,
+} from '@handy-os/desk';
 /**
  * The desk's conversation record as the lead agent reads it, and the agent's brief written back.
  *
@@ -424,6 +430,8 @@ export function leadCaseOf(
   return {
     caseId: file.id,
     presentation: presentationOf(file),
+    writingStyle: writingStyleOf(file),
+    ...(inStandardVersion(file) ? { standardVersion: true as const } : {}),
     presentationQuestion: nextPictureQuestion(file) ?? undefined,
     whosePlaceSaid: whosePlaceSaid(file),
     // A job at a home they let is not their repair as a tenant, whatever else they rent.

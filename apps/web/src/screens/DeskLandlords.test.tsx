@@ -2,8 +2,9 @@
 /**
  * Ben's Landlords view. The intent is change 1 of the approved landlord plan (homes): rows show a
  * landlord's homes, open repairs and when Ben last spoke to them, with those to ring marked; Ben adds
- * a landlord, and a tenant who moves out is recorded. Everyone here is invented, on Ofcom's drama
- * numbers.
+ * a landlord, and a tenant who moves out is recorded. And piece 3 of the approved plan (HAO-895): a
+ * strip of how far landlords have come, "each number filters the list below to those landlords, and a
+ * second row splits them by tag". Everyone here is invented, on Ofcom's drama numbers.
  */
 import type { LandlordView } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -51,6 +52,13 @@ const row = {
   openRepairs: 2,
   lastSpokeAt: null,
   ring: view.ring,
+  from: null as string | null,
+  sent: false,
+  confirmed: false,
+  joined: false,
+  paidMonth: false,
+  foundingHomes: 0,
+  foundingPaying: 0,
 };
 const base = {
   ...answer('me', meAs('operator')),
@@ -87,6 +95,63 @@ describe('the landlords', () => {
     expect(
       within(screen.getByRole('navigation', { name: 'Desk views' })).getByRole('link', { name: 'Landlords' }),
     ).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('counts each step towards a paid month, and filters the list by a number and a tag', async () => {
+    const landlord = (n: number, name: string, with_: Partial<typeof row>) => ({
+      ...row,
+      landlordId: `00000000-0000-4000-8000-00000000094${n}`,
+      name,
+      homes: 0,
+      ...with_,
+    });
+    renderApp({
+      at: '/desk/landlords',
+      answers: {
+        ...base,
+        ...answer('deskLandlords', {
+          landlords: [
+            landlord(1, 'Asha Example', { from: 'ben', sent: true }),
+            landlord(2, 'Ravi Example', { from: 'empo', sent: true, confirmed: true, homes: 1 }),
+            landlord(3, 'Mira Example', {
+              from: 'ben',
+              homes: 3,
+              joined: true,
+              paidMonth: true,
+              foundingHomes: 3,
+              foundingPaying: 2,
+            }),
+          ],
+        }),
+      },
+    });
+    const strip = await screen.findByRole('region', { name: 'Proof scoreboard' });
+    const names = () => [...document.querySelectorAll('.dtm-title')].map((node) => node.textContent).sort();
+    const number = (label: RegExp) => within(strip).getByRole('button', { name: label });
+    const tags = () =>
+      within(within(strip).getByRole('group', { name: 'By tag' }))
+        .getAllByRole('button')
+        .map((button) => button.textContent);
+
+    expect(number(/Sent the form/)).toHaveTextContent('2');
+    expect(number(/Confirmed number/)).toHaveTextContent('1');
+    expect(number(/Added a home/)).toHaveTextContent('2');
+    expect(number(/Joined the plan/)).toHaveTextContent('1');
+    expect(number(/Paid a full month/)).toHaveTextContent('1');
+    expect(number(/Founding homes/)).toHaveTextContent('3 of 50');
+    expect(number(/Founding homes/)).toHaveTextContent('2 paying a full month');
+
+    await userEvent.click(number(/Added a home/));
+    expect(names()).toEqual(['Mira Example', 'Ravi Example']);
+    expect(tags()).toEqual(['All 2', 'ben 1', 'empo 1']);
+
+    await userEvent.click(within(strip).getByRole('button', { name: 'ben 1' }));
+    expect(names()).toEqual(['Mira Example']);
+    expect(number(/Sent the form/)).toHaveTextContent('1');
+
+    // The same number again lets the step go and keeps the tag.
+    await userEvent.click(number(/Added a home/));
+    expect(names()).toEqual(['Asha Example', 'Mira Example']);
   });
 
   it('adds a landlord from the button and opens their page', async () => {
@@ -126,6 +191,12 @@ describe('the landlords', () => {
     expect(posted()).toEqual([]);
     await userEvent.click(within(tenants).getByRole('button', { name: 'Yes, Sam Example has moved out' }));
     await waitFor(() => expect(posted()).toEqual([`/v1/desk/tenancies/${TENANCY}/move-out`]));
+  });
+
+  it('opens a home’s record from the landlord’s home', async () => {
+    const { path } = renderApp({ at: `/desk/landlords/${LANDLORD}`, answers: base });
+    await userEvent.click(await screen.findByRole('link', { name: 'Open the home record' }));
+    await waitFor(() => expect(path()).toBe(`/desk/homes/${HOME}`));
   });
 
   // Piece 4 of the approved landlord offer plan: the home's access notes show in its file, which Ben edits.

@@ -18,6 +18,7 @@
  */
 import {
   CustomerTimeframe,
+  guaranteeLedBy,
   isUuid,
   PresentationDirectives,
   quotePagePresentationOf,
@@ -29,6 +30,7 @@ import { jobInvolves, appendEvent, DuplicateEventError, schema, type BusinessSco
 import { isWiderUrgency } from '@handy-os/domain';
 import { repairLandlordStands } from '@handy-os/identity';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
+import { placementFor } from './tailoring';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
 import { contextReadPayload, type CustomerContextBlock } from './customer-context';
 import { EXTRAS_AFTER_PAYMENT_FOR, EXTRAS_FOR, GUARANTEE_FOR, pictureOf } from './customer-picture';
@@ -143,6 +145,11 @@ export interface NewCaseFile {
 export async function createCaseFile(scope: BusinessScope, opened: NewCaseFile): Promise<StoredCaseFile> {
   const { file } = opened;
   if (!isUuid(file.id)) throw new TypeError('a stored conversation is a row: its id must be a uuid');
+  // A landlord's account conversation is no piece of work to tailor.
+  if (!file.tailoring && !file.landlordAccount) {
+    const placed = await placementFor(scope, { partyId: opened.partyId, openedAt: new Date(file.openedAt) });
+    if (placed) file.tailoring = placed;
+  }
   await scope.tx.insert(caseFiles).values({
     id: file.id,
     businessId: scope.businessId,
@@ -228,7 +235,12 @@ export async function saveQuotePresentation(
     type: 'case.presentation_selected',
     actor: by,
     subjectId: file.id,
-    payload: { pictureVersion: receipt.pictureVersion, receiptId: receipt.id, purpose: receipt.purpose },
+    payload: {
+      pictureVersion: receipt.pictureVersion,
+      receiptId: receipt.id,
+      purpose: receipt.purpose,
+      ...(receipt.tailoring ? { tailoring: receipt.tailoring, saidCue: receipt.saidCue ?? false } : {}),
+    },
     idempotencyKey: `case.presentation_selected:${file.id}:${receipt.id}:${receipt.pictureVersion}:quote:${receipt.quoteVersionId}`,
     partyId: held.partyId,
     ...(held.jobId ? { jobId: held.jobId } : {}),
@@ -241,7 +253,8 @@ export async function saveQuotePresentation(
  * what was learned since changes nothing here. `versionIds` is the version, then the versions it was
  * made from, nearest first: an edit or a reissue has no directives of its own and keeps its source's.
  * Standard where none were kept. On a tenant's repair that the home's landlord or property manager
- * is to pay for, the Handy Guarantee and the extras' order are the ones for them, whatever was kept. Only
+ * is to pay for, the Handy Guarantee and the extras' order are the ones for them, whatever was kept, with the promise a
+ * kept worry asks about (done properly, turning up) still led first. Only
  * `quotePagePresentationOf`'s fields leave: no evidence id, no picture fact, none of the customer's
  * words.
  */
@@ -273,7 +286,7 @@ export async function quotePagePresentation(
   return {
     ...shown,
     fears,
-    guaranteeOrder: [...guaranteeOrder],
+    guaranteeOrder: guaranteeLedBy(guaranteeOrder, shown.concernAnswers),
     extrasOrder: [...EXTRAS_FOR[payer]],
     extrasAfterPayment: [...EXTRAS_AFTER_PAYMENT_FOR[payer]],
   };
@@ -323,6 +336,15 @@ export async function saveCaseFile(
     .for('update');
   if (!current || current.revision !== held.revision) throw new CaseFileConflictError(file.id);
   restoreQuotePresentations(file, stored(current).file);
+  // The tenant of a repair is known only once the job names them, so the mark is made here, on any save.
+  if (file.tailoring && !file.tailoring.excluded && held.jobId) {
+    const [job] = await scope.tx
+      .select({ tenantPartyId: jobs.tenantPartyId })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, held.jobId)));
+    if (job?.tenantPartyId && job.tenantPartyId === held.partyId)
+      file.tailoring = { ...file.tailoring, excluded: true };
+  }
   releaseOvertakenFailures(file, about.now ?? new Date());
   const revision = held.revision + 1;
   const open = !isClosed(file.stage);
@@ -388,7 +410,12 @@ export async function saveCaseFile(
       type: 'case.presentation_selected',
       actor: about.by,
       subjectId: file.id,
-      payload: { pictureVersion: receipt.pictureVersion, receiptId: receipt.id, purpose: receipt.purpose },
+      payload: {
+        pictureVersion: receipt.pictureVersion,
+        receiptId: receipt.id,
+        purpose: receipt.purpose,
+        ...(receipt.tailoring ? { tailoring: receipt.tailoring, saidCue: receipt.saidCue ?? false } : {}),
+      },
       idempotencyKey: `case.presentation_selected:${file.id}:${receipt.id}:${receipt.pictureVersion}`,
       partyId: held.partyId,
       ...(held.jobId ? { jobId: held.jobId } : {}),

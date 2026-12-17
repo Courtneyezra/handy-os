@@ -281,7 +281,7 @@ export function JobSlide({
         <p className="fj-quote-brand">
           <img src={handyMark} alt="" />
           <b>{first ? `${first}'s job` : 'Your job'}</b>
-          <span>
+          <span data-kind={kind}>
             {[CARD_LABELS[kind], picks.priority && 'Priority', picks.urgent && 'urgent']
               .filter(Boolean)
               .join(' · ')}

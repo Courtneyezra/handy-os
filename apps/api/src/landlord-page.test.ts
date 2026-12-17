@@ -20,6 +20,7 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   INVITATION_CLAIM_PATH,
+  partyActor,
   systemActor,
   quotePagePath,
   type ApiResponse,
@@ -43,6 +44,7 @@ import {
 } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
+import { setUpkeepScoreEnabled } from '@handy-os/orchestration';
 import { addTestJob } from '@handy-os/orchestration/testing';
 import { approveOrEditQuote, createQuoteLink, deliverApprovedQuote } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
@@ -582,6 +584,7 @@ describe('the rental database pack', () => {
     await ok(
       call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
         bedrooms: 3,
+        letRooms: null,
         dwellingType: 'Terraced house',
         noGas: false,
       }),
@@ -603,6 +606,7 @@ describe('the rental database pack', () => {
     await ok(
       call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
         bedrooms: 3,
+        letRooms: null,
         dwellingType: 'Terraced house',
         noGas: true,
       }),
@@ -611,6 +615,7 @@ describe('the rental database pack', () => {
     await ok(
       call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
         bedrooms: 3,
+        letRooms: null,
         dwellingType: 'Terraced house',
         noGas: false,
       }),
@@ -643,6 +648,7 @@ describe('the rental database pack', () => {
     expect((await myPage()).homes.find((home) => home.propertyId === notOnPlan)!.rental).toBeNull();
     const refused = await call('priya', 'POST', path('myHomeSetFacts', { propertyId: notOnPlan }), {
       bedrooms: 2,
+      letRooms: null,
       dwellingType: null,
       noGas: false,
     });
@@ -651,12 +657,29 @@ describe('the rental database pack', () => {
     expect((await call('priya', 'GET', path('myHomeRecord', { propertyId: notOnPlan }))).status).toBe(404);
   });
 
+  it('keeps the rooms a landlord says are let on their own, and refuses a single let room', async () => {
+    const facts = (letRooms: number | null) => ({
+      bedrooms: 5,
+      letRooms,
+      dwellingType: null,
+      noGas: false,
+    });
+    await ok(call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), facts(5)));
+    expect((await myPage()).homes.find((home) => home.propertyId === priya.ash)!.letRooms).toBe(5);
+    expect(
+      (await call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), facts(1))).status,
+    ).toBe(400);
+    await ok(call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), facts(null)));
+    expect((await myPage()).homes.find((home) => home.propertyId === priya.ash)!.letRooms).toBeNull();
+  });
+
   it("is closed to another landlord's home", async () => {
     expect(await fileOwn(robin.home, { kind: 'electrical', dueOn: '2030-06-01' })).toBe(404);
     expect(
       (
         await call('priya', 'POST', path('myHomeSetFacts', { propertyId: robin.home }), {
           bedrooms: 2,
+          letRooms: null,
           dwellingType: null,
           noGas: false,
         })
@@ -675,14 +698,15 @@ describe('the rental database pack', () => {
       (
         await call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), {
           bedrooms: 99,
+          letRooms: null,
           dwellingType: null,
           noGas: false,
         })
       ).status,
     ).toBe(400);
     for (const facts of [
-      { bedrooms: -1, dwellingType: null, noGas: false },
-      { bedrooms: 2, dwellingType: 'Castle', noGas: false },
+      { bedrooms: -1, letRooms: null, dwellingType: null, noGas: false },
+      { bedrooms: 2, letRooms: null, dwellingType: 'Castle', noGas: false },
     ])
       expect(
         (await call('priya', 'POST', path('myHomeSetFacts', { propertyId: priya.ash }), facts)).status,
@@ -790,5 +814,68 @@ describe('the rental database pack', () => {
     const [filed, update] = queued.rows;
     expect([filed?.notice, update?.notice]).toEqual(['filed', 'update_due']);
     expect(new Date(update!.run_at).getTime() - new Date(filed!.run_at).getTime()).toBe(21 * 86_400_000);
+  });
+});
+
+/**
+ * The captain's pick for piece 5 of the landlord offer plan: the tenant's upkeep score, 1 to 5, is shown
+ * to the landlord, off until the business switches it on. The finished visit is written as a row, since
+ * the visit's own journey is the handyman's (home-visits.test.ts).
+ */
+describe('the tenant’s upkeep on a landlord’s page', () => {
+  const lastVisit = async () => (await myPage()).visits.find((visit) => visit.propertyId === priya.ash)!.last;
+  const switchTo = (on: boolean) =>
+    scoped((scope) => setUpkeepScoreEnabled(scope, on, systemActor('landlord-page-test')));
+
+  it('is shown while the score is switched on, hidden while it is off, and kept through both', async () => {
+    await scoped(async (scope) => {
+      const [visit] = await scope.tx
+        .select({ id: schema.homeVisits.id })
+        .from(schema.homeVisits)
+        .where(
+          and(
+            eq(schema.homeVisits.businessId, scope.businessId),
+            eq(schema.homeVisits.propertyId, priya.ash),
+          ),
+        );
+      await scope.tx
+        .update(schema.homeVisits)
+        .set({
+          status: 'done',
+          day: '2026-12-01',
+          slot: 'am',
+          contractorPartyId: business.parties.contractor,
+          bookedBy: partyActor(business.parties.operator),
+          bookedAt: NOW,
+          bookingNo: 1,
+          startedAt: NOW,
+          finishedAt: NOW,
+          finishedBy: business.parties.contractor,
+          upkeepScore: 4,
+        })
+        .where(and(eq(schema.homeVisits.businessId, scope.businessId), eq(schema.homeVisits.id, visit!.id)));
+      await appendEvent(scope, {
+        type: 'home_visit.finished',
+        actor: BY,
+        subjectId: visit!.id,
+        payload: { payPence: 6000 },
+        idempotencyKey: `landlord-page:visit-finished:${visit!.id}`,
+      });
+    });
+    // A business starts with the score off: the landlord sees the visit and no score.
+    expect(await lastVisit()).toMatchObject({ upkeep: null });
+    await switchTo(true);
+    expect(await lastVisit()).toMatchObject({ upkeep: 4 });
+    await switchTo(false);
+    expect(await lastVisit()).toMatchObject({ upkeep: null });
+    // Hidden, not deleted: switched on again, the same score is read back.
+    await switchTo(true);
+    expect(await lastVisit()).toMatchObject({ upkeep: 4 });
+    expect(
+      await t.admin('select upkeep_score from home_visits where business_id = $1 and property_id = $2', [
+        business.businessId,
+        priya.ash,
+      ]),
+    ).toEqual([{ upkeep_score: 4 }]);
   });
 });

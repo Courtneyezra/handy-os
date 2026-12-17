@@ -142,6 +142,7 @@ export {
   planHomeVisit,
   planHomeVisits,
   unbookHomeVisit,
+  clearVisitUpkeep,
   type HomeVisitDay,
   type HomeVisitRow,
 } from './home-visits';
@@ -216,6 +217,8 @@ export {
 } from './week-nudge';
 export {
   arrivalWords,
+  visitArrivalWords,
+  arrivalWindowWords,
   BOOKING_CONFIRMATION_RETRY_DELAY_MS,
   bookedVisit,
   JOB_NOTICE_CHANNEL,

@@ -207,6 +207,8 @@ export async function joinedPlan(
     foundingHomes?: number;
     /** The version the landlord agrees to; the current one unless a test joins under an earlier one. */
     agreementVersion?: number;
+    /** False joins the manager plan without visits. */
+    visits?: boolean;
   },
 ): Promise<{ planId: string; provider: FakePaymentProvider }> {
   const provider = input.provider ?? createFakePaymentProvider({ now: () => input.at });
@@ -219,6 +221,7 @@ export async function joinedPlan(
       now: input.at,
       agreement: { version: input.agreementVersion ?? LANDLORD_AGREEMENT.version, approvedOn: '2026-01-01' },
       ...(input.foundingHomes === undefined ? {} : { foundingHomes: input.foundingHomes }),
+      ...(input.visits === undefined ? {} : { visits: input.visits }),
     }),
   );
   const money = { db, context, provider };

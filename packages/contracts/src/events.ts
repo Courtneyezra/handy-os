@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import { COPY_NAMES, type CopyName } from './image-variants';
+import { TouchPayload } from './touch';
 import {
   AGENT_TOOLS,
   AUTONOMY_CHANGE_CAUSES,
@@ -65,6 +66,7 @@ import {
   SENDER_CHANNELS,
   SKU_KINDS,
   MATERIAL_SUPPLIERS,
+  SUPPLIER_ORDER_WITHDRAWALS,
   MATERIAL_GROUPS,
   MATERIAL_IMPORT_SOURCES,
   TRAVEL_TIME_SOURCES,
@@ -111,6 +113,7 @@ import {
 } from './exceptions';
 import { KB_ENTRY_STATUSES, KB_FACT_CHECKS, KB_SIGNERS, KB_TOPICS } from './knowledge-base';
 import { ContextMarkedPayload, ContextReadPayload } from './customer-context';
+import { TailoringVersion } from './tailoring';
 import { LEAD_STATES } from './lead-agent';
 import { CARD_DECLINE_REASONS, QuotePageInteractionPayload } from './quote-express';
 import { LANDLORD_PLAN_END_REASONS } from './landlord-plan';
@@ -221,10 +224,14 @@ export const DOMAIN_TABLES = [
   'home_visits',
   'home_visit_checks',
   'landlord_plans',
+  'landlord_recaps',
   'landlord_plan_homes',
   'landlord_charges',
   'notes',
   'spam_tags',
+  'merchant_branches',
+  'supplier_orders',
+  'supplier_order_lines',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -325,6 +332,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ recorded: z.boolean() }),
   },
+  /** The party's first touch: the page and campaign tags of the contact that first carried any. Once per party. */
+  'party.first_touch_recorded': { subject: 'parties', version: 1, payload: TouchPayload },
   'party.created': {
     subject: 'parties',
     version: 1,
@@ -393,6 +402,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, kind: z.enum(LANDLORD_KINDS) }),
   },
+  /** The landlord page's `from` tag was kept on the landlord's row, which holds it. */
+  'landlord.tag_kept': { subject: 'landlords', version: 1, payload: none },
   /** A new private link for the landlord; the one before it no longer opens. */
   'landlord.link_issued': { subject: 'landlords', version: 1, payload: none },
   'landlord.link_revoked': { subject: 'landlords', version: 1, payload: none },
@@ -545,6 +556,37 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ visitId: id, state: z.enum(HOME_CHECK_STATES) }),
   },
+  /** The handyman filmed a room: the clip is on the check and Handy is to read it. */
+  'home_visit_check.video_added': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id }),
+  },
+  /** Handy's reading of the room's clip is on the check, for the handyman to confirm or change. */
+  'home_visit_check.drafted': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, items: z.number().int().min(0) }),
+  },
+  /** The handyman confirmed Handy's reading of the room as it stands, with `items` added to the home's file. */
+  'home_visit_check.draft_confirmed': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, items: z.number().int().min(0) }),
+  },
+  /** The score was taken off the visit when an erasure reached it. */
+  'home_visit.upkeep_cleared': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({}),
+  },
+  /** How well the tenant looked after the home, as the handyman scored it for the landlord. */
+  'home_visit.upkeep_scored': {
+    subject: 'home_visits',
+    version: 1,
+    // The score is personal data about a tenant: it stays in home_visits.upkeep_score, never in the record.
+    payload: z.strictObject({}),
+  },
   /** Something that needs more than the visit includes became a repair job to be priced. */
   'home_visit_check.repair_opened': {
     subject: 'home_visit_checks',
@@ -558,11 +600,18 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ objectiveId: id, stage: z.enum(JOB_STAGES) }),
   },
   'job.customer_timeframe_recorded': { subject: 'jobs', version: 1, payload: none },
+  /** The job took its customer's first touch. Once per job. */
+  'job.touch_tagged': { subject: 'jobs', version: 1, payload: TouchPayload },
   /** The job came from a seasonal offer: its key and how the desk learned it. One per job. */
   'job.offer_tagged': {
     subject: 'jobs',
     version: 1,
     payload: z.strictObject({ offerKey: z.string().min(1), source: z.enum(['form', 'whatsapp', 'lead']) }),
+  },
+  'landlord_recap.issued': {
+    subject: 'landlord_recaps',
+    version: 1,
+    payload: z.strictObject({ planId: id }),
   },
   'landlord_plan.started': {
     subject: 'landlord_plans',
@@ -697,6 +746,15 @@ export const EVENT_REGISTRY = {
     subject: 'jobs',
     version: 1,
     payload: z.strictObject({ step: z.enum(PROGRESS_STEPS) }),
+  },
+  /**
+   * He gave back a job he had set off for or arrived at. His last tap, the step here, no longer
+   * stands: whoever takes the job next taps on my way and arrived for himself.
+   */
+  'job.progress_cleared': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ step: z.enum(['on_my_way', 'arrived']) }),
   },
   /**
    * He said he is running late. `round` counts his reports that day: a customer is told once for
@@ -1112,6 +1170,10 @@ export const EVENT_REGISTRY = {
       pictureVersion: z.number().int().nonnegative(),
       receiptId: z.string(),
       purpose: z.enum(['reply', 'quote']),
+      /** The version the customer was placed in; absent for one placed before the test began. */
+      tailoring: TailoringVersion.optional(),
+      /** Whether the desk held a said cue (whose property, urgency, price focus or a worry) at the time. */
+      saidCue: z.boolean().optional(),
     }),
   },
   'case.context_read': {
@@ -1950,6 +2012,44 @@ export const EVENT_REGISTRY = {
       skipped: z.number().int().min(0),
     }),
   },
+  /** Ben added a merchant's branch, or changed where it is or when it opens. */
+  'merchant_branch.added': {
+    subject: 'merchant_branches',
+    version: 1,
+    payload: z.strictObject({ merchant: z.enum(MATERIAL_SUPPLIERS) }),
+  },
+  'merchant_branch.changed': {
+    subject: 'merchant_branches',
+    version: 1,
+    payload: z.strictObject({ merchant: z.enum(MATERIAL_SUPPLIERS), active: z.boolean() }),
+  },
+  /**
+   * A job's parts for one merchant were listed for the day and lead that hold it: counts and pence
+   * only, before VAT. `allowancePence` is what the quote allowed for the same parts. Nothing is
+   * issued, bought or posted.
+   */
+  'supplier_order.prepared': {
+    subject: 'supplier_orders',
+    version: 1,
+    payload: z.strictObject({
+      merchant: z.enum(MATERIAL_SUPPLIERS),
+      quoteVersionId: id,
+      branchId: id.nullable(),
+      lines: z.number().int().min(1),
+      costPence: pence,
+      allowancePence: pence,
+    }),
+  },
+  'supplier_order.line_added': {
+    subject: 'supplier_order_lines',
+    version: 1,
+    payload: z.strictObject({ orderId: id, quantity: z.number().int().min(1), unitCostPence: pence }),
+  },
+  'supplier_order.withdrawn': {
+    subject: 'supplier_orders',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(SUPPLIER_ORDER_WITHDRAWALS) }),
+  },
   'pricing.fact_confirmed': {
     subject: 'jobs',
     version: 1,
@@ -2205,7 +2305,8 @@ export const EVENT_REGISTRY = {
   /**
    * A line the customer kept, priced again as if the lines kept were the whole quote, when the
    * customer answered the lines: its adjustment (the job's rules' share, the time block among them)
-   * moved; its labour and materials did not.
+   * moved, and so did its labour when the visit's minimum was shared differently over the lines kept;
+   * its materials did not. The labour figures are absent on events written before the visit minimum.
    */
   'quote.line_kept_repriced': {
     subject: 'quote_lines',
@@ -2214,6 +2315,8 @@ export const EVENT_REGISTRY = {
       quoteVersionId: id,
       fromAdjustmentPence: z.number().int(),
       toAdjustmentPence: z.number().int(),
+      fromLabourPence: z.number().int().optional(),
+      toLabourPence: z.number().int().optional(),
       keptLines: z.number().int().min(1),
     }),
   },

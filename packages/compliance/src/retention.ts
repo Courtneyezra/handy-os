@@ -60,6 +60,7 @@ const DOCUMENT_KINDS_BY_RETENTION: ReadonlyArray<[RetentionKind, readonly Docume
   ['transcript', ['voice_note_transcript']],
   ['customer_media', ['customer_photo', 'customer_video']],
   ['conversation', ['email_attachment']],
+  ['visit_video', ['visit_video']],
 ];
 
 export interface RetentionReport {

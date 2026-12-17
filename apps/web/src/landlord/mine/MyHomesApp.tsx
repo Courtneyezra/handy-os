@@ -1,9 +1,9 @@
 /**
- * The landlord's page, signed in or on their private link: Home, Repairs, Homes and Plan, in the customer look. It draws its own
- * frame outside the staff shell: a navy bar and tabs that stay on screen (at the foot of a phone, in a
- * side menu on a laptop), and an account menu.
+ * The landlord's page, signed in or on their private link: Home, Repairs, Homes and Plan, in the
+ * customer look. Its tabs stay on screen (at the foot of a phone, in the bar from 600px), with an
+ * account menu beside them.
  */
-import { OutlineIcon, Wordmark } from '@handy-os/ui';
+import { CustomerPage, OutlineIcon } from '@handy-os/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, refusalOf, usePost, useRoute } from '../../api/hooks';
@@ -20,7 +20,6 @@ import { Plan } from './Plan';
 import { Home } from './Home';
 import { Repair, Repairs, REPAIRS_PATH, HOME_PATH } from './Repairs';
 import { Visits } from './Visits';
-import './mine.css';
 
 const TABS = [
   {
@@ -165,12 +164,7 @@ export function MyHomesApp({
   else if (location === `${HOME_PATH}/visits`) page = <Visits view={view} />;
   else if (tab === `${HOME_PATH}/homes`)
     page = <Homes view={view} added={added} onAdded={(id) => setAdded((held) => new Set(held).add(id))} />;
-  else if (tab === `${HOME_PATH}/plan`)
-    page = (
-      <div className="hs-mine-cols">
-        <Plan />
-      </div>
-    );
+  else if (tab === `${HOME_PATH}/plan`) page = <Plan />;
   else if (tab === REPAIRS_PATH) page = <Repairs view={view} />;
   else page = <Home view={view} />;
 
@@ -198,19 +192,32 @@ export function MyHomesApp({
     );
 
   return (
-    <div className="hs hs-cust hs-mine hs-mine-app">
-      <div className="hs-mine-side">
-        <header className="hs-mine-top">
-          {jobId || homeId ? (
-            <Link className="hs-mine-backlink" href={jobId ? REPAIRS_PATH : `${HOME_PATH}/homes`}>
-              <OutlineIcon>
-                <path d="M15 5l-7 7 7 7" />
-              </OutlineIcon>
-              {jobId ? 'Repairs' : 'Homes'}
-            </Link>
-          ) : (
-            <Wordmark />
-          )}
+    <CustomerPage
+      className="hs-mine-app"
+      bar={
+        <>
+          <nav aria-label="Your homes" className="hs-mine-tabs">
+            {TABS.map((each) => {
+              const count = counts[each.href] ?? 0;
+              return (
+                <Link
+                  key={each.href}
+                  href={each.href}
+                  className="hs-mine-tab"
+                  aria-current={tab === each.href ? 'page' : undefined}
+                >
+                  <OutlineIcon>{each.icon}</OutlineIcon>
+                  <span>{each.label}</span>
+                  {count > 0 && (
+                    <span className="hs-mine-count">
+                      {count}
+                      <span className="hs-sr"> need you</span>
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
           <button
             type="button"
             className="hs-mine-account"
@@ -221,60 +228,38 @@ export function MyHomesApp({
             <span className="hs-mine-avatar" aria-hidden="true">
               {view ? initials(view.name) : ''}
             </span>
-            <span className="hs-mine-who">
-              {view ? (
-                <>
-                  <b>{view.name}</b>
-                  <small>
-                    {homes} {homes === 1 ? 'home' : 'homes'}
-                  </small>
-                </>
-              ) : (
-                'Your account'
-              )}
+            <span className="hs-sr">
+              {view ? `${view.name}, ${homes} ${homes === 1 ? 'home' : 'homes'}` : 'Your account'}
             </span>
           </button>
-        </header>
-        <nav aria-label="Your homes" className="hs-mine-tabs">
-          {TABS.map((each) => {
-            const count = counts[each.href] ?? 0;
-            return (
-              <Link
-                key={each.href}
-                href={each.href}
-                className="hs-mine-tab"
-                aria-current={tab === each.href ? 'page' : undefined}
-              >
-                <OutlineIcon>{each.icon}</OutlineIcon>
-                <span>{each.label}</span>
-                {count > 0 && (
-                  <span className="hs-mine-count">
-                    {count}
-                    <span className="hs-sr"> need you</span>
-                  </span>
-                )}
-              </Link>
-            );
-          })}
-        </nav>
-        {menu && (
-          <AccountMenu
-            name={view?.name ?? ''}
-            homes={homes}
-            whatsapp={view?.whatsapp ?? null}
-            signOutWords={privatePage ? 'Close my page on this device' : 'Sign out'}
-            onSignOut={onSignOut}
-            onClose={() => setMenu(false)}
-          />
-        )}
-      </div>
-      <main className="hs-mine-main">
-        {title && <h1 className="hs-mine-title">{title}</h1>}
-        <div className="hs-body hs-landlord">
-          {page}
-          {privatePage && <p className="hs-tiny hs-mut">{PRIVATE_WORDS}</p>}
-        </div>
-      </main>
-    </div>
+          {menu && (
+            <AccountMenu
+              name={view?.name ?? ''}
+              homes={homes}
+              whatsapp={view?.whatsapp ?? null}
+              signOutWords={privatePage ? 'Close my page on this device' : 'Sign out'}
+              onSignOut={onSignOut}
+              onClose={() => setMenu(false)}
+            />
+          )}
+        </>
+      }
+      lead={
+        <>
+          {(jobId || homeId) && (
+            <Link className="hs-mine-backlink" href={jobId ? REPAIRS_PATH : `${HOME_PATH}/homes`}>
+              <OutlineIcon>
+                <path d="M15 5l-7 7 7 7" />
+              </OutlineIcon>
+              {jobId ? 'Repairs' : 'Homes'}
+            </Link>
+          )}
+          {title && <h1 className="hs-mine-title">{title}</h1>}
+        </>
+      }
+    >
+      {page}
+      {privatePage && <p className="hs-tiny hs-mut">{PRIVATE_WORDS}</p>}
+    </CustomerPage>
   );
 }

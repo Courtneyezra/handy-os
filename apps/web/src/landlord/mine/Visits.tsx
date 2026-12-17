@@ -36,10 +36,11 @@ export function BookVisit({ visit, book, dueSaid }: { visit: MyVisit; book: Book
 export function Visit({ visit, book }: { visit: MyVisit; book: Book }) {
   const { open, last } = visit;
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       {last && (
         <p>
           <Chip tone="s">Visited {instantDate(last.finishedAt)}</Chip>
+          {last.upkeep !== null && <Chip tone="a">Upkeep {last.upkeep} of 5</Chip>}
         </p>
       )}
       <h2>

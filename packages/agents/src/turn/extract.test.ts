@@ -609,7 +609,7 @@ describe('the extraction in the turn', () => {
     expect(result.effects).toContainEqual({ kind: 'transition', to: 'ready', autonomy: 'auto' });
   });
 
-  it('records nothing on a turn that escalated: the extraction beside the loop is set aside', async () => {
+  it('records nothing on a turn that escalated: the extraction read before the loop is set aside', async () => {
     const c = tapCase({ thread: thread(['customer', 'I want to complain about the unfinished work']) });
     const client = new FakeModelClient({
       lead: ({ messages }) =>
@@ -640,7 +640,7 @@ describe('the extraction in the turn', () => {
     });
     expect(result.toolCalls.map((call) => call.name)).toEqual(['escalate', 'send_message']);
     expect(result.effects.map((effect) => effect.kind)).toEqual(['escalate', 'reply']);
-    // The pass ran beside the loop, and its call is on the turn's record for its cost.
+    // The pass ran before the loop, and its call is on the turn's record for its cost.
     expect(result.calls.map((call) => call.role)).toEqual(['lead', 'lead', 'specialist']);
   });
 });

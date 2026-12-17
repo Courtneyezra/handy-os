@@ -8,8 +8,11 @@ import { z } from 'zod';
 import { DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import {
   DOCUMENT_DURABILITIES,
+  HOME_VISIT_VIDEO_MAX_BYTES,
+  HOME_VISIT_VIDEO_TYPES,
   HOME_CHECK_KINDS,
   HOME_CHECK_STATES,
+  HOME_PLACE_KINDS,
   HOME_VISIT_SLOTS,
   HOME_VISIT_STATUSES,
 } from './vocabulary';
@@ -18,6 +21,46 @@ const id = z.uuid();
 const at = z.iso.datetime();
 const day = z.iso.date();
 const slot = z.enum(HOME_VISIT_SLOTS);
+
+/** What a narrated clip of one room gave: its state, a note, how it is kept and the things in it. */
+export const RoomReading = z.object({
+  /** A fix is the handyman's to record, so a reading is only good, needs work or not here. */
+  state: z.enum(['good', 'needs_work', 'not_here']),
+  note: z.string().max(1000),
+  /** How well the room is looked after, 1 to 5, or null when the clip shows too little to say. */
+  upkeep: z.number().int().min(1).max(5).nullable(),
+  /** Things the room showed that belong in the home's inventory. */
+  items: z
+    .array(
+      z.object({
+        item: z.string().trim().min(1).max(80),
+        make: z.string().trim().max(60),
+        model: z.string().trim().max(60),
+        year: z.number().int().min(1900).max(2100).nullable(),
+      }),
+    )
+    .max(8),
+  /** Where the clip says the stopcock, meters, fuse box, boiler and the like are, for the home's file. */
+  places: z
+    .array(
+      z.object({
+        kind: z.enum(HOME_PLACE_KINDS),
+        where: z.string().trim().min(1).max(300),
+        note: z.string().trim().max(300),
+      }),
+    )
+    .max(HOME_PLACE_KINDS.length),
+});
+export type RoomReading = z.infer<typeof RoomReading>;
+
+/** Handy's reading of a room's clip: for the handyman to confirm, never written to the checklist unasked. */
+export const RoomDraft = RoomReading.extend({
+  /** The clip this was read from; a newer clip leaves it behind. */
+  videoId: id,
+  /** What was said on the clip, word for word, kept with a find as the record it was priced from. */
+  said: z.string().max(6000),
+});
+export type RoomDraft = z.infer<typeof RoomDraft>;
 
 /**
  * Why a visit command was refused (422):
@@ -31,6 +74,10 @@ const slot = z.enum(HOME_VISIT_SLOTS);
  *   photo_missing       a photo that was named is not uploaded
  *   not_finished        something on the checklist is still missing
  *   name_missing        a room with no name, or one the checklist has already
+ *   video_missing       a clip that was named is not uploaded, or is not of this visit
+ *   no_draft            the room has no reading of its clip to confirm, or it is of an older clip
+ *   no_tenant           the home has no tenant to score
+ *   upkeep_off          the business has not switched the upkeep score on
  */
 export const HOME_VISIT_REFUSALS = [
   'day_taken',
@@ -42,6 +89,10 @@ export const HOME_VISIT_REFUSALS = [
   'photo_missing',
   'not_finished',
   'name_missing',
+  'video_missing',
+  'no_draft',
+  'no_tenant',
+  'upkeep_off',
 ] as const;
 export type HomeVisitRefusal = (typeof HOME_VISIT_REFUSALS)[number];
 
@@ -123,6 +174,9 @@ export const VisitCheck = z.object({
   photo: VisitPhoto,
   before: VisitPhoto,
   after: VisitPhoto,
+  /** The room's clip, and Handy's reading of it once it has one. */
+  video: VisitPhoto,
+  draft: RoomDraft.nullable(),
 });
 export type VisitCheck = z.infer<typeof VisitCheck>;
 
@@ -144,6 +198,13 @@ export const HandymanVisitView = z.object({
   fixMinutesUsed: z.number().int().nonnegative(),
   fixMinutesIncluded: z.number().int().positive(),
   checks: z.array(VisitCheck),
+  /** The tenant's upkeep for the landlord: the score set, or the one Handy suggests from the clips. Null in a home nobody lives in. */
+  upkeep: z.object({
+    /** Whether the business has switched the score on: until it has, nothing is set, suggested or shown. */
+    enabled: z.boolean(),
+    score: z.number().int().min(1).max(5).nullable(),
+    suggested: z.number().int().min(1).max(5).nullable(),
+  }),
   missing: z.array(z.object({ checkId: id, name: z.string(), needs: z.array(z.enum(VISIT_GAPS)) })),
   /** What the landlord asked for in this visit's hour of fixes, and whether he has done it. */
   wishes: z.array(z.object({ issueId: id, title: z.string(), done: z.boolean() })),
@@ -171,6 +232,22 @@ export const VisitPhotoRequest = z.strictObject({
 });
 export type VisitPhotoRequest = z.infer<typeof VisitPhotoRequest>;
 
+/** A room's clip: a phone video no longer than a minute and 20 MiB, narrated. */
+export const VisitVideoRequest = z.strictObject({
+  contentType: z.string(),
+  byteLength: z.number().int().positive().max(HOME_VISIT_VIDEO_MAX_BYTES),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type VisitVideoRequest = z.infer<typeof VisitVideoRequest>;
+export const isVisitVideoType = (type: string) =>
+  HOME_VISIT_VIDEO_TYPES.some((allowed) => allowed === type.toLowerCase().split(';')[0]!.trim());
+
+/** Confirms Handy's reading of a room as it stands: the handyman changes a room by answering it himself. */
+export const ConfirmRoomDraftRequest = z.strictObject({});
+
+export const SetUpkeepRequest = z.strictObject({ score: z.number().int().min(1).max(5) });
+export type SetUpkeepRequest = z.infer<typeof SetUpkeepRequest>;
+
 export const VisitPhotoStored = z.object({
   documentId: id,
   durability: z.enum(DOCUMENT_DURABILITIES),
@@ -197,8 +274,12 @@ export const VisitReportView = z.object({
       state: z.enum(HOME_CHECK_STATES),
       note: z.string(),
       photos: z.array(z.object({ of: z.enum(['photo', 'before', 'after']), url: z.string() })),
+      /** The clip of the room, when the handyman filmed it. */
+      video: z.string().nullable(),
     }),
   ),
+  /** How well the tenant looked after the home, 1 to 5. For the landlord only; null when nobody lives there or it was not scored. */
+  upkeep: z.number().int().min(1).max(5).nullable(),
 });
 export type VisitReportView = z.infer<typeof VisitReportView>;
 
@@ -254,6 +335,41 @@ export const HOME_VISIT_ROUTES = {
     method: 'POST',
     anyOf: work,
     response: VisitPhotoStored,
+  },
+  handymanVisitVideo: {
+    path: '/v1/handyman/visits/:visitId/videos',
+    method: 'POST',
+    anyOf: work,
+    body: VisitVideoRequest,
+    response: VisitPhotoUploadResult,
+  },
+  handymanVisitVideoStored: {
+    path: '/v1/handyman/visits/:visitId/videos/:documentId',
+    method: 'POST',
+    anyOf: work,
+    response: VisitPhotoStored,
+  },
+  handymanVisitCheckVideo: {
+    path: '/v1/handyman/visits/:visitId/checks/:checkId/video',
+    method: 'POST',
+    anyOf: work,
+    // A still of the clip, taken on the phone, is the room's photo and the photo of each item filed from it.
+    body: z.strictObject({ videoId: id, stillId: id.optional() }),
+    response: VisitDoneView,
+  },
+  handymanVisitConfirmRoom: {
+    path: '/v1/handyman/visits/:visitId/checks/:checkId/confirm',
+    method: 'POST',
+    anyOf: work,
+    body: ConfirmRoomDraftRequest,
+    response: VisitDoneView,
+  },
+  handymanVisitUpkeep: {
+    path: '/v1/handyman/visits/:visitId/upkeep',
+    method: 'POST',
+    anyOf: work,
+    body: SetUpkeepRequest,
+    response: VisitDoneView,
   },
   handymanVisitFinish: {
     path: '/v1/handyman/visits/:visitId/finish',

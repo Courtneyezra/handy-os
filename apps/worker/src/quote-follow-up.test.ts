@@ -46,6 +46,7 @@ import {
 import { createCaseFile, holdItem, missingFor, recordCustomerPicture, takeThread } from '@handy-os/desk';
 import { FakeModelClient, type ModelClient } from '@handy-os/agents';
 import { openConversation } from '@handy-os/desk/testing';
+import { PresentationDirectives } from '@handy-os/contracts';
 import { addIdentifier, recordOptOut } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { assignByOperator } from '@handy-os/orchestration';
@@ -746,6 +747,188 @@ describe('a quote sent by text', () => {
       `Hi there, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}`,
     ]);
     expect(asked.calls).toEqual([]);
+  });
+});
+
+describe('the standard version of the tailoring test (HAO-1096 Part 1)', () => {
+  const scripted = () =>
+    new FakeModelClient({
+      specialist: () => ({ text: "Hi Alex, anything unclear? Just reply here and we'll help." }),
+    });
+  /** The customer's conversation kept as the desk keeps it, with the version they were placed in. */
+  const place = async (customer: { partyId: string; jobId: string }, version: 'tailored' | 'standard') => {
+    const [conversation] = await t.admin<{ id: string }>(
+      'select id from conversations where business_id = $1 and party_id = $2',
+      [business.businessId, customer.partyId],
+    );
+    const { file } = openConversation(
+      { personId: customer.partyId, text: 'Can you fix a dripping tap?' },
+      { newId: () => randomUUID(), now },
+    );
+    file.tailoring = { version, at: now().toISOString() };
+    await withBusiness(t.db, business, (scope) =>
+      createCaseFile(scope, {
+        file,
+        conversationId: conversation!.id,
+        partyId: customer.partyId,
+        jobId: customer.jobId,
+        by: systemActor('test'),
+      }),
+    );
+  };
+
+  it('sends the founder’s fixed words and never asks the writer', async () => {
+    const asked = scripted();
+    writer = asked;
+    const customer = await quotedCustomer();
+    await place(customer, 'standard');
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    // The third message is the day-3 template, the same in both versions.
+    expect(
+      customer
+        .heard()
+        .slice(0, 2)
+        .map((m) => m.body.split('\n')[0]),
+    ).toEqual([
+      "Hi Alex, just checking your quote came through OK. It's all on the link, and you can book it there.",
+      "Morning Alex, your quote's still there whenever you're ready. Just reply if you need us.",
+    ]);
+    expect(asked.calls).toEqual([]);
+  });
+
+  it('goes at the same times as for a tailored customer, whose words the writer does write', async () => {
+    const asked = scripted();
+    writer = asked;
+    const sentAfterQuote = async (version: 'tailored' | 'standard') => {
+      const customer = await quotedCustomer();
+      await place(customer, version);
+      await configureReminder(true);
+      await runUntil(at(customer.day, '12:00', 6));
+      await configureReminder(false);
+      const quotedAt = at(customer.day, '10:00').getTime();
+      return {
+        steps: (await followedUp(customer)).map((row) => [row.step, row.at.getTime() - quotedAt]),
+        words: customer
+          .heard()
+          .slice(0, 2)
+          .map((m) => m.body.split('\n')[0]),
+      };
+    };
+    const standard = await sentAfterQuote('standard');
+    expect(asked.calls).toEqual([]);
+    const tailored = await sentAfterQuote('tailored');
+    expect(asked.calls.length).toBeGreaterThan(0);
+    expect(tailored.steps).toEqual(standard.steps);
+    expect(tailored.words).toEqual([
+      "Hi Alex, anything unclear? Just reply here and we'll help.",
+      "Hi Alex, anything unclear? Just reply here and we'll help.",
+    ]);
+  });
+});
+
+// Intent: card-e63af4b7-cue-plan part 3 - a stated cue is said once in chat: the quote message carries
+// it, and the first reminder says it in its own words only where the message could not.
+describe('a stated cue across the quote message and the first reminder (HAO-1096 Part 3)', () => {
+  const REFUND = 'Your quote shows what happens if we ever have to cancel.';
+  const scripted = () =>
+    new FakeModelClient({
+      specialist: () => ({ text: "Hi Alex, anything unclear? Just reply here and we'll help." }),
+    });
+  /** Keeps the version's quote directives as the desk keeps them, with the customer's worry that we may cancel. */
+  const askedAboutCancelling = async (partyId: string, jobId: string, versionId: string) => {
+    const [conversation] = await t.admin<{ id: string }>(
+      'select id from conversations where business_id = $1 and party_id = $2',
+      [business.businessId, partyId],
+    );
+    const { file } = openConversation(
+      { personId: partyId, text: 'Can you fix a dripping tap?' },
+      { newId: () => randomUUID(), now },
+    );
+    file.tailoring = { version: 'tailored', at: now().toISOString() };
+    file.context = {
+      signals: [],
+      reading: null,
+      marks: [],
+      presentations: [
+        {
+          id: 'presentation:test',
+          purpose: 'quote',
+          sourceTurnId: null,
+          pictureVersion: 1,
+          quoteVersionId: versionId,
+          at: now().toISOString(),
+          directives: PresentationDirectives.parse({
+            version: 1,
+            pictureVersion: 1,
+            leadWith: 'standard',
+            detail: 'standard',
+            tone: 'plain',
+            channel: 'current',
+            showProof: [],
+            concernAnswers: ['reliability'],
+            payerNote: 'none',
+            evidenceIds: [],
+          }),
+        },
+      ],
+    };
+    await withBusiness(t.db, business, (scope) =>
+      createCaseFile(scope, {
+        file,
+        conversationId: conversation!.id,
+        partyId,
+        jobId,
+        by: systemActor('test'),
+      }),
+    );
+  };
+  const withCue = async (compose: Parameters<typeof deliver>[1]) => {
+    const customer = await quotedCustomer({
+      compose,
+      approve: async (partyId) => {
+        const quote = await approvedQuote(partyId);
+        await askedAboutCancelling(partyId, quote.jobId, quote.versionId);
+        return quote;
+      },
+    });
+    return customer;
+  };
+  const asksForCue = (calls: { user: string }[]) =>
+    calls.map((call) => JSON.parse(call.user).alsoSayInAFewWords as string | undefined);
+
+  it('says it in the message once, and the first reminder does not say it again', async () => {
+    const asked = scripted();
+    writer = asked;
+    const customer = await withCue(async (facts) =>
+      [`Hi Alex 👋`, facts.cueLine, `👉 See your quote: ${facts.link}`, 'Handy Services'].join('\n\n'),
+    );
+    expect(
+      providers.messaging.sent.filter((m) => m.to === customer.phone).some((m) => m.body.includes(REFUND)),
+    ).toBe(true);
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect(asked.calls.length).toBeGreaterThan(0);
+    expect(asksForCue(asked.calls)).toEqual(asked.calls.map(() => undefined));
+  });
+
+  it('has the first reminder say it, in its own words, when the message was the short fixed one', async () => {
+    const asked = scripted();
+    writer = asked;
+    const customer = await withCue(async () => {
+      throw new Error('no composed message');
+    });
+    expect(
+      providers.messaging.sent.filter((m) => m.to === customer.phone).some((m) => m.body.includes(REFUND)),
+    ).toBe(false);
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    const [first, second] = asksForCue(asked.calls);
+    expect(first).toContain('if we ever have to cancel');
+    expect(second).toBeUndefined();
   });
 });
 

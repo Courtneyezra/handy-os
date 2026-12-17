@@ -1,12 +1,16 @@
 import { z } from 'zod';
 import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
+import { TouchClaim } from './touch';
+import { WEBSITE_PAGE_TESTS, WEBSITE_PAGE_VERSIONS, WebsiteTestEntry } from './website-tests';
+import { CustomerCharacterView } from './customer-character';
 import {
   PRESENTATION_PROOF,
   QuotePagePresentation,
   ServiceOptionSet,
   standardQuotePresentation,
 } from './customer-picture';
+import { ARRIVAL_WINDOW_STARTS } from './arrival';
 import { MeasuringAgentEdit, MeasuringAgentView } from './measuring-agent';
 import { CustomerPriceEdit, CustomerPriceView } from './customer-price';
 import {
@@ -75,7 +79,8 @@ import { HomeFileView } from './api-home-file';
 import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
 import { LANDLORD_PLAN_ROUTES } from './landlord-plan';
 import { GAS_CARD_ROUTES } from './api-gas-card';
-import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
+import { DeskSupplierOrders, MerchantBranchesView, MerchantBranchSave, PartsByMerchant } from './api-parts';
+import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES, TenantAtHome } from './api-picks';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -632,6 +637,33 @@ export type MoveJobResult = z.infer<typeof MoveJobResult>;
 export const MOVE_JOB_REFUSALS = ['not_booked', 'offer_open', 'not_paid_online'] as const;
 export type MoveJobRefusal = (typeof MOVE_JOB_REFUSALS)[number];
 
+/**
+ * What cancelling a job did with the money (the Handy Guarantee: if we cancel, the customer gets back
+ * what they paid). `refunded`: the payment provider confirmed it. `on_your_list`: it did not, so a
+ * refund card for what is left is on Ben's list. `already_refunded`: earlier refunds had given back
+ * everything paid. `nothing_paid`: nothing was ever paid.
+ */
+export const CANCEL_JOB_REFUNDS = ['refunded', 'on_your_list', 'already_refunded', 'nothing_paid'] as const;
+export type CancelJobRefund = (typeof CANCEL_JOB_REFUNDS)[number];
+export const CancelJobResult = z.object({
+  jobId: id,
+  refund: z.enum(CANCEL_JOB_REFUNDS),
+  /** What the payment provider confirmed it gave back now: nothing while the refund is on Ben's list. */
+  refundPence: pence,
+});
+export type CancelJobResult = z.infer<typeof CancelJobResult>;
+
+/** Why a cancel was refused (409): the work has started, or the job is already over. */
+export const CANCEL_JOB_REFUSALS = ['not_cancellable'] as const;
+export type CancelJobRefusal = (typeof CANCEL_JOB_REFUSALS)[number];
+
+/**
+ * Whether the desk may cancel the job now: `refundPence` is what the customer would be given back,
+ * what they paid less `refundedPence`, which earlier refunds gave back already.
+ */
+export const JobCancelView = z.object({ refundPence: pence, refundedPence: pence });
+export type JobCancelView = z.infer<typeof JobCancelView>;
+
 /** A part the extra work is priced with: its name, how many and who supplies it. Never what it costs. */
 const ExtraWorkPart = z.object({
   name: z.string(),
@@ -712,7 +744,8 @@ export type HandymanAgreedWork = z.infer<typeof HandymanAgreedWork>;
 
 /**
  * The quote and the money on a job as the desk's opened job states them. `quote` is the version
- * standing on the job's scope, drafted or sent; `leftPence` is null until there is an invoice.
+ * standing on the job's scope, drafted or sent; `leftPence` is null until there is an invoice, and
+ * nothing once the job is cancelled.
  */
 export const JobDeskFacts = z.object({
   quote: z
@@ -733,6 +766,10 @@ export const JobDeskFacts = z.object({
   paidPence: z.number().int(),
   refundedPence: z.number().int().nonnegative(),
   leftPence: z.number().int().nullable(),
+  /** Where the job is, so its address opens the home record; null while the job has no home on file. */
+  home: z.object({ propertyId: id, address: z.string() }).nullable().optional(),
+  /** The parts listed by merchant, with their cost before VAT beside the quote's allowance. */
+  supplierOrders: DeskSupplierOrders.optional(),
 });
 export type JobDeskFacts = z.infer<typeof JobDeskFacts>;
 
@@ -796,6 +833,8 @@ export const JobSheet = z.object({
   extraWork: JobSheetExtraWork.optional(),
   /** For the job's lead alone, once there is a quote the customer has agreed or been given. */
   agreed: HandymanAgreedWork.optional(),
+  /** For the job's lead alone: where to collect the parts, by merchant. Never a cost. */
+  parts: z.array(PartsByMerchant).optional(),
   /** Where things are in the home and what is in it. With `visit`: the desk, and the handyman once the job is his. */
   homeFile: HomeFileView.optional(),
   /** The later visits accepted extra work was given. Shown with `progress`; absent when there is none. */
@@ -834,6 +873,11 @@ export const JobSheet = z.object({
   putRight: z.object({ words: z.string() }).optional(),
   /** The booked place and any move of it. Staff only; absent for a handyman, null when nothing is booked. */
   booking: JobBookingView.nullable().optional(),
+  /**
+   * Whether the desk may cancel the job now: paid or booked, and before the work starts. Staff only;
+   * absent for a handyman, null when it cannot be cancelled.
+   */
+  cancel: JobCancelView.nullable().optional(),
   /** Staff only; absent for a handyman. */
   desk: JobDeskFacts.optional(),
   /**
@@ -991,7 +1035,10 @@ export const ComplaintException = z.object({
   refundedPence: z.number().int().nonnegative(),
   /** Why the provider did not confirm the last refund tried on it. */
   refundFailed: reasonWord.optional(),
-  /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
+  /**
+   * A refund out with the provider whose answer is not known, one it may still confirm or one asked
+   * whose answer never came: a retry is for this amount, on this card, and nothing closes it.
+   */
   pendingPence: z.number().int().nonnegative().optional(),
 });
 export type ComplaintException = z.infer<typeof ComplaintException>;
@@ -1004,8 +1051,13 @@ export const RefundException = z.object({
   reason: reasonWord.optional(),
   /** Why the provider did not confirm the last refund tried on it. */
   refundFailed: reasonWord.optional(),
-  /** A refund the provider may still confirm: a retry is for this amount, on this card, and nothing closes it. */
+  /**
+   * A refund out with the provider whose answer is not known, one it may still confirm or one asked
+   * whose answer never came: a retry is for this amount, on this card, and nothing closes it.
+   */
   pendingPence: z.number().int().nonnegative().optional(),
+  /** We cancelled the job: the Handy Guarantee gives back what was paid, so it is refunded, never refused. */
+  guarantee: z.literal(true).optional(),
 });
 export type RefundException = z.infer<typeof RefundException>;
 
@@ -1013,6 +1065,10 @@ export const UnallocatedPaymentException = z.object({
   ...exception,
   kind: z.literal('unallocated_payment'),
   amountPence: z.number().int().nonnegative(),
+  /** Paid for a version of the quote whose scope has changed since: the scope needs checking. */
+  needsScopeReview: z.literal(true).optional(),
+  /** A refund gave back all the money held on the job, so only the scope check is left to do. */
+  returned: z.literal(true).optional(),
 });
 export type UnallocatedPaymentException = z.infer<typeof UnallocatedPaymentException>;
 
@@ -1319,7 +1375,10 @@ export const exceptionTitle = (item: ExceptionItem): string | undefined =>
  */
 export const ExceptionsView = z.object({
   items: z.array(ExceptionItem),
-  /** What Ben may refund on a job without the founder: the business's refund limit. */
+  /**
+   * What Ben may choose to refund on a job without the founder: the business's refund limit. A refund
+   * the Handy Guarantee owes because the desk cancelled the job is outside it.
+   */
   refundLimitPence: z.number().int().nonnegative().optional(),
   runningFine: z.number().int().nonnegative().optional(),
   leads: z
@@ -1556,6 +1615,8 @@ export const DeskCustomerView = z.object({
       stage: z.enum(JOB_STAGES),
       createdAt: at,
       address: z.string().nullable(),
+      /** The home record the address opens; null where the job has no home on file. */
+      propertyId: id.nullable(),
       bookedDay: z.iso.date().nullable(),
       handyman: z.string().nullable(),
       /** What they paid for the job comes to. Null until they have, and on a job someone else pays for. */
@@ -1564,6 +1625,8 @@ export const DeskCustomerView = z.object({
   ),
   /** What they owe across their open invoices, and what they have paid in all. */
   money: z.object({ owedPence: z.number().int(), paidPence: z.number().int() }),
+  /** The tool character and level Ben's card shows; display only. Absent on an older response. */
+  character: CustomerCharacterView.optional(),
   /** Set while they have asked us to stop contacting them. */
   stopContact: z.object({ since: at, scopes: z.array(z.enum(CONSENT_SCOPES)).min(1) }).nullable(),
   /** How their first message or call reached us, and when. */
@@ -1954,8 +2017,20 @@ export type FounderMonth = z.infer<typeof FounderMonth>;
  * which counts checkouts opened with each way; the record holds ids and closed words only.
  */
 export const BOOKINGS_WINDOW_DAYS = 90;
-/** `offer` groups by the seasonal offer a job came from (its name), or `No offer`. */
-export const BOOKING_DIMENSIONS = ['property', 'urgency', 'priceFocus', 'area', 'channel', 'offer'] as const;
+/**
+ * `offer` groups by the seasonal offer a job came from (its name), or `No offer`. `worries` groups by
+ * each worry the desk read from what the customer wrote (`none` when it read none): a customer with
+ * two worries is counted in both groups, so its groups add up to more than the jobs opened.
+ */
+export const BOOKING_DIMENSIONS = [
+  'property',
+  'urgency',
+  'priceFocus',
+  'worries',
+  'area',
+  'channel',
+  'offer',
+] as const;
 const BookedShare = z.object({
   opened: z.number().int().nonnegative(),
   booked: z.number().int().nonnegative(),
@@ -1963,6 +2038,71 @@ const BookedShare = z.object({
   low: z.number().min(0).max(1).nullable(),
   high: z.number().min(0).max(1).nullable(),
 });
+/**
+ * Today's tailoring against the standard version (HAO-1096): quoted customers placed in each version,
+ * and how many booked, counted from the moment the test began, not over the 90-day window above.
+ */
+const TailoredAgainstStandardGroup = BookedShare.extend({
+  /** Customers who opened their quote link. */
+  quoteOpened: z.number().int().nonnegative(),
+  /** Customers who tapped Book. */
+  bookTapped: z.number().int().nonnegative(),
+  /** Customers who wrote back within a day of the quote going out. */
+  wroteBack: z.number().int().nonnegative(),
+});
+export const TailoredAgainstStandard = z.object({
+  /** Whether new customers are being placed now. */
+  enabled: z.boolean(),
+  /** When the test was first switched on; null while it never has been. */
+  since: z.iso.datetime().nullable(),
+  standardPercent: z.number().int().min(0).max(100),
+  /** Every period over which the share held, oldest first; each counts the customers placed in it. */
+  periods: z.array(
+    z.object({
+      from: z.iso.datetime(),
+      standardPercent: z.number().int().min(0).max(100),
+      tailored: TailoredAgainstStandardGroup,
+      standard: TailoredAgainstStandardGroup,
+      /** Standard minus tailored within this period alone; null while either has no one. */
+      difference: z.object({ points: z.number(), low: z.number(), high: z.number() }).nullable(),
+    }),
+  ),
+  tailored: TailoredAgainstStandardGroup,
+  standard: TailoredAgainstStandardGroup,
+  /**
+   * Standard minus tailored, in percentage points of the booked share, with its 95% range; null while
+   * either has no one. With more than one period it combines each period's own difference, weighted
+   * by its size, so a drift in booking rate over time cannot favour either version.
+   */
+  difference: z.object({ points: z.number(), low: z.number(), high: z.number() }).nullable(),
+  /** The same comparison for customers the desk held a said cue for and for those with none, among those placed from `byCueFrom` (the latest period). */
+  byCueFrom: z.iso.datetime().nullable(),
+  byCue: z.array(
+    z.object({
+      saidCue: z.boolean(),
+      tailored: BookedShare,
+      standard: BookedShare,
+    }),
+  ),
+  /** Customers left out: a tenant's repair a landlord pays for always gets the tailored version. */
+  excluded: z.number().int().nonnegative(),
+});
+export type TailoredAgainstStandard = z.infer<typeof TailoredAgainstStandard>;
+
+/**
+ * Jobs paid in full (a balance invoice settled, never a deposit) in the window, by the page their
+ * customer first landed on, and by the campaign. Each group names the jobs behind its count.
+ */
+export const PaidJobGroup = z.object({
+  /** The page path or campaign tag; `unknown` for a job that carries none. */
+  group: z.string().min(1),
+  paid: z.number().int().nonnegative(),
+  /** Newest first, at most `PAID_JOBS_LISTED`; `paid` counts them all. */
+  jobs: z.array(z.object({ jobId: id, paidAt: z.iso.datetime(), customer: z.string() })),
+});
+export type PaidJobGroup = z.infer<typeof PaidJobGroup>;
+export const PAID_JOBS_LISTED = 50;
+
 export const FounderBookings = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
@@ -1991,15 +2131,36 @@ export const FounderBookings = z.object({
       variants: z.array(BookedShare.extend({ variant: z.string().min(1) })),
     }),
   ),
+  tailoring: TailoredAgainstStandard,
+  paidBy: z.object({
+    page: z.array(PaidJobGroup),
+    campaign: z.array(PaidJobGroup),
+    /** By the version of a tested website page the customer first landed on (`home-price-first`). */
+    version: z.array(PaidJobGroup),
+  }),
+  /** Each website page test: its state and share, and the paid jobs by the version first seen. */
+  websiteTests: z.array(
+    z.object({
+      test: z.enum(WEBSITE_PAGE_TESTS),
+      state: z.enum(['off', 'running', 'locked']),
+      share: z.number().int().min(0).max(100),
+      lockedTo: z.enum(WEBSITE_PAGE_VERSIONS),
+      versions: z.array(PaidJobGroup),
+    }),
+  ),
 });
 export type FounderBookings = z.infer<typeof FounderBookings>;
 
 /**
  * The founder's week and month. The week is the last one that has closed, against the week before.
- * The month is the same. Refunds past £250 on the job are the open ones, not tied to the week.
+ * The month is the same. Refunds Ben chose past the limit on the job are the open ones, not tied to
+ * the week.
  */
 export const FounderView = z.object({
-  /** What Ben may refund on a job without the founder: the business's refund limit. */
+  /**
+   * What Ben may choose to refund on a job without the founder: the business's refund limit. A refund
+   * the Handy Guarantee owes because the desk cancelled the job is outside it.
+   */
   refundLimitPence: z.number().int().nonnegative().optional(),
   week: FounderWeek,
   previousWeek: FounderWeek,
@@ -2112,6 +2273,12 @@ export const FOUNDER_SETTING_EDITS = {
     barTheme: z.boolean(),
     giftCard: z.boolean(),
   }),
+  /** Start, stop or lock a test of a website page: the home page, a city's page or a service's. */
+  website_page_tests: z.strictObject({
+    home: WebsiteTestEntry,
+    city: WebsiteTestEntry,
+    service: WebsiteTestEntry,
+  }),
   welcome_gift: z.strictObject({
     enabled: z.boolean(),
     minQuotePence: z.number().int().min(10_000).max(100_000),
@@ -2131,6 +2298,7 @@ export const FOUNDER_SETTING_EDITS = {
   }),
   refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
   spam_floor: z.strictObject({ percent: z.number().int().min(0).max(100) }),
+  tailoring: z.strictObject({ enabled: z.boolean(), standardPercent: z.number().int().min(0).max(100) }),
   deposit: z.strictObject({
     labourPercent: z.number().int().min(0).max(50),
     payInFullPercent: z.number().int().min(0).max(10),
@@ -2295,6 +2463,8 @@ export const ServiceOptionOffer = z.object({
   percentBps: z.number().int().min(0).max(10_000),
   /** The time it adds to the visit, booked in the handyman's diary with the work. */
   minutes: z.number().int().nonnegative(),
+  /** Why this customer pays nothing for it, when they do not: a landlord's first job, or their plan. */
+  free: z.enum(['first_job', 'plan']).optional(),
 });
 export type ServiceOptionOffer = z.infer<typeof ServiceOptionOffer>;
 
@@ -2439,6 +2609,11 @@ export const QuotePageView = z.object({
   dateChangeAsked: z.literal(true).optional(),
   /** Paid, and the job has no day: the customer picks one from `dates`, at the price already paid. */
   pickDay: z.literal(true).optional(),
+  /**
+   * We cancelled the job (state `unavailable`): nothing can be paid, booked or moved. `paid` says the
+   * customer had paid, which the Handy Guarantee refunds.
+   */
+  cancelled: z.strictObject({ paid: z.boolean() }).optional(),
   state: z.enum(QUOTE_PAGE_STATES),
   business: z.object({
     name: z.string(),
@@ -3010,6 +3185,13 @@ export const QuoteCheckoutRequest = z
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The service options the customer adds: each one of `serviceOptions`. */
     options: ServiceOptionSet.optional(),
+    /** The two hours the customer wants, when they add the arrival window: needs Pick a Day and sits inside the part of the day picked. */
+    arrivalWindow: z.enum(ARRIVAL_WINDOW_STARTS).optional(),
+    /**
+     * The tenant a landlord gives when they add `tenant_liaison` at a home with no tenant on record:
+     * recorded as living there, and sent the day picker's link once the visit is booked.
+     */
+    tenant: TenantAtHome.optional(),
     /**
      * Pay in the device wallet: the answer is a `QuoteWalletCheckoutStarted`, whose secret the
      * provider's script confirms the payment with, in place of a pay page.
@@ -3356,6 +3538,11 @@ export const FormEnquiryRequest = z.strictObject({
    * outside its dates, is accepted and ignored, so a page cached past the close never fails a form.
    */
   offer: z.string().max(48).optional(),
+  /**
+   * Where the customer first landed on the website and the campaign tags they came with. Kept only
+   * as a closed shape (`cleanTouch`); a field that is wrong is dropped, never a reason to refuse.
+   */
+  touch: TouchClaim.optional().catch(undefined),
   /** The hidden field a person never sees: a bot fills it in (the router's pre-filter, WP1). */
   honeypot: z.string().max(200).optional(),
   /** How long the form was open before it was sent, in milliseconds, as the page measured it. */
@@ -3402,6 +3589,8 @@ export const SuggestedDayStop = z.object({
    * deposit, `confirmed` once paid. Absent or null when nothing is booked.
    */
   booking: z.enum(['held', 'confirmed']).nullable().optional(),
+  /** Where to collect the job's parts, by merchant: never a cost. Absent until they are listed. */
+  parts: z.array(PartsByMerchant).optional(),
 });
 export type SuggestedDayStop = z.infer<typeof SuggestedDayStop>;
 
@@ -4350,6 +4539,19 @@ export const API_ROUTES = {
     anyOf: ['quotes.approve_within_guardrails', 'jobs.view_assigned'],
     response: HandymanQuoteView,
   },
+  /** Ben's merchant branches: where each merchant's parts can be collected. */
+  deskMerchantBranches: {
+    path: '/v1/desk/merchant-branches',
+    anyOf: ['desk.view_all'],
+    response: MerchantBranchesView,
+  },
+  deskMerchantBranchSave: {
+    path: '/v1/desk/merchant-branches',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: MerchantBranchSave,
+    response: MerchantBranchesView,
+  },
   deskCalls: { path: '/v1/desk/calls', anyOf: ['desk.view_all'], response: BenCallsView },
   /** Whether the job's quote is sold at Handy's price at once, and why. */
   deskInstantPrice: {
@@ -4732,6 +4934,16 @@ export const API_ROUTES = {
   },
   deskLeadCall: {
     path: '/v1/desk/conversations/:conversationId/calls',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    response: PlaceCallView,
+  },
+  /**
+   * Ben's call to a job's customer, the office rung first and the call kept on the job. Not
+   * `placeCall`, which rings the job's handyman.
+   */
+  deskJobCall: {
+    path: '/v1/desk/jobs/:jobId/calls',
     method: 'POST',
     anyOf: ['desk.reply'],
     response: PlaceCallView,
@@ -5119,6 +5331,20 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: MoveJobRequest,
     response: MoveJobResult,
+  },
+  /**
+   * Ben cancels a job before its work starts: the handyman's day is freed, the job is closed as
+   * cancelled, and everything the customer paid goes back at once through the payment provider, at
+   * any amount, with no founder's yes (the Handy Guarantee). A refund the provider does not confirm
+   * stays on Ben's list as a refund card. The customer is texted and the handyman notified. 409
+   * `not_cancellable` once the work has started or the job is over, a second press included.
+   */
+  deskCancelJob: {
+    path: '/v1/desk/jobs/:jobId/cancel',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: CancelJobResult,
   },
   /** Ben opens a complaint on a job. A second ask while it is open returns the same card. */
   raiseJobComplaint: {

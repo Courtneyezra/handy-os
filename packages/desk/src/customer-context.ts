@@ -98,7 +98,16 @@ export interface CustomerContextBlock {
     at: string;
     replyTurnId?: string;
     quoteVersionId?: string;
+    /** The version the customer was placed in and whether a said cue was held: ids and flags only. */
+    tailoring?: 'tailored' | 'standard';
+    saidCue?: boolean;
   }[];
+  /**
+   * How formally the customer writes, as the extraction pass last read it from their typed messages,
+   * with the turn it rests on. A read label that the reply follows on every turn, never something the
+   * customer said, and never about the person.
+   */
+  writingStyle?: { style: 'casual' | 'neutral' | 'formal'; turnId: string; at: string };
   signals: ContextSignal[];
   reading: ContextReadingRecord | null;
   marks: ContextMark[];
@@ -235,6 +244,19 @@ export function recordSaidContext(
   return left;
 }
 
+/** Keep the extraction pass's reading of how they write, with the customer's message it rests on. */
+export function recordWritingStyle(
+  file: CaseFile,
+  reading: { style: 'casual' | 'neutral' | 'formal'; turnId: string },
+  deps: CaseFileDeps = {},
+): void {
+  blockOf(file).writingStyle = { ...reading, at: (deps.now ?? (() => new Date()))().toISOString() };
+}
+
+/** The stored reading of how the customer writes; neutral when none was made. */
+export const writingStyleOf = (file: CaseFile): 'casual' | 'neutral' | 'formal' =>
+  file.context?.writingStyle?.style ?? 'neutral';
+
 /** What the record already shows about the situation, with no quote and nothing asked. */
 export function observedContextSignals(file: CaseFile, at: string): ContextSignal[] {
   const out: ContextSignal[] = [];
@@ -361,7 +383,17 @@ export function customerContextView(file: CaseFile): CustomerContextView {
     caseFileId: file.id,
     ...(block?.picture ? { picture: block.picture } : {}),
     presentation: presentationOf(file),
-    presentationHistory: block?.presentations?.slice(-10) ?? [],
+    // The strict desk view excludes comparison flags kept on the case for measuring tailoring.
+    presentationHistory: (block?.presentations ?? []).slice(-10).map((receipt) => ({
+      id: receipt.id,
+      purpose: receipt.purpose,
+      sourceTurnId: receipt.sourceTurnId,
+      pictureVersion: receipt.pictureVersion,
+      directives: receipt.directives,
+      at: receipt.at,
+      replyTurnId: receipt.replyTurnId,
+      quoteVersionId: receipt.quoteVersionId,
+    })),
     callChecklist: pictureGaps(file),
     reading: reading
       ? {

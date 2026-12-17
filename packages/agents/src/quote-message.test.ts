@@ -123,6 +123,41 @@ describe('the quote message framework (the founder, 26 Nov 2026)', () => {
     ).toEqual(['there are no dates online: never say it can be booked now']);
   });
 
+  // Exception 12e9e3d0, 9 Dec 2026: a page whose only days were Priority's was sent "no dates online".
+  it('says a page with no day to pick but Priority, or today, books that at the Priority price', () => {
+    const priority: QuoteMessageFacts = { ...facts, start: { day: null, sooner: 'priority' } };
+    const today: QuoteMessageFacts = { ...facts, start: { day: null, sooner: 'today' } };
+    const saying = (line: string) =>
+      good.replace("It's a *fixed price* you can book now, earliest start Thu 8 Oct. No visit needed.", line);
+    const priorityWords = saying(
+      "It's a *fixed price*, no visit needed. There's no day to pick just now, but you can book *Priority* on your quote, at its higher price.",
+    );
+    const todayWords = saying(
+      "It's a *fixed price*, no visit needed. You can book it for today on your quote, at the Priority price, while that time is free.",
+    );
+    expect(quoteMessageProblems(priorityWords, priority)).toEqual([]);
+    expect(quoteMessageProblems(todayWords, today)).toEqual([]);
+
+    const noDates = saying(
+      "It's a *fixed price*, no visit needed. There are no dates online yet, so message us and we'll find you one.",
+    );
+    expect(quoteMessageProblems(noDates, priority)).toEqual([
+      'say the fixed price can be booked now',
+      'say it can be booked on their quote with Priority, at the Priority price shown there',
+      'its quote page books Priority: never say there are no dates',
+    ]);
+    expect(quoteMessageProblems(priorityWords, today)).toEqual([
+      'say it can be booked on their quote for today, at the Priority price shown there',
+    ]);
+    // The page sells Priority within 48 hours, but the message names no time for it.
+    expect(
+      quoteMessageProblems(priorityWords.replace('*Priority*', '*Priority* within 48 hours'), priority),
+    ).toEqual([
+      'no figures or numbers: the prices are on the quote',
+      'promise no time or day: never when a handyman will look, price or come',
+    ]);
+  });
+
   it('tells an updated version as an update, and a first one never as one', () => {
     expect(quoteMessageProblems(good, { ...facts, updated: true }).join()).toMatch(/updated/);
     const updated = good.replace('is ready', 'has been updated');
@@ -176,6 +211,48 @@ describe("approved words the desk's answer says", () => {
       "If anything we did isn't right, we come back and put it right at no charge within 12 months.",
     ]);
     expect(out).toMatchObject({ text: answering(guarantee), composed: true, attempts: 1 });
+  });
+});
+
+// Intent: card-e63af4b7-cue-plan part 3 - the quote message carries one fixed cue line, said once as
+// written, and the short fixed message carries none.
+describe('the cue line in the quote message', () => {
+  const cue = "If you're happy for us to choose the day, Let us pick on your quote costs less.";
+  const withCue: QuoteMessageFacts = { ...facts, cueLine: cue };
+  const saying = good.replace(`👉 See your quote: ${link}`, `${cue}\n\n👉 See your quote: ${link}`);
+
+  it('lets the line go as written, though it hints at the cost the rest may not', () => {
+    expect(quoteMessageProblems(saying, withCue)).toEqual([]);
+  });
+
+  it('refuses a message that leaves it out, rewords it or says it twice', () => {
+    const missing = `say, as a sentence of its own, once and exactly as written: "${cue}"`;
+    expect(quoteMessageProblems(good, withCue)).toEqual([missing]);
+    expect(quoteMessageProblems(saying.replace('costs less', 'is cheaper'), withCue)).toContain(missing);
+    expect(quoteMessageProblems(`${saying}\n\n${cue}`, withCue)).toContain(missing);
+  });
+
+  it('still refuses a hint at cost in the words around the line', () => {
+    expect(quoteMessageProblems(saying.replace('is ready.', 'is ready and cheap.'), withCue)).not.toEqual([]);
+    expect(quoteMessageProblems(saying.replace('is ready.', 'is ready, only £120.'), withCue)).not.toEqual(
+      [],
+    );
+  });
+
+  it('hands the model the line and sends it as written; the fixed message carries none', async () => {
+    const users: string[] = [];
+    const client = new FakeModelClient({
+      composer: (call) => {
+        users.push(call.user);
+        return { message: saying };
+      },
+    });
+    expect(await composeQuoteMessage(client, withCue)).toMatchObject({ text: saying, composed: true });
+    expect(JSON.parse(users[0]!).cueLine).toBe(cue);
+    const failing = new FakeModelClient({ composer: () => ({ message: good }) });
+    const out = await composeQuoteMessage(failing, withCue);
+    expect(out.composed).toBe(false);
+    expect(out.text).not.toContain(cue);
   });
 });
 

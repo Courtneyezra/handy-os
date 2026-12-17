@@ -1089,6 +1089,7 @@ a.ex-book {
   gap: 6px;
 }
 .ex-addons li {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1727,6 +1728,7 @@ a.ex-book {
 }
 .ex-extras li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
@@ -2657,4 +2659,40 @@ a.ex-book {
   .ex-shimmer {
     animation: none;
   }
+}
+
+/* The two hours picked for the arrival window: a row of choices under the extra, on its own line. */
+.ex-window {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.ex-window legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--slate-300);
+}
+.ex-window label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--ex-line);
+  font-size: 13px;
+  color: var(--white);
+}
+.ex-window-note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--slate-300);
 }

@@ -16,7 +16,14 @@ import { App } from '../src/app';
 import { quoteTokenOf } from '../src/quote/token';
 import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
 import { isPrivacyPath } from '../src/privacy/path';
-import { landlordTokenOf, visitReportTokenOf } from '@handy-os/contracts';
+import {
+  landlordRecapTokenOf,
+  landlordTokenOf,
+  tenantPickTokenOf,
+  visitReportTokenOf,
+} from '@handy-os/contracts';
+import { RecapApp } from '../src/landlord/RecapApp';
+import { TenantPickApp } from '../src/tenant/TenantPickApp';
 import { VisitReportApp } from '../src/visits/VisitReportApp';
 import { readLandlordSession } from '../src/landlord/api';
 import { LandlordApp } from '../src/landlord/LandlordApp';
@@ -36,6 +43,8 @@ const PrivacyApp = isPrivacyPath(location.pathname)
   : null;
 const landlord = landlordTokenOf(location.pathname);
 const report = visitReportTokenOf(location.pathname);
+const recap = landlordRecapTokenOf(location.pathname);
+const tenantPick = tenantPickTokenOf(location.pathname);
 // As in the production entry, Your homes opens on a private link's session where the browser holds one.
 const held = location.pathname.startsWith('/my-homes') ? await readLandlordSession() : null;
 // The app's clock stands at the fixture server's morning. A spec moves it on, with the screen left
@@ -53,6 +62,10 @@ createRoot(document.getElementById('root')!).render(
       <LandlordApp token={landlord ?? undefined} held={held ?? undefined} />
     ) : report ? (
       <VisitReportApp token={report} />
+    ) : recap ? (
+      <RecapApp token={recap} />
+    ) : tenantPick ? (
+      <TenantPickApp token={tenantPick} />
     ) : (
       <>
         <RoleSwitcher person={person} />

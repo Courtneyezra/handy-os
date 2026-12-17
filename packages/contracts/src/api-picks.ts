@@ -13,7 +13,9 @@
  * ./vocabulary, ./money, ./customer-picture and zod.
  */
 import { z } from 'zod';
+import { ARRIVAL_WINDOW_STARTS } from './arrival';
 import { ServiceOptionSet } from './customer-picture';
+import { PartsByMerchant } from './api-parts';
 import { PAYMENT_OPTIONS } from './money';
 import { DIARY_SLOTS, FLEX_TIERS } from './vocabulary';
 
@@ -64,6 +66,7 @@ export type PicksNotEligible = z.infer<typeof PicksNotEligible>;
  *   day_unavailable  his diary cannot take the job that day
  *   closed           the job is not up to claim
  *   not_yours        a drop of a job he does not hold
+ *   finished         a drop of a job he has marked complete: putting it right stays his
  *   asked_today      the customer has already been asked about an earlier time today
  *   outside_hours    customers are asked about an earlier time only in the day
  */
@@ -74,6 +77,7 @@ export const PICKS_HANDYMAN_REFUSALS = [
   'day_unavailable',
   'closed',
   'not_yours',
+  'finished',
   'asked_today',
   'outside_hours',
 ] as const;
@@ -178,6 +182,8 @@ export const FeedPicksView = z.object({
       dropBars: z.boolean(),
       /** A payment booked him the job: until then he hands it back with no bar. Null for a claim of his. */
       handBackUntil: at.nullable(),
+      /** Where to collect the parts, by merchant: never a cost. Absent until they are listed. */
+      parts: z.array(PartsByMerchant).optional(),
     })
     .nullable(),
   /** He is barred from claiming until then. Null when he is free to. */
@@ -295,6 +301,13 @@ export const QuotePicksView = z.object({
 });
 export type QuotePicksView = z.infer<typeof QuotePicksView>;
 
+/** The tenant a landlord names at checkout when the home has none on record: see `QuoteCheckoutRequest`. */
+export const TenantAtHome = z.strictObject({
+  firstName: z.string().trim().min(1).max(60),
+  mobile: z.string().trim().min(6).max(30),
+});
+export type TenantAtHome = z.infer<typeof TenantAtHome>;
+
 /**
  * Book Handy's price as the first available handyman. The customer's quote page abilities stay: the
  * lines she declines (`declined`, by line key) are not charged or done, and a date tier she picks
@@ -317,6 +330,10 @@ export const QuoteBookInstantRequest = z
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The extras she added: charged as lines of the booking, none until she asks. */
     options: ServiceOptionSet.optional(),
+    /** The two hours picked for the arrival window extra: see `QuoteCheckoutRequest`. */
+    arrivalWindow: z.enum(ARRIVAL_WINDOW_STARTS).optional(),
+    /** The tenant a landlord names with the day picker extra when none is on record. */
+    tenant: TenantAtHome.optional(),
     /** The gift the customer picked: one of the page's `welcomeGift.options`, by id. */
     gift: z.uuid().optional(),
     wallet: z.literal(true).optional(),

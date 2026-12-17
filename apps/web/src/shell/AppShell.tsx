@@ -1,7 +1,7 @@
 /**
  * Navigation follows capabilities. The handyman uses the approved dark shell, the desk's one screen
- * its own (`DeskShell`) and the founder's pages theirs (`FounderShell`), both in the staff look; the
- * pages that left the desk and a job's own page keep the reference shell.
+ * its own (`DeskShell`) and the founder's pages, with the ones that left the desk, theirs (`FounderShell`),
+ * both in the staff look; a job's own page keeps the reference shell.
  */
 import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import { Body, Button, HandymanTabs, OutlineIcon, Screen, TopBar } from '@handy-os/ui';

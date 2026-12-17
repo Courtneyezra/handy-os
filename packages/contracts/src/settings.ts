@@ -69,6 +69,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.welcome_gift': value('quoting'),
   'quoting.quote_page': value('quoting'),
   'quoting.measuring_agent': value('quoting'),
+  'quoting.website_tests': value('quoting'),
   'quoting.customer_price': value('quoting'),
   'quoting.reviews': value('quoting'),
   'quoting.work_gallery': value('quoting'),
@@ -173,19 +174,27 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'marketing.offers': value('quoting'),
 
   'policy.refund_limit_pence': value('desk'),
+  'desk.tailoring': value('desk'),
   'policy.cancellation': value('desk'),
   // The areas the business works in, each with its postcode districts and places (`ServiceAreas`).
   // It replaced `area.districts` (a bare district list) on 26 Nov 2026; nothing reads that key.
   'area.coverage': value('desk'),
 
+  // Off until the business switches it on: the tenant's upkeep score is an evaluation of a person.
+  'visits.upkeep_score_enabled': flag('orchestration'),
   'compliance.marketing_requires_consent': flag('identity'),
   'compliance.retention_enabled': flag('compliance'),
   'compliance.privacy_contact': value('compliance'),
   ...Object.fromEntries(
-    ['call_recording', 'transcript', 'customer_media', 'conversation', 'transient', 'fixture'].map((kind) => [
-      `compliance.retention.${kind}_days`,
-      value('compliance'),
-    ]),
+    [
+      'call_recording',
+      'transcript',
+      'customer_media',
+      'conversation',
+      'transient',
+      'visit_video',
+      'fixture',
+    ].map((kind) => [`compliance.retention.${kind}_days`, value('compliance')]),
   ),
 };
 
@@ -290,6 +299,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     signer: 'founder',
   },
   {
+    id: 'website_page_tests',
+    group: 'prices',
+    label: 'Website page tests',
+    keys: ['quoting.website_tests'],
+    signer: 'founder',
+  },
+  {
     id: 'welcome_gift',
     group: 'prices',
     label: 'Welcome gift',
@@ -338,6 +354,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     group: 'policies',
     label: 'Spam tagging',
     keys: ['router.spam_tag_floor'],
+    signer: 'founder',
+  },
+  {
+    id: 'tailoring',
+    group: 'policies',
+    label: 'Customers who see the standard version',
+    keys: ['desk.tailoring'],
     signer: 'founder',
   },
   { id: 'autonomy', group: 'policies', label: 'How much the AI does', keys: [], signer: 'founder' },
@@ -682,7 +705,8 @@ export const QUOTE_SPOKE_LINE = 'It was good to speak with you.';
 
 /**
  * The months the quote page's guarantee runs for (apps/web/src/quote/Protection.tsx: "put it right at
- * no charge within 12 months of the job"; ruling 140's guarantee row), so the desk says the same.
+ * no charge within 12 months of the job"; ruling 140's guarantee row), so the desk and the public
+ * website say the same.
  */
 export const QUOTE_GUARANTEE_MONTHS = 12;
 

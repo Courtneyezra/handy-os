@@ -22,7 +22,8 @@ import { shownPrice } from './choice-charge';
  *
  * The words carry a fixed price she can book now, with no visit needed. When it can be done is said as her quote
  * page says it: the earliest start, the page's first day (`instantWhenWords`), never a span of days the
- * job is done within, since the page asks her to pick one. The body carries the link and no price, and never a handyman's timing. A version that
+ * job is done within, since the page asks her to pick one. A page with no day to pick that still sells
+ * Priority, or today at its price, is said to book that at Priority's price. The body carries the link and no price, and never a handyman's timing. A version that
  * replaces one she was already sent is told as an update (a re-price after she changed the work).
  * Once her 24-hour window has shut, the gate sends the proposed quote-ready template
  * (`quote_ready_picks_v3`, for a quote with an instant price) once it is approved and configured;
@@ -94,6 +95,8 @@ import {
   transitionJobStage,
 } from '@handy-os/desk';
 import { loadPaidCheckout } from '@handy-os/money';
+import { CUE_LINES } from '@handy-os/domain';
+import { cueKeysOfVersion } from './cue-lines';
 import { addressesOfParty, isUkNonMobile, repairLandlordStands } from '@handy-os/identity';
 import {
   enqueueJob,
@@ -154,8 +157,8 @@ export interface QuoteMessageFacts {
   /** The version carries an instant fixed price she can book now. */
   instant: boolean;
   /**
-   * With an instant price, when its page says the job can start (`InstantPageStart`). Absent where
-   * the page's days were not read: the words then name no time for it.
+   * With an instant price, when its page can be booked (`InstantPageStart`). Absent where the page's
+   * days were not read: the words then name no time for it.
    */
   start?: InstantPageStart;
   link: string;
@@ -177,6 +180,12 @@ export interface QuoteMessageFacts {
    * figures and all (the guarantee's "within 12 months", ruling 140).
    */
   approvedWords?: readonly string[];
+  /**
+   * The one fixed line for a cue the customer stated that their quote page answers (`CUE_LINES` in
+   * @handy-os/domain): the composed message says it as written, once. Absent for a customer in the
+   * standard version. The short fixed message, the email and the text carry none.
+   */
+  cueLine?: string;
   /**
    * The last few messages of the chat in the last 24 hours (WhatsApp's window), oldest first, so the message reads
    * as the next one in it. Absent or empty where the chat is not going.
@@ -240,12 +249,13 @@ export async function recentChat(
 export type QuoteMessageComposer = (facts: QuoteMessageFacts) => Promise<string>;
 
 /**
- * When an instant price's page says the job can start (`instantPageStart` in
- * @handy-os/orchestration): the first day it offers to book; null when it offers no day.
+ * When an instant price's page can be booked (`instantPageWhen` in @handy-os/orchestration): the first
+ * day its calendar offers to pick; with no day to pick, what it still books (`sooner`): Priority, or a
+ * part of today at Priority's price; null when it books nothing.
  */
-export type InstantPageStart = { day: string } | null;
+export type InstantPageStart = { day: string } | { day: null; sooner: 'priority' | 'today' } | null;
 
-/** Reads an instant price's page start for a version (`instantPageStart` in @handy-os/orchestration). */
+/** Reads when an instant price's page can be booked for a version (`instantPageWhen` in @handy-os/orchestration). */
 export type InstantPageStartReader = (
   scope: BusinessScope,
   jobId: string,
@@ -263,28 +273,39 @@ const DAY_WORDS = new Intl.DateTimeFormat('en-GB', {
 /** A day in the message's words: "Mon 19 Oct". */
 export const pageDayWords = (day: string): string => DAY_WORDS.format(new Date(`${day}T12:00:00Z`));
 
-/** The words for a version whose page has no day to book online. */
+/** The words for a version whose page has nothing to book online. */
 export const NO_DATES_ONLINE = 'no dates online yet';
+/** The words for a version whose page has no day to pick but sells Priority. */
+export const PRIORITY_ONLY_ONLINE = 'no day to pick yet, Priority only';
+/** The words for a version whose page has no day to pick but sells a part of today at Priority's price. */
+export const TODAY_ONLY_ONLINE = 'no day to pick yet, today only at the Priority price';
 
 /**
- * When an instant price's job can start, by the days its page offers: "earliest start Mon 19 Oct", or
- * `NO_DATES_ONLINE` when it offers no day. Null where the page's days were not read.
+ * When an instant price's job can start, by what its page books: "earliest start Mon 19 Oct";
+ * `PRIORITY_ONLY_ONLINE` or `TODAY_ONLY_ONLINE` when it has no day to pick but sells Priority or today;
+ * `NO_DATES_ONLINE` when it books nothing. Null where the page's days were not read.
  */
 export function instantWhenWords(start: InstantPageStart | undefined): string | null {
   if (start === undefined) return null;
   if (!start) return NO_DATES_ONLINE;
+  if (start.day === null) return start.sooner === 'priority' ? PRIORITY_ONLY_ONLINE : TODAY_ONLY_ONLINE;
   return `earliest start ${pageDayWords(start.day)}`;
 }
 
 /**
  * The fixed words' line for an instant price: the fixed price, when it can be done in the page's words
- * (`instantWhenWords`), and that no visit is needed. With no day online it cannot be booked there, so
- * it says to message us, as the page does (apps/web's express/choice.ts).
+ * (`instantWhenWords`), and that no visit is needed. With no day to pick it is booked there at
+ * Priority's price, as the page sells it; with nothing to book there, it says to message us, as the
+ * page does (apps/web's express/choice.ts).
  */
 export function instantPriceLine(when: string | null): string {
   if (when === null) return "It's a *fixed price* you can book now. No visit needed.";
   if (when === NO_DATES_ONLINE)
     return "It's a *fixed price*, no visit needed. We have no dates to show online just now: message us and we will find you one.";
+  if (when === PRIORITY_ONLY_ONLINE)
+    return "It's a *fixed price*, no visit needed. There's no day to pick just now, but you can book it now with *Priority*, at the Priority price shown on your quote.";
+  if (when === TODAY_ONLY_ONLINE)
+    return "It's a *fixed price*, no visit needed. There's no other day to pick just now, but you can book it for today, at the Priority price shown on your quote, while that time is free.";
   return `It's a *fixed price* you can book now, ${when}. No visit needed.`;
 }
 
@@ -329,7 +350,7 @@ export function quoteReadyWords(input: {
   firstName: string | null;
   job: string | null;
   instant: boolean;
-  /** When the instant price's page says the job can start (`QuoteMessageFacts.start`). */
+  /** When the instant price's page can be booked (`QuoteMessageFacts.start`). */
   start?: InstantPageStart;
   link: string;
   callLine: string | null;
@@ -381,8 +402,8 @@ export interface DeliverQuoteInput {
   /** Writes the WhatsApp words to the framework. Absent, the short fixed message goes. */
   compose?: QuoteMessageComposer;
   /**
-   * Reads when an instant price's page says the job can start (`instantPageStart` in
-   * @handy-os/orchestration), so the words promise only what the page does. Absent, they name no time.
+   * Reads when an instant price's page can be booked (`instantPageWhen` in @handy-os/orchestration), so
+   * the words promise only what the page does. Absent, they name no time.
    */
   pageStart?: InstantPageStartReader;
   /** The lead's own words on the turn the quote goes as its reply (`QuoteMessageFacts.answer`). */
@@ -926,6 +947,7 @@ async function tryQuoteLink(
       approvedWords: input.answer?.trim()
         ? (await approvedKnowledge(scope, input.now ?? new Date())).map((entry) => entry.words)
         : [],
+      cueLine: await cueLineOfVersion(scope, version),
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
       chat: conversation
         ? await recentChat(scope, conversation.conversationId, input.now ?? new Date())
@@ -956,6 +978,7 @@ async function tryQuoteLink(
     updated: prepared.updated,
     answer: input.answer ?? null,
     ...(prepared.approvedWords.length ? { approvedWords: prepared.approvedWords } : {}),
+    ...(prepared.cueLine ? { cueLine: prepared.cueLine } : {}),
     chat: prepared.chat.chat,
     greeted: prepared.chat.greeted,
   };
@@ -1235,4 +1258,13 @@ export async function unsentApprovedVersion(
   if (standing.reissueKind && standing.createdBy === partyActor(standing.customerPartyId)) return null;
   if (await quoteLinkWasSent(scope, standing.id)) return null;
   return { quoteId: standing.quoteId, versionId: standing.id };
+}
+
+/** The message line for the cue the quote page leads with, or undefined where it has none. */
+async function cueLineOfVersion(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+): Promise<string | undefined> {
+  const [lead] = await cueKeysOfVersion(scope, version);
+  return lead ? CUE_LINES[lead].message : undefined;
 }

@@ -289,7 +289,7 @@ Poppins throughout.
 | --- | --- | --- | --- |
 | amount | 44px | 800 | The price block's figure, amber on navy. |
 | head-price | 30px | 800 | The price in the quote's top bar. |
-| kpi | 26px | 800 | Founder KPI figures. |
+| kpi | 26px | 800 | The figure of the Kpi component. The founder's pages draw theirs on the staff scale. |
 | stepper | 20px | 800 | The stepper's value; totals. |
 | big | 18px | 700 | Screen and job titles. Also the on-the-day button label. |
 | logo | 15px | 800 | The wordmark. |

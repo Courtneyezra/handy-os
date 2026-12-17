@@ -10,7 +10,10 @@ import { randomUUID } from 'node:crypto';
 import {
   LANDLORD_AGREEMENT,
   LANDLORD_PLAN,
+  joinPricePence,
   exceptionKey,
+  homeMonthlyPence,
+  joiningRoomFeePence,
   systemActor,
   type Actor,
   type CardDeclineReason,
@@ -130,27 +133,22 @@ export async function planCharges(scope: BusinessScope, planId: string): Promise
 export const owedCharge = (charges: readonly LandlordChargeRow[]) =>
   charges.find((charge) => charge.status === 'due' || charge.status === 'failed') ?? null;
 
-/** The homes on the plan that are still the landlord's: what the next month charges for. */
-export async function chargeableHomes(scope: BusinessScope, plan: LandlordPlanRow): Promise<string[]> {
-  const landlord = await landlordById(scope, plan.landlordId);
-  if (!landlord) return [];
-  const held = new Set((await homesOf(scope, landlord.partyId)).map((home) => home.propertyId));
-  return (await planHomeIds(scope, plan.id)).filter((propertyId) => held.has(propertyId));
-}
-
 /**
  * The homes a month is charged for: those on the plan on its payment date, by the dates they were put
  * on and taken off, and still the landlord's. A home added after that date is first charged for the
  * month after it; one taken off on or before it is not charged for it.
  */
-async function homesForMonth(
+export async function homesForMonth(
   scope: BusinessScope,
   plan: LandlordPlanRow,
   periodStart: string,
-): Promise<string[]> {
+): Promise<MonthHomes> {
+  const none = { homes: [], homePence: [], pence: 0 };
   const landlord = await landlordById(scope, plan.landlordId);
-  if (!landlord) return [];
-  const held = new Set((await homesOf(scope, landlord.partyId)).map((home) => home.propertyId));
+  if (!landlord) return none;
+  const held = new Map(
+    (await homesOf(scope, landlord.partyId)).map((home) => [home.propertyId, home.letRooms]),
+  );
   const rows = await scope.tx
     .select()
     .from(landlordPlanHomes)
@@ -159,8 +157,20 @@ async function homesForMonth(
   const on = rows.filter(
     (row) => ukDate(row.addedAt) <= periodStart && (!row.removedAt || ukDate(row.removedAt) > periodStart),
   );
-  return [...new Set(on.map((row) => row.propertyId))].filter((propertyId) => held.has(propertyId));
+  // The let rooms are those on the home's record when the month is worked out, and no history of them is
+  // kept: a count changed later moves only the months raised after it, and a raised month keeps its prices.
+  const priced = new Map<string, number>();
+  for (const row of on)
+    if (held.has(row.propertyId) && !priced.has(row.propertyId))
+      priced.set(
+        row.propertyId,
+        homeMonthlyPence(row.joinedPence, row.joinedRoomFeePence, held.get(row.propertyId) ?? null),
+      );
+  const homePence = [...priced.values()];
+  return { homes: [...priced.keys()], homePence, pence: homePence.reduce((sum, pence) => sum + pence, 0) };
 }
+
+type MonthHomes = { homes: string[]; homePence: number[]; pence: number };
 
 /**
  * The months not yet raised that the plan owes as of `at`, oldest first, each with its own homes: every
@@ -171,7 +181,7 @@ export async function monthsToRaise(
   scope: BusinessScope,
   plan: LandlordPlanRow,
   at: Date,
-): Promise<Array<{ periodNumber: number; periodStart: string; homes: string[] }>> {
+): Promise<Array<{ periodNumber: number; periodStart: string } & MonthHomes>> {
   if (!plan.joinedOn) return [];
   let last: number;
   if (plan.status === 'active') last = planPeriodAt(plan.joinedOn, ukDate(at));
@@ -179,15 +189,15 @@ export async function monthsToRaise(
     last = Math.min(planPeriodAt(plan.joinedOn, ukDate(at)), planPeriodAt(plan.joinedOn, plan.endsOn) - 1);
   else return [];
   const charges = await planCharges(scope, plan.id);
-  const owed: Array<{ periodNumber: number; periodStart: string; homes: string[] }> = [];
+  const owed: Array<{ periodNumber: number; periodStart: string } & MonthHomes> = [];
   for (
     let number = Math.max(0, ...charges.map((charge) => charge.periodNumber)) + 1;
     number <= last;
     number += 1
   ) {
     const periodStart = planPeriodStart(plan.joinedOn, number);
-    const homes = await homesForMonth(scope, plan, periodStart);
-    if (homes.length) owed.push({ periodNumber: number, periodStart, homes });
+    const month = await homesForMonth(scope, plan, periodStart);
+    if (month.homes.length) owed.push({ periodNumber: number, periodStart, ...month });
   }
   return owed;
 }
@@ -217,12 +227,22 @@ async function putHomeOn(
   propertyId: string,
   by: Actor,
   at: Date,
+  agreementVersion: number,
+  visits: boolean,
   freeMonth = false,
 ) {
   const rowId = randomUUID();
-  await scope.tx
-    .insert(landlordPlanHomes)
-    .values({ id: rowId, businessId: scope.businessId, planId, propertyId, addedAt: at, freeMonth });
+  await scope.tx.insert(landlordPlanHomes).values({
+    id: rowId,
+    businessId: scope.businessId,
+    planId,
+    propertyId,
+    addedAt: at,
+    freeMonth,
+    joinedPence: joinPricePence(visits),
+    // A landlord still on an earlier version agreed to a price with no room fee.
+    joinedRoomFeePence: joiningRoomFeePence(agreementVersion),
+  });
   await appendEvent(scope, {
     type: 'landlord_plan_home.added',
     actor: by,
@@ -236,10 +256,18 @@ async function putHomeOn(
 async function raiseCharge(
   scope: BusinessScope,
   plan: LandlordPlanRow,
-  input: { periodNumber: number; periodStart: string; homes: string[]; tryOn: string; at: Date },
+  input: {
+    periodNumber: number;
+    periodStart: string;
+    homes: string[];
+    homePence: number[];
+    pence: number;
+    tryOn: string;
+    at: Date;
+  },
 ): Promise<string> {
   const chargeId = randomUUID();
-  const pence = input.homes.length * LANDLORD_PLAN.monthlyFeePence;
+  const { pence } = input;
   await scope.tx.insert(landlordCharges).values({
     id: chargeId,
     businessId: scope.businessId,
@@ -248,6 +276,7 @@ async function raiseCharge(
     periodStart: input.periodStart,
     pence,
     homes: input.homes,
+    homePence: input.homePence,
     tryOn: input.tryOn,
   });
   await appendEvent(scope, {
@@ -390,8 +419,12 @@ const heldSince = (now: Date) => new Date(now.getTime() - FOUNDING_HOLD_DAYS * 8
  * `FOUNDING_HOLD_DAYS` if it is only left, unless its card page is still open.
  */
 export async function foundingHomesGiven(scope: BusinessScope, now: Date): Promise<Set<string>> {
-  const rows = await scope.tx
-    .select({ propertyId: landlordPlanHomes.propertyId })
+  return new Set((await foundingRows(scope, now)).map((row) => row.propertyId));
+}
+
+function foundingRows(scope: BusinessScope, now: Date) {
+  return scope.tx
+    .select({ propertyId: landlordPlanHomes.propertyId, landlordId: landlordPlans.landlordId })
     .from(landlordPlanHomes)
     .innerJoin(
       landlordPlans,
@@ -414,11 +447,56 @@ export async function foundingHomesGiven(scope: BusinessScope, now: Date): Promi
         ),
       ),
     );
-  return new Set(rows.map((row) => row.propertyId));
 }
 
 export async function foundingHomesTaken(scope: BusinessScope, now: Date): Promise<number> {
   return (await foundingHomesGiven(scope, now)).size;
+}
+
+export interface PlanProgress {
+  joined: boolean;
+  paidMonth: boolean;
+  foundingHomes: number;
+  foundingPaying: number;
+}
+
+/**
+ * How far each landlord with a plan has come, by landlord id: for Ben's proof strip. A founding home is
+ * paying once a paid month has charged for it, which is never its free first one.
+ */
+export async function landlordPlanProgress(
+  scope: BusinessScope,
+  now: Date,
+): Promise<Map<string, PlanProgress>> {
+  const plans = await scope.tx
+    .select({ id: landlordPlans.id, landlordId: landlordPlans.landlordId, joinedOn: landlordPlans.joinedOn })
+    .from(landlordPlans)
+    .where(eq(landlordPlans.businessId, scope.businessId));
+  const paid = await scope.tx
+    .select({ planId: landlordCharges.planId, homes: landlordCharges.homes })
+    .from(landlordCharges)
+    .where(and(eq(landlordCharges.businessId, scope.businessId), eq(landlordCharges.status, 'paid')));
+  const founding = await foundingRows(scope, now);
+  return new Map(
+    plans.map(({ landlordId }) => {
+      const theirs = plans.filter((plan) => plan.landlordId === landlordId);
+      const ids = new Set(theirs.map((plan) => plan.id));
+      const months = paid.filter((charge) => ids.has(charge.planId));
+      const charged = new Set(months.flatMap((charge) => charge.homes));
+      const free = [
+        ...new Set(founding.filter((row) => row.landlordId === landlordId).map((row) => row.propertyId)),
+      ];
+      return [
+        landlordId,
+        {
+          joined: theirs.some((plan) => plan.joinedOn !== null),
+          paidMonth: months.length > 0,
+          foundingHomes: free.length,
+          foundingPaying: free.filter((propertyId) => charged.has(propertyId)).length,
+        },
+      ];
+    }),
+  );
 }
 
 /**
@@ -461,6 +539,8 @@ export async function startPlan(
     agreement?: { version: number; approvedOn: string | null };
     /** How many homes the founding offer covers in all; none unless the caller says (`FOUNDING_OFFER.homes`). */
     foundingHomes?: number;
+    /** False for the plan without visits, which only a property manager may take. */
+    visits?: boolean;
   },
 ): Promise<{ planId: string; chargeId: string | null }> {
   const agreement = input.agreement ?? LANDLORD_AGREEMENT;
@@ -468,6 +548,8 @@ export async function startPlan(
   if (input.agreementVersion !== agreement.version) throw new LandlordPlanRefusedError('agreement_changed');
   const landlord = await landlordById(scope, input.landlordId);
   if (!landlord) throw new LandlordPlanRefusedError('no_plan');
+  const visits = input.visits ?? true;
+  if (!visits && landlord.kind !== 'manager') throw new LandlordPlanRefusedError('managers_only');
   const held = new Set((await homesOf(scope, landlord.partyId)).map((home) => home.propertyId));
   const homes = [...new Set(input.propertyIds)];
   if (!homes.length) throw new LandlordPlanRefusedError('no_homes');
@@ -494,6 +576,7 @@ export async function startPlan(
     businessId: scope.businessId,
     landlordId: landlord.id,
     agreementVersion: agreement.version,
+    visits,
     agreedAt: input.now,
     agreedBy: input.by,
     spendingLimitPence: LANDLORD_PLAN.spendingLimitPence,
@@ -509,16 +592,32 @@ export async function startPlan(
     partyId: landlord.partyId,
   });
   for (const propertyId of homes)
-    await putHomeOn(scope, planId, propertyId, input.by, input.now, free.has(propertyId));
+    await putHomeOn(
+      scope,
+      planId,
+      propertyId,
+      input.by,
+      input.now,
+      agreement.version,
+      visits,
+      free.has(propertyId),
+    );
   // The first month's charge is for the homes outside the founding offer; with none, joining is
   // finished by saving the card (`completeCardPage`).
   const paying = homes.filter((propertyId) => !free.has(propertyId));
   if (!paying.length) return { planId, chargeId: null };
   const plan = await lockPlan(scope, planId);
+  // Each home's price is what putHomeOn recorded for it, never worked out again here.
+  const joined = await homesForMonth(scope, plan, ukDate(input.now));
+  const owed = joined.homes.flatMap((propertyId, i) =>
+    paying.includes(propertyId) ? [{ propertyId, pence: joined.homePence[i]! }] : [],
+  );
   const chargeId = await raiseCharge(scope, plan, {
     periodNumber: 0,
     periodStart: ukDate(input.now),
-    homes: paying,
+    homes: owed.map((home) => home.propertyId),
+    homePence: owed.map((home) => home.pence),
+    pence: owed.reduce((sum, home) => sum + home.pence, 0),
     tryOn: ukDate(input.now),
     at: input.now,
   });
@@ -997,7 +1096,16 @@ export async function setPlanHome(
   if (!held) throw new LandlordPlanRefusedError('unknown_home');
   const on = (await planHomeIds(scope, plan.id)).includes(input.propertyId);
   if (on === input.onPlan) return;
-  if (input.onPlan) return putHomeOn(scope, plan.id, input.propertyId, input.by, input.now);
+  if (input.onPlan)
+    return putHomeOn(
+      scope,
+      plan.id,
+      input.propertyId,
+      input.by,
+      input.now,
+      plan.agreementVersion,
+      plan.visits,
+    );
   const [row] = await scope.tx
     .update(landlordPlanHomes)
     .set({ removedAt: input.now })
@@ -1075,7 +1183,12 @@ export function reminderMonthDue(monthsIn: number): number | null {
  * another, for the homes it had, so the fee is taken for every month of the plan but never for several
  * at once.
  */
-async function advancePlan(scope: BusinessScope, planId: string, now: Date): Promise<void> {
+async function advancePlan(
+  scope: BusinessScope,
+  planId: string,
+  now: Date,
+  agreement: { version: number; approvedOn: string | null },
+): Promise<void> {
   let plan = await lockPlan(scope, planId);
   const today = ukDate(now);
   if (plan.status === 'active' && plan.endsOn && plan.endsOn <= today) {
@@ -1086,12 +1199,23 @@ async function advancePlan(scope: BusinessScope, planId: string, now: Date): Pro
   if (plan.status !== 'active' && !leftOwing) return;
   if (plan.status === 'active') {
     const number = planPeriodAt(plan.joinedOn!, today);
-    const month = reminderMonthDue(number);
-    if (!plan.endsOn && month !== null && month === number)
+    const firstYearMonth = LANDLORD_PLAN.minimumMonths - 1;
+    const annualMonth =
+      firstYearMonth +
+      LANDLORD_PLAN.minimumMonths *
+        Math.max(0, Math.floor((number + 1 - firstYearMonth) / LANDLORD_PLAN.minimumMonths));
+    const annualDue = daysAfter(planPeriodStart(plan.joinedOn!, annualMonth), -7);
+    const annualEnd = planPeriodStart(plan.joinedOn!, annualMonth + 1);
+    const month = today >= annualDue && today < annualEnd ? annualMonth : reminderMonthDue(number);
+    if (
+      !plan.endsOn &&
+      month !== null &&
+      (month === number || (month === annualMonth && number === annualMonth - 1))
+    )
       await queuePlanNotice(scope, plan.id, 'reminder', `${plan.id}:${month}`, now);
     // A landlord who joined under an earlier version is told once, 30 days before the new one starts for them.
-    if (!plan.endsOn && plan.agreementVersion < LANDLORD_AGREEMENT.version && LANDLORD_AGREEMENT.approvedOn)
-      await queuePlanNotice(scope, plan.id, 'terms_change', `${plan.id}:v${LANDLORD_AGREEMENT.version}`, now);
+    if (!plan.endsOn && plan.agreementVersion < agreement.version && agreement.approvedOn)
+      await queuePlanNotice(scope, plan.id, 'terms_change', `${plan.id}:v${agreement.version}`, now);
   }
   if (owedCharge(await planCharges(scope, plan.id))) return;
   const [next] = await monthsToRaise(scope, plan, now);
@@ -1103,7 +1227,11 @@ async function advancePlan(scope: BusinessScope, planId: string, now: Date): Pro
  * The plans' clock. Each step is its own transaction or provider call, and one that fails leaves the
  * others to run: the failures are thrown together at the end.
  */
-export async function runLandlordPlanClock(money: PlanMoney, now: Date): Promise<void> {
+export async function runLandlordPlanClock(
+  money: PlanMoney,
+  now: Date,
+  agreement: { version: number; approvedOn: string | null } = LANDLORD_AGREEMENT,
+): Promise<void> {
   const failures: unknown[] = [];
   const attempt = async (step: () => Promise<unknown>) => {
     try {
@@ -1143,7 +1271,8 @@ export async function runLandlordPlanClock(money: PlanMoney, now: Date): Promise
         ),
       ),
   );
-  for (const { id } of running) await attempt(() => inScope((scope) => advancePlan(scope, id, now)));
+  for (const { id } of running)
+    await attempt(() => inScope((scope) => advancePlan(scope, id, now, agreement)));
 
   if (money.provider.cards) {
     const due = await inScope((scope) =>

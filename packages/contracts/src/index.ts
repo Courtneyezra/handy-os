@@ -25,12 +25,15 @@ export * from './api-desk-home';
 export * from './api-desk-team';
 export * from './api-desk-money';
 export * from './api-desk-records';
+export * from './let-rooms';
 export * from './api-feed';
 export * from './api-landlords';
 export * from './api-home-file';
 export * from './api-landlord-page';
 export * from './landlord-plan';
+export * from './landlord-recap';
 export * from './api-picks';
+export * from './api-parts';
 export * from './api-gas-card';
 export * from './events';
 export * from './exceptions';
@@ -56,7 +59,10 @@ export * from './quote-refusals';
 export * from './roles';
 export * from './router';
 export * from './send-lines';
+export * from './touch';
+export * from './website-tests';
 export * from './settings';
+export * from './tailoring';
 export * from './vocabulary';
 export * from './approved-templates';
 export * from './landlord-notice-templates';
@@ -66,7 +72,9 @@ export * from './gate-taxonomy';
 
 export { CustomerTimeframe } from './customer-timeframe';
 export * from './tenant-repair';
+export * from './arrival';
 
 export * from './customer-picture';
+export * from './customer-character';
 
 export * from './quote-link-keys';

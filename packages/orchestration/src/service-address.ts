@@ -22,6 +22,7 @@ import {
   exceptionKey,
   greetingFirstName,
   quoteLinkPath,
+  queueMaxAttempts,
   systemActor,
   type QueueJobPayload,
 } from '@handy-os/contracts';
@@ -50,8 +51,12 @@ import { liveClaimOf, lockJob } from './picks';
 
 const BY = systemActor('service_address');
 const HOUR_MS = 60 * 60_000;
-/** How many keyed tries the message can take. */
-const SEND_SLOTS = 4;
+/**
+ * How many keyed tries the message can take: one for each try of its job, then one for each try of
+ * the job that a try past the end of contact hours hands it to. That job goes on from the keys
+ * already used, and the try that hands it on uses none.
+ */
+const SEND_SLOTS = 2 * queueMaxAttempts('booking.address_ask') - 1;
 
 const ended = (stage: string) => (ENDED_JOB_STAGES as readonly string[]).includes(stage);
 

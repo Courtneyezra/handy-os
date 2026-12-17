@@ -8,6 +8,8 @@
  */
 import {
   DATE_CHANGE_FREE_HOURS,
+  arrivalWindowStartsIn,
+  type ArrivalWindowStart,
   type DiarySlot,
   type FlexTier,
   type PaymentOption,
@@ -254,6 +256,22 @@ export interface ChoiceExtras {
   declined: readonly string[];
   gift: string | null;
   options: readonly ServiceOption[];
+  /** The two hours picked for the arrival window extra, when it is added. */
+  arrivalWindow?: ArrivalWindowStart | null;
+}
+
+/**
+ * The paid arrival window needs a part of the day the customer picked (Pick a Day), and two hours
+ * inside it. Null when the extra is not added or those hours are not there yet.
+ */
+export function windowFor(choice: VisitChoice, extras: ChoiceExtras): ArrivalWindowStart | null {
+  const start = extras.arrivalWindow;
+  return extras.options.includes('arrival_window') &&
+    choice.kind === 'day' &&
+    start &&
+    arrivalWindowStartsIn(choice.slot).includes(start)
+    ? start
+    : null;
 }
 
 /**
@@ -280,6 +298,7 @@ export function checkoutRequestFor(
     ...(extras.gift ? { gift: extras.gift } : {}),
     ...(tier === 'priority' ? { startWithinCancellationPeriod: true as const } : {}),
     ...(extras.options.length ? { options: [...extras.options] } : {}),
+    ...(windowFor(choice, extras) ? { arrivalWindow: windowFor(choice, extras)! } : {}),
   };
 }
 

@@ -44,6 +44,26 @@ export function pictureWord(record: unknown, dimension: string, otherwise = 'unk
   return typeof word === 'string' ? word : otherwise;
 }
 
+/**
+ * Every value the desk holds of a dimension that can hold several (the worries), as closed words, in
+ * the order first read. Counted on the same terms as `pictureWord`; empty when it holds none.
+ */
+export function pictureWords(record: unknown, dimension: string): string[] {
+  const facts = ((record as { context?: { picture?: { facts?: Fact[] } } } | null)?.context?.picture?.facts ??
+    []) as Fact[];
+  const words = facts
+    .filter(
+      (fact) =>
+        fact.dimension === dimension &&
+        typeof fact.value === 'string' &&
+        (fact.status === 'supported' || fact.status === 'confirmed') &&
+        fact.polarity !== 'negated',
+    )
+    .sort((a, b) => String(a.observedAt).localeCompare(String(b.observedAt)))
+    .map((fact) => fact.value as string);
+  return [...new Set(words)];
+}
+
 /** The group the measuring agent files a customer in: the desk's reading of whose property it is. */
 export function agentGroupOf(record: unknown): MeasuringAgentGroup {
   const word = pictureWord(record, 'property');

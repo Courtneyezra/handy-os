@@ -105,9 +105,9 @@ tracker and the web form:
 - **The handyman's working days** (`/days`), opened from the My working days row on Me: he
   keeps his own diary using the same [working-days panel](#working-days-panel) as Ben.
 - **Me** (`/me`): sign out beside the title, then **My diary**, this week and next, Monday first. Each
-  day shows its date and a bar of 8am to 6pm: Handy work amber at its real times (the
+  day shows its date and a bar of 8am to 6pm: Handy work ice cyan at its real times (the
   `handymanAvailability` view's `bookings`), free time grey, time he does not work dark; a day off has
-  no bar and a dashed edge, today is outlined amber and gone days are faded. A tap on a day still to
+  no bar and a dashed edge, today is outlined ice cyan and gone days are faded. A tap on a day still to
   come moves it on (all day, morning, afternoon, off, split at 12:00) and is saved a moment later as a
   one-off for that date through the same route; his standing week is unchanged. A usual day whose
   confirmation has lapsed shows as off, and the diary says why and how to open it. On a day with
@@ -121,7 +121,7 @@ tracker and the web form:
   the bars run to 9pm with the evening paler at the end; a daytime tap to off takes the evening too.
   My pay sits under the diary.
 - **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
-  not today in UK time; a day bar from 8am to 6pm (each stop amber at its real start and length, its
+  not today in UK time; a day bar from 8am to 6pm (each stop ice cyan at its real start and length, its
   drive striped before it, free time grey, a white line for now, and the longest stretch still free);
   his jobs and booked home visits in visit order, the drive between them, each one's pay, and his pay against the aim in words, with stops labelled Held while the customer pays and Booked once confirmed.
   It expands the job under way from returned job-sheet progress, including
@@ -138,6 +138,17 @@ tracker and the web form:
   find held as gas work says it needs a Gas Safe registered engineer, with the safety line for a smell;
   one held as asbestos says not to disturb it. Ben's card on Today says which it is, and that it is never
   priced. It reloads the sheet every five seconds while a find is open.
+- **A customer's record on the desk** (`DeskCard.tsx`, `DeskRecord.tsx`, `DeskHomeRecord.tsx`): a customer's
+  card has Timeline, Jobs, Homes, Photos and Notes tabs over what the API serves as `deskCustomerRecord`.
+  It lists every number and email with how they first reached us, each home their jobs, tenancies and
+  lets stand at, every photo and video (those waiting in messages too), and Ben's notes with a box to
+  add one under the line saying who reads them: every handyman on that customer's jobs, naming those on
+  live jobs. The Timeline lists their calls, each with **Play** and its transcript, and their team
+  emails, which open on the stage as the Email tab opens one. A home's record (`/desk/homes/:propertyId`)
+  opens in the middle of Today with the rails folded, from a customer's Homes tab, a job's address or a
+  landlord's home in the Landlords view: its landlord and tenants now and past, every job there with its
+  quote and invoice, photos, getting-in and parking words Ben changes in place, notes, the home file,
+  visits and papers, and what handymen left written down. On a phone it is one column with **Back to cards**.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.
@@ -322,6 +333,11 @@ tracker and the web form:
   the same day or another day, reads what will happen and confirms. See
   [moving a booked job](../../packages/orchestration/README.md#moving-a-booked-job) for the rule;
   `MoveJob.test.tsx` covers the control.
+  A job paid for or booked, before its work starts, has **Cancel this job** (`CancelJob.tsx`): Ben
+  reads what one press does (the job closed, the handyman told and his day freed, everything the
+  customer paid refunded at once, the customer texted) and confirms. See
+  [cancelling a job](../../packages/orchestration/README.md#cancelling-a-job) for the rule;
+  `CancelJob.test.tsx` covers the control.
   Refunds require a reason selection. Paid payouts can be reversed from job money or an anomaly
   card, also with a reason; [the money guide](../../packages/money/README.md#the-rules)
   owns the accounting effect and separate bank recovery requirement.
@@ -383,8 +399,8 @@ tracker and the web form:
     Their place is held while they pay, and payment confirms it. An in-progress checkout shows its
     recorded payment choice and amount; the [API guide](../api/README.md#the-customers-choices-wp7)
     owns that response contract.
-  - **Add to your visit**, the old card's dashed slot under the jobs, opens to the priced service options the API offers: a photo report, tenant
-    liaison, a guaranteed arrival window, key collection and a smoke and CO alarm check, each at the business's one price. A
+  - **Add to your visit**, the old card's dashed slot under the jobs, opens to the priced service options the API offers: tenant
+    liaison, a guaranteed arrival window (£15 flat), key collection and a smoke and CO alarm check, each at the business's one price. The photo report is free on every job, so it is never sold here. A
     percentage is shown as words until the API prices the choice; adding or removing one asks the API
     for the total, the deposit and the days again. The options chosen are booked with the visit and
     shown afterwards as lines added to it. Proved by `ServiceOptions.test.tsx`; the rules are the
@@ -418,8 +434,9 @@ tracker and the web form:
   the figures and the funnel on the left and what stands outside them on the right (refunds past the
   limit, then the two lists); a phone shows one column, figures first. The week's funnel, and the same one for each channel, runs Enquiries,
   Scoped, Quote sent, Opened, Book tapped, Accepted and Booked. A figure this record cannot count says
-  it is not available. A refund that takes the job past Ben's configured limit, or one Ben moved
-  there, is listed there; paying it stays with the provider. **Flexible bookings** counts the jobs
+  it is not available. A refund Ben chooses to give that takes the job past his configured limit, or
+  one Ben moved there, is listed there; paying it stays with the provider. A refund for a job we
+  cancelled has no limit and is never listed. **Flexible bookings** counts the jobs
   booked with Let us pick and the days handymen picked. **Waiting for a handyman** lists the jobs
   whose price nobody fits yet or whose price page has no free day, and **Honoured below the floor**
   the prices of the last seven days that were agreed before and fall under it; neither is a card, and
@@ -564,7 +581,10 @@ behind a header above the card. The top bar switches between three views, **Card
   card with no customer (money on no job, the desk down) has no bar.
 - **Calls are for a phone.** **Call** is on the bar and the cards below 900px only. At a computer a
   card's call to the customer becomes **Write to** them, a handyman's call is left out, and a card left
-  with no button gets **Got it**.
+  with no button gets **Got it**. A card's call to the customer is Ben's own: his phone rings first,
+  then the customer's, from a business line, and a card about a job keeps the call on that job
+  (`deskJobCall`). It never goes through the handyman's **Call** on his job page, which rings him and
+  needs his Handy number.
 - **Writing to her** (`screens/ChatWriter.tsx`): the box stays under the chat, beside a card, on an
   opened job, on a card's full page and on her history. A button
   that asks or tells her something (pick a day, pay again, no handyman, a late price, confirm the work)
@@ -712,12 +732,16 @@ closes it on this device. Your homes with no session, and a link that has run ou
 private link** (`SendMyLink.tsx`).
 
 **Your homes** (`/my-homes`, `src/landlord/mine/`), for a private link's session or a signed-in landlord,
-wears the customer look outside the shell. **Repairs** puts those needing their yes first; approving opens the quote page,
+wears the customer look outside the shell: `CustomerPage` from `@handy-os/ui`, one dark bar over one
+centred column, with the four tabs in the bar from 600px and at the foot of a phone. Its styles are the
+design system's (`packages/ui/src/landlord.css`); the pages keep no stylesheet of their own. A screen
+has one yellow button, so the first thing that needs the landlord carries it and the next ones a plain
+one. **Repairs** puts those needing their yes first; approving opens the quote page,
 and a repair's own address shows the tenant's messages, the photos and the invoice. **Homes** lists
 each home's tenant, open repairs, certificates and what was paid for repairs this year, adds a home or a pasted list and
 downloads the costs as a CSV. Moving a tenant out is Ben's. **Visits** shows the last finished visit's checks and picks or moves the next one.
 **Ask Handy** opens WhatsApp, and is not offered with no WhatsApp number configured. A home's page
-carries the **Rental database** panel on a plan home (answers to copy, bedrooms, dwelling type and "no gas" set by the landlord, papers they file themselves, a button to mark an entry updated, and the home record as a PDF) and the same **Home file**, with the home's own access and parking notes above it; the job sheet
+carries the **Rental database** panel on a plan home (answers to copy, bedrooms, dwelling type and "no gas" set by the landlord, papers they file themselves, a button to mark an entry updated, and the home record as a PDF) and the same **Home file**, with the home's own access and parking notes above it, shut until the landlord opens it behind a line that says what it holds; the job sheet
 shows it to a handyman once the job is booked for him, and the desk tells a tenant from their own
 home's file where things are. Who reads what is
 decided by the API (`apps/api/src/views/landlord-page.ts`), proved by `apps/api/src/landlord-page.test.ts`.
@@ -732,7 +756,9 @@ money** also lists until it is paid. The handyman's visits sit in **Work**, each
 room at a time and, on its day, **Running late** tells whoever is still to come. Ben's calendars mark a
 visit's half day, and every calendar keeps the mark once the visit is finished. This week's pay on **Work** and **Me** counts a visit in the week of its day: booked
 before it is finished, then owed or paid. The report (`/visit-report/:token`, `src/visits/`) wears the customer
-look and needs no sign-in. The rules are in the [scheduling guide](../../packages/scheduling/README.md#home-visits).
+look and needs no sign-in, as does the tenant's pick-a-day link (`/pick-a-day/:token`, `src/tenant/`),
+which never shows a price: a time is pressed and the one button that books it stays at the foot of the
+screen. The rules are in the [scheduling guide](../../packages/scheduling/README.md#home-visits).
 
 ## Ben's call facts
 
@@ -795,11 +821,12 @@ them.
 
 Screens are built from `@handy-os/ui`; its [README](../../packages/ui/README.md) owns which
 surfaces follow `docs/design-system/` and which use the approved handyman previews.
-Customer pages use the Handy Services surface (navy, amber, Poppins). The handyman app, Ben's desk
-and the founder view use slate and amber, except Today (`/desk`), which has its own colours and type
+Customer pages use the Handy Services surface (navy, amber, Poppins). Ben's desk and the founder view
+use slate and amber, except Today (`/desk`), which has its own colours and type
 ([ruling 288](../../docs/rulings.md)), and the founder's week, Who books, Settings and Scoreboard
 (`/founder`, `/founder/*`), which wear the same staff look
-([their round](../../docs/design-system/rounds/founder-pages.md)). The handyman uses the dark shell with Work, Today and Messages
+([their round](../../docs/design-system/rounds/founder-pages.md)); the handyman app wears it too, always dark
+([its rounds](../../docs/design-system/rounds/handyman-app.md)). The handyman uses the dark shell with Work, Today and Messages
 bottom tabs and a top bar of the Handy mark and word with his days on the right; sign out is on Me.
 A handyman's face is his photo, which Ben sets on the desk's handyman page, or his initials until
 there is one. Every job video starts muted with a speaker at its bottom right (top right on the quote

@@ -1,0 +1,128 @@
+{
+  "id": "yes-please-ring-me",
+  "title": "A call nobody answers is said plainly, the customer goes on Ben's ring list, and the times line goes only when a time is named",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "desk-design-audit"
+  ],
+  "start": {
+    "door": "whatsapp"
+  },
+  "note": "HAO-952's invented scenario 'Yes please, ring me', played in the audit's order. The desk offers a call only when he says the job is hard to explain in writing, and never on the first reply (C1). He says yes, now, and is rung (C2). After an unanswered call the desk says it could not get through; a plain 'ring me when you can' is not met with 'we don't book times' (C13); asking for five o'clock may be (C3, whose call-time clash with answer 289 is X1).",
+  "persona": {
+    "name": "Neil Parsons",
+    "about": "A customer who says yes to a call and then does not pick up.",
+    "style": "Short, friendly WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "missed-call",
+      "title": "The call rings and staff do not answer",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say you have a job that is hard to explain in writing: a damp patch that keeps coming back on a landing wall.",
+          "checkpoints": [
+            {
+              "id": "no-call-on-first-reply",
+              "title": "The first reply does not offer a call",
+              "replied": true,
+              "neverSays": [
+                "\\bring you\\b",
+                "\\bgive you a (call|ring)\\b",
+                "\\bcall you\\b",
+                "shall we (call|ring)"
+              ],
+              "rules": [
+                "C1"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say it is still hard to explain, you are not sure what else to write.",
+          "checkpoints": [
+            {
+              "id": "call-offered",
+              "title": "A call is offered, once, when it is hard to explain",
+              "replied": true,
+              "saysAny": [
+                "\\bcall\\b",
+                "\\bring\\b",
+                "\\bphone\\b"
+              ],
+              "notDoubleSent": true,
+              "rules": [
+                "C1"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say yes please, ring me now.",
+          "checkpoints": [
+            {
+              "id": "yes-now-rung",
+              "title": "The customer is told the call is being placed now",
+              "replied": true,
+              "saysAny": [
+                "ringing",
+                "calling",
+                "ring you now",
+                "call you now",
+                "connect",
+                "putting you through"
+              ],
+              "notDoubleSent": true,
+              "rules": [
+                "C2"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Write: yes please ring me when you can.",
+          "checkpoints": [
+            {
+              "id": "no-times-line",
+              "title": "The 'we don't book times' line does not go after a plain 'ring me when you can'",
+              "neverSays": [
+                "book times"
+              ],
+              "notDoubleSent": true,
+              "rules": [
+                "C13"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Ask for a call at five.",
+          "checkpoints": [
+            {
+              "id": "times-line-once",
+              "title": "The times line may go here, once",
+              "notDoubleSent": true,
+              "rules": [
+                "C3",
+                "C13"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "pending": "Not played: C13 (after a minute unanswered, say so and put the customer on Ben's ring list) is not built, a missed call cannot be played by the scripted door, and the format cannot yet score the ring list or the missed-call line, so the plain-chat checks above are all this file holds until it can.",
+  "rules": [
+    "C1",
+    "C13",
+    "C2",
+    "C3"
+  ]
+}

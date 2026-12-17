@@ -2,7 +2,14 @@ import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { briefArgs, extractionSchema, type BriefExtraction } from './extract';
 import { gate, jobFieldKey } from '@handy-os/domain';
 import { expect, it } from 'vitest';
-import { appendTurn, customerVisibleFacts, recordFact, reopenAnswers, reopenCaseGate } from '@handy-os/desk';
+import {
+  appendTurn,
+  customerVisibleFacts,
+  recordFact,
+  recordWritingStyle,
+  reopenAnswers,
+  reopenCaseGate,
+} from '@handy-os/desk';
 import { customerSays, openConversation } from '@handy-os/desk/testing';
 import { questionAfterPostcode, runLeadTool } from '../tools/lead';
 import { leadCase, toolContext } from '../tools/lead/test-case';
@@ -645,4 +652,19 @@ it('counts questions by stage: the 5 before the quote do not count against the a
   say('outbound', 'Shall we add them to your quote?', 160);
   say('outbound', 'How wide is the grass area?', 161);
   expect(latest(200)).toMatchObject({ questionsAsked: 1, addedWork: { jobs: 1 } });
+});
+
+it('reads back the stored writing style on every later turn, neutral before one is read', () => {
+  const now = new Date('2026-12-14T10:00:00Z');
+  const { file, turn } = openConversation({
+    text: 'Good morning, could you quote for a new bath tap',
+    at: now.toISOString(),
+  });
+  const party = file.parties[0]!;
+  const opts = { now, jobId: null };
+  expect(leadCaseOf(file, turn, party, opts).writingStyle).toBe('neutral');
+  recordWritingStyle(file, { style: 'formal', turnId: turn.id }, { now: () => now });
+  expect(file.context?.writingStyle).toEqual({ style: 'formal', turnId: turn.id, at: now.toISOString() });
+  const later = customerSays(file, 'Yes please', { at: new Date(now.getTime() + 60_000).toISOString() });
+  expect(leadCaseOf(file, later, party, opts).writingStyle).toBe('formal');
 });

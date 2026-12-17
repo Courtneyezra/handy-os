@@ -21,6 +21,7 @@ import {
   placeAssignedCall,
   readyCall,
   placeBenCall,
+  placeBenJobCall,
   readHandymanThread,
   routeHeldTurn,
   sendHandymanMessage,
@@ -89,6 +90,7 @@ import {
   loadInvoicePdf,
 } from '@handy-os/money';
 import {
+  correctLetRooms,
   assertRoutingConfigured,
   isMemoryObjectStore,
   objectStoreFromEnv,
@@ -115,7 +117,7 @@ import {
   fillQuoteJobsForOperator,
   type DeskQuoteDraftDeps,
   reviseJobPost,
-  instantPageStart,
+  instantPageWhen,
   type ObjectStore,
 } from '@handy-os/orchestration';
 import {
@@ -147,6 +149,7 @@ import {
   measuringAgentView,
 } from '@handy-os/quoting';
 import { Hono } from 'hono';
+import { cancelDeskJob, JobCancelError } from './actions/job-cancel';
 import { JobMoveError, moveDeskJob } from './actions/job-move';
 import { mountDeskWriting } from './desk-writing';
 import {
@@ -182,10 +185,12 @@ import {
   setHandymanActive,
 } from './handymen';
 import { mountHomeVisits, mountVisitReport } from './home-visits';
+import { mountLandlordRecap } from './landlord-recap';
 import { mountNightVisits } from './night-visits';
 import { mountTenantPicks } from './tenant-picks';
 import { mountLandlordPage } from './landlord-page';
 import { mountPublicOffer } from './public-offer';
+import { mountPublicWebsiteTests } from './public-website-tests';
 import { landlordSessionOf, mountLandlordSession } from './landlord-session';
 import { mountLandlordOffer } from './landlord-offer';
 import { mountLandlordPlan } from './landlord-plan';
@@ -511,6 +516,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       ...quotePage,
       db: auth.db,
       now: auth.now,
+      ...(stagingAllowlist ? { allowedPhones: stagingAllowlist.phones } : {}),
       ...(notices && !quotePage.notices ? { notices } : {}),
     });
     for (const path of [
@@ -551,7 +557,10 @@ export function createApp(options: AppOptions): Hono<Env> {
   mountLandlordOffer(app, auth.db, landlordDeps);
   // The live offer, for the public website: no sign-in, no personal data.
   mountPublicOffer(app, auth.db, () => auth.now?.() ?? new Date());
+  // Which website page tests run, for the web service that chooses a visitor's version.
+  mountPublicWebsiteTests(app, auth.db);
   mountVisitReport(app, auth.db, photos, () => auth.now?.() ?? new Date());
+  mountLandlordRecap(app, auth.db, () => auth.now?.() ?? new Date());
   mountTenantPicks(app, auth.db, () => auth.now?.() ?? new Date());
 
   // Apart from the routes too: the login claiming an invitation is nobody here until it has. The
@@ -1194,7 +1203,7 @@ export function createApp(options: AppOptions): Hono<Env> {
                   providers: delivery.providers,
                   now: delivery.now?.() ?? now,
                   ...(delivery.compose ? { compose: delivery.compose } : {}),
-                  pageStart: instantPageStart,
+                  pageStart: instantPageWhen,
                 },
               }
             : {}),
@@ -1498,6 +1507,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'deskCustomerNote'
       | 'deskHomeNote'
       | 'deskHomeAccess'
+      | 'deskHomeLetRooms'
       | 'tagSender'
       | 'confirmSpam',
   >(
@@ -1554,6 +1564,19 @@ export function createApp(options: AppOptions): Hono<Env> {
         ),
       };
     });
+  servePost('deskHomeLetRooms', async ({ principal, params, body, now }) => {
+    const propertyId = named(params.propertyId);
+    const { letRooms } = API_ROUTES.deskHomeLetRooms.body.parse(body);
+    try {
+      await withBusiness(auth.db, principal, (scope) =>
+        correctLetRooms(scope, { propertyId, letRooms, by: partyActor(principal.partyId) }, now),
+      );
+    } catch (error) {
+      if (error instanceof LandlordNotFoundError) throw new DeskActionError(404, 'not_found');
+      throw error;
+    }
+    return { letRooms };
+  });
   servePost('deskHomeAccess', async ({ principal, params, body }) => {
     const propertyId = named(params.propertyId);
     const words = API_ROUTES.deskHomeAccess.body.parse(body);
@@ -1832,6 +1855,13 @@ export function createApp(options: AppOptions): Hono<Env> {
     return c.json(ringResolve.response.parse({ status: 'closed' }));
   });
 
+  const benCallDeps = (placing: NonNullable<typeof calls>) => ({
+    voice: placing.voice,
+    publicBaseUrl: placing.publicBaseUrl,
+    ...(placing.dialAllowed ? { dialAllowed: placing.dialAllowed } : {}),
+    ...(auth.now ? { now: auth.now } : {}),
+  });
+
   const leadCall = API_ROUTES.deskLeadCall;
   app.post(leadCall.path, async (c) => {
     const principal = c.get('principal');
@@ -1846,15 +1876,29 @@ export function createApp(options: AppOptions): Hono<Env> {
       principal,
       // Ben clicked Call himself: he is ready, so the office is rung at once.
       { conversationId, runId: key ?? crypto.randomUUID(), immediate: true },
-      {
-        voice: calls.voice,
-        publicBaseUrl: calls.publicBaseUrl,
-        ...(calls.dialAllowed ? { dialAllowed: calls.dialAllowed } : {}),
-        ...(auth.now ? { now: auth.now } : {}),
-      },
+      benCallDeps(calls),
     );
     if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
     return c.json(leadCall.response.parse({ bridgeId: result.bridgeId, status: result.status }));
+  });
+
+  const jobCall = API_ROUTES.deskJobCall;
+  app.post(jobCall.path, async (c) => {
+    const principal = c.get('principal');
+    if (!jobCall.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    if (!calls) return refuse(503, 'not_configured');
+    const { jobId } = c.req.param();
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    const key = c.req.header('idempotency-key');
+    if (key !== undefined && !RUN_ID.test(key)) return refuse(400, 'invalid_idempotency_key');
+    const result = await placeBenJobCall(
+      auth.db,
+      principal,
+      { jobId, runId: key ?? crypto.randomUUID() },
+      benCallDeps(calls),
+    );
+    if (!result.ok) return refuse(PLACE_STATUS[result.reason], result.reason);
+    return c.json(jobCall.response.parse({ bridgeId: result.bridgeId, status: result.status }));
   });
 
   const ready = API_ROUTES.deskReadyCall;
@@ -1972,6 +2016,27 @@ export function createApp(options: AppOptions): Hono<Env> {
       return c.json(move.response.parse(answer));
     } catch (error) {
       if (error instanceof JobMoveError) return refuse(error.status, error.code);
+      throw error;
+    }
+  });
+  // Ben cancels a job before its work starts: the day freed, everything paid refunded, both told.
+  const cancel = API_ROUTES.deskCancelJob;
+  app.post(cancel.path, async (c) => {
+    const principal = c.get('principal');
+    if (!cancel.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const jobId = c.req.param('jobId') ?? '';
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    if (!cancel.body.safeParse(await c.req.json().catch(() => null)).success)
+      return refuse(400, 'bad_request');
+    const now = auth.now?.() ?? new Date();
+    try {
+      const answer = await cancelDeskJob(auth.db, principal, jobId, now, {
+        notices,
+        payments: payments ?? null,
+      });
+      return c.json(cancel.response.parse(answer));
+    } catch (error) {
+      if (error instanceof JobCancelError) return refuse(error.status, error.code);
       throw error;
     }
   });

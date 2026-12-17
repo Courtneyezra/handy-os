@@ -822,6 +822,33 @@ describe('the sticky bar and Change', () => {
     ]);
   });
 
+  // Intent: the captain's "the customer picks the two hours": the extra books only with hours inside her part.
+  it('books the arrival window with the two hours she picked inside her afternoon', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(calDay(/Mon 12 Oct/));
+    await user.click(screen.getByRole('radio', { name: /Afternoon/ }));
+    await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
+    const hours = screen.getByRole('group', { name: 'Pick your two hours' });
+    expect(
+      within(hours)
+        .getAllByRole('radio')
+        .map((radio) => radio.parentElement!.textContent),
+    ).toEqual(['2pm to 4pm', '3pm to 5pm', '4pm to 6pm']);
+    await user.click(within(hours).getByRole('radio', { name: '3pm to 5pm' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).toMatchObject({
+      tier: 'pick_a_day',
+      day: '2026-10-12',
+      slot: 'pm',
+      options: ['arrival_window'],
+      arrivalWindow: '15:00',
+    });
+  });
+
   it('offers up to three nearby days and holds whichever the handyman confirms', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();
@@ -861,6 +888,8 @@ describe('the sticky bar and Change', () => {
     await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
     await waitFor(() => expect(calDay(/Mon 19 Oct, £263.20/)).toBeEnabled());
     await user.click(calDay(/Mon 19 Oct/));
+    // The extra is two hours she picks inside her part of the day: Book waits for them.
+    await user.click(screen.getAllByRole('radio', { name: /^\d+(am|pm) to \d+(am|pm)$/ })[0]!);
     await waitFor(() => expect(total()).toBe('£263.20'));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(bookButton());
@@ -905,6 +934,8 @@ describe('the sticky bar and Change', () => {
     await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
     await waitFor(() => expect(calDay(new RegExp(`Mon 19 Oct, ${pounds(totalPence)}`))).toBeEnabled());
     await user.click(calDay(/Mon 19 Oct/));
+    // The extra is two hours she picks inside her part of the day: Book waits for them.
+    await user.click(screen.getAllByRole('radio', { name: /^\d+(am|pm) to \d+(am|pm)$/ })[0]!);
     await waitFor(() => expect(total()).toBe(pounds(totalPence)));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await onSheet(wallet);
@@ -2893,6 +2924,9 @@ const PRESETS: Record<string, Partial<QuotePagePresentation>> = {
     showProof: ['vetting'],
   },
   payer: { payerNote: 'confirm_payer', concernAnswers: ['scope_certainty', 'materials'] },
+  // HAO-1096 part 2: the two worries, answered from the guarantee's own promises.
+  workmanship: { concernAnswers: ['workmanship'] },
+  reliability: { concernAnswers: ['reliability'] },
 };
 const VARIATIONS: Partial<QuotePageVariation>[] = [
   {},
@@ -3099,6 +3133,23 @@ describe('pricing is identical across every presentation variation (section 4)',
     for (const asked of got.prices)
       expect(Object.keys(asked).sort()).toEqual(expect.not.arrayContaining(['presentation', 'variation']));
     expect(Object.keys(got.request!).sort()).toEqual(['days', 'gift', 'paymentOption', 'tier']);
+  });
+
+  it('answers done properly and turning up in the guarantee’s own words, and nothing of price', async () => {
+    show(expressView(proof, { presentation: PRESETS.workmanship! }));
+    await ready();
+    const put = screen.getByText('Done properly').parentElement!;
+    expect(put).toHaveTextContent(
+      'Not right? We put it right free. Tell us within 12 months of the job and we come back at no charge.',
+    );
+    cleanup();
+    show(expressView(proof, { presentation: PRESETS.reliability! }));
+    await ready();
+    const turn = screen.getByText('Turning up').parentElement!;
+    expect(turn).toHaveTextContent(
+      'If we cancel, you get it all back. If we ever have to cancel, you get a full refund of your deposit.',
+    );
+    expect(turn.textContent).not.toMatch(/£|\d+%/);
   });
 
   it('changes only words: each preset leads and answers differently, on the same quote', async () => {

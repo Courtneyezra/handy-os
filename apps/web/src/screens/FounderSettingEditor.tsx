@@ -8,6 +8,8 @@ import {
   POSTCODE_DISTRICT_PATTERN,
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_PAGE_TEST_WORDS,
+  WEBSITE_PAGE_TESTS,
+  WEBSITE_PAGE_TEST_WORDS,
   type FounderSettingEdit,
   type FounderSettingEditId,
   type FounderSettingPreview,
@@ -93,6 +95,13 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     fields.ways = e.ways;
   } else if (id === 'quote_page_tests') {
     Object.assign(flags, edit as FounderSettingEdit<'quote_page_tests'>);
+  } else if (id === 'website_page_tests') {
+    const e = edit as FounderSettingEdit<'website_page_tests'>;
+    for (const test of WEBSITE_PAGE_TESTS) {
+      fields[`${test}.state`] = e[test].state;
+      fields[`${test}.share`] = String(e[test].share);
+      fields[`${test}.lockedTo`] = e[test].lockedTo;
+    }
   } else if (id === 'welcome_gift') {
     const e = edit as FounderSettingEdit<'welcome_gift'>;
     flags.enabled = e.enabled;
@@ -135,6 +144,9 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     fields.line = asPounds((edit as FounderSettingEdit<'ring_line'>).pence);
   } else if (id === 'spam_floor') {
     fields.percent = String((edit as FounderSettingEdit<'spam_floor'>).percent);
+  } else if (id === 'tailoring') {
+    flags.enabled = (edit as FounderSettingEdit<'tailoring'>).enabled;
+    fields.percent = String((edit as FounderSettingEdit<'tailoring'>).standardPercent);
   } else {
     fields.limit = asPounds((edit as FounderSettingEdit<'refund_limit'>).pence);
   }
@@ -201,6 +213,22 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
       barTheme: flags.barTheme ?? false,
       giftCard: flags.giftCard ?? false,
     };
+  if (id === 'website_page_tests') {
+    const shares = WEBSITE_PAGE_TESTS.map((test) => toWhole(fields[`${test}.share`]!));
+    const entry = (test: (typeof WEBSITE_PAGE_TESTS)[number], share: number | null) => ({
+      state: fields[`${test}.state`],
+      share,
+      lockedTo: fields[`${test}.lockedTo`],
+    });
+    return all(
+      {
+        home: entry('home', shares[0]!),
+        city: entry('city', shares[1]!),
+        service: entry('service', shares[2]!),
+      },
+      shares,
+    );
+  }
   if (id === 'welcome_gift') {
     const [min, minutes] = [toPence(fields.min!), toWhole(fields.minutes!)];
     return all({ enabled: flags.enabled, minQuotePence: min, maxMinutes: minutes }, [min, minutes]);
@@ -258,6 +286,10 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
   if (id === 'spam_floor') {
     const percent = toWhole(fields.percent!);
     return all({ percent }, [percent]);
+  }
+  if (id === 'tailoring') {
+    const standardPercent = toWhole(fields.percent!);
+    return all({ enabled: flags.enabled ?? false, standardPercent }, [standardPercent]);
   }
   const limit = toPence(fields.limit!);
   return all({ pence: limit }, [limit]);
@@ -451,6 +483,47 @@ function Fields({
   if (id === 'quote_page_tests')
     return (
       <>{QUOTE_PAGE_EXPERIMENT_NAMES.map((test) => flag(test, `Run: ${QUOTE_PAGE_TEST_WORDS[test]}`))}</>
+    );
+  if (id === 'website_page_tests')
+    return (
+      <>
+        {WEBSITE_PAGE_TESTS.map((test) => (
+          <fieldset key={test} className="hs-stack">
+            <legend>{WEBSITE_PAGE_TEST_WORDS[test]}</legend>
+            <Field label="State">
+              <select
+                className="hs-field"
+                value={form.fields[`${test}.state`]!}
+                onChange={(e) => field(`${test}.state`)(e.target.value)}
+              >
+                <option value="off">Off: everyone sees the standard page</option>
+                <option value="running">Running: new visitors are split</option>
+                <option value="locked">Locked: everyone sees the page chosen below</option>
+              </select>
+            </Field>
+            {form.fields[`${test}.state`] === 'running' ? (
+              <Amount
+                label="New visitors shown the price-first page"
+                unit="%"
+                value={form.fields[`${test}.share`]!}
+                onChange={field(`${test}.share`)}
+              />
+            ) : null}
+            {form.fields[`${test}.state`] === 'locked' ? (
+              <Field label="Page every visitor sees">
+                <select
+                  className="hs-field"
+                  value={form.fields[`${test}.lockedTo`]!}
+                  onChange={(e) => field(`${test}.lockedTo`)(e.target.value)}
+                >
+                  <option value="price-first">The price-first page</option>
+                  <option value="standard">The standard page</option>
+                </select>
+              </Field>
+            ) : null}
+          </fieldset>
+        ))}
+      </>
     );
   if (id === 'quote_page')
     return (
@@ -698,6 +771,25 @@ function Fields({
         value={form.fields.percent!}
         onChange={field('percent')}
       />
+    );
+  if (id === 'tailoring')
+    return (
+      <>
+        <label className="hs-row">
+          <input
+            type="checkbox"
+            checked={form.flags.enabled ?? false}
+            onChange={(e) => set((f) => ({ ...f, flags: { ...f.flags, enabled: e.target.checked } }))}
+          />
+          <span>Compare today&apos;s tailoring against a standard version</span>
+        </label>
+        <Amount
+          label="New customers who see the standard version"
+          unit="%"
+          value={form.fields.percent!}
+          onChange={field('percent')}
+        />
+      </>
     );
   return (
     <Amount label="Ben may refund on a job" unit="£" value={form.fields.limit!} onChange={field('limit')} />

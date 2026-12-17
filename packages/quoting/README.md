@@ -292,7 +292,9 @@ Customer picks (21 Nov 2026): a scoped draft on a job nobody holds is approved b
 same transaction (`approveForPicks`, approver `agent:picks`, recorded as `pricing.picksSend`, which the
 database's `quote_versions_approver_check` requires) and its price link is queued (`quote.send_link`),
 except for an agent draft [awaiting customer answers](#the-quote-agents-draft-wp5). A held draft
-(outside the envelope) waits for Ben. When no vetted handyman covers the job's trades,
+(outside the envelope) waits for Ben. A draft under the [final contribution floor](#final-contribution-floor)
+stays a draft for its `quote_economics` card, on a job held or not, and Ben placing the job with a
+handyman does not send it. When no vetted handyman covers the job's trades,
 accreditations and area (`eligibleForJob` in `@handy-os/scheduling`, the same reading customer picks
 matches by) the draft stands unsent with no card, so no customer is sent a page nobody can be booked
 from. The [quote watch](../orchestration/README.md#a-quote-never-sent) takes a standing draft back to
@@ -300,8 +302,8 @@ AI approval (`priceDraft`) and puts on Ben's queue only one nothing will move; `
 is how he closes one. A draft on a job a handyman already holds goes out the same way; nobody asks
 them. A price already agreed below the contribution floor is honoured and recorded
 (`quote.below_floor_honoured`) as a line in the founder's week, with no card. Proved by
-`src/picks.test.ts`, `apps/api/src/unsent-quotes.test.ts` and `apps/api/src/picks-journeys.test.ts`
-(nobody vetted, nobody fits).
+`src/picks.test.ts`, `src/agent-quote.test.ts` (under the floor), `apps/api/src/unsent-quotes.test.ts`
+and `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits, placed under the floor).
 
 On approval, by Handy, Ben or the [catalogue gate](../../docs/sku-auto-send.md), `deliverApprovedQuote` attempts to send the
 quote link through the outbound gate. A failed or blocked send leaves the approval intact.
@@ -422,6 +424,12 @@ draftAgentQuote           the agent's lines -> Handy's price card and the price 
     rest of its time and the extras are charged on top at its rate. An edit of the quote keeps the
     recorded minutes while the line keeps its category, up to the line's new time. Proved by
     `src/agent-quote.test.ts`.
+  - The category floor is version 2: one minimum for the whole visit, the highest of its tasks'
+    category minimums, held against all their labour and any shortfall shared over the tasks.
+    Version 1 (each task at its own minimum) is kept so a stored basis replays; a stored
+    `quoting.price_factors` row that names `category_floor` version 1 keeps pricing new quotes at 1
+    until that row is rewritten at 2 (no founder screen writes it; only code does). The quote agent is shown past quotes' descriptions and
+    materials but never their times.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
     time block (4 hours on site 5% off labour, 8 hours 10%) and whole pounds are on; the legacy
     hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, the
@@ -478,7 +486,8 @@ draftAgentQuote           the agent's lines -> Handy's price card and the price 
   the whole quote (`keptLinesPriced`, the founder's call of 22 Nov 2026): the version's price factor
   basis is replayed on them alone, so the time block (5% at 4 hours on site, 10% at 8) applies only
   while the jobs kept still qualify. The charge reads it, and `decideQuoteLines` writes each kept
-  line's moved adjustment with a `quote.line_kept_repriced` event. Nothing crossed, no basis, stored
+  line's moved adjustment, and its labour where the visit minimum is shared differently over the
+  lines kept, with a `quote.line_kept_repriced` event recording both. Nothing crossed, no basis, stored
   lines the basis does not price penny for penny, an own price, an emergency rate or an active
   commercial policy leave the stored prices as they are. What the lines kept cost at a tier is
   `keptTierPrice`: the tier's discount or premium on its recorded basis (see date tiers below), or its

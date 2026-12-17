@@ -134,7 +134,7 @@ function Content({ repair, whatsapp }: { repair: MyRepair; whatsapp: string | nu
     const paid = paidWords(repair);
     return (
       <>
-        <p className="hs-mine-day">{head}</p>
+        <p className="hs-cday">{head}</p>
         <p>{line}</p>
         {paid && <p className="hs-mine-sub">Approved, and {paid}</p>}
         <AskHandy repair={repair} whatsapp={whatsapp} />
@@ -160,7 +160,7 @@ function Content({ repair, whatsapp }: { repair: MyRepair; whatsapp: string | nu
 function RepairCard({ repair, whatsapp }: { repair: MyRepair; whatsapp: string | null }) {
   const chip = STATE_CHIP[repair.state];
   return (
-    <Card className="hs-stack hs-mine-card">
+    <Card className="hs-stack">
       <p>
         <Chip tone={chip.tone}>{chip.words}</Chip>
       </p>
@@ -188,7 +188,7 @@ export function RepairRow({ repair }: { repair: MyRepair }) {
               ? `${firstName(repair.tenant.name)} reported this`
               : 'Waiting for your yes';
   return (
-    <Card className="hs-mine-card hs-mine-pressable hs-mine-rowcard">
+    <Card className="hs-mine-pressable hs-mine-rowcard">
       <span className="hs-mine-rowtext">
         <Chip tone={chip.tone}>{chip.words}</Chip>
         <h2>
@@ -315,52 +315,43 @@ export function Repair({ jobId }: { jobId: string }) {
   if (read.isError) return <Failed what="this repair" onRetry={() => void read.refetch()} />;
   const detail = read.data;
   return (
-    <div className="hs-mine-split">
-      <div>
-        <RepairCard repair={detail.repair} whatsapp={detail.whatsapp} />
-      </div>
-      <div>
-        <Messages detail={detail} />
-        {detail.photos.length > 0 && (
-          <section aria-label="Photos" className="hs-stack">
-            <h2>Photos</h2>
-            <div className="hs-report-photos">
-              {detail.photos.map((photo, index) =>
-                photo.media === 'video' ? (
-                  <video
-                    key={index}
-                    src={photo.url}
-                    controls
-                    aria-label={`Video ${index + 1} of the repair`}
-                  />
-                ) : (
-                  <img key={index} src={photo.url} alt={`Photo ${index + 1} of the repair`} />
-                ),
-              )}
-            </div>
-          </section>
-        )}
-        {detail.invoice && (
-          <section aria-label="Invoice" className="hs-stack">
-            <h2>Invoice</h2>
-            <Card className="hs-stack">
-              <p>
-                Invoice {detail.invoice.number}, {money(detail.invoice.totalPence)}
-              </p>
-              {detail.invoice.url && (
-                <a
-                  className="hs-btn hs-btn-line hs-mine-action"
-                  href={detail.invoice.url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Download the invoice
-                </a>
-              )}
-            </Card>
-          </section>
-        )}
-      </div>
+    <div className="hs-mine-sections">
+      <RepairCard repair={detail.repair} whatsapp={detail.whatsapp} />
+      <Messages detail={detail} />
+      {detail.photos.length > 0 && (
+        <section aria-label="Photos" className="hs-stack">
+          <h2>Photos</h2>
+          <div className="hs-report-photos">
+            {detail.photos.map((photo, index) =>
+              photo.media === 'video' ? (
+                <video key={index} src={photo.url} controls aria-label={`Video ${index + 1} of the repair`} />
+              ) : (
+                <img key={index} src={photo.url} alt={`Photo ${index + 1} of the repair`} />
+              ),
+            )}
+          </div>
+        </section>
+      )}
+      {detail.invoice && (
+        <section aria-label="Invoice" className="hs-stack">
+          <h2>Invoice</h2>
+          <Card className="hs-stack">
+            <p>
+              Invoice {detail.invoice.number}, {money(detail.invoice.totalPence)}
+            </p>
+            {detail.invoice.url && (
+              <a
+                className="hs-btn hs-btn-line hs-mine-action"
+                href={detail.invoice.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Download the invoice
+              </a>
+            )}
+          </Card>
+        </section>
+      )}
     </div>
   );
 }

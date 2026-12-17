@@ -14,9 +14,25 @@ import { ServicesChip } from './ServicesChip';
 import '../screens/desk-today.css';
 import '../screens/founder.css';
 
-/** Whether an address is one of the founder's own pages. */
+/** Whether an address is one of the founder's four own pages, the bar's tabs. */
+const ownPage = (location: string): boolean => location === '/founder' || location.startsWith('/founder/');
+
+/** The pages that left the desk (ruling 290): the founder's, reached from More, under the same bar. */
+const OUTSIDE_THE_DESK: readonly string[] = [
+  '/desk/cis-return',
+  '/desk/quote-page',
+  '/desk/feed',
+  '/desk/config',
+  '/desk/evals',
+  '/desk/ladder',
+  '/desk/review',
+  '/desk/metrics',
+  '/desk/queue',
+];
+
+/** Whether an address wears the founder's frame: the four pages and the ones that left the desk. */
 export const founderPlace = (location: string): boolean =>
-  location === '/founder' || location.startsWith('/founder/');
+  ownPage(location) || OUTSIDE_THE_DESK.includes(location);
 
 function OtherPages({ pages, tools }: { pages: NavItem[]; tools: NavItem[] }) {
   const [location] = useLocation();
@@ -35,7 +51,7 @@ function OtherPages({ pages, tools }: { pages: NavItem[]; tools: NavItem[] }) {
   }, []);
   if (pages.length + tools.length === 0) return null;
   const link = (item: NavItem) => (
-    <Link key={item.href} href={item.href}>
+    <Link key={item.href} href={item.href} aria-current={location === item.href ? 'page' : undefined}>
       {item.label}
     </Link>
   );
@@ -77,8 +93,8 @@ export function FounderShell({
   const [theme] = useDeskThemeState();
   const [location] = useLocation();
   const mine = navFor(me.capabilities);
-  const own = mine.filter((item) => founderPlace(item.href));
-  const others = mine.filter((item) => !founderPlace(item.href) && item.href !== '/desk');
+  const own = mine.filter((item) => ownPage(item.href));
+  const others = mine.filter((item) => !ownPage(item.href) && item.href !== '/desk');
   return (
     <div className="hs-bens-desk fp-frame" data-theme={theme}>
       <Screen surface="internal" layout="wide" className="hb-screen">
@@ -111,7 +127,7 @@ export function FounderShell({
           </button>
         </header>
         <Body>
-          <main className="fp">{children}</main>
+          <main className={ownPage(location) ? 'fp' : 'fp fp-tool'}>{children}</main>
         </Body>
       </Screen>
     </div>

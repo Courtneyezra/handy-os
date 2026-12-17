@@ -8,60 +8,15 @@ import { runLeadTool } from '../tools/lead/index';
 import { configFor, leadCase, thread, toolContext } from '../tools/lead/test-case';
 import { LEAD_TOOLS } from '@handy-os/contracts';
 import { renderCase } from './prompt';
-import { formalityOf, lengthOf, namesReading } from './reply-style';
+import { lengthOf, namesReading, replyStyleLine } from './reply-style';
 
-const formalThread = thread(
-  ['customer', 'Good morning. I am writing to enquire regarding a dripping kitchen tap at my property.'],
-  ['agent', 'Is it a mixer tap?'],
-  ['customer', 'Yes, it is a mixer tap. Kind regards, Alison'],
-);
-const casualThread = thread(
-  ['customer', 'hey mate my tap is dripping lol'],
-  ['agent', 'Is it a mixer tap?'],
-  ['customer', "yeah mixer, can't be bothered with it pls sort it"],
-);
 const plainThread = thread(
   ['customer', 'My kitchen tap drips all the time and the washer looks worn.'],
   ['agent', 'Is it a mixer tap?'],
   ['customer', 'Yes it is a mixer tap with a swivel spout.'],
 );
 
-describe('the formality and length readings', () => {
-  it('reads formal, casual and neutral from the customer own messages', () => {
-    expect(formalityOf(formalThread)).toBe('formal');
-    expect(formalityOf(casualThread)).toBe('casual');
-    expect(formalityOf(plainThread)).toBe('neutral');
-  });
-
-  it('never reads the agent or Ben, and does not guess from too little', () => {
-    const agentFormal = thread(
-      ['customer', 'my tap drips'],
-      ['agent', 'Good morning. Kind regards, we would be grateful if you could advise regarding the tap.'],
-      ['ben', 'Dear customer, kind regards, further to your enquiry'],
-    );
-    expect(formalityOf(agentFormal)).toBe('neutral');
-    expect(formalityOf([])).toBe('neutral');
-  });
-
-  it.each([
-    'oh dear the toilet is blocked again and the water is rising',
-    'The U bend under the sink is leaking and the floor is wet',
-    'We need a yo-yo blind fitted in the spare bedroom this week',
-    'I should be in all day Friday if someone can come round',
-    'Please could you have a look at the dripping kitchen tap',
-  ])('does not misread the ordinary words in %j', (text) => {
-    expect(formalityOf(thread(['customer', text]))).toBe('neutral');
-  });
-
-  it('reads a letter opening and a lower-case texting word', () => {
-    expect(
-      formalityOf(thread(['customer', 'Dear Handy Services, my tap drips and needs a new washer'])),
-    ).toBe('formal');
-    expect(formalityOf(thread(['customer', 'can u fit a new washer to my dripping kitchen tap']))).toBe(
-      'casual',
-    );
-  });
-
+describe('the length reading', () => {
   it('reads how long they write', () => {
     expect(lengthOf(thread(['customer', 'tap drips'], ['customer', 'yes mixer']))).toBe('terse');
     expect(lengthOf(plainThread)).toBe('ordinary');
@@ -102,21 +57,63 @@ describe('the style rules in the lead prompt', () => {
     expect(text).toContain(toneRule);
   });
 
-  it('carries the formality of the customer and puts the house rules line after the style lines', () => {
-    const text = rendered(leadCase({ thread: formalThread }));
+  it('carries the formality the extraction pass read and puts the house rules line after the style lines', () => {
+    const text = rendered(leadCase({ thread: plainThread, writingStyle: 'formal' }));
     expect(text).toContain('Formality formal: fuller sentences');
     const at = (line: string) => text.indexOf(line);
     expect(at('The house rules win over every line above')).toBeGreaterThan(at('Formality formal'));
     expect(at('The house rules win over every line above')).toBeGreaterThan(at('Length:'));
-    const casual = rendered(leadCase({ thread: casualThread }));
+    const casual = rendered(leadCase({ thread: plainThread, writingStyle: 'casual' }));
     expect(casual).toContain('Formality casual: relaxed wording');
     expect(casual).not.toContain('Formality formal');
+  });
+
+  it('does not read formality from the words itself: only the pass sets it', () => {
+    const line = replyStyleLine('standard', 'plain', thread(['customer', 'hey mate pls fix my tap lol']));
+    expect(line).toContain('Formality neutral');
   });
 
   it('uses the standard rules when no reading reached the case', () => {
     const text = rendered(leadCase({ thread: plainThread }));
     expect(text).toContain('Detail standard');
     expect(text).toContain('Formality neutral');
+  });
+});
+
+describe('the standard version of the tailoring test (HAO-1096 Part 1)', () => {
+  const rendered = (c: ReturnType<typeof leadCase>) => renderCase(c, 'inbound', configFor('chat_scoping'));
+  const formalThread = thread(
+    [
+      'customer',
+      'Good afternoon. I would be grateful if someone could look at the dripping kitchen mixer tap, which has been leaking from the spout for roughly a fortnight and appears to have worsened since the weekend.',
+    ],
+    ['agent', 'Is it the hot or the cold side?'],
+    ['customer', 'It is the cold side, and I should add that the isolation valve beneath the sink is stiff.'],
+  );
+  const casualThread = thread(['customer', 'tap drips pls fix'], ['customer', 'mixer one lol']);
+
+  it('answers a formal customer who writes at length in the usual voice and length', () => {
+    const standard = rendered(
+      leadCase({ thread: formalThread, writingStyle: 'formal', standardVersion: true }),
+    );
+    expect(standard).toContain('Formality neutral');
+    expect(standard).toContain('Length: our usual size');
+    expect(standard).not.toContain('Match their length');
+    expect(standard).not.toContain('size of their messages');
+    expect(standard).not.toContain('never longer than theirs');
+    expect(standard).not.toContain('Formality formal');
+    const tailored = rendered(leadCase({ thread: formalThread, writingStyle: 'formal' }));
+    expect(tailored).toContain('Formality formal');
+  });
+
+  it('answers a terse casual customer the same way, and keeps the house rules last', () => {
+    const text = rendered(leadCase({ thread: casualThread, writingStyle: 'casual', standardVersion: true }));
+    expect(text).toContain('Formality neutral');
+    expect(text).not.toContain('Formality casual');
+    expect(text).not.toContain('Length: they write short');
+    expect(text.indexOf('The house rules win over every line above')).toBeGreaterThan(
+      text.indexOf('Length:'),
+    );
   });
 });
 

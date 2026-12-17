@@ -3522,10 +3522,12 @@ export async function writeMakeSafeQuote(
 
 /**
  * AI approval of a standing draft: Handy's price goes out now. The system approves it and its link is
- * queued through the quote-link sender and the one gate. On a job nobody holds it goes only while a
- * vetted handyman fits the job's trade, accreditations and area (`eligibleForJob`): nobody is asked
- * to place it, and the unsent-quote sweep asks again as handymen join. A job a handyman already
- * holds needs no such check: he does it at that price and is asked nothing. True when it was sent.
+ * queued through the quote-link sender and the one gate. A price under the contribution floor stays
+ * a draft, on a job held or not: writing it gave the operator its `quote_economics` card, which
+ * decides it. On a job nobody holds it goes only while a vetted handyman fits the job's trade,
+ * accreditations and area (`eligibleForJob`): nobody is asked to place it, and the unsent-quote sweep
+ * asks again as handymen join. A job a handyman already holds needs no such check: he does it at that
+ * price and is asked nothing. True when it was sent.
  */
 export async function priceDraft(
   scope: BusinessScope,
@@ -3534,14 +3536,12 @@ export async function priceDraft(
   now = new Date(),
   linkDelayMs: number | null = QUOTE_LINK_RETRY_DELAY_MS,
 ) {
-  if (await liveLeadPartyId(scope, jobId)) {
-    // On a job somebody holds, a price under the contribution floor stays a draft: writing it gave
-    // the operator its `quote_economics` card.
-    const { pricing } = (await loadQuoteVersion(scope, versionId))!;
-    const record = pricing as { marginCheckPassed?: boolean; economics?: { grandfathered?: boolean } };
-    if (record.marginCheckPassed === false && record.economics?.grandfathered !== true) return false;
-    // Her page's days are the eligible handymen's: with none, it would offer no day to book.
-  } else if (!(await eligibleForJob(scope, jobId, now)).length) return false;
+  const { pricing } = (await loadQuoteVersion(scope, versionId))!;
+  const record = pricing as { marginCheckPassed?: boolean; economics?: { grandfathered?: boolean } };
+  if (record.marginCheckPassed === false && record.economics?.grandfathered !== true) return false;
+  // Her page's days are the eligible handymen's: with none, it would offer no day to book.
+  if (!(await liveLeadPartyId(scope, jobId)) && !(await eligibleForJob(scope, jobId, now)).length)
+    return false;
   return sendHandyPrice(scope, versionId, now, linkDelayMs);
 }
 
@@ -5601,7 +5601,8 @@ export class QuoteLinesFixedError extends Error {
  *
  * Read from the version's own price record, never from anything about the customer: its price factor
  * basis is replayed on the kept lines alone, and each kept line moves by what the replay moves it, in
- * its adjustment (its labour and materials are its own and do not move). Every line of the version
+ * its adjustment (its materials are its own; its labour moves only by its share of the visit's
+ * minimum, which depends on the lines kept). Every line of the version
  * comes back unchanged, in the quote's order, when:
  *   - no job is crossed (the quote prices exactly as it was stored)
  *   - the version has no price factor basis (an engine draft, an imported quote)
@@ -5651,13 +5652,17 @@ export function keptLinesPriced(version: QuoteVersionView, accepted: readonly st
     if (isServiceOptionLine(line)) return line;
     const was = fullOf.get(line.lineKey)!;
     const now = aloneOf.get(line.lineKey);
-    if (!now || now.labourPence !== was.labourPence || now.materialsPence !== was.materialsPence) return line;
+    if (!now || now.materialsPence !== was.materialsPence) return line;
     const delta = now.totalPence - was.totalPence;
     if (delta === 0) return line;
+    // The visit minimum (category_floor version 2) is shared over the lines kept, so a line's
+    // labour moves with them; every other rule moves it in its adjustment.
+    const labourDelta = now.labourPence - was.labourPence;
     const linePence = line.linePence + delta;
     return {
       ...line,
-      adjustmentPence: line.adjustmentPence + delta,
+      labourPence: line.labourPence + labourDelta,
+      adjustmentPence: line.adjustmentPence + delta - labourDelta,
       linePence,
       vatPence: vatWithin(linePence, line.vatRateBps),
     };
@@ -5784,11 +5789,11 @@ function repricedAsPicked(
         continue;
       }
       const now = priced.lines.find((p) => p.key === line.lineKey);
-      if (!now || now.labourPence !== line.labourPence || now.materialsPence !== line.materialsPence)
-        return null;
+      if (!now || now.materialsPence !== line.materialsPence) return null;
       lines.push({
         ...line,
-        adjustmentPence: now.totalPence - line.labourPence - line.materialsPence,
+        labourPence: now.labourPence,
+        adjustmentPence: now.totalPence - now.labourPence - line.materialsPence,
         linePence: now.totalPence,
         vatPence: vatWithin(now.totalPence, line.vatRateBps),
       });
@@ -5876,10 +5881,13 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
       to === 'accepted'
         ? priced.get(row.lineKey)
         : version.lines.find((line) => line.lineKey === row.lineKey);
-    if (repriced && repriced.adjustmentPence !== was.adjustmentPence) {
+    if (
+      repriced &&
+      (repriced.adjustmentPence !== was.adjustmentPence || repriced.labourPence !== was.labourPence)
+    ) {
       await scope.tx
         .update(quoteLines)
-        .set({ adjustmentPence: repriced.adjustmentPence })
+        .set({ adjustmentPence: repriced.adjustmentPence, labourPence: repriced.labourPence })
         .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, row.id)));
       await appendEvent(scope, {
         type: 'quote.line_kept_repriced',
@@ -5889,6 +5897,8 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
           quoteVersionId: version.id,
           fromAdjustmentPence: was.adjustmentPence,
           toAdjustmentPence: repriced.adjustmentPence,
+          fromLabourPence: was.labourPence,
+          toLabourPence: repriced.labourPence,
           keptLines: priced.size,
         },
         idempotencyKey: `quote.line_kept_repriced:${row.id}`,

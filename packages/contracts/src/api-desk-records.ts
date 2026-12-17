@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { DeskInvoiceRow, DeskQuoteRow } from './api-desk-money';
 import { HomeFileView } from './api-home-file';
 import { DeskHomeVisits } from './api-home-visits';
+import { LetRoomsCount } from './let-rooms';
 import { CALL_DIRECTIONS, CALL_STATUSES, HOME_PAPER_KINDS, JOB_STAGES } from './vocabulary';
 
 const id = z.uuid();
@@ -64,9 +65,16 @@ const RecordJob = z.object({
   ),
 });
 
+export const SetLetRoomsRequest = z.strictObject({ letRooms: LetRoomsCount });
+export const SetLetRoomsResponse = z.object({ letRooms: z.number().int().nullable() });
+
 export const DeskHomeRecordView = z.object({
   propertyId: id,
   address: z.string(),
+  /** Rooms let on their own, as the landlord said or Ben corrected; null: one household. */
+  letRooms: z.number().int().nullable(),
+  /** What the handyman found at the last finished visit; null before one or where there are none. */
+  letRoomsSeen: z.number().int().nullable(),
   accessNotes: z.string().nullable(),
   parkingNotes: z.string().nullable(),
   landlord: landlord.nullable(),
@@ -152,6 +160,13 @@ export const DESK_RECORD_ROUTES = {
     anyOf: ['approvals.decide'],
     body: NoteRequest,
     response: NoteResponse,
+  },
+  deskHomeLetRooms: {
+    method: 'POST',
+    path: '/v1/desk/homes/:propertyId/let-rooms',
+    anyOf: ['approvals.decide'],
+    body: SetLetRoomsRequest,
+    response: SetLetRoomsResponse,
   },
   deskHomeAccess: {
     method: 'POST',

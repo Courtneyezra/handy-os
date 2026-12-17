@@ -3,12 +3,20 @@
  * and the two limits. Their Plan tab and the desk both read it here, so a figure said in a chat is
  * the figure on their page.
  */
-import { LANDLORD_AGREEMENT, FOUNDING_OFFER, LANDLORD_PLAN, MyPlan } from '@handy-os/contracts';
+import {
+  LANDLORD_AGREEMENT,
+  FOUNDING_OFFER,
+  LANDLORD_PLAN,
+  MyPlan,
+  homeMonthlyPence,
+  joiningRoomFeePence,
+  joinPricePence,
+} from '@handy-os/contracts';
 import { type BusinessScope } from '@handy-os/db';
 import { leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/domain';
 import { addressLine, homesOf, LandlordNotFoundError } from '@handy-os/identity';
 import {
-  chargeableHomes,
+  homesForMonth,
   foundingHomesGiven,
   isLeftFoundingTry,
   monthsToRaise,
@@ -44,6 +52,11 @@ export async function myPlan(
   const onPlan = new Set(running ? await planHomeIds(scope, running.id) : []);
   const charges = plan ? await planCharges(scope, plan.id) : [];
   const today = ukDay(now);
+  // What a home already on the plan pays; a home not on it would pay today's price, with the room fee of
+  // the version it would join under: its running plan's, or the one a landlord joins now.
+  const onToday = running ? await homesForMonth(scope, running, today) : null;
+  const priceOn = new Map(onToday?.homes.map((propertyId, i) => [propertyId, onToday.homePence[i]!]));
+  const roomFee = joiningRoomFeePence(running?.agreementVersion ?? agreement.version);
   const given = await foundingHomesGiven(scope, now);
 
   const toRaise = plan && plan.status !== 'joining' ? await monthsToRaise(scope, plan, now) : [];
@@ -55,9 +68,8 @@ export async function myPlan(
     // owed; one already raised, passed over for having no homes, or behind an owed month is not.
     const comingNow = !owedCharge(charges) && toRaise.some((month) => month.periodNumber === current);
     const on = planPeriodStart(plan.joinedOn!, comingNow ? current : current + 1);
-    const homes = (await chargeableHomes(scope, plan)).length;
-    if (homes && (!plan.endsOn || on < plan.endsOn))
-      nextCharge = { on, pence: homes * LANDLORD_PLAN.monthlyFeePence };
+    const { pence } = await homesForMonth(scope, plan, on);
+    if (pence && (!plan.endsOn || on < plan.endsOn)) nextCharge = { on, pence };
     if (!plan.endsOn) {
       const would = leavingOn(plan.joinedOn!, today, LANDLORD_PLAN);
       leaving = {
@@ -74,6 +86,8 @@ export async function myPlan(
   return MyPlan.parse({
     open: agreement.approvedOn !== null,
     monthlyFeePence: LANDLORD_PLAN.monthlyFeePence,
+    noVisitsFeePence: landlord.kind === 'manager' ? joinPricePence(false) : null,
+    visits: running?.visits ?? true,
     foundingHomesLeft: Math.max(0, (deps.foundingHomes ?? FOUNDING_OFFER.homes) - given.size),
     agreementVersion: agreement.version,
     status: plan?.status ?? 'none',
@@ -91,10 +105,7 @@ export async function myPlan(
             later: behind.length
               ? {
                   months: behind.length,
-                  pence: behind.reduce(
-                    (sum, month) => sum + month.homes.length * LANDLORD_PLAN.monthlyFeePence,
-                    0,
-                  ),
+                  pence: behind.reduce((sum, month) => sum + month.pence, 0),
                 }
               : null,
           }
@@ -103,6 +114,10 @@ export async function myPlan(
     emergencyLimitPence: plan?.emergencyLimitPence ?? LANDLORD_PLAN.emergencyLimitPence,
     homes: (await homesOf(scope, landlordPartyId)).map((home) => ({
       propertyId: home.propertyId,
+      monthlyPence:
+        priceOn.get(home.propertyId) ??
+        homeMonthlyPence(joinPricePence(running?.visits ?? true), roomFee, home.letRooms),
+      letRooms: home.letRooms,
       address: addressLine(home.address, home.postcode),
       onPlan: onPlan.has(home.propertyId),
       freeMonthUsed: given.has(home.propertyId),

@@ -11,7 +11,7 @@ import autoprefixer from 'autoprefixer';
 import { type BuildOptions, type BuildResult, type OutputFile, build } from 'esbuild';
 import postcss from 'postcss';
 import tailwindcss from 'tailwindcss';
-import { formEnquiryPath } from '@handy-os/contracts';
+import { formEnquiryPath, websiteVersionToken, type WebsitePageVersion } from '@handy-os/contracts';
 import { analyticsFooter } from '../analytics';
 import { site } from '../config';
 import { BRAND_CITIES, BRAND_FACTS, type BrandCity, landingTitle } from '../facts';
@@ -157,10 +157,11 @@ const TRADE_ORDER = [
 ];
 const place = (slug: string): number => TRADE_ORDER.indexOf(slug) + 1 || TRADE_ORDER.length + 1;
 
-function pageConfig(city: BrandCity): LandingConfig {
+function pageConfig(city: BrandCity, version?: WebsitePageVersion): LandingConfig {
   const liveOffer = offerAtBuild();
   return {
     ...sharedConfig(),
+    ...(version === 'price-first' ? { version } : {}),
     ...(liveOffer ? { liveOffer } : {}),
     city: city.slug,
     cityName: city.name,
@@ -173,8 +174,12 @@ function pageConfig(city: BrandCity): LandingConfig {
   };
 }
 
-function page(city: BrandCity, { css, scriptPaths, renderLanding }: LandingBundle): string {
-  const config = pageConfig(city);
+function page(
+  city: BrandCity,
+  { css, scriptPaths, renderLanding }: LandingBundle,
+  version?: WebsitePageVersion,
+): string {
+  const config = pageConfig(city, version);
   const near = city.neighbourhoods.slice(0, 3).join(', ');
   const where = city.slug === 'derby' ? `${city.name}, ${city.county}` : city.name;
   const description =
@@ -189,6 +194,7 @@ ${renderHead({
   metaDescription: description,
   canonicalUrl: absUrl(city.slug),
   jsonLdBlocks: [localBusinessLd(seoCity), serviceLd('Handyman', city.name, description)],
+  pageVersion: version ? websiteVersionToken('city', version) : '',
   style: css,
 })}
 <body>
@@ -205,12 +211,16 @@ ${analyticsFooter()}
 
 /** The city pages by their path, and every file they load. */
 export async function renderCityLandings(): Promise<{
-  pages: { path: string; html: string }[];
+  pages: { path: string; html: string; priceFirst: string }[];
   files: Map<string, Uint8Array>;
 }> {
   const built = await landingBundle();
   return {
-    pages: BRAND_CITIES.map((city) => ({ path: city.slug, html: page(city, built) })),
+    pages: BRAND_CITIES.map((city) => ({
+      path: city.slug,
+      html: page(city, built),
+      priceFirst: page(city, built, 'price-first'),
+    })),
     files: built.files,
   };
 }

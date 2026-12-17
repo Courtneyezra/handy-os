@@ -17,18 +17,18 @@ import {
   stillToConfirm,
   withoutPrice,
 } from '@handy-os/domain';
-import { loadPaidCheckout } from '@handy-os/money';
 import {
+  agreementsOf,
+  laterAgreements,
   readQuoteForJob,
   loadQuoteVersion,
   materialSourceOf,
-  optionsAddedAfterBooking,
   serviceOptionOfLine,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
-const { checkouts, events, extraWork, jobs, quoteVersions } = schema;
+const { checkouts, jobs } = schema;
 
 const words = (stored: unknown): string[] =>
   Array.isArray(stored)
@@ -78,82 +78,6 @@ function linesOf(version: QuoteVersionView): HandymanAgreedLine[] {
   });
 }
 
-interface Agreement {
-  versionId: string;
-  /** Null for the version the first accepted extra work replaced, when no payment is on record. */
-  on: Date | null;
-  /** New line key to the agreed line it redoes. */
-  replaced: Record<string, string>;
-  /** Set when the agreement is options added to `versionId` after booking, rather than the version. */
-  options?: ReadonlySet<string>;
-}
-
-async function acceptedExtras(scope: BusinessScope, jobIds: readonly string[]) {
-  const rows = await scope.tx
-    .select({
-      jobId: extraWork.jobId,
-      versionId: extraWork.quoteVersionId,
-      replaced: extraWork.replacedLines,
-      answer: extraWork.answer,
-      createdAt: extraWork.createdAt,
-    })
-    .from(extraWork)
-    .where(
-      and(
-        eq(extraWork.businessId, scope.businessId),
-        inArray(extraWork.jobId, [...jobIds]),
-        eq(extraWork.status, 'accepted'),
-        isNotNull(extraWork.quoteVersionId),
-      ),
-    );
-  return rows
-    .map((row) => ({
-      jobId: row.jobId,
-      versionId: row.versionId!,
-      replaced: row.replaced,
-      on: row.answer ? new Date(row.answer.at) : row.createdAt,
-    }))
-    .sort((a, b) => a.on.getTime() - b.on.getTime());
-}
-
-/** The options the customer added after booking, each lot with the version it joined. */
-async function addedOptions(scope: BusinessScope, jobIds: readonly string[]) {
-  const rows = await scope.tx
-    .select({
-      jobId: events.jobId,
-      versionId: quoteVersions.id,
-      pricing: quoteVersions.pricing,
-      payload: events.payload,
-      on: events.occurredAt,
-    })
-    .from(events)
-    .innerJoin(
-      quoteVersions,
-      and(eq(quoteVersions.businessId, events.businessId), eq(quoteVersions.id, events.subjectId)),
-    )
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        inArray(events.jobId, [...jobIds]),
-        eq(events.type, 'quote.service_options_chosen'),
-      ),
-    );
-  return rows.flatMap((row) => {
-    // The same event records a choice made at booking, which the paid version already stands for.
-    const after: readonly string[] = optionsAddedAfterBooking(row);
-    const options = (row.payload as { options: string[] }).options.filter((o) => after.includes(o));
-    return options.length
-      ? [{ jobId: row.jobId!, versionId: row.versionId, replaced: {}, on: row.on, options: new Set(options) }]
-      : [];
-  });
-}
-
-/** Everything agreed after the payment, oldest first. */
-async function laterAgreements(scope: BusinessScope, jobIds: readonly string[]) {
-  const [extras, added] = [await acceptedExtras(scope, jobIds), await addedOptions(scope, jobIds)];
-  return [...extras, ...added].sort((a, b) => a.on.getTime() - b.on.getTime());
-}
-
 /** When each job's work was last agreed. A job with no agreement on record is left out. */
 export async function agreedDates(
   scope: BusinessScope,
@@ -184,16 +108,7 @@ export async function agreedDates(
  * caller's to check.
  */
 export async function agreedWorkOf(scope: BusinessScope, jobId: string): Promise<HandymanAgreedWork | null> {
-  const checkout = await loadPaidCheckout(scope, jobId);
-  const later: Agreement[] = await laterAgreements(scope, [jobId]);
-  let first: Agreement | null = checkout
-    ? { versionId: checkout.quoteVersionId, on: checkout.paidAt, replaced: {} }
-    : null;
-  if (!first && later.length) {
-    const before = (await loadQuoteVersion(scope, later[0]!.versionId))?.supersedesVersionId;
-    if (before) first = { versionId: before, on: null, replaced: {} };
-  }
-  const agreements = first ? [first, ...later] : later;
+  const { agreements, later } = await agreementsOf(scope, jobId);
 
   if (!agreements.length) {
     const standing = (await readQuoteForJob(scope, jobId))?.current;

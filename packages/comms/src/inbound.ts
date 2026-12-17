@@ -32,6 +32,7 @@ import {
   type ConsentScope,
   type DocumentKind,
   landlordJoinCodeOf,
+  splitTouchRef,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -51,6 +52,7 @@ import {
   parseEmail,
   parsePhone,
   partyArrivedFrom,
+  recordFirstTouch,
   recordOptOut,
   type Address,
   type PartyIdentifier,
@@ -342,6 +344,11 @@ export async function receiveMessage(
     if (await alreadyReceived(scope, message.channel, message.providerMessageId))
       return { outcome: 'duplicate' };
 
+    // A button on the website adds a short reference to its prefilled words. It is read and removed
+    // here, so neither the desk nor the offer and join readers below ever see it.
+    const split = message.channel === 'whatsapp' ? splitTouchRef(message.body) : null;
+    // A message that was only the reference keeps a greeting, so the turn is never empty.
+    const words = split && split.body !== message.body ? split.body || 'Hi' : message.body;
     const from = await partyArrivedFrom(scope, {
       address,
       channel: message.channel,
@@ -350,6 +357,14 @@ export async function receiveMessage(
       at,
       by: INTAKE,
     });
+    if (split?.touch)
+      await recordFirstTouch(scope, {
+        partyId: from.partyId,
+        touch: split.touch,
+        via: 'whatsapp',
+        by: INTAKE,
+        at,
+      });
     // A text to a handyman's masked number from a customer of his live job is on that job, and he is
     // told it is waiting in his app; his own text to it reaches nobody (TECHNICAL-DECISIONS 10; PRD
     // requirement 18). His number carries SMS only: WhatsApp stays on the business number.
@@ -357,13 +372,13 @@ export async function receiveMessage(
       message.channel === 'sms'
         ? await placeOnMaskedLine(scope, { to: message.to, fromPartyId: from.partyId }, at)
         : null;
-    const landlordJoin = message.channel === 'whatsapp' && landlordJoinCodeOf(message.body) !== null;
+    const landlordJoin = message.channel === 'whatsapp' && landlordJoinCodeOf(words) !== null;
     const maskedJobId =
       place?.from === 'customer' ? place.session.jobId : place?.from === 'handyman' ? place.jobId : null;
     const turn = await recordInboundTurn(scope, {
       from,
       channel: message.channel,
-      body: message.body.trim(),
+      body: words.trim(),
       deliveryId: message.providerMessageId,
       // A UK long code cannot receive MMS: media reported on an SMS is counted, never kept.
       media: message.channel === 'sms' ? [] : (message.media ?? []),
@@ -372,11 +387,11 @@ export async function receiveMessage(
       landlordJoin,
       offerKey:
         message.channel === 'whatsapp' && deps.offerOf
-          ? await deps.offerOf(scope, { channel: 'whatsapp', body: message.body }, at)
+          ? await deps.offerOf(scope, { channel: 'whatsapp', body: words }, at)
           : null,
     });
     const optOut = await recordOptOutIfAsked(scope, {
-      text: message.body,
+      text: words,
       from,
       channel: message.channel,
       turnId: turn.turnId,
@@ -595,6 +610,8 @@ export interface FormEnquiry {
   postcode?: string | null;
   /** The offer key the page named; kept only if that offer is live (`InboundDeps.offerOf`). */
   offer?: string | null;
+  /** Where the customer first landed and the tags they came with; checked by `cleanTouch` before it is kept. */
+  touch?: unknown;
   /** The bot check's signals (`formBotReason`): the hidden field, and how long the form was open. */
   honeypot?: string | null;
   elapsedMs?: number | null;
@@ -656,6 +673,13 @@ export async function receiveForm(
         from ??= { ...address, identifierId, partyId, provenOn: null };
       }
     }
+    await recordFirstTouch(scope, {
+      partyId: from!.partyId,
+      touch: form.touch,
+      via: 'form',
+      by: INTAKE,
+      at,
+    });
     const postcode = form.postcode?.trim();
     const turn = await recordInboundTurn(scope, {
       from: from!,
@@ -718,86 +742,137 @@ export async function recordCallStatus(
   deps: InboundDeps = {},
 ): Promise<CallOutcome> {
   const at = clock(deps);
-  const [ours, theirs] = report.direction === 'inbound' ? [report.to, report.from] : [report.from, report.to];
+  const ours = report.direction === 'inbound' ? report.to : report.from;
   return withBusiness(db, context, async (scope) => {
     if (!(await isOwnAddress(scope, 'call', ours))) return { outcome: 'refused', reason: 'not_our_address' };
-    const [known] = await scope.tx
-      .select({ id: calls.id, status: calls.status })
-      .from(calls)
-      .where(and(eq(calls.businessId, scope.businessId), eq(calls.providerCallId, report.providerCallId)))
-      .for('update');
-    const ended = CALL_RANK[report.status] === 3;
-    const finished = ended ? { endedAt: at, durationSeconds: report.durationSeconds ?? null } : {};
+    const known = await lockCall(scope, report.providerCallId);
+    if (known) return moveCall(scope, known, report, at);
+    const recorded = await recordNewCall(scope, report, at);
+    if (recorded) return recorded;
+    // The call bridge committed this call's row while the report was being written, as when a caller
+    // hangs up while the bridge is still answering: the report moves that row, as it would had it
+    // come a moment later.
+    const committed = await lockCall(scope, report.providerCallId);
+    if (!committed) throw new Error('a call row another writer committed is not there');
+    return moveCall(scope, committed, report, at);
+  });
+}
 
-    if (known) {
-      if (CALL_RANK[report.status] <= CALL_RANK[known.status])
-        return { outcome: 'unchanged', callId: known.id };
-      await scope.tx
-        .update(calls)
-        .set({ status: report.status, ...finished })
-        .where(and(eq(calls.businessId, scope.businessId), eq(calls.id, known.id)));
-      await appendEvent(scope, {
-        type: 'call.status_changed',
+async function lockCall(
+  scope: BusinessScope,
+  providerCallId: string,
+): Promise<{ id: string; status: CallStatus } | null> {
+  const [known] = await scope.tx
+    .select({ id: calls.id, status: calls.status })
+    .from(calls)
+    .where(and(eq(calls.businessId, scope.businessId), eq(calls.providerCallId, providerCallId)))
+    .for('update');
+  return known ?? null;
+}
+
+/** When a finished call ended and how long it lasted; nothing for a call still going. */
+const endOf = (report: CallStatusReport, at: Date) =>
+  CALL_RANK[report.status] === 3 ? { endedAt: at, durationSeconds: report.durationSeconds ?? null } : {};
+
+async function moveCall(
+  scope: BusinessScope,
+  known: { id: string; status: CallStatus },
+  report: CallStatusReport,
+  at: Date,
+): Promise<CallOutcome> {
+  if (CALL_RANK[report.status] <= CALL_RANK[known.status]) return { outcome: 'unchanged', callId: known.id };
+  await scope.tx
+    .update(calls)
+    .set({ status: report.status, ...endOf(report, at) })
+    .where(and(eq(calls.businessId, scope.businessId), eq(calls.id, known.id)));
+  await appendEvent(scope, {
+    type: 'call.status_changed',
+    actor: INTAKE,
+    subjectId: known.id,
+    payload: { from: known.status, to: report.status },
+    idempotencyKey: `call.status_changed:${known.id}:${report.status}`,
+    occurredAt: at,
+    channel: 'call',
+  });
+  return { outcome: 'updated', callId: known.id, status: report.status };
+}
+
+/**
+ * The first report of a call, in a savepoint. Its row is written last, and only when no other writer
+ * has one: the bridge locks the caller and their conversation before it writes the same call's row,
+ * so a row written before this report's party and turn would deadlock with it. Null when another
+ * writer's row is there; the party and turn written for it are undone.
+ */
+async function recordNewCall(
+  scope: BusinessScope,
+  report: CallStatusReport,
+  at: Date,
+): Promise<CallOutcome | null> {
+  const taken = new Error('another writer recorded this call');
+  try {
+    return await scope.tx.transaction(async (tx): Promise<CallOutcome> => {
+      const inner = { ...scope, tx };
+      const theirs = report.direction === 'inbound' ? report.from : report.to;
+      const address = parseAddress(theirs);
+      const phone = address?.kind === 'phone_e164' ? address : null;
+      // An inbound call is the caller's turn. An outbound one is put on the conversation by whoever placed it.
+      const from =
+        phone && report.direction === 'inbound'
+          ? await partyArrivedFrom(inner, {
+              address: phone,
+              channel: 'call',
+              createdFrom: 'call',
+              at,
+              by: INTAKE,
+            })
+          : phone
+            ? await findPartyByAddress(inner, phone)
+            : null;
+      const turn =
+        from && report.direction === 'inbound'
+          ? await recordInboundTurn(inner, {
+              from,
+              channel: 'call',
+              body: '',
+              deliveryId: report.providerCallId,
+              at,
+            })
+          : null;
+      const callId = randomUUID();
+      // A row another writer has not committed yet is waited for, then left as theirs.
+      const [inserted] = await tx
+        .insert(calls)
+        .values({
+          id: callId,
+          businessId: scope.businessId,
+          providerCallId: report.providerCallId,
+          direction: report.direction,
+          status: report.status,
+          partyId: from?.partyId ?? null,
+          conversationId: turn?.conversationId ?? null,
+          turnId: turn?.turnId ?? null,
+          occurredAt: at,
+          ...endOf(report, at),
+        })
+        .onConflictDoNothing({ target: [calls.businessId, calls.providerCallId] })
+        .returning({ id: calls.id });
+      if (!inserted) throw taken;
+      await appendEvent(inner, {
+        type: 'call.recorded',
         actor: INTAKE,
-        subjectId: known.id,
-        payload: { from: known.status, to: report.status },
-        idempotencyKey: `call.status_changed:${known.id}:${report.status}`,
+        subjectId: callId,
+        payload: { direction: report.direction, status: report.status },
+        idempotencyKey: `call.recorded:${report.providerCallId}`,
         occurredAt: at,
         channel: 'call',
+        ...(from ? { partyId: from.partyId } : {}),
       });
-      return { outcome: 'updated', callId: known.id, status: report.status };
-    }
-
-    const address = parseAddress(theirs);
-    const phone = address?.kind === 'phone_e164' ? address : null;
-    // An inbound call is the caller's turn. An outbound one is put on the conversation by whoever placed it.
-    const from =
-      phone && report.direction === 'inbound'
-        ? await partyArrivedFrom(scope, {
-            address: phone,
-            channel: 'call',
-            createdFrom: 'call',
-            at,
-            by: INTAKE,
-          })
-        : phone
-          ? await findPartyByAddress(scope, phone)
-          : null;
-    const turn =
-      from && report.direction === 'inbound'
-        ? await recordInboundTurn(scope, {
-            from,
-            channel: 'call',
-            body: '',
-            deliveryId: report.providerCallId,
-            at,
-          })
-        : null;
-    const callId = randomUUID();
-    await scope.tx.insert(calls).values({
-      id: callId,
-      businessId: scope.businessId,
-      providerCallId: report.providerCallId,
-      direction: report.direction,
-      status: report.status,
-      partyId: from?.partyId ?? null,
-      conversationId: turn?.conversationId ?? null,
-      turnId: turn?.turnId ?? null,
-      occurredAt: at,
-      ...finished,
+      return { outcome: 'recorded', callId, turnId: turn?.turnId ?? null, partyId: from?.partyId ?? null };
     });
-    await appendEvent(scope, {
-      type: 'call.recorded',
-      actor: INTAKE,
-      subjectId: callId,
-      payload: { direction: report.direction, status: report.status },
-      idempotencyKey: `call.recorded:${report.providerCallId}`,
-      occurredAt: at,
-      channel: 'call',
-      ...(from ? { partyId: from.partyId } : {}),
-    });
-    return { outcome: 'recorded', callId, turnId: turn?.turnId ?? null, partyId: from?.partyId ?? null };
-  });
+  } catch (error) {
+    if (error === taken) return null;
+    throw error;
+  }
 }
 
 export interface CallRecordingReport {

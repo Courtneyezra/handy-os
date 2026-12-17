@@ -7,7 +7,8 @@
  * The desk says when the page's job can start from `instantPageStart` (30 Nov 2026): so the day the
  * desk names is the first the page offers, or none when the page has none. The quote message that takes
  * her the link reads the same first day, so it names that day, or says there are no dates online, as the
- * page does, and never says the job is done within a span of days. On an either-or quote the days, and
+ * page does, and never says the job is done within a span of days. Where the page has no day to pick
+ * but sells Priority, or today at its price, the message says that is what it books. On an either-or quote the days, and
  * the parts of them, follow the way she picks.
  * Invented people, Ofcom drama-range numbers and fixture data only.
  */
@@ -16,7 +17,13 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { quoteMessageComposer } from '@handy-os/agents';
 import { FakeModelClient } from '@handy-os/agents/testing';
-import { QuoteChoicePrice, QuotePageView, QUOTE_PAGE_ROUTES, systemActor } from '@handy-os/contracts';
+import {
+  QuoteChoicePrice,
+  QuotePageView,
+  QuotePicksView,
+  QUOTE_PAGE_ROUTES,
+  systemActor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -27,7 +34,7 @@ import {
 import { createStubAuthProvider } from '@handy-os/identity';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
-import { instantPageStart, vetHandyman } from '@handy-os/orchestration';
+import { instantPageStart, instantPageWhen, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { approveForPicks, deliverApprovedQuote, judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
 import { addDays, setTypedDay, ukDay } from '@handy-os/scheduling';
@@ -268,9 +275,28 @@ async function messageWhen(token: string): Promise<unknown> {
     quoteId,
     versionId,
     compose: quoteMessageComposer(client),
-    pageStart: instantPageStart,
+    pageStart: instantPageWhen,
   });
   return when;
+}
+
+/** Handy's price as her link books it: its days, Priority and today. */
+async function picksOf(token: string) {
+  const route = ORIGIN + QUOTE_PAGE_ROUTES.picks.replace(':token', token);
+  return QuotePicksView.parse(await (await api().fetch(new Request(route))).json());
+}
+
+/** A handyman with no standing week, free on these days only. */
+async function handymanOn(name: string, skills: string[], days: string[]): Promise<void> {
+  const partyId = await handyman(name, skills, []);
+  for (const day of days)
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setTypedDay(
+        scope,
+        { partyId, day, isAvailable: true, startTime: '09:00', endTime: '18:00', by: BY },
+        NOW,
+      ),
+    );
 }
 
 /** The days the page's calendar offers: Flex's and Pick a Day's where it has date tiers, else its dates. */
@@ -326,6 +352,34 @@ describe('what the desk and the quote message say of the page’s first day', ()
     expect(page.dates[0]?.day).toBe('2026-10-08');
     expect(calendarOf(page)[0]).toBe('2026-10-12');
     expect(await deskStart(token)).toEqual({ day: '2026-10-12' });
+  });
+
+  // Exception 12e9e3d0, 9 Dec 2026: a page sold Priority on its only two days while the quote message
+  // said there were no dates online.
+  it('is Priority where the page’s only days are Priority’s, which the message says it books', async () => {
+    // Lin works Thursday 8 and Friday 9 October only: Priority's reach, so Pick a Day offers neither.
+    await handymanOn(
+      'Lin Twoday',
+      ['guttering', 'plumbing', 'shelving', 'door_fitting'],
+      ['2026-10-08', '2026-10-09'],
+    );
+    const token = await instantQuote('Guttering job', 'guttering', true);
+    expect(calendarOf(await pageOf(token))).toEqual([]);
+    expect((await picksOf(token)).instant?.priority?.through).toBe('2026-10-09');
+    expect(await deskStart(token)).toBeNull();
+    expect(await messageWhen(token)).toBe('no day to pick yet, Priority only');
+  });
+
+  it('is today where the page books only today, at the Priority price, which the message says', async () => {
+    // Joy works today, Wednesday 7 October, only: nothing in Priority's reach or past it.
+    await handymanOn('Joy Today', ['fencing', 'plumbing', 'shelving', 'door_fitting'], ['2026-10-07']);
+    const token = await instantQuote('Fencing job', 'fencing', true);
+    const picks = await picksOf(token);
+    expect(calendarOf(await pageOf(token))).toEqual([]);
+    expect(picks.instant?.priority).toBeNull();
+    expect(picks.instant?.today?.day).toBe('2026-10-07');
+    expect(await deskStart(token)).toBeNull();
+    expect(await messageWhen(token)).toBe('no day to pick yet, today only at the Priority price');
   });
 });
 

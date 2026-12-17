@@ -30,7 +30,7 @@ import {
   type PushProvider,
 } from '@handy-os/comms';
 import type { ModelClient } from '@handy-os/agents';
-import { quotePagePath, systemActor } from '@handy-os/contracts';
+import { queueMaxAttempts, quotePagePath, systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   CHECKOUT_CLOCK,
@@ -60,7 +60,7 @@ import {
   bookUnpickedFlexible,
   choosePicksAlerts,
   closeInstantCheckout,
-  instantPageStart,
+  instantPageWhen,
   lapseGap,
   lapseOffer,
   sendGapAsk,
@@ -68,6 +68,7 @@ import {
   bookWithinLandlordLimit,
   escalateNightVisitRest,
   openNightMakeSafe,
+  retellCustomerOfCancel,
   runNightTick,
   sendNightVisitNotices,
   sendLandlordBookedNotice,
@@ -118,6 +119,7 @@ import {
   escalateUnpricedIssue,
   priceVisitFinding,
 } from './home-visit-findings';
+import { readRoomClip } from './home-visit-room';
 import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
@@ -338,6 +340,8 @@ export function queueHandlers({
         throw new Error(`the running-late notice has not gone (${outcome})`);
       return outcome;
     },
+    'home_visit.room_read': (work) =>
+      readRoomClip(db, { businessId: work.businessId }, work.payload, { describe: describeMedia }),
     'home_visit.finding': (work, now) => {
       if (!quoteAgent) throw new Error('the quote agent is not configured');
       return priceVisitFinding(db, { businessId: work.businessId }, work.payload, now, {
@@ -378,11 +382,11 @@ export function queueHandlers({
           now,
           ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
           ...(quoteMessage ? { compose: quoteMessage } : {}),
-          pageStart: instantPageStart,
+          pageStart: instantPageWhen,
         },
       );
       if (outcome === 'retry' || outcome === 'exhausted')
-        throw new Error(`the quote link has not gone (${outcome})`);
+        throw new Error(`the quote link has not gone (${unsentOn(work, outcome)})`);
       return outcome;
     },
     'quote.follow_up': (work, now) => {
@@ -475,6 +479,17 @@ export function queueHandlers({
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         endTenantPicks(scope, work.payload.jobId, now),
       ),
+    'job.cancelled_notice': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the cancelled job's message has no transport configured");
+      const outcome = await retellCustomerOfCancel(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the cancelled job's message has not gone (${unsentOn(work, outcome)})`);
+      return outcome;
+    },
     'booking.confirm_notice': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the booking confirmation's transport is not configured");
@@ -489,7 +504,7 @@ export function queueHandlers({
         work.payload.moveId,
       );
       if (outcome === 'retry' || outcome === 'exhausted')
-        throw new Error(`the booking confirmation has not gone (${outcome})`);
+        throw new Error(`the booking confirmation has not gone (${unsentOn(work, outcome)})`);
       return outcome;
     },
     'availability.nudge_run': (work, now) =>
@@ -712,7 +727,7 @@ export function queueHandlers({
         now,
       });
       if (outcome === 'retry' || outcome === 'exhausted')
-        throw new Error(`the message about the address has not gone (${outcome})`);
+        throw new Error(`the message about the address has not gone (${unsentOn(work, outcome)})`);
       return outcome;
     },
     'booking.address_check': (work, now) =>
@@ -851,6 +866,16 @@ export function queueHandlers({
     },
   };
 }
+
+/**
+ * Why a keyed send's job has not sent it on this try. Its last try leaves nothing to try again, so a
+ * send that would be retried is spent, as one out of keys is: the job dies saying `exhausted`
+ * whichever key that try used, and the error sweep keeps one tag for one failure. The quote link,
+ * the booking confirmation and the address ask often begin with no try made at once, so their last
+ * try need not reach their last key.
+ */
+const unsentOn = (work: QueueWork, outcome: 'retry' | 'exhausted') =>
+  outcome === 'retry' && work.attempt >= queueMaxAttempts(work.type) ? 'exhausted' : outcome;
 
 const deadRetry = <T extends 'case.model_retry' | 'case.draft_retry'>(
   job: T,

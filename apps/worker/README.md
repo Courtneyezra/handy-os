@@ -55,7 +55,9 @@ nudge is sent only inside those hours. Past WhatsApp's 24 hours a nudge sends no
 model: none of the approved templates reminds a customer of a question truthfully. A stop
 (`cancel`, with `reply`, `closed` or `held`) ends the schedule. The nudge, a lead turn with trigger `nudge`, runs in the `due` dependency inside a step.
 Production registers it before launching DBOS, with `leadNudgeDue` in `src/lead-agent.ts`
-running the desk turn and checking that the customer is still waiting.
+running the desk turn and checking that the customer is still waiting. A conversation erased or
+swept by retention since its schedule started gets no nudge: the schedule ends there, and the
+redacted record is left as the redaction wrote it (`src/lead-agent.test.ts`).
 
 A post-call follow-up that goes enqueues `lead.nudges.start` too, so it is reminded as a written ask
 is. A call opens no WhatsApp window, so a reminder due while the window is shut is the approved
@@ -106,7 +108,7 @@ stage has no nudge.
 - The first one's words follow the quote page: never opened, opened, or stopped at Book or payment.
   The approved words are in `quoteFollowUpWords` (@handy-os/desk); they carry no figure, day or name.
   The desk writes the first and second for the customer (`writeQuoteFollowUp`, @handy-os/agents) from
-  their own messages, on WhatsApp and email; by text, and whenever `quoteFollowUpFault` rejects its
+  their own messages (a customer placed in the standard version of the tailoring test always gets the approved words), on WhatsApp and email; by text, and whenever `quoteFollowUpFault` rejects its
   words or the model fails, the approved words go. `quote.followed_up` records `variant`.
 - Day 3 is a marketing template. It sends only once its approved ContentSid is configured in
   `comms.approved_templates`; until then nothing goes. A lapsed price hold stops the first two, not

@@ -2,13 +2,12 @@
  * A new landlord's first minutes on their link: a few slides that add a home and who lives in it. The
  * home is saved on the tenants slide, because the API takes a home with its tenants; a tenant can
  * be left for later. Each slide slides in from the side it is reached from, and a landlord who prefers
- * less motion gets plain cuts (`onboarding.css`).
+ * less motion gets plain cuts (`@handy-os/ui`'s landlord styles).
  */
 import type { AddHomeRequest, MyLandlordView } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
 import { useId, useState } from 'react';
 import { PersonFields } from './HomeForms';
-import './onboarding.css';
 
 type Slide = 'welcome' | 'home' | 'tenants' | 'done';
 const ORDER: readonly Slide[] = ['welcome', 'home', 'tenants', 'done'];

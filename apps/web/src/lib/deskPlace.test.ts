@@ -21,6 +21,7 @@ describe('where a desk address stands', () => {
     ['/desk/offers', { view: 'cards', sheet: { kind: 'settings', page: 'offers' } }],
     ['/desk/knowledge', { view: 'cards', sheet: { kind: 'settings', page: 'knowledge' } }],
     ['/desk/erasure', { view: 'cards', sheet: { kind: 'settings', page: 'erasure' } }],
+    ['/desk/homes/p1', { view: 'cards', sheet: { kind: 'home', propertyId: 'p1' } }],
     ['/desk/landlords', { view: 'landlords', landlordId: null }],
     ['/desk/landlords/l1', { view: 'landlords', landlordId: 'l1' }],
   ])('%s', (address, place) => {

@@ -244,6 +244,7 @@ export function DeskOverview() {
     setPanel(null);
   };
   const openNote = (target: NonNullable<typeof note>) => {
+    if (target.kind === 'email') return openMail(target.emailId);
     asked();
     leave();
     setMail(null);
@@ -410,6 +411,7 @@ export function DeskOverview() {
     />
   );
   const closeNote = () => setNote(null);
+  const atHome = sheet?.kind === 'home' || note?.kind === 'home';
 
   const card = quotingJob ? (
     <DeskQuoteCard
@@ -460,6 +462,16 @@ export function DeskOverview() {
       onOpen={openNote}
       onClose={leave}
     />
+  ) : sheet?.kind === 'home' ? (
+    <DeskCard
+      key={sheet.propertyId}
+      target={{ kind: 'home', propertyId: sheet.propertyId }}
+      now={now}
+      canDecide={canDecide}
+      focus={focus}
+      onOpen={openNote}
+      onClose={leave}
+    />
   ) : sheet?.kind === 'payments' ? (
     sheetOf('Payments', may.payments, () => <DeskPayouts />, { wide: true })
   ) : sheet?.kind === 'visit' ? (
@@ -478,7 +490,7 @@ export function DeskOverview() {
     <section aria-label="Spam tags" className="hb-card">
       <SpamCheck tags={tagged.data?.tags ?? []} now={now} onOpen={openRow} onBack={closeNote} />
     </section>
-  ) : note ? (
+  ) : note && note.kind !== 'email' ? (
     <DeskCard
       target={note}
       now={now}
@@ -601,7 +613,7 @@ export function DeskOverview() {
     );
 
   return (
-    <div className={`hs-span hb${(beside || quotingJob) && !narrow ? ' hb-folded' : ''}`}>
+    <div className={`hs-span hb${(beside || quotingJob || atHome) && !narrow ? ' hb-folded' : ''}`}>
       <h1 className="hs-sr">Today</h1>
       {!narrow ? (
         <>

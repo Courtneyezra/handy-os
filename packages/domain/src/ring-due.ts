@@ -25,6 +25,11 @@ export interface RingInput {
   totalPence: number;
   /** The ring line; 0 means nobody is rung. */
   ringLinePence: number;
+  /**
+   * The price is complex (`keepAnEyeOf`'s reading). Ben rings a stalled complex quote under the line
+   * too (captain, HAO-1136); the line still switches ringing off at 0.
+   */
+  complex?: boolean;
   /** When the customer first opened the quote; null while they have not. */
   firstOpenedAt: Date | null;
   /** When they tapped Book; null while they have not. */
@@ -79,8 +84,8 @@ export function ringLapsesAt(
 }
 
 export function ringState(input: RingInput, calendar: CallCalendar): RingState {
-  if (input.ringLinePence <= 0 || input.totalPence < input.ringLinePence || input.settled)
-    return { state: 'off' };
+  const underLine = input.totalPence < input.ringLinePence && !input.complex;
+  if (input.ringLinePence <= 0 || underLine || input.settled) return { state: 'off' };
   const dueAt = ringDueAt(input, calendar);
   const lapsesAt = ringLapsesAt(input, calendar);
   if (!dueAt || !lapsesAt || input.now < dueAt) return { state: 'waiting' };

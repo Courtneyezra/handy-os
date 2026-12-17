@@ -9,7 +9,12 @@
  * homes left is read from the same route when the page opens; until it answers, the page says only
  * what the offer is.
  */
-import { FOUNDING_OFFER, landlordFormPath, landlordOfferPath } from '@handy-os/contracts';
+import {
+  FOUNDING_OFFER,
+  LANDLORD_TAG_PATTERN,
+  landlordFormPath,
+  landlordOfferPath,
+} from '@handy-os/contracts';
 import { analyticsFooter } from '../analytics';
 import { site } from '../config';
 import { landlordOffer } from '../content/property-managers';
@@ -60,6 +65,10 @@ ${PRIVACY_NOTE}
 var PATH=${JSON.stringify(path)},PAGE=${JSON.stringify(`${appOrigin}${landlordFormPath('')}`)},KEY='handy-landlord-confirm';
 var form=document.querySelector('form[data-landlord-offer]');if(!form)return;
 function uuid(){if(window.crypto&&crypto.randomUUID)return crypto.randomUUID();var b=new Uint8Array(16);crypto.getRandomValues(b);b[6]=b[6]&15|64;b[8]=b[8]&63|128;var h=Array.prototype.map.call(b,function(x){return('0'+x.toString(16)).slice(-2)}).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)}
+var from=(new URLSearchParams(location.search).get('from')||'').trim().toLowerCase();
+if(!${LANDLORD_TAG_PATTERN}.test(from))from='';
+function count(name){if(window.posthog&&posthog.capture)posthog.capture(name,{variant:'landlords',from:from||'none'})}
+count('landlord_page_view');
 var opened=Date.now(),sid=uuid(),status=form.querySelector('[data-status]'),button=form.querySelector('button[type=submit]');
 function say(t,bad){status.textContent=t;status.className=bad?'form-status bad':'form-status'}
 fetch(PATH,{headers:{accept:'application/json'}}).then(function(r){return r.ok?r.json():null}).then(function(d){
@@ -95,10 +104,11 @@ if(!phone)return say('Add your WhatsApp number.',true);
 if(!(homes>=1&&homes<=500))return say('Say how many homes, from 1 to 500.',true);
 var body={submissionId:sid,name:name,mobile:phone,kind:el.kind.value,homes:homes,callFirst:el.callFirst.checked,elapsedMs:Date.now()-opened};
 if(el.hp.value)body.honeypot=el.hp.value;
+if(from)body.from=from;
 button.disabled=true;say('Sending...',false);
 post(PATH,body)
 .then(function(r){if(r.status===422)return r.json().then(function(j){var code=j&&j.error;throw new Error(code==='phone_invalid'?'phone':code==='held_by_team'?'team':'other')});if(!r.ok)throw new Error('send');return r.json()})
-.then(function(j){form.setAttribute('data-sent','1');if(j.confirm)return confirm(j.confirm);say(j.callFirst?'Thank you. We will call you before we text anything.':'Thank you. Your own page is on its way by text.',false)})
+.then(function(j){count('landlord_form_sent');form.setAttribute('data-sent','1');if(j.confirm)return confirm(j.confirm);say(j.callFirst?'Thank you. We will call you before we text anything.':'Thank you. Your own page is on its way by text.',false)})
 .catch(function(e){button.disabled=false;say(e.message==='phone'?'That does not look like a UK mobile number. Please check it.':e.message==='team'?'We cannot sign this number up here. Please call us.':'That did not send. Please try again, or call us.',true)})
 })})();</script>`;
 }

@@ -8,6 +8,7 @@
  * diary can take) or a day with a route band is the API's to price, and Book waits for its answer.
  */
 import type {
+  ArrivalWindowStart,
   FlexTier,
   PaymentOption,
   QuoteCheckoutRequest,
@@ -32,6 +33,7 @@ import {
   validChoice,
   type CalendarDay,
   type ChoiceExtras,
+  windowFor,
   type PriceParts,
   type PriceRow,
   type Quote,
@@ -79,6 +81,9 @@ export interface ExpressChoice {
   savingPence: number;
   earlyStart: boolean;
   setEarlyStart: (ticked: boolean) => void;
+  /** The two hours picked for the arrival window extra, and how to change them. */
+  arrivalWindow: ArrivalWindowStart | null;
+  setArrivalWindow: (start: ArrivalWindowStart | null) => void;
   /** The gift that is on the visit: picked, and the jobs kept still reach its floor. */
   activeGift: string | null;
   giftPaused: boolean;
@@ -92,7 +97,7 @@ export interface ExpressChoice {
   /** Everything Book needs is there: a visit, its price, and Priority's request where it applies. */
   ready: boolean;
   /** Why Book cannot go ahead yet, in the bar's few words. Null when it can. */
-  blocker: 'day' | 'early_start' | 'pricing' | null;
+  blocker: 'day' | 'early_start' | 'window' | 'pricing' | null;
   /** What the API is asked to book. Null until `ready`. */
   request: QuoteCheckoutRequest | null;
   /** Ask the API again after a refusal changed what stands. */
@@ -171,6 +176,7 @@ export function useExpressChoice({
   const [chosenPaymentOption, setPaymentOption] = useState<PaymentOption>('deposit_then_balance');
   const paymentOption = view.checkout?.paymentOption ?? chosenPaymentOption;
   const [earlyStart, setEarlyStart] = useState(false);
+  const [arrivalWindow, setArrivalWindow] = useState<ArrivalWindowStart | null>(null);
 
   // The welcome gift stays on the visit while the jobs kept come to its floor; below it, it waits.
   const offer = view.welcomeGift;
@@ -405,16 +411,19 @@ export function useExpressChoice({
       : 0);
   const parts: PriceParts = { ...unstepped, stepPence };
   const rows = priceRows(parts, shownChoice);
-  const extras: ChoiceExtras = { paymentOption, declined, gift: activeGift, options };
+  const extras: ChoiceExtras = { paymentOption, declined, gift: activeGift, options, arrivalWindow };
+  const windowOwed = options.includes('arrival_window') && windowFor(choice, extras) === null;
 
   const blocker: ExpressChoice['blocker'] =
     choice.kind === 'none'
       ? 'day'
       : tierOfChoice(choice, viewTiers) === 'priority' && !earlyStart
         ? 'early_start'
-        : due === null || pricing || failed
-          ? 'pricing'
-          : null;
+        : windowOwed
+          ? 'window'
+          : due === null || pricing || failed
+            ? 'pricing'
+            : null;
   const ready = blocker === null && !view.checkout;
   const request = ready ? checkoutRequestFor(choice, tiers, extras) : null;
 
@@ -466,6 +475,8 @@ export function useExpressChoice({
     extras,
     earlyStart,
     setEarlyStart,
+    arrivalWindow,
+    setArrivalWindow,
     activeGift,
     giftPaused,
     adding,

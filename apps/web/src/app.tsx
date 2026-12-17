@@ -19,6 +19,7 @@ import { createApiClient } from './api/client';
 import { useDeskLive } from './api/live';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
 import { DeskFeed } from './screens/DeskFeed';
+import { DeskMerchantBranches } from './screens/DeskMerchantBranches';
 import { DeskCisReturn } from './screens/DeskCisReturn';
 import { HandymanDays } from './screens/DeskAvailability';
 import { DeskQuotePage } from './screens/DeskQuotePage';
@@ -382,6 +383,11 @@ function ScreenRoutes({
       <Route path="/desk/quote-page">
         <Gate me={me} route="deskQuoteShowcase" founder>
           <DeskQuotePage />
+        </Gate>
+      </Route>
+      <Route path="/desk/merchants">
+        <Gate me={me} route="deskMerchantBranches">
+          <DeskMerchantBranches />
         </Gate>
       </Route>
       <Route path="/desk/feed">

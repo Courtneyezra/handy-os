@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { customerInputSequence, deliveryReported, receiveMessage, sendMessage } from '@handy-os/comms';
-import { createFakeProviders } from '@handy-os/comms/testing';
+import { createFakeProviders, triedThroughSuspension } from '@handy-os/comms/testing';
 import {
   APPROVED_TEMPLATES,
   APPROVED_TEMPLATE_SETTING,
@@ -15,6 +15,7 @@ import {
   QUOTE_CALL_LINE,
   QUOTE_SPOKE_LINE,
   QUOTE_READY_TEMPLATE,
+  queueMaxAttempts,
   systemActor,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
@@ -54,6 +55,7 @@ import {
   recentChat,
   requeueRefusedQuoteLink,
   retryApprovedQuoteLink,
+  sendQuoteLinkAgain,
 } from './deliver-quote';
 import { overrideInstantPrice } from './picks';
 import {
@@ -2001,6 +2003,57 @@ describe('sending the approved quote', () => {
     expect(up.messaging.sent).toHaveLength(1);
   });
 
+  // Intent (a reported defect: a queued send had fewer keys than its job has tries, so a provider
+  // refusing sends for longer than its first few tries left the later ones nothing to send with).
+  // Twilio is suspended and the customer's email refuses the link too, so nothing carries it.
+  describe('while every channel refuses the link until the last try of a queued retry', () => {
+    const tries = queueMaxAttempts('quote.send_link');
+    const LINK = /\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\//;
+    async function approvedLink() {
+      const { jobId, quoteId, versionId: draftId } = await draftedJob();
+      const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
+        versionId: draftId,
+        byPartyId: seeded.first.parties.operator,
+      });
+      return { jobId, quoteId, versionId, publicSiteOrigin: 'https://quotes.example.invalid' };
+    }
+    const emailRefused = (providers: ReturnType<typeof createFakeProviders>) => {
+      providers.email.failNext(seeded.first.customerEmail);
+      return providers;
+    };
+
+    it('goes on the last try of the retry queued when the first try failed', async () => {
+      const input = await approvedLink();
+      let tried = 0;
+      const linked = await triedThroughSuspension(1 + tries, async (suspended) => {
+        const providers = emailRefused(suspended);
+        return tried++ === 0
+          ? (await deliverQuoteNow(t.db, seeded.first, { ...input, providers, now: new Date() })).outcome
+          : retryApprovedQuoteLink(t.db, seeded.first, { ...input, providers, now: new Date() });
+      });
+      expect(linked.outcomes).toEqual([...Array<string>(tries).fill('retry'), 'sent']);
+      expect(linked.sent).toEqual([expect.objectContaining({ body: expect.stringMatching(LINK) })]);
+    });
+
+    it('goes on the last try of the retry a press queues, after the first retry ran out', async () => {
+      const input = await approvedLink();
+      let tried = 0;
+      const linked = await triedThroughSuspension(2 * (1 + tries), async (suspended) => {
+        const providers = emailRefused(suspended);
+        const now = new Date();
+        const at = tried++;
+        if (at === 0)
+          return (await deliverQuoteNow(t.db, seeded.first, { ...input, providers, now })).outcome;
+        if (at <= tries) return retryApprovedQuoteLink(t.db, seeded.first, { ...input, providers, now });
+        if (at === tries + 1)
+          return (await sendQuoteLinkAgain(t.db, seeded.first, { ...input, providers, now })).outcome;
+        return retryApprovedQuoteLink(t.db, seeded.first, { ...input, again: true, providers, now });
+      });
+      expect(linked.outcomes).toEqual([...Array<string>(2 * tries + 1).fill('retry'), 'sent']);
+      expect(linked.sent).toEqual([expect.objectContaining({ body: expect.stringMatching(LINK) })]);
+    });
+  });
+
   it('does not retry a link for a version nobody approved', async () => {
     const { jobId, quoteId, versionId } = await draftedJob();
     const providers = createFakeProviders();
@@ -2684,6 +2737,26 @@ describe('quoteReadyWords', () => {
       "It's a *fixed price*, no visit needed. We have no dates to show online just now: message us and we will find you one.",
     );
     expect(`${words({ day: '2026-10-19' })} ${words(null)}`).not.toMatch(/7 days/);
+  });
+
+  // Exception 12e9e3d0, 9 Dec 2026: a page whose only days were Priority's was sent "no dates online".
+  it('says a page with no day to pick but Priority, or today, books that at the Priority price', () => {
+    const words = (sooner: 'priority' | 'today') =>
+      quoteReadyWords({
+        firstName: 'Priya',
+        job: null,
+        instant: true,
+        start: { day: null, sooner },
+        link,
+        callLine: null,
+      });
+    expect(words('priority')).toContain(
+      "It's a *fixed price*, no visit needed. There's no day to pick just now, but you can book it now with *Priority*, at the Priority price shown on your quote.",
+    );
+    expect(words('today')).toContain(
+      "It's a *fixed price*, no visit needed. There's no other day to pick just now, but you can book it for today, at the Priority price shown on your quote, while that time is free.",
+    );
+    expect(`${words('priority')} ${words('today')}`).not.toMatch(/no dates|message us/);
   });
 
   it('claims no instant price for a quote without one, and reads without a name or a job', () => {

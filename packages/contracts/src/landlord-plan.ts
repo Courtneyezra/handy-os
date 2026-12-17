@@ -11,8 +11,12 @@ import { z } from 'zod';
 export const LANDLORD_TERMS_NOTICE_DAYS = 30;
 
 export const LANDLORD_PLAN = {
-  /** For each home on the plan, VAT included. */
+  /** What a home joining the plan now pays a month, VAT included. A home keeps the price it joined at. */
   monthlyFeePence: 3000,
+  /** Added for each let room of a home beyond its first, VAT included. */
+  roomFeePence: 500,
+  /** What a home's two planned visits cost Handy a month: a manager plan without visits is this much cheaper. */
+  visitsPence: 1000,
   minimumMonths: 12,
   /** Counted in whole days after the day of joining. */
   coolingOffDays: 14,
@@ -23,6 +27,28 @@ export const LANDLORD_PLAN = {
   retryAfterDays: [3, 7],
   reminderEveryMonths: 6,
 } as const;
+
+/** The monthly price a home joins at: the home price, less what the visits cost where the plan has none. */
+export const joinPricePence = (visits: boolean): number =>
+  LANDLORD_PLAN.monthlyFeePence - (visits ? 0 : LANDLORD_PLAN.visitsPence);
+
+/** The first agreement version that charges the room fee: a home put on a plan agreed to an earlier version pays none. */
+export const ROOM_FEE_FROM_AGREEMENT_VERSION = 4;
+
+export const joiningRoomFeePence = (agreementVersion: number): number =>
+  agreementVersion >= ROOM_FEE_FROM_AGREEMENT_VERSION ? LANDLORD_PLAN.roomFeePence : 0;
+
+/**
+ * What one home pays a month: the price it joined at, plus the room fee it joined under for each let
+ * room beyond the first. A home on the plan before the room fee existed joined under no fee, so it keeps
+ * its price however many rooms it lets. `letRooms` is the home's recorded count; null, a home let to one
+ * household, counts as one room. Every caller passes it, so no price leaves the rooms out by default.
+ */
+export const homeMonthlyPence = (
+  joinedPence: number,
+  joinedRoomFeePence: number,
+  letRooms: number | null,
+): number => joinedPence + joinedRoomFeePence * Math.max(0, Math.floor(letRooms ?? 1) - 1);
 
 /**
  * The founding offer: the first `homes` homes to join the plan have their first month free, each home
@@ -47,21 +73,29 @@ export const LANDLORD_AGREEMENT: {
     readonly points?: readonly string[];
   }[];
 } = {
-  version: 3,
-  // Version 3 replaces "We do not promise night call-outs" with night make-safe visits and adds the rental-database
-  // pack (on top of version 2's founding offer): the captain approved the words on this day.
-  approvedOn: '2026-12-09',
+  version: 4,
+  // Version 4 prices each home by the price it joined at and adds the room fee; joining waits for the captain to approve its words.
+  // Version 3 replaced "We do not promise night call-outs" with night make-safe visits and added the rental-database
+  // pack (on top of version 2's founding offer): the captain approved those words on 9 December 2026.
+  approvedOn: null,
   sections: [
     {
       title: 'The price',
       paragraphs: [
         '£30 a month for each home on your plan, VAT included, by the card you save. You pay the first month today, then the same date each month.',
+        'A home that is let room by room costs £5 a month more for each let room after the first. A home keeps the price it joined at: if the price for new homes goes up later, the homes already on your plan stay at the price they joined at. Homes already on your plan before this version pay no room fee: a shared house on your plan keeps its £30.',
+      ],
+    },
+    {
+      title: 'If you manage homes for other owners',
+      paragraphs: [
+        'If you look after homes for their owners, you may instead choose the manager plan when you join. It is the same plan with the same repairs, and £10 a month less for each home: £20 a month, VAT included. It has no planned visits, and we book none for its homes. The room fee and everything else here is the same, and a home keeps the price it joined at. You choose between the two plans when you join.',
       ],
     },
     {
       title: 'Your first month free',
       paragraphs: [
-        'The first 50 homes to join the plan have their first month free: nothing is taken for them today, and their first £30 is taken a month after you join. A free home’s first visit is booked once its first month is paid. If only some of your homes are among the first 50, you pay today for the others. When 50 homes have joined, the offer is over; nothing else about it changes with the date.',
+        'The first 50 homes to join the plan have their first month free: nothing is taken for them today, and the monthly price for each is taken a month after you join. A free home’s first visit is booked once its first month is paid. If only some of your homes are among the first 50, you pay today for the others. When 50 homes have joined, the offer is over; nothing else about it changes with the date.',
       ],
     },
     {
@@ -94,7 +128,7 @@ export const LANDLORD_AGREEMENT: {
     {
       title: 'Homes and payments',
       paragraphs: [
-        'A home you add to your plan is charged from your next payment date. You can take a home off if you have sold it or stopped letting it, and it is not charged from your next payment date.',
+        'A home you add to your plan is charged from your next payment date, at the price and room fee on your plan when you add it. You can take a home off if you have sold it or stopped letting it, and it is not charged from your next payment date.',
         'If a payment fails, we try again after 3 days and after 7 days, tell you how to change your card, and stop booking without asking you. If it still fails, someone at Handy will contact you.',
       ],
     },
@@ -164,14 +198,18 @@ export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> =
   payment_gave_up:
     'Hi {{1}}, we still could not take the monthly payment for your landlord plan. Please change your card here: {{2}} Someone at Handy will be in touch.',
   reminder:
-    'Hi {{1}}, a reminder that you pay £30 a month for each home on your Handy Services landlord plan. You can see your payments or leave here: {{2}}',
+    'Hi {{1}}, a reminder that you pay a month for each home on your Handy Services landlord plan: the price it joined at, and £5 more for each let room after the first in a house let room by room. You can see your payments or leave here: {{2}}',
   ended:
     'Hi {{1}}, your Handy Services landlord plan has ended and nothing more will be taken each month. {{2}}',
   terms_change:
-    'Hi {{1}}, your Handy Services landlord plan has new terms from {{3}}: a handyman on call can make your home safe at night, and we prepare the answers for your rental database entry. The price stays £30 a month for each home. You can read them, and leave before then, here: {{2}}',
+    'Hi {{1}}, your Handy Services landlord plan has new terms from {{3}}: each home keeps the price it joined at, and a house let room by room pays £5 a month more for each let room after the first. Homes already on your plan pay no room fee. You can read them, and leave before then, here: {{2}}',
   ended_owing:
     'Hi {{1}}, your Handy Services landlord plan has ended, but a payment that did not go through, and any month before it ended, will still be taken from your card once the failed payment is made. Nothing is taken for after it ended. You can change your card here: {{2}}',
 };
+
+/** The yearly recap goes with the plan reminder: `{{1}}` first name, `{{2}}` the recap link. */
+export const LANDLORD_PLAN_RECAP_WORDS =
+  'Hi {{1}}, your year in review is ready. Your Handy Services landlord plan charges each home monthly at its joining price and terms. See your recap, payments or how to leave here: {{2}}';
 
 /** Sent when a repair is booked within a limit: `{{1}}` first name, `{{2}}` the job's link, `{{3}}` the deposit. */
 export const LANDLORD_BOOKED_WORDS =
@@ -202,6 +240,7 @@ export const NIGHT_VISIT_SAFE_LANDLORD_WORDS =
  *   no_homes             no home to join with
  *   no_plan              nothing to change
  *   unknown_home         not one of this landlord's homes
+ *   managers_only        the plan without visits is for property managers
  *   cards_unavailable    cards cannot be saved just now
  */
 export const LANDLORD_PLAN_REFUSALS = [
@@ -211,6 +250,7 @@ export const LANDLORD_PLAN_REFUSALS = [
   'no_homes',
   'no_plan',
   'unknown_home',
+  'managers_only',
   'cards_unavailable',
 ] as const;
 export type LandlordPlanRefusal = (typeof LANDLORD_PLAN_REFUSALS)[number];
@@ -224,6 +264,10 @@ export const MyPlan = z.object({
   /** Whether a landlord without a plan may join. */
   open: z.boolean(),
   monthlyFeePence: pence,
+  /** What a home costs a month on the plan without visits, offered only to a property manager; null for anyone else. */
+  noVisitsFeePence: pence.nullable(),
+  /** Whether the running plan includes the two planned visits; true when there is none. */
+  visits: z.boolean(),
   /** Founding homes still to be given their first month free: a joining landlord's homes that have not had it are free up to this. */
   foundingHomesLeft: z.number().int().nonnegative(),
   agreementVersion: z.number().int(),
@@ -253,6 +297,10 @@ export const MyPlan = z.object({
       propertyId: id,
       address: z.string(),
       onPlan: z.boolean(),
+      /** What the home pays a month: the price it joined at, or the price it would join at now, with its let rooms. */
+      monthlyPence: pence,
+      /** Rooms let on their own, as recorded on the home; null: let to one household. */
+      letRooms: z.number().int().nullable(),
       /** The home has had its free month, or holds one: joining does not give it another. */
       freeMonthUsed: z.boolean(),
     }),
@@ -273,6 +321,8 @@ export type MyPlan = z.infer<typeof MyPlan>;
 export const JoinPlanRequest = z.strictObject({
   agreementVersion: z.number().int().positive(),
   propertyIds: z.array(id).min(1),
+  /** False takes the manager plan without visits; only a property manager may. Left out, the plan has visits. */
+  visits: z.boolean().optional(),
 });
 export type JoinPlanRequest = z.infer<typeof JoinPlanRequest>;
 

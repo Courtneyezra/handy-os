@@ -18,11 +18,16 @@ import {
   LANDLORD_FINISHED_WORDS,
   LANDLORD_AGREEMENT,
   LANDLORD_PLAN_WORDS,
+  LANDLORD_PLAN_RECAP_WORDS,
+  landlordRecapPath,
   LANDLORD_TERMS_NOTICE_DAYS,
+  queueMaxAttempts,
   systemActor,
   type LandlordPlanNotice,
+  type QueueJobType,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import { daysAfter, planPeriodStart } from '@handy-os/domain';
 import { addressesOfParty } from '@handy-os/identity';
 import { owedCharge, planCharges } from '@handy-os/money';
 import {
@@ -31,7 +36,9 @@ import {
   publicSiteOriginOf,
   quoteLink,
 } from '@handy-os/quoting';
+import { ukInstant } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
+import { issueLandlordRecap } from './landlord-recap-link';
 
 const { jobs, jobCompletions, landlordPlans, landlords, parties } = schema;
 
@@ -80,27 +87,30 @@ export async function toLandlord(
   };
 }
 
-const PLAN_SLOTS = 5;
-
+/** A message `job` sends, with a key for each try that job is given. */
 export async function sendToLandlord(
   db: Database,
   context: BusinessContext,
   message: Awaited<ReturnType<typeof toLandlord>> & { jobId?: string },
   key: string,
+  job: QueueJobType,
   deps: GateDeps,
 ): Promise<'sent' | 'not_due'> {
-  const outcome = await sendInSlots(PLAN_SLOTS, (slot) =>
-    sendMessage(
-      db,
-      context,
-      {
-        ...message,
-        sender: 'system.notification',
-        approver: systemActor('notification'),
-        idempotencyKey: slotKey(key, slot),
-      },
-      deps,
-    ),
+  const outcome = await sendInSlots(
+    queueMaxAttempts(job),
+    (slot) =>
+      sendMessage(
+        db,
+        context,
+        {
+          ...message,
+          sender: 'system.notification',
+          approver: systemActor('notification'),
+          idempotencyKey: slotKey(key, slot),
+        },
+        deps,
+      ),
+    { everyTry: true },
   );
   if (outcome === 'retry' || outcome === 'exhausted')
     throw new Error(`the landlord has not been told of their plan (${outcome})`);
@@ -123,6 +133,7 @@ export async function sendLandlordPlanNotice(
       .select({
         status: landlordPlans.status,
         endsOn: landlordPlans.endsOn,
+        joinedOn: landlordPlans.joinedOn,
         agreementVersion: landlordPlans.agreementVersion,
         partyId: landlords.partyId,
         name: parties.displayName,
@@ -152,15 +163,34 @@ export async function sendLandlordPlanNotice(
     const origin = await publicSiteOriginOf(scope, deps.publicSiteOrigin);
     // Thrown, not skipped: these tell a landlord of money and how to leave.
     if (!origin) throw new Error('there is no address for the landlord to open their page at');
+    const monthText = input.key.startsWith(`${input.planId}:`)
+      ? input.key.slice(input.planId.length + 1)
+      : '';
+    const month = /^\d+$/.test(monthText) ? Number(monthText) : -1;
+    const annual = input.notice === 'reminder' && month >= 11 && (month - 11) % 12 === 0;
+    const recap =
+      annual && found.joinedOn
+        ? await issueLandlordRecap(scope, {
+            planId: input.planId,
+            from: ukInstant(
+              month === 11 ? found.joinedOn : daysAfter(planPeriodStart(found.joinedOn, month - 12), -7),
+              '00:00',
+            ),
+            until: ukInstant(daysAfter(planPeriodStart(found.joinedOn, month), -7), '00:00'),
+            now,
+          })
+        : null;
     return toLandlord(
       scope,
       {
         landlordPartyId: found.partyId,
-        words: LANDLORD_PLAN_WORDS[input.notice],
+        words: recap ? LANDLORD_PLAN_RECAP_WORDS : LANDLORD_PLAN_WORDS[input.notice],
         subject: 'Your Handy Services landlord plan',
         slots: [
           greetingFirstName(found.name ?? '') ?? 'there',
-          `${origin.replace(/\/+$/, '')}/my-homes/plan`,
+          recap
+            ? `${origin.replace(/\/+$/, '')}${landlordRecapPath(recap.token)}`
+            : `${origin.replace(/\/+$/, '')}/my-homes/plan`,
           // The new terms start a full notice period after today; a later send only lengthens it.
           new Date(now.getTime() + LANDLORD_TERMS_NOTICE_DAYS * 86_400_000).toLocaleDateString('en-GB', {
             day: 'numeric',
@@ -174,7 +204,14 @@ export async function sendLandlordPlanNotice(
     );
   });
   if (!message) return 'not_due';
-  return sendToLandlord(db, context, message, `landlord_plan.${input.notice}:${input.key}`, deps);
+  return sendToLandlord(
+    db,
+    context,
+    message,
+    `landlord_plan.${input.notice}:${input.key}`,
+    'landlord_plan.notice',
+    deps,
+  );
 }
 
 /** Tell a landlord straight away that a repair was booked within their limit. */
@@ -215,10 +252,18 @@ export async function sendLandlordBookedNotice(
     return { ...message, jobId: input.jobId };
   });
   if (!message) return 'not_due';
-  return sendToLandlord(db, context, message, `landlord_plan.booked:${input.jobId}`, deps);
+  return sendToLandlord(
+    db,
+    context,
+    message,
+    `landlord_plan.booked:${input.jobId}`,
+    'landlord_plan.booked_notice',
+    deps,
+  );
 }
 
-const FINISHED_SLOTS = 5;
+/** How many keyed tries the word that the work is finished can take: one for each try of its job. */
+const FINISHED_SLOTS = queueMaxAttempts('landlord.finished_notice');
 
 export async function sendLandlordFinishedNotice(
   db: Database,
@@ -258,19 +303,22 @@ export async function sendLandlordFinishedNotice(
     return message;
   });
   if (!due) return 'not_due';
-  const outcome = await sendInSlots(FINISHED_SLOTS, (slot) =>
-    sendMessage(
-      db,
-      context,
-      {
-        ...due,
-        jobId,
-        sender: 'system.notification',
-        approver: systemActor('notification'),
-        idempotencyKey: slotKey(`landlord.finished:${jobId}`, slot),
-      },
-      deps,
-    ),
+  const outcome = await sendInSlots(
+    FINISHED_SLOTS,
+    (slot) =>
+      sendMessage(
+        db,
+        context,
+        {
+          ...due,
+          jobId,
+          sender: 'system.notification',
+          approver: systemActor('notification'),
+          idempotencyKey: slotKey(`landlord.finished:${jobId}`, slot),
+        },
+        deps,
+      ),
+    { everyTry: true },
   );
   if (outcome === 'retry' || outcome === 'exhausted')
     throw new Error(`the landlord has not been told the work is finished (${outcome})`);
