@@ -2107,7 +2107,6 @@ describe('the payment provider’s webhook', () => {
       };
       if (order === 'success-first') {
         await succeed();
-        // The success path posted the fee itself, before the notice came.
         expect(await feeEntries()).toBe(1);
         await notify();
       } else {
