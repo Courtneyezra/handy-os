@@ -50,15 +50,13 @@ function VatReturnFigures({ quarterStart }: { quarterStart: string }) {
       <p className="hs-tiny hs-mut">
         {periodStart} to {periodEnd}:{' '}
         {scheme === 'not_registered'
-          ? view.data.schemeBasis === 'recorded'
-            ? 'not registered for VAT, so nothing is owed.'
-            : 'not registered for VAT on the entries that show a scheme.'
+          ? 'the entries that show a scheme were not registered for VAT.'
           : scheme === 'flat_rate'
             ? `Flat Rate Scheme${flatRateBps === null ? '' : ` (today's rate is ${flatRateBps / 100}%)`}.`
             : scheme === 'unknown'
-              ? 'no record proves the scheme of its sales, so none is stated; the VAT posted is shown as recorded.'
+              ? 'no record proves a scheme for any entry, so none is stated; the VAT posted is shown as recorded.'
               : scheme === 'mixed'
-                ? 'the scheme changed inside this quarter; each payment is read under the scheme it was taken under.'
+                ? 'more than one scheme shows in the entries; each is read under the scheme it was recorded under.'
                 : 'standard accounting.'}
         {view.data.schemeBasis === 'current_fallback'
           ? ' Some of this quarter, or all of it, has no recorded scheme (no payment, or a plan fee or refund no history reaches), so no scheme is claimed for them.'

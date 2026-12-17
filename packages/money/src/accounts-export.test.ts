@@ -258,6 +258,8 @@ describe('the construction reverse charge, and its reversal in a later quarter',
       purchasesPence: -6_200,
     });
     expect(q1.settlement).toBe('nil');
+    // A quarter holding only a purchase's reversal still names the scheme that purchase proves.
+    expect(q1.scheme).not.toBe('unknown');
   });
 
   it('names the reverse-charge VAT on the payout row, with the cash of payout and reversal', async () => {

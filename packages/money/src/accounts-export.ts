@@ -427,7 +427,8 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
   };
   for (const entry of entries) {
     if (isPayoutAccrual(entry.kind)) {
-      if (!entry.purchaseScheme) {
+      if (entry.purchaseScheme) recorded.add(entry.purchaseScheme);
+      else {
         unresolved = true;
         // A reverse-charged purchase counts in Box 7 under either registered scheme.
         if (entry.reverseChargePence === 0) unprovedPurchases += 1;
