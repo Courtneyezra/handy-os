@@ -45,7 +45,13 @@ import {
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { sendLandlordFinishedNotice } from './landlord-notice';
 import { loadRepairView } from './repair-record';
-import { isRepairJob, linkMayAct, linkNeedsReview } from '@handy-os/desk';
+import {
+  isRepairJob,
+  linkMayAct,
+  linkNeedsReview,
+  recordRepairAtIntake,
+  repairRecordOf,
+} from '@handy-os/desk';
 
 const BY = systemActor('repair-record-test');
 const writing = { by: BY, createdFrom: 'staff' as const };
@@ -939,6 +945,19 @@ describe('which jobs are repairs', () => {
     const other = await aRepair(a);
     await unset(other.jobId, { tenantPartyId: null, propertyId: a.propertyId });
     expect(await as(a, (scope) => isRepairJob(scope, other.jobId))).toBe(false);
+  });
+
+  // Chosen at review: a repair is recorded where the work is placed at a let home, not guessed later.
+  it('records a let-home repair at intake and leaves an ordinary job at another’s home unrecorded', async () => {
+    const mine = await aRepair(a);
+    await unset(mine.jobId, { tenantPartyId: null });
+    expect(await as(a, (scope) => repairRecordOf(scope, mine.jobId))).toBeNull();
+    await as(a, (scope) => recordRepairAtIntake(scope, mine.jobId, BY));
+    expect(await as(a, (scope) => repairRecordOf(scope, mine.jobId))).not.toBeNull();
+    const other = await aRepair(a);
+    await unset(other.jobId, { tenantPartyId: null, propertyId: a.propertyId });
+    await as(a, (scope) => recordRepairAtIntake(scope, other.jobId, BY));
+    expect(await as(a, (scope) => repairRecordOf(scope, other.jobId))).toBeNull();
   });
 
   it('keeps counting a repair after its home has been handed to another manager', async () => {

@@ -27,6 +27,7 @@ import {
   EXCEPTION_REASON,
   isNoteItem,
   SIGN_OFF_HOLD_REASON,
+  signOffHoldKey,
   isUuid,
   partyActor,
   refundAssignee,
@@ -34,8 +35,10 @@ import {
 import { DuplicateEventError, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   closeAsSpam,
+  blockFinishedNotice,
   handOffSignOff,
   homeHolderOf,
+  payerOf,
   signOffHeld,
   SignOffHandOffRefusedError,
   noteRefundFailed,
@@ -101,6 +104,7 @@ import {
   QuoteVersionNotFoundError,
   sendQuoteLinkAgain,
   rotateJobQuoteLinks,
+  reissueHeldLink,
   StaleQuoteScopeError,
   StaleQuoteVersionError,
 } from '@handy-os/quoting';
@@ -265,6 +269,8 @@ export async function resolveDeskException(
   versionId?: string,
   /** On a sign-off card: the person the desk hands the repair's sign-off to. */
   signOffPartyId?: string,
+  /** On a sign-off card for a held link: what the desk checked the job is. */
+  verifiedAs?: 'repair' | 'ordinary',
 ): Promise<ExceptionActionResult> {
   if (
     (resolution === 'confirm_opt_out' || resolution === 'decline_opt_out') &&
@@ -316,6 +322,29 @@ export async function resolveDeskException(
       const jobId = open.jobId;
       await withBusiness(db, principal, async (scope) => {
         const by = partyActor(principal.partyId);
+        if (verifiedAs) {
+          // The desk's word on a held link: it is checked as that and its token replaced, so every
+          // copy sent earlier opens nothing. The new token goes to the customer only through the
+          // desk's own send, which asks for the link the customer may be given.
+          if (!(await reissueHeldLink(scope, { jobId, repair: verifiedAs === 'repair', by })))
+            throw new SignOffHandOffRefusedError();
+          if (verifiedAs === 'ordinary') {
+            await resolveException(scope, {
+              key: signOffHoldKey(jobId),
+              resolution: 'assigned',
+              by,
+              at: now,
+            });
+            return;
+          }
+          // A repair's sign-off is the desk's until it is handed on, as for any repair whose
+          // manager lost the right.
+          await blockFinishedNotice(scope, {
+            jobId,
+            recipientPartyId: (await payerOf(scope, jobId)) ?? '',
+            by,
+          });
+        }
         // Named by the desk, else whoever the home's record names to manage it now.
         const toPartyId = signOffPartyId ?? (await homeHolderOf(scope, jobId));
         if (!toPartyId) throw new SignOffHandOffRefusedError();

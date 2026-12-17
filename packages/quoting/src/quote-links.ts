@@ -145,6 +145,8 @@ export async function createQuoteLink(
     idempotencyKey: `quote.link_created:${quote.id}`,
     jobId: quote.jobId,
   });
+  // Work placed at a let home has its record from intake, so a new link with none is an ordinary
+  // quote; only a link made before intake recorded repairs can be unclear, and it is held above.
   await classifyLink(scope, { id: linkId, jobId: quote.jobId }, repair, input.by);
   return {
     linkId,

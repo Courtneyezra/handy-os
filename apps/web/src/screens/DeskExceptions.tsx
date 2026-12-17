@@ -1276,6 +1276,7 @@ interface Action {
     | {
         resolution: ExceptionResolution | 'confirm_opt_out' | 'decline_opt_out';
         reply?: true;
+        verifiedAs?: 'repair' | 'ordinary';
         note?: string;
         /** The held price he was shown: a version replaced since is refused. */
         versionId?: string;
@@ -1428,6 +1429,18 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
         label: 'Hand the sign-off to the home’s manager',
         key: 'resolveException',
         body: { resolution: 'assigned' },
+      },
+      // The quote link of an older job is held until the desk says what the job is: either
+      // replaces the link, so copies sent earlier open nothing.
+      {
+        label: 'It is a repair: replace the link and hand it on',
+        key: 'resolveException',
+        body: { resolution: 'assigned', verifiedAs: 'repair' },
+      },
+      {
+        label: 'It is an ordinary quote: replace the link and close',
+        key: 'resolveException',
+        body: { resolution: 'assigned', verifiedAs: 'ordinary' },
       },
     ];
   if (item.kind === 'held') {

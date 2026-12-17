@@ -4577,6 +4577,12 @@ export const API_ROUTES = {
       /** On a sign-off card, `assigned` with the person who may now sign the repair off. */
       signOffPartyId: z.string().uuid().optional(),
       /**
+       * On a sign-off card for a job whose quote link was held: what the desk has checked the job is.
+       * Its link is replaced and checked as that, and the card closes (a repair then goes on to
+       * the hand-off).
+       */
+      verifiedAs: z.enum(['repair', 'ordinary']).optional(),
+      /**
        * How it was settled. Required to close held and complaint cards; approving a reply the
        * autonomy ladder held needs none.
        */

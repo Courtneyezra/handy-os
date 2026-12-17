@@ -11,6 +11,7 @@ import { customerVisibleFacts, recordFact, type CaseFile, type Party, type Tenan
 import { hasQuotedOrInvoicedJob } from './database-store';
 import { lastEventOn } from './enquiry-projection';
 import type { ChannelKind, Role } from './identity';
+import { recordRepairAtIntake } from './repair-record';
 
 const HOUSEHOLD_ROLES: ReadonlySet<Role> = new Set<Role>([
   'tenant',
@@ -148,6 +149,8 @@ export async function placeAtHome(
     idempotencyKey: `job.enquiry_projected:${job.id}:${from}:${input.propertyId}:${after}`,
     jobId: job.id,
   });
+  // Placed at a home they let, the work is a repair from here on, whoever holds the home later.
+  if (from === 'let_home') await recordRepairAtIntake(scope, job.id, input.by);
   const [objective] = await scope.tx
     .update(objectives)
     .set({ propertyId: input.propertyId })

@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { recordRepairAtIntake } from '@handy-os/desk';
 
 export async function openLandlordRepair(
   scope: BusinessScope,
@@ -44,5 +45,6 @@ export async function openLandlordRepair(
     jobId,
     partyId: input.landlordPartyId,
   });
+  await recordRepairAtIntake(scope, jobId, input.by);
   return jobId;
 }

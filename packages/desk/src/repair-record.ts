@@ -66,6 +66,16 @@ export async function openRepair(scope: BusinessScope, jobId: string, by: Actor)
 }
 
 /**
+ * Records the repair when work is placed at a home: a tenant's report, or a landlord's or manager's
+ * own work at a home they keep, whose record is what tells a let home from one they live in (L6).
+ * Called where a job gets its home, so the record exists before any link can leave and a later
+ * change of who holds the home does not decide it. Work that is neither is left as an ordinary quote.
+ */
+export async function recordRepairAtIntake(scope: BusinessScope, jobId: string, by: Actor): Promise<void> {
+  if (await isRepairJob(scope, jobId)) await openRepair(scope, jobId, by);
+}
+
+/**
  * Whether a job is a repair the contract covers: one a tenant reported, one that already has its
  * record, or work a landlord asked for at a home they hold, which is how the landlord's quote page
  * already tells a let home's repair from an enquiry (`landlordOwnJobOf`, L6). The record is what keeps
@@ -112,7 +122,7 @@ export async function repairActorOf(scope: BusinessScope, jobId: string): Promis
   return payerOf(scope, jobId);
 }
 
-async function payerOf(scope: BusinessScope, jobId: string): Promise<string | null> {
+export async function payerOf(scope: BusinessScope, jobId: string): Promise<string | null> {
   const [job] = await scope.tx
     .select({ customer: jobs.customerPartyId })
     .from(jobs)

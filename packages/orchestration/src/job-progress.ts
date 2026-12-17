@@ -27,6 +27,8 @@ import {
   OPEN_EXTRA_WORK_STATUSES,
   type FoundWorkChangeKind,
   partyActor,
+  SIGN_OFF_HOLD_REASON,
+  signOffHoldKey,
   systemActor,
   type Actor,
   type Capability,
@@ -48,9 +50,9 @@ import {
 import {
   isRepairJob,
   linkNeedsReview,
-  blockFinishedNotice,
   openRepair,
   raiseBelowPaid,
+  raiseException,
   resolveException,
   transitionJobStage,
 } from '@handy-os/desk';
@@ -503,9 +505,12 @@ export async function completeJob(
     } else if (unresolved) {
       // A job whose link is held cannot be told apart from a repair whose home changed hands: it is told
       // nothing, and its sign-off is the desk's until the link is checked.
-      await blockFinishedNotice(scope, {
+      await raiseException(scope, {
+        kind: 'held',
+        reason: SIGN_OFF_HOLD_REASON,
+        key: signOffHoldKey(input.jobId),
         jobId: input.jobId,
-        recipientPartyId: job.customerPartyId,
+        context: {},
         by: systemActor('notification'),
       });
     }
