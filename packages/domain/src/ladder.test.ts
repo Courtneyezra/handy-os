@@ -80,7 +80,7 @@ it('pools every category when no segment is named, counting the last 100 cases o
     highSeverity: true,
   }));
   expect(pooled([...rows, ...uncategorised])).toMatchObject({ holds: true, reviewedCases: 100 });
-  expect(pooled(rows.slice(5).concat(uncategorised)).reviewedCases).toBe(95);
+  expect(pooled([...rows.slice(5), ...uncategorised]).reviewedCases).toBe(95);
   // An 11th edit pushes it to 89%; another action's cases are not counted.
   expect(pooled(rows.map((d, i) => (i === 1 ? { ...d, verdict: 'edited' as const } : d))).holds).toBe(false);
   expect(pooled(rows.map((d) => ({ ...d, action: 'other' }))).reviewedCases).toBe(0);
