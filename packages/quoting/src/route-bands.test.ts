@@ -260,6 +260,17 @@ describe("the price writer and Pick a Day's route bands", () => {
     ]);
   });
 
+  // Intent: HAO-876 plan card, per-day price: a renewal checks a day against the diary of the handyman it
+  // was priced for, not the quote's, so a day only the quote's handyman can take is not kept.
+  it('checks a renewed day against the diary of the handyman it was priced for', async () => {
+    const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 2, 4)] });
+    const nobody = '00000000-0000-4000-8000-000000000001';
+    expect(await renew(versionId, [day(DAYS[0]!, 2, 4), { ...day(DAYS[1]!, 1, 18), handyman: nobody }])).toBe(
+      true,
+    );
+    expect(pickDays((await load(versionId)).flexOptions).map(([date]) => date)).toEqual([DAYS[0]]);
+  });
+
   it('stays banded with no Pick a Day day offered when a renewal leaves it none', async () => {
     const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 1, 18)] });
     expect(await renew(versionId, [])).toBe(true);

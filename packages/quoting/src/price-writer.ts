@@ -509,7 +509,12 @@ async function fittingFlexDays(
     const kept = [];
     for (const day of offered ?? []) {
       if (!party || minutes <= 0 || minutes > SLOT_CAPACITY_MIN.full_day) continue;
-      const capacity = await dayCapacity(scope, { contractorPartyId: party.slice(6), day: day.date }, now);
+      // A day priced for another handyman stays checked against his diary, not the quote's.
+      const capacity = await dayCapacity(
+        scope,
+        { contractorPartyId: day.handyman ?? party.slice(6), day: day.date },
+        now,
+      );
       if (!capacity.offered || !dayFits(capacity, minutes)) continue;
       kept.push({
         ...day,
