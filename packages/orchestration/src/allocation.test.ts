@@ -832,28 +832,6 @@ describe('the nightly re-pack of a held flexible place', () => {
       return row!;
     });
 
-  it("lists a flexible claim's days to the picker in the strategy order", async () => {
-    const { jobId } = await heldFlexible();
-    await inBusiness((scope) =>
-      draftTestQuote(scope, jobId, [{ title: 'Hang a door', category: 'carpentry', pricePence: 9_000 }], NOW),
-    );
-    const listed = async () => {
-      const view = await inBusiness((scope) =>
-        feedPicksOf(scope, { jobId }, { partyId: people.bea, plays: true }, NOW),
-      );
-      return view?.flexible?.days.map((d) => d.day) ?? [];
-    };
-    await strategy('as_built');
-    const asBuilt = await listed();
-    // Bea's Thursday 12 November sits beside her Sherwood job, so as built it comes first; Soonest puts
-    // the earliest weekday, Wednesday 11 November, ahead of it.
-    expect(asBuilt.slice(0, 2)).toEqual(['2026-11-12', '2026-11-11']);
-    await strategy('soonest');
-    const packed = await listed();
-    expect(packed.slice(0, 2)).toEqual(['2026-11-11', '2026-11-12']);
-    expect([...packed].sort()).toEqual([...asBuilt].sort());
-  });
-
   it('moves nothing while allocation.strategy is as_built', async () => {
     const { claimId } = await heldFlexible();
     await strategy('as_built');
@@ -871,6 +849,28 @@ describe('the nightly re-pack of a held flexible place', () => {
     expect(moved.day < '2026-11-18').toBe(true);
     expect(await inBusiness((scope) => repackHeldPlaces(scope, NOW))).toBe(0);
     expect(await claimDay(claimId)).toEqual(moved);
+  });
+
+  it("lists a flexible claim's days to the picker in the strategy order", async () => {
+    const { jobId } = await heldFlexible();
+    await inBusiness((scope) =>
+      draftTestQuote(scope, jobId, [{ title: 'Hang a door', category: 'carpentry', pricePence: 9_000 }], NOW),
+    );
+    const listed = async () => {
+      const view = await inBusiness((scope) =>
+        feedPicksOf(scope, { jobId }, { partyId: people.bea, plays: true }, NOW),
+      );
+      return view?.flexible?.days.map((d) => d.day) ?? [];
+    };
+    await strategy('as_built');
+    const asBuilt = await listed();
+    // As built the days follow the diary (beside her Sherwood job first), never plain date order; Soonest
+    // lists them earliest first. Earlier tests in this file leave different diaries, so only that
+    // relation is pinned.
+    const ascending = [...asBuilt].sort();
+    expect(asBuilt).not.toEqual(ascending);
+    await strategy('soonest');
+    expect(await listed()).toEqual(ascending);
   });
 });
 

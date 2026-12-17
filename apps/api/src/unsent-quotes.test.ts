@@ -425,13 +425,15 @@ describe('the jobs nobody could take', () => {
       );
     const counted = (week: Awaited<ReturnType<typeof weekOf>>) =>
       week.measures.find((m) => m.key === 'nobody_could_take');
-    expect(counted(await weekOf())).toMatchObject({ value: 1, jobIds: [pia.jobId] });
-    expect((await weekOf()).recruiting).toContainEqual({
-      subCategory: 'tv_mounting',
-      area: district,
-      jobs: 1,
-      jobIds: [pia.jobId],
-    });
+    // Earlier drafts in this file are stuck too, so the count is read for this job: once, however often
+    // the watch runs.
+    const first = counted(await weekOf())!;
+    expect(first.jobIds.filter((id) => id === pia.jobId)).toEqual([pia.jobId]);
+    expect(first.value).toBe(first.jobIds.length);
+    const tvRow = (await weekOf()).recruiting?.find(
+      (row) => row.subCategory === 'tv_mounting' && row.area === district,
+    );
+    expect(tvRow?.jobIds).toContain(pia.jobId);
     // A handyman who covers it joins and the price goes out: the week still shows the gap.
     const mounter = await addTestHandyman(t.db, business, { skills: ['tv_mounting'], now: DRAFTED });
     await at((scope) =>
@@ -439,7 +441,7 @@ describe('the jobs nobody could take', () => {
     );
     await watch();
     expect((await versionRow(pia.versionId)).status).toBe('approved');
-    expect(counted(await weekOf())).toMatchObject({ value: 1, jobIds: [pia.jobId] });
+    expect(counted(await weekOf())).toMatchObject({ value: first.value, jobIds: first.jobIds });
     // The shelver covers shelving, so those drafts are not on the list.
     expect(rows.some((row) => row.subCategory === 'shelving')).toBe(false);
   });
