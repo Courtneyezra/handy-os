@@ -888,6 +888,8 @@ async function tryQuoteLink(
       quoteId: input.quoteId,
       by: systemActor('quote'),
     });
+    // No link the job's customer may be given (it is held for review, or a successor's): nothing goes.
+    if (!link.payerToken) return null;
     const rules = await houseRulesOf(scope);
     const spoke = await spokeToUs(scope, job.customerPartyId);
     const spokeRecently =
@@ -905,7 +907,7 @@ async function tryQuoteLink(
             '2': landlord.home,
             '3': topic ?? '',
             '4': tenantDayWords(landlord.days),
-            '5': link.token,
+            '5': link.payerToken,
           },
         }
       : null;
@@ -935,7 +937,7 @@ async function tryQuoteLink(
         rules.quoteCallLine &&
         (await shownPrice(scope, version)).totalPence >= rules.callThresholdPence,
       customerPartyId: job.customerPartyId,
-      token: link.token,
+      token: link.payerToken,
       origin,
       name: customer?.name ?? '',
       job: topic,

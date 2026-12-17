@@ -85,6 +85,14 @@ function intentPayment(intent: Stripe.PaymentIntent, payUrl = ''): ProviderPayme
 }
 
 /**
+ * One provider request's limit, in milliseconds. A repair's access removal waits behind a payment
+ * being started, so the whole start takes at most this three times over, not the SDK's 80 seconds a
+ * request. A request that times out has an unknown outcome: it is settled by its idempotency key,
+ * never taken as not started.
+ */
+const PROVIDER_REQUEST_MS = 8_000;
+
+/**
  * Card payments: hosted Checkout, and with a publishable key the device wallet (Apple Pay and
  * Google Pay, which are cards) through a PaymentIntent the page confirms. Inject the SDK in tests;
  * never substitute a local money writer.
@@ -98,7 +106,7 @@ export function createStripePaymentProvider(options: {
   publishableKey?: string;
   client?: Stripe;
 }): PaymentProvider {
-  const stripe = options.client ?? new Stripe(options.secretKey, { maxNetworkRetries: 2 });
+  const stripe = options.client ?? new Stripe(options.secretKey, { maxNetworkRetries: 2, timeout: PROVIDER_REQUEST_MS });
   const assertBusiness = (businessId: string | undefined) => {
     if (options.businessId && businessId !== options.businessId)
       throw new Error('Stripe credentials belong to another business');

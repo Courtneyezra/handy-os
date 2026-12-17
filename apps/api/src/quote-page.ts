@@ -2483,7 +2483,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return Boolean(link && (await repairLinkMayActForSend(scope, link.jobId, action)));
   };
 
-  /** A send's own transaction read the right before sending, and it had gone: the send and what it was part of stop. */
+  /**
+ * The gate's deps with the right read again in the send's own transaction. A refusal there stops the
+ * send only: a write an earlier transaction of the request committed (the extra-work answer, the
+ * booking) has already read the right itself and stands.
+ */
   const sendGuardedBy = (token: string): GateDeps | null =>
     deps.notices
       ? {
@@ -2512,8 +2516,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!repairActionInRequest.getStore()) return work();
     const businessId = businessOfQuoteLinkToken(token);
     if (!businessId) return REPAIR_DENIED;
-    // One shared connection (the embedded test database) cannot hold a transaction while `work`
-    // opens its own; there the right is read once, just before.
+    // The embedded test database has one connection, which a held transaction would take from every
+    // other request; there the right is read once, just before.
     if (sharesOneConnection(deps.db)) {
       if (!(await withQuoteEconomics(deps.db, { businessId }, (scope) => repairRightIn(scope, token))))
         return REPAIR_DENIED;
@@ -3154,6 +3158,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...(found.ownJob && day && slot ? { place: { day, slot } } : {}),
         },
         now,
+        async (scope) => {
+          if (!(await repairRightIn(scope, token))) throw new RepairRightGoneError();
+        },
       );
     } catch (error) {
       if (error instanceof RepairRightGoneError) return refusedRight(error.refused, cors);

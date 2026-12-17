@@ -20,6 +20,7 @@ import {
   linkNeedsReview,
   openRepair,
   quoteHeldForPerson,
+  repairRecordOf,
 } from '@handy-os/desk';
 import { and, desc, eq } from 'drizzle-orm';
 import { awaitsRelease } from './review';
@@ -90,11 +91,15 @@ async function classifyLink(
   });
 }
 
-/** The link a quote is opened at. A quote has one: asked again, it answers the one it made. */
+/**
+ * The link a quote is opened at. A quote has one: asked again, it answers the one it made. The
+ * `payerToken` is the token the job's customer may be sent: null while the link is held for review, or
+ * once a hand-off has made it a successor's, so no payer-facing message carries it.
+ */
 export async function createQuoteLink(
   scope: BusinessScope,
   input: { quoteId: string; by: Actor },
-): Promise<QuoteLink & { created: boolean }> {
+): Promise<QuoteLink & { payerToken: string | null; created: boolean }> {
   const [quote] = isUuid(input.quoteId)
     ? await scope.tx
         .select({ id: quotes.id, jobId: quotes.jobId })
@@ -107,9 +112,9 @@ export async function createQuoteLink(
     .select({ id: quoteLinks.id, token: quoteLinks.token })
     .from(quoteLinks)
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.quoteId, quote.id)));
-  // A link is checked once, as a repair's or not, when it is made or when the desk sends it again, and
-  // a repair has its record before the link can leave; a link made before this check existed is
-  // checked, and its token renewed, only by `reissueHeldLink` (`linkNeedsReview` holds it until then).
+  // A link is checked once, as a repair's or not, when it is made; a repair has its record before the
+  // link can leave. A link made before this check existed is held, and checked and renewed only by
+  // `reissueHeldLink` on the desk's word.
   const repair = await isRepairJob(scope, quote.jobId);
   if (repair) await openRepair(scope, quote.jobId, input.by);
   if (held) {
@@ -117,7 +122,14 @@ export async function createQuoteLink(
     // however often a quote is sent or prepared: only `reissueHeldLink` checks it.
     if (!(await linkNeedsReview(scope, quote.jobId)))
       await classifyLink(scope, { id: held.id, jobId: quote.jobId }, repair, input.by);
-    return { linkId: held.id, quoteId: quote.id, jobId: quote.jobId, token: held.token, created: false };
+    return {
+      linkId: held.id,
+      quoteId: quote.id,
+      jobId: quote.jobId,
+      token: held.token,
+      payerToken: await tokenForPayer(scope, quote.jobId, held.token),
+      created: false,
+    };
   }
 
   const linkId = randomUUID();
@@ -134,7 +146,24 @@ export async function createQuoteLink(
     jobId: quote.jobId,
   });
   await classifyLink(scope, { id: linkId, jobId: quote.jobId }, repair, input.by);
-  return { linkId, quoteId: quote.id, jobId: quote.jobId, token, created: true };
+  return {
+    linkId,
+    quoteId: quote.id,
+    jobId: quote.jobId,
+    token,
+    payerToken: await tokenForPayer(scope, quote.jobId, token),
+    created: true,
+  };
+}
+
+/** The token when the job's customer may be given it, otherwise null. */
+async function tokenForPayer(scope: BusinessScope, jobId: string, token: string): Promise<string | null> {
+  if (await linkNeedsReview(scope, jobId)) return null;
+  const [job] = await scope.tx
+    .select({ customer: jobs.customerPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return job && (await linkIsFor(scope, jobId, job.customer)) ? token : null;
 }
 
 /**
@@ -197,6 +226,8 @@ export async function rotateJobQuoteLinks(
       idempotencyKey: `quote.link_rotated:${link.id}:${input.generation}`,
       jobId: input.jobId,
     });
+    // The desk handing a repair's sign-off on is the check that it is a repair; the new token is the successor's.
+    await classifyLink(scope, { id: link.id, jobId: input.jobId }, true, input.by);
   }
   return links.length;
 }
@@ -218,8 +249,13 @@ export async function findQuoteLink(
     .from(quoteLinks)
     .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.token, token)));
-  // Held to the end of the transaction, so a renewal of the token waits for what is done on it.
-  const [row] = await (lock ? query.for('share', { of: quoteLinks }) : query);
+  if (!lock) return (await query)[0] ?? null;
+  // Held to the end of the transaction, so a renewal of the token waits for what is done on it. The
+  // repair's record is locked before the link row, the order a hand-off takes them in.
+  const [seen] = await query;
+  if (!seen) return null;
+  await repairRecordOf(scope, seen.jobId, 'share');
+  const [row] = await query.for('share', { of: quoteLinks });
   return row ?? null;
 }
 
@@ -304,7 +340,8 @@ export async function findQuoteLinkForJob(
     .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
     .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quotes.jobId, jobId)));
-  if (!row || !(await linkIsFor(scope, jobId, forParty ?? row.customer))) return null;
+  if (!row || (await linkNeedsReview(scope, jobId))) return null;
+  if (!(await linkIsFor(scope, jobId, forParty ?? row.customer))) return null;
   return { linkId: row.linkId, quoteId: row.quoteId, jobId: row.jobId, token: row.token };
 }
 

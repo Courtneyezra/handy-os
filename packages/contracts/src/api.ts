@@ -631,7 +631,7 @@ export const MoveJobResult = z.object({
 export type MoveJobResult = z.infer<typeof MoveJobResult>;
 
 /** Why a move was refused (409). */
-export const MOVE_JOB_REFUSALS = ['not_booked', 'offer_open', 'not_paid_online'] as const;
+export const MOVE_JOB_REFUSALS = ['not_booked', 'offer_open', 'not_paid_online', 'link_held'] as const;
 export type MoveJobRefusal = (typeof MOVE_JOB_REFUSALS)[number];
 
 /**

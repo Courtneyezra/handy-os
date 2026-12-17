@@ -161,11 +161,13 @@ async function dayMoveFor(
       ? { requestedAt: open.requestedAt, round: await movesAsked(scope, booking.id) }
       : await requestBookingMove(scope, { booking, kind: 'day', reason: input.reason, by }, now);
   const link = await createQuoteLink(scope, { quoteId: quote.quoteId, by });
+  // The customer has no link to choose a day on while it is held for review or is a successor's.
+  if (!link.payerToken) throw new JobMoveRefusedError(job.id, 'link_held');
   return {
     jobId: job.id,
     bookingId: booking.id,
     customerPartyId: job.customerPartyId,
-    token: link.token,
+    token: link.payerToken,
     requestedAt: move.requestedAt,
     round: move.round,
   };

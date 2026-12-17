@@ -164,8 +164,11 @@ export async function sendManualQuote(
     : await withBusiness(db, context, async (scope) => {
         const origin = await publicSiteOriginOf(scope, input.publicSiteOrigin);
         if (!origin) return null;
-        const { token } = await createQuoteLink(scope, { quoteId: made.quoteId, by: systemActor('quote') });
-        return quoteLink(token, origin);
+        const { payerToken: token } = await createQuoteLink(scope, {
+          quoteId: made.quoteId,
+          by: systemActor('quote'),
+        });
+        return token ? quoteLink(token, origin) : null;
       });
   return {
     versionId: made.versionId,

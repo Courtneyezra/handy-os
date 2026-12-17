@@ -469,19 +469,25 @@ export const approveWithSavedCard = (
   money: PlanMoney,
   input: { jobId: string; versionId: string; tenantPicks?: boolean; place?: PickedPlace },
   now: Date,
-): Promise<LandlordApproval> => bookWithSavedCard(money, input, now, APPROVER);
+  assertCurrent?: (scope: BusinessScope) => Promise<void>,
+): Promise<LandlordApproval> => bookWithSavedCard(money, input, now, APPROVER, assertCurrent);
 
 async function bookWithSavedCard(
   money: PlanMoney,
   input: { jobId: string; versionId: string; tenantPicks?: boolean; place?: PickedPlace },
   now: Date,
   by: Actor,
+  assertCurrent?: (scope: BusinessScope) => Promise<void>,
 ): Promise<LandlordApproval> {
   const cards = money.provider.cards;
   if (!cards) return 'not_due';
   let ready: Awaited<ReturnType<typeof prepare>>;
   try {
-    ready = await withBusiness(money.db, money.context, (scope) => prepare(scope, input, now, by));
+    ready = await withBusiness(money.db, money.context, async (scope) => {
+      // The booking's holds and checkout are written only while the caller's right stands.
+      await assertCurrent?.(scope);
+      return prepare(scope, input, now, by);
+    });
   } catch (error) {
     // A price that no longer covers its costs is not booked for anyone: the landlord is left to answer.
     if (error instanceof QuoteEconomicsError) return 'not_due';

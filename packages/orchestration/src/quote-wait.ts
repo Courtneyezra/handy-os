@@ -543,7 +543,7 @@ export async function raiseQuoteWaitAlert(
 }
 
 export type AvailabilityNoticeResult =
-  | { outcome: 'skipped'; reason: 'not_waiting' | 'already_told' | 'held_for_ben' | 'opted_out' | 'no_site' }
+  | { outcome: 'skipped'; reason: 'not_waiting' | 'already_told' | 'held_for_ben' | 'opted_out' | 'no_site' | 'no_link' }
   | { outcome: 'sent' | 'refused' | 'retry' | 'exhausted' };
 
 /**
@@ -633,7 +633,8 @@ export async function sendAvailabilityNotice(
       const origin = await publicSiteOriginOf(scope, deps.publicSiteOrigin);
       if (!origin) return skipped('no_site');
       const link = await createQuoteLink(scope, { quoteId: version.quoteId, by: QUOTE_WAIT });
-      body = body.replace('{{1}}', quoteLink(link.token, origin));
+      if (!link.payerToken) return skipped('no_link');
+      body = body.replace('{{1}}', quoteLink(link.payerToken, origin));
     }
     return {
       customerPartyId,

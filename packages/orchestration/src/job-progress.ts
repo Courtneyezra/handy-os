@@ -932,6 +932,8 @@ export async function standingExtra(
   const offer = await offerOf(scope, jobId, withPrice(row), now);
   const people = await jobPeople(scope, jobId);
   const link = await createQuoteLink(scope, { quoteId: offer.version.quoteId, by });
+  // No link the customer may be given: the proposal stands for the desk and nothing is sent.
+  if (!link.payerToken) return { ...answer, notice: null };
   return {
     ...answer,
     notice: {
@@ -940,7 +942,7 @@ export async function standingExtra(
       handymanFirstName: greetingFirstName(people.lead?.name ?? '') || 'your handyman',
       preparedThrough: await customerInputSequence(scope, people.customerPartyId),
       words: proposedWords(people.lead?.name ?? 'Your handyman', offer),
-      token: link.token,
+      token: link.payerToken,
     },
   };
 }
@@ -1252,6 +1254,9 @@ export async function acceptExtraWork(
   notices?: GateDeps | null,
 ): Promise<ExtraWorkResult> {
   const answer = async (scope: BusinessScope) => {
+    // The caller's right to answer is read in this write's own transaction, before the job lock
+    // (the repair record's lock comes first), so a refusal leaves no change behind.
+    await notices?.assertCurrent?.(scope);
     await lockJob(scope, input.jobId);
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
     const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
@@ -1454,6 +1459,7 @@ export async function declineExtraWork(
   notices?: GateDeps | null,
 ): Promise<ExtraWorkResult> {
   const answer = async (scope: BusinessScope) => {
+    await notices?.assertCurrent?.(scope);
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
     const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
     const open = rows.find(isUnanswered);

@@ -169,7 +169,8 @@ export async function runDayMove(
     const quote = await loadQuoteForJob(scope, work.jobId);
     if (!quote) return card('not_paid_online');
     const link = await createQuoteLink(scope, { quoteId: quote.quoteId, by: DAY_MOVE });
-    const url = await pickerUrl(scope, link.token, deps.webBaseUrl);
+    if (!link.payerToken) return card('no_link');
+    const url = await pickerUrl(scope, link.payerToken, deps.webBaseUrl);
     if (!url) return card('no_public_origin');
     return { customerPartyId: job.customerPartyId, url, bookingId: booking.id, round: null };
   });

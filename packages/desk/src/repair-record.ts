@@ -154,11 +154,9 @@ export async function linkNeedsReview(scope: BusinessScope, jobId: string): Prom
       landlord: schema.landlords.partyId,
       managing: properties.managingPartyId,
       owner: properties.ownerPartyId,
-      record: repairs.id,
     })
     .from(jobs)
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
-    .leftJoin(repairs, and(eq(repairs.businessId, jobs.businessId), eq(repairs.jobId, jobs.id)))
     .leftJoin(
       schema.landlords,
       and(
@@ -168,7 +166,8 @@ export async function linkNeedsReview(scope: BusinessScope, jobId: string): Prom
     )
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   const holder = job?.managing ?? job?.owner ?? null;
-  if (!job || job.tenant || job.record || !job.landlord || holder === job.customer) return false;
+  // A record does not clear the hold: the desk opens one for an unresolved job to own its sign-off.
+  if (!job || job.tenant || !job.landlord || holder === job.customer) return false;
   const [unchecked] = await scope.tx
     .select({ id: schema.quoteLinks.id })
     .from(schema.quoteLinks)
@@ -196,7 +195,8 @@ async function linkMayActWith(
   action: RepairAction,
   authority: typeof repairAuthority,
 ): Promise<boolean> {
-  if (!(await isRepairJob(scope, jobId))) return !(await linkNeedsReview(scope, jobId));
+  if (await linkNeedsReview(scope, jobId)) return false;
+  if (!(await isRepairJob(scope, jobId))) return true;
   // A new link has its record from `createQuoteLink`. Only a link made before records existed is
   // opened here, and then only if `isRepairJob` still sees a repair in today's holder of the home.
   const record = await openRepair(scope, jobId, systemActor('repair_record'));
@@ -364,6 +364,9 @@ export async function handOffSignOff(
     !(await repairAuthority(scope, input.toPartyId, input.jobId, 'sign_off')).allowed
   )
     throw new SignOffHandOffRefusedError();
+  // A job whose link is held cannot be told from an ordinary quote yet: its sign-off stays with the
+  // desk until `reissueHeldLink` has checked it.
+  if (await linkNeedsReview(scope, input.jobId)) throw new SignOffHandOffRefusedError();
   await openRepair(scope, input.jobId, input.by);
   // One hand-off at a time: a second request waits here, then finds the sign-off no longer the desk's.
   const [record] = await scope.tx

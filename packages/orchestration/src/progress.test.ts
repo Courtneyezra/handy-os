@@ -729,6 +729,35 @@ describe('from booked to done', () => {
     ]);
   });
 
+  // Review of the repair-authority change: a caller whose right is gone stops the answer before it
+  // writes, not at the message after it.
+  it.each(['accept', 'decline'] as const)(
+    'writes nothing of an extra-work %s when the caller’s right is gone',
+    async (answer) => {
+      const { jobId } = await quotedJob();
+      await book(jobId, answer === 'accept' ? '2027-12-06' : '2027-12-13', 'am', 200);
+      await arrive(jobId);
+      const proposed = await extra(jobId, {
+        title: 'Hang the back door',
+        category: 'general_fixing',
+        minutes: 30,
+      });
+      const gone = {
+        ...notices(),
+        assertCurrent: async () => {
+          throw new Error('right gone');
+        },
+      };
+      const input = { jobId, byPartyId: customer() };
+      await expect(
+        answer === 'accept'
+          ? acceptExtraWork(t.db, seeded.first, input, gone)
+          : declineExtraWork(t.db, seeded.first, input, gone),
+      ).rejects.toThrow('right gone');
+      expect(await extraStatus(proposed.extraWorkId)).toBe('proposed');
+    },
+  );
+
   it('refuses a later visit that was taken before the customer answered, and shows the next one', async () => {
     const { jobId } = await quotedJob();
     await book(jobId, '2027-02-01', 'am', 200);
