@@ -35,6 +35,7 @@ import {
   tidyJobPost,
   vetHandyman,
 } from '@handy-os/orchestration';
+import { addIdentifier } from '@handy-os/identity';
 import { judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
 import {
   addDays,
@@ -46,7 +47,7 @@ import {
   ukDay,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
-import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
+import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
@@ -530,7 +531,17 @@ it.each([
   'with the box ticked as %s on Handy’s price, records %i marketing consents',
   async (ticked, n) => {
     const sam = await vettedSam();
-    const { fixture, bookInstant, pay } = await sold(sam);
+    // A customer of their own with a phone and no STOP: the seeded one holds a STOP, which keeps a tick out.
+    const customer = await seedFixtureCustomer(t.db, business);
+    await withBusiness(t.db, business, (scope) =>
+      addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: `+4477009009${ticked ? '61' : '62'}` },
+        source: 'test',
+        by: BY,
+      }),
+    );
+    const { fixture, bookInstant, pay } = await sold(sam, { customer });
     // Every live marketing consent of the business, with the person whose address holds it.
     const consents = () =>
       t.admin<{ id: string; party_id: string; channel: string }>(
