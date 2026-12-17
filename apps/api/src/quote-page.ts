@@ -239,6 +239,7 @@ import {
   addInvoiceLines,
   pricedLinesOfQuote,
   reviseAgreedPay,
+  optionPurchaseCause,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
@@ -3720,8 +3721,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (parsed.data.options.includes('arrival_window')) throw new ExtrasRefused('option_unavailable');
         const by = partyActor(standing.customerPartyId);
         let priced;
-        // The id of this addition: his pay change is recorded under it, and his notice reads it back.
-        const addition = randomUUID();
         try {
           priced = await addServiceOptionLinesAfterBooking(scope, {
             versionId: open.version.id,
@@ -3729,13 +3728,17 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             workPence: open.workPence,
             by,
             at: now,
-            causeId: addition,
           });
         } catch (error) {
           if (error instanceof ServiceOptionUnavailableError || error instanceof QuoteLinesFixedError)
             throw new ExtrasRefused('option_unavailable');
           throw error;
         }
+        // This purchase's id: his pay change is recorded under it, and his notice reads it back.
+        const addition = optionPurchaseCause(
+          open.version.id,
+          priced.map((option) => option.option),
+        );
         const minutes = priced.reduce((sum, option) => sum + option.minutes, 0);
         if (minutes > 0) {
           await lockDiary(scope, booking.contractorPartyId);

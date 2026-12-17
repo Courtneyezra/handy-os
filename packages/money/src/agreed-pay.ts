@@ -220,10 +220,14 @@ async function acceptedAfterPaying(
 }
 
 /** The same UUID for the same text: a purchase's record key as the cause of the pay change it made. */
-function uuidOfKey(key: string): string {
+export function uuidOfKey(key: string): string {
   const hex = createHash('sha256').update(key).digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
+
+/** The cause of the pay change of one option purchase on a version: the live write, the notice and catch-up all name it. */
+export const optionPurchaseCause = (versionId: string, options: readonly string[]): string =>
+  uuidOfKey(`quote.service_options_chosen:${versionId}:${options.join(',')}`);
 
 export interface AgreedPayWritten {
   row: AgreedPayRow;
@@ -589,9 +593,9 @@ export async function reconcileAgreedPay(
     .orderBy(asc(events.seq));
   // The newest acceptance is what his pay must end up as. When a row already answers it (a newer
   // build's writer, or an earlier pass), the older ones are superseded and nothing is repriced.
-  // Options bought after booking all name the version, so each purchase is its own cause by its record's key:
-  // one purchase answered never marks another on the same version answered.
-  // `pay.agreed` names its cause by a UUID, so the key becomes a stable one.
+  // Options bought after booking all name the version, so each purchase is its own cause, the one the live
+  // write and the notice name (`optionPurchaseCause`, from the same record key): one purchase answered never
+  // marks another on the same version answered. Older notices that name a random id are not matched.
   const causeOf = (event: { type: string; subjectId: string; key: string }) =>
     event.type === 'quote.service_options_chosen' ? uuidOfKey(event.key) : event.subjectId;
   const answered = new Set(

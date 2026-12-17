@@ -326,8 +326,8 @@ const PAY_CHANGE_WAIT_MS = 30 * 60 * 1000;
 
 /**
  * Where the pay change of the notice's extra work stands. `settled`: it is recorded, or his live agreement
- * already stands on the extra's version with no change recorded (a confirmed zero), or the notice is of
- * no extra. `pending`: accepted a short while ago and not reached yet. `unresolved`: still not reached
+ * already stands on the extra's version with no change recorded (taken as no change, though a row on that
+ * version does not prove this acceptance's own result), or the notice is not of extra work. `pending`: accepted a short while ago and not reached yet. `unresolved`: still not reached
  * after the wait; the notice is held for Ben rather than sent with no figure or a made-up zero.
  */
 export async function payChangeState(
