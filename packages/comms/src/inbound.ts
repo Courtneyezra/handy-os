@@ -32,6 +32,7 @@ import {
   type ConsentScope,
   type DocumentKind,
   landlordJoinCodeOf,
+  splitTouchRef,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -51,6 +52,7 @@ import {
   parseEmail,
   parsePhone,
   partyArrivedFrom,
+  recordFirstTouch,
   recordOptOut,
   type Address,
   type PartyIdentifier,
@@ -342,6 +344,11 @@ export async function receiveMessage(
     if (await alreadyReceived(scope, message.channel, message.providerMessageId))
       return { outcome: 'duplicate' };
 
+    // A button on the website adds a short reference to its prefilled words. It is read and removed
+    // here, so neither the desk nor the offer and join readers below ever see it.
+    const split = message.channel === 'whatsapp' ? splitTouchRef(message.body) : null;
+    // A message that was only the reference keeps a greeting, so the turn is never empty.
+    const words = split && split.body !== message.body ? split.body || 'Hi' : message.body;
     const from = await partyArrivedFrom(scope, {
       address,
       channel: message.channel,
@@ -350,6 +357,14 @@ export async function receiveMessage(
       at,
       by: INTAKE,
     });
+    if (split?.touch)
+      await recordFirstTouch(scope, {
+        partyId: from.partyId,
+        touch: split.touch,
+        via: 'whatsapp',
+        by: INTAKE,
+        at,
+      });
     // A text to a handyman's masked number from a customer of his live job is on that job, and he is
     // told it is waiting in his app; his own text to it reaches nobody (TECHNICAL-DECISIONS 10; PRD
     // requirement 18). His number carries SMS only: WhatsApp stays on the business number.
@@ -357,13 +372,13 @@ export async function receiveMessage(
       message.channel === 'sms'
         ? await placeOnMaskedLine(scope, { to: message.to, fromPartyId: from.partyId }, at)
         : null;
-    const landlordJoin = message.channel === 'whatsapp' && landlordJoinCodeOf(message.body) !== null;
+    const landlordJoin = message.channel === 'whatsapp' && landlordJoinCodeOf(words) !== null;
     const maskedJobId =
       place?.from === 'customer' ? place.session.jobId : place?.from === 'handyman' ? place.jobId : null;
     const turn = await recordInboundTurn(scope, {
       from,
       channel: message.channel,
-      body: message.body.trim(),
+      body: words.trim(),
       deliveryId: message.providerMessageId,
       // A UK long code cannot receive MMS: media reported on an SMS is counted, never kept.
       media: message.channel === 'sms' ? [] : (message.media ?? []),
@@ -372,11 +387,11 @@ export async function receiveMessage(
       landlordJoin,
       offerKey:
         message.channel === 'whatsapp' && deps.offerOf
-          ? await deps.offerOf(scope, { channel: 'whatsapp', body: message.body }, at)
+          ? await deps.offerOf(scope, { channel: 'whatsapp', body: words }, at)
           : null,
     });
     const optOut = await recordOptOutIfAsked(scope, {
-      text: message.body,
+      text: words,
       from,
       channel: message.channel,
       turnId: turn.turnId,
@@ -595,6 +610,8 @@ export interface FormEnquiry {
   postcode?: string | null;
   /** The offer key the page named; kept only if that offer is live (`InboundDeps.offerOf`). */
   offer?: string | null;
+  /** Where the customer first landed and the tags they came with; checked by `cleanTouch` before it is kept. */
+  touch?: unknown;
   /** The bot check's signals (`formBotReason`): the hidden field, and how long the form was open. */
   honeypot?: string | null;
   elapsedMs?: number | null;
@@ -656,6 +673,13 @@ export async function receiveForm(
         from ??= { ...address, identifierId, partyId, provenOn: null };
       }
     }
+    await recordFirstTouch(scope, {
+      partyId: from!.partyId,
+      touch: form.touch,
+      via: 'form',
+      by: INTAKE,
+      at,
+    });
     const postcode = form.postcode?.trim();
     const turn = await recordInboundTurn(scope, {
       from: from!,

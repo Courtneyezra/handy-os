@@ -8,6 +8,7 @@
 
 import { SEO_BRAND } from './contract';
 import { analyticsFooter, analyticsHead } from '../analytics';
+import { touchHead } from '../touch';
 import { escapeHtml, jsonLd as serializeJsonLd } from '../html';
 import { site } from '../config';
 import { whatsappUrl as businessWhatsAppUrl } from '../facts';
@@ -370,6 +371,7 @@ ${ogHtml}
     <style>${style}</style>
 ${ldHtml}
 ${analyticsHead()}
+${touchHead()}
 </head>`;
 }
 

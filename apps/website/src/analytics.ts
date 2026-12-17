@@ -18,8 +18,9 @@ export const OPT_OUT_KEY = 'hs_visits_off';
 
 /** The script in the page's head, or nothing while no project key is set. */
 export function analyticsHead(): string {
-  const { posthogKey, posthogHost } = site();
-  if (!posthogKey) return '';
+  const { indexable, posthogKey, posthogHost } = site();
+  // Visits are counted on the live site only: a staging build never loads PostHog, whatever key it was given.
+  if (!posthogKey || !indexable) return '';
   const config = JSON.stringify({
     api_host: posthogHost,
     person_profiles: 'identified_only',
@@ -39,7 +40,7 @@ export function analyticsHead(): string {
 
 /** The footer's statement and the opt-out switch. */
 export function analyticsFooter(): string {
-  if (!site().posthogKey) return '';
+  if (!site().posthogKey || !site().indexable) return '';
   const key = JSON.stringify(OPT_OUT_KEY);
   return (
     '            <p class="futil" id="visit-note">We count visits to this site, without recording your screen, to see which pages help. ' +

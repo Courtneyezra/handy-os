@@ -8,12 +8,14 @@ import {
   BOOKINGS_WINDOW_DAYS,
   QUOTE_PAGE_TEST_WORDS,
   type Channel,
+  type PaidJobGroup,
   type QuotePageExperiment,
   type FounderBookings as FounderBookingsView,
   type QuoteWay,
 } from '@handy-os/contracts';
 import { Button, Kpi } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
+import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
 import { percentLabel } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
@@ -131,6 +133,56 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h2>{title}</h2>
       {children}
     </section>
+  );
+}
+
+const dateLabel = (iso: string) => iso.slice(0, 10);
+
+/** Jobs paid in full by one tag, each count opening the jobs behind it. */
+function PaidBy({ caption, head, groups }: { caption: string; head: string; groups: PaidJobGroup[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  if (groups.length === 0) return <Muted>No job has been paid in full in this window.</Muted>;
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table className="fp-share" aria-label={caption}>
+        <thead>
+          <tr>
+            <th scope="col">{head}</th>
+            <th scope="col">Paid jobs</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((row) => (
+            <tr key={row.group}>
+              <th scope="row">{row.group === 'unknown' ? 'Not recorded' : row.group}</th>
+              <td>
+                <button
+                  type="button"
+                  className="fp-count"
+                  aria-expanded={open === row.group}
+                  aria-label={`${row.paid} paid jobs: ${row.group === 'unknown' ? 'not recorded' : row.group}`}
+                  onClick={() => setOpen(open === row.group ? null : row.group)}
+                >
+                  {row.paid}
+                </button>
+                {open === row.group && (
+                  <ul aria-label={`Jobs paid: ${row.group}`}>
+                    {row.jobs.map((job) => (
+                      <li key={job.jobId}>
+                        <Link href={`/jobs/${job.jobId}`}>
+                          {job.customer}, paid {dateLabel(job.paidAt)}
+                        </Link>
+                      </li>
+                    ))}
+                    {row.paid > row.jobs.length && <li>and {row.paid - row.jobs.length} more</li>}
+                  </ul>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -404,6 +456,16 @@ export function FounderBookings() {
           </div>
         </>
       )}
+      <Section title="Paid jobs by page">
+        <Muted>
+          Jobs paid in full (the balance invoice, not a deposit), by the website page the customer first
+          landed on. Select a number to see the jobs.
+        </Muted>
+        <PaidBy caption="Paid jobs by first page" head="Page" groups={data.paidBy.page} />
+      </Section>
+      <Section title="Paid jobs by campaign">
+        <PaidBy caption="Paid jobs by campaign" head="Campaign" groups={data.paidBy.campaign} />
+      </Section>
       <Tests tests={data.tests} />
       <Tailoring data={data.tailoring} />
       <MeasuringAgentPanel />

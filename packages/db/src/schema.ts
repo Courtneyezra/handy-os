@@ -160,6 +160,7 @@ import {
   LANDLORD_CHARGE_STATUSES,
   LANDLORD_PLAN_END_REASONS,
   LANDLORD_PLAN_STATUSES,
+  type TouchPayload,
 } from '@handy-os/contracts';
 
 // ---------------------------------------------------------------- column and constraint helpers
@@ -231,6 +232,8 @@ export const parties = pgTable(
     /** Set when this party was merged into another; the other is the one to use. */
     mergedIntoPartyId: uuid('merged_into_party_id'),
     createdFrom: text('created_from', { enum: PARTY_SOURCES }).notNull(),
+    /** The page and campaign tags of the first contact that carried any, set once with its event. A closed shape, never words. */
+    firstTouch: jsonb('first_touch').$type<TouchPayload>(),
     /** Set when the person's personal data was erased (@handy-os/compliance); the name is gone. */
     erasedAt: at('erased_at'),
     createdAt: createdAt(),
@@ -946,6 +949,8 @@ export const jobs = pgTable(
     escalatedToOperatorAt: at('escalated_to_operator_at'),
     /** The seasonal offer the customer came from (`marketing.offers`), set once, with its event. */
     offerKey: text('offer_key'),
+    /** The customer's first touch when the job was opened, copied once with its event. */
+    firstTouch: jsonb('first_touch').$type<TouchPayload>(),
     closedAt: at('closed_at'),
     createdAt: createdAt(),
   },
