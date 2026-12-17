@@ -73,6 +73,13 @@ function JobLinks({ ids }: { ids?: string[] | undefined }) {
   );
 }
 
+type AllocationMeasureView = NonNullable<OpsMetricsView['allocation']>['measures'][number];
+const poundsOf = (pence: number) => `£${(pence / 100).toFixed(2)}`;
+function measureWords(m: AllocationMeasureView): string {
+  if (m.value === null) return 'no data';
+  return m.unit === 'pence' ? poundsOf(m.value) : `${m.value} ${m.unit}`;
+}
+
 /** What the strategy in force did this week, five counts, each with the jobs counted. */
 function Allocation({ data }: { data: NonNullable<OpsMetricsView['allocation']> }) {
   return (
@@ -84,7 +91,8 @@ function Allocation({ data }: { data: NonNullable<OpsMetricsView['allocation']> 
       <ul>
         {data.measures.map((m) => (
           <li key={m.key}>
-            {m.label}: {m.value === null ? 'no data' : `${m.value} ${m.unit}`} <JobLinks ids={m.jobIds} />
+            {m.label}: {measureWords(m)} <JobLinks ids={m.jobIds} />
+            {m.note ? <Muted> {m.note}</Muted> : null}
           </li>
         ))}
       </ul>

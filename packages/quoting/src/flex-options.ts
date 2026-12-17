@@ -158,6 +158,8 @@ export function flexDaysOf(stored: unknown): FlexDays | null {
                     : {}),
                   ...(wholeAtLeastZero(d.jobsThatDay) ? { jobsThatDay: d.jobsThatDay } : {}),
                   ...(bandOf(d.band) ? { band: bandOf(d.band)! } : {}),
+                  // Kept with the band: an edit or renewal keeps whom the day was priced for.
+                  ...(typeof d.handyman === 'string' ? { handyman: d.handyman } : {}),
                 },
               ]
             : [],

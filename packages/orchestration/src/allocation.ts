@@ -191,7 +191,19 @@ export async function packedOrder<T extends PackedHandyman>(
  * The handyman the job's standing quote was priced for: for `day`, the one the version recorded that
  * date was priced from (`pricedHandymen`, the day packer's), else the one the page's days came from.
  */
-export async function pricedForOf(scope: BusinessScope, jobId: string, day?: string): Promise<string | null> {
+export async function pricedForOf(
+  scope: BusinessScope,
+  jobId: string,
+  day?: string,
+  checkoutId?: string | null,
+): Promise<string | null> {
+  // A payment is for the version the customer was sold, not whichever is newest now.
+  const [sold] = checkoutId
+    ? await scope.tx
+        .select({ versionId: schema.checkouts.quoteVersionId })
+        .from(schema.checkouts)
+        .where(and(eq(schema.checkouts.businessId, scope.businessId), eq(schema.checkouts.id, checkoutId)))
+    : [];
   const [row] = await scope.tx
     .select({ pricedFor: quoteVersions.pricedFor, flexOptions: quoteVersions.flexOptions })
     .from(quoteVersions)
@@ -203,7 +215,9 @@ export async function pricedForOf(scope: BusinessScope, jobId: string, day?: str
       and(
         eq(quoteVersions.businessId, scope.businessId),
         eq(quotes.jobId, jobId),
-        inArray(quoteVersions.status, ['draft', 'approved', 'held', 'offered']),
+        sold
+          ? eq(quoteVersions.id, sold.versionId)
+          : inArray(quoteVersions.status, ['draft', 'approved', 'held', 'offered']),
       ),
     )
     .orderBy(desc(quoteVersions.versionNo))

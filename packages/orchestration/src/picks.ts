@@ -716,7 +716,8 @@ export async function instantPageWhen(
 }
 
 /** The day a claim is for, how long its work takes, and her request to start early with it. */
-type ClaimDay = Pick<ClaimRow, 'jobId' | 'day' | 'slot' | 'minutes' | 'earlyStartRequest'>;
+type ClaimDay = Pick<ClaimRow, 'jobId' | 'day' | 'slot' | 'minutes' | 'earlyStartRequest'> &
+  Partial<Pick<ClaimRow, 'checkoutId'>>;
 /** A claim's day, and the last day Priority promised where it was sold so. */
 type ClaimTerms = ClaimDay & Pick<ClaimRow, 'priorityThrough'>;
 
@@ -766,7 +767,7 @@ export async function holdClaimDay(
           now,
           { onDay: day, persist: false },
         ),
-        own?.contractorPartyId ?? (await pricedForOf(scope, jobId, day)),
+        own?.contractorPartyId ?? (await pricedForOf(scope, jobId, day, claim.checkoutId)),
         now,
         packer,
       )
@@ -2349,18 +2350,39 @@ export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Da
     await releaseLead(scope, jobId, PICKS, now, 'reassigned');
     await assignLead(scope, { jobId, contractorPartyId: partyId, by: PICKS }, now);
     const claim = await liveClaimOf(scope, jobId);
+    const handBackUntil = new Date(now.getTime() + (await readHandBackMinutes(scope)) * 60_000);
     if (claim?.status === 'claimed')
-      await setClaim(
-        scope,
-        claim,
-        {
-          contractorPartyId: partyId,
-          claimedAt: now,
-          handBackUntil: new Date(now.getTime() + (await readHandBackMinutes(scope)) * 60_000),
-        },
-        PICKS,
-        now,
-      );
+      await setClaim(scope, claim, { contractorPartyId: partyId, claimedAt: now, handBackUntil }, PICKS, now);
+    else if (!claim) {
+      // A booking the desk made has no Feed record to hand back from: give it one, claimed by him on the
+      // booking's own day, so the usual hand-back (and its repost on the same date) works for him.
+      const claimId = randomUUID();
+      await scope.tx.insert(jobClaims).values({
+        id: claimId,
+        businessId: scope.businessId,
+        jobId,
+        status: 'claimed',
+        day: booking.firstDay,
+        slot: booking.slot,
+        minutes: booking.minutes,
+        earlyStartRequest: booking.earlyStartRequest ?? null,
+        openedAt: now,
+        createdAt: now,
+        contractorPartyId: partyId,
+        claimedAt: now,
+        bookingId: booking.id,
+        handBackUntil,
+      });
+      await appendEvent(scope, {
+        type: 'job_claim.opened',
+        actor: PICKS,
+        subjectId: claimId,
+        payload: { jobId, urgent: false, status: 'claimed' },
+        idempotencyKey: `job_claim.opened:${claimId}`,
+        occurredAt: now,
+        jobId,
+      });
+    }
     return { kind: 'moved', partyId };
   }
   return none;
@@ -2449,4 +2471,28 @@ export async function repackHeldPlace(scope: BusinessScope, claimId: string, now
     }
   }
   return 0;
+}
+
+/**
+ * Places in the order the active strategy would book them, for a customer who named no day (Priority's
+ * reach): each weighed by the best fit any eligible handyman has on its day. As built, or with fewer
+ * than two places, the order given.
+ */
+export async function orderPlacesByStrategy<P extends { day: string }>(
+  scope: BusinessScope,
+  jobId: string,
+  places: readonly P[],
+  now: Date,
+): Promise<P[]> {
+  const packer = await packerSettings(scope);
+  if (!packer || places.length < 2) return [...places];
+  const handymen = await eligibleHandymen(scope, jobId, now);
+  return packedPlaceOrder(
+    scope,
+    jobId,
+    handymen.map((h) => h.partyId),
+    places,
+    now,
+    packer.strategy,
+  );
 }

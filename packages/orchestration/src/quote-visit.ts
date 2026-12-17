@@ -9,9 +9,8 @@ import type { FlexTierRule } from '@handy-os/domain';
 import { loadFlexConfig, priorityReachEnds, type FlexDays, type ManualQuoteVisit } from '@handy-os/quoting';
 import { addDays, capacityOverDays, diaryMinutes, distanceMiles, ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { bandRankOf, bestPlace, type PackerPlace } from '@handy-os/domain';
-import { packerSettings } from './allocation';
-import { firstToPrice, pickADayBands } from './day';
+import { packedOrder, packerSettings } from './allocation';
+import { firstToPrice, packerFits } from './day';
 import { eligibleHandymen } from './picks';
 import { suggestSlots } from './suggest-slots';
 import type { TravelTimeProvider } from './travel';
@@ -148,29 +147,39 @@ export async function suggestPackedTierDays(
   const packer = await packerSettings(scope);
   const handymen = packer ? await eligibleHandymen(scope, input.jobId, now) : [];
   if (!packer || !handymen.length) return suggestTierDays(scope, input, now, deps);
-  const bands = await pickADayBands(scope);
-  const best = new Map<
-    string,
-    { day: Awaited<ReturnType<typeof suggestTierDays>>[number]; place: PackerPlace }
-  >();
-  for (const { partyId } of handymen) {
+  // Every handyman's own days, then for each date the same full order that books it (pay toward the
+  // aim, route band, home history, penalties) picks among those who offered it.
+  type Day = Awaited<ReturnType<typeof suggestTierDays>>[number];
+  const offered = new Map<string, { day: Day; by: Map<string, Day> }>();
+  for (const { partyId } of handymen)
     for (const day of await suggestTierDays(scope, { ...input, handyman: partyId }, now, deps)) {
-      const place: PackerPlace = {
-        day: day.date,
-        bandRank: bandRankOf(bands, {
-          jobsThatDay: day.jobsThatDay ?? 0,
-          addedDriveMinutes: day.addedDriveMinutes ?? 0,
-        }),
-        aimGapPence: 0,
-        addedDriveMinutes: day.addedDriveMinutes ?? 0,
-      };
       const key = `${day.date}/${day.slot ?? ''}`;
-      const held = best.get(key);
-      if (!held || bestPlace([held.place, place], packer.strategy) === place)
-        best.set(key, { day: { ...day, handyman: partyId } as typeof day, place });
+      const entry = offered.get(key) ?? { day, by: new Map<string, Day>() };
+      entry.by.set(partyId, day);
+      offered.set(key, entry);
     }
+  const out: Day[] = [];
+  for (const entry of offered.values()) {
+    const candidates = handymen.filter((h) => entry.by.has(h.partyId));
+    const ordered = await packedOrder(
+      scope,
+      input.jobId,
+      candidates,
+      await packerFits(
+        scope,
+        input.jobId,
+        candidates.map((h) => h.partyId),
+        now,
+        { onDay: entry.day.date, persist: false, strategy: packer.strategy },
+      ),
+      null,
+      now,
+      packer,
+    );
+    const pick = ordered?.[0]?.partyId ?? candidates[0]!.partyId;
+    out.push({ ...entry.by.get(pick)!, handyman: pick } as Day);
   }
-  return [...best.values()].map((entry) => entry.day).sort((a, b) => a.date.localeCompare(b.date));
+  return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /**
