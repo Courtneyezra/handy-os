@@ -120,8 +120,9 @@ import {
 const ownTag = (base: string, tag: string | undefined) => tag === base || !!tag?.startsWith(`${base}#`);
 
 /**
- * The tag of the quote's link as it stands when a press of this card made it, else null. Each
- * rotation carries its own tag, so a retry that carries an older tag is not this link.
+ * The tag of the quote's link as it stands when a press of this card made it, else null. A
+ * re-verification after a supersession writes a new tag, so a retry that carries an older tag is not
+ * this link; the two writes of a first verified repair share one tag and are one replacement.
  */
 async function currentRecovery(
   scope: BusinessScope,
@@ -409,7 +410,7 @@ export async function resolveDeskException(
           // The repair's record is locked before the link is replaced, the order the hand-off takes.
           await repairRecordOf(scope, jobId, 'update');
           // A first verified repair rotates twice under one tag, here and in the hand-off below, in this
-          // one transaction; they are one replacement, as no send reads the link between them.
+          // one transaction; they are one committed replacement, as no send reads the link between them.
           // The desk's word on a held link: it is checked as that and its token replaced, so every
           // copy sent earlier opens nothing. The new token goes to the customer only through the
           // desk's own send, which asks for the link the customer may be given.

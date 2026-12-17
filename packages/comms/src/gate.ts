@@ -1558,7 +1558,7 @@ function planCarriesQuoteLink(plan: Plan): boolean {
   const words = [plan.body, ...Object.values(plan.template?.variables ?? {})].join('\n');
   return (
     [quoteLinkPath(''), quotePagePath('')].some((path) => words.includes(path)) ||
-    templateLinksToAQuote(plan.template)
+    templateLinksToAQuote(plan.template ?? undefined)
   );
 }
 
@@ -1729,7 +1729,7 @@ async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boole
       // a token placed as a quote link is a replaced one.
       const asQuoteLink =
         [quoteLinkPath(''), quotePagePath('')].some((path) => carriedText.includes(`${path}${token}`)) ||
-        (templateLinksToAQuote(plan.template) &&
+        (templateLinksToAQuote(plan.template ?? undefined) &&
           Object.values(plan.template?.variables ?? {}).some((value) => value.includes(token)));
       if (plan.jobId || asQuoteLink) return false;
       continue;

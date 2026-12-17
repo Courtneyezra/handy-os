@@ -246,12 +246,23 @@ async function moveJobTo(
  * Forget the postcode this module put on the case for a home the job has left: `saveCaseFile` projects
  * the case's location back onto the enquiry, so a fact left behind would put the job at the old home again.
  */
-function forgetHomeFact(file: CaseFile): void {
+function forgetHomeFact(file: CaseFile, left?: LetHome): void {
   const located = customerVisibleFacts(file).findLast((fact) => fact.key === 'location');
+  // The postcode the customer typed for the home the job has left goes with it. Left behind it would
+  // stop the new home's own postcode being noted and be written back to the job from the case.
+  const leftPostcode = left ? fullPostcodeIn(left.postcode) : null;
+  const typedForLeft = (fact: CaseFile['facts'][number]) =>
+    !!leftPostcode && fact.key === 'location' && fullPostcodeIn(fact.value) === leftPostcode;
   file.facts = file.facts.filter(
-    (fact) => !(fact.source.kind === 'customer_record' && fact.source.field === LET_HOME_FIELD),
+    (fact) =>
+      !(fact.source.kind === 'customer_record' && fact.source.field === LET_HOME_FIELD) &&
+      !typedForLeft(fact),
   );
-  if (located?.source.kind === 'customer_record' && located.source.field === LET_HOME_FIELD)
+  if (
+    located &&
+    ((located.source.kind === 'customer_record' && located.source.field === LET_HOME_FIELD) ||
+      typedForLeft(located))
+  )
     file.job.location = null;
 }
 
@@ -315,7 +326,7 @@ export async function noteLetHomeWork(
       (ELSEWHERE.test(placeText) || rulesOut(placeWords, home))
     ) {
       await leaveHome(scope, { jobId, propertyId: home.propertyId, by: input.by });
-      forgetHomeFact(file);
+      forgetHomeFact(file, home);
       delete file.letHome;
       file.letHomeElsewhere = true;
       return true;
@@ -332,7 +343,7 @@ export async function noteLetHomeWork(
         (await provesLandlord(scope, input.turnId))
       ) {
         await moveJobTo(scope, { jobId, partyId, from: home!.propertyId, to: other, by: input.by });
-        forgetHomeFact(file);
+        forgetHomeFact(file, home!);
         noteHomeFact(file, other, { partyId, by: input.by, now: input.now });
         file.letHome = { propertyId: other.propertyId, address: addressLine(other.address, other.postcode) };
         return true;
@@ -375,7 +386,7 @@ export async function noteLetHomeWork(
     // They said it is their own place, or named another let home: the suggestion gives way.
     if (said && said.propertyId !== suggested.propertyId) {
       await moveJobTo(scope, { jobId, partyId, from: suggested.propertyId, to: said, by: input.by });
-      forgetHomeFact(file);
+      forgetHomeFact(file, suggested);
       noteHomeFact(file, said, { partyId, by: input.by, now: input.now });
       delete file.letHomeElsewhere;
       file.letHome = { propertyId: said.propertyId, address: addressLine(said.address, said.postcode) };
@@ -384,7 +395,7 @@ export async function noteLetHomeWork(
     // The home named only to set it aside ("not the Elm Road flat, my own house") confirms nothing.
     if ((ELSEWHERE.test(placeText) || rulesOut(placeWords, suggested)) && !said) {
       await leaveHome(scope, { jobId, propertyId: suggested.propertyId, by: input.by });
-      forgetHomeFact(file);
+      forgetHomeFact(file, suggested);
       delete file.letHome;
       file.letHomeElsewhere = true;
       return true;
@@ -411,10 +422,13 @@ export async function noteLetHomeWork(
   if (ELSEWHERE.test(latestPlace) && !letHomeKept(placeWords, letHomes, false)) return false;
   // Homes the latest place message rules out are set aside before the words choose among them.
   const open = letHomes.filter((candidate) => !rulesOut(latestPlace, candidate));
-  // A home the latest place message affirms stands over what earlier messages named; only when it
-  // names none do the words so far choose, and only a lone let home is guessed.
+  // A home the latest place message affirms stands over what earlier messages named. When that
+  // message names an address that is none of theirs, the older words are not consulted: only a lone
+  // let home is guessed, and only from the latest place's own words. With no place given yet, the
+  // words so far choose.
   const affirmed = letHomeKept(placeWords, letHomes, false);
-  const home = affirmed ?? letHomeNamed(provenWords, open, onlyHome && open.length === letHomes.length);
+  const home =
+    affirmed ?? letHomeNamed(placeWords || provenWords, open, onlyHome && open.length === letHomes.length);
   if (!home) return false;
   // A postcode they gave themselves for another place stands over the home.
   const saidPostcode = located ? fullPostcodeIn(located.value) : null;
