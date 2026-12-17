@@ -23,6 +23,13 @@ export async function recordNobodyCouldTake(
   },
   now: Date,
 ): Promise<void> {
+  const key = `quote.nobody_could_take:${version.id}`;
+  // Once for a version: the watch asks again every pass while the draft stands.
+  const [seen] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(and(eq(schema.events.businessId, scope.businessId), eq(schema.events.idempotencyKey, key)));
+  if (seen) return;
   const [row] = await scope.tx
     .select({ postcode: schema.properties.postcode })
     .from(schema.jobs)
@@ -43,7 +50,7 @@ export async function recordNobodyCouldTake(
       subCategories: subCategoriesOf(version.lines),
       area: (row?.postcode && postcodeDistrict(row.postcode)) || 'unplaced',
     },
-    idempotencyKey: `quote.nobody_could_take:${version.id}`,
+    idempotencyKey: key,
     occurredAt: now,
     jobId: version.jobId,
   });

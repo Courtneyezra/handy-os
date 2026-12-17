@@ -2050,6 +2050,8 @@ async function startCheckout(
                 holdMinutes: (windowEnds - now.getTime()) / 60_000,
                 ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
                 priorityThrough: choice.priorityThrough,
+                quoteVersionId: version.id,
+                tier: choice.tier,
               },
               now,
             )

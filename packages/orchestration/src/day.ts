@@ -659,8 +659,8 @@ async function bestFit(
     if (window.through !== undefined && day.day > window.through) continue;
     if (window.excluded?.includes(day.day)) continue;
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
-    if (window.slot && day.window && halfCapacity(day.window)[window.slot] < candidate.durationMinutes)
-      continue;
+    // The resolver's room in that half, after the work already booked or held in it.
+    if (window.slot && day.freeMinutes[window.slot] < candidate.durationMinutes) continue;
     const existing = packedDays.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
     const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
     if (!score.fits) continue;
@@ -765,7 +765,7 @@ export async function packerFits(
  * place weighed by the best fit any of these handymen has on its day, a day none can take last. The
  * given order keeps equal places in it. `strategy` is the packer's, read once by the caller.
  */
-export async function packedPlaceOrder<P extends { day: string }>(
+export async function packedPlaceOrder<P extends { day: string; slot?: string; minutes?: number }>(
   scope: BusinessScope,
   jobId: string,
   partyIds: readonly string[],
@@ -774,23 +774,48 @@ export async function packedPlaceOrder<P extends { day: string }>(
   strategy: PackerStrategy,
 ): Promise<P[]> {
   if (places.length < 2) return [...places];
-  const days = places.map((place) => place.day).sort();
-  const fits = await packerFits(scope, jobId, partyIds, now, {
-    persist: false,
-    from: days[0]!,
-    through: days[days.length - 1]!,
-    strategy,
-  });
   const NONE: PackerPlace = {
     day: '9999-12-31',
     bandRank: 3,
     aimGapPence: Number.MAX_SAFE_INTEGER,
     addedDriveMinutes: Number.MAX_SAFE_INTEGER,
   };
-  const weighed = places.map((place) => {
-    const here = [...fits.values()].flatMap((fit) => fit.places.filter((p) => p.day === place.day));
-    return { ...(bestPlace(here, strategy) ?? NONE), day: place.day, place };
-  });
+  const halves = (place: P): 'am' | 'pm' | undefined =>
+    place.slot === 'am' || place.slot === 'pm' ? place.slot : undefined;
+  let weighed: Array<PackerPlace & { place: P }>;
+  if (places.every((place) => !halves(place) && place.minutes === undefined)) {
+    const days = places.map((place) => place.day).sort();
+    const fits = await packerFits(scope, jobId, partyIds, now, {
+      persist: false,
+      from: days[0]!,
+      through: days[days.length - 1]!,
+      strategy,
+    });
+    weighed = places.map((place) => {
+      const here = [...fits.values()].flatMap((fit) => fit.places.filter((p) => p.day === place.day));
+      return { ...(bestPlace(here, strategy) ?? NONE), day: place.day, place };
+    });
+  } else {
+    // Each half and length of a day is its own place: a half that cannot take the work is last, whatever
+    // the other half of that day scores.
+    const cache = new Map<string, PackerPlace>();
+    weighed = [];
+    for (const place of places) {
+      const key = `${place.day}|${halves(place) ?? ''}|${place.minutes ?? ''}`;
+      if (!cache.has(key)) {
+        const fits = await packerFits(scope, jobId, partyIds, now, {
+          persist: false,
+          onDay: place.day,
+          slot: halves(place),
+          minutes: place.minutes,
+          strategy,
+        });
+        const here = [...fits.values()].flatMap((fit) => fit.places);
+        cache.set(key, { ...(bestPlace(here, strategy) ?? NONE), day: place.day });
+      }
+      weighed.push({ ...cache.get(key)!, place });
+    }
+  }
   return placeOrder(weighed, strategy).map((item) => item.place);
 }
 

@@ -719,7 +719,11 @@ export async function instantPageWhen(
 
 /** The day a claim is for, how long its work takes, and her request to start early with it. */
 type ClaimDay = Pick<ClaimRow, 'jobId' | 'day' | 'slot' | 'minutes' | 'earlyStartRequest'> &
-  Partial<Pick<ClaimRow, 'checkoutId'>>;
+  Partial<Pick<ClaimRow, 'checkoutId'>> & {
+    /** The quote version and way the customer was sold: whose route the day was priced on. */
+    quoteVersionId?: string | null;
+    tier?: string | null;
+  };
 /** A claim's day, and the last day Priority promised where it was sold so. */
 type ClaimTerms = ClaimDay & Pick<ClaimRow, 'priorityThrough'>;
 
@@ -741,6 +745,8 @@ export async function holdClaimDay(
   now: Date,
   paid = false,
   only?: string,
+  /** The allocation settings the caller ranked its places with; read here only when not given. */
+  snapshot?: Awaited<ReturnType<typeof packerSettings>>,
 ) {
   const { jobId, day, slot, minutes } = claim;
   if (day < ukDay(now)) return null;
@@ -750,7 +756,7 @@ export async function holdClaimDay(
   const eligible = (await eligibleHandymen(scope, jobId, now)).filter(
     (h) => only === undefined || h.partyId === only,
   );
-  const packer = await packerSettings(scope);
+  const packer = snapshot === undefined ? await packerSettings(scope) : snapshot;
   const bars = new Map<string, Date | null>();
   for (const { partyId } of eligible) bars.set(partyId, await barredUntil(scope, partyId, now, packer));
   const barred = (h: PicksHandyman) => Number(!!bars.get(h.partyId));
@@ -767,9 +773,20 @@ export async function holdClaimDay(
           jobId,
           eligible.map((h) => h.partyId),
           now,
-          { onDay: day, persist: false },
+          {
+            onDay: day,
+            persist: false,
+            strategy: packer.strategy,
+            minutes,
+            slot: slot === 'am' || slot === 'pm' ? slot : undefined,
+          },
         ),
-        own?.contractorPartyId ?? (await pricedForOf(scope, jobId, day, claim.checkoutId)),
+        own?.contractorPartyId ??
+          (await pricedForOf(scope, jobId, day, {
+            checkoutId: claim.checkoutId,
+            versionId: claim.quoteVersionId,
+            tier: claim.tier,
+          })),
         now,
         packer,
       )
@@ -907,7 +924,8 @@ async function holdFlexiblePlace(
         minutes: terms.minutes,
         earlyStartRequest: terms.earlyStartRequest,
       };
-      if (await holdClaimDay(scope, place, by, until(place), now, paid)) return { day, slot };
+      if (await holdClaimDay(scope, place, by, until(place), now, paid, undefined, packer))
+        return { day, slot };
     }
     return null;
   }
@@ -919,7 +937,7 @@ async function holdFlexiblePlace(
       minutes: terms.minutes,
       earlyStartRequest: terms.earlyStartRequest,
     };
-    if (await holdClaimDay(scope, place, by, until(place), now, paid, partyId)) return { day, slot };
+    if (await holdClaimDay(scope, place, by, until(place), now, paid, partyId, packer)) return { day, slot };
   }
   return null;
 }
@@ -1058,6 +1076,9 @@ export async function startInstantBooking(
     holdMinutes?: number;
     earlyStartRequest?: { version: number; wording: string };
     priorityThrough?: string | null;
+    /** The quote version and way sold, so the day's priced handyman is the one that version recorded. */
+    quoteVersionId?: string;
+    tier?: string | null;
     /** As on `picksDiary`. */
     anyDay?: boolean;
   },
@@ -1102,7 +1123,14 @@ export async function startInstantBooking(
   else if (
     !(await holdClaimDay(
       scope,
-      { jobId: input.jobId, ...place!, minutes, earlyStartRequest },
+      {
+        jobId: input.jobId,
+        ...place!,
+        minutes,
+        earlyStartRequest,
+        quoteVersionId: input.quoteVersionId,
+        tier: input.tier,
+      },
       input.by,
       until,
       now,
@@ -2226,8 +2254,16 @@ export async function choosePicksAlerts(
           persist: false,
           strategy: packer.strategy,
           minutes: claim.minutes,
+          // A flexible claim is open to any weekday far enough off to tell her of, however she crossed
+          // the day out: the picker may open a closed day.
           ...(claim.flexThrough
-            ? { through: claim.flexThrough, excluded: claim.excludedDays ?? [] }
+            ? {
+                from: day,
+                through: claim.flexThrough,
+                excluded: daysFrom(day, claim.flexThrough).filter(
+                  (d) => isWeekend(d) || !inTimeToTell({ day: d, slot: 'am' }, now),
+                ),
+              }
             : { onDay: claim.day, ...(claim.slot === 'full_day' ? {} : { slot: claim.slot }) }),
         },
       )
