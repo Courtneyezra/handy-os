@@ -511,21 +511,22 @@ export function ExpressPage({
   const ways =
     view.express?.ways === 'three_ways' && !rangeOnly && !view.checkout && !noDays
       ? waysToBook({
-          choice,
+          // The card shows the way Book takes: a priced sole Priority visit stands chosen before the press.
+          choice: barState.choice,
           // The Pick a day way's tap is the page's arrival rule: a day already chosen only where the
           // test variant presets one, else no day, which the customer must pick.
           standard: variation.defaultDay === 'preset' ? state.standard : { kind: 'none' },
           dateTiers: quote.dateTiers,
           tiers,
           priorityWithheld: Boolean(view.wayAdvice?.priorityWithheld),
-          duePence: due?.totalPence ?? null,
+          duePence: barState.due?.totalPence ?? null,
           offers: instantOn
             ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
             : null,
         })
       : [];
   const threeWays = ways.length > 0;
-  const chosenWay = wayOfChoice(choice);
+  const chosenWay = wayOfChoice(barState.choice);
   const relaxTier = tierNamed(quote.dateTiers, 'relax');
   const wayNotes: Record<Way['id'], string> = {
     relax: wayNote(
@@ -994,7 +995,7 @@ export function ExpressPage({
                           <>
                             <WaysToBook
                               ways={ways}
-                              choice={choice}
+                              choice={barState.choice}
                               notes={wayNotes}
                               recommended={recommendedWayId(view.wayAdvice, ways)}
                               onPick={(way) => chooseFrom('card', way.choice)}

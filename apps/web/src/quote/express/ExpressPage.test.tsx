@@ -3735,7 +3735,8 @@ describe('three ways to book', () => {
       },
     });
     await ready();
-    expect(within(waysGroup()).getByRole('radio', { name: /Pick a day/ })).toBeInTheDocument();
+    expect(way(/Priority/)).toHaveAttribute('aria-checked', 'true');
+    expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'false');
     const book = await within(bar()).findByRole('button', { name: 'Book Priority' });
     expect(within(bar()).queryByRole('button', { name: 'Book Pick a day' })).toBeNull();
     expect(bar().querySelector('.ex-bar-now')!.textContent).toContain('£71');
