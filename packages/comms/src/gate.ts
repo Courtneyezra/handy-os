@@ -842,14 +842,35 @@ async function decide(
     });
 
   const addresses = await addressesOfParty(scope, message.toPartyId);
-  const phone = addresses.find(
+  const registeredPhone = addresses.find(
     (a) => a.kind === 'phone_e164' && (!message.toAddress || a.value === message.toAddress),
   );
-  const email = addresses.find(
+  const registeredEmail = addresses.find(
     (a) => a.kind === 'email' && (!message.toAddress || a.value === message.toAddress),
   );
+  // A staff invitation may go to an address typed for it that is not on the person's record, so it
+  // never becomes a way to reach them or a match for what arrives. It has no identifier: its turn
+  // names none, and no check that reads an identifier's history runs for this sender (SMS and email
+  // only, from a system sender, see `systemSms`).
+  const invitationOnly =
+    message.sender === 'system.staff_invitation' &&
+    !!message.toAddress &&
+    !registeredPhone &&
+    !registeredEmail &&
+    (message.channel === 'sms' || message.channel === 'email');
+  const typed = invitationOnly
+    ? ({
+        kind: message.channel === 'email' ? 'email' : 'phone_e164',
+        value: message.toAddress!,
+        identifierId: null as unknown as string,
+        provenOn: null,
+        partyId: message.toPartyId,
+      } as PartyIdentifier)
+    : null;
+  const phone = registeredPhone ?? (typed?.kind === 'phone_e164' ? typed : undefined);
+  const email = registeredEmail ?? (typed?.kind === 'email' ? typed : undefined);
   const upgrade =
-    phone && message.channel !== 'email' && !message.template
+    phone && !typed && message.channel !== 'email' && !message.template
       ? await landlordNoticeOnWhatsApp(scope, message, phone, body, now)
       : null;
   const asked: MessageChannel | null = upgrade
@@ -1077,7 +1098,7 @@ async function decide(
     conversationId: opened.conversationId,
     direction: 'outbound',
     channel,
-    partyIdentifierId: target.identifierId,
+    partyIdentifierId: invitationOnly ? null : target.identifierId,
     status: 'pending',
     sendPendingAt: now,
     deliveryReceipts: bursts?.map((_, bubble) => ({

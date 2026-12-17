@@ -327,6 +327,12 @@ describe('inviting staff and claiming the link', () => {
         .filter((to) => ['+447700900161', '+447700900162'].includes(to)),
     ).toEqual(['+447700900161', '+447700900162']);
     expect(providers.email.sent.map((m) => m.to)).toEqual(['mo@example.invalid']);
+    // The destinations were typed for invitations: neither became a way to reach or match Mo.
+    const registered = await t.admin<{ value: string }>(
+      'select value from party_identifiers where party_id = $1 order by value',
+      [first.partyId],
+    );
+    expect(registered.map((r) => r.value)).toEqual(['+447700900161']);
   });
 
   it('a link sent by text is sent, with no link left to hand over', async () => {

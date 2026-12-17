@@ -36,7 +36,7 @@ export async function sendStaffInvitation(
       addresses.find((a) => a.kind === 'phone_e164') ??
       addresses.find((a) => a.kind === 'email') ??
       null;
-    if (!chosen || !addresses.some((a) => a.kind === chosen.kind && a.value === chosen.value)) return null;
+    if (!chosen) return null;
     const channel = chosen.kind === 'email' ? ('email' as const) : ('sms' as const);
     const slots = [greetingFirstName(party.name) ?? 'there', `${origin}${joinPath(invitation.token)}`];
     return {

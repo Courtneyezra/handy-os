@@ -85,8 +85,6 @@ export async function inviteStaff(
     if (to) {
       const holder = await findPartyByAddress(scope, to);
       if (holder && holder.partyId !== partyId) throw new StaffRefusedError('contact_taken');
-      // The gate records each send against a party's own identifier, so the destination is kept as one.
-      if (!holder) await addIdentifier(scope, { partyId, address: to, source: 'staff', by: invitation.by });
     }
   } else {
     if (!to) throw new StaffRefusedError('contact_invalid');
