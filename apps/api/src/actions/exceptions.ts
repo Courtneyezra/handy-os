@@ -113,17 +113,9 @@ import {
   StaleQuoteVersionError,
 } from '@handy-os/quoting';
 
-/**
- * Whether the quote's link as it stands was made by this card's own recovery, checked as `verifiedAs`:
- * its latest rotation names that card and that classification. A later rotation by anyone else, or a
- * recovery on another card, does not count.
- */
-async function latestRecoveryOf(
-  scope: BusinessScope,
-  jobId: string,
-  quoteId: string,
-): Promise<string | undefined> {
-  const [row] = await scope.tx
+/** The recovery tag of each rotation of the quote's link on this job, the latest first. */
+async function recoveriesOf(scope: BusinessScope, jobId: string, quoteId: string): Promise<string[]> {
+  const rows = await scope.tx
     .select({ payload: schema.events.payload })
     .from(schema.events)
     .innerJoin(
@@ -141,29 +133,36 @@ async function latestRecoveryOf(
         eq(schema.events.type, 'quote.link_rotated'),
       ),
     )
-    .orderBy(desc(schema.events.seq))
-    .limit(1);
-  return (row?.payload as { recovery?: string } | undefined)?.recovery;
+    .orderBy(desc(schema.events.seq));
+  return rows.map((row) => (row.payload as { recovery?: string }).recovery ?? '');
 }
 
+/**
+ * Whether the quote's link as it stands is the one a desk press made, going by the tag its latest
+ * rotation carries. A later rotation by anyone else, or a recovery on another card, is not it.
+ */
 async function replacedBy(
   scope: BusinessScope,
   jobId: string,
   quoteId: string,
   recovery: string,
 ): Promise<boolean> {
-  return (await latestRecoveryOf(scope, jobId, quoteId)) === recovery;
+  return (await recoveriesOf(scope, jobId, quoteId))[0] === recovery;
 }
 
 /**
- * Whether this card's own recovery replaced the quote's link and the replacement has not yet gone to
- * the person it was for. The hand-off may already stand then, so the card is not a stale hold to be
- * cleared: only the matching confirmed send closes it.
+ * Whether a press of this card replaced the quote's link and that replacement, as the link now
+ * stands, has not been confirmed sent to the person it was for. The hand-off may already stand then,
+ * so the card is not a stale hold to be cleared. A later rotation by anyone else does not satisfy the
+ * press: the card stays open until a press of it makes and sends a replacement.
  */
 async function replacementUnsent(scope: BusinessScope, jobId: string, holdId: string): Promise<boolean> {
   const target = await verifiedResendTarget(scope, jobId);
   if (!target) return false;
-  if (!(await latestRecoveryOf(scope, jobId, target.quoteId))?.startsWith(`${holdId}:`)) return false;
+  const tags = await recoveriesOf(scope, jobId, target.quoteId);
+  const mine = (tag: string | undefined) => !!tag?.startsWith(`${holdId}:`);
+  if (!tags.some(mine)) return false;
+  if (!mine(tags[0])) return true;
   const intended = (await repairRecordOf(scope, jobId))?.signOffPartyId ?? (await payerOf(scope, jobId));
   return !intended || !(await quoteLinkSentTo(scope, target.versionId, intended));
 }

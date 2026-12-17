@@ -791,6 +791,43 @@ describe('work a landlord asks for', () => {
     expect(await withBusiness(t.db, first, (scope) => repairRecordOf(scope, said.stored.jobId!))).toBeNull();
   });
 
+  // Intent: signed L6 and the verified-intake choice: a negation about something else is not a
+  // rejection of the address, so an affirmative address in the same words still confirms that home.
+  it('already carrying a suggested home moves to the let home they name even with an unrelated negation', async () => {
+    const phone = '+447700900648';
+    const landlord = await aLandlord(first, phone, '155 Test Road, Beeston, NG9 2AB', 'Sam');
+    const other = await withBusiness(t.db, first, (scope) =>
+      addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '21 Sample Close, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900956' }],
+      }),
+    );
+    const [suggested] = (await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId))).filter(
+      (h) => h.postcode === 'NG9 2AB',
+    );
+    const unsaid = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    await withBusiness(t.db, first, (scope) =>
+      placeAtHome(scope, {
+        jobId: unsaid.stored.jobId!,
+        partyId: unsaid.partyId,
+        propertyId: suggested!.propertyId,
+        by,
+        from: 'let_home',
+        verified: false,
+      }),
+    );
+
+    const said = await writesIn(phone, 'The tap is not working at Sample Close', working());
+
+    expect(said.stored.jobId).toBe(unsaid.stored.jobId);
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: other.propertyId })]);
+    expect(
+      await withBusiness(t.db, first, (scope) => repairRecordOf(scope, said.stored.jobId!)),
+    ).not.toBeNull();
+  });
+
   // Intent: the captain's choice that a suggestion is confirmed only by a unique match among their
   // let homes: a street two of them share confirms neither.
   it('already carrying a suggested home is not recorded when what they say fits two of their homes', async () => {

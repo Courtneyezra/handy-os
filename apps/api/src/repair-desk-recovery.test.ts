@@ -272,4 +272,29 @@ describe('the desk recovering a repair’s held link', () => {
 
     expect(await cardOpen(repair.jobId)).toBe(true);
   });
+  // Intent: "close only after the matching send": a rotation by someone else after the refused send
+  // does not satisfy the press, so clearing the card still leaves it up.
+  it('does not close the card by clearing it after another change replaced the link', async () => {
+    const repair = await aHeldRepair(715);
+    providers.messaging.failNext('whatsapp', repair.successorPhone, 63016);
+    providers.messaging.failNext('sms', repair.successorPhone, 63016);
+    providers.email.failNext(repair.successorPhone);
+    await expect(press(repair)).rejects.toMatchObject({ code: 'send_failed' });
+    await withBusiness(t.db, business, (scope) =>
+      rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'someone-else', by: BY }),
+    );
+
+    await expect(
+      resolveDeskException(
+        t.db,
+        principal(),
+        signOffHoldKey(repair.jobId),
+        'cleared',
+        new Date('2026-12-18T10:05:00Z'),
+        'The payer holds the home again.',
+      ),
+    ).rejects.toMatchObject({ status: 400, code: 'bad_request' });
+
+    expect(await cardOpen(repair.jobId)).toBe(true);
+  });
 });
