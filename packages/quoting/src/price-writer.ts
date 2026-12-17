@@ -140,6 +140,7 @@ import {
   closeCheckoutsOfVersion,
   IMPORTED_FLAG,
   noteReplacedPaidVersion,
+  optionPurchaseCause,
   reviseAgreedPay,
   standingPayPence,
   pricedLinesOfQuote,
@@ -6340,7 +6341,7 @@ export async function addServiceOptionLines(
 export async function addServiceOptionLinesAfterBooking(
   scope: BusinessScope,
   /** `at` is when they added them, kept on the event: the job sheet dates the lines by it. */
-  input: ServiceOptionsChoice & { at: Date; causeId?: string },
+  input: ServiceOptionsChoice & { at: Date },
 ): Promise<PricedServiceOption[]> {
   const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
   if (!version) throw new QuoteVersionNotFoundError(input.versionId);
@@ -6387,7 +6388,10 @@ export async function addServiceOptionLinesAfterBooking(
       quoteVersionId: version.id,
       by: input.by,
       at: input.at,
-      ...(input.causeId ? { causeId: input.causeId } : {}),
+      causeId: optionPurchaseCause(
+        version.id,
+        priced.map((option) => option.option),
+      ),
       ...(baselinePence !== null ? { baselinePence } : {}),
     });
   return priced;
