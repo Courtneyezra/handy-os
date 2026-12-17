@@ -605,21 +605,6 @@ describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout 
     ]);
   });
 
-  // Intent: the warning is for a quarter holding an entry no record dates, never for a quarter with nothing in it.
-  it('says in the downloaded return when a scheme could not be proved from the records', async () => {
-    const held = await first((scope) => bookkeepingExportFor(scope, '2025-10-01', '2025-12-31'));
-    expect(held.rows.map((r) => r.type)).toEqual(['Unallocated receipt', 'Unallocated refund', 'Fee']);
-    // A quarter whose every entry is proved by its payment carries no warning, so the line says something.
-    const proved = await first((scope) => vatReturnFor(scope, '2026-04-01'));
-    expect(proved.schemeBasis).toBe('recorded');
-    expect(csvRows(proved.csv).some((row) => row.includes('Warning:'))).toBe(false);
-    const q = await first((scope) => vatReturnFor(scope, '2025-10-01'));
-    expect(q.schemeBasis).toBe('current_fallback');
-    expect(csvRows(q.csv).at(-1)).toBe(
-      `2025-10-01,2025-12-31,${q.scheme},Warning: some entries have no provable scheme and are read under today's setting,`,
-    );
-  });
-
   // The reversal quarter has no payment, so the reclaim it takes back is read as registered by the payout
   // itself: deregistering afterwards must not drop it.
   it('still takes the reversed reclaim back out after the business deregisters', async () => {
@@ -628,5 +613,39 @@ describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout 
     expect([q3.boxes.vatDueOnSalesPence, q3.boxes.vatReclaimedPence, q3.boxes.purchasesPence]).toEqual([
       -1_240, -1_240, -6_200,
     ]);
+  });
+});
+
+// Intent: the downloaded return warns exactly when an entry's scheme is not proved. Both quarters are made here, in 2024,
+// before any scheme history exists, so nothing another test posted decides the result and the plan fee has no record to date it.
+describe('the warning for a scheme no record proves', () => {
+  const warns = (csv: string) => csvRows(csv).some((row) => row.includes('Warning:'));
+  beforeAll(async () => {
+    await first(async (scope) => {
+      await useVat(scope, 'standard');
+      const sold = await pricedInvoice(scope, seeded.first);
+      await pay(scope, sold.invoiceId, 12_000, new Date('2024-01-12T12:00:00Z'));
+      const mixed = await pricedInvoice(scope, seeded.first);
+      await pay(scope, mixed.invoiceId, 12_000, new Date('2024-04-12T12:00:00Z'));
+      await postEntry(scope, {
+        kind: 'plan_fee',
+        occurredAt: new Date('2024-05-03T10:00:00Z'),
+        taxPoint: '2024-05-03',
+        postings: [debit('provider_clearing', 6_000), credit('vat_control', 1_000), credit('sales', 5_000)],
+        by: TEST,
+        idempotencyKey: 'warning-plan-fee-without-receipt',
+      });
+    });
+  });
+
+  it('carries no warning when every entry is proved by its own payment', async () => {
+    const q = await first((scope) => vatReturnFor(scope, '2024-01-01'));
+    expect([q.schemeBasis, q.boxes.salesPence, warns(q.csv)]).toEqual(['recorded', 10_000, false]);
+  });
+
+  it('warns when a quarter holds a proved sale and one entry no record explains', async () => {
+    const q = await first((scope) => vatReturnFor(scope, '2024-04-01'));
+    expect(q.boxes.salesPence).toBeGreaterThan(0);
+    expect([q.schemeBasis, warns(q.csv)]).toEqual(['current_fallback', true]);
   });
 });

@@ -2067,6 +2067,11 @@ describe('the payment provider’s webhook', () => {
       }),
     );
     expect([answered.status, await answered.json()]).toEqual([200, { ok: true, outcome: 'nothing_to_do' }]);
+    const posted = await one<{ entries: number }>(
+      `select count(*)::int as entries from events where idempotency_key = $1 and business_id = $2`,
+      [`ledger.entry_posted:provider_fee:${payments.name}:${reference}`, seeded.first.businessId],
+    );
+    expect(posted!.entries).toBe(0);
   });
 
   // Intent: a fee is dated by the provider's balance transaction, so delivery order never moves it to another month.
@@ -2102,6 +2107,8 @@ describe('the payment provider’s webhook', () => {
       };
       if (order === 'success-first') {
         await succeed();
+        // The success path posted the fee itself, before the notice came.
+        expect(await feeEntries()).toBe(1);
         await notify();
       } else {
         await notify();
