@@ -144,6 +144,11 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     fields.line = asPounds((edit as FounderSettingEdit<'ring_line'>).pence);
   } else if (id === 'spam_floor') {
     fields.percent = String((edit as FounderSettingEdit<'spam_floor'>).percent);
+  } else if (id === 'allocation') {
+    const e = edit as FounderSettingEdit<'allocation'>;
+    fields.strategy = e.strategy;
+    fields.headStart = String(e.headStartMinutes);
+    fields.lateHandback = e.lateHandback;
   } else if (id === 'tailoring') {
     flags.enabled = (edit as FounderSettingEdit<'tailoring'>).enabled;
     fields.percent = String((edit as FounderSettingEdit<'tailoring'>).standardPercent);
@@ -286,6 +291,12 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
   if (id === 'spam_floor') {
     const percent = toWhole(fields.percent!);
     return all({ percent }, [percent]);
+  }
+  if (id === 'allocation') {
+    const headStart = toWhole(fields.headStart!);
+    return all({ strategy: fields.strategy, headStartMinutes: headStart, lateHandback: fields.lateHandback }, [
+      headStart,
+    ]);
   }
   if (id === 'tailoring') {
     const standardPercent = toWhole(fields.percent!);
@@ -771,6 +782,40 @@ function Fields({
         value={form.fields.percent!}
         onChange={field('percent')}
       />
+    );
+  if (id === 'allocation')
+    return (
+      <>
+        <Field label="Who gets a booked day">
+          <select
+            className="hs-field"
+            value={form.fields.strategy!}
+            onChange={(e) => field('strategy')(e.target.value)}
+          >
+            <option value="as_built">As built: the nearest handyman who is free (the way back)</option>
+            <option value="full_days">Full days: the handyman whose day it fills best</option>
+            <option value="short_drives">Short drives: the least added driving</option>
+            <option value="soonest">Soonest: the earliest day, then the best fit</option>
+            <option value="fair_share">Fair share: the handyman longest without a job</option>
+          </select>
+        </Field>
+        <Amount
+          label="Head start for the best-placed handyman on the Feed"
+          unit="minutes"
+          value={form.fields.headStart!}
+          onChange={field('headStart')}
+        />
+        <Field label="A hand-back inside 48 hours">
+          <select
+            className="hs-field"
+            value={form.fields.lateHandback!}
+            onChange={(e) => field('lateHandback')(e.target.value)}
+          >
+            <option value="last_in_line">Puts him last in line for 7 days; he stays bookable</option>
+            <option value="bar">Bars him for 7 days</option>
+          </select>
+        </Field>
+      </>
     );
   if (id === 'tailoring')
     return (

@@ -237,6 +237,20 @@ export const FOUNDER_SETTING_GROUPS = [
 ] as const;
 export type FounderSettingGroup = (typeof FOUNDER_SETTING_GROUPS)[number]['id'];
 
+/**
+ * How a booked day picks its handyman. `as_built` is the rules before the day packer, and the way
+ * back. The domain package holds the same names for the packer's order; a test holds the two equal.
+ */
+export const ALLOCATION_STRATEGY_NAMES = [
+  'as_built',
+  'full_days',
+  'short_drives',
+  'soonest',
+  'fair_share',
+] as const;
+/** What a hand-back inside 48 hours costs while the packer is on: last in line for 7 days, or the bar. */
+export const LATE_HANDBACK_RULE_NAMES = ['last_in_line', 'bar'] as const;
+
 export const FOUNDER_SETTING_SIGNERS = ['founder', 'ben', 'second_signer'] as const;
 export type FounderSettingSigner = (typeof FOUNDER_SETTING_SIGNERS)[number];
 
@@ -341,6 +355,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
   },
   { id: 'service_area', group: 'area', label: 'Service area', keys: ['area.coverage'], signer: 'ben' },
   { id: 'work_we_cover', group: 'area', label: 'Work we cover', keys: [], signer: 'ben' },
+  {
+    id: 'allocation',
+    group: 'area',
+    label: 'Who gets a booked day',
+    keys: ['allocation.strategy', 'allocation.head_start_minutes', 'allocation.late_handback'],
+    signer: 'ben',
+  },
   {
     id: 'cancellation',
     group: 'policies',

@@ -51,6 +51,12 @@ import {
   setServiceAreas,
   type CosignSigner,
 } from '@handy-os/desk';
+import {
+  ALLOCATION_SETTING_KEYS,
+  jobsNobodyCouldTake,
+  readAllocationSettings,
+  setAllocationSetting,
+} from '@handy-os/orchestration';
 import { depositFor, loadPaymentTerms, paymentPlan, paymentTermsOf, pricedLine } from '@handy-os/money';
 import {
   flexTierPrices,
@@ -731,6 +737,40 @@ const tailoring: Editable<'tailoring'> = {
   },
 };
 
+const allocation: Editable<'allocation'> = {
+  async current(scope) {
+    return readAllocationSettings(scope);
+  },
+  check: () => [],
+  changes: (before, after) => [
+    ...changed('Who gets a booked day', before.strategy, after.strategy),
+    ...changed('Head start on the Feed', `${before.headStartMinutes} min`, `${after.headStartMinutes} min`),
+    ...changed(
+      'A hand-back inside 48 hours',
+      before.lateHandback === 'bar' ? 'bars him' : 'last in line',
+      after.lateHandback === 'bar' ? 'bars him' : 'last in line',
+    ),
+  ],
+  async effects(scope, edit) {
+    const now = new Date();
+    const stuck = await jobsNobodyCouldTake(scope, now);
+    return {
+      quotes: [],
+      notes: [
+        edit.strategy === 'as_built'
+          ? 'As built is the way back: new bookings go to the nearest handyman who is free at once, and the nightly re-pack and sick-day cover stop. A booking already made stays where it is.'
+          : 'New bookings, Priority recoveries, held flexible places and the nightly re-pack choose the handyman by this strategy; a sick day is covered by another handyman on the same day. A booking already made does not move except through the nightly re-pack of a held place and a sick day.',
+        `${stuck.length} priced job${stuck.length === 1 ? '' : 's'} sit${stuck.length === 1 ? 's' : ''} unsent now because no handyman fits (the count to watch once this is on).`,
+      ],
+    };
+  },
+  async apply(scope, edit, by) {
+    await setAllocationSetting(scope, ALLOCATION_SETTING_KEYS.strategy, edit.strategy, by);
+    await setAllocationSetting(scope, ALLOCATION_SETTING_KEYS.headStartMinutes, edit.headStartMinutes, by);
+    await setAllocationSetting(scope, ALLOCATION_SETTING_KEYS.lateHandback, edit.lateHandback, by);
+  },
+};
+
 const spamFloor: Editable<'spam_floor'> = {
   async current(scope) {
     return { percent: Math.round((await spamTagFloorOf(scope)) * 100) };
@@ -1014,6 +1054,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   service_options: serviceOptions,
   refund_limit: refundLimit,
   spam_floor: spamFloor,
+  allocation,
   tailoring,
   deposit,
   pay_share: payShare,

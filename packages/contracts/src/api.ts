@@ -56,7 +56,9 @@ import {
 import {
   CancellationPolicy,
   HOUSE_RULE_SETTINGS,
+  ALLOCATION_STRATEGY_NAMES,
   FOUNDER_SETTING_GROUPS,
+  LATE_HANDBACK_RULE_NAMES,
   FOUNDER_SETTING_SIGNERS,
   ServiceAreas,
 } from './settings';
@@ -2311,6 +2313,12 @@ export const FOUNDER_SETTING_EDITS = {
         }),
       )
       .min(1),
+  }),
+  /** Who a booked day goes to: the packer's strategy, the head start on the Feed, and the late hand-back rule. */
+  allocation: z.strictObject({
+    strategy: z.enum(ALLOCATION_STRATEGY_NAMES),
+    headStartMinutes: z.number().int().min(0).max(120),
+    lateHandback: z.enum(LATE_HANDBACK_RULE_NAMES),
   }),
   refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
   spam_floor: z.strictObject({ percent: z.number().int().min(0).max(100) }),
