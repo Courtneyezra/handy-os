@@ -111,10 +111,10 @@ export function ExpressBar(props: ExpressBarProps) {
         ? 'Later dates'
         : 'Pick a day'
       : `Book · ${today}`
-    : props.wayName
-      ? `Book ${props.wayName}`
-      : props.priorityBook
-        ? 'Book Priority'
+    : props.priorityBook
+      ? 'Book Priority'
+      : props.wayName
+        ? `Book ${props.wayName}`
         : 'Book';
   return (
     <div className="ex-bar-layer">

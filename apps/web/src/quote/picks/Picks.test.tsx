@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
+import { CANCELLATION_PERIOD_DETAIL, CANCELLATION_PERIOD_TITLE } from '@handy-os/contracts';
 import { QuoteFailure } from '../api';
 import { expressView, fakeApi, GIFT_BATH } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
@@ -766,6 +767,43 @@ describe('once the instant price is paid, the booked page words the day booked',
         booking: { days: [], slot: null, paidPence: 6_000, balancePence: 14_000, invoiceUrl: null },
       }),
     );
+
+  // Intent: HAO-1285, the booked page of a homeowner says the 14 days once; a landlord's page says nothing.
+  it('says the 14 days once on an eligible booked page and not on a landlord’s', async () => {
+    const instant = {
+      kind: 'instant' as const,
+      day: '2026-10-07',
+      slot: 'am' as const,
+      doneBy: null,
+      handyman: null,
+      priority: false,
+    };
+    const booking = { days: [], slot: null, paidPence: 6_000, balancePence: 14_000, invoiceUrl: null };
+    show(
+      picksView({ instant: null, handymenLooking: 0, booked: instant }),
+      expressView({ state: 'accepted', booking }),
+    );
+    const booked = await screen.findByRole('region', { name: /^You’re booked/ });
+    expect(booked.textContent!.split(CANCELLATION_PERIOD_TITLE)).toHaveLength(2);
+    expect(booked).toHaveTextContent(CANCELLATION_PERIOD_DETAIL);
+    cleanup();
+    show(
+      picksView({ instant: null, handymenLooking: 0, booked: instant }),
+      expressView({
+        state: 'accepted',
+        booking,
+        landlord: {
+          savedCard: null,
+          limitPence: 15_000,
+          withinLimit: true,
+          tenantDays: [],
+          bookedUnderLimit: false,
+        },
+      }),
+    );
+    const landlords = await screen.findByRole('region', { name: /^You’re booked/ });
+    expect(landlords).not.toHaveTextContent(CANCELLATION_PERIOD_TITLE);
+  });
 
   it('says within 48 hours for a Priority booking', async () => {
     paidFor('2026-10-07', true);

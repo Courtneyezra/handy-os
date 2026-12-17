@@ -3720,6 +3720,34 @@ describe('three ways to book', () => {
     expect(way(/Priority/)).toHaveAttribute('aria-checked', 'true');
   });
 
+  // Intent: HAO-1285, Book names the visit it takes: where Priority is the only visit, the bar says so and
+  // shows its own amount before the press, never the empty Pick a day's.
+  it('names Priority and its amount on Book where it is the only visit, not the empty Pick a day', async () => {
+    const view = expressView({ welcomeGift: undefined }, { ways: 'three_ways', sheet: {} });
+    show({
+      ...view,
+      quote: {
+        ...view.quote!,
+        // The standard tier stays on the card with no day in the window: it makes a Pick a day way.
+        dateTiers: view
+          .quote!.dateTiers.filter((t) => t.tier !== 'relax')
+          .map((t) => (t.tier === 'priority' ? t : { ...t, days: [] })),
+      },
+    });
+    await ready();
+    expect(within(waysGroup()).getByRole('radio', { name: /Pick a day/ })).toBeInTheDocument();
+    const book = await within(bar()).findByRole('button', { name: 'Book Priority' });
+    expect(within(bar()).queryByRole('button', { name: 'Book Pick a day' })).toBeNull();
+    expect(bar().querySelector('.ex-bar-now')!.textContent).toContain('£71');
+    fireEvent.click(book);
+    await screen.findByRole('dialog', { name: 'Book your visit' });
+    expect(
+      within(screen.getByRole('dialog', { name: 'Book your visit' })).getByRole('button', {
+        name: /^Priority/,
+      }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('shows no Priority box where the job is withheld, and names the soonest day', async () => {
     const view = advised({ recommend: 'priority', priorityWithheld: true, soonestDay: '2026-10-09' });
     show({

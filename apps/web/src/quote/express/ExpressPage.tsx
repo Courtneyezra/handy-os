@@ -503,7 +503,9 @@ export function ExpressPage({
       ? soonestPriority(state, handyPrice)
       : null;
   const soleDue = soleVisit ? (priorityAmounts(state)?.due ?? null) : null;
-  const barState = soleVisit && soleDue ? { ...state, choice: soleVisit, due: soleDue } : state;
+  // One condition for the bar's name and price and for what Book takes: Priority with its own amount ready.
+  const pricedSole = soleVisit && soleDue ? soleVisit : null;
+  const barState = pricedSole && soleDue ? { ...state, choice: pricedSole, due: soleDue } : state;
   // The three ways to book on the price card, where the business has them on. With fewer than two
   // the quote can book there is no choice to show, and the page is the one-Book page.
   const ways =
@@ -563,7 +565,7 @@ export function ExpressPage({
     if (sheetSettings) {
       if (noDays) return track({ name: 'book_blocked', reason: 'no_days' });
       // The sole Priority visit the bar names is the one Book takes; the sheet opens on its price.
-      if (soleVisit) state.choose(soleVisit);
+      if (pricedSole) state.choose(pricedSole);
       return openSheet('book');
     }
     const toSheet = state.ready;
@@ -1199,7 +1201,7 @@ export function ExpressPage({
                 onOpen={sheetSettings ? () => openSheet('change') : openPanel}
                 onClose={() => setOpen(false)}
                 state={barState}
-                priorityBook={Boolean(soleVisit && soleDue)}
+                priorityBook={Boolean(pricedSole)}
                 client={client}
                 datesEmpty={view.dates.length === 0}
                 {...(view.window ? { searched: view.window } : {})}
