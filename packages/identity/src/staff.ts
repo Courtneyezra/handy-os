@@ -18,9 +18,9 @@ import {
   type StagingAllowlist,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { parseEmail, parsePhone } from './addresses';
-import { inviteLogin, loginStates, lockStaff, revokeLogin, revokeLoginsOf } from './logins';
+import { contactDigest, inviteLogin, loginStates, lockStaff, revokeLogin, revokeLoginsOf } from './logins';
 import { addressesOfParties, createParty, findPartyByAddress } from './parties';
 import { revokeRole } from './roles';
 
@@ -89,8 +89,12 @@ export async function inviteStaff(
   } else {
     if (!to) throw new StaffRefusedError('contact_invalid');
     const held = await findPartyByAddress(scope, to);
+    // An unsaved address names no party, so a repeated invitation to it finds its earlier one by the
+    // proof it was issued with. Reusing that record lets the replacement withdraw the earlier grant.
+    const pending = held ? null : await partyInvitedAt(scope, to.value, now);
     partyId =
       held?.partyId ??
+      pending ??
       (await createParty(scope, { displayName: invitation.name, createdFrom: 'staff', by: invitation.by }));
   }
   // Who proves a claim follows the party as it stands now, whichever form named them.
@@ -120,6 +124,27 @@ export async function inviteStaff(
     now,
   );
   return { partyId, ...made, to };
+}
+
+async function partyInvitedAt(scope: BusinessScope, contact: string, now: Date): Promise<string | null> {
+  const rows = await scope.tx
+    .select({
+      id: loginIdentities.id,
+      partyId: loginIdentities.partyId,
+      proof: loginIdentities.inviteContact,
+    })
+    .from(loginIdentities)
+    .where(
+      and(
+        eq(loginIdentities.businessId, scope.businessId),
+        isNull(loginIdentities.revokedAt),
+        isNull(loginIdentities.subject),
+        isNotNull(loginIdentities.inviteRole),
+        isNotNull(loginIdentities.inviteContact),
+        gt(loginIdentities.inviteExpiresAt, now),
+      ),
+    );
+  return rows.find((r) => r.proof === contactDigest(scope.businessId, r.id, contact))?.partyId ?? null;
 }
 
 export interface StaffMember {

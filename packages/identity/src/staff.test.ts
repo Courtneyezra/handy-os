@@ -163,6 +163,33 @@ describe('staff and ordinary invitations stay apart', () => {
     expect((await inFirst((scope) => loadPrincipal(scope, first.partyId)))?.roles).toEqual(['admin']);
   });
 
+  it('inviting an unsaved address again replaces its earlier invitation, so the earlier role cannot be claimed', async () => {
+    const by = partyActor(seeded.first.parties.owner);
+    const address = 'repeat@example.invalid';
+    const first = await inFirst((scope) =>
+      inviteStaff(scope, { name: 'Rae Example', email: address, role: 'operator', by }, NOW),
+    );
+    const second = await inFirst((scope) =>
+      inviteStaff(scope, { name: 'Rae Example', email: address, role: 'admin', by }, NOW),
+    );
+    expect(second.partyId).toBe(first.partyId);
+    const claim = (token: string) =>
+      inFirst((scope) =>
+        claimInvitation(
+          scope,
+          { token, provider: 'clerk', subject: subject(), by: WEBHOOK, verifiedContacts: [address] },
+          NOW,
+        ),
+      );
+    expect(await claim(first.token)).toBe('refused');
+    expect((await inFirst((scope) => loadPrincipal(scope, first.partyId)))?.roles ?? []).toEqual([]);
+    expect(await claim(second.token)).not.toBe('refused');
+    expect((await inFirst((scope) => loadPrincipal(scope, first.partyId)))?.roles).toEqual(['admin']);
+    expect(
+      (await inFirst((scope) => listStaff(scope, NOW))).filter((m) => m.name === 'Rae Example'),
+    ).toHaveLength(1);
+  });
+
   it('an expired invitation loses its contact proof, still reads as expired, and cannot be claimed', async () => {
     const by = partyActor(seeded.first.parties.owner);
     const made = await inFirst((scope) =>
