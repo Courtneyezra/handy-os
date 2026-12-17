@@ -17,7 +17,7 @@ import { pay, REPAIR_LINES } from '@handy-os/money/testing';
 import { confirmBooking, holdSlot, loadJobBooking, setTypedDay, type LatLng } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { lastAtProperty, packedOrder } from './allocation';
+import { lastAtProperty, packedOrder, pricedForOf } from './allocation';
 import { orderPlacesByStrategy } from './picks';
 import { allocationWeek } from './allocation-week';
 import { runDayMove } from './day-move';
@@ -741,6 +741,18 @@ describe('the strategy order for a booking at once', () => {
     expect(on).toHaveLength(2);
   });
 
+  it('puts a half that cannot take the work after one that can, even on a day that scores better', async () => {
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    await strategy('full_days');
+    // Nine hours fits no half; an hour fits Thursday's afternoon beside Bea's Sherwood job.
+    const offered = [
+      { day: THURSDAY, slot: 'am' as const, minutes: 540 },
+      { day: THURSDAY, slot: 'pm' as const, minutes: 60 },
+    ];
+    const ordered = await inBusiness((scope) => orderPlacesByStrategy(scope, jobId, offered, NOW));
+    expect(ordered.map((p) => p.slot)).toEqual(['pm', 'am']);
+  });
+
   it('keeps whom each offered day was priced for when a stored version is read back', () => {
     const stored = {
       tiers: [
@@ -751,6 +763,78 @@ describe('the strategy order for a booking at once', () => {
       ],
     };
     expect(flexDaysOf(stored)?.pick_a_day?.[0]).toMatchObject({ date: THURSDAY, handyman: people.bea });
+  });
+});
+
+// Intent: HAO-876 plan card "price each day from its likely handyman": a booking is for the version and way
+// the customer was sold, not whichever quote is newest or whichever tier names the date first.
+describe('the handyman a sold day was priced for', () => {
+  const version = (
+    scope: BusinessScope,
+    quoteId: string,
+    versionNo: number,
+    status: 'approved' | 'draft' | 'superseded',
+    tiers: Array<{ tier: string; pricedHandymen: Record<string, string> }>,
+  ) =>
+    (async () => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.quoteVersions).values({
+        id,
+        businessId: scope.businessId,
+        quoteId,
+        versionNo,
+        status,
+        scopeVersion: 1,
+        createdBy: 'system:allocation-test',
+        ...(status !== 'draft' ? { approvedBy: `party:${people.ann}`, approvedAt: NOW } : {}),
+        engineTotalPence: 10_000,
+        labourPence: 10_000,
+        totalPence: 10_000,
+        depositPence: 2_000,
+        flexOptions: { tiers },
+      });
+      await appendEvent(scope, {
+        type: 'quote.version_drafted',
+        actor: BY,
+        subjectId: id,
+        payload: { quoteId, versionNo, totalPence: 10_000, depositPence: 2_000 },
+        idempotencyKey: `allocation-test:version:${id}`,
+        occurredAt: NOW,
+      });
+      return id;
+    })();
+
+  it('reads the version and tier sold, never the newest quote or the first tier naming the date', async () => {
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    const day = '2026-12-01';
+    const { sold } = await inBusiness(async (scope) => {
+      const quoteId = randomUUID();
+      await scope.tx.insert(schema.quotes).values({ id: quoteId, businessId: scope.businessId, jobId });
+      await appendEvent(scope, {
+        type: 'quote.opened',
+        actor: BY,
+        subjectId: quoteId,
+        payload: { jobId },
+        idempotencyKey: `allocation-test:quote:${quoteId}`,
+        occurredAt: NOW,
+      });
+      const sold = await version(scope, quoteId, 1, 'superseded', [
+        { tier: 'relax', pricedHandymen: { [day]: people.ann } },
+        { tier: 'pick_a_day', pricedHandymen: { [day]: people.bea } },
+      ]);
+      await version(scope, quoteId, 2, 'draft', [
+        { tier: 'pick_a_day', pricedHandymen: { [day]: people.ann } },
+      ]);
+      return { sold };
+    });
+    const read = (opts?: { versionId?: string; tier?: string }) =>
+      inBusiness((scope) => pricedForOf(scope, jobId, day, opts));
+    // Nothing sold named: the newest version's day.
+    expect(await read()).toBe(people.ann);
+    // The sold version's first tier to name the date is Relax's, which is Ann's.
+    expect(await read({ versionId: sold })).toBe(people.ann);
+    // The way sold was Pick a Day: Bea's.
+    expect(await read({ versionId: sold, tier: 'pick_a_day' })).toBe(people.bea);
   });
 });
 

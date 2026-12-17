@@ -2153,6 +2153,8 @@ async function startCheckout(
                 ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
                 priorityThrough: choice.priorityThrough,
                 evenings,
+                quoteVersionId: version.id,
+                tier: choice.tier,
               },
               now,
             )

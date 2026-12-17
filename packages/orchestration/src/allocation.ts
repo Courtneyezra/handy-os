@@ -195,15 +195,19 @@ export async function pricedForOf(
   scope: BusinessScope,
   jobId: string,
   day?: string,
-  checkoutId?: string | null,
+  sold_?: { checkoutId?: string | null; versionId?: string | null; tier?: string | null },
 ): Promise<string | null> {
-  // A payment is for the version the customer was sold, not whichever is newest now.
-  const [sold] = checkoutId
-    ? await scope.tx
-        .select({ versionId: schema.checkouts.quoteVersionId })
-        .from(schema.checkouts)
-        .where(and(eq(schema.checkouts.businessId, scope.businessId), eq(schema.checkouts.id, checkoutId)))
-    : [];
+  const { checkoutId, versionId, tier: soldTier } = sold_ ?? {};
+  // A payment is for the version the customer was sold, not whichever is newest now: the version the
+  // booking opened with, else the one its checkout sold.
+  const [sold] = versionId
+    ? [{ versionId }]
+    : checkoutId
+      ? await scope.tx
+          .select({ versionId: schema.checkouts.quoteVersionId })
+          .from(schema.checkouts)
+          .where(and(eq(schema.checkouts.businessId, scope.businessId), eq(schema.checkouts.id, checkoutId)))
+      : [];
   const [row] = await scope.tx
     .select({ pricedFor: quoteVersions.pricedFor, flexOptions: quoteVersions.flexOptions })
     .from(quoteVersions)
@@ -225,7 +229,10 @@ export async function pricedForOf(
   const tiers = (row?.flexOptions as { tiers?: Array<{ pricedHandymen?: Record<string, unknown> }> } | null)
     ?.tiers;
   const forDay = day
-    ? tiers?.map((tier) => tier.pricedHandymen?.[day]).find((id): id is string => typeof id === 'string')
+    ? tiers
+        ?.filter((tier) => !soldTier || (tier as { tier?: string }).tier === soldTier)
+        .map((tier) => tier.pricedHandymen?.[day])
+        .find((id): id is string => typeof id === 'string')
     : undefined;
   return forDay ?? row?.pricedFor?.replace(/^party:/, '') ?? null;
 }
