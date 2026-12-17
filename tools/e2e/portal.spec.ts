@@ -29,6 +29,8 @@ test('a homeowner pays, keeps the job in Your homes, opens it on the texted link
   await booked.getByRole('button', { name: 'See my booking' }).tap();
   await expect(booked).toBeHidden();
 
+  // The link goes only to the number the job's own messages came from, so the customer has written about it.
+  expect((await request.post(`/__e2e/cancel/heard/${job.jobId}`)).ok()).toBe(true);
   const keep = page.getByRole('region', { name: 'Keep this job in Your homes' });
   await keep.scrollIntoViewIfNeeded();
   await keep.getByRole('button', { name: 'Keep this job' }).tap();

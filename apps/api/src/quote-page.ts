@@ -1432,7 +1432,7 @@ async function doorNotesOf(scope: BusinessScope, standing: Standing): Promise<Do
 
 /**
  * The number a first private link may go to: the one live number the customer's own messages about this
- * job came from (WhatsApp, text or call: the carrier names it, nobody typed it). A number only on the
+ * job came from (WhatsApp or text: the carrier names it, nobody typed it; a call turn is not used, as the bridge picks its number from the record). A number only on the
  * customer's record, or typed into a form, says nothing of this job. Null where that is not certain: the
  * link is then not made, and they ask for it by number.
  */
@@ -1453,7 +1453,7 @@ async function jobNumberOf(scope: BusinessScope, jobId: string, partyId: string)
         eq(turns.businessId, scope.businessId),
         eq(turns.jobId, jobId),
         eq(turns.direction, 'inbound'),
-        inArray(turns.channel, ['whatsapp', 'sms', 'call']),
+        inArray(turns.channel, ['whatsapp', 'sms']),
         eq(partyIdentifiers.partyId, partyId),
         eq(partyIdentifiers.kind, 'phone_e164'),
         isNull(partyIdentifiers.erasedAt),

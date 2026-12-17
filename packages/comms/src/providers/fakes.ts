@@ -20,6 +20,8 @@ export interface FakeMessagingProvider extends MessagingProvider {
     | ({ channel: 'whatsapp' } & WhatsAppMessage & { id: string })
     | ({ channel: 'sms' } & SmsMessage & { id: string })
   >;
+  /** Every send asked of the wire, in order, including those it refused or timed out on. */
+  readonly attempted: Array<{ channel: 'whatsapp' | 'sms'; to: string; body: string }>;
   /** Refuse the next sends on a channel to a number with a provider error code (null: no code at all). */
   failNext(channel: 'whatsapp' | 'sms', to: string, code: number | null): void;
   /** Time out the next sends on a channel to a number: the provider may or may not have taken them. */
@@ -44,6 +46,7 @@ export function createFakeMessagingProvider(
 ): FakeMessagingProvider {
   refuseProductionHost('the fake messaging provider');
   const sent: FakeMessagingProvider['sent'] = [];
+  const attempted: FakeMessagingProvider['attempted'] = [];
   const failures = new Map<string, number | null>();
   const lineTypes = new Map<string, LineType | 'error'>();
   const lookedUp: string[] = [];
@@ -60,6 +63,7 @@ export function createFakeMessagingProvider(
   };
   return {
     sent,
+    attempted,
     lineTypes,
     lookedUp,
     paced,
@@ -84,6 +88,7 @@ export function createFakeMessagingProvider(
       return 'mobile';
     },
     async sendWhatsApp(message) {
+      attempted.push({ channel: 'whatsapp', to: message.to, body: message.body });
       refuse('whatsapp', message.to);
       // Twilio's rule for a template's values (error 21656).
       if (Object.values(message.template?.variables ?? {}).some((value) => /[\n\r\t]| {5}/.test(value)))
@@ -95,6 +100,7 @@ export function createFakeMessagingProvider(
       return { id };
     },
     async sendSms(message) {
+      attempted.push({ channel: 'sms', to: message.to, body: message.body });
       refuse('sms', message.to);
       const id = `SMfake${idPrefix}${String(++n).padStart(4, '0')}`;
       const receipt = { channel: 'sms' as const, ...message, id };

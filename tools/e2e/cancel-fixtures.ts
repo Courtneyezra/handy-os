@@ -6,11 +6,12 @@
  * behind. Nobody here is real.
  */
 import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
 import { notifyHandyman, receiveMessage } from '@handy-os/comms';
 import type { FakeProviders } from '@handy-os/comms/testing';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import type { SeededBusiness, TestDatabase } from '@handy-os/db/testing';
 import { addIdentifier } from '@handy-os/identity';
 import type { FakePaymentProvider, ProviderRefund, RefundRequest } from '@handy-os/money';
@@ -126,7 +127,7 @@ export function cancelDoors(deps: {
     database.admin<T>(query, [business.businessId, jobId]);
 
   return async (request: Request, url: URL): Promise<Response | null> => {
-    const match = /^\/__e2e\/cancel\/(refunds|set-off|notify|state|texts)\/([0-9a-f-]{36})$/.exec(
+    const match = /^\/__e2e\/cancel\/(refunds|set-off|notify|state|texts|heard)\/([0-9a-f-]{36})$/.exec(
       url.pathname,
     );
     if (!match) return null;
@@ -171,6 +172,59 @@ export function cancelDoors(deps: {
           ),
         );
       return Response.json({ results });
+    }
+    // The customer's own WhatsApp message about this job, from the number on their record: what the
+    // automatic first link is bound to. Recorded after paying, as a message later than the quote's
+    // version would make checkout refuse the quote as changed.
+    if (door === 'heard' && request.method === 'POST') {
+      await withBusiness(database.db, business, async (scope) => {
+        const [conversation] = await scope.tx
+          .select({ conversationId: schema.conversations.id })
+          .from(schema.conversations)
+          .where(
+            and(
+              eq(schema.conversations.businessId, scope.businessId),
+              eq(schema.conversations.partyId, business.parties.customer),
+            ),
+          )
+          .limit(1);
+        const [identifier] = await scope.tx
+          .select({ id: schema.partyIdentifiers.id })
+          .from(schema.partyIdentifiers)
+          .where(
+            and(
+              eq(schema.partyIdentifiers.businessId, scope.businessId),
+              eq(schema.partyIdentifiers.value, business.customerPhone),
+            ),
+          );
+        const id = randomUUID();
+        await scope.tx.insert(schema.turns).values({
+          id,
+          businessId: scope.businessId,
+          conversationId: conversation!.conversationId,
+          direction: 'inbound',
+          channel: 'whatsapp',
+          partyIdentifierId: identifier!.id,
+          jobId,
+          occurredAt: new Date(now().getTime() - 30 * 24 * 3_600_000),
+          body: 'Can you fix this?',
+          status: 'received',
+          retentionClass: 'conversation',
+        });
+        await appendEvent(scope, {
+          type: 'turn.recorded',
+          actor: systemActor('e2e-cancel'),
+          subjectId: id,
+          payload: {
+            conversationId: conversation!.conversationId,
+            direction: 'inbound',
+            channel: 'whatsapp',
+            jobId,
+          },
+          idempotencyKey: `e2e-heard:${id}`,
+        });
+      });
+      return Response.json({ ok: true });
     }
     // Every text the fake provider took for the customer's number, whatever it says: the homeowner's link text names no job.
     if (door === 'texts' && request.method === 'GET')

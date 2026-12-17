@@ -29,6 +29,9 @@ export function useQuoteView(
   const startedAt = useRef(Date.now());
   return useQuery({
     queryKey: QUOTE_QUERY_KEY,
+    // Each completed read is a new answer: sharing an equal object with the last read would hide it from
+    // the booked page's tap, which must drop a confirmation a fresh read no longer shows.
+    structuralSharing: false,
     queryFn: () => (queries.getQueryData(QUOTE_QUERY_KEY) === undefined ? client.open() : client.view()),
     retry: (failures, error) => !(error instanceof QuoteFailure && error.status >= 400) && failures < 2,
     refetchInterval: (query) =>

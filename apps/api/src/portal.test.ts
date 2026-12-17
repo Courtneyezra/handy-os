@@ -150,7 +150,11 @@ async function pay(token: string) {
 
 /** A quoted job of the seeded customer, led by its handyman, at the seeded home. */
 /** A message about this job that came in from a number on the customer's record, as the channel names it. */
-async function heardFrom(jobId: string, value: string, channel: 'whatsapp' | 'sms' | 'form' = 'whatsapp') {
+async function heardFrom(
+  jobId: string,
+  value: string,
+  channel: 'whatsapp' | 'sms' | 'form' | 'call' = 'whatsapp',
+) {
   await withBusiness(t.db, seeded.first, async (scope) => {
     const [original] = await scope.tx
       .select({ conversationId: schema.turns.conversationId })
@@ -579,6 +583,22 @@ describe('delivery of the private link', () => {
     }
   });
 
+  it('does not take a call turn as the job’s number, since the bridge fills it from the record; a text from the number does', async () => {
+    for (const channel of ['call', 'whatsapp'] as const) {
+      await reset();
+      const { token, jobId } = await quoted({ heard: false });
+      await pay(token);
+      await heardFrom(jobId, await customerNumber(), channel);
+      const answered = QuotePageView.parse(await (await post(quotePath('portal', token))).json());
+      expect(answered.portal).toEqual(
+        channel === 'call'
+          ? { state: 'offer', delivery: 'no_number', joined: true }
+          : { state: 'kept', delivery: 'sent', joined: true },
+      );
+      expect(sentToHer()).toHaveLength(channel === 'call' ? 0 : 1);
+    }
+  });
+
   it('sends nothing when the job was messaged from two of the customer’s numbers, since neither is certain', async () => {
     const { token, jobId } = await quoted({ heard: false });
     await pay(token);
@@ -627,12 +647,15 @@ describe('delivery of the private link', () => {
     for (const channel of ['whatsapp', 'sms'] as const) providers.messaging.loseNext(channel, number);
     await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
     await Promise.all(sending);
-    const tried = providers.messaging.sent.length;
+    // The link in the lost text: the provider may have taken it, so it must open.
+    const attempt = providers.messaging.attempted.filter((each) => /\/landlord\//.test(each.body));
+    expect(attempt.length).toBeGreaterThan(0);
+    const lostLink = linkIn(attempt.at(-1)!.body);
+    const attempts = providers.messaging.attempted.length;
     await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
     await Promise.all(sending);
-    expect(providers.messaging.sent).toHaveLength(tried);
-    // The new link may be on its way, so the credential it carries is kept: restoring the old one would
-    // kill a link the customer may already hold.
+    expect(providers.messaging.attempted).toHaveLength(attempts);
+    expect((await post(LANDLORD_SESSION_API_PATH, { token: lostLink })).status).toBe(200);
     const held = await hashOf();
     expect(held).not.toBeNull();
     expect(held).not.toBe(before);

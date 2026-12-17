@@ -5,7 +5,7 @@
  * opens their own chat with the job named; they may leave. Invented people, Ofcom drama numbers.
  */
 import { API_ROUTES, LANDLORD_SESSION_API_PATH, type MyPortalView } from '@handy-os/contracts';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Router } from 'wouter';
@@ -204,7 +204,8 @@ describe('a homeowner’s private link', () => {
     expect(calls.filter((call) => call.path === photosPath)).toHaveLength(1);
   });
 
-  it('reads a job’s photos only once its card is on screen', async () => {
+  it('reads a job’s photos only once its card is on screen, renews them while it is, and stops when it leaves', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const watching: Array<(entries: Array<{ isIntersecting: boolean }>) => void> = [];
     vi.stubGlobal(
       'IntersectionObserver',
@@ -232,6 +233,14 @@ describe('a homeowner’s private link', () => {
     act(() => watching.forEach((callback) => callback([{ isIntersecting: true }])));
     expect(await screen.findAllByRole('img', { name: 'Finished work' })).toHaveLength(1);
     expect(calls.filter((call) => call.path === photosPath)).toHaveLength(1);
+    // Their addresses last ten minutes: on screen they are read again before then.
+    await vi.advanceTimersByTimeAsync(8 * 60_000 + 1_000);
+    await waitFor(() => expect(calls.filter((call) => call.path === photosPath)).toHaveLength(2));
+    // Off screen nothing is read, however long the page stays open.
+    act(() => watching.forEach((callback) => callback([{ isIntersecting: false }])));
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(calls.filter((call) => call.path === photosPath)).toHaveLength(2);
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 

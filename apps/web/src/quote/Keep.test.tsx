@@ -8,11 +8,13 @@ import '@testing-library/jest-dom/vitest';
 import '../test/dom';
 import type { QuotePageView } from '@handy-os/contracts';
 import { cleanup, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as analytics from '../analytics/analytics';
 import { QuoteFailure, type QuoteClient } from './api';
+import { useQuoteView } from './express/useQuoteView';
 import { GettingIn, KeepJob } from './Keep';
 
 afterEach(() => {
@@ -116,6 +118,32 @@ describe('what the page says of the text', () => {
     expect(screen.queryByText(/We have texted/)).not.toBeInTheDocument();
     rerender(<KeepJob view={booked()} client={asClient({ keepInPortal })} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('the page read through the quote query', () => {
+  it('drops a confirmed tap when a fresh read says the same offer again', async () => {
+    const keepInPortal = vi.fn().mockResolvedValue(booked({ portal: { state: 'kept', delivery: 'sent' } }));
+    const client = asClient({
+      open: vi.fn().mockResolvedValue(booked({ portal: { state: 'offer' } })),
+      view: vi.fn().mockImplementation(async () => booked({ portal: { state: 'offer' } })),
+      keepInPortal,
+    });
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Page() {
+      const read = useQuoteView(client, null);
+      return read.data ? <KeepJob view={read.data} client={client} /> : null;
+    }
+    render(
+      <QueryClientProvider client={queries}>
+        <Page />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep this job' }));
+    expect(await screen.findByRole('heading', { name: 'Kept in Your homes' })).toBeInTheDocument();
+    await queries.refetchQueries({ queryKey: ['quote'] });
+    expect(await screen.findByRole('button', { name: 'Keep this job' })).toBeInTheDocument();
+    expect(screen.queryByText(/We have texted/)).not.toBeInTheDocument();
   });
 });
 
