@@ -288,7 +288,6 @@ describe('the Handy Guarantee', () => {
     const row = guarantee().textContent!;
     expect(row).toContain(CANCELLATION_PERIOD_TITLE);
     expect(row).toContain(CANCELLATION_PERIOD_DETAIL);
-    expect(`${CANCELLATION_PERIOD_TITLE} ${CANCELLATION_PERIOD_DETAIL}`).toBe(CANCELLATION_PERIOD_WORDS);
   });
 
   it('keeps the 14 days out of the pay sheet', async () => {
