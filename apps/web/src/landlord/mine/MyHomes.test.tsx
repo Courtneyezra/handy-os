@@ -6,7 +6,7 @@
  * and leaving. Who may read what is the API's, proved there.
  * Everyone here is invented, on Ofcom's drama numbers.
  */
-import type { MyHome, MyLandlordView, MyPlan, MyRepair, MyVisit } from '@handy-os/contracts';
+import type { MyHome, MyLandlordView, MyPlan, MyRepair, MyRepairDetail, MyVisit } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -240,14 +240,14 @@ describe('where a landlord’s confirmed repair stands', () => {
     confirmed: true,
     invoicePence: 15500,
   };
-  async function open(repair: MyRepair) {
+  async function open(repair: MyRepair, invoice: MyRepairDetail['invoice'] = null) {
     renderApp({
       at: `/my-homes/repairs/${repair.jobId}`,
       answers: {
         ...base,
         ...answer(
           'myRepair',
-          { repair, whatsapp: null, messages: [], messagesHeld: null, photos: [], invoice: null },
+          { repair, whatsapp: null, messages: [], messagesHeld: null, photos: [], invoice },
           { jobId: repair.jobId },
         ),
       },
@@ -302,8 +302,16 @@ describe('where a landlord’s confirmed repair stands', () => {
   });
 
   it('shows a done repair that is paid as Paid, with no Pay button', async () => {
-    await open({ ...finished, state: 'done', step: 'done' });
+    await open(
+      { ...finished, state: 'done', step: 'done' },
+      { number: 12, totalPence: 15500, url: 'https://files.example.invalid/invoice-12.pdf' },
+    );
     expect(screen.getByText('Paid')).toBeVisible();
+    expect(screen.getByText('Invoice 12, £155')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Download the invoice' })).toHaveAttribute(
+      'href',
+      'https://files.example.invalid/invoice-12.pdf',
+    );
     expect(screen.queryByRole('link', { name: /^Pay / })).toBeNull();
   });
 });

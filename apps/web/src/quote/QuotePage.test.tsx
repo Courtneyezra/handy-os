@@ -1141,14 +1141,18 @@ describe('the customer’s quote', () => {
     expect(harness.confirmations).toEqual([{ verdict: 'happy' }]);
   });
 
-  it('says a confirm is being checked, with no second confirm but a way to report a problem', async () => {
-    renderQuote([
-      booked({
-        visit: 'done',
-        photos: [{ label: 'Finished work' }],
-        completion: { customerSigned: true, verdict: 'happy', status: 'failed' },
-      }),
-    ]);
+  const landlordOf = {
+    savedCard: null,
+    limitPence: 0,
+    withinLimit: true,
+    tenantDays: [],
+    bookedUnderLimit: false,
+  } as View['landlord'];
+  const finishedFor = (over: Partial<View>) =>
+    booked({ visit: 'done', photos: [{ label: 'Finished work' }], landlord: landlordOf, ...over });
+
+  it('says a landlord’s confirm is being checked, with no second confirm but a way to report a problem', async () => {
+    renderQuote([finishedFor({ completion: { customerSigned: true, verdict: 'happy', status: 'failed' } })]);
     expect(await screen.findByText(/You confirmed it\. Handy is checking it\./)).toBeVisible();
     expect(screen.getByRole('heading', { name: /^Work finished/ })).toBeVisible();
     expect(screen.queryByRole('heading', { name: /All done/ })).toBeNull();
@@ -1156,44 +1160,58 @@ describe('the customer’s quote', () => {
     expect(screen.getByRole('button', { name: 'Ask Ben to help' })).toBeVisible();
   });
 
-  it('says a dispute asked Handy to look at it, and still takes a confirm of the corrected work', async () => {
+  it('says a landlord’s dispute asked Handy to look at it, and takes the corrected work or another reasoned dispute', async () => {
     const harness = renderQuote([
-      booked({
-        visit: 'done',
-        photos: [{ label: 'Finished work' }],
-        completion: { customerSigned: true, verdict: 'not_happy', status: 'failed' },
-      }),
+      finishedFor({ completion: { customerSigned: true, verdict: 'not_happy', status: 'failed' } }),
     ]);
     expect(await screen.findByText(/You asked Handy to look at it\./)).toBeVisible();
     expect(screen.queryByText(/You confirmed it/)).toBeNull();
+    await userEvent.type(screen.getByLabelText('Something needs attention'), 'Still rattles');
+    await userEvent.click(screen.getByRole('button', { name: 'Ask Ben to help' }));
+    expect(harness.confirmations).toEqual([{ verdict: 'not_happy', reason: 'Still rattles' }]);
     await userEvent.click(screen.getByRole('button', { name: 'I confirm the work is complete' }));
-    expect(harness.confirmations).toEqual([{ verdict: 'happy' }]);
+    expect(harness.confirmations.at(-1)).toEqual({ verdict: 'happy' });
   });
 
-  it('says Paid in full on a landlord’s paid job and keeps the homeowner’s wording', async () => {
-    const paid = {
-      days: ['2026-10-07'],
-      slot: 'am' as const,
-      paidPence: 15500,
-      balancePence: 0,
-      invoiceUrl: 'https://api.example.invalid/invoice.pdf',
-    };
+  it('leaves a homeowner’s sign-off as it was after they have signed', async () => {
     renderQuote([
       booked({
         visit: 'done',
         photos: [{ label: 'Finished work' }],
-        booking: paid,
-        landlord: {
-          savedCard: null,
-          limitPence: 0,
-          withinLimit: true,
-          tenantDays: [],
-          bookedUnderLimit: false,
-        } as View['landlord'],
+        completion: { customerSigned: true, verdict: 'happy', status: 'failed' },
+      }),
+    ]);
+    expect(await screen.findByRole('heading', { name: /^All done/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'I confirm the work is complete' })).toBeVisible();
+    expect(screen.getByText(/Ben is checking an issue/)).toBeVisible();
+  });
+
+  const settled = { days: ['2026-10-07'], slot: 'am' as const, paidPence: 15500, balancePence: 0 };
+
+  it('says Paid in full with the invoice on a landlord’s job once the check passed', async () => {
+    renderQuote([
+      finishedFor({
+        completion: { customerSigned: true, verdict: 'happy', status: 'passed' },
+        booking: { ...settled, invoiceUrl: 'https://api.example.invalid/invoice.pdf' },
       }),
     ]);
     expect(await screen.findByText('Paid in full.')).toBeVisible();
-    expect(screen.queryByText('Nothing left to pay.')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Your invoice (PDF)' })).toHaveAttribute(
+      'href',
+      'https://api.example.invalid/invoice.pdf',
+    );
+    expect(screen.queryByRole('link', { name: /Pay the £/ })).toBeNull();
+  });
+
+  it('does not say Paid in full while a prepaid landlord’s sign-off is still held', async () => {
+    renderQuote([
+      finishedFor({
+        completion: { customerSigned: true, verdict: 'happy', status: 'failed' },
+        booking: { ...settled, invoiceUrl: null },
+      }),
+    ]);
+    expect(await screen.findByText('Nothing left to pay.')).toBeVisible();
+    expect(screen.queryByText('Paid in full.')).toBeNull();
   });
 
   it('shows configured insurance proof and omits it when the business has not set it', async () => {

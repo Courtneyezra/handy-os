@@ -1014,11 +1014,15 @@ function JobDone({
       }),
     onSuccess: onChanged,
   });
+  // Only a landlord's page says where a confirm stands once given; a homeowner's keeps its own flow.
+  const answered = Boolean(view.landlord && view.completion?.customerSigned);
   const canPay = photos.length > 0 && booking.balancePence > 0 && Boolean(booking.balancePayUrl);
   return (
     <section aria-label="The finished work" className="hs-stack">
       <h2>
-        {view.completion && view.completion.status !== 'passed' ? 'Work finished' : 'All done'}
+        {view.landlord && view.completion && view.completion.status !== 'passed'
+          ? 'Work finished'
+          : 'All done'}
         {view.customerFirstName ? `, ${view.customerFirstName}` : ''}
       </h2>
       {photos.length === 0 ? (
@@ -1045,7 +1049,7 @@ function JobDone({
       />
       {view.completion && view.completion.status !== 'passed' && client.confirmCompletion && (
         <div className="hs-stack" aria-label="Confirm the completed work">
-          {view.completion.customerSigned ? (
+          {answered ? (
             <p role="status">
               {view.completion.verdict === 'not_happy'
                 ? 'You asked Handy to look at it. Once it is put right, confirm the corrected work here.'
@@ -1057,32 +1061,33 @@ function JobDone({
             </p>
           )}
           {/* A confirm already given is not asked for again; corrected work after a dispute is. */}
-          {!(view.completion.customerSigned && view.completion.verdict === 'happy') && (
+          {!(answered && view.completion.verdict === 'happy') && (
             <Button variant="hy" busy={signOff.isPending} onClick={() => signOff.mutate('happy')}>
               I confirm the work is complete
             </Button>
           )}
-          {!(view.completion.customerSigned && view.completion.verdict === 'not_happy') && (
-            <>
-              <label>
-                Something needs attention
-                <textarea
-                  className="hs-field"
-                  value={completionReason}
-                  onChange={(event) => setCompletionReason(event.target.value)}
-                />
-              </label>
-              <Button
-                variant="line"
-                disabled={!completionReason.trim() || signOff.isPending}
-                onClick={() => signOff.mutate('not_happy')}
-              >
-                Ask Ben to help
-              </Button>
-            </>
-          )}
+          <label>
+            Something needs attention
+            <textarea
+              className="hs-field"
+              value={completionReason}
+              onChange={(event) => setCompletionReason(event.target.value)}
+            />
+          </label>
+          <Button
+            variant="line"
+            disabled={!completionReason.trim() || signOff.isPending}
+            onClick={() => signOff.mutate('not_happy')}
+          >
+            Ask Ben to help
+          </Button>
           {signOff.isError && <p role="alert">Your confirmation could not be recorded. Try again.</p>}
         </div>
+      )}
+      {view.completion?.status === 'failed' && !answered && (
+        <p role="status">
+          Ben is checking an issue with the completed work. Your invoice will follow once it is resolved.
+        </p>
       )}
       {canPay && (
         <a href={booking.balancePayUrl!} className="hs-btn hs-btn-hy hs-grow">
@@ -1095,7 +1100,11 @@ function JobDone({
           {view.business.whatsapp ? ' Message us if you have a question.' : ''}
         </p>
       )}
-      {booking.balancePence === 0 && <p>{view.landlord ? 'Paid in full.' : 'Nothing left to pay.'}</p>}
+      {booking.balancePence === 0 && (
+        <p>
+          {view.landlord && view.completion?.status === 'passed' ? 'Paid in full.' : 'Nothing left to pay.'}
+        </p>
+      )}
       {booking.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
       {thanks ? (
         <p role="status">{thanks}</p>

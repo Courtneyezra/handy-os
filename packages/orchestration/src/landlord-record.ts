@@ -155,7 +155,12 @@ export async function repairOf(
   const onHold = signed && !passed;
   // A recorded check decides; a finished stage alone stands only for a job with no completion record.
   const done = completion ? passed : FINISHED.includes(job.stage);
-  const toConfirm = !done && !onHold && !!completion && !job.closedAt;
+  // An older closed job whose check still awaits her answer can be confirmed all the same.
+  const toConfirm =
+    !done &&
+    !onHold &&
+    !!completion &&
+    (!job.closedAt || completion.validationStatus === 'awaiting_customer');
   const unpaid = !done && !onHold && !toConfirm && UNPAID.includes(job.stage);
   const signOff: MyRepair['signOff'] = !onHold
     ? 'none'

@@ -1191,6 +1191,25 @@ describe("where a landlord's confirmed repair stands", () => {
     expect((await myRepair(id)).invoice).toMatchObject({ totalPence: invoice.totalGrossPence });
   });
 
+  it('still asks for the confirm on an older closed job whose check awaits the landlord', async () => {
+    const id = await finishedByHandyman();
+    await scoped(async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ closedAt: new Date() })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, id)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: id,
+        payload: { scopeVersion: 4 },
+        idempotencyKey: `landlord-page:closed:${id}`,
+        jobId: id,
+      });
+    });
+    expect(await repairOnPage(id)).toMatchObject({ toConfirm: true, state: 'needs_yes', signOff: 'none' });
+  });
+
   it('does not call a held repair done because its job stage reads done, while the check has not passed', async () => {
     const id = await finishedByHandyman();
     await holdWithAnotherCard(id);

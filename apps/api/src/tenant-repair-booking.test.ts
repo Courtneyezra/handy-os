@@ -60,6 +60,7 @@ import {
   setPlanLimits,
   type PaymentProvider,
 } from '@handy-os/money';
+import { raiseException, resolveException } from '@handy-os/desk';
 import { joinedPlan } from '@handy-os/money/testing';
 import {
   approveWithSavedCard,
@@ -72,6 +73,7 @@ import {
   memoryObjectStore,
   prepareJobFile,
   reportProgress,
+  revalidateCustomerCompletion,
   sendLandlordBookedNotice,
   sendLandlordFinishedNotice,
   sendTenantPickLink,
@@ -1764,5 +1766,124 @@ describe('a paid tenant’s repair Ben cancels before the visit', () => {
       "We're sorry: we have had to cancel the visit for Test job on Monday 14 December.",
     );
     expect(sentTo('+447700900922').filter((body) => MONEY_OR_LINK.test(body))).toEqual([]);
+  });
+});
+
+describe("where a landlord's confirmed repair stands, on the quote page and in Your homes", () => {
+  const homeOf = async (repair: { landlordPartyId: string; jobId: string }) =>
+    (await scoped((scope) =>
+      myRepair(
+        scope,
+        repair.landlordPartyId,
+        repair.jobId,
+        photos,
+        'https://api.example.invalid/',
+        new Date(),
+      ),
+    ))!;
+
+  /** A repair the landlord has paid the deposit on and the handyman has finished. */
+  async function finishedRepair(landlordPhone: string, tenantPhone: string, day: string, street: number) {
+    vi.setSystemTime(NOW);
+    const repair = await aPricedRepair(
+      { landlordPhone, tenantPhone, address: `${street} Test Road, Beeston, NG9 2AB` },
+      [{ day, slot: 'am' }],
+    );
+    await post('open', {}, repair.token);
+    await payFor(repair.token, day, 'am');
+    vi.setSystemTime(new Date(`${day}T10:00:00Z`));
+    await finishTheVisit(repair.jobId);
+    return repair;
+  }
+
+  it('is not done while another card holds the confirm, and is done once that card clears', async () => {
+    const repair = await finishedRepair('+447700900851', '+447700900852', '2026-12-17', 141);
+    expect((await homeOf(repair)).repair).toMatchObject({ toConfirm: true, signOff: 'none' });
+    await scoped((scope) =>
+      raiseException(scope, {
+        kind: 'held',
+        reason: 'test_issue',
+        key: `test_issue:${repair.jobId}`,
+        context: {},
+        jobId: repair.jobId,
+        by: BY,
+      }),
+    );
+
+    const confirmed = await post('completion', { verdict: 'happy' }, repair.token);
+    expect(confirmed.status).toBe(200);
+    expect(QuotePageView.parse(await confirmed.json()).completion).toMatchObject({
+      status: 'failed',
+      customerSigned: true,
+      verdict: 'happy',
+    });
+    expect((await pageOf(repair.token)).booking?.balancePayUrl).toBeNull();
+    const held = (await homeOf(repair)).repair;
+    expect(held).toMatchObject({
+      state: 'booked',
+      signOff: 'checking',
+      toConfirm: false,
+      invoicePence: null,
+    });
+
+    await scoped((scope) =>
+      resolveException(scope, { key: `test_issue:${repair.jobId}`, resolution: 'cleared', by: BY }),
+    );
+    await revalidateCustomerCompletion(t.db, business, repair.jobId, photos);
+    expect((await pageOf(repair.token)).completion).toMatchObject({ status: 'passed' });
+    expect((await homeOf(repair)).repair).toMatchObject({ state: 'done', signOff: 'none' });
+  });
+
+  it('reads a dispute as asked, then a confirm of the corrected work shows what is owed with its link, then Paid', async () => {
+    const repair = await finishedRepair('+447700900853', '+447700900854', '2026-12-22', 143);
+    expect((await post('completion', { verdict: 'not_happy' }, repair.token)).status).toBeGreaterThanOrEqual(
+      400,
+    );
+    expect((await homeOf(repair)).repair).toMatchObject({ toConfirm: true, signOff: 'none' });
+
+    const disputed = await post(
+      'completion',
+      { verdict: 'not_happy', reason: 'The fan still rattles.' },
+      repair.token,
+    );
+    expect(disputed.status).toBe(200);
+    expect((await pageOf(repair.token)).completion).toMatchObject({
+      customerSigned: true,
+      verdict: 'not_happy',
+    });
+    expect((await homeOf(repair)).repair).toMatchObject({
+      signOff: 'asked',
+      confirmed: false,
+      state: 'booked',
+    });
+
+    expect((await post('completion', { verdict: 'happy' }, repair.token)).status).toBe(200);
+    const owing = await pageOf(repair.token);
+    expect(owing.completion).toMatchObject({ status: 'passed' });
+    expect(owing.booking?.balancePence).toBeGreaterThan(0);
+    expect(owing.booking?.balancePayUrl).toBeTruthy();
+    expect((await homeOf(repair)).repair).toMatchObject({
+      state: 'done',
+      signOff: 'none',
+      owedPence: owing.booking!.balancePence,
+      payUrl: owing.booking!.balancePayUrl,
+    });
+
+    const reference = owing.booking!.balancePayUrl!.split('/').at(-1)!;
+    payments.settlePayment(reference, new Date());
+    const delivery = payments.webhookFor(reference, SECRET, new Date());
+    const received = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
+      method: 'POST',
+      body: delivery.rawBody,
+      headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+    });
+    expect(received.status).toBe(200);
+    const settled = await pageOf(repair.token);
+    expect(settled.booking).toMatchObject({ balancePence: 0 });
+    expect(settled.booking?.invoiceUrl).toBeTruthy();
+    const home = await homeOf(repair);
+    expect(home.repair).toMatchObject({ state: 'done', owedPence: 0, payUrl: null });
+    expect(home.repair.invoicePence).toBeGreaterThan(0);
+    expect(home.invoice).toMatchObject({ totalPence: home.repair.invoicePence });
   });
 });
