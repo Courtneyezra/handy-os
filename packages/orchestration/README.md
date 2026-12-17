@@ -71,6 +71,16 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   repost. Checkout no longer asks for it: an older page's tick still arrives as version 1; otherwise it
   is a yes given after paying, for any eligible visit. The one writer of the request is `recordEarlyStartRequest` (`early-start.ts`): the exact words its caller showed (required), version 3, the time and how it came, with its event on the booking and the claim. A yes already on a row stays as first said (an older page's tick stays version 1), and the job is locked while it is written.
   Proved by the picks journeys ("a paid instant job keeps its day").
+- **The ask at the door** (`src/door-yes.ts`): when the handyman taps I'm here on a visit that needs the
+  customer's early-start yes (`needsEarlyStartYes`, read from the job's paid checkout) and has none,
+  `reportProgress` records no arrival. The customer is sent the Yes message once (`early_start_door_v1`,
+  or the same words by text), his app says to wait for her (`waitingForYes`, `earlyStartWaitWords`), and a
+  `job.early_start_door_wait` job falls due after `EARLY_START_DOOR_WAIT_MINUTES`. If the yes
+  (`recordEarlyStartRequest`) has not landed and he is still waiting, Ben has an `early_start_unanswered`
+  held card: move the visit past the 14 days, or cancel it from its page, which refunds everything
+  (`jobCancel` takes a job held at the door although its stage moved when he set off). A landlord's or
+  manager's job, a tenant's repair a landlord pays for, a visit after the 14th day and a job with no paid
+  checkout are never held. The tap that records her yes is the confirmation part's.
 - **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
   open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from
   every eligible handyman's where nobody leads the job, at the price already paid, and clears the card.

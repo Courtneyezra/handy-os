@@ -411,6 +411,12 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({ jobId: id, reason: z.enum(['date_clash', 'booking_change']), subjectId: id }),
   },
   /**
+   * The handyman has waited at the door for the customer's early-start yes
+   * (`EARLY_START_DOOR_WAIT_MINUTES`): if it still has not come and he has not started, Ben has the
+   * card to move the visit past the 14 days or cancel it.
+   */
+  'job.early_start_door_wait': { payload: z.strictObject({ jobId: id, bookingId: id }) },
+  /**
    * His handyman is running late: the customer of `jobId` is told the new arrival time or, where the
    * visit no longer fits his hours, is sent the date picker with no fee. `shiftMinutes` is how far
    * the arrival window they were sold moves. Nothing is sent once he has made a later report that

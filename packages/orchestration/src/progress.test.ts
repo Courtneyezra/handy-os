@@ -14,8 +14,12 @@ import {
   type FakeProviders,
 } from '@handy-os/comms/testing';
 import {
+  CANCELLATION_PERIOD_WORDS,
+  earlyStartWaitWords,
+  EARLY_START_DOOR_WAIT_MINUTES,
   queueMaxAttempts,
   systemActor,
+  type ArrivalTold,
   type QueueJobPayload,
   type RunningLateMinutes,
 } from '@handy-os/contracts';
@@ -49,6 +53,8 @@ import {
   setTypedDay,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
+import { doorYesWait, earlyStartYesNeeded, recordEarlyStartRequest, runDoorWait } from './index';
+import { jobCancelState } from './job-cancel';
 import {
   acceptExtraWork,
   answeredExtraWork,
@@ -1836,5 +1842,185 @@ describe('running late', () => {
     await confirmMonday('2027-08-09', '19:00');
     const { morning } = await twoVisits(day);
     expect(await late(morning, 120)).toEqual({ told: 2, toMove: 0 });
+  });
+});
+
+/**
+ * The ask at the door (HAO-1290, part door-yes of HAO-1285): I'm here on a visit inside the 14 days
+ * with no early-start yes holds the start and asks the customer once; with a yes nothing changes; a
+ * landlord's visit is never held (the tenant opens the door).
+ */
+describe('the ask at the door', () => {
+  const PAID_ON = new Date('2026-12-30T10:00:00Z');
+
+  /** A paid checkout as settling one leaves it; the payment machinery is money's and has its own tests. */
+  async function paidCheckout(jobId: string, versionId: string, arrival: ArrivalTold, paidAt = PAID_ON) {
+    await t.admin(`set session_replication_role = replica`);
+    try {
+      await t.admin(
+        `insert into checkouts (id, business_id, job_id, quote_version_id, payment_option, lines, terms,
+           amount_pence, arrival, expires_at, status, invoice_id, payment_id, paid_at)
+         values ($1, $2, $3, $4, 'deposit_then_balance', '[]'::jsonb, '{}'::jsonb, 1000, $5::jsonb, $6,
+           'paid', $7, $8, $9)`,
+        [
+          randomUUID(),
+          seeded.first.businessId,
+          jobId,
+          versionId,
+          JSON.stringify(arrival),
+          paidAt.toISOString(),
+          randomUUID(),
+          randomUUID(),
+          paidAt.toISOString(),
+        ],
+      );
+    } finally {
+      await t.admin(`set session_replication_role = origin`);
+    }
+  }
+
+  const doorAsks = () =>
+    providers.messaging.sent.filter((message) => message.body.includes('has arrived for your booking'));
+  const waits = (jobId: string) =>
+    t.admin(
+      `select run_at from queue.jobs where type = 'job.early_start_door_wait' and payload->>'jobId' = $1`,
+      [jobId],
+    );
+
+  /** Booked inside the 14 days of PAID_ON, with no time picked: the customer is asked at the door. */
+  async function askedVisit(day: string, paidAt = PAID_ON) {
+    const { jobId, versionId } = await quotedJob();
+    const bookingId = await book(jobId, day, 'am', 90);
+    await paidCheckout(jobId, versionId, { kind: 'part' }, paidAt);
+    return { jobId, bookingId };
+  }
+
+  it('holds his start, asks the customer once, and tells him to wait for her yes', async () => {
+    const before = doorAsks().length;
+    const { jobId, bookingId } = await askedVisit('2027-01-04');
+    await progress(jobId, 'on_my_way');
+
+    const held = await progress(jobId, 'arrived');
+    expect(held).toEqual({
+      step: 'on_my_way',
+      waitingForYes: true,
+      words: earlyStartWaitWords('Test'),
+    });
+    expect(doorAsks()).toHaveLength(before + 1);
+    expect(doorAsks().at(-1)).toMatchObject({
+      to: seeded.first.customerPhone,
+      body: expect.stringContaining(CANCELLATION_PERIOD_WORDS),
+    });
+    const [job] = await t.admin<{ progress_step: string }>(`select progress_step from jobs where id = $1`, [
+      jobId,
+    ]);
+    expect(job?.progress_step).toBe('on_my_way');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      expect(await doorYesWait(scope, jobId)).toEqual({ customerFirstName: expect.any(String) });
+    });
+
+    // The same tap again asks nobody twice and queues no second wait.
+    await progress(jobId, 'arrived');
+    expect(doorAsks()).toHaveLength(before + 1);
+    const queued = await waits(jobId);
+    expect(queued).toHaveLength(1);
+    expect(new Date(String(queued[0]?.run_at)).getTime()).toBe(
+      NOW.getTime() + EARLY_START_DOOR_WAIT_MINUTES * 60_000,
+    );
+    expect(bookingId).toBeTruthy();
+  });
+
+  it('lets him start once her yes is on record, and asks nothing', async () => {
+    const before = doorAsks().length;
+    const { jobId } = await askedVisit('2027-01-11');
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordEarlyStartRequest(
+        scope,
+        { jobId, how: 'message', wording: 'Yes, start as booked', by: TEST },
+        NOW,
+      ),
+    );
+    await progress(jobId, 'on_my_way');
+    const there = await progress(jobId, 'arrived');
+    expect(there).toEqual({ step: 'arrived', words: 'Test Handyman has arrived.' });
+    expect(doorAsks()).toHaveLength(before);
+    expect(await waits(jobId)).toHaveLength(0);
+  });
+
+  it('does not hold a visit after the 14th day, or one sold with no early start to ask for', async () => {
+    // Paid 30 Dec: the 14th day is 13 Jan, so 18 Jan is outside it.
+    const { jobId, versionId } = await quotedJob();
+    await book(jobId, '2027-01-18', 'am', 90);
+    await paidCheckout(jobId, versionId, { kind: 'part' });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      expect(await earlyStartYesNeeded(scope, jobId)).toBeNull();
+    });
+    // No paid checkout: nothing says when the 14 days began.
+    const unpaid = await quotedJob();
+    await book(unpaid.jobId, '2027-01-25', 'am', 90);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      expect(await earlyStartYesNeeded(scope, unpaid.jobId)).toBeNull();
+    });
+  });
+
+  it('never holds a landlord at a home they let: the tenant opens the door', async () => {
+    const landlord = await withBusiness(t.db, seeded.first, async (scope) => {
+      const by = TEST;
+      const owner = await addLandlord(scope, {
+        by,
+        createdFrom: 'staff',
+        name: 'Robin Example',
+        phone: '+441632960871',
+        kind: 'landlord',
+      });
+      const home = await addHome(scope, {
+        by,
+        createdFrom: 'staff',
+        landlordId: owner.landlordId,
+        address: '14 Test Road, Beeston, NG9 2AB',
+        tenants: [{ name: 'Sam Example', phone: '+441632960872' }],
+      });
+      return { partyId: owner.partyId, propertyId: home.propertyId };
+    });
+    const business: SeededBusiness = {
+      ...seeded.first,
+      propertyId: landlord.propertyId,
+      parties: { ...seeded.first.parties, customer: landlord.partyId },
+    };
+    const { jobId, versionId } = await quotedJob(business);
+    await book(jobId, '2027-01-04', 'pm', 90);
+    await paidCheckout(jobId, versionId, { kind: 'day' });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      expect(await earlyStartYesNeeded(scope, jobId)).toBeNull();
+    });
+  });
+
+  it('gives Ben the card when the wait ends with no yes, and lets him cancel a job it holds', async () => {
+    const { jobId, bookingId } = await askedVisit('2027-02-01', new Date('2027-01-20T10:00:00Z'));
+    await progress(jobId, 'on_my_way');
+    await progress(jobId, 'arrived');
+    const work = { jobId, bookingId };
+    const open = () =>
+      t.admin(`select reason from exceptions where job_id = $1 and kind = 'held' and resolved_at is null`, [
+        jobId,
+      ]);
+
+    expect(await withBusiness(t.db, seeded.first, (scope) => jobCancelState(scope, jobId))).toBeNull();
+    const later = new Date(NOW.getTime() + EARLY_START_DOOR_WAIT_MINUTES * 60_000);
+    expect(await runDoorWait(t.db, seeded.first, work, later)).toBe('raised');
+    expect(await open()).toEqual([{ reason: 'early_start_unanswered' }]);
+    expect(await withBusiness(t.db, seeded.first, (scope) => jobCancelState(scope, jobId))).not.toBeNull();
+
+    // Her yes lands after the card went up: his next tap starts, and the card closes.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordEarlyStartRequest(
+        scope,
+        { jobId, how: 'door', wording: 'Yes, start as booked', by: TEST },
+        later,
+      ),
+    );
+    await progress(jobId, 'arrived');
+    expect(await open()).toEqual([]);
+    expect(await runDoorWait(t.db, seeded.first, work, later)).toBe('nothing_to_raise');
   });
 });

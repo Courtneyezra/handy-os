@@ -758,6 +758,15 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ step: z.enum(['on_my_way', 'arrived']) }),
   },
   /**
+   * The handyman tapped I'm here on a visit that needs the customer's early-start yes and has none:
+   * she was asked at the door and the start is held until she says yes.
+   */
+  'job.early_start_door_asked': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ bookingId: z.uuid() }),
+  },
+  /**
    * He said he is running late. `round` counts his reports that day: a customer is told once for
    * each, and a later report replaces what an earlier one has not yet sent. `later` is how many
    * visits after this one that day it reaches.

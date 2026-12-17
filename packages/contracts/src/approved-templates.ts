@@ -1,3 +1,4 @@
+import { CANCELLATION_PERIOD_WORDS } from './api';
 import { LANDLORD_NOTICE_COPY } from './landlord-notice-templates';
 /** Approved Twilio Content API text templates, verified 8 October 2026.
  * Business settings override ContentSids; sample personal values are deliberately excluded.
@@ -320,6 +321,19 @@ export const SERVICE_BALANCE_ALARM_TEMPLATE = 'service_balance_alarm_v1';
  */
 export const WEEK_CONFIRM_TEMPLATE = 'week_confirm_v1';
 
+/**
+ * The proposed utility copy asking a customer for the early-start yes when the handyman has
+ * arrived and none is on record (`PROPOSED_TEMPLATES`): {{1}} her first name, {{2}} his. Its own
+ * template, apart from the booking confirmation's, so Meta files it as the service message it is.
+ */
+export const EARLY_START_DOOR_TEMPLATE = 'early_start_door_v1';
+
+/** The quick-reply button's words on the door ask: the words the customer's yes is given in. */
+export const EARLY_START_YES_BUTTON = 'Yes, start as booked';
+
+/** How long the handyman waits at the door for the yes before the desk is told (minutes). */
+export const EARLY_START_DOOR_WAIT_MINUTES = 15;
+
 /** A button that sends its own words back as the person's reply. */
 export interface TemplateQuickReplyButton {
   type: 'quick_reply';
@@ -375,6 +389,8 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   extra_work_ask_v1        a change or extra work on the booked job waits for the customer's answer
  *   pick_day_ask_v1          a paid customer with no day, whom Ben's own words cannot reach, picks one
  *   quote_reminder_day3_v1   marketing: the day-3 reminder of a quote nobody has booked
+ *   early_start_door_v1      the handyman is at the door and the customer has not yet asked us to start
+ *                            inside their 14 days: the one ask, with a Yes button
  *   week_confirm_v1          the weekly question to a handyman about his usual days, with a Yes button
  *   tenant_welcome_v1        a new tenant's welcome, saying their landlord sees their repair messages;
  *                            until it is approved the welcome waits, and nothing else is sent
@@ -413,6 +429,18 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: 'Hi {{1}}, good to speak just now about {{2}}. If there is anything else you need, reply to this message and we will pick it up from there.',
     category: 'utility',
     variables: { '1': 'name', '2': 'job' },
+  },
+  /**
+   * The handyman has arrived and the customer has not yet asked us to start inside their 14 days:
+   * {{1}} her first name, {{2}} his. The only ask at the door; the 14-day words are those of the
+   * quote page and the confirmation. Inside the window the same words go as free text, and by text
+   * they end as they do here: "Reply YES". Submitted to Meta through Twilio by the crew.
+   */
+  [EARLY_START_DOOR_TEMPLATE]: {
+    body: `Hi {{1}}, {{2}} has arrived for your booking. ${CANCELLATION_PERIOD_WORDS} Your visit falls inside those 14 days. Reply YES to ask us to start now.`,
+    category: 'utility',
+    variables: { '1': 'name', '2': 'handyman' },
+    buttons: [{ type: 'quick_reply', text: EARLY_START_YES_BUTTON, id: 'early_start_door' }],
   },
   [WEEK_CONFIRM_TEMPLATE]: {
     body: 'Hi {{1}}, are these still your usual working days? {{2}}. Tap Yes and customers can keep booking them. If any date is different, mark it at {{3}} first, then tap Yes.',

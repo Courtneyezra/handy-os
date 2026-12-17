@@ -794,6 +794,21 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
             'Mark it done once you have answered her',
           ],
         };
+      if (item.reason === 'early_start_unanswered')
+        return {
+          happened: (
+            <p>
+              The handyman has been at the door and the customer has not asked us to start inside her 14 days.
+              She was sent the Yes message when he arrived.
+            </p>
+          ),
+          stopped: 'He has not started: starting inside the 14 days needs her yes.',
+          options: [
+            'Ring her for the yes, then mark it done',
+            'Move the visit past the 14 days',
+            'Cancel the job from its page: everything she paid is refunded',
+          ],
+        };
       if (item.reason === 'date_clash')
         return {
           happened: <p>This job is booked on a day the handyman has since taken off.</p>,

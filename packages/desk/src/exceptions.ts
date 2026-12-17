@@ -1279,6 +1279,25 @@ export const raiseLateNoDay = (
   });
 
 /**
+ * A handyman has been at the door for the wait and the customer has not asked us to start inside
+ * her 14 days (`held`, reason `early_start_unanswered`): Ben moves the visit past them or cancels
+ * it, refunding everything. The work has not started.
+ */
+export const raiseEarlyStartUnanswered = (
+  scope: BusinessScope,
+  input: { jobId: string; bookingId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'early_start_unanswered',
+    context: {},
+    key: exceptionKey.earlyStartUnanswered(input.bookingId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
  * A late handyman cannot fit a home visit today (`late_visit`), or a tenant could not be told he is
  * late (`late_visit_untold`): Ben speaks to them. A visit is no job, so the card hangs off a
  * tenant's conversation, or the landlord's where nobody lives there.

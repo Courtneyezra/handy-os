@@ -4,6 +4,7 @@ import {
   BEN_MISSED_YOU_TEMPLATE,
   BOOKING_CONFIRMATION_TEMPLATE,
   BOOKING_REMINDER_TEMPLATE,
+  EARLY_START_DOOR_TEMPLATE,
   HANDYMAN_INVITATION_TEMPLATE,
   HOME_VISIT_BOOKED_WORDS,
   HOME_VISIT_LATE_NO_FIT_WORDS,
@@ -109,6 +110,11 @@ export const APPROVED_SMS_TEMPLATES = {
   booking_reminder: {
     sender: 'system.notification',
     matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[BOOKING_REMINDER_TEMPLATE]!.body, body),
+  },
+  /** The ask at the door for the early-start yes, in the words its WhatsApp template carries. */
+  early_start_door: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[EARLY_START_DOOR_TEMPLATE]!.body, body),
   },
   on_the_way: fixedSms('system.notification', /^.+ is on the way\.$/),
   arrived: fixedSms('system.notification', /^.+ has arrived\.$/),

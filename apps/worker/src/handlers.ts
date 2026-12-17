@@ -49,6 +49,7 @@ import {
   runAddressAsk,
   runAddressCheck,
   runDayMove,
+  runDoorWait,
   sendHomeVisitLateNotice,
   sendLateNotice,
   revalidateCustomerCompletion,
@@ -720,6 +721,9 @@ export function queueHandlers({
         ...(webBaseUrl ? { webBaseUrl } : {}),
         now,
       }),
+    // The handyman has waited at the door for the customer's early-start yes: Ben has the card if none came.
+    'job.early_start_door_wait': (work, now) =>
+      runDoorWait(db, { businessId: work.businessId }, work.payload, now),
     'booking.address_ask': async (work, now) => {
       const outcome = await runAddressAsk(db, { businessId: work.businessId }, work.payload, {
         gate: comms ?? (providers ? { providers } : null),

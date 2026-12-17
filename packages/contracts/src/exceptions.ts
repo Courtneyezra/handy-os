@@ -697,6 +697,8 @@ export const exceptionKey = {
   anomaly: (check: AnomalyCheck, jobId: string) => `anomaly:${check}:${jobId}`,
   /** A booking on a day the handyman's diary has since shut: one card per booking. */
   dateClash: (bookingId: string) => `date_clash:${bookingId}`,
+  /** A handyman at the door with no early-start yes after the wait: one card per booking. */
+  earlyStartUnanswered: (bookingId: string) => `early_start_unanswered:${bookingId}`,
   /** A visit a late handyman cannot fit and no picker can move: one card per booking and day. */
   lateNoDay: (bookingId: string, day: string) => `late_no_day:${bookingId}:${day}`,
   /** A home visit a late handyman cannot fit, or whose tenant could not be told: one card of each a day. */

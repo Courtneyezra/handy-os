@@ -3,7 +3,7 @@
  * A material he bought goes to Ben with what he paid and a receipt photo. Extra work found on site
  * is `./FoundWork`.
  */
-import { type JobReceiptResult, type JobSheet as Sheet } from '@handy-os/contracts';
+import { earlyStartWaitWords, type JobReceiptResult, type JobSheet as Sheet } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, ProgressBar } from '@handy-os/ui';
 import { useState } from 'react';
@@ -175,7 +175,11 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
           ))}
         </ul>
       )}
-      {progress.data && <p role="status">{progress.data.words}</p>}
+      {sheet.waitingForYes ? (
+        <p role="status">{earlyStartWaitWords(sheet.waitingForYes.customerFirstName)}</p>
+      ) : (
+        progress.data && <p role="status">{progress.data.words}</p>
+      )}
       {progress.isError && <p role="alert">That did not go through. She has not been told. Try again.</p>}
       {step === 'complete' ? (
         <p role="status">You have signed off. Waiting for the customer to confirm the work.</p>

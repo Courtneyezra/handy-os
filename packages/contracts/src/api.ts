@@ -833,6 +833,11 @@ export const JobSheet = z.object({
   ),
   /** The handyman's last tap, and the day he is booked. Omitted for a handyman who has only been offered the job. */
   progress: z.object({ step: z.enum(PROGRESS_STEPS), day: z.iso.date() }).optional(),
+  /**
+   * Set while the customer has been asked at the door for the yes to start inside her 14 days and
+   * has not given it: his app tells him to wait. `customerFirstName` is what it calls her.
+   */
+  waitingForYes: z.strictObject({ customerFirstName: z.string() }).optional(),
   /** Extra work nobody has answered. Shown to the handyman on the job with `progress`. */
   extraWork: JobSheetExtraWork.optional(),
   /** For the job's lead alone, once there is a quote the customer has agreed or been given. */
@@ -3187,6 +3192,10 @@ export const EARLY_START_REQUEST = {
  */
 export const EARLY_START_YES_VERSION = 3;
 
+/** What the handyman's app tells him while the customer has been asked at the door and has not said yes. */
+export const earlyStartWaitWords = (customerFirstName: string): string =>
+  `Wait for ${customerFirstName.trim() ? `${customerFirstName.trim()}'s` : "the customer's"} yes before you start.`;
+
 /**
  * Book and pay in one step: the date and the part of the day, and the deposit or all of it.
  *
@@ -4469,6 +4478,8 @@ export type ExtraWorkAnswerRequest = z.infer<typeof ExtraWorkAnswerRequest>;
 const ProgressResponse = z.object({
   step: z.enum(['on_my_way', 'arrived']),
   words: z.string(),
+  /** Set when I'm here was held: the customer has not yet asked us to start inside her 14 days. */
+  waitingForYes: z.boolean().optional(),
 });
 const CompleteResponse = z.object({ step: z.literal('complete'), words: z.string() });
 const RunningLateResponse = z.object({

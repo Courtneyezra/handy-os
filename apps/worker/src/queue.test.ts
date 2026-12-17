@@ -122,6 +122,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'booking.address_ask': note,
     'booking.address_check': note,
     'booking.late_notice': note,
+    'job.early_start_door_wait': note,
     'handyman.notify': note,
     'customer.handyman_assigned': note,
     'checkout.expire': note,

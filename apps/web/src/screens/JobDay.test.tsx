@@ -4,7 +4,7 @@
  * what Handy cannot tell, reads the changes, the time and his pay, and sends it. A receipt says which line of the job it is for, and the
  * screen says what became of it in his words.
  */
-import type { JobSheet as Sheet } from '@handy-os/contracts';
+import { earlyStartWaitWords, type JobSheet as Sheet } from '@handy-os/contracts';
 import { webcrypto } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -343,5 +343,29 @@ describe('a receipt on the day', () => {
     const again = await screen.findByRole('region', { name: 'On the day' });
     await addReceipt(again);
     expect(await within(again).findByRole('status')).toHaveTextContent('Receipt sent. Ben will check it.');
+  });
+});
+
+// HAO-1290: the customer's early-start yes is asked at the door, and he waits for it.
+describe('waiting for the customer’s early-start yes', () => {
+  const onTheWay = sheet({
+    job: job(1, { stage: 'in_progress', title: 'Re-grout the bathroom tiles' }),
+    progress: { step: 'on_my_way', day: '2026-12-30' },
+  });
+
+  it('tells him to wait for her yes after I’m here, and keeps saying it on a fresh read', async () => {
+    renderApp(at, {
+      ...base(),
+      ...answer('jobSheet', { ...onTheWay, waitingForYes: { customerFirstName: 'Sam' } }, { jobId: JOB_ID }),
+    });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    expect(within(day).getByRole('status')).toHaveTextContent(earlyStartWaitWords('Sam'));
+    expect(within(day).getByRole('button', { name: "I'm here" })).toBeEnabled();
+  });
+
+  it('says nothing of it while she has not been asked', async () => {
+    renderApp(at, { ...base(), ...answer('jobSheet', onTheWay, { jobId: JOB_ID }) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    expect(within(day).queryByText(/yes before you start/)).toBeNull();
   });
 });

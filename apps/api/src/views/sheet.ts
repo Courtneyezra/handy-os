@@ -35,6 +35,7 @@ import {
   supplierPartsFor,
   wordsToPutRight,
   type ObjectStore,
+  doorYesWait,
 } from '@handy-os/orchestration';
 import { refundedOnJob } from '@handy-os/desk';
 import { invoiceBalance, liveInvoiceId } from '@handy-os/money';
@@ -282,6 +283,8 @@ export async function jobSheet(
   const progress =
     viewer !== 'offered' && step && booked ? { step: step as ProgressStep, day: booked.day } : undefined;
 
+  const waitingForYes = viewer === 'assigned' ? await doorYesWait(scope, jobId) : null;
+
   const sheet: JobSheet = {
     job: record.card,
     viewer,
@@ -305,6 +308,7 @@ export async function jobSheet(
       }),
     ),
     ...(progress ? { progress } : {}),
+    ...(waitingForYes ? { waitingForYes } : {}),
     ...(extraVisits.length ? { extraVisits: extraVisits.map(({ days, slot }) => ({ days, slot })) } : {}),
     visit: showDoor
       ? {

@@ -81,6 +81,7 @@ import {
 } from '@handy-os/scheduling';
 import { and, desc, eq, getTableColumns, inArray, isNull, ne, isNotNull } from 'drizzle-orm';
 import { documentUploaded, type ObjectStore } from './storage';
+import { earlyStartYesNeeded, holdStartForYes, type HeldAtDoor } from './door-yes';
 
 const { assignments, documents, extraWork, jobCompletions, jobs, parties, quoteVersions, tasks } = schema;
 
@@ -112,6 +113,8 @@ export class JobCommandError extends Error {
 export interface ProgressResult {
   step: 'on_my_way' | 'arrived' | 'complete';
   words: string;
+  /** I'm here was held: the customer has not yet asked us to start inside her 14 days. */
+  waitingForYes?: true;
 }
 
 export interface ExtraWorkResult {
@@ -304,7 +307,12 @@ export async function reportProgress(
   input: { jobId: string; byPartyId: string; step: 'on_my_way' | 'arrived' },
   notices?: GateDeps | null,
 ): Promise<ProgressResult> {
-  const plan = await withBusiness(db, context, async (scope) => {
+  const plan = await withBusiness<{
+    words: string;
+    preparedThrough: Awaited<ReturnType<typeof customerInputSequence>>;
+    toPartyId: string;
+    held?: HeldAtDoor;
+  }>(db, context, async (scope) => {
     // The job before its booking, the order a date change takes them in: the other way round deadlocks.
     await lockJob(scope, input.jobId);
     const job = await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
@@ -325,6 +333,25 @@ export async function reportProgress(
     if (!notices) throw new JobCommandError('notices_not_configured');
     const actor = partyActor(input.byPartyId);
     const now = notices.now?.() ?? new Date();
+    if (input.step === 'arrived') {
+      // Work may not start inside the 14 days without her yes: ask her once and hold his start.
+      const needed = await earlyStartYesNeeded(scope, input.jobId);
+      if (needed) {
+        const held = await holdStartForYes(scope, { jobId: input.jobId, bookingId: needed.bookingId }, now);
+        return {
+          held,
+          words: held.words,
+          preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+          toPartyId: job.customerPartyId,
+        };
+      }
+      await resolveException(scope, {
+        key: exceptionKey.earlyStartUnanswered(job.bookingId),
+        resolution: 'cleared',
+        by: actor,
+        at: now,
+      });
+    }
     // He is setting off after all: a day the customer was asked to change for his lateness is kept.
     const booking = await lockedBooking(scope, job.bookingId);
     if (openMoveOf(booking)?.reason === 'running_late')
@@ -338,6 +365,10 @@ export async function reportProgress(
     };
   });
   if (!notices) throw new JobCommandError('notices_not_configured');
+  if (plan.held) {
+    await plan.held.send(db, context, notices);
+    return { step: 'on_my_way', words: plan.words, waitingForYes: true };
+  }
   await send(
     db,
     context,

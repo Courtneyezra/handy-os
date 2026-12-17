@@ -219,6 +219,7 @@ function heldLabel(item: Held): string {
         booking_change: 'Booking change',
         no_bookable_dates: 'No day to offer',
         late_start: 'Late start',
+        early_start_unanswered: 'No yes to start',
         booking_cancelled: 'Booking called off',
         paid_version_replaced: 'Paid on an old price',
         desk_model_unavailable: 'The desk is down',
@@ -1101,6 +1102,20 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         facts: [booked, withWhom],
         panels: job,
         rename: done(`${handyman} will still go`),
+      };
+    case 'early_start_unanswered':
+      return {
+        ...base,
+        decision: `${handyman} is waiting at the door for ${first}’s yes`,
+        facts: [booked, withWhom],
+        panels: (
+          <Said
+            title="What is needed"
+            words="Move the visit past the 14 days, or cancel it: the customer is refunded everything."
+          />
+        ),
+        way: item.job ? page('Open the job', `/desk/jobs/${item.job.jobId}`) : callThem,
+        rename: done(`${first} said yes`),
       };
     case 'late_no_day':
       return {

@@ -30,6 +30,7 @@ import {
   queueMaxAttempts,
   systemActor,
   VISIT_RUNNING_LATE_TEMPLATE,
+  EARLY_START_DOOR_TEMPLATE,
   type Actor,
   type ArrivalTold,
   type BOOKING_REMINDER_TEMPLATE,
@@ -301,6 +302,29 @@ export async function sendVisitNotice(
     // The tenant did not book it, so they hear that their landlord approved it. Once their window has
     // shut, the approved template says the booking alone.
     visit.tenantsRepair && template === BOOKING_CONFIRMATION_TEMPLATE ? tenantBookedWords(visit) : undefined,
+  );
+}
+
+/**
+ * The one ask at the door: the handyman has arrived and the customer has not asked us to start
+ * inside her 14 days. On WhatsApp as free text inside her window and as its own template once it
+ * has shut, else by text in the same words, which end "Reply YES".
+ */
+export async function sendEarlyStartDoorAsk(
+  db: Database,
+  context: BusinessContext,
+  visit: Visit,
+  idempotencyKey: string,
+  deps: GateDeps,
+): Promise<SendResult> {
+  return sendTemplated(
+    db,
+    context,
+    visit,
+    EARLY_START_DOOR_TEMPLATE,
+    { '1': visit.customerFirstName, '2': visit.handymanName },
+    idempotencyKey,
+    deps,
   );
 }
 
