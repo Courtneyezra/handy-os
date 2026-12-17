@@ -122,6 +122,7 @@ import {
   clearCallCardsOnPersonReply,
   raiseCommunicationRecovery,
   blockFinishedNotice,
+  isRepairJob,
   linkIsFor,
   linkNeedsReview,
   transferHeldBy,
@@ -146,7 +147,7 @@ import {
   type SenderKey,
 } from './sender-registry';
 
-const { assignments, events, jobs, parties, partyIdentifiers, settings, turns } = schema;
+const { assignments, events, jobs, parties, partyIdentifiers, quoteLinks, quotes, settings, turns } = schema;
 
 /**
  * Twilio's codes for "this recipient cannot be reached on WhatsApp": 63003 (no such WhatsApp
@@ -1663,8 +1664,7 @@ async function contactMayDeliver(
     ))
   )
     return false;
-  // A send by the quote sender goes only while its job's link is not held and is still the recipient's,
-  // at the first try or the fallback alike. Other senders that carry a quote link are not covered.
+  // A message carrying a quote link goes only while that link is current and the recipient's.
   if (may && plan.jobId && !(await quoteLinkAllowed(scope, plan))) return false;
   // Read again once every lock above is held and the last read is done: a role or home change that
   // committed while those locks were awaited is seen here, so nothing leaves on a stale yes.
@@ -1672,11 +1672,37 @@ async function contactMayDeliver(
   return may;
 }
 
+/** A quote link's token as it stands in a message: 22 characters naming the business, then its secret. */
+const QUOTE_TOKEN = /[A-Za-z0-9_-]{38}/g;
+
+/**
+ * Whether the quote links a message carries are still the recipient's to be given, for any sender, at
+ * the first try and each fallback alike. Each token in the words must be the link a quote of this job
+ * has now (a replaced one is not), must not be held for the desk, and must be for this recipient, who
+ * on a repair must still hold a right over it. A message with no quote link is not in question.
+ */
 async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boolean> {
-  const recorded = await recordedSend(scope, plan.turnId);
-  if (recorded.sender !== 'system.quote' || !plan.jobId) return true;
+  if (!plan.jobId) return true;
+  const carried = [...new Set(plan.body.match(QUOTE_TOKEN) ?? [])].filter((token) => {
+    const hex = Buffer.from(token.slice(0, 22), 'base64url').toString('hex');
+    const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    return id === scope.businessId;
+  });
+  if (!carried.length) return true;
+  for (const token of carried) {
+    const [link] = await scope.tx
+      .select({ jobId: quotes.jobId })
+      .from(quoteLinks)
+      .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
+      .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.token, token)));
+    if (!link || link.jobId !== plan.jobId) return false;
+  }
   if (await linkNeedsReview(scope, plan.jobId)) return false;
-  return linkIsFor(scope, plan.jobId, plan.partyId);
+  if (!(await linkIsFor(scope, plan.jobId, plan.partyId))) return false;
+  if (!(await isRepairJob(scope, plan.jobId))) return true;
+  for (const action of ['approve', 'sign_off', 'see_evidence'] as const)
+    if ((await repairAuthorityForSend(scope, plan.partyId, plan.jobId, action)).allowed) return true;
+  return false;
 }
 
 async function contactMayDeliverLocked(

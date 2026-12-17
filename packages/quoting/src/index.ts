@@ -664,3 +664,4 @@ export {
   runCustomerPrice,
 } from './customer-price';
 export { agentGroupOf, pictureWord, pictureWords, readQuoteOutcomes, testsRunning } from './quote-outcomes';
+export { quoteSendIdentity } from './quote-send-identity';

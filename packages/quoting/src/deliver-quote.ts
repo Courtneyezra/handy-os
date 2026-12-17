@@ -112,6 +112,7 @@ import {
 import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
 import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
+import { quoteSendIdentity } from './quote-send-identity';
 import { createQuoteLink } from './quote-links';
 
 const { jobs, quotes } = schema;
@@ -551,7 +552,10 @@ export async function requeueRefusedQuoteLink(
   const version = await loadQuoteVersion(scope, versionId);
   if (!version || version.status !== 'approved') return false;
   // A try that went, or may yet (the gate's own SMS or email still with its provider), is not repeated.
-  const tries = await sendStatusesByKey(scope, quoteLinkSendKeys(versionId));
+  const tries = await sendStatusesByKey(
+    scope,
+    quoteLinkSendKeys(await quoteSendIdentity(scope, version.quoteId, versionId)),
+  );
   if ([...tries.values()].some((status) => status !== 'failed')) return false;
   await enqueueJob(
     scope,
@@ -672,7 +676,7 @@ async function queueFollowUpsFromLink(
   input: DeliverQuoteInput,
 ): Promise<void> {
   await withBusiness(db, context, async (scope) => {
-    for (const key of quoteLinkSendKeys(input.versionId)) {
+    for (const key of quoteLinkSendKeys(await quoteSendIdentity(scope, input.quoteId, input.versionId))) {
       const result = await sendResultOf(scope, key);
       if (result?.outcome !== 'sent') continue;
       await queueQuoteFollowUps(
@@ -707,7 +711,7 @@ async function deliverQuoteLink(
   if (outcome === 'sent')
     await withBusiness(db, context, async (scope) => {
       const keys = [exceptionKey.quoteWait(input.jobId)];
-      for (const key of quoteLinkSendKeys(input.versionId)) {
+      for (const key of quoteLinkSendKeys(await quoteSendIdentity(scope, input.quoteId, input.versionId))) {
         const result = await sendResultOf(scope, key);
         if (result?.outcome === 'failed') keys.push(exceptionKey.messageUnsent(result.turnId));
       }
@@ -809,13 +813,8 @@ async function tryQuoteLink(
   slots: number,
   delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
-  // A deliberate desk resend after the link was replaced is tried again; send slots are still keyed by
-  // version, so a success recorded for the retired token is not told apart from the replacement's.
-  if (
-    (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) &&
-    !(input.again && (await withBusiness(db, context, (scope) => linkWasReissued(scope, input.quoteId))))
-  )
-    return 'sent';
+  // Send keys are named after the replacement once the link was replaced, so only its own delivery answers sent.
+  if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return 'sent';
   const prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
       .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
@@ -985,8 +984,11 @@ async function tryQuoteLink(
   if (prepared === 'unread') return 'unread';
   // A try still with its provider may yet reach her: another, on a channel under its own key, waits.
   // Asked only of a version that can still be sent, so the retry of one that cannot finishes.
+  const sendIdentity = await withBusiness(db, context, (scope) =>
+    quoteSendIdentity(scope, input.quoteId, input.versionId),
+  );
   const tries = await withBusiness(db, context, (scope) =>
-    sendStatusesByKey(scope, quoteLinkSendKeys(input.versionId)),
+    sendStatusesByKey(scope, quoteLinkSendKeys(sendIdentity)),
   );
   if ([...tries.values()].some((status) => status === 'pending' || status === 'unknown')) return 'retry';
 
@@ -1083,7 +1085,7 @@ async function tryQuoteLink(
         body: emailBody,
         channel: 'email',
         subject: 'Your quote',
-        idempotencyKey: linkKeys(input.versionId, slot).email,
+        idempotencyKey: linkKeys(sendIdentity, slot).email,
       },
       deps,
     ),
@@ -1094,7 +1096,7 @@ async function tryQuoteLink(
     const result = await sendMessage(
       db,
       context,
-      { ...base, body: textBody, channel: 'sms', idempotencyKey: linkKeys(input.versionId, slot).sms },
+      { ...base, body: textBody, channel: 'sms', idempotencyKey: linkKeys(sendIdentity, slot).sms },
       deps,
     );
     // The text itself cannot go; any other refusal bars the email as well.
@@ -1105,7 +1107,7 @@ async function tryQuoteLink(
     return cannotText && reach.email ? byEmail(slot) : [result, textBody];
   };
   const byWhatsApp = async (slot: number): Promise<[SendResult, string]> => {
-    const keys = linkKeys(input.versionId, slot);
+    const keys = linkKeys(sendIdentity, slot);
     const first = await sendMessage(
       db,
       context,
@@ -1200,30 +1202,6 @@ export async function requeueQuoteFollowUps(
   await queueQuoteFollowUps(scope, { ...input, versionId: standing.id }, now);
 }
 
-/** Whether the desk has replaced this quote's held link after checking the job. */
-async function linkWasReissued(scope: BusinessScope, quoteId: string): Promise<boolean> {
-  const [row] = await scope.tx
-    .select({ id: schema.events.id })
-    .from(schema.events)
-    .innerJoin(
-      schema.quoteLinks,
-      and(
-        eq(schema.quoteLinks.businessId, schema.events.businessId),
-        eq(schema.quoteLinks.id, schema.events.subjectId),
-      ),
-    )
-    .where(
-      and(
-        eq(schema.events.businessId, scope.businessId),
-        eq(schema.quoteLinks.quoteId, quoteId),
-        eq(schema.events.type, 'quote.link_rotated'),
-        sql`${schema.events.idempotencyKey} like '%:reissued'`,
-      ),
-    )
-    .limit(1);
-  return !!row;
-}
-
 /** The approved version a verified job's replacement link is sent for: the one not yet sent, else the last sent. */
 export async function verifiedResendTarget(
   scope: BusinessScope,
@@ -1248,10 +1226,18 @@ export async function quoteLinksWereSent(
   scope: BusinessScope,
   versionIds: readonly string[],
 ): Promise<Set<string>> {
-  const statuses = await sendStatusesByKey(scope, versionIds.flatMap(quoteLinkSendKeys));
+  const identities = new Map<string, string>();
+  for (const id of versionIds) {
+    const [row] = await scope.tx
+      .select({ quoteId: schema.quoteVersions.quoteId })
+      .from(schema.quoteVersions)
+      .where(and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quoteVersions.id, id)));
+    identities.set(id, row ? await quoteSendIdentity(scope, row.quoteId, id) : id);
+  }
+  const statuses = await sendStatusesByKey(scope, [...identities.values()].flatMap(quoteLinkSendKeys));
   return new Set(
     versionIds.filter((id) =>
-      quoteLinkSendKeys(id).some((key) => {
+      quoteLinkSendKeys(identities.get(id)!).some((key) => {
         const status = statuses.get(key);
         return status === 'sent' || status === 'delivered';
       }),

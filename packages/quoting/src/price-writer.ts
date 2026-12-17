@@ -166,6 +166,7 @@ import {
   type PlannedLine,
   type QuoteEdit,
 } from './quote-edit';
+import { quoteSendIdentity } from './quote-send-identity';
 import { loadPriceLock } from './quote-links';
 import { landlordQuoteOf } from './tenant-quote';
 import {
@@ -5019,7 +5020,11 @@ export async function declineUnsentQuote(
     .where(mine)
     .for('update');
   if (!current || !['draft', 'approved', 'revision'].includes(current.status)) return false;
-  const tries = await sendStatusesByKey(scope, quoteLinkSendKeys(version.id));
+  // A send of the link as the desk replaced it counts as much as a send of the original.
+  const tries = await sendStatusesByKey(scope, [
+    ...quoteLinkSendKeys(version.id),
+    ...quoteLinkSendKeys(await quoteSendIdentity(scope, version.quoteId, version.id)),
+  ]);
   if ([...tries.values()].some((status) => status !== 'failed'))
     throw new StaleQuoteVersionError(version.id, current.status, 'unsent');
   const by = partyActor(input.byPartyId);

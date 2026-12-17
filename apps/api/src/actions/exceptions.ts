@@ -105,6 +105,7 @@ import {
   QuoteVersionNotFoundError,
   sendQuoteLinkAgain,
   verifiedResendTarget,
+  quoteSendIdentity,
   rotateJobQuoteLinks,
   reissueHeldLink,
   StaleQuoteScopeError,
@@ -331,18 +332,26 @@ export async function resolveDeskException(
           // The desk's word on a held link: it is checked as that and its token replaced, so every
           // copy sent earlier opens nothing. The new token goes to the customer only through the
           // desk's own send, which asks for the link the customer may be given.
-          if (!(await reissueHeldLink(scope, { jobId, repair: verifiedAs === 'repair', by })))
-            throw new SignOffHandOffRefusedError();
+          const replaced = await reissueHeldLink(scope, { jobId, repair: verifiedAs === 'repair', by });
           if (verifiedAs === 'ordinary') {
-            await resolveException(scope, {
-              key: signOffHoldKey(jobId),
-              resolution: 'assigned',
-              by,
-              at: now,
-            });
-            resendFor.target = await verifiedResendTarget(scope, jobId);
+            // Pressed again after a refused send: the link was replaced then and the hold still stands.
+            const target = await verifiedResendTarget(scope, jobId);
+            const already =
+              !!target &&
+              (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId;
+            if (!replaced && !already) throw new SignOffHandOffRefusedError();
+            resendFor.target = target;
+            // The hold closes once the replacement has gone (below); with nothing to send it closes now.
+            if (!target || !delivery)
+              await resolveException(scope, {
+                key: signOffHoldKey(jobId),
+                resolution: 'assigned',
+                by,
+                at: now,
+              });
             return;
           }
+          if (!replaced) throw new SignOffHandOffRefusedError();
           // A repair's sign-off is the desk's until it is handed on, as for any repair whose
           // manager lost the right.
           await blockFinishedNotice(scope, {
@@ -355,6 +364,10 @@ export async function resolveDeskException(
         const toPartyId = signOffPartyId ?? (await homeHolderOf(scope, jobId));
         if (!toPartyId) throw new SignOffHandOffRefusedError();
         await handOffSignOff(scope, { jobId, toPartyId, by, at: now });
+        // A repair with its quote still to go goes to its payer again where the payer holds the home:
+        // the finished-work notice has nothing to carry before there is finished work.
+        if (verifiedAs === 'repair' && toPartyId === (await payerOf(scope, jobId)))
+          resendFor.target = await verifiedResendTarget(scope, jobId);
         // The old link names no person and is shared with the one who lost the right: the
         // successor gets a new one, and the old one opens nothing.
         await rotateJobQuoteLinks(scope, { jobId, generation: now.toISOString(), by });
@@ -363,8 +376,8 @@ export async function resolveDeskException(
         throw error;
       });
       // The verified customer is sent the replacement link by the desk's own press, never before it.
-      // Send slots are still keyed by version, so a send already recorded for this version can answer
-      // for the replacement; the outcome shown is the delivery's own.
+      // Send keys name the replacement, so only its own delivery counts. A refused send leaves the hold
+      // open for the desk to press again.
       const resend = resendFor.target;
       if (resend && delivery) {
         const sent = await sendQuoteLinkAgain(db, principal, {
@@ -379,6 +392,15 @@ export async function resolveDeskException(
         });
         if (sent.outcome !== 'sent' && sent.outcome !== 'retry')
           throw new DeskActionError(502, 'send_failed');
+        if (verifiedAs === 'ordinary')
+          await withBusiness(db, principal, (scope) =>
+            resolveException(scope, {
+              key: signOffHoldKey(jobId),
+              resolution: 'assigned',
+              by: partyActor(principal.partyId),
+              at: now,
+            }),
+          );
       }
       return { id: exceptionId, outcome: 'resolved' };
     }
