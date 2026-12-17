@@ -230,4 +230,51 @@ describe('the founder’s settings', () => {
         ?.body,
     ).toMatchObject({ edit: { policy: 'on_request', thresholdPence: 50_000 }, previewKey: 'key-call' });
   });
+
+  // Intent: HAO-876 plan card, "strategy preview and rollback in the founder's settings".
+  it('switches who gets a booked day through its preview, and as built is the way back', async () => {
+    const edit = { strategy: 'as_built', headStartMinutes: 10, lateHandback: 'last_in_line' };
+    const view = settings();
+    view.groups[0]!.settings.push({
+      id: 'allocation',
+      label: 'Who gets a booked day',
+      source: 'default',
+      signer: 'ben',
+      summary: 'Off: a booked day goes to the nearest handyman who is free',
+      facts: [],
+      edit,
+      lastChange: null,
+    });
+    const preview = {
+      previewKey: 'key-allocation',
+      changes: [{ label: 'Who gets a booked day', before: 'as_built', after: 'short_drives' }],
+      quotes: [],
+      notes: ['As built is the way back.'],
+    };
+    const { calls } = renderApp({
+      at: '/founder/settings',
+      answers: {
+        ...owner,
+        ...answer('founderSettings', view),
+        ...answer('founderSettingPreview', preview, { settingId: 'allocation' }),
+        ...answer(
+          'founderSettingSave',
+          { ...view.groups[0]!.settings[1]!, source: 'set' },
+          { settingId: 'allocation' },
+        ),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show who gets a booked day' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change who gets a booked day' }));
+    const form = screen.getByRole('form', { name: 'Change who gets a booked day' });
+    await userEvent.selectOptions(within(form).getByLabelText('Who gets a booked day'), 'short_drives');
+    await userEvent.selectOptions(within(form).getByLabelText('A hand-back inside 48 hours'), 'bar');
+    await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+    expect(await within(form).findByText('as_built → short_drives')).toBeInTheDocument();
+    expect(calls.find((call) => call.path.endsWith('/preview'))?.body).toEqual({
+      strategy: 'short_drives',
+      headStartMinutes: 10,
+      lateHandback: 'bar',
+    });
+  });
 });
