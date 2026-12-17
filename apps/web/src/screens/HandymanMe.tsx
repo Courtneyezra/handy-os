@@ -94,8 +94,8 @@ function JobGuide() {
       </p>
       <p>
         {guide.lateHandback === 'last_in_line'
-          ? 'Handing a job back inside 48 hours of the visit puts you last in line for new jobs for 7 days. You can still book and claim jobs.'
-          : 'Handing a job back inside 48 hours of the visit bars you from claiming new jobs for 7 days.'}
+          ? 'Handing a job back inside 48 hours of the visit, after your free hour has passed, puts you last in line for new jobs for 7 days. You can still book and claim jobs.'
+          : 'Handing a job back inside 48 hours of the visit, after your free hour has passed, bars you from claiming new jobs for 7 days.'}
       </p>
     </details>
   );

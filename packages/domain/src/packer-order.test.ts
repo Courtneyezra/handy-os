@@ -65,9 +65,29 @@ describe('the other strategies', () => {
       expect(order([base('a'), base('knows', { lastAtProperty: true })], strategy)).toEqual(['knows', 'a']);
   });
 
-  it('does not lift the handyman who knows the home out of a worse band when the day decides', () => {
-    const knowsWorse = base('knows', { lastAtProperty: true, bandRank: 2 });
-    expect(order([knowsWorse, base('better', { bandRank: 0 })], 'soonest')).toEqual(['better', 'knows']);
+  it('gives one order for every arrival order when the home, a band and a day pull three ways', () => {
+    // Friday knows the home (band 1), Monday is band 2, Wednesday is band 0: a sort that compared the
+    // home only inside a band would put Friday over Monday, Monday over Wednesday and Wednesday over Friday.
+    const friday = base('fri', { lastAtProperty: true, bandRank: 1, firstDay: '2026-11-13' });
+    const monday = base('mon', { bandRank: 2, firstDay: '2026-11-09' });
+    const wednesday = base('wed', { bandRank: 0, firstDay: '2026-11-11' });
+    const all = [friday, monday, wednesday];
+    const permutations = [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ].map((i) => i.map((n) => all[n]!));
+    const expected = {
+      full_days: ['wed', 'fri', 'mon'],
+      soonest: ['mon', 'wed', 'fri'],
+      short_drives: ['fri', 'wed', 'mon'],
+      fair_share: ['fri', 'wed', 'mon'],
+    } as const;
+    for (const strategy of ['full_days', 'soonest', 'short_drives', 'fair_share'] as const)
+      for (const list of permutations) expect(order(list, strategy)).toEqual(expected[strategy]);
   });
 
   it('fair share treats a handyman never given a job as the longest idle', () => {

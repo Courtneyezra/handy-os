@@ -126,7 +126,8 @@ export async function runDayMove(
     // if nobody can does she get the picker, or Ben the tenant's day.
     if (work.reason === 'date_clash') {
       await lockJob(scope, work.jobId);
-      if (await handOnShutDay(scope, work.jobId, now)) return { skip: 'handed_on' };
+      const cover = await handOnShutDay(scope, work.jobId, now);
+      if (cover.kind !== 'none') return { skip: 'handed_on' };
     }
     // The date picker is on the landlord's quote page: where the day is the tenant's, Ben arranges it.
     // A landlord's own job whose day they picked stays theirs to move, though its tenant is noted.
