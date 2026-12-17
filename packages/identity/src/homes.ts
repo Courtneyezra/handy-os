@@ -790,6 +790,7 @@ export async function noteLandlord(
   input: { landlordId: string; text: string; spoke: boolean; by: Actor; at?: Date },
 ): Promise<string> {
   const landlord = await requireLandlord(scope, input.landlordId);
+  await lockPartyForConsent(scope, landlord.partyId);
   const noteId = randomUUID();
   await scope.tx.insert(landlordNotes).values({
     id: noteId,

@@ -883,6 +883,16 @@ describe('an inbound email', () => {
       'all',
     ],
     ['beside a nested quote', '<p>STOP</p><blockquote>a<blockquote>b</blockquote>c</blockquote>', 'all'],
+    [
+      'quoted only below an Outlook header',
+      '<div id="divRplyFwdMsg"><b>From:</b> Handy</div><p>STOP</p>',
+      null,
+    ],
+    [
+      'above an Outlook header',
+      '<p>STOP</p><div id="divRplyFwdMsg"><b>From:</b> Handy</div><p>Your quote</p>',
+      'all',
+    ],
   ] as const)('reads an HTML email stop %s', async (_name, html, optOut) => {
     const result = await take(email({ subject: 'Re: Your quote', text: null, html }));
     expect(result).toMatchObject({ outcome: 'recorded', optOut });

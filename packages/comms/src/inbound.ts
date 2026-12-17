@@ -492,6 +492,12 @@ function withoutQuotedBlocks(html: string): string {
   const opener = new RegExp(QUOTE_OPENER.source, 'i');
   for (let found = html.match(opener); found?.index !== undefined; found = html.match(opener)) {
     const start = found.index;
+    // Outlook's header and its append marker sit beside the history they introduce, not around it:
+    // everything after one is the quoted message.
+    if (/divRplyFwdMsg|appendonsend/i.test(/^<[^>]*>/.exec(html.slice(start))?.[0] ?? '')) {
+      html = html.slice(0, start);
+      continue;
+    }
     const tag = /^<([a-z][a-z0-9]*)/i.exec(html.slice(start))?.[1]?.toLowerCase() ?? '';
     let depth = 0;
     let end = html.length;
