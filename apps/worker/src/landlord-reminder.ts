@@ -59,7 +59,8 @@ export async function sendLandlordReminder(
   if (!work.claim) throw new LostQueueClaimError();
   const claim = work.claim;
   const context = { businessId: work.businessId };
-  const key = `landlord.price_reminder:${work.payload.versionId}:${work.payload.step}`;
+  // Named after the send it is timed from, so a replacement sent to the landlord has steps of its own.
+  const key = `landlord.price_reminder:${work.payload.versionId}:${work.payload.anchorTurnId ? `${work.payload.anchorTurnId}:` : ''}${work.payload.step}`;
   const due = await withBusiness(db, context, async (scope) => {
     await claim.assertCurrent(scope);
     // A retry after the send was put on the record only has the reminder left to record.
@@ -115,7 +116,7 @@ async function record(
 
 async function reminderDue(
   scope: BusinessScope,
-  { jobId, versionId }: QueueWork<'landlord.price_reminder'>['payload'],
+  { jobId, versionId, anchorTurnId }: QueueWork<'landlord.price_reminder'>['payload'],
   now: Date,
   configuredOrigin: string | undefined,
 ) {
@@ -134,7 +135,7 @@ async function reminderDue(
   if ((await quotePageStepsOf(scope, versionId)).names.has('paid')) return null;
   if (nextSociable(now).getTime() !== now.getTime()) return null;
 
-  let anchor: { seq: number; at: Date } | null = null;
+  let anchor: { seq: number; at: Date; turnId: string } | null = null;
   for (const key of await quoteVersionSendKeys(scope, [versionId])) {
     const link = await sendResultOf(scope, key);
     if (link?.outcome !== 'sent') continue;
@@ -152,10 +153,13 @@ async function reminderDue(
     // earlier send of the same version is not one after the replacement.
     // Only a send to the landlord anchors it: a replacement sent to another holder is theirs to answer.
     if (recorded?.to !== job.landlordId) continue;
-    if (!anchor || recorded.seq > anchor.seq) anchor = { seq: recorded.seq, at: recorded.at };
+    if (!anchor || recorded.seq > anchor.seq)
+      anchor = { seq: recorded.seq, at: recorded.at, turnId: link.turnId };
   }
   // The latest the reminder was meant to go, from that same send; the queue may reach it after an outage.
   if (!anchor || now.getTime() - anchor.at.getTime() > LANDLORD_REMINDERS_OVER_MS) return null;
+  // A step timed from an earlier send gives way to the latest one's own steps.
+  if (anchorTurnId && anchor.turnId !== anchorTurnId) return null;
   if (await customerWroteAfter(scope, job.landlordId, anchor)) return null;
   const conversation = await conversationOf(scope, job.landlordId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;

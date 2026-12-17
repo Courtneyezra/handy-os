@@ -130,6 +130,7 @@ export {
   type QuoteLinkOutcome,
   QUOTE_LINK_UNREAD_MAX_DELAY_MS,
   quoteLinkWasSent,
+  quoteLinkSentTo,
   quoteLinksWereSent,
   requeueRefusedQuoteLink,
   lastSentQuote,

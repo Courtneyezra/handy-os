@@ -16,7 +16,7 @@ import {
 } from '@handy-os/contracts';
 import { parsePostcode, parseTypedAddress } from '@handy-os/domain';
 import { appendEvent, contactOfJob, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { parsePhone } from './addresses';
 import { businessOfInvitationToken, hashLinkToken, newInvitationToken } from './logins';
 import { createParty, findPartyByAddress, partyForTypedPhone, phonesOfParties } from './parties';
@@ -605,6 +605,25 @@ export async function repairLandlordStands(scope: BusinessScope, jobId: string):
   );
 }
 
+/** The homes a repair record was verified for, in order: its opening's, then each later verification's. */
+export async function verifiedRepairHomes(scope: BusinessScope, recordId: string): Promise<string[]> {
+  const rows = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, recordId),
+        inArray(events.type, ['repair.opened', 'repair.home_verified']),
+      ),
+    )
+    .orderBy(asc(events.seq));
+  return rows.flatMap((row) => {
+    const id = (row.payload as { propertyId?: string }).propertyId;
+    return id ? [id] : [];
+  });
+}
+
 /**
  * The home of a landlord's or property manager's own job: no tenant reported it, its customer is
  * kept as a landlord or manager, and it is at a home they keep. It stays theirs once their tenant is
@@ -619,6 +638,9 @@ export async function landlordOwnJobOf(
     .select({
       address: properties.address,
       postcode: properties.postcode,
+      propertyId: jobs.propertyId,
+      tenant: jobs.tenantPartyId,
+      offline: sql<boolean>`coalesce(${jobs.scope}->>'offline', '') = 'true'`,
       createdAt: jobs.createdAt,
       record: schema.repairs.id,
     })
@@ -661,10 +683,16 @@ export async function landlordOwnJobOf(
       ),
     );
   if (!job) return null;
-  // Once repairs are recorded at intake, a job made since is the landlord's own only with its
-  // record: a home merely suggested on a repeat enquiry is not one they have confirmed. A job made
-  // before then is told apart by the hold on unclear links, not here.
-  if (!job.record) {
+  // A recorded repair belongs to the home it was last verified for: a job since placed at another
+  // address is that address's work until it is verified there.
+  if (job.record) {
+    const verified = await verifiedRepairHomes(scope, job.record);
+    if (verified.length && verified[verified.length - 1] !== job.propertyId) return null;
+  } else if (!job.tenant && !job.offline) {
+    // Once repairs are recorded at intake, a job made through the enquiry route since is the
+    // landlord's own only with its record: a home merely suggested is not one they confirmed. A job
+    // made before then is told apart by the hold on unclear links; a tenant's job and one an
+    // operator placed offline never pass through that intake.
     const [started] = await scope.tx
       .select({ value: schema.settings.value })
       .from(schema.settings)

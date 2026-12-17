@@ -106,6 +106,7 @@ import {
   sendQuoteLinkAgain,
   verifiedResendTarget,
   quoteSendIdentity,
+  quoteLinkSentTo,
   rotateJobQuoteLinks,
   reissueHeldLink,
   StaleQuoteScopeError,
@@ -113,17 +114,31 @@ import {
 } from '@handy-os/quoting';
 
 /**
- * Whether this job's link was replaced after the card was raised: only a replacement made for this
- * recovery lets a second press resend, so an older rotation never stands in for it.
+ * Whether this quote's link was replaced after the card was raised. It places the rotation on the
+ * job and the quote being resent and after the card; it does not tell which press made it, so a
+ * second press resends only when no later hold was raised (the pressed row is guarded at close).
  */
-async function rotatedSince(scope: BusinessScope, jobId: string, since: Date): Promise<boolean> {
+async function rotatedSince(
+  scope: BusinessScope,
+  jobId: string,
+  quoteId: string,
+  since: Date,
+): Promise<boolean> {
   const [row] = await scope.tx
     .select({ id: schema.events.id })
     .from(schema.events)
+    .innerJoin(
+      schema.quoteLinks,
+      and(
+        eq(schema.quoteLinks.businessId, schema.events.businessId),
+        eq(schema.quoteLinks.id, schema.events.subjectId),
+      ),
+    )
     .where(
       and(
         eq(schema.events.businessId, scope.businessId),
         eq(schema.events.jobId, jobId),
+        eq(schema.quoteLinks.quoteId, quoteId),
         eq(schema.events.type, 'quote.link_rotated'),
         gte(schema.events.occurredAt, since),
       ),
@@ -362,11 +377,11 @@ export async function resolveDeskException(
             const already =
               !!target &&
               (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId &&
-              (await rotatedSince(scope, jobId, open.raisedAt));
+              (await rotatedSince(scope, jobId, target.quoteId, open.raisedAt));
             if (!replaced && !already) throw new SignOffHandOffRefusedError();
             resendFor.target = target;
             // The hold closes once the replacement has gone (below); with nothing to send it closes now.
-            if (!target || !delivery)
+            if (!target)
               await resolveException(scope, {
                 key: signOffHoldKey(jobId),
                 id: open.id,
@@ -382,7 +397,7 @@ export async function resolveDeskException(
           const already =
             !!target &&
             (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId &&
-            (await rotatedSince(scope, jobId, open.raisedAt)) &&
+            (await rotatedSince(scope, jobId, target.quoteId, open.raisedAt)) &&
             (await repairRecordOf(scope, jobId))?.signOffOwner === 'payer';
           if (!replaced && !already) throw new SignOffHandOffRefusedError();
           if (already && !replaced) {
@@ -415,7 +430,7 @@ export async function resolveDeskException(
           verifiedAs === 'repair' && (toPartyId === payer || unfinished)
             ? await verifiedResendTarget(scope, jobId)
             : null;
-        await handOffSignOff(scope, { jobId, toPartyId, by, at: now, keepHold: !!pending && !!delivery });
+        await handOffSignOff(scope, { jobId, toPartyId, by, at: now, keepHold: !!pending });
         resendFor.target = pending;
         if (pending && toPartyId !== payer) resendFor.toPartyId = toPartyId;
         // The old link names no person and is shared with the one who lost the right: the
@@ -449,6 +464,11 @@ export async function resolveDeskException(
         // The card closes only on this confirmed send, which counts only the replacement's own
         // delivery, and only if it is still the card that was pressed.
         await withBusiness(db, principal, async (scope) => {
+          // The accepted send must be the current credential's own, to the person the recovery was
+          // for (the named holder, else the payer), not any earlier success on the version.
+          const intended = resendFor.toPartyId ?? (await payerOf(scope, jobId));
+          if (!intended || !(await quoteLinkSentTo(scope, resend.versionId, intended)))
+            throw new DeskActionError(502, 'send_failed');
           await resolveException(scope, {
             key: signOffHoldKey(jobId),
             id: open.id,

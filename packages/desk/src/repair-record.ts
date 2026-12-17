@@ -16,8 +16,8 @@ import {
   type RepairAction,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, writeSetting, type BusinessScope } from '@handy-os/db';
-import { repairAuthority, repairAuthorityForSend } from '@handy-os/identity';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { repairAuthority, repairAuthorityForSend, verifiedRepairHomes } from '@handy-os/identity';
+import { and, eq, sql } from 'drizzle-orm';
 import { raiseException, resolveException } from './exceptions';
 
 const { jobs, properties, repairs } = schema;
@@ -133,24 +133,7 @@ export async function recordRepairAtIntake(scope: BusinessScope, jobId: string, 
   });
 }
 
-/** The homes a record was verified for, in order: its opening's, then each later verification's. A home absent from the opening is not listed. */
-async function verifiedHomes(scope: BusinessScope, recordId: string): Promise<string[]> {
-  const rows = await scope.tx
-    .select({ payload: schema.events.payload })
-    .from(schema.events)
-    .where(
-      and(
-        eq(schema.events.businessId, scope.businessId),
-        eq(schema.events.subjectId, recordId),
-        inArray(schema.events.type, ['repair.opened', 'repair.home_verified']),
-      ),
-    )
-    .orderBy(asc(schema.events.seq));
-  return rows.flatMap((row) => {
-    const id = (row.payload as { propertyId?: string }).propertyId;
-    return id ? [id] : [];
-  });
-}
+const verifiedHomes = verifiedRepairHomes;
 
 /**
  * Whether a job is a repair the contract covers: one a tenant reported, or one that has its record

@@ -145,24 +145,42 @@ async function saidSoFar(scope: BusinessScope, file: CaseFile): Promise<string> 
 }
 
 /**
- * The proven words that last said where the work is. A newer message that names a place stands over
- * an older one, so a home mentioned early is never confirmed after the customer corrected it.
+ * The latest proven message that said where the work is: a postcode, a street, or a home of their
+ * own. A newer such message stands over an older one, so a home named early is never confirmed after
+ * a correction; a later message that names no place changes nothing.
  */
-async function latestProvenWords(scope: BusinessScope, file: CaseFile): Promise<string> {
-  let latest = '';
-  for (const turn of file.turns)
-    if (turn.direction === 'inbound' && (await provesLandlord(scope, turn.id))) latest = turn.body;
-  return latest;
-}
-
 async function placeWordsSoFar(scope: BusinessScope, file: CaseFile): Promise<string> {
   let latest = '';
   for (const turn of file.turns) {
     if (turn.direction !== 'inbound' || !(await provesLandlord(scope, turn.id))) continue;
     const words = wordsOf(turn.body);
-    if (fullPostcodeIn(turn.body) || words.some((word) => STREET_TYPES.has(word))) latest = turn.body;
+    if (
+      fullPostcodeIn(turn.body) ||
+      words.some((word) => STREET_TYPES.has(word)) ||
+      ELSEWHERE.test(words.join(' '))
+    )
+      latest = turn.body;
   }
   return latest;
+}
+
+/** A correction that says the home named is not the place ("not the Elm Road flat, my own house"). */
+const SETS_ASIDE = /\b(?:not|isnt|instead|rather than|other than)\b/;
+
+/** Take the job off the home it was placed at and place it, verified, at the one they now name. */
+async function moveJobTo(
+  scope: BusinessScope,
+  input: { jobId: string; partyId: string; from: string; to: LetHome; by: Actor },
+): Promise<void> {
+  await leaveHome(scope, { jobId: input.jobId, propertyId: input.from, by: input.by });
+  await placeAtHome(scope, {
+    jobId: input.jobId,
+    partyId: input.partyId,
+    propertyId: input.to.propertyId,
+    by: input.by,
+    from: 'let_home',
+    verified: true,
+  });
 }
 
 /**
@@ -180,7 +198,6 @@ export async function noteLetHomeWork(
   const { file, partyId, jobId } = held;
   const provenWords = await saidSoFar(scope, file);
   const placeWords = await placeWordsSoFar(scope, file);
-  const lastWords = await latestProvenWords(scope, file);
   const party = file.parties.find((p) => p.personId === partyId);
   if (!party || NOT_LANDLORDS.has(party.role) || file.landlordAccount || !jobId) return false;
   const { jobs } = schema;
@@ -195,13 +212,14 @@ export async function noteLetHomeWork(
     const said = located ? fullPostcodeIn(located.value) : null;
     const moved = !home || (!!said && said !== fullPostcodeIn(home.postcode));
     // A home that was only guessed comes off at once, so that its postcode is not taken for the job's.
+    const placeText = wordsOf(placeWords).join(' ');
     if (
       home &&
       !moved &&
       job?.propertyId === home.propertyId &&
       UNQUOTED_STAGES.has(job.stage) &&
-      !letHomeNamed(lastWords, [home], false) &&
-      ELSEWHERE.test(wordsOf(lastWords).join(' '))
+      ELSEWHERE.test(placeText) &&
+      (!letHomeNamed(placeWords, [home], false) || SETS_ASIDE.test(placeText))
     ) {
       await leaveHome(scope, { jobId, propertyId: home.propertyId, by: input.by });
       file.facts = file.facts.filter(
@@ -213,6 +231,21 @@ export async function noteLetHomeWork(
       return true;
     }
     if (!moved && job?.propertyId === file.letHome.propertyId) {
+      // Another let home named in the latest place message moves the job there, verified on the same record.
+      const letHomes = await letHomesOf(scope, partyId);
+      const other = letHomeNamed(placeWords, letHomes, false);
+      if (
+        other &&
+        other.propertyId !== home!.propertyId &&
+        UNQUOTED_STAGES.has(job.stage) &&
+        job.customerPartyId === partyId &&
+        (await knownLandlordOf(scope, partyId)) &&
+        (await provesLandlord(scope, input.turnId))
+      ) {
+        await moveJobTo(scope, { jobId, partyId, from: home!.propertyId, to: other, by: input.by });
+        file.letHome = { propertyId: other.propertyId, address: addressLine(other.address, other.postcode) };
+        return true;
+      }
       // A home first guessed and now named by the customer is verified: the repair is recorded then.
       // Only from the same sender proof and intake stage as the first placement: a suggestion, or a
       // message from an unverified identifier, never makes a durable repair.
@@ -243,7 +276,21 @@ export async function noteLetHomeWork(
     const letHomes = await letHomesOf(scope, partyId);
     const suggested = letHomes.find((h) => h.propertyId === job.propertyId);
     const said = letHomeNamed(placeWords, letHomes, false);
-    if (!suggested || said?.propertyId !== suggested.propertyId) return false;
+    if (!suggested) return false;
+    const placeText = wordsOf(placeWords).join(' ');
+    // They said it is their own place, or named another let home: the suggestion gives way.
+    if (said && said.propertyId !== suggested.propertyId) {
+      await moveJobTo(scope, { jobId, partyId, from: suggested.propertyId, to: said, by: input.by });
+      delete file.letHomeElsewhere;
+      file.letHome = { propertyId: said.propertyId, address: addressLine(said.address, said.postcode) };
+      return true;
+    }
+    if (!said && ELSEWHERE.test(placeText)) {
+      await leaveHome(scope, { jobId, propertyId: suggested.propertyId, by: input.by });
+      file.letHomeElsewhere = true;
+      return true;
+    }
+    if (said?.propertyId !== suggested.propertyId) return false;
     await recordRepairAtIntake(scope, jobId, input.by);
     delete file.letHomeElsewhere;
     file.letHome = {
@@ -259,6 +306,14 @@ export async function noteLetHomeWork(
   if (!letHomes.length) return false;
   const onlyHome =
     (await homesOf(scope, partyId)).length === 1 && !(await liveTenanciesOf(scope, partyId)).length;
+  // The latest place they gave stands: their own house said after a let home was named is not
+  // placed back at it by the older words.
+  const latestPlace = wordsOf(placeWords).join(' ');
+  if (
+    ELSEWHERE.test(latestPlace) &&
+    (!letHomeNamed(placeWords, letHomes, false) || SETS_ASIDE.test(latestPlace))
+  )
+    return false;
   const home = letHomeNamed(provenWords, letHomes, onlyHome);
   if (!home) return false;
   // A postcode they gave themselves for another place stands over the home.

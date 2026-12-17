@@ -829,7 +829,16 @@ async function tryQuoteLink(
   delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
   // Send keys are named after the replacement once the link was replaced, so only its own delivery answers sent.
-  if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return 'sent';
+  if (
+    await withBusiness(db, context, async (scope) => {
+      const [job] = await scope.tx
+        .select({ customerPartyId: jobs.customerPartyId })
+        .from(jobs)
+        .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+      return !!job && (await quoteLinkSentTo(scope, input.versionId, input.toPartyId ?? job.customerPartyId));
+    })
+  )
+    return 'sent';
   const prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
       .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
@@ -914,6 +923,10 @@ async function tryQuoteLink(
         and(eq(schema.objectives.businessId, jobs.businessId), eq(schema.objectives.id, jobs.objectiveId)),
       )
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+    // Read once before and once after the token: the rows are read in turn (read committed), so a
+    // rotation between them shows as two identities and the attempt is dropped, never keyed to a
+    // generation its token does not belong to.
+    const identityBefore = await quoteSendIdentity(scope, input.quoteId, input.versionId);
     const link = await createQuoteLink(scope, {
       quoteId: input.quoteId,
       by: systemActor('quote'),
@@ -923,6 +936,7 @@ async function tryQuoteLink(
       recipientId === job.customerPartyId
         ? link.payerToken
         : await tokenForRecipient(scope, input.jobId, link.token, recipientId);
+    if ((await quoteSendIdentity(scope, input.quoteId, input.versionId)) !== identityBefore) return null;
     if (!recipientToken) {
       // Held for review: the desk gets the card that verifies the job and replaces the link.
       if (await linkNeedsReview(scope, input.jobId))
@@ -983,8 +997,8 @@ async function tryQuoteLink(
         rules.quoteCallLine &&
         (await shownPrice(scope, version)).totalPence >= rules.callThresholdPence,
       customerPartyId: recipientId,
-      // Read with the token it names, so the send is keyed to the generation of the link it carries.
-      identity: await quoteSendIdentity(scope, input.quoteId, input.versionId),
+      // The generation read before the token, and read again after it with the same answer.
+      identity: identityBefore,
       token: recipientToken,
       origin,
       name: customer?.name ?? '',
@@ -1244,6 +1258,35 @@ export async function verifiedResendTarget(
     .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
   const sent = quote ? await lastSentQuote(scope, quote.id) : null;
   return sent ? { quoteId: sent.quoteId, versionId: sent.id } : null;
+}
+
+/**
+ * Whether the link as it stands now went to this person: a send of the current credential's own keys
+ * whose message was addressed to them. A send to another holder is not theirs.
+ */
+export async function quoteLinkSentTo(
+  scope: BusinessScope,
+  versionId: string,
+  partyId: string,
+): Promise<boolean> {
+  const identity = (await quoteSendIdentities(scope, [versionId])).get(versionId)!;
+  for (const key of quoteLinkSendKeys(identity)) {
+    const sent = await sendResultOf(scope, key);
+    if (sent?.outcome !== 'sent') continue;
+    const [turn] = await scope.tx
+      .select({ to: schema.conversations.partyId })
+      .from(schema.turns)
+      .innerJoin(
+        schema.conversations,
+        and(
+          eq(schema.conversations.businessId, schema.turns.businessId),
+          eq(schema.conversations.id, schema.turns.conversationId),
+        ),
+      )
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, sent.turnId)));
+    if (turn?.to === partyId) return true;
+  }
+  return false;
 }
 
 /** Delivery truth for the current quote version, read through the outbound gate's own record. */

@@ -124,6 +124,7 @@ export {
   recordTenantAtJobHome,
   repairLandlordStands,
   homesOf,
+  verifiedRepairHomes,
   issueLandlordLink,
   issueLandlordLinkUnlessRecent,
   landlordLinkPrincipal,

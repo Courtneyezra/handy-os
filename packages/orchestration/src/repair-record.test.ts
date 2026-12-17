@@ -51,6 +51,8 @@ import {
   sendQuoteLinkAgain,
   findQuoteLinkForJob,
   newQuoteLinkToken,
+  queueLandlordReminders,
+  quoteLinkSentTo,
   quoteSendIdentity,
   repairsAwaitingLandlord,
   reissueHeldLink,
@@ -1331,8 +1333,12 @@ describe('what a retained link may carry and what a record covers', () => {
         jobId: repair.jobId,
       });
       expect(await isRepairJob(scope, repair.jobId)).toBe(false);
+      // The landlord's own page follows the verified home too: a job moved to another home is not
+      // theirs there until verified, whatever record the first home left.
+      expect(await landlordOwnJobOf(scope, repair.jobId)).toBeNull();
       await recordRepairAtIntake(scope, repair.jobId, BY);
       expect(await isRepairJob(scope, repair.jobId)).toBe(true);
+      expect(await landlordOwnJobOf(scope, repair.jobId)).not.toBeNull();
       expect((await repairRecordOf(scope, repair.jobId))?.id).toBe(first.id);
       // Verified again at the same home, nothing more is recorded.
       await recordRepairAtIntake(scope, repair.jobId, BY);
@@ -1429,6 +1435,11 @@ describe('what a retained link may carry and what a record covers', () => {
         })
       ).outcome,
     ).toBe('sent');
+    // The current credential went to the new holder, not to the landlord who was sent the retired one.
+    await as(a, async (scope) => {
+      expect(await quoteLinkSentTo(scope, versionId, successorId)).toBe(true);
+      expect(await quoteLinkSentTo(scope, versionId, repair.managerId)).toBe(false);
+    });
     // Past the landlord's own chase, though the replacement to the new holder is recent.
     const chased = (now: string) =>
       as(a, async (scope) =>
@@ -1438,6 +1449,31 @@ describe('what a retained link may carry and what a record covers', () => {
       );
     expect((await chased('2026-12-11T10:00:00Z'))?.chased).toBe(true);
     expect((await chased('2026-12-13T12:00:00Z'))?.chased).toBe(false);
+  });
+
+  // Intent: the captain's choice to bind reminder timing to the send it runs from: a replacement
+  // sent to the landlord gets steps of its own, and the earlier send's steps stay as they were.
+  it('queues a landlord’s two reminder steps for each send to them', async () => {
+    const repair = await aRepair(a);
+    const versionId = randomUUID();
+    const first = randomUUID();
+    const second = randomUUID();
+    await as(a, async (scope) => {
+      for (const [turn, at] of [
+        [first, '2026-12-10T09:00:00Z'],
+        [second, '2026-12-12T09:00:00Z'],
+      ] as const)
+        await queueLandlordReminders(
+          scope,
+          { jobId: repair.jobId, versionId, sentAt: new Date(at), anchorTurnId: turn },
+          new Date(at),
+        );
+    });
+    const [row] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from queue.jobs where type = 'landlord.price_reminder' and payload->>'versionId' = $1`,
+      [versionId],
+    );
+    expect(row!.n).toBe(4);
   });
 
   // Intent: the captain's choice that the desk resends a verified replacement before booking, to the

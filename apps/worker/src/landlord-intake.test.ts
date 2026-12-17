@@ -16,9 +16,9 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openCaseFileOf, placeAtHome, repairRecordOf } from '@handy-os/desk';
+import { isRepairJob, openCaseFileOf, placeAtHome, repairRecordOf } from '@handy-os/desk';
 import { loadJourneys, playJourney, type Beat, type JourneyDoor } from '@handy-os/evals';
-import { addHome, addLandlord, homesOf } from '@handy-os/identity';
+import { addHome, addLandlord, homesOf, verifiedRepairHomes } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import { addPaper, preparePaper, setContractorProfile, vetHandyman } from '@handy-os/orchestration';
@@ -630,6 +630,65 @@ describe('work a landlord asks for', () => {
     expect(
       await withBusiness(t.db, first, (scope) => repairRecordOf(scope, named.stored.jobId!)),
     ).not.toBeNull();
+  });
+
+  // Intent: the captain's choice to finish address corrections on the existing record: naming a
+  // different let home moves the job there and verifies it on the same record; a later correction
+  // to their own house wins even where it still mentions the first home.
+  it('named at one let home and then corrected to another is verified at the second, on the same record', async () => {
+    const phone = '+447700900695';
+    const landlord = await aLandlord(first, phone, '150 Test Road, Beeston, NG9 2AB', 'Sam');
+    const [second] = await withBusiness(t.db, first, async (scope) => [
+      await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '12 Sample Close, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900945' }],
+      }),
+    ]);
+    const [firstHome] = (await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId))).filter(
+      (h) => h.propertyId !== second!.propertyId,
+    );
+    const placed = await writesIn(phone, 'Can you fix a fence panel at Test Road?', working());
+    const record = await withBusiness(t.db, first, (scope) => repairRecordOf(scope, placed.stored.jobId!));
+    expect(record).not.toBeNull();
+
+    const moved = await writesIn(phone, 'Sorry, I meant the one at Sample Close', working());
+
+    expect(moved.stored.jobId).toBe(placed.stored.jobId);
+    expect(await jobRows(moved.partyId)).toEqual([expect.objectContaining({ postcode: 'NG9 3CD' })]);
+    expect(moved.stored.file.letHome?.propertyId).toBe(second!.propertyId);
+    await withBusiness(t.db, first, async (scope) => {
+      expect((await repairRecordOf(scope, moved.stored.jobId!))?.id).toBe(record!.id);
+      expect(await verifiedRepairHomes(scope, record!.id)).toEqual([
+        firstHome!.propertyId,
+        second!.propertyId,
+      ]);
+      expect(await isRepairJob(scope, moved.stored.jobId!)).toBe(true);
+    });
+  });
+
+  it('named at a let home and then said to be their own house is an ordinary enquiry, though the words mention the first home', async () => {
+    const phone = '+447700900696';
+    const landlord = await aLandlord(first, phone, '151 Test Road, Beeston, NG9 2AB', 'Sam');
+    await withBusiness(t.db, first, (scope) =>
+      addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '14 Sample Close, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900946' }],
+      }),
+    );
+    const placed = await writesIn(phone, 'Can you fix a fence panel at Test Road?', working());
+    expect((await jobRows(placed.partyId))[0]!.propertyId).not.toBeNull();
+
+    const corrected = await writesIn(phone, 'No, it is at my own house, not the Test Road one', working());
+    // A later message that names no place changes nothing.
+    const after = await writesIn(phone, 'Thanks, the panel is about two metres wide', working());
+
+    expect(corrected.stored.jobId).toBe(placed.stored.jobId);
+    expect(await jobRows(after.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+    expect(await withBusiness(t.db, first, (scope) => isRepairJob(scope, after.stored.jobId!))).toBe(false);
   });
 
   // Intent: the captain's choice that a suggestion is confirmed only by a unique match among their
