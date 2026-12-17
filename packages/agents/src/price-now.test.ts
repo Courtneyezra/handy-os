@@ -112,7 +112,7 @@ it('prices an outright ask for added work at once, with no question', async () =
       proposedStage: 'quoted',
       scopeAmendment: { words, added: ['fit a mirror in the bathroom'], asksOutright: true },
     },
-    { begin },
+    { begin, handyPriced: async () => true },
   ).handleTurn(file, turn);
   expect(begin).toHaveBeenCalledTimes(1);
   expect(file.requoteAskedTurnId).toBeUndefined();
@@ -131,6 +131,24 @@ it('asks first about an outright ask on a price a handyman approved', async () =
       scopeAmendment: { words, added: ['fit a mirror in the bathroom'], asksOutright: true },
     },
     { begin, handyPriced: async () => false },
+  ).handleTurn(file, turn);
+  expect(begin).not.toHaveBeenCalled();
+  expect(file.requoteAskedTurnId).toBe(turn.id);
+});
+
+// Intent: the shortcut needs affirmative Handy approval; a host that cannot say keeps the question.
+it('asks first about an outright ask when nothing says Handy priced the quote', async () => {
+  const file = quotedGate();
+  const words = 'Could you also fit a mirror in the bathroom?';
+  const turn = inbound(file, words, '2026-12-09T13:09:00Z');
+  const begin = vi.fn(async () => ({ settled: 'updated' as const }));
+  await deskWith(
+    {
+      intent: 'after_quote',
+      proposedStage: 'quoted',
+      scopeAmendment: { words, added: ['fit a mirror in the bathroom'], asksOutright: true },
+    },
+    { begin },
   ).handleTurn(file, turn);
   expect(begin).not.toHaveBeenCalled();
   expect(file.requoteAskedTurnId).toBe(turn.id);

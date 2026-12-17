@@ -622,7 +622,7 @@ export function evaluate(
         `re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,
       );
     case 'quote_updated':
-      // Her confirmed change re-priced the quote on the turn and a new version replaced it.
+      // Her change, confirmed or asked outright, re-priced the quote on the turn and a new version replaced it.
       return result(
         o.quoteLink === 'open' && o.repriced === 'updated',
         `re-priced: ${o.repriced ?? 'no'}; the quote link is ${o.quoteLink ?? 'not there'}`,

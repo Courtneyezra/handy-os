@@ -1,7 +1,8 @@
 /**
  * HAO-846 (the captain): a change that itself asks what the added work would cost is priced at once
- * (`Route.scopeAmendment.askedPrice`), with no question first; Ben is flagged, nothing is held. The
- * confirm-first rule below stays for a change that does not ask for a price. The desk's question is
+ * (`Route.scopeAmendment.askedPrice`), or that outright asks for it (`asksOutright`, the captain, 17 Dec 2026, on a price Handy
+ * set, never a what-if or a mixed message), with no question first; Ben is flagged, nothing is held. The
+ * confirm-first rule below stays for a change that neither asks for a price nor asks outright. The desk's question is
  * never counted against the question budget, and a pending question waits for her yes or no (or
  * two days, `pendingExpired`) rather than being dropped by her next message.
  *

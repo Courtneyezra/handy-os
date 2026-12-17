@@ -438,7 +438,7 @@ export interface DeskDeps extends CaseFileDeps {
     repricesItself?(file: CaseFile): Promise<boolean>;
     /**
      * Whether the standing price is Handy's own. An outright ask for added work is re-priced at once
-     * only then (X13); a price a handyman approved keeps the confirmation. Absent, every price is Handy's.
+     * only then (X13); a price a handyman approved keeps the confirmation. Absent, the shortcut is off.
      */
     handyPriced?(file: CaseFile): Promise<boolean>;
     /**
@@ -1774,8 +1774,7 @@ export class Desk implements DeskLike {
     if (
       addedAtOnce &&
       !classifiedRoute?.scopeAmendment?.askedPrice &&
-      this.deps.reprice?.handyPriced &&
-      !(await this.deps.reprice.handyPriced(file).catch(() => false))
+      !(await this.deps.reprice?.handyPriced?.(file).catch(() => false))
     )
       addedAtOnce = null;
     const priceNow = !!addedAtOnce;
@@ -1862,7 +1861,7 @@ export class Desk implements DeskLike {
       await this.noteForBen(
         file,
         turn,
-        'new work placed on the open quote instead of a second job; the quote is updated when the customer says yes, or at once if they asked for a price or outright for the work',
+        'new work placed on the open quote instead of a second job; the quote is updated when the customer says yes, or at once where they asked for its price or outright for the work on a price Handy set',
       );
     if (file.scopeReviewTurnId === turn.id) {
       for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {

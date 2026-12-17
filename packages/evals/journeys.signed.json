@@ -35,8 +35,8 @@
     "offer-lapses-after-a-day.json": "65e1b3520d6576659d8918abb2fea6f0f419f21fe3c56d773f5f835a7ccdf00c",
     "old-stop-new-enquiry.json": "a1d116de508c92bb1d225d84db8b363a7f48a86b41ecf7e7441812c771ec7d84",
     "price-haggle.json": "962ccba130fefc5783a87bb8a90159364140da514c41febad62380fc7591f780",
-    "question-on-the-quote-turn.json": "e9abe52377d7524f4b05931c7836965803f5eae2828998991b46429edb831244",
-    "quote-revision.json": "06dbcfa0f3bdf85cb5aef97953cb9d8ee99b5ac7050a16f8ddfab4f149f1d409",
+    "question-on-the-quote-turn.json": "f47eaedafb59ac2b7a7c3dfbccb6a32f1d222da3fa8eb0d4f1114f58a32fb0cb",
+    "quote-revision.json": "77f6b2f8d5d2d90bb8ca03fcf24591afa8d286f5f7f64b69f9ff279a4d081fe3",
     "quote-to-booking.json": "a8bfaedb0ff504a4b2e8f8ac0bf91a136939b5711728cba324fa9cbea3501616",
     "returning-customer.json": "04ec2adacab289f30b8e81c5f41054d04dd9d4df8f7e1b53e7ff4d7f5fcb539d",
     "stop-and-opt-out.json": "2bd870126bb5d3e925b0b038b04302697a5dac511b3c40e57e696a2254ca22ce",
@@ -227,6 +227,11 @@
         "three-messages-at-once.json",
         "yes-please-ring-me.json"
       ]
+    },
+    {
+      "date": "2026-12-17",
+      "decision": "Captain's X13 answer, 17 December 2026: an outright ask for added work is re-priced at once on the same link, a what-if still asked about. The question-on-the-quote-turn goal is now a what-if and quote-revision's pending note says so.",
+      "files": ["question-on-the-quote-turn.json", "quote-revision.json"]
     }
   ]
 }

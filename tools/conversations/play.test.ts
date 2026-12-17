@@ -756,6 +756,12 @@ it('records a job added after the quote, gives it a line, and re-prices an outri
     /stays exactly as quoted|price stays|shall we update/i,
   );
   expect(turns.at(-1)!.replies.join('\n')).toMatch(/has been updated/);
+  // The same link as the first quote, no ask, nothing held, and Ben told by a note that holds nothing.
+  const linkOf = (replies: string[]) => replies.join('\n').match(/https?:\/\/\S+/)?.[0];
+  expect(linkOf(turns.at(-1)!.replies)).toBeTruthy();
+  expect(linkOf(turns.at(-1)!.replies)).toBe(linkOf(turns.at(-2)!.replies));
+  expect(turns.at(-1)!.heldDetail?.filter((line) => line.startsWith('held: '))).toEqual([]);
+  expect(turns.at(-1)!.heldDetail).toEqual(['card: lead_flag {}']);
 }, 600_000);
 
 // Intent (HAO-536 review): a second job of the same kind as a quoted one (an outside tap beside the kitchen
