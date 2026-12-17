@@ -731,7 +731,7 @@ export function leadAgentFor(
           houseRules: await readHouseRules(scope),
         };
         const waiting = await repairsAwaitingLandlord(scope, owner.partyId, now(), {
-          answering: await answeredTurns(scope, owner.conversationId, leadCase.answering),
+          answering: leadCase.answering ?? [],
         });
         if (waiting.length) {
           const landlordRepairs: NonNullable<typeof leadCase.landlordRepairs> = [];

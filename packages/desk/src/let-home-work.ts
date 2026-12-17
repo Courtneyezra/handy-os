@@ -214,6 +214,23 @@ function rulesOut(said: string, home: LetHome): boolean {
 }
 
 /**
+ * Whether the words give a street that is none of their let homes' ("Sorry, it is at 17 Other Lane",
+ * "Correction: Other Lane"): an address said and not theirs, not an absent one. A street one of their
+ * homes shares is a mention, so it is ambiguous or ruled out, never elsewhere.
+ */
+function namesElsewhere(said: string, letHomes: readonly LetHome[]): boolean {
+  const words = wordsOf(said);
+  const street = words.some(
+    (word, at) => STREET_TYPES.has(word) && at > 0 && !DETERMINERS.has(words[at - 1]!),
+  );
+  if (!street) return false;
+  return !letHomes.some(
+    (home) =>
+      namesStreet(words, home) || (!!home.postcode && squashed(said).includes(squashed(home.postcode))),
+  );
+}
+
+/**
  * The let home the words name once the homes they rule out are set aside, or null. Set aside before
  * choosing, so "Test Road, not Sample Close" names Test Road even where both streets match, and a street
  * two homes share is still ambiguous (null) unless the rejection leaves one.
@@ -323,7 +340,7 @@ export async function noteLetHomeWork(
       // same words: it comes off with no replacement invented. A let home they do name is moved to
       // below, so the old one is not cleared first.
       !kept &&
-      (ELSEWHERE.test(placeText) || rulesOut(placeWords, home))
+      (ELSEWHERE.test(placeText) || rulesOut(placeWords, home) || namesElsewhere(placeWords, letHomes))
     ) {
       await leaveHome(scope, { jobId, propertyId: home.propertyId, by: input.by });
       forgetHomeFact(file, home);
@@ -393,7 +410,12 @@ export async function noteLetHomeWork(
       return true;
     }
     // The home named only to set it aside ("not the Elm Road flat, my own house") confirms nothing.
-    if ((ELSEWHERE.test(placeText) || rulesOut(placeWords, suggested)) && !said) {
+    if (
+      (ELSEWHERE.test(placeText) ||
+        rulesOut(placeWords, suggested) ||
+        namesElsewhere(placeWords, letHomes)) &&
+      !said
+    ) {
       await leaveHome(scope, { jobId, propertyId: suggested.propertyId, by: input.by });
       forgetHomeFact(file, suggested);
       delete file.letHome;
@@ -419,7 +441,11 @@ export async function noteLetHomeWork(
   // The latest place they gave stands: their own house said after a let home was named is not
   // placed back at it by the older words.
   const latestPlace = wordsOf(placeWords).join(' ');
-  if (ELSEWHERE.test(latestPlace) && !letHomeKept(placeWords, letHomes, false)) return false;
+  if (
+    (ELSEWHERE.test(latestPlace) || namesElsewhere(placeWords, letHomes)) &&
+    !letHomeKept(placeWords, letHomes, false)
+  )
+    return false;
   // Homes the latest place message rules out are set aside before the words choose among them.
   const open = letHomes.filter((candidate) => !rulesOut(latestPlace, candidate));
   // A home the latest place message affirms stands over what earlier messages named. When that

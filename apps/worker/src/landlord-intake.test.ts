@@ -908,6 +908,32 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: named!.propertyId })]);
   });
 
+  // Intent: the captain's choice to distinguish an address given that is none of theirs from no address
+  // given: the guessed home comes off and nothing is invented in its place.
+  it('guessed onto their only let home comes off it when they correct to a street that is none of theirs', async () => {
+    const phone = '+447700900646';
+    await aLandlord(first, phone, '214 Test Road, Beeston, NG9 2AB', 'Sam');
+    const placed = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    expect((await jobRows(placed.partyId))[0]!.propertyId).not.toBeNull();
+
+    const said = await writesIn(phone, 'Sorry, it is at 17 Other Lane', working());
+
+    expect(said.stored.jobId).toBe(placed.stored.jobId);
+    expect(await jobRows(said.partyId)).toEqual([
+      expect.objectContaining({ propertyId: null, postcode: null }),
+    ]);
+    expect(said.stored.file.letHome).toBeUndefined();
+  });
+
+  it('is not guessed onto their only let home when the first place they give is a street that is none of theirs', async () => {
+    const phone = '+447700900647';
+    await aLandlord(first, phone, '218 Test Road, Beeston, NG9 2AB', 'Sam');
+
+    const said = await writesIn(phone, 'The fence is down. Correction: Other Lane', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
   // Intent: a correction to another let home leaves no postcode of the home the job left on the case,
   // since the case's location is written back to the enquiry.
   it('moved to the other let home by name has that home as its location, not the postcode it was typed with', async () => {

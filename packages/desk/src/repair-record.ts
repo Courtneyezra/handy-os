@@ -256,7 +256,9 @@ export async function linkNeedsReview(scope: BusinessScope, jobId: string): Prom
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   const holder = job?.managing ?? job?.owner ?? null;
   // A record does not clear the hold: the desk opens one for an unresolved job to own its sign-off.
-  const unclear = !!job && !job.tenant && !!job.landlord && holder !== job.customer;
+  // Only a home someone else holds is unclear: a job with no home, or at one nobody on their record
+  // holds, is an ordinary enquiry outside their portfolio, with no holder whose change could matter.
+  const unclear = !!job && !job.tenant && !!job.landlord && !!holder && holder !== job.customer;
   // A hold the system has recorded outlives the guess: the payer holding the home again does not
   // revive the unchecked token, only the desk's check and renewal does.
   if (!job) return false;
