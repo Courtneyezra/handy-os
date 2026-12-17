@@ -303,7 +303,8 @@ export async function rotateJobQuoteLinks(
       idempotencyKey: `quote.link_rotated:${link.id}:${input.generation}`,
       jobId: input.jobId,
     });
-    // The desk handing a repair's sign-off on is the check that it is a repair; the new token is the successor's.
+    // `repair` says what the desk checked the job to be: a hand-off of a repair's sign-off (the default),
+    // or a verified ordinary quote. The new token is for the person the desk then sends it to.
     await classifyLink(scope, { id: link.id, jobId: input.jobId }, input.repair ?? true, input.by);
   }
   return links.length;

@@ -261,11 +261,29 @@ export async function repairsAwaitingLandlord(
     const version = await lastSentQuote(scope, row.quoteId);
     if (!version) continue;
     if (!(await repairLandlordStands(scope, row.jobId))) continue;
-    const sentAt = await priceSentAt(scope, version.id, landlordPartyId, { quoteId: row.quoteId });
+    // Listed for any price it was ever sent (`version`); chased only from the send of the standing
+    // version's current link, as the reminder reads it. An approved reprice not yet sent, or a link
+    // rotated and not yet sent, is no live chase, though the earlier price stays in history.
+    const [standing] = await scope.tx
+      .select({ id: quoteVersions.id })
+      .from(quoteVersions)
+      .where(
+        and(
+          eq(quoteVersions.businessId, scope.businessId),
+          eq(quoteVersions.quoteId, row.quoteId),
+          eq(quoteVersions.status, 'approved'),
+        ),
+      )
+      .orderBy(desc(quoteVersions.versionNo))
+      .limit(1);
+    const sentAt = standing
+      ? await priceSentAt(scope, standing.id, landlordPartyId, { quoteId: row.quoteId })
+      : null;
     const chased =
+      !!standing &&
       !!sentAt &&
       now.getTime() - sentAt.getTime() <= LANDLORD_REMINDERS_OVER_MS &&
-      (await loadPriceLock(scope, version.id, now)).state !== 'lapsed';
+      (await loadPriceLock(scope, standing.id, now)).state !== 'lapsed';
     out.push({ ...row, home: addressLine(address, postcode), days: days ?? [], chased });
   }
   return out;

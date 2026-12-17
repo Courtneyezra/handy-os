@@ -840,14 +840,14 @@ describe('work a landlord asks for', () => {
   });
 
   it('already placed at a let home does not move to another one named only to rule it out', async () => {
-    const phone = '+447700900626';
+    const phone = '+447700900627';
     const landlord = await aLandlord(first, phone, '183 Test Road, Beeston, NG9 2AB', 'Sam');
     await withBusiness(t.db, first, (scope) =>
       addHome(scope, {
         ...writing,
         landlordId: landlord.landlordId,
         address: '41 Sample Close, Beeston, NG9 3CD',
-        tenants: [{ name: 'Alex Example', phone: '+447700900946' }],
+        tenants: [{ name: 'Alex Example', phone: '+447700900973' }],
       }),
     );
     const placed = await writesIn(phone, 'The tap at 183 Test Road is leaking', working());
@@ -857,6 +857,46 @@ describe('work a landlord asks for', () => {
 
     expect(said.stored.jobId).toBe(placed.stored.jobId);
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: at!.propertyId })]);
+  });
+
+  // Intent: the captain's choice of one ruled-out-address decision at every placement: homes the words
+  // rule out are set aside before the words choose among the rest.
+  it('is placed at the let home they name when the same words rule out another with a street that also fits', async () => {
+    const phone = '+447700900642';
+    const landlord = await aLandlord(first, phone, '190 Test Road, Beeston, NG9 2AB', 'Sam');
+    await withBusiness(t.db, first, (scope) =>
+      addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '44 Sample Close, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900974' }],
+      }),
+    );
+    const [named] = (await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId))).filter(
+      (h) => h.postcode === 'NG9 2AB',
+    );
+
+    const said = await writesIn(phone, 'The fence is down. It is at Test Road, not Sample Close', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: named!.propertyId })]);
+    expect(
+      await withBusiness(t.db, first, (scope) => repairRecordOf(scope, said.stored.jobId!)),
+    ).not.toBeNull();
+  });
+
+  it('guessed onto their only let home comes off it when they say only that it is not there', async () => {
+    const phone = '+447700900643';
+    await aLandlord(first, phone, '192 Test Road, Beeston, NG9 2AB', 'Sam');
+    const placed = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    expect((await jobRows(placed.partyId))[0]!.propertyId).not.toBeNull();
+
+    const said = await writesIn(phone, 'It is not at Test Road', working());
+
+    expect(said.stored.jobId).toBe(placed.stored.jobId);
+    expect(await jobRows(said.partyId)).toEqual([
+      expect.objectContaining({ propertyId: null, postcode: null }),
+    ]);
+    expect(said.stored.file.letHome).toBeUndefined();
   });
 
   // Intent: the captain's choice that a suggestion is confirmed only by a unique match among their
