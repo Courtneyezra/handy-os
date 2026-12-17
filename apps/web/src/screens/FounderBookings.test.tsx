@@ -81,6 +81,53 @@ function bookings(over: Partial<BookingsView> = {}): BookingsView {
       { test: 'giftCard', running: false, variants: [] },
     ],
     tailoring: tailoring(),
+    paidBy: {
+      page: [
+        {
+          group: '/boiler-repair/leeds',
+          paid: 2,
+          jobs: [
+            {
+              jobId: '11111111-1111-4111-8111-111111111111',
+              paidAt: '2026-12-05T10:00:00.000Z',
+              customer: 'Imogen Hale',
+            },
+            {
+              jobId: '22222222-2222-4222-8222-222222222222',
+              paidAt: '2026-12-01T10:00:00.000Z',
+              customer: 'Tariq Nowak',
+            },
+          ],
+        },
+        { group: 'unknown', paid: 1, jobs: [] },
+      ],
+      campaign: [{ group: 'boiler-repair-leeds', paid: 2, jobs: [] }],
+      version: [{ group: 'home-price-first', paid: 1, jobs: [] }],
+    },
+    websiteTests: [
+      {
+        test: 'home',
+        state: 'running',
+        share: 40,
+        lockedTo: 'standard',
+        versions: [
+          {
+            group: 'home-price-first',
+            paid: 1,
+            jobs: [
+              {
+                jobId: '33333333-3333-4333-8333-333333333333',
+                paidAt: '2026-12-04T10:00:00.000Z',
+                customer: 'Mabel Quince',
+              },
+            ],
+          },
+          { group: 'home-standard', paid: 2, jobs: [] },
+        ],
+      },
+      { test: 'city', state: 'off', share: 50, lockedTo: 'standard', versions: [] },
+      { test: 'service', state: 'locked', share: 50, lockedTo: 'price-first', versions: [] },
+    ],
     ...over,
   };
 }
@@ -109,6 +156,49 @@ describe('who books', () => {
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
     ).toEqual(['4', '3', '75%', '30% to 95%']);
+  });
+
+  // Intent: HAO-1294 part page-campaign-attribution, paid jobs by page and campaign, each count opening its jobs.
+  it('counts paid jobs by page and by campaign, and a count opens the jobs behind it', async () => {
+    renderApp({ at: '/founder/bookings', answers: { ...owner, ...answer('founderBookings', bookings()) } });
+    const pages = await screen.findByRole('table', { name: 'Paid jobs by first page' });
+    expect(within(pages).getByRole('row', { name: /Not recorded/ })).toHaveTextContent('1');
+    expect(
+      within(screen.getByRole('table', { name: 'Paid jobs by campaign' })).getByText('boiler-repair-leeds'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Imogen Hale/ })).toBeNull();
+    fireEvent.click(within(pages).getByRole('button', { name: '2 paid jobs: /boiler-repair/leeds' }));
+    expect(screen.getByRole('link', { name: /Imogen Hale, paid 2026-12-05/ })).toHaveAttribute(
+      'href',
+      '/jobs/11111111-1111-4111-8111-111111111111',
+    );
+    expect(screen.getByRole('link', { name: /Tariq Nowak/ })).toBeInTheDocument();
+  });
+
+  // Intent: HAO-1294 part website-page-tests, start, stop and lock a test from this screen and read paid jobs by version.
+  it('shows each website test’s state, counts paid jobs by version with each count opening its jobs, and edits through the settings editor', async () => {
+    renderApp({ at: '/founder/bookings', answers: { ...owner, ...answer('founderBookings', bookings()) } });
+    expect(
+      await screen.findByText('Home page: price-first opening against the standard', { selector: 'strong' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/running, 40% of new visitors see the price-first page/)).toBeInTheDocument();
+    expect(screen.getByText(/locked, everyone sees the price-first page/)).toBeInTheDocument();
+    const home = screen.getByRole('table', {
+      name: 'Paid jobs by version: Home page: price-first opening against the standard',
+    });
+    expect(within(home).getByRole('row', { name: /Standard page/ })).toHaveTextContent('2');
+    fireEvent.click(within(home).getByRole('button', { name: '1 paid jobs: Price-first page' }));
+    expect(screen.getByRole('link', { name: /Mabel Quince, paid 2026-12-04/ })).toHaveAttribute(
+      'href',
+      '/jobs/33333333-3333-4333-8333-333333333333',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start, stop or lock a website test' }));
+    const states = await screen.findAllByRole('combobox', { name: 'State' });
+    expect(states.map((select) => (select as HTMLSelectElement).value)).toEqual(['running', 'off', 'locked']);
+    expect(screen.getByRole('combobox', { name: 'Page every visitor sees' })).toHaveValue('price-first');
+    expect(screen.getByRole('textbox', { name: /New visitors shown the price-first page/ })).toHaveValue(
+      '40',
+    );
   });
 
   it('shows how each page test’s variants booked, and whether it runs', async () => {

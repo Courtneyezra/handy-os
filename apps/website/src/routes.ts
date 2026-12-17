@@ -5,6 +5,7 @@
  * Old customer links were sent on both the bare address and `www.`, so each old path is passed to
  * the old app, with its method and query kept. The old app stays on `www.` until it is turned off.
  */
+import { PUBLIC_OFFER_PATH, publicWebsiteTestsPath, type WebsitePageTest } from '@handy-os/contracts';
 import { site } from './config';
 
 export interface SiteRoutes {
@@ -16,6 +17,12 @@ export interface SiteRoutes {
   redirects: { from: string; to: string; prefix?: boolean }[];
   /** What the web service sends on to the API: only the forms and the public read. */
   api: string[];
+  /**
+   * The pages with a test: each tested page's path and the test it belongs to, the API address the service
+   * reads for which tests run, and the folder the built price-first versions are under (`variants`, never
+   * served by its own address).
+   */
+  pageTests: { read: string; variants: string; pages: Record<string, WebsitePageTest> };
 }
 
 export const PASSTHROUGH = [
@@ -49,7 +56,10 @@ export const PASSTHROUGH = [
   '/booking/review',
 ] as const;
 
-export function siteRoutes(): SiteRoutes {
+/** The folder of the built versions: the service picks a file from it, no visitor asks for it by address. */
+export const VARIANTS_FOLDER = '_v';
+
+export function siteRoutes(testedPages: Record<string, WebsitePageTest> = {}): SiteRoutes {
   const env = process.env.WEBSITE_LEGACY_ORIGIN?.trim();
   return {
     legacyOrigin: (env || `https://www.${site().host}`).replace(/\/+$/, ''),
@@ -67,6 +77,11 @@ export function siteRoutes(): SiteRoutes {
         to: '/',
       })),
     ],
-    api: ['/v1/forms/', '/public/v1/showcase/', '/public/v1/landlord-offer/'],
+    api: ['/v1/forms/', '/public/v1/showcase/', '/public/v1/landlord-offer/', `${PUBLIC_OFFER_PATH}/`],
+    pageTests: {
+      read: publicWebsiteTestsPath(site().businessId),
+      variants: VARIANTS_FOLDER,
+      pages: testedPages,
+    },
   };
 }

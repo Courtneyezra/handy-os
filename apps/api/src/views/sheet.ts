@@ -31,6 +31,8 @@ import {
   jobBookingState,
   jobCancelState,
   signDocumentRead,
+  supplierCostingOf,
+  supplierPartsFor,
   wordsToPutRight,
   type ObjectStore,
 } from '@handy-os/orchestration';
@@ -344,6 +346,9 @@ export async function jobSheet(
     if (lead?.partyId === principal.partyId) {
       const agreed = await agreedWorkOf(scope, jobId);
       if (agreed) sheet.agreed = agreed;
+      // Where to collect the parts, by merchant: names, quantities and item numbers, never a cost.
+      const parts = (await supplierPartsFor(scope, [jobId], principal.partyId)).get(jobId);
+      if (parts) sheet.parts = parts;
     }
   }
   if (viewer !== 'desk') return sheet;
@@ -366,6 +371,8 @@ export async function jobSheet(
     : null;
   sheet.cancel = await jobCancelState(scope, jobId);
   sheet.desk = await deskFacts(scope, jobId, now);
+  const supplierOrders = await supplierCostingOf(scope, jobId);
+  if (supplierOrders) sheet.desk.supplierOrders = supplierOrders;
   const payer = await payerNameOfJob(scope, jobId);
   sheet.quoteName = {
     name: payer?.name ?? null,

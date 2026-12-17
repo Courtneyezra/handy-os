@@ -9,6 +9,7 @@ import {
   Snowflake,
   Users,
 } from 'lucide-react';
+import { PRICE_FIRST } from '../content/page-tests';
 import { useCtaClick, useLanding, whatsappUrl } from './context';
 import { LeadForm } from './lead-form';
 import { AxaLogo, GoogleIcon, HERO_BUTTON, Stars, WhatsAppIcon } from './parts';
@@ -73,7 +74,8 @@ export function Hero() {
 }
 
 function PlainHero() {
-  const { cityName, phoneE164, whatsappDigits } = useLanding();
+  const { cityName, phoneE164, whatsappDigits, version } = useLanding();
+  const priceFirst = version === 'price-first';
   const clicked = useCtaClick();
   return (
     <section
@@ -130,13 +132,15 @@ function PlainHero() {
                 Local Handyman
               </span>
               <span className="block text-lg md:text-xl lg:text-2xl xl:text-3xl text-slate-200 font-medium drop-shadow-md">
-                Trusted local pros • Next-day slots
+                {priceFirst ? PRICE_FIRST.city.tagline : 'Trusted local pros • Next-day slots'}
               </span>
             </h1>
 
             {/* The hyphen in "fixed‑price" is a non-breaking one, so a phone never ends a line at "fixed-". */}
             <p className="text-xl text-slate-200 font-medium mb-10 max-w-xl mx-auto lg:mx-0 drop-shadow-md [text-wrap:balance]">
-              Your local {cityName} handyman — call or WhatsApp for an instant fixed‑price quote
+              {priceFirst
+                ? PRICE_FIRST.city.lede(cityName)
+                : `Your local ${cityName} handyman — call or WhatsApp for an instant fixed‑price quote`}
             </p>
 
             <div className="lg:hidden flex flex-col sm:flex-row gap-4 max-w-xl mx-auto mb-10 text-xl md:text-2xl">

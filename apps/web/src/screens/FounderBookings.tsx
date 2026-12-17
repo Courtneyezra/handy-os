@@ -7,13 +7,16 @@
 import {
   BOOKINGS_WINDOW_DAYS,
   QUOTE_PAGE_TEST_WORDS,
+  WEBSITE_PAGE_TEST_WORDS,
   type Channel,
+  type PaidJobGroup,
   type QuotePageExperiment,
   type FounderBookings as FounderBookingsView,
   type QuoteWay,
 } from '@handy-os/contracts';
 import { Button, Kpi } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
+import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
 import { percentLabel } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
@@ -134,6 +137,56 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+const dateLabel = (iso: string) => iso.slice(0, 10);
+
+/** Jobs paid in full by one tag, each count opening the jobs behind it. */
+function PaidBy({ caption, head, groups }: { caption: string; head: string; groups: PaidJobGroup[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  if (groups.length === 0) return <Muted>No job has been paid in full in this window.</Muted>;
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table className="fp-share" aria-label={caption}>
+        <thead>
+          <tr>
+            <th scope="col">{head}</th>
+            <th scope="col">Paid jobs</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((row) => (
+            <tr key={row.group}>
+              <th scope="row">{row.group === 'unknown' ? 'Not recorded' : row.group}</th>
+              <td>
+                <button
+                  type="button"
+                  className="fp-count"
+                  aria-expanded={open === row.group}
+                  aria-label={`${row.paid} paid jobs: ${row.group === 'unknown' ? 'not recorded' : row.group}`}
+                  onClick={() => setOpen(open === row.group ? null : row.group)}
+                >
+                  {row.paid}
+                </button>
+                {open === row.group && (
+                  <ul aria-label={`Jobs paid: ${row.group}`}>
+                    {row.jobs.map((job) => (
+                      <li key={job.jobId}>
+                        <Link href={`/jobs/${job.jobId}`}>
+                          {job.customer}, paid {dateLabel(job.paidAt)}
+                        </Link>
+                      </li>
+                    ))}
+                    {row.paid > row.jobs.length && <li>and {row.paid - row.jobs.length} more</li>}
+                  </ul>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Tests({ tests }: { tests: FounderBookingsView['tests'] }) {
   const [editing, setEditing] = useState(false);
   const running = Object.fromEntries(tests.map((t) => [t.test, t.running])) as Record<
@@ -175,6 +228,64 @@ function Tests({ tests }: { tests: FounderBookingsView['tests'] }) {
         <div>
           <Button variant="slate" size="sm" block={false} onClick={() => setEditing(true)}>
             Change which tests run
+          </Button>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+const VERSION_WORDS: Record<string, string> = {
+  standard: 'Standard page',
+  'price-first': 'Price-first page',
+};
+
+/** The website's page tests: start, stop or lock one here, and read the paid jobs by the version each customer first saw. */
+function WebsiteTests({ tests }: { tests: FounderBookingsView['websiteTests'] }) {
+  const [editing, setEditing] = useState(false);
+  const current = Object.fromEntries(
+    tests.map((t) => [t.test, { state: t.state, share: t.share, lockedTo: t.lockedTo }]),
+  );
+  return (
+    <Section title="Website page tests">
+      <Muted>
+        A running test shows each new visitor one of two built versions of a website page and keeps them on it
+        in their browser. Search engines and bots always see the standard page. The version travels with the
+        enquiry to the job, and a job counts here when it is paid in full. No price changes under a test.
+      </Muted>
+      <div className="fp-tables">
+        {tests.map((test) => (
+          <div key={test.test} className="hs-stack">
+            <p>
+              <strong>{WEBSITE_PAGE_TEST_WORDS[test.test]}</strong>:{' '}
+              {test.state === 'running'
+                ? `running, ${test.share}% of new visitors see the price-first page`
+                : test.state === 'locked'
+                  ? `locked, everyone sees the ${test.lockedTo === 'standard' ? 'standard' : 'price-first'} page`
+                  : 'off'}
+            </p>
+            <PaidBy
+              caption={`Paid jobs by version: ${WEBSITE_PAGE_TEST_WORDS[test.test]}`}
+              head="Version"
+              groups={test.versions.map((v) => ({
+                ...v,
+                group: VERSION_WORDS[v.group.replace(`${test.test}-`, '')] ?? v.group,
+              }))}
+            />
+          </div>
+        ))}
+      </div>
+      {editing ? (
+        <FounderSettingEditor
+          id="website_page_tests"
+          label="Website page tests"
+          edit={current}
+          onDone={() => setEditing(false)}
+        />
+      ) : (
+        <div>
+          <Button variant="slate" size="sm" block={false} onClick={() => setEditing(true)}>
+            Start, stop or lock a website test
           </Button>
         </div>
       )}
@@ -404,7 +515,18 @@ export function FounderBookings() {
           </div>
         </>
       )}
+      <Section title="Paid jobs by page">
+        <Muted>
+          Jobs paid in full (the balance invoice, not a deposit), by the website page the customer first
+          landed on. Select a number to see the jobs.
+        </Muted>
+        <PaidBy caption="Paid jobs by first page" head="Page" groups={data.paidBy.page} />
+      </Section>
+      <Section title="Paid jobs by campaign">
+        <PaidBy caption="Paid jobs by campaign" head="Campaign" groups={data.paidBy.campaign} />
+      </Section>
       <Tests tests={data.tests} />
+      <WebsiteTests tests={data.websiteTests} />
       <Tailoring data={data.tailoring} />
       <MeasuringAgentPanel />
     </div>

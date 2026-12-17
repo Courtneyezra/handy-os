@@ -492,6 +492,7 @@ export {
   DEFAULT_QUOTE_PAGE,
   loadQuotePageConfig,
   loadMeasuringAgentConfig,
+  loadWebsiteTestsConfig,
   loadCustomerPriceConfig,
   loadBusinessReviews,
   loadWorkGallery,
@@ -534,6 +535,7 @@ export {
   type WelcomeGiftOffer,
   type WelcomeGiftOption,
 } from './welcome-gift';
+export { agreedLinesOf, agreementsOf, laterAgreements, type AgreedLine, type Agreement } from './agreements';
 export {
   isServiceOptionLine,
   priceServiceOptions,

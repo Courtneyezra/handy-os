@@ -67,6 +67,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { isJobOpen, lockJobRow, releaseLead } from './assignments';
 import { endNightVisitByCancel } from './night-make-safe';
 import { liveClaimOf, setClaim } from './picks';
+import { withdrawSupplierOrders } from './supplier-orders';
 
 const { assignments, bookings, exceptions, jobs, objectives } = schema;
 
@@ -183,6 +184,9 @@ export async function cancelJob(
       },
       now,
     );
+
+  // The parts listed for it are no longer to be collected.
+  await withdrawSupplierOrders(scope, { jobId: job.id, reason: 'job_cancelled', by }, now);
 
   // A night make-safe visit already accepted is off: nobody is told he is coming, and the repair is booked.
   await endNightVisitByCancel(scope, { visitJobId: job.id, by }, now);

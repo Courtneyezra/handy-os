@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { JOB_SUBCATEGORIES } from './job-subcategories';
 import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
+import { TouchClaim } from './touch';
+import { WEBSITE_PAGE_TESTS, WEBSITE_PAGE_VERSIONS, WebsiteTestEntry } from './website-tests';
 import { CustomerCharacterView } from './customer-character';
 import {
   PRESENTATION_PROOF,
@@ -78,6 +80,7 @@ import { HomeFileView } from './api-home-file';
 import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
 import { LANDLORD_PLAN_ROUTES } from './landlord-plan';
 import { GAS_CARD_ROUTES } from './api-gas-card';
+import { DeskSupplierOrders, MerchantBranchesView, MerchantBranchSave, PartsByMerchant } from './api-parts';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES, TenantAtHome } from './api-picks';
 import {
   AddHandymanRequest,
@@ -766,6 +769,8 @@ export const JobDeskFacts = z.object({
   leftPence: z.number().int().nullable(),
   /** Where the job is, so its address opens the home record; null while the job has no home on file. */
   home: z.object({ propertyId: id, address: z.string() }).nullable().optional(),
+  /** The parts listed by merchant, with their cost before VAT beside the quote's allowance. */
+  supplierOrders: DeskSupplierOrders.optional(),
 });
 export type JobDeskFacts = z.infer<typeof JobDeskFacts>;
 
@@ -829,6 +834,8 @@ export const JobSheet = z.object({
   extraWork: JobSheetExtraWork.optional(),
   /** For the job's lead alone, once there is a quote the customer has agreed or been given. */
   agreed: HandymanAgreedWork.optional(),
+  /** For the job's lead alone: where to collect the parts, by merchant. Never a cost. */
+  parts: z.array(PartsByMerchant).optional(),
   /** Where things are in the home and what is in it. With `visit`: the desk, and the handyman once the job is his. */
   homeFile: HomeFileView.optional(),
   /** The later visits accepted extra work was given. Shown with `progress`; absent when there is none. */
@@ -2083,6 +2090,20 @@ export const TailoredAgainstStandard = z.object({
 });
 export type TailoredAgainstStandard = z.infer<typeof TailoredAgainstStandard>;
 
+/**
+ * Jobs paid in full (a balance invoice settled, never a deposit) in the window, by the page their
+ * customer first landed on, and by the campaign. Each group names the jobs behind its count.
+ */
+export const PaidJobGroup = z.object({
+  /** The page path or campaign tag; `unknown` for a job that carries none. */
+  group: z.string().min(1),
+  paid: z.number().int().nonnegative(),
+  /** Newest first, at most `PAID_JOBS_LISTED`; `paid` counts them all. */
+  jobs: z.array(z.object({ jobId: id, paidAt: z.iso.datetime(), customer: z.string() })),
+});
+export type PaidJobGroup = z.infer<typeof PaidJobGroup>;
+export const PAID_JOBS_LISTED = 50;
+
 export const FounderBookings = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
@@ -2112,6 +2133,22 @@ export const FounderBookings = z.object({
     }),
   ),
   tailoring: TailoredAgainstStandard,
+  paidBy: z.object({
+    page: z.array(PaidJobGroup),
+    campaign: z.array(PaidJobGroup),
+    /** By the version of a tested website page the customer first landed on (`home-price-first`). */
+    version: z.array(PaidJobGroup),
+  }),
+  /** Each website page test: its state and share, and the paid jobs by the version first seen. */
+  websiteTests: z.array(
+    z.object({
+      test: z.enum(WEBSITE_PAGE_TESTS),
+      state: z.enum(['off', 'running', 'locked']),
+      share: z.number().int().min(0).max(100),
+      lockedTo: z.enum(WEBSITE_PAGE_VERSIONS),
+      versions: z.array(PaidJobGroup),
+    }),
+  ),
 });
 export type FounderBookings = z.infer<typeof FounderBookings>;
 
@@ -2236,6 +2273,12 @@ export const FOUNDER_SETTING_EDITS = {
     defaultDay: z.boolean(),
     barTheme: z.boolean(),
     giftCard: z.boolean(),
+  }),
+  /** Start, stop or lock a test of a website page: the home page, a city's page or a service's. */
+  website_page_tests: z.strictObject({
+    home: WebsiteTestEntry,
+    city: WebsiteTestEntry,
+    service: WebsiteTestEntry,
   }),
   welcome_gift: z.strictObject({
     enabled: z.boolean(),
@@ -3496,6 +3539,11 @@ export const FormEnquiryRequest = z.strictObject({
    * outside its dates, is accepted and ignored, so a page cached past the close never fails a form.
    */
   offer: z.string().max(48).optional(),
+  /**
+   * Where the customer first landed on the website and the campaign tags they came with. Kept only
+   * as a closed shape (`cleanTouch`); a field that is wrong is dropped, never a reason to refuse.
+   */
+  touch: TouchClaim.optional().catch(undefined),
   /** The hidden field a person never sees: a bot fills it in (the router's pre-filter, WP1). */
   honeypot: z.string().max(200).optional(),
   /** How long the form was open before it was sent, in milliseconds, as the page measured it. */
@@ -3542,6 +3590,8 @@ export const SuggestedDayStop = z.object({
    * deposit, `confirmed` once paid. Absent or null when nothing is booked.
    */
   booking: z.enum(['held', 'confirmed']).nullable().optional(),
+  /** Where to collect the job's parts, by merchant: never a cost. Absent until they are listed. */
+  parts: z.array(PartsByMerchant).optional(),
 });
 export type SuggestedDayStop = z.infer<typeof SuggestedDayStop>;
 
@@ -4491,6 +4541,19 @@ export const API_ROUTES = {
     path: '/v1/jobs/:jobId/quote',
     anyOf: ['quotes.approve_within_guardrails', 'jobs.view_assigned'],
     response: HandymanQuoteView,
+  },
+  /** Ben's merchant branches: where each merchant's parts can be collected. */
+  deskMerchantBranches: {
+    path: '/v1/desk/merchant-branches',
+    anyOf: ['desk.view_all'],
+    response: MerchantBranchesView,
+  },
+  deskMerchantBranchSave: {
+    path: '/v1/desk/merchant-branches',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: MerchantBranchSave,
+    response: MerchantBranchesView,
   },
   deskCalls: { path: '/v1/desk/calls', anyOf: ['desk.view_all'], response: BenCallsView },
   /** Whether the job's quote is sold at Handy's price at once, and why. */

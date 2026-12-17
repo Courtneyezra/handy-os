@@ -652,8 +652,33 @@ export type SkuKind = (typeof SKU_KINDS)[number];
 export const MATERIAL_SUPPLIERS = ['screwfix', 'travis_perkins', 'jewson', 'selco'] as const;
 export type MaterialSupplier = (typeof MATERIAL_SUPPLIERS)[number];
 
+/** How each merchant is named to a person. */
+export const MATERIAL_SUPPLIER_NAMES: Readonly<Record<MaterialSupplier, string>> = {
+  screwfix: 'Screwfix',
+  travis_perkins: 'Travis Perkins',
+  jewson: 'Jewson',
+  selco: 'Selco',
+};
+
 export const isMaterialSupplier = (value: unknown): value is MaterialSupplier =>
   (MATERIAL_SUPPLIERS as readonly unknown[]).includes(value);
+
+/**
+ * Where an order of a job's parts for one merchant stands. `prepared`: the list stands for the day
+ * and lead it was made for. `withdrawn`: the job was cancelled, or its agreed work, day or lead
+ * changed and a new list took its place. Nothing is issued, bought or posted from either.
+ */
+export const SUPPLIER_ORDER_STATES = ['prepared', 'withdrawn'] as const;
+export type SupplierOrderState = (typeof SUPPLIER_ORDER_STATES)[number];
+
+/** Why a prepared order was withdrawn. */
+export const SUPPLIER_ORDER_WITHDRAWALS = [
+  'job_cancelled',
+  'work_changed',
+  'day_changed',
+  'lead_changed',
+] as const;
+export type SupplierOrderWithdrawal = (typeof SUPPLIER_ORDER_WITHDRAWALS)[number];
 
 /** Which kind of supplier a material comes from: the Screwfix counter or a builders' merchant. */
 export const SUPPLY_ROUTES = ['screwfix', 'merchant'] as const;

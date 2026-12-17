@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import { COPY_NAMES, type CopyName } from './image-variants';
 import { JOB_SUBCATEGORIES } from './job-subcategories';
+import { TouchPayload } from './touch';
 import {
   AGENT_TOOLS,
   AUTONOMY_CHANGE_CAUSES,
@@ -66,6 +67,7 @@ import {
   SENDER_CHANNELS,
   SKU_KINDS,
   MATERIAL_SUPPLIERS,
+  SUPPLIER_ORDER_WITHDRAWALS,
   MATERIAL_GROUPS,
   MATERIAL_IMPORT_SOURCES,
   TRAVEL_TIME_SOURCES,
@@ -226,6 +228,9 @@ export const DOMAIN_TABLES = [
   'landlord_charges',
   'notes',
   'spam_tags',
+  'merchant_branches',
+  'supplier_orders',
+  'supplier_order_lines',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -326,6 +331,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ recorded: z.boolean() }),
   },
+  /** The party's first touch: the page and campaign tags of the contact that first carried any. Once per party. */
+  'party.first_touch_recorded': { subject: 'parties', version: 1, payload: TouchPayload },
   'party.created': {
     subject: 'parties',
     version: 1,
@@ -592,6 +599,8 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ objectiveId: id, stage: z.enum(JOB_STAGES) }),
   },
   'job.customer_timeframe_recorded': { subject: 'jobs', version: 1, payload: none },
+  /** The job took its customer's first touch. Once per job. */
+  'job.touch_tagged': { subject: 'jobs', version: 1, payload: TouchPayload },
   /** The job came from a seasonal offer: its key and how the desk learned it. One per job. */
   'job.offer_tagged': {
     subject: 'jobs',
@@ -1991,6 +2000,44 @@ export const EVENT_REGISTRY = {
       priced: z.number().int().min(0),
       skipped: z.number().int().min(0),
     }),
+  },
+  /** Ben added a merchant's branch, or changed where it is or when it opens. */
+  'merchant_branch.added': {
+    subject: 'merchant_branches',
+    version: 1,
+    payload: z.strictObject({ merchant: z.enum(MATERIAL_SUPPLIERS) }),
+  },
+  'merchant_branch.changed': {
+    subject: 'merchant_branches',
+    version: 1,
+    payload: z.strictObject({ merchant: z.enum(MATERIAL_SUPPLIERS), active: z.boolean() }),
+  },
+  /**
+   * A job's parts for one merchant were listed for the day and lead that hold it: counts and pence
+   * only, before VAT. `allowancePence` is what the quote allowed for the same parts. Nothing is
+   * issued, bought or posted.
+   */
+  'supplier_order.prepared': {
+    subject: 'supplier_orders',
+    version: 1,
+    payload: z.strictObject({
+      merchant: z.enum(MATERIAL_SUPPLIERS),
+      quoteVersionId: id,
+      branchId: id.nullable(),
+      lines: z.number().int().min(1),
+      costPence: pence,
+      allowancePence: pence,
+    }),
+  },
+  'supplier_order.line_added': {
+    subject: 'supplier_order_lines',
+    version: 1,
+    payload: z.strictObject({ orderId: id, quantity: z.number().int().min(1), unitCostPence: pence }),
+  },
+  'supplier_order.withdrawn': {
+    subject: 'supplier_orders',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(SUPPLIER_ORDER_WITHDRAWALS) }),
   },
   'pricing.fact_confirmed': {
     subject: 'jobs',

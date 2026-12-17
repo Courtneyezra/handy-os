@@ -5,6 +5,7 @@
 // written at build time (/srv/site): no sign-in, and only its form route and public read reach the
 // API. Every other address gets the app. The website's list of old customer-link paths, which pass
 // to the old app, is the build's own `_routes.json`.
+import { Buffer } from 'node:buffer';
 import { createServer, request } from 'node:http';
 import { URL, fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
@@ -67,6 +68,23 @@ function acceptsGzip(header) {
   return quality > 0 && quality <= 1;
 }
 
+// A visitor the website must not place in a test: a search engine, a link preview, a monitor or a script.
+// It is shown the standard page, tagged with nothing and given no cookie.
+const BOT =
+  /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|mediapartners|google|bing|yandex|baidu|duckduck|headless|lighthouse|pingdom|uptime|monitor|curl|wget|python|httpclient|go-http|java\/|axios|node-fetch|okhttp|libwww|scrapy|^$/i;
+const PAGE_VERSIONS = ['standard', 'price-first'];
+const VERSION_COOKIE_DAYS = 90;
+// The tag a tested page carries (`seo/layout.ts`): empty on the standard page, which the service fills in
+// only for a visitor it placed in a running test.
+const VERSION_TAG = '<meta name="hs-page-version" content="">';
+const cookieOf = (header, name) => {
+  for (const part of String(header ?? '').split(';')) {
+    const [key, ...value] = part.trim().split('=');
+    if (key === name) return value.join('=');
+  }
+  return undefined;
+};
+
 export function startWeb({
   port = Number(process.env.PORT ?? 8080),
   apiUrl = process.env.API_INTERNAL_URL ?? 'http://api.railway.internal:3000',
@@ -74,6 +92,9 @@ export function startWeb({
   root = '/srv/web',
   siteRoot = '/srv/site',
   websiteHost = process.env.WEBSITE_ADDRESS ?? '',
+  // How long the answer of "which page tests run" is kept before the API is asked again.
+  testsTtlMs = 60_000,
+  random = Math.random,
 } = {}) {
   const siteHost = websiteHost.trim().toLowerCase();
   const upstream = privateHttp('API_INTERNAL_URL', apiUrl);
@@ -114,6 +135,84 @@ export function startWeb({
     return proxy;
   }
 
+  // Which website page tests run, as the API's public read says. Unreadable counts as none running, so
+  // every visitor is shown the standard page.
+  let testsRead = { at: -Infinity, tests: {} };
+  function readTests(path) {
+    return new Promise((done) => {
+      const call = request(
+        new URL(path, upstream),
+        { method: 'GET', headers: { host: upstream.host }, timeout: 2000 },
+        (reply) => {
+          const chunks = [];
+          reply.on('data', (chunk) => chunks.push(chunk));
+          reply.on('error', () => done({}));
+          reply.on('end', () => {
+            try {
+              done(
+                reply.statusCode === 200
+                  ? (JSON.parse(Buffer.concat(chunks).toString('utf8')).tests ?? {})
+                  : {},
+              );
+            } catch {
+              done({});
+            }
+          });
+        },
+      );
+      call.on('timeout', () => call.destroy());
+      call.on('error', () => done({}));
+      call.end();
+    });
+  }
+  async function runningTests(path) {
+    if (Date.now() - testsRead.at >= testsTtlMs) {
+      // Marked as read before the answer arrives, so a busy page does not start one read per request.
+      testsRead = { at: Date.now(), tests: testsRead.tests };
+      testsRead = { at: Date.now(), tests: await readTests(path) };
+    }
+    return testsRead.tests;
+  }
+
+  /**
+   * The version of a tested page this visitor is shown, with the cookie that keeps it. A visitor in no
+   * test (the test is off or stopped, the visitor is a bot, or their browser asks not to be tracked) gets
+   * the standard page with no tag and no cookie; a running test keeps the version a visitor first drew,
+   * and a locked one shows everyone the page it was locked to.
+   */
+  async function versionFor(req, test, pageTests) {
+    const entry = (await runningTests(pageTests.read))[test];
+    if (!entry) return null;
+    const untracked = req.headers['sec-gpc'] === '1' || req.headers.dnt === '1';
+    if (BOT.test(String(req.headers['user-agent'] ?? ''))) return null;
+    if (entry.state === 'locked')
+      return PAGE_VERSIONS.includes(entry.lockedTo) ? { version: entry.lockedTo, cookie: null } : null;
+    if (untracked) return null;
+    const name = `hs_pt_${test}`;
+    const kept = cookieOf(req.headers.cookie, name);
+    if (PAGE_VERSIONS.includes(kept)) return { version: kept, cookie: null };
+    const version = random() * 100 < entry.share ? 'price-first' : 'standard';
+    const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    return {
+      version,
+      cookie: `${name}=${version}; Max-Age=${VERSION_COOKIE_DAYS * 86400}; Path=/; SameSite=Lax${secure}`,
+    };
+  }
+
+  // The standard page tagged for a visitor placed in a test, held like any other file.
+  async function loadTagged(file, token) {
+    const key = `${file}#${token}`;
+    const held = files.get(key);
+    if (held) return held;
+    const raw = (await load(file)).data.toString('utf8');
+    const data = Buffer.from(
+      raw.replace(VERSION_TAG, VERSION_TAG.replace('content=""', `content="${token}"`)),
+    );
+    const entry = { data, gzipped: await compress(data) };
+    files.set(key, entry);
+    return entry;
+  }
+
   let siteRoutes;
   async function routes() {
     siteRoutes ??= JSON.parse((await readFile(resolve(siteRoot, '_routes.json'))).toString('utf8'));
@@ -129,7 +228,14 @@ export function startWeb({
 
   /** The website: old links to the old app, a few forwards, the form route to the API, the pages. */
   async function website(req, res, pathname, search) {
-    const { legacyOrigin, passthrough, redirects, api } = await routes();
+    const {
+      legacyOrigin,
+      passthrough,
+      redirects,
+      api,
+      // A build from before page tests has none.
+      pageTests = { read: '', variants: '_v', pages: {} },
+    } = await routes();
     if (api.some((prefix) => pathname.startsWith(prefix))) {
       const proxy = forward(res, new URL(pathname + search, upstream), {
         method: req.method,
@@ -167,9 +273,32 @@ export function startWeb({
     let file = wanted;
     let status = 200;
     let entry;
+    // The built versions are for the service to send in a page's place, never at an address of their own.
+    const variants = `${base}/${pageTests.variants}`;
+    const test = pageTests.pages[bare];
+    let placed = null;
+    if (test) placed = await versionFor(req, test, pageTests);
     // A page is a folder's index.html; `_routes.json` is the service's own and is never served.
     for (const candidate of [wanted, wanted + '/index.html']) {
-      if (candidate === base + '/_routes.json') continue;
+      if (
+        candidate === base + '/_routes.json' ||
+        candidate === variants ||
+        candidate.startsWith(variants + '/')
+      )
+        continue;
+      if (placed && candidate.endsWith('/index.html')) {
+        try {
+          const token = `${test}-${placed.version}`;
+          entry =
+            placed.version === 'price-first'
+              ? await load(`${variants}/price-first${bare === '/' ? '' : bare}/index.html`)
+              : await loadTagged(candidate, token);
+          file = candidate;
+          break;
+        } catch {
+          placed = null;
+        }
+      }
       try {
         entry = await load(candidate);
         file = candidate;
@@ -188,8 +317,10 @@ export function startWeb({
     res.writeHead(status, {
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
       'content-length': body.length,
-      'cache-control': status === 200 ? 'public, max-age=300' : 'no-cache',
-      ...(entry.gzipped ? { vary: 'accept-encoding' } : {}),
+      // A page that differs by visitor is never kept for the next one.
+      'cache-control': placed ? 'private, no-store' : status === 200 ? 'public, max-age=300' : 'no-cache',
+      ...(entry.gzipped ? { vary: placed ? 'accept-encoding, cookie' : 'accept-encoding' } : {}),
+      ...(placed?.cookie ? { 'set-cookie': placed.cookie } : {}),
       ...(zipped ? { 'content-encoding': 'gzip' } : {}),
     });
     res.end(req.method === 'HEAD' ? undefined : body);

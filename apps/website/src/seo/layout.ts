@@ -8,6 +8,7 @@
 
 import { SEO_BRAND } from './contract';
 import { analyticsFooter, analyticsHead } from '../analytics';
+import { touchHead } from '../touch';
 import { escapeHtml, jsonLd as serializeJsonLd } from '../html';
 import { site } from '../config';
 import { whatsappUrl as businessWhatsAppUrl } from '../facts';
@@ -32,6 +33,12 @@ export interface LayoutParts {
   bodyHtml: string;
   /** When true, emit robots noindex,follow. */
   noindex?: boolean;
+  /**
+   * On a page that has a test: the version the page is (`home-price-first`), or an empty string for the
+   * standard page, which the web service fills in only for a visitor it placed in a running test. The
+   * touch and the visit counter read it, so a page that is no part of a test carries none.
+   */
+  pageVersion?: string;
   /** Quote CTA URL for header / sticky bar. Defaults to "/". */
   ctaHref?: string;
   /** Contextual WhatsApp URL for the Ben sticky. Defaults to the generic message. */
@@ -325,6 +332,11 @@ footer.site a{color:var(--slate);font-weight:600}
 @media (max-width:400px){.hero .lede{font-size:16px}}
 `.trim();
 
+/** The tag a tested page carries; the web service reads and fills exactly this text. */
+export const PAGE_VERSION_PLACEHOLDER = '<meta name="hs-page-version" content="">';
+const pageVersionMeta = (version: string | undefined): string =>
+  version === undefined ? '' : `\n    <meta name="hs-page-version" content="${escapeHtml(version)}">`;
+
 export type HeadParts = Omit<LayoutParts, 'bodyHtml' | 'ctaHref' | 'waHref'> & { style: string };
 
 /** A page's `<head>`, with its stylesheet written into it. */
@@ -336,6 +348,7 @@ export function renderHead(parts: HeadParts): string {
     ogTags = [],
     jsonLdBlocks = [],
     noindex = false,
+    pageVersion,
     style,
   } = parts;
 
@@ -359,7 +372,7 @@ export function renderHead(parts: HeadParts): string {
     <link rel="icon" type="image/svg+xml" href="/logo.svg">
     <title>${escapeHtml(title)}</title>
     <meta name="description" content="${escapeHtml(metaDescription)}">
-    <link rel="canonical" href="${escapeHtml(canonicalUrl)}">${robots}
+    <link rel="canonical" href="${escapeHtml(canonicalUrl)}">${robots}${pageVersionMeta(pageVersion)}
     <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt">
     <meta property="og:site_name" content="${escapeHtml(SEO_BRAND.name)}">
     <meta property="og:type" content="website">
@@ -370,6 +383,7 @@ ${ogHtml}
     <style>${style}</style>
 ${ldHtml}
 ${analyticsHead()}
+${touchHead()}
 </head>`;
 }
 
@@ -387,6 +401,7 @@ export function renderLayout(parts: LayoutParts): string {
     jsonLdBlocks = [],
     bodyHtml,
     noindex = false,
+    pageVersion,
     ctaHref = '/',
     waHref,
   } = parts;
@@ -403,7 +418,16 @@ export function renderLayout(parts: LayoutParts): string {
 
   return `<!doctype html>
 <html lang="en-GB">
-${renderHead({ title, metaDescription, canonicalUrl, ogTags, jsonLdBlocks, noindex, style: INLINE_STYLE })}
+${renderHead({
+  title,
+  metaDescription,
+  canonicalUrl,
+  ogTags,
+  jsonLdBlocks,
+  noindex,
+  pageVersion,
+  style: INLINE_STYLE,
+})}
 <body>
     <header class="site">
         <div class="container">

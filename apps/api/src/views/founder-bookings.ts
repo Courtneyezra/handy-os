@@ -15,22 +15,32 @@
  */
 import {
   BOOKINGS_WINDOW_DAYS,
+  PAID_JOBS_LISTED,
   BOOKING_DIMENSIONS,
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_WAYS,
+  WEBSITE_PAGE_TESTS,
+  parseWebsiteVersionToken,
   type FounderBookings,
+  type PaidJobGroup,
   type QuoteWay,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readOffers } from '@handy-os/desk';
-import { loadQuotePageConfig, pictureWord, pictureWords, testsRunning } from '@handy-os/quoting';
+import {
+  loadQuotePageConfig,
+  loadWebsiteTestsConfig,
+  pictureWord,
+  pictureWords,
+  testsRunning,
+} from '@handy-os/quoting';
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { firstQuoteSends } from './founder';
 import { districtOf } from './home';
 import { bookedShare } from './booked-share';
 import { tailoredAgainstStandard } from './founder-tailoring';
 
-const { caseFiles, events, jobs, properties, quoteVersions, quotes, turns } = schema;
+const { caseFiles, events, jobs, parties, properties, quoteVersions, quotes, turns } = schema;
 
 const UNKNOWN = 'unknown';
 
@@ -55,6 +65,53 @@ const shares = (tally: Tally) =>
   [...tally]
     .map(([group, row]) => ({ group, ...bookedShare(row.opened, row.booked) }))
     .sort((a, b) => b.opened - a.opened || a.group.localeCompare(b.group));
+
+/**
+ * Jobs whose balance invoice was paid in the window, by the page and the campaign of the first touch
+ * on the job. A deposit (`checkout.paid`) is not counted: a job that never reaches `invoice.paid` is
+ * in no group. A job with no touch is in `unknown`.
+ */
+async function paidJobsBy(scope: BusinessScope, start: Date, end: Date) {
+  const rows = await scope.tx
+    .select({
+      jobId: jobs.id,
+      paidAt: sql<Date>`min(${events.occurredAt})`,
+      customer: parties.displayName,
+      page: sql<string | null>`${jobs.firstTouch} ->> 'page'`,
+      campaign: sql<string | null>`${jobs.firstTouch} ->> 'campaign'`,
+      version: sql<string | null>`${jobs.firstTouch} ->> 'version'`,
+    })
+    .from(events)
+    .innerJoin(jobs, and(eq(jobs.businessId, events.businessId), eq(jobs.id, events.jobId)))
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'invoice.paid'),
+        gte(events.occurredAt, start),
+        lt(events.occurredAt, end),
+      ),
+    )
+    .groupBy(jobs.id, parties.displayName, jobs.firstTouch)
+    .orderBy(sql`min(${events.occurredAt}) desc`);
+  const group = (key: 'page' | 'campaign' | 'version'): PaidJobGroup[] => {
+    const groups = new Map<string, PaidJobGroup>();
+    for (const row of rows) {
+      const name = row[key] ?? UNKNOWN;
+      const held = groups.get(name) ?? { group: name, paid: 0, jobs: [] };
+      held.paid += 1;
+      if (held.jobs.length < PAID_JOBS_LISTED)
+        held.jobs.push({
+          jobId: row.jobId,
+          paidAt: new Date(row.paidAt).toISOString(),
+          customer: row.customer,
+        });
+      groups.set(name, held);
+    }
+    return [...groups.values()].sort((a, b) => b.paid - a.paid || a.group.localeCompare(b.group));
+  };
+  return { page: group('page'), campaign: group('campaign'), version: group('version') };
+}
 
 export async function founderBookings(scope: BusinessScope, now: Date): Promise<FounderBookings> {
   const start = new Date(now.getTime() - BOOKINGS_WINDOW_DAYS * DAY_MS);
@@ -209,6 +266,8 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
 
   const sent = [...(await firstQuoteSends(scope, now))].filter(([, at]) => at >= start).length;
   const config = await loadQuotePageConfig(scope);
+  const websiteConfig = await loadWebsiteTestsConfig(scope);
+  const paidBy = await paidJobsBy(scope, start, now);
   return {
     from: start.toISOString().slice(0, 10),
     to: now.toISOString().slice(0, 10),
@@ -229,5 +288,11 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
       variants: shares(byTest[test]).map(({ group, ...rest }) => ({ variant: group, ...rest })),
     })),
     tailoring: await tailoredAgainstStandard(scope, now),
+    paidBy,
+    websiteTests: WEBSITE_PAGE_TESTS.map((test) => ({
+      test,
+      ...websiteConfig.tests[test],
+      versions: paidBy.version.filter((row) => parseWebsiteVersionToken(row.group)?.test === test),
+    })),
   };
 }

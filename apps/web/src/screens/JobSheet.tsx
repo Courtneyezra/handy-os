@@ -25,6 +25,7 @@ import {
 } from '../lib/format';
 import { MediaStrip } from '../ui/MediaStrip';
 import { AgreedWork } from './AgreedWork';
+import { SupplierCosting, SupplierParts } from './SupplierParts';
 import { Muted, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { CustomerPhone } from './CustomerPhone';
@@ -337,6 +338,11 @@ export function JobSheet({
         </Card>
       </Section>
       {sheet.data.agreed ? <AgreedWork work={sheet.data.agreed} /> : <ScopeChecks lines={scope.lines} />}
+
+      {sheet.data.parts && <SupplierParts parts={sheet.data.parts} />}
+      {viewer === 'desk' && sheet.data.desk?.supplierOrders && (
+        <SupplierCosting orders={sheet.data.desk.supplierOrders} />
+      )}
 
       <Section title="Materials" count={materials.length} about="What to bring or pick up">
         {materials.length ? (
