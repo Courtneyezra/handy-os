@@ -26,7 +26,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor, Channel, ConsentScope, OutboundPurpose, StopLiftReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 
 const { consents, partyIdentifiers, settings } = schema;
 
@@ -132,6 +132,7 @@ export async function recordOptOut(
   if (optOut.recordedAt && !Number.isFinite(optOut.recordedAt.getTime()))
     throw new TypeError('recordedAt must be a valid instant');
   await lockPartyForConsent(scope, optOut.partyId);
+  if (optOut.scope !== 'call') await cancelPendingLandlordTick(scope, optOut);
   const [held] = await scope.tx
     .select({ id: consents.id, turnId: consents.recordedFromTurnId })
     .from(consents)
@@ -160,6 +161,34 @@ export async function recordOptOut(
     return { consentId: await insertOptOut(scope, optOut), recorded: false };
   }
   return { consentId: await insertOptOut(scope, optOut), recorded: true };
+}
+
+/**
+ * A STOP takes back the marketing box a landlord ticked on the offer form and has not yet confirmed.
+ * Every STOP does, a repeat of one already live too: that one keeps its old time and is lifted later,
+ * and a tick still waiting would then be written as if nobody had stopped it.
+ */
+async function cancelPendingLandlordTick(scope: BusinessScope, optOut: NewOptOut): Promise<void> {
+  const cancelled = await scope.tx
+    .update(schema.landlords)
+    .set({ marketingConsentIdentifierId: null, marketingConsentAskedAt: null })
+    .where(
+      and(
+        eq(schema.landlords.businessId, scope.businessId),
+        eq(schema.landlords.partyId, optOut.partyId),
+        isNotNull(schema.landlords.marketingConsentIdentifierId),
+      ),
+    )
+    .returning({ id: schema.landlords.id });
+  for (const { id } of cancelled)
+    await appendEvent(scope, {
+      type: 'landlord.marketing_tick_cancelled',
+      actor: optOut.by,
+      subjectId: id,
+      payload: {},
+      idempotencyKey: `landlord.marketing_tick_cancelled:${id}:${optOut.turnId ?? randomUUID()}`,
+      partyId: optOut.partyId,
+    });
 }
 
 async function insertOptOut(scope: BusinessScope, optOut: NewOptOut): Promise<string> {

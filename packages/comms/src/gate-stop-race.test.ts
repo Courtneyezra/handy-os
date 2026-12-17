@@ -21,6 +21,8 @@ import { customerInputSequence } from './inbound-currentness';
 import { createFakeProviders } from './providers/fakes';
 
 const NOW = new Date('2026-10-06T12:00:00Z');
+/** Longest the test waits for the delivery to queue on the lock the STOP holds. */
+const LOCK_WAIT_MS = 10_000;
 
 let pg: RealPostgres;
 let business: SeededBusiness;
@@ -63,6 +65,7 @@ it('sends nothing when a STOP commits under the contact lock before the broadcas
   const commit = new Promise<void>((resolve) => (stopCommit = resolve));
   let stopping: Promise<unknown> = Promise.resolve();
   let guards = 0;
+  let reachedLock = false;
 
   const sending = sendMessage(
     pg.db,
@@ -94,26 +97,40 @@ it('sends nothing when a STOP commits under the contact lock before the broadcas
           stopWritten();
           await commit;
         });
-        await written;
-        // Let the delivery reach the person's lock, held by the STOP, then commit the STOP.
+        await Promise.race([written, stopping]);
+        // Let the delivery reach the person's lock, held by the STOP, then commit the STOP. Bounded, so
+        // a delivery that never waits fails the test and still releases the STOP's session.
         void (async () => {
-          for (;;) {
-            const [waiting] = await pg.admin<{ n: number }>(
-              `select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock'`,
-            );
-            if (waiting!.n > 0) break;
-            await new Promise((resolve) => setTimeout(resolve, 20));
+          try {
+            const deadline = Date.now() + LOCK_WAIT_MS;
+            for (;;) {
+              const [waiting] = await pg.admin<{ n: number }>(
+                `select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock'`,
+              );
+              if (waiting!.n > 0) {
+                reachedLock = true;
+                break;
+              }
+              if (Date.now() > deadline) break;
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+          } finally {
+            stopCommit();
           }
-          stopCommit();
-        })();
+        })().catch(() => {});
       },
     },
   );
-  const result = await sending;
-  await stopping;
+  // Both sessions end however the delivery goes: the STOP's is committed even if the delivery threw.
+  const settled = await Promise.allSettled([sending]);
+  stopCommit();
+  await Promise.allSettled([stopping]);
+  const result = settled[0];
+  if (result.status === 'rejected') throw result.reason;
 
+  expect(reachedLock).toBe(true);
   expect(guards).toBe(2);
-  expect(result.outcome).not.toBe('sent');
+  expect(result.value.outcome).not.toBe('sent');
   expect(providers.messaging.sent.filter((m) => m.to === phone)).toEqual([]);
   expect(await withBusiness(pg.db, business, (scope) => hasMarketingConsent(scope, who.partyId))).toBe(false);
 }, 120_000);

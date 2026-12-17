@@ -31,6 +31,7 @@ import {
   issueLandlordLink,
   hasMarketingConsent,
   landlordWithPhone,
+  liftOptOut,
 } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
@@ -377,6 +378,37 @@ describe('the landlord offer form', () => {
       expect(
         await t.admin(
           `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where c.kind = 'consent' and c.scope = 'marketing' and i.value = '+447700900390'`,
+        ),
+      ).toEqual([]);
+    });
+
+    // The earlier STOP keeps its old time, so lifting it later must not bring the waiting tick back.
+    it('is not brought back by lifting the earlier STOP after a repeated one', async () => {
+      await whatsapp('+447700900391', 'STOP');
+      const saved = clock;
+      clock = new Date(Date.now() + 24 * 60 * 60_000);
+      let joined;
+      try {
+        joined = await join({ mobile: '07700 900391', marketingConsent: true });
+        await whatsapp('+447700900391', 'STOP');
+      } finally {
+        clock = saved;
+      }
+      const stops = await t.admin<{ id: string }>(
+        `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where c.kind = 'opt_out' and i.value = '+447700900391'`,
+      );
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        for (const stop of stops) await liftOptOut(scope, { consentId: stop.id, by: systemActor('test') });
+      });
+      clock = new Date(Date.now() + 24 * 60 * 60_000);
+      try {
+        await whatsapp('+447700900391', joined.message);
+      } finally {
+        clock = saved;
+      }
+      expect(
+        await t.admin(
+          `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where c.kind = 'consent' and c.scope = 'marketing' and i.value = '+447700900391'`,
         ),
       ).toEqual([]);
     });

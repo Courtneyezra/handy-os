@@ -531,15 +531,19 @@ it.each([
   async (ticked, n) => {
     const sam = await vettedSam();
     const { fixture, bookInstant, pay } = await sold(sam);
-    const customerConsents = () =>
-      t.admin<{ n: number }>(
-        `select count(*)::int as n from consents c
+    // Every live marketing consent of the business, with the person whose address holds it.
+    const consents = () =>
+      t.admin<{ id: string; party_id: string; channel: string }>(
+        `select c.id, i.party_id, c.channel from consents c
            join party_identifiers i on i.business_id = c.business_id and i.id = c.party_identifier_id
-           join jobs j on j.business_id = i.business_id and j.customer_party_id = i.party_id
-          where c.business_id = $1 and j.id = $2 and c.kind = 'consent' and c.scope = 'marketing' and c.lifted_at is null`,
-        [business.businessId, fixture.jobId],
+          where c.business_id = $1 and c.kind = 'consent' and c.scope = 'marketing' and c.lifted_at is null`,
+        [business.businessId],
       );
-    const before = (await customerConsents())[0]!.n;
+    const [job] = await t.admin<{ customer: string }>(
+      `select customer_party_id as customer from jobs where business_id = $1 and id = $2`,
+      [business.businessId, fixture.jobId],
+    );
+    const known = new Set((await consents()).map((c) => c.id));
     const pressed = await bookInstant({
       day: addDays(ukDay(NOW), 3),
       slot: 'am',
@@ -555,8 +559,12 @@ it.each([
         fixture.jobId,
       ]),
     ).toEqual([{ status: 'confirmed' }]);
-    // Only the ticked box adds a consent to the paying customer's own addresses.
-    expect((await customerConsents())[0]!.n - before).toBe(n);
+    // Only the ticked box adds a consent, and it is the paying customer's own, from the web form: no
+    // other person in the business gains one.
+    const added = (await consents()).filter((c) => !known.has(c.id));
+    expect(added).toEqual(
+      n === 1 ? [{ id: expect.any(String), party_id: job!.customer, channel: 'form' }] : [],
+    );
   },
   120_000,
 );

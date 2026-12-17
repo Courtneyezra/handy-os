@@ -1458,16 +1458,23 @@ describe('book and pay in one step', () => {
       );
       const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
       await checkout(fixture.token, { ...DEPOSIT, ...(marketingConsent ? { marketingConsent } : {}) });
-      return withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, customer));
+      return {
+        customer,
+        consented: await withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, customer)),
+      };
     };
-    expect(await book(undefined)).toBe(false);
-    expect(await book(true)).toBe(true);
+    expect((await book(undefined)).consented).toBe(false);
+    const ticked = await book(true);
+    expect(ticked.consented).toBe(true);
     expect(
       await one(
-        `select count(*)::int as n, min(c.channel) as channel from consents c where c.kind = 'consent' and c.scope = 'marketing' and c.business_id = $1`,
+        `select count(*)::int as n, min(c.channel) as channel, min(i.party_id::text) as owner
+           from consents c join party_identifiers i on i.business_id = c.business_id and i.id = c.party_identifier_id
+          where c.kind = 'consent' and c.scope = 'marketing' and c.business_id = $1`,
         [seeded.first.businessId],
       ),
-    ).toEqual({ n: 1, channel: 'form' });
+      // The one grant is the ticking customer's own, on the web form, and nobody else's.
+    ).toEqual({ n: 1, channel: 'form', owner: ticked.customer });
   });
 
   // Rule O6: a box ticked on a checkout that is refused, or where somebody else pays, records nothing.

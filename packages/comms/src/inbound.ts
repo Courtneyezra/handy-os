@@ -464,21 +464,39 @@ const header = (email: ReceivedEmail, name: string): string | null => {
   return null;
 };
 
+/** Where an HTML reply's quoted earlier message opens, in the mail programs that mark it. */
+const QUOTE_OPENER =
+  /<(?:blockquote\b|[a-z]+[^>]*(?:class|id)="[^"]*\b(?:gmail_quote|yahoo_quoted|moz-cite-prefix|divRplyFwdMsg|appendonsend|protonmail_quote)\b)/i;
+
 /**
- * What the sender wrote in an email: the text part, or the HTML with every quoted block taken out
- * before the markup goes, so a reply's quoted earlier message is never read as their words.
+ * What the sender wrote in an email: the text part, or the HTML cut at the first quote opener, so a
+ * reply's quoted earlier message is never read as their words. Everything from that opener on is left
+ * out, whatever it nests: words that follow a quoted block are given up rather than risk reading the
+ * quoted message as theirs.
  */
 export function emailAuthoredText(email: ReceivedEmail): string {
   if (email.text?.trim()) return email.text.replace(/\r\n/g, '\n').trim();
-  return emailText({
-    ...email,
-    // Everything from the first quote opener on is left out, whatever it nests: a reply's words
-    // that follow a quoted block are given up rather than risk reading the quoted message as theirs.
-    html: (email.html ?? '').replace(
-      /<(?:blockquote\b|div[^>]*class="[^"]*\b(?:gmail_quote|yahoo_quoted)\b)[\s\S]*$/i,
-      '',
-    ),
-  });
+  const html = email.html ?? '';
+  const at = html.search(QUOTE_OPENER);
+  return emailText({ ...email, html: at < 0 ? html : html.slice(0, at) });
+}
+
+/**
+ * The words a stop is read from. Unlike `emailAuthoredText`, each blockquote that closes is cut out
+ * alone, so a STOP written below a quoted message is still found, and the quoted message's own words
+ * never read as a stop. A quote left open is cut from its opener. A stop read wrongly costs one
+ * message; one hidden under a quote keeps sending to someone who asked us not to.
+ */
+export function emailStopText(email: ReceivedEmail): string {
+  if (email.text?.trim()) return emailText(email);
+  let html = email.html ?? '';
+  const closed = /<blockquote\b[^>]*>(?:(?!<blockquote\b)[\s\S])*?<\/blockquote>/gi;
+  for (let before = ''; before !== html;) {
+    before = html;
+    html = html.replace(closed, '');
+  }
+  const open = html.search(/<blockquote\b/i);
+  return emailText({ ...email, html: open < 0 ? html : html.slice(0, open) });
 }
 
 /** An email's words: its text part, or its HTML with the markup taken off. */
@@ -585,6 +603,7 @@ export async function receiveEmail(
       ...(keyed ? { joins: keyed.partyId } : {}),
     });
     const body = emailText(email);
+    const stopBody = emailStopText(email);
     const { media, skipped } = emailMedia(email);
     const turn = await recordInboundTurn(scope, {
       from,
@@ -620,9 +639,9 @@ export async function receiveEmail(
     const optOut = await recordOptOutIfAsked(scope, {
       // A plain STOP reply carries a subject and often the quoted message, so the sender's own words
       // are read alone first (rule O2); any other wording is read with the subject, as before.
-      text: detectOptOut(ownWords(body))
-        ? ownWords(body)
-        : turnWords({ channel: 'email', subject: email.subject, body }),
+      text: detectOptOut(ownWords(stopBody))
+        ? ownWords(stopBody)
+        : turnWords({ channel: 'email', subject: email.subject, body: stopBody }),
       ownText: emailAuthoredText(email),
       from,
       channel: 'email',

@@ -852,6 +852,36 @@ describe('an inbound email', () => {
     expect(result).toMatchObject({ outcome: 'recorded', optOut: 'all' });
   });
 
+  // Rule O2 and O6: an HTML reply flattens to one text, so a STOP above or below a quoted message must
+  // still be found, and words only the quoted message holds are neither a stop nor a yes.
+  it.each([
+    [
+      'above a quote',
+      '<p>STOP</p><blockquote><p>Handy Services wrote:</p>Reply STOP to stop.</blockquote>',
+      'all',
+    ],
+    ['below a quote', '<blockquote>Your quote is ready</blockquote><p>STOP</p>', 'all'],
+    ['quoted only', '<p>Thanks, the date is fine.</p><blockquote>Reply STOP to stop</blockquote>', null],
+    ['beside a nested quote', '<p>STOP</p><blockquote>a<blockquote>b</blockquote>c</blockquote>', 'all'],
+  ] as const)('reads an HTML email stop %s', async (_name, html, optOut) => {
+    const result = await take(email({ subject: 'Re: Your quote', text: null, html }));
+    expect(result).toMatchObject({ outcome: 'recorded', optOut });
+  });
+
+  it('does not read an Outlook-style quoted message as the sender’s yes', async () => {
+    const result = await take(
+      email({
+        subject: 'Re: Your quote',
+        text: null,
+        html: '<p>Thanks.</p><div id="divRplyFwdMsg"><b>From:</b> Handy</div><p>Send me your offers</p>',
+      }),
+    );
+    if (result.outcome !== 'recorded') throw Error('not recorded');
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, result.partyId)),
+    ).toBe(false);
+  });
+
   it('records consent from an email that opts in, and not from the same words quoted in a reply', async () => {
     const optIn = await take(email({ subject: 'Offers', text: 'Hello, please send me your offers. Thanks' }));
     const html = await take(
