@@ -80,7 +80,7 @@ async function strategyAt(scope: BusinessScope, end: Date): Promise<string> {
 export async function allocationWeek(
   scope: BusinessScope,
   week: { start: Date; end: Date },
-  _now: Date,
+  now: Date,
 ): Promise<AllocationWeek> {
   const strategy = await strategyAt(scope, week.end);
   const { dayAimPence } = await readDayPlanSettings(scope);
@@ -92,7 +92,7 @@ export async function allocationWeek(
   const taps = await scope.tx
     .select({
       jobId: events.jobId,
-      partyId: events.partyId,
+      actor: events.actor,
       step: events.payload,
       occurredAt: events.occurredAt,
       type: events.type,
@@ -103,33 +103,71 @@ export async function allocationWeek(
         eq(events.businessId, scope.businessId),
         eq(events.type, 'job.progress_reported'),
         isNotNull(events.jobId),
-        isNotNull(events.partyId),
         lt(events.occurredAt, new Date(week.end.getTime() + 14 * 86_400_000)),
         gte(events.occurredAt, new Date(week.start.getTime() - 14 * 86_400_000)),
       ),
     );
-  type Tap = { jobId: string; partyId: string; at: Date; step: string };
-  const all: Tap[] = taps.map((t) => ({
-    jobId: t.jobId!,
-    partyId: t.partyId!,
-    at: t.occurredAt,
-    step: (t.step as { step?: string }).step ?? '',
-  }));
-  // One worked day: a handyman's arrival on a job on a date.
+  // The handset records the handyman in the actor, not in the event's party column.
+  type Tap = { jobId: string; partyId: string; at: Date; day: string; step: string };
+  const all: Tap[] = taps.flatMap((t) =>
+    t.actor.startsWith('party:')
+      ? [
+          {
+            jobId: t.jobId!,
+            partyId: t.actor.slice('party:'.length),
+            at: t.occurredAt,
+            day: londonDay(t.occurredAt),
+            step: (t.step as { step?: string }).step ?? '',
+          },
+        ]
+      : [],
+  );
+  // One worked day: a handyman's arrival on a job on a date. The handset records one arrival for an
+  // assignment, so the later days of a job he stayed on are its booked days between that arrival and
+  // his completion tap, or today while he has not completed it.
   const arrivals = new Map<string, Tap>();
   for (const t of all)
     if (t.step === 'arrived') {
-      const key = `${t.jobId}:${t.partyId}:${londonDay(t.at)}`;
+      const key = `${t.jobId}:${t.partyId}:${t.day}`;
       if (!arrivals.has(key) || t.at < arrivals.get(key)!.at) arrivals.set(key, t);
     }
+  const firstArrivalOf = new Map<string, Tap>();
+  for (const t of arrivals.values()) {
+    const key = `${t.jobId}:${t.partyId}`;
+    if (!firstArrivalOf.has(key) || t.at < firstArrivalOf.get(key)!.at) firstArrivalOf.set(key, t);
+  }
+  if (firstArrivalOf.size) {
+    const booked = await scope.tx
+      .select({ jobId: bookings.jobId, partyId: bookings.contractorPartyId, days: bookings.days })
+      .from(bookings)
+      .where(
+        and(
+          eq(bookings.businessId, scope.businessId),
+          eq(bookings.status, 'confirmed'),
+          inArray(bookings.jobId, [...new Set([...firstArrivalOf.values()].map((t) => t.jobId))]),
+        ),
+      );
+    const today = londonDay(now);
+    for (const b of booked) {
+      const first = firstArrivalOf.get(`${b.jobId}:${b.partyId}`);
+      if (!first) continue;
+      const done = all.find(
+        (t) => t.step === 'complete' && t.jobId === b.jobId && t.partyId === b.partyId && t.at >= first.at,
+      );
+      const last = done ? done.day : today;
+      for (const day of b.days) {
+        if (day <= first.day || day > last) continue;
+        const key = `${b.jobId}:${b.partyId}:${day}`;
+        if (!arrivals.has(key)) arrivals.set(key, { ...first, day, at: new Date(`${day}T12:00:00Z`) });
+      }
+    }
+  }
   const workedDaysOf = new Map<string, string[]>();
   for (const [key] of arrivals) {
     const [jobId, , day] = key.split(':') as [string, string, string];
     workedDaysOf.set(jobId, [...(workedDaysOf.get(jobId) ?? []), day]);
   }
-  const jobIds = [
-    ...new Set([...arrivals.values()].filter((t) => inWeek(londonDay(t.at))).map((t) => t.jobId)),
-  ];
+  const jobIds = [...new Set([...arrivals.values()].filter((t) => inWeek(t.day)).map((t) => t.jobId))];
   const minutesOf = new Map<string, number>();
   const statementOf = new Map<string, { partyId: string; pence: number }>();
   const firstPaid = new Map<string, Date>();
@@ -168,7 +206,7 @@ export async function allocationWeek(
   // equally over the dates it was worked, whoever the statement is for must be the one who worked it.
   const dayRows = new Map<string, { partyId: string; jobIds: string[] }>();
   for (const t of arrivals.values()) {
-    const day = londonDay(t.at);
+    const day = t.day;
     if (!inWeek(day)) continue;
     const key = `${t.partyId}:${day}`;
     const row = dayRows.get(key) ?? { partyId: t.partyId, jobIds: [] };
@@ -217,7 +255,7 @@ export async function allocationWeek(
   // Drive: his own on my way to his arrival at the same job on the same date.
   const drives: Array<{ jobId: string; minutes: number }> = [];
   for (const arrival of arrivals.values()) {
-    const day = londonDay(arrival.at);
+    const day = arrival.day;
     if (!inWeek(day)) continue;
     const left = all
       .filter(
@@ -225,14 +263,14 @@ export async function allocationWeek(
           t.step === 'on_my_way' &&
           t.jobId === arrival.jobId &&
           t.partyId === arrival.partyId &&
-          londonDay(t.at) === day &&
+          t.day === day &&
           t.at < arrival.at,
       )
       .sort((a, b) => b.at.getTime() - a.at.getTime())[0];
     const minutes = left ? (arrival.at.getTime() - left.at.getTime()) / MINUTE_MS : null;
     if (minutes !== null && minutes <= LONGEST_DRIVE_MINUTES) drives.push({ jobId: arrival.jobId, minutes });
   }
-  const arrivalsInWeek = [...arrivals.values()].filter((t) => inWeek(londonDay(t.at))).length;
+  const arrivalsInWeek = [...arrivals.values()].filter((t) => inWeek(t.day)).length;
 
   const stuckRows = await scope.tx
     .select({ payload: events.payload })

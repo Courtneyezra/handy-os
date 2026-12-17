@@ -4,7 +4,7 @@
  * and places on a throwaway database.
  */
 import { randomUUID } from 'node:crypto';
-import { systemActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, queueSchema, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -66,7 +66,11 @@ async function jobAt(place: LatLng, postcode: string, minutes = 60): Promise<str
   });
 }
 
-async function lead(jobId: string, partyId: string, booking: { day: string; slot: 'am' | 'pm' } | null) {
+async function lead(
+  jobId: string,
+  partyId: string,
+  booking: { day: string; slot: 'am' | 'pm' | 'full_day'; minutes?: number } | null,
+) {
   await inBusiness(async (scope) => {
     const id = randomUUID();
     await scope.tx.insert(schema.assignments).values({
@@ -91,7 +95,7 @@ async function lead(jobId: string, partyId: string, booking: { day: string; slot
     if (booking) {
       const held = await holdSlot(
         scope,
-        { jobId, contractorPartyId: partyId, ...booking, minutes: 60, by: BY },
+        { jobId, contractorPartyId: partyId, minutes: 60, ...booking, by: BY },
         NOW,
       );
       await confirmBooking(scope, { bookingId: held.bookingId, by: BY }, NOW);
@@ -625,17 +629,17 @@ describe('the allocation week', () => {
       });
     });
 
-  const tap = (jobId: string, partyId: string, step: 'on_my_way' | 'arrived', at: string) =>
+  // As the handset's progress command records it: the handyman is the actor, the event has no party.
+  const tap = (jobId: string, partyId: string, step: 'on_my_way' | 'arrived' | 'complete', at: string) =>
     inBusiness((scope) =>
       appendEvent(scope, {
         type: 'job.progress_reported',
-        actor: BY,
+        actor: partyActor(partyId),
         subjectId: jobId,
         payload: { step },
         idempotencyKey: `allocation-test:tap:${jobId}:${partyId}:${step}:${at}`,
         occurredAt: new Date(at),
         jobId,
-        partyId,
       }),
     );
   const paid = (jobId: string, receivedAt: string) =>
@@ -660,16 +664,18 @@ describe('the allocation week', () => {
     const unpaid = await jobAt(TEST_CENTRE, 'NG1 1AD');
     const midnight = await jobAt(SHERWOOD, 'NG5 1AE');
     const after = await jobAt(TEST_CENTRE, 'NG1 1AF');
-    await lead(multi, people.ann, { day: '2027-06-08', slot: 'am' });
-    await lead(second, people.ann, { day: '2027-06-08', slot: 'pm' });
+    // Two working days: 8 and 9 June.
+    await lead(multi, people.ann, { day: '2027-06-08', slot: 'full_day', minutes: 600 });
+    await lead(second, people.ann, { day: '2027-06-07', slot: 'pm' });
     await lead(bea, people.bea, { day: '2027-06-09', slot: 'am' });
     await lead(unpaid, people.ann, { day: '2027-06-10', slot: 'am' });
     await lead(midnight, people.bea, { day: '2027-06-07', slot: 'pm' });
     await lead(after, people.ann, { day: '2027-06-14', slot: 'am' });
-    // Ann works the multi-day job on 8 and 9 June and a second job on 8 June.
+    // Ann works the multi-day job on 8 and 9 June and a second job on 7 June.
     await tap(multi, people.ann, 'arrived', '2027-06-08T07:30:00Z');
-    await tap(multi, people.ann, 'arrived', '2027-06-09T07:30:00Z');
-    await tap(second, people.ann, 'arrived', '2027-06-08T12:30:00Z');
+    // The handset records one arrival for the assignment; the second day is read from the booking.
+    await tap(multi, people.ann, 'complete', '2027-06-09T15:30:00Z');
+    await tap(second, people.ann, 'arrived', '2027-06-07T12:30:00Z');
     // Bea leaves at 08:00 and arrives at 08:40 British time on 9 June.
     await tap(bea, people.bea, 'on_my_way', '2027-06-09T07:00:00Z');
     await tap(bea, people.bea, 'arrived', '2027-06-09T07:40:00Z');
@@ -688,21 +694,21 @@ describe('the allocation week', () => {
     const week = await inBusiness((scope) => allocationWeek(scope, SUMMER, NOW));
     const by = (key: string) => week.measures.find((m) => m.key === key)!;
     expect(week.strategy).toBe('full_days');
-    // The £120 job is shared over its two days, £60 each: Ann 8 June £90, Ann 9 June £60, Bea 9 June £50,
-    // Bea 7 June £20; her unpaid 10 June is left out. Mean £55.
-    expect(by('pay_per_handyman_day')).toMatchObject({ value: 5_500, unit: 'pence' });
+    // The £120 job is shared over its two days, £60 each: Ann 7 June £30, Ann 8 June £60, Ann 9 June £60,
+    // Bea 9 June £50, Bea 7 June £20; her unpaid 10 June is left out. Mean £44.
+    expect(by('pay_per_handyman_day')).toMatchObject({ value: 4_400, unit: 'pence' });
     expect(by('pay_per_handyman_day').jobIds.sort()).toEqual([multi, second, bea, midnight].sort());
-    expect(by('pay_per_handyman_day').note).toBe('1 of 5 days have no payout statement yet.');
+    expect(by('pay_per_handyman_day').note).toBe('1 of 6 days have no payout statement yet.');
     expect(by('full_days')).toMatchObject({ value: 0, unit: 'days' });
-    // Lone small visits: Ann 9 June (the multi-day job alone), Bea 9 June, Bea 7 June, Ann 10 June.
+    // Lone small visits: Ann 7 June, Bea 9 June, Bea 7 June, Ann 10 June; the two-day job is no small visit.
     expect(by('small_lone_visits').value).toBe(4);
-    expect(by('small_lone_visits').jobIds.sort()).toEqual([multi, bea, midnight, unpaid].sort());
+    expect(by('small_lone_visits').jobIds.sort()).toEqual([second, bea, midnight, unpaid].sort());
     // Ann has an unpaid day, so Bea (£70 over the week) is the only one ranked.
     expect(by('lowest_weekly_pay')).toMatchObject({ value: 7_000 });
     expect(by('drive_minutes')).toMatchObject({ value: 40, jobIds: [bea] });
     expect(by('drive_minutes').note).toBe('Measured on 1 of 6 visits: the others have no on-my-way tap.');
-    // Paid 7 June, first visit 8 June: 1 day. Paid 2 June, visit 9 June: 7 days.
-    expect(by('days_to_first_date')).toMatchObject({ value: 4 });
+    // Paid 7 June, first visit 7 June: 0 days. Paid 2 June, visit 9 June: 7 days.
+    expect(by('days_to_first_date')).toMatchObject({ value: 3.5 });
     expect(by('days_to_first_date').jobIds.sort()).toEqual([second, bea].sort());
   });
 
