@@ -18,6 +18,7 @@ import {
   type PayRule,
   type WelcomeGiftGrant,
 } from '@handy-os/contracts';
+import { vatWithin } from '@handy-os/domain';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { raiseAnomaly } from '@handy-os/desk';
 import {
@@ -30,7 +31,7 @@ import {
   payTiersOf,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { and, asc, desc, eq, gt, inArray, isNull, like, max, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, like, max, or, sql } from 'drizzle-orm';
 import { loadCheckout, loadPaidCheckout } from './checkout';
 
 const { agreedPay, assignments, checkouts, events, jobs } = schema;
@@ -155,6 +156,7 @@ async function routeBandOf(
   scope: BusinessScope,
   versionId: string,
   checkoutId: string,
+  vatRateBps: number,
 ): Promise<{ bandPence: number; vatPence: number } | null> {
   const [recorded] = await scope.tx
     .select({ payload: events.payload })
@@ -167,7 +169,11 @@ async function routeBandOf(
       ),
     );
   const payload = recorded?.payload as { bandPence: number; vatPence?: number } | undefined;
-  return payload ? { bandPence: payload.bandPence, vatPence: payload.vatPence ?? 0 } : null;
+  if (!payload) return null;
+  // An event recorded before VAT was kept on it holds the gross band: its VAT is what the version's kept
+  // lines carry inside it, as the writer took it out when it recorded the choice.
+  if (payload.vatPence !== undefined) return { bandPence: payload.bandPence, vatPence: payload.vatPence };
+  return { bandPence: payload.bandPence, vatPence: vatWithin(payload.bandPence, vatRateBps) };
 }
 
 export interface AgreedPayWritten {
@@ -211,7 +217,13 @@ export async function agreePay(
     baselinePence?: number;
   },
 ): Promise<AgreedPayWritten | null> {
-  const settled = input.checkoutId ? await loadCheckout(scope, input.checkoutId) : null;
+  // A job that was paid for is agreed on what was paid for, whoever places the lead (Ben's placements
+  // name no checkout); work the customer accepted since names its own version and stands as it is.
+  const settled = input.checkoutId
+    ? await loadCheckout(scope, input.checkoutId)
+    : input.quoteVersionId
+      ? null
+      : await loadPaidCheckout(scope, input.jobId);
   const paid = settled?.status === 'paid' && settled.jobId === input.jobId ? settled : null;
   const version = paid
     ? await loadQuoteVersion(scope, paid.quoteVersionId)
@@ -223,7 +235,17 @@ export async function agreePay(
     version,
     gift,
     paid !== null || input.versionAsAccepted === true,
-    paid && version ? await routeBandOf(scope, version.id, paid.id) : null,
+    paid && version
+      ? await routeBandOf(
+          scope,
+          version.id,
+          paid.id,
+          Math.max(
+            0,
+            ...version.lines.filter((line) => line.status !== 'declined').map((line) => line.vatRateBps),
+          ),
+        )
+      : null,
   );
   if (!version || !pay) return null;
   const causeId = input.causeId ?? paid?.id;
@@ -451,6 +473,14 @@ export async function reconcileAgreedPay(
     at: input.at,
   };
   if (!held) return agreePay(scope, base);
+  // Acceptances are counted from his first row: a later row written by a newer build for a different
+  // acceptance must not hide one an older build accepted before it.
+  const [firstRow] = await scope.tx
+    .select({ id: agreedPay.id })
+    .from(agreedPay)
+    .where(and(eq(agreedPay.businessId, scope.businessId), eq(agreedPay.assignmentId, lead.id)))
+    .orderBy(asc(agreedPay.revision))
+    .limit(1);
   const [recorded] = await scope.tx
     .select({ seq: events.seq })
     .from(events)
@@ -458,7 +488,7 @@ export async function reconcileAgreedPay(
       and(
         eq(events.businessId, scope.businessId),
         eq(events.type, 'pay.agreed'),
-        eq(events.subjectId, held.id),
+        eq(events.subjectId, firstRow!.id),
       ),
     );
   const checkoutIds = await scope.tx
@@ -499,8 +529,29 @@ export async function reconcileAgreedPay(
       ),
     )
     .orderBy(asc(events.seq));
+  // The newest acceptance is what his pay must end up as. When a row already answers it (a newer
+  // build's writer, or an earlier pass), the older ones are superseded and nothing is repriced.
+  const causeOf = (event: { type: string; subjectId: string }) => event.subjectId;
+  const answered = new Set(
+    (
+      await scope.tx
+        .select({ cause: sql<string>`${events.payload}->>'causeId'` })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            eq(events.type, 'pay.agreed'),
+            eq(events.jobId, input.jobId),
+            sql`${events.payload}->>'assignmentId' = ${lead.id}`,
+          ),
+        )
+    ).map((row) => row.cause),
+  );
+  const newest = accepted.at(-1);
+  if (!newest || answered.has(causeOf(newest))) return null;
   let last: AgreedPayWritten | null = null;
   for (const event of accepted) {
+    if (answered.has(causeOf(event))) continue;
     const written = await agreePay(
       scope,
       event.type === 'checkout.paid'

@@ -91,7 +91,7 @@ import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { startDeskLoop } from './desk-loop';
 import { runHomeVisitClock } from './home-visit-clock';
 import { scheduleWeeklyPayoutRun } from './payout-run';
-import { startAgreedPayBackfill } from './agreed-pay-backfill';
+import { runAgreedPayBackfill, startAgreedPayBackfill } from './agreed-pay-backfill';
 import { scheduleMeasuringAgent } from './measuring-agent-run';
 import { scheduleMaterialsImport } from './materials-import';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
@@ -324,6 +324,11 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         job.error,
       ),
   });
+  // A handyman's notice of a change reads the pay the catch-up recovers, so the catch-up goes first;
+  // one that fails is reported and tried again by the backfill's own timer.
+  await runAgreedPayBackfill(handle.db, { businessId: config.businessId }, new Date()).catch(
+    (error: unknown) => reportFailure({ about: 'agreed pay backfill' }, error),
+  );
   worker.start();
   started = true;
   await scheduleWeeklyPayoutRun(handle.db, { businessId: config.businessId }, new Date());
