@@ -152,7 +152,7 @@ export async function lockStaff(scope: BusinessScope): Promise<void> {
   await scope.tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'staff:' + scope.businessId}))`);
 }
 
-const STAFF_ROLE_VALUES = ['owner', 'admin', 'operator'];
+const STAFF_ROLE_VALUES: StaffRole[] = ['owner', 'admin', 'operator'];
 
 /**
  * Whether a login may take an invitation. A staff invitation is taken by the login the person

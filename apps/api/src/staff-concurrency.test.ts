@@ -94,7 +94,11 @@ const handymanInvitedAsOwner = async () => {
   counter += 1;
   const phone = `07700 9003${String(counter).padStart(2, '0')}`;
   const subject = `user_h_${randomUUID()}`;
-  const principal = { ...seeded.first, partyId: seeded.first.parties.operator };
+  const principal = {
+    businessId: seeded.first.businessId,
+    partyId: seeded.first.parties.operator,
+    roles: ['operator' as const],
+  };
   const made = await withBusiness(t.db, seeded.first, async (scope) => {
     const invited = await inviteStaff(scope, { name: 'Hal Example', phone, role: 'owner', by });
     await assignRole(scope, { partyId: invited.partyId, role: 'contractor', by });
