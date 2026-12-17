@@ -1113,3 +1113,7 @@ export type CallAlertKind = (typeof CALL_ALERT_KINDS)[number];
 /** The prepaid services whose balance the watch reads, and whose low balance has a push backup. */
 export const BALANCE_SERVICES = ['OpenRouter', 'Twilio', 'Deepgram'] as const;
 export type BalanceService = (typeof BALANCE_SERVICES)[number];
+
+/** What a clock records on a `quote.version_approved` it caused; a person's or the price's own approval has none. */
+export const QUOTE_APPROVAL_SOURCES = ['unsent_quote_watch'] as const;
+export type QuoteApprovalSource = (typeof QUOTE_APPROVAL_SOURCES)[number];

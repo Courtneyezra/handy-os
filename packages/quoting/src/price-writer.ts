@@ -75,6 +75,7 @@ import {
   type JobStage,
   type QuoteReissueKind,
   type RedactionReason,
+  type QuoteApprovalSource,
   type QuoteVersionStatus,
   type ServiceOption,
   type TimeChangeReason,
@@ -3529,12 +3530,16 @@ export async function writeMakeSafeQuote(
  * asks again as handymen join. A job a handyman already holds needs no such check: he does it at that
  * price and is asked nothing. True when it was sent.
  */
+/** What asked for a picks approval, when a clock did: the decision record names its action from this. */
+export type ApprovalSource = QuoteApprovalSource;
+
 export async function priceDraft(
   scope: BusinessScope,
   jobId: string,
   versionId: string,
   now = new Date(),
   linkDelayMs: number | null = QUOTE_LINK_RETRY_DELAY_MS,
+  source?: ApprovalSource,
 ) {
   const { pricing } = (await loadQuoteVersion(scope, versionId))!;
   const record = pricing as { marginCheckPassed?: boolean; economics?: { grandfathered?: boolean } };
@@ -3542,7 +3547,7 @@ export async function priceDraft(
   // Her page's days are the eligible handymen's: with none, it would offer no day to book.
   if (!(await liveLeadPartyId(scope, jobId)) && !(await eligibleForJob(scope, jobId, now)).length)
     return false;
-  return sendHandyPrice(scope, versionId, now, linkDelayMs);
+  return sendHandyPrice(scope, versionId, now, linkDelayMs, source);
 }
 
 /**
@@ -3563,8 +3568,9 @@ export async function sendHandyPrice(
   versionId: string,
   now = new Date(),
   linkDelayMs: number | null = QUOTE_LINK_RETRY_DELAY_MS,
+  source?: ApprovalSource,
 ) {
-  if (!(await approveForPicks(scope, versionId, now))) return false;
+  if (!(await approveForPicks(scope, versionId, now, source))) return false;
   // Null: the customer already holds the link, which now stands on this version; nothing is sent.
   if (linkDelayMs === null) return true;
   const version = (await loadQuoteVersion(scope, versionId))!;
@@ -4598,7 +4604,12 @@ export const PICKS_APPROVER = agentActor('picks');
  * price at a tenant's home that could not become the landlord's is held for the operator instead.
  * True when the draft is approved (or already was, by this path).
  */
-export async function approveForPicks(scope: BusinessScope, versionId: string, now = new Date()) {
+export async function approveForPicks(
+  scope: BusinessScope,
+  versionId: string,
+  now = new Date(),
+  source?: ApprovalSource,
+) {
   const version = await loadQuoteVersion(scope, versionId);
   if (!version) return false;
   // The job lock every contact path takes (`lockJobRow`, `lockContact`). FOR UPDATE would also refuse
@@ -4649,6 +4660,7 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
       totalPence: current.totalPence,
       depositPence: current.depositPence,
       envelope: 'inside',
+      ...(source ? { source } : {}),
     },
     idempotencyKey: `quote.version_approved:${versionId}`,
     occurredAt: now,

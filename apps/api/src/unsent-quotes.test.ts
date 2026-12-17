@@ -330,11 +330,12 @@ describe('a standing draft', () => {
     expect(actions.filter((action) => action.jobId === other.jobId)).toEqual([]);
   });
 
-  it('does not count an approval made as the price was made as the watch’s', async () => {
+  it('does not count an approval the watch did not make as the watch’s, however late', async () => {
     const job = await stuckDraft('Gus Sample', '+447700900845');
-    // Within a minute of the draft: the price going out as it is made, not a draft left standing.
+    // Days after the draft, by the same approver but with no source: history from before the marker,
+    // or a price sent by another caller, which stays unattributed.
     const approved = await at((scope) =>
-      approveForPicks(scope, job.versionId, new Date(DRAFTED.getTime() + 60_000)),
+      approveForPicks(scope, job.versionId, new Date(DRAFTED.getTime() + 72 * HOUR)),
     );
     expect(approved).toBe(true);
     const actions = await at((scope) =>
