@@ -5,6 +5,7 @@
  */
 import type { OpsMetric, OpsMetricsView } from '@handy-os/contracts';
 import { Kpi } from '@handy-os/ui';
+import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
 import { minutesLabel, percentLabel, spanDates } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
@@ -53,6 +54,44 @@ function Trend({ view }: { view: OpsMetricsView }) {
   );
 }
 
+const LINKED_JOBS = 8;
+
+/** The jobs behind a count, each a link to its page; a long list shows its first few. */
+function JobLinks({ ids }: { ids?: string[] | undefined }) {
+  if (!ids?.length) return null;
+  return (
+    <span>
+      (
+      {ids.slice(0, LINKED_JOBS).map((id, i) => (
+        <span key={id}>
+          {i ? ', ' : ''}
+          <Link href={`/jobs/${id}`}>job {i + 1}</Link>
+        </span>
+      ))}
+      {ids.length > LINKED_JOBS ? `, and ${ids.length - LINKED_JOBS} more` : ''})
+    </span>
+  );
+}
+
+/** What the strategy in force did this week, five counts, each with the jobs counted. */
+function Allocation({ data }: { data: NonNullable<OpsMetricsView['allocation']> }) {
+  return (
+    <section aria-label="Who got the jobs" className="hs-card hs-stack">
+      <b>Who got the jobs</b>
+      <Muted>
+        Under {data.strategy.replaceAll('_', ' ')}. A week under another strategy is not comparable.
+      </Muted>
+      <ul>
+        {data.measures.map((m) => (
+          <li key={m.key}>
+            {m.label}: {m.value === null ? 'no data' : `${m.value} ${m.unit}`} <JobLinks ids={m.jobIds} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Where to recruit: the jobs waiting now because no approved handyman covers them. */
 function NobodyCouldTake({ rows }: { rows: NonNullable<OpsMetricsView['nobodyCouldTake']> }) {
   return (
@@ -63,7 +102,7 @@ function NobodyCouldTake({ rows }: { rows: NonNullable<OpsMetricsView['nobodyCou
         <ul>
           {rows.map((row) => (
             <li key={`${row.subCategory}:${row.area}`}>
-              {row.subCategory.replaceAll('_', ' ')}, {row.area}: {row.jobs}
+              {row.subCategory.replaceAll('_', ' ')}, {row.area}: {row.jobs} <JobLinks ids={row.jobIds} />
             </li>
           ))}
         </ul>
@@ -99,6 +138,7 @@ export function OpsMetrics() {
         ))}
       </ul>
       <Trend view={view.data} />
+      {view.data.allocation ? <Allocation data={view.data.allocation} /> : null}
       {view.data.nobodyCouldTake ? <NobodyCouldTake rows={view.data.nobodyCouldTake} /> : null}
     </div>
   );

@@ -45,7 +45,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { readGatePrecision } from '@handy-os/desk';
 import type { GatePrecisionTally } from '@handy-os/domain';
 import { can } from '@handy-os/identity';
-import { jobsNobodyCouldTake } from '@handy-os/orchestration';
+import { allocationWeek, jobsNobodyCouldTake } from '@handy-os/orchestration';
 import { OFFICE_HOURS, workingMillisBetween } from '@handy-os/scheduling';
 import { and, asc, eq, gte, inArray, lt, or } from 'drizzle-orm';
 import { lastClosedWeek, previousWeek, type DateWindow } from './london';
@@ -452,6 +452,7 @@ export async function opsMetrics(scope: BusinessScope, now: Date): Promise<OpsMe
     week: { from: last.w.from, to: last.w.to },
     metrics: last.metrics,
     nobodyCouldTake: await jobsNobodyCouldTake(scope, now),
+    allocation: await allocationWeek(scope, { start: last.w.start, end: last.w.end }, now),
     trend: trend.map(({ w, metrics }) => ({
       from: w.from,
       to: w.to,

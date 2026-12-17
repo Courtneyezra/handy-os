@@ -16,6 +16,7 @@ import { confirmBooking, holdSlot, loadJobBooking, setTypedDay, type LatLng } fr
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lastAtProperty, packedOrder } from './allocation';
+import { allocationWeek } from './allocation-week';
 import { runDayMove } from './day-move';
 import { readHandBackMinutes, setAllocationSetting } from './settings';
 import { barredUntil, choosePicksAlerts, handOnShutDay, holdClaimDay, leadOf, vetHandyman } from './picks';
@@ -525,5 +526,39 @@ describe('a handyman shutting a booked day', () => {
     await shut(people.ann, '2026-11-16');
     expect(await inBusiness((scope) => handOnShutDay(scope, jobId, NOW))).toEqual({ kind: 'none' });
     expect(await holder(jobId)).toBe(people.bea);
+  });
+});
+
+// Intent: HAO-876 plan card, the founder's week: counts under the strategy in force, each opening its jobs.
+describe('the allocation week', () => {
+  it('counts the booked hours and days to the visit of the week, naming the strategy and the jobs', async () => {
+    await strategy('full_days');
+    const week = await inBusiness((scope) =>
+      allocationWeek(
+        scope,
+        { start: new Date(NOW.getTime() - 24 * 3_600_000), end: new Date(NOW.getTime() + 24 * 3_600_000) },
+        NOW,
+      ),
+    );
+    expect(week.strategy).toBe('full_days');
+    const hours = week.measures.find((m) => m.key === 'booked_hours_per_day')!;
+    // Bea's 90-minute Sherwood job and the jobs the tests above booked, each handyman day counted once.
+    expect(hours.value).toBeGreaterThan(0);
+    expect(hours.jobIds.length).toBeGreaterThan(0);
+    expect(week.measures.map((m) => m.key)).toEqual([
+      'booked_hours_per_day',
+      'days_to_first_date',
+      'longest_without_a_job',
+      'nobody_could_take',
+      'handed_back',
+    ]);
+    const empty = await inBusiness((scope) =>
+      allocationWeek(
+        scope,
+        { start: new Date('2020-01-01T00:00:00Z'), end: new Date('2020-01-08T00:00:00Z') },
+        NOW,
+      ),
+    );
+    expect(empty.measures.find((m) => m.key === 'booked_hours_per_day')!.value).toBeNull();
   });
 });

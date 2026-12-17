@@ -61,7 +61,33 @@ export const OpsMetricsView = z.object({
    * sub-category and postcode district: where to recruit (HAO-876). A district, never an address.
    */
   nobodyCouldTake: z
-    .array(z.object({ subCategory: z.string(), area: z.string(), jobs: z.number().int().positive() }))
+    .array(
+      z.object({
+        subCategory: z.string(),
+        area: z.string(),
+        jobs: z.number().int().positive(),
+        /** The jobs counted, each a link to its page. */
+        jobIds: z.array(z.string()).optional(),
+      }),
+    )
+    .optional(),
+  /**
+   * The week's allocation measures under the strategy in force, each with the jobs counted
+   * (HAO-876, Part 1). A week under one strategy is not comparable with a week under another.
+   */
+  allocation: z
+    .object({
+      strategy: z.string(),
+      measures: z.array(
+        z.object({
+          key: z.string(),
+          label: z.string(),
+          value: z.number().nullable(),
+          unit: z.enum(['hours', 'days', 'jobs']),
+          jobIds: z.array(z.string()),
+        }),
+      ),
+    })
     .optional(),
 });
 export type OpsMetricsView = z.infer<typeof OpsMetricsView>;
