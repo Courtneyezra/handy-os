@@ -37,7 +37,7 @@ export function mountPortal<E extends Env & { Variables: { principal: Principal 
     const principal = c.get('principal');
     if (!allowed(principal, read)) return answer(403, { error: 'forbidden' });
     const view = await withBusiness(db, principal, (scope) =>
-      myPortal(scope, principal.partyId, store, c.req.url, deps.now?.() ?? new Date()),
+      myPortal(scope, principal.partyId, c.req.url, deps.now?.() ?? new Date()),
     );
     return view ? answer(200, read.response.parse(view)) : answer(404, { error: 'not_found' });
   });

@@ -109,7 +109,6 @@ beforeEach(async () => {
       paymentWebhookSecretFor: () => SECRET,
       publicBaseUrl: API,
       webBaseUrl: WEB,
-      now: () => clock,
     },
   });
 });
@@ -276,12 +275,15 @@ describe('keeping a paid job from the booked page', () => {
   it('is not offered to a landlord, whose pages have their own door', async () => {
     const { token } = await quoted();
     await pay(token);
-    const [{ value }] = await t.admin(
-      `select value from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
-      [seeded.first.businessId, seeded.first.parties.customer],
-    );
+    const value = await customerNumber();
     await withBusiness(t.db, seeded.first, (scope) =>
-      addLandlord(scope, { name: 'Pat Landlord', phone: value, kind: 'landlord', by: OFFICE }),
+      addLandlord(scope, {
+        name: 'Pat Landlord',
+        phone: value,
+        kind: 'landlord',
+        by: OFFICE,
+        createdFrom: 'staff',
+      }),
     );
     expect(await page(token)).not.toHaveProperty('portal');
     expect((await post(quotePath('portal', token))).status).toBe(409);
@@ -307,9 +309,9 @@ describe('the homeowner’s own page', () => {
       const answered = await app.request(
         `${API}${route.path.replace(/:\w+/g, '00000000-0000-4000-8000-000000000000')}`,
         {
-          method: route.method ?? 'GET',
+          method: 'method' in route ? route.method : 'GET',
           headers: { cookie, 'content-type': 'application/json' },
-          ...(route.method === 'POST' ? { body: '{}' } : {}),
+          ...('method' in route && route.method === 'POST' ? { body: '{}' } : {}),
         },
       );
       expect(answered.status, route.path).toBe(403);
@@ -378,10 +380,7 @@ describe('asking for a link by number', () => {
     const before = providers.messaging.sent.length;
     const known = '07700 900200';
     // The seeded customer's own number, as the seed holds it.
-    const [{ value }] = await t.admin(
-      `select value from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
-      [seeded.first.businessId, seeded.first.parties.customer],
-    );
+    const value = await customerNumber();
     void known;
     const stranger = await post(LANDLORD_SEND_LINK_API_PATH, { mobile: '07700 900999' });
     const asked = await post(LANDLORD_SEND_LINK_API_PATH, { mobile: value });
@@ -890,7 +889,7 @@ describe('a homeowner with more than one job', () => {
           type: 'job.stage_changed',
           actor: OFFICE,
           subjectId: jobId,
-          payload: { from, to },
+          payload: { from: from as 'accepted', to: to as 'done' },
           idempotencyKey: `job.stage_changed:${jobId}:${to}`,
           jobId,
         });

@@ -31,6 +31,7 @@ import {
   portalAccountWithPhone,
   portalLinkPrincipal,
   restorePortalLink,
+  type PortalLinkHeld,
   type Principal,
 } from '@handy-os/identity';
 import type { Env, Hono } from 'hono';
@@ -167,7 +168,10 @@ export function mountLandlordSession<E extends Env>(
         url: (await landlordFormUrl(scope, made.token, deps.publicSiteOrigin))!,
         partyId: made.partyId,
         ...(homeowner ? { homeowner: true, toPhone: phone } : {}),
-        replaced: 'replaced' in made ? { accountId: homeowner!.accountId, held: made.replaced } : null,
+        replaced:
+          'replaced' in made
+            ? { accountId: homeowner!.accountId, held: (made as { replaced: PortalLinkHeld }).replaced }
+            : null,
       };
     });
     if (!link) return;

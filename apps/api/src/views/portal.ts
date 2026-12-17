@@ -36,11 +36,12 @@ const {
   senderIdentities,
 } = schema;
 
-const BEFORE_PAYING = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
+type Stage = typeof jobs.$inferSelect.stage;
+const BEFORE_PAYING: Stage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
 /** The most photos one job's own read signs. */
 const PHOTOS_PER_JOB = 12;
 /** Jobs that never became work: kept in history only when something was paid for them. */
-const CANCELLED = ['cancelled', 'not_serviceable'];
+const CANCELLED: Stage[] = ['cancelled', 'not_serviceable'];
 
 /**
  * The homes a customer may read and change the getting-in words of: those of jobs they are the
@@ -174,7 +175,6 @@ export async function myPortalPhotos(
 export async function myPortal(
   scope: BusinessScope,
   partyId: string,
-  store: ObjectStore,
   requestUrl: string,
   now: Date,
 ): Promise<MyPortalView | null> {
