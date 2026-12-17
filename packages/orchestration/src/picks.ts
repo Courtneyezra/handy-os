@@ -907,11 +907,13 @@ async function holdFlexiblePlace(
   until: (place: ClaimDay) => Date,
   now: Date,
   paid = false,
+  /** The allocation settings the caller decided with; read here only when not given. */
+  snapshot?: Awaited<ReturnType<typeof packerSettings>>,
 ): Promise<{ day: string; slot: DiarySlot } | null> {
   const handymen = await eligibleHandymen(scope, terms.jobId, now);
   // Locked in one order before any diary is read, so two bookings cannot wait on each other.
   for (const partyId of handymen.map((h) => h.partyId).sort()) await lockDiary(scope, partyId);
-  const packer = await packerSettings(scope);
+  const packer = snapshot === undefined ? await packerSettings(scope) : snapshot;
   const bars = new Map<string, Date | null>();
   for (const { partyId } of handymen) bars.set(partyId, await barredUntil(scope, partyId, now, packer));
   const places = await flexiblePlaces(scope, terms, handymen, now, paid);
@@ -974,14 +976,24 @@ async function holdPaidDay(
   now: Date,
 ): Promise<ClaimRow | null> {
   const { priorityThrough, flexThrough } = claim;
+  // One reading of the settings for every ranking and hold of this recovery.
+  const packer = await packerSettings(scope);
   // A flexible place too near to tell her of is no place at all.
   if (
     (!flexThrough || inTimeToTell(claim, now)) &&
-    (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now, true))
+    (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now, true, undefined, packer))
   )
     return claim;
   if (flexThrough) {
-    const place = await holdFlexiblePlace(scope, { ...claim, flexThrough }, by, paidHoldEnds, now, true);
+    const place = await holdFlexiblePlace(
+      scope,
+      { ...claim, flexThrough },
+      by,
+      paidHoldEnds,
+      now,
+      true,
+      packer,
+    );
     if (!place) return null;
     const moved = await setClaim(scope, claim, place, by, now);
     if (moved.status === 'open') await queueFlexDue(scope, moved, now);
@@ -992,7 +1004,6 @@ async function holdPaidDay(
   const reach = dates
     .filter((date) => date.day <= priorityThrough)
     .flatMap(({ day, slots }) => slots.map((slot) => ({ day, slot })));
-  const packer = await packerSettings(scope);
   // In reach, the packer's order for the places; as built, the soonest first.
   const inOrder = packer
     ? await packedPlaceOrder(
@@ -1006,7 +1017,7 @@ async function holdPaidDay(
     : reach;
   for (const { day, slot } of inOrder) {
     const moved = { ...claim, day, slot };
-    if (await holdClaimDay(scope, moved, by, paidHoldEnds(moved), now, true))
+    if (await holdClaimDay(scope, moved, by, paidHoldEnds(moved), now, true, undefined, packer))
       return setClaim(scope, claim, { day, slot }, by, now);
   }
   return null;
@@ -2579,7 +2590,7 @@ export async function repackHeldPlace(scope: BusinessScope, claimId: string, now
     if (place.day === claim.day && place.slot === claim.slot) return 0;
     if (!inTimeToTell(place, now)) continue;
     const next = { ...claim, ...place };
-    if (await holdClaimDay(scope, next, PICKS, paidHoldEnds(next), now, true)) {
+    if (await holdClaimDay(scope, next, PICKS, paidHoldEnds(next), now, true, undefined, packer)) {
       const changed = await setClaim(scope, claim, place, PICKS, now);
       await queueFlexDue(scope, changed, now);
       return 1;
