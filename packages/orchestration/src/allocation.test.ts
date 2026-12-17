@@ -19,7 +19,15 @@ import { lastAtProperty, packedOrder } from './allocation';
 import { allocationWeek } from './allocation-week';
 import { runDayMove } from './day-move';
 import { readHandBackMinutes, setAllocationSetting } from './settings';
-import { barredUntil, choosePicksAlerts, handOnShutDay, holdClaimDay, leadOf, vetHandyman } from './picks';
+import {
+  barredUntil,
+  choosePicksAlerts,
+  handOnShutDay,
+  holdClaimDay,
+  leadOf,
+  repackHeldPlaces,
+  vetHandyman,
+} from './picks';
 import { addTestHandyman, addTestJob, milesNorth, TEST_CENTRE } from './testing';
 
 /** Monday 9 November 2026, 09:00 in the UK (GMT). */
@@ -560,5 +568,62 @@ describe('the allocation week', () => {
       ),
     );
     expect(empty.measures.find((m) => m.key === 'booked_hours_per_day')!.value).toBeNull();
+  });
+});
+
+// Intent: plan card "Let us pick": a flexible place nobody has picked is re-packed nightly, only while the packer is on.
+describe('the nightly re-pack of a held flexible place', () => {
+  const heldFlexible = async () => {
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    const claimId = randomUUID();
+    // Held on a Wednesday nobody works nearby; Bea works Thursday 12 and Friday 13 at Sherwood.
+    await inBusiness(async (scope) => {
+      await scope.tx.insert(schema.jobClaims).values({
+        id: claimId,
+        businessId: scope.businessId,
+        jobId,
+        status: 'open',
+        day: '2026-11-18',
+        slot: 'am',
+        minutes: 60,
+        flexThrough: '2026-11-20',
+        openedAt: NOW,
+      });
+      await appendEvent(scope, {
+        type: 'job_claim.opened',
+        actor: BY,
+        subjectId: claimId,
+        payload: { jobId, urgent: false, status: 'open' },
+        idempotencyKey: `allocation-test:flex:${claimId}`,
+      });
+    });
+    return { jobId, claimId };
+  };
+  const claimDay = async (claimId: string) =>
+    inBusiness(async (scope) => {
+      const [row] = await scope.tx
+        .select({ day: schema.jobClaims.day, slot: schema.jobClaims.slot })
+        .from(schema.jobClaims)
+        .where(and(eq(schema.jobClaims.businessId, scope.businessId), eq(schema.jobClaims.id, claimId)));
+      return row!;
+    });
+
+  it('moves nothing while allocation.strategy is as_built', async () => {
+    const { claimId } = await heldFlexible();
+    await strategy('as_built');
+    expect(await inBusiness((scope) => repackHeldPlaces(scope, NOW))).toBe(0);
+    expect(await claimDay(claimId)).toEqual({ day: '2026-11-18', slot: 'am' });
+  });
+
+  it('moves it to the first place the strategy ranks, and a second night finds it settled', async () => {
+    const { claimId } = await heldFlexible();
+    await strategy('soonest');
+    // The place the as_built case above left held moves too: both are open and unpicked.
+    expect(await inBusiness((scope) => repackHeldPlaces(scope, NOW))).toBe(2);
+    // Soonest ranks the earliest open day in her window first: earlier than the held 18th.
+    const moved = await claimDay(claimId);
+    expect(moved.day < '2026-11-18').toBe(true);
+    expect(await inBusiness((scope) => repackHeldPlaces(scope, NOW))).toBe(0);
+    expect(await claimDay(claimId)).toEqual(moved);
   });
 });
