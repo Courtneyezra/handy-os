@@ -117,7 +117,7 @@ Planning it may go on before then.
 
 Handy OS runs one agent with a folder of skills, not one agent per stage. The job's stage picks the skill and its tools, every tool acts through the one-path rules, and a person plugs in at four seats: calls, complaints, outreach calls and sign-offs. Each piece is built, proved on signed journeys and promoted alone, foundation first. A skill's new tools start at approve, and Ben's pile stops getting the card kinds the skill resolves.
 
-1. Foundation: the skill register in contracts, the desk agent's stage blocks in skill folders with its standing instructions kept whole beside them (a later piece splits those by skill), an owner on every live job, every action on the decision record with its skill, and the founder's week leading with the share of paid jobs nobody touched. Built.
+1. Foundation: the skill register in contracts, the desk agent's stage blocks in skill folders with its standing instructions kept whole beside them (a later piece splits those by skill), an owner on every live job, every action on the decision record with its skill, and the founder's week leading with the share of fully paid jobs nobody touched. Built.
 2. Watch skill: the held and stuck work nobody owns.
 3. Aftercare skill: the guarantee's return visits and complaints, up to the seat.
 4. Booking skill: jobs nobody holds and paid jobs with no day.

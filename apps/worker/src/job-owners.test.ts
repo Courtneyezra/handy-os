@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { systemActor } from '@handy-os/contracts';
+import { jobOwner, systemActor } from '@handy-os/contracts';
 import { eq } from 'drizzle-orm';
 import {
   createTestDatabase,
@@ -84,5 +84,34 @@ describe('the job owner sweep', () => {
     expect(await sweepJobOwners(t.db, seeded.second, { onError: (error) => told.push(error) })).toBe(
       live.length,
     );
+  });
+
+  it('treats a change another writer recorded first as settled, not as a failure', async () => {
+    const [job] = await t.admin<{ id: string; stage: string }>(
+      `select id, stage from jobs where business_id = $1 and stage not in ('closed','cancelled','not_serviceable') limit 1`,
+      [seeded.second.businessId],
+    );
+    const [last] = await t.admin<{ owner: string; n: number }>(
+      `select (array_agg(payload->>'owner' order by seq desc))[1] as owner, count(*)::int as n from events
+       where type = 'job.owner_set' and business_id = $1 and job_id = $2`,
+      [seeded.second.businessId, job!.id],
+    );
+    // The stage that gives the job another owner, and the key the sweep will write for it.
+    const stage = (['scoping', 'quoted', 'booked'] as const).find(
+      (candidate) => jobOwner({ stage: candidate, openCardKinds: [] }) !== last!.owner,
+    )!;
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      await scope.tx.update(schema.jobs).set({ stage }).where(eq(schema.jobs.id, job!.id));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: systemActor('test'),
+        subjectId: job!.id,
+        payload: { from: job!.stage, to: stage },
+        idempotencyKey: `job.owner_set:${job!.id}:${last!.n + 1}`,
+      });
+    });
+    const told: unknown[] = [];
+    expect(await sweepJobOwners(t.db, seeded.second, { onError: (error) => told.push(error) })).toBe(0);
+    expect(told).toEqual([]);
   });
 });

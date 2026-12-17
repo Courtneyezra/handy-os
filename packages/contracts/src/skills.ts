@@ -93,6 +93,7 @@ export const SKILLS = {
       'read_quote',
       'record_response',
       'business_facts',
+      'set_quote_name',
       'send_message',
       'propose_slots',
       'flag_human',
@@ -110,6 +111,7 @@ export const SKILLS = {
     tools: launchLevels([
       'read_quote',
       'business_facts',
+      'set_quote_name',
       'send_message',
       'read_case_notes',
       'propose_slots',
@@ -248,7 +250,9 @@ export const JOB_OWNERS = [
 export type JobOwner = (typeof JOB_OWNERS)[number];
 
 /**
- * The owner of a live job, or null once it is over. An open card of a kind a seat keeps, or one an
+ * The owner of a live job, or null once it is over. An owner is a record, for Oversee and the 8am
+ * brief: it is not the contact lock, not a capability and not authority to charge or change anything;
+ * every action still passes `can` and the one-path rules. An open card of a kind a seat keeps, or one an
  * unbuilt skill would resolve, makes the seat the owner, because a person still takes that card
  * from Ben's pile. Any other card leaves the job with its stage's skill, who the card is for; a
  * stage whose skill is not built belongs to the rules.
@@ -308,6 +312,7 @@ export const RULE_SKILL = {
   'extra.alert': 'quoted',
   'materials.import': 'quoted',
   'customer.handyman_assigned': 'job_day',
+  'job.cancelled_notice': 'job_day',
   'masked.relay': 'job_day',
   'masked.reassigned': 'job_day',
   'handyman.notify': 'job_day',
@@ -325,6 +330,7 @@ export const RULE_SKILL = {
   'landlord_plan.booked_notice': 'landlord',
   'home_paper.notice': 'landlord',
   'gas_card.renewal': 'landlord',
+  'home_visit.room_read': 'landlord',
   'home_visit.finding': 'landlord',
   'home_visit.late_notice': 'landlord',
   'home_visit.report': 'landlord',

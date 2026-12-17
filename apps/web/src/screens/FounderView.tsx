@@ -135,7 +135,7 @@ function WeekPanel({
       <div className="fp-figs">
         <div className="hs-kpis">
           <Kpi
-            label="Paid jobs nobody touched"
+            label="Fully paid jobs nobody touched"
             value={percentLabel(week.untouched.rate)}
             note={rateNote(week.untouched, previous.untouched)}
             hot
@@ -162,7 +162,7 @@ function WeekPanel({
           />
         </div>
         <Trace
-          noun={`paid ${week.untouched.jobs.length === 1 ? 'job' : 'jobs'} nobody touched`}
+          noun={`fully paid ${week.untouched.jobs.length === 1 ? 'job' : 'jobs'} nobody touched`}
           jobs={week.untouched.jobs}
           open={open === 'untouched'}
           onToggle={() => onToggle('untouched')}
