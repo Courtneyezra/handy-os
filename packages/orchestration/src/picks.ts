@@ -1890,8 +1890,26 @@ export async function feedPicksOf(
       why = 'barred';
     } else if (claim.flexThrough) {
       const terms = { ...claim, flexThrough: claim.flexThrough };
-      const days = (await pickableDays(scope, terms, reader.partyId, now, true)).map(
-        ({ partyId: _, jobsThatDay: __, ...offered }) => offered,
+      const offeredDays = await pickableDays(scope, terms, reader.partyId, now, true);
+      // His days in the packer's order where it is on; as built, the near-his-other-work order.
+      const strategy = (await packerSettings(scope))?.strategy;
+      const ordered = strategy
+        ? await packedPlaceOrder(
+            scope,
+            claim.jobId,
+            [reader.partyId],
+            offeredDays.map((offered) => ({ ...offered, minutes: claim.minutes })),
+            now,
+            strategy,
+          )
+        : offeredDays;
+      const days = ordered.map(
+        ({
+          partyId: _,
+          jobsThatDay: __,
+          minutes: ___,
+          ...offered
+        }: (typeof ordered)[number] & { minutes?: number }) => offered,
       );
       if (days.length) {
         action = 'pick';

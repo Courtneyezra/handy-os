@@ -18,7 +18,7 @@ import { confirmBooking, holdSlot, loadJobBooking, setTypedDay, type LatLng } fr
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lastAtProperty, packedOrder, pricedForOf } from './allocation';
-import { orderPlacesByStrategy } from './picks';
+import { feedPicksOf, orderPlacesByStrategy } from './picks';
 import { allocationWeek } from './allocation-week';
 import { runDayMove } from './day-move';
 import { suggestPackedTierDays } from './quote-visit';
@@ -831,6 +831,28 @@ describe('the nightly re-pack of a held flexible place', () => {
         .where(and(eq(schema.jobClaims.businessId, scope.businessId), eq(schema.jobClaims.id, claimId)));
       return row!;
     });
+
+  it("lists a flexible claim's days to the picker in the strategy order", async () => {
+    const { jobId } = await heldFlexible();
+    await inBusiness((scope) =>
+      draftTestQuote(scope, jobId, [{ title: 'Hang a door', category: 'carpentry', pricePence: 9_000 }], NOW),
+    );
+    const listed = async () => {
+      const view = await inBusiness((scope) =>
+        feedPicksOf(scope, { jobId }, { partyId: people.bea, plays: true }, NOW),
+      );
+      return view?.flexible?.days.map((d) => d.day) ?? [];
+    };
+    await strategy('as_built');
+    const asBuilt = await listed();
+    // Bea's Thursday 12 November sits beside her Sherwood job, so as built it comes first; Soonest puts
+    // the earliest weekday, Wednesday 11 November, ahead of it.
+    expect(asBuilt.slice(0, 2)).toEqual(['2026-11-12', '2026-11-11']);
+    await strategy('soonest');
+    const packed = await listed();
+    expect(packed.slice(0, 2)).toEqual(['2026-11-11', '2026-11-12']);
+    expect([...packed].sort()).toEqual([...asBuilt].sort());
+  });
 
   it('moves nothing while allocation.strategy is as_built', async () => {
     const { claimId } = await heldFlexible();
