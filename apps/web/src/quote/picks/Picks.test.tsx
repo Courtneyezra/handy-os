@@ -572,7 +572,8 @@ describe('today on the instant price', () => {
     fireEvent.click(bookButton());
     const sheet = await screen.findByRole('dialog', { name: 'Book your visit' });
     const visit = within(sheet).getByRole('region', { name: 'Your visit' });
-    expect(visit).toHaveTextContent('Priority is the only visit free just now');
+    // Book took Priority, the only other visit free, and Today stays one tap away.
+    expect(visit).toHaveTextContent('Within 48 hours');
     expect(within(sheet).queryByRole('checkbox')).toBeNull();
 
     fireEvent.click(within(sheet).getByRole('button', { name: /^Today · afternoon, 2pm to 6pm/ }));

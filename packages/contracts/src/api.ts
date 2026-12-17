@@ -3124,7 +3124,7 @@ export const CANCELLATION_PERIOD_WORDS = `${CANCELLATION_PERIOD_TITLE} ${CANCELL
  *
  * Version 1 is what a quote page opened before checkout stopped asking sent as a ticked box
  * (`startWithinCancellationPeriod`); it is kept as that, with its own words. Version 3 is the yes
- * given on the booking confirmation, at the door, or by booking a day inside the 14 (`EARLY_START_YES`).
+ * given on the booking confirmation, at the door, or by booking a day inside the 14 (`EARLY_START_YES_VERSION`).
  */
 export const EARLY_START_REQUEST = {
   version: 1,
@@ -3132,11 +3132,11 @@ export const EARLY_START_REQUEST = {
     'I ask for the work to start within the 14-day cancellation period. I understand that if I cancel after the work has started I will pay for the work done up to then, and that once the work is finished I can no longer cancel.',
 } as const;
 
-export const EARLY_START_YES = {
-  version: 3,
-  wording:
-    'I ask for the work to start within the 14-day cancellation period. I understand that if I cancel after the work has started I will pay for the work done up to then, and that once the work is finished I can no longer cancel.',
-} as const;
+/**
+ * The version a yes given after paying is kept under. Its words are whatever the message or the
+ * handyman's prompt showed, passed to the writer by that caller: the writer holds no copy of them.
+ */
+export const EARLY_START_YES_VERSION = 3;
 
 /**
  * Book and pay in one step: the date and the part of the day, and the deposit or all of it.

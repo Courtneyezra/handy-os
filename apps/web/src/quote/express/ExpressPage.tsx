@@ -84,10 +84,10 @@ import {
   type VisitChoice,
   type Way,
 } from './choice';
-import { FlexibleDetail } from './Choosing';
+import { FlexibleDetail, soonestPriority } from './Choosing';
 import { ExtrasBeforeBook, extrasOnCard, WaysToBook } from './Ways';
 import { CardFields } from './CardFields';
-import { CheckoutSheet, type BlockedPress, type CardPath } from './CheckoutSheet';
+import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from './CheckoutSheet';
 import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
@@ -544,6 +544,13 @@ export function ExpressPage({
     track({ name: 'book_tapped' });
     if (sheetSettings) {
       if (noDays) return track({ name: 'book_blocked', reason: 'no_days' });
+      // Where Priority is the only visit free and nothing is chosen, Book takes it: the sheet opens on
+      // its price, with no second tap. Today and later dates stay on offer in the sheet.
+      const sole =
+        state.choice.kind === 'none' && !view.checkout && onlyPriority(state, handyPrice)
+          ? soonestPriority(state, handyPrice)
+          : null;
+      if (sole) state.choose(sole);
       return openSheet('book');
     }
     const toSheet = state.ready;

@@ -27,7 +27,6 @@ import {
   APPROVED_TEMPLATE_SETTING,
   BUSINESS_HEADER,
   EARLY_START_REQUEST,
-  EARLY_START_YES,
   PICKS_JOB_ALERT_TEMPLATE,
   exceptionKey,
   FeedView,
@@ -3223,11 +3222,18 @@ describe('a paid instant job keeps its day', () => {
 
     // Intent: HAO-1285, one writer keeps the yes on the booking and on its claim, each with its event.
     const YES_AT = new Date('2026-11-24T18:30:00Z');
+    const DOOR_WORDS = 'Yes, start today (the words the handyman showed at the door).';
     it('records the customer’s yes on its claim and its booking, once', async () => {
       const job = await herJob({ drafted: true, only: 'Dev' });
       await job.pay(await job.book(PRIORITY));
       const say = () =>
-        scoped((scope) => recordEarlyStartRequest(scope, { jobId: job.jobId, how: 'door', by: BY }, YES_AT));
+        scoped((scope) =>
+          recordEarlyStartRequest(
+            scope,
+            { jobId: job.jobId, how: 'door', wording: DOOR_WORDS, by: BY },
+            YES_AT,
+          ),
+        );
       const first = await say();
       expect(first.claims).toBe(1);
       expect(first.bookings).toBe(1);
@@ -3240,7 +3246,7 @@ describe('a paid instant job keeps its day', () => {
       ).toEqual([{ type: 'booking.early_start_requested' }, { type: 'job_claim.early_start_requested' }]);
       const yes = {
         version: 3,
-        wording: EARLY_START_YES.wording,
+        wording: DOOR_WORDS,
         how: 'door',
         requestedAt: YES_AT.toISOString(),
       };

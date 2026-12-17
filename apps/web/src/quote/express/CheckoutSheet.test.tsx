@@ -316,7 +316,8 @@ describe('no press does nothing', () => {
     expect(reported(api, 'book_blocked')).toEqual([]);
   });
 
-  it('where only Priority is free, chooses nothing, shows no tick and quotes Priority’s amount', async () => {
+  // Intent: HAO-1285, Book takes Priority where it is the only visit free: no second tap to choose it.
+  it('where only Priority is free, Book chooses it at its price and paying needs no other tap', async () => {
     const only = sheetView({
       dates: [],
       quote: {
@@ -329,22 +330,14 @@ describe('no press does nothing', () => {
     await screen.findByRole('heading', { name: 'Hi Priya,' });
     await waitFor(() => expect(within(bar()).getByRole('button', { name: 'Book' })).toBeEnabled());
     await book();
-    expect(visit()).toHaveTextContent('Priority is the only visit free just now');
-    expect(priority()).toHaveAttribute('aria-pressed', 'false');
-    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
-    expect(footerSum()).toBe('Reserve today£71+£166 after the job');
-    await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
-    // A press before choosing points at the Priority row, as it does for a missing day.
-    await user.click(footerButton()!);
-    expect(await within(sheet()).findByText('Choose Priority to book.')).toBeVisible();
-    await waitFor(() => expect(priority()).toHaveFocus());
-    expect(api.walletCheckouts).toEqual([]);
-    await user.click(priority());
     expect(priority()).toHaveAttribute('aria-pressed', 'true');
+    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
     await waitFor(() => expect(footerSum()).toContain('£71'));
+    await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
     await user.click(footerButton()!);
     await paidScreen();
     expect(api.walletCheckouts).toEqual([expect.objectContaining({ tier: 'priority' })]);
+    expect(reported(api, 'book_blocked')).toEqual([]);
   });
 
   it('opens the days and moves to them where no day is chosen yet', async () => {
@@ -405,8 +398,14 @@ describe('a window with no day on the calendar and later dates free', () => {
 
   it('offers them under the visit where only Priority is free', async () => {
     const { user } = await narrow(['priority']);
+    // Book took Priority; the later dates are still one press away, beside it.
+    expect(visit()).toHaveTextContent('Priority');
     await user.click(within(visit()).getByRole('button', { name: 'Later dates are free. Show them' }));
-    await waitFor(() => expect(visit()).toHaveTextContent('Wed 14 Oct'));
+    await waitFor(() =>
+      expect(within(visit()).queryByRole('button', { name: 'Later dates are free. Show them' })).toBeNull(),
+    );
+    await user.click(within(visit()).getByRole('button', { name: /^Change/ }));
+    await waitFor(() => expect(sheet()).toHaveTextContent('14£180Nearby'));
   });
 
   it('makes the footer the way to them where no visit is free at all', async () => {

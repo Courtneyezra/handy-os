@@ -5,8 +5,8 @@
  * provider's card page. The day choices open downward in place; Priority, one suggested extra and
  * deposit or all of it are beneath.
  *
- * Nothing costing more arrives chosen. Where Priority is the only visit free, it still arrives
- * unchosen: its row is shown at once, and tapping it chooses it.
+ * Nothing costing more arrives chosen. Where Priority is the only visit free, it arrives unchosen on
+ * Change (its row chooses it), and Book on the bar chooses it, so paying takes no extra tap.
  *
  * No press on the footer does nothing: a press that cannot pay yet is reported to the page
  * (`onBlocked`), which hands it back as `blocked`, and the sheet moves to what is missing and says
