@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { scrubProperties, trackPortal } from './analytics';
+import { scrubProperties } from './analytics';
 import { pageNameOf } from './page-name';
 
 // HAO-203: PostHog events carry page names only, never ids or a quote's token.
