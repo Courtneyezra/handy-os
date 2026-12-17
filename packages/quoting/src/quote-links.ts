@@ -147,7 +147,8 @@ export async function createQuoteLink(
     // however often a quote is sent or prepared, until `reissueHeldLink` checks it.
     if (await linkNeedsReview(scope, quote.jobId))
       await holdLink(scope, { id: held.id, jobId: quote.jobId }, input.by);
-    else await classifyLink(scope, { id: held.id, jobId: quote.jobId }, repair, input.by);
+    else if (repair || !(await jobPredatesIntake(scope, quote.jobId)))
+      await classifyLink(scope, { id: held.id, jobId: quote.jobId }, repair, input.by);
     return {
       linkId: held.id,
       quoteId: quote.id,
@@ -177,7 +178,10 @@ export async function createQuoteLink(
   // holds), and the desk verifies it.
   if ((await jobPredatesIntake(scope, quote.jobId)) && (await linkNeedsReview(scope, quote.jobId)))
     await holdLink(scope, { id: linkId, jobId: quote.jobId }, input.by);
-  else await classifyLink(scope, { id: linkId, jobId: quote.jobId }, repair, input.by);
+  // An older job with no repair is left unchecked even while its payer holds the home: that holder
+  // is only a guess, and a later transfer must still find the link unclear and hold it.
+  else if (repair || !(await jobPredatesIntake(scope, quote.jobId)))
+    await classifyLink(scope, { id: linkId, jobId: quote.jobId }, repair, input.by);
   return {
     linkId,
     quoteId: quote.id,

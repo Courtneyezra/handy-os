@@ -69,9 +69,9 @@ export async function openRepair(scope: BusinessScope, jobId: string, by: Actor)
 export const REPAIR_INTAKE_STARTED_KEY = 'repair.intake_started_at';
 
 /**
- * Notes, once, that this business now records repairs where work is placed. Every route that creates
- * a job or places one at a home calls it, so the moment is the first work made by this code and no
- * earlier; a job made before it is one whose repair could not have been recorded.
+ * Notes, once, that this business now records repairs where work is placed. The ordinary enquiry route
+ * and routes that place a job at a home call it; other creation routes (night make-safe, operator
+ * placement) do not, so the moment is the first work through one of those and no earlier; a job made before it is one whose repair could not have been recorded.
  */
 export async function markRepairIntakeStarted(scope: BusinessScope, by: Actor): Promise<void> {
   // Serialised so two first jobs do not both insert the setting.
@@ -79,7 +79,10 @@ export async function markRepairIntakeStarted(scope: BusinessScope, by: Actor): 
     sql`select pg_advisory_xact_lock(hashtext(${scope.businessId + ':' + REPAIR_INTAKE_STARTED_KEY}))`,
   );
   if (await repairIntakeStartedAt(scope)) return;
-  await writeSetting(scope, { key: REPAIR_INTAKE_STARTED_KEY, value: new Date().toISOString(), by });
+  // The database's transaction time, the clock jobs.created_at uses, so the first job made in this
+  // transaction is never older than the start it creates.
+  const [{ at }] = (await scope.tx.execute(sql`select now() as at`)).rows as Array<{ at: Date | string }>;
+  await writeSetting(scope, { key: REPAIR_INTAKE_STARTED_KEY, value: new Date(at).toISOString(), by });
 }
 
 /** When repairs began to be recorded at intake, or null while no work has been made since. */

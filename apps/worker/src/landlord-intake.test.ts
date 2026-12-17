@@ -16,7 +16,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openCaseFileOf, repairRecordOf } from '@handy-os/desk';
+import { openCaseFileOf, placeAtHome, repairRecordOf } from '@handy-os/desk';
 import { loadJourneys, playJourney, type Beat, type JourneyDoor } from '@handy-os/evals';
 import { addHome, addLandlord, homesOf } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
@@ -587,15 +587,47 @@ describe('work a landlord asks for', () => {
       await addHome(scope, {
         ...writing,
         landlordId: landlord.landlordId,
-        address: '76 Test Road, Beeston, NG9 2AB',
+        address: '91 Test Road, Beeston, NG9 2AB',
         tenants: [],
       });
     });
 
-    const turn = await writesIn(phone, 'Can you fix a fence panel at 76 Test Road?', working());
+    const turn = await writesIn(phone, 'Can you fix a fence panel at 91 Test Road?', working());
 
     expect(await jobRows(turn.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
     expect(turn.stored.file.letHome).toBeUndefined();
+  });
+
+  // Intent: the captain's choice that a saved address stays a suggestion and a proven message naming
+  // it records the repair (a repeat enquiry arrives with its earlier home already on the job).
+  it('already carrying a suggested home is recorded as a repair once they name that home', async () => {
+    const phone = '+447700900661';
+    const landlord = await aLandlord(first, phone, '93 Test Road, Beeston, NG9 2AB', 'Sam');
+    const [other] = await withBusiness(t.db, first, async (scope) => [
+      await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '9 Sample Close, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900941' }],
+      }),
+    ]);
+    const unsaid = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    await withBusiness(t.db, first, (scope) =>
+      placeAtHome(scope, {
+        jobId: unsaid.stored.jobId!,
+        partyId: unsaid.partyId,
+        propertyId: other!.propertyId,
+        by,
+        from: 'let_home',
+        verified: false,
+      }),
+    );
+    expect(await withBusiness(t.db, first, (scope) => repairRecordOf(scope, unsaid.stored.jobId!))).toBeNull();
+
+    const named = await writesIn(phone, 'It is the one at Sample Close', working());
+    expect(
+      await withBusiness(t.db, first, (scope) => repairRecordOf(scope, named.stored.jobId!)),
+    ).not.toBeNull();
   });
 
   it('is no longer told of as at that home once its job has been moved elsewhere', async () => {
@@ -603,7 +635,7 @@ describe('work a landlord asks for', () => {
     await aLandlord(first, phone, '78 Test Road, Beeston, NG9 2AB', 'Sam');
     const placed = await writesIn(phone, 'Can you fix a fence panel for me?', working());
     expect(placed.stored.file.letHome).toBeDefined();
-    const other = await aLandlord(first, '+447700900627', '9 Other Street, Beeston, NG9 2AB', 'Alex');
+    const other = await aLandlord(first, '+447700900631', '9 Other Street, Beeston, NG9 2AB', 'Alex');
     const [elsewhere] = await withBusiness(t.db, first, (scope) => homesOf(scope, other.partyId));
     await withBusiness(t.db, first, async (scope) => {
       await scope.tx
