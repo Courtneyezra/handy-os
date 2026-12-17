@@ -55,7 +55,8 @@ const REFUSED: Record<string, string> = {
   offer_open: 'It is with another handyman to answer, or waiting to be placed. Settle that first.',
   not_paid_online:
     'This booking was not paid through its quote page, so the customer has no date picker. Agree a day with them directly.',
-  link_held: 'The quote link is held for review or belongs to someone else, so it cannot be sent. Agree a day with the customer directly.',
+  link_held:
+    'The quote link is held for review or belongs to someone else, so it cannot be sent. Agree a day with the customer directly.',
   notices_not_configured: 'Messages are not set up here, so the link cannot be sent.',
 };
 

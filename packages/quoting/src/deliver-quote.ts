@@ -901,9 +901,7 @@ async function tryQuoteLink(
     const [customer] = await scope.tx
       .select({ name: schema.parties.displayName })
       .from(schema.parties)
-      .where(
-        and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, recipientId)),
-      );
+      .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, recipientId)));
     const [objective] = await scope.tx
       .select({ title: schema.objectives.title })
       .from(jobs)

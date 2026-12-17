@@ -1707,18 +1707,27 @@ export function createApp(options: AppOptions): Hono<Env> {
   );
 
   servePost('resolveException', ({ principal, params, body, now }) => {
-    const { resolution, note, amountPence, refundReason, editedBody, reply, versionId, signOffPartyId, verifiedAs } =
-      body as {
-        resolution: Parameters<typeof resolveDeskException>[3];
-        versionId?: string;
-        signOffPartyId?: string;
-        verifiedAs?: 'repair' | 'ordinary';
-        note?: string;
-        editedBody?: string;
-        reply?: true;
-        amountPence?: number;
-        refundReason?: RefundReason;
-      };
+    const {
+      resolution,
+      note,
+      amountPence,
+      refundReason,
+      editedBody,
+      reply,
+      versionId,
+      signOffPartyId,
+      verifiedAs,
+    } = body as {
+      resolution: Parameters<typeof resolveDeskException>[3];
+      versionId?: string;
+      signOffPartyId?: string;
+      verifiedAs?: 'repair' | 'ordinary';
+      note?: string;
+      editedBody?: string;
+      reply?: true;
+      amountPence?: number;
+      refundReason?: RefundReason;
+    };
     return resolveDeskException(
       auth.db,
       principal,
