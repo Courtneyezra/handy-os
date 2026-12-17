@@ -1851,7 +1851,7 @@ describe('running late', () => {
  * landlord's visit is never held (the tenant opens the door).
  */
 describe('the ask at the door', () => {
-  const PAID_ON = new Date('2026-12-30T10:00:00Z');
+  const PAID_ON = new Date('2028-03-01T10:00:00Z');
 
   /** A paid checkout as settling one leaves it; the payment machinery is money's and has its own tests. */
   async function paidCheckout(jobId: string, versionId: string, arrival: ArrivalTold, paidAt = PAID_ON) {
@@ -1897,7 +1897,7 @@ describe('the ask at the door', () => {
 
   it('holds his start, asks the customer once, and tells him to wait for her yes', async () => {
     const before = doorAsks().length;
-    const { jobId, bookingId } = await askedVisit('2027-01-04');
+    const { jobId, bookingId } = await askedVisit('2028-03-06');
     await progress(jobId, 'on_my_way');
 
     const held = await progress(jobId, 'arrived');
@@ -1932,7 +1932,7 @@ describe('the ask at the door', () => {
 
   it('lets him start once her yes is on record, and asks nothing', async () => {
     const before = doorAsks().length;
-    const { jobId } = await askedVisit('2027-01-11');
+    const { jobId } = await askedVisit('2028-03-13');
     await withBusiness(t.db, seeded.first, (scope) =>
       recordEarlyStartRequest(
         scope,
@@ -1947,19 +1947,17 @@ describe('the ask at the door', () => {
     expect(await waits(jobId)).toHaveLength(0);
   });
 
-  it('does not hold a visit after the 14th day, or one sold with no early start to ask for', async () => {
-    // Paid 30 Dec: the 14th day is 13 Jan, so 18 Jan is outside it.
+  it('does not hold a visit after the 14th day, or one with no paid checkout to count from', async () => {
+    // Paid 1 Mar: the 14th day is 15 Mar, so 20 Mar is outside it.
     const { jobId, versionId } = await quotedJob();
-    await book(jobId, '2027-01-18', 'am', 90);
-    await paidCheckout(jobId, versionId, { kind: 'part' });
+    await book(jobId, '2028-03-20', 'am', 90);
+    // No paid checkout: nothing says when the 14 days began.
     await withBusiness(t.db, seeded.first, async (scope) => {
       expect(await earlyStartYesNeeded(scope, jobId)).toBeNull();
     });
-    // No paid checkout: nothing says when the 14 days began.
-    const unpaid = await quotedJob();
-    await book(unpaid.jobId, '2027-01-25', 'am', 90);
+    await paidCheckout(jobId, versionId, { kind: 'part' });
     await withBusiness(t.db, seeded.first, async (scope) => {
-      expect(await earlyStartYesNeeded(scope, unpaid.jobId)).toBeNull();
+      expect(await earlyStartYesNeeded(scope, jobId)).toBeNull();
     });
   });
 
@@ -1988,7 +1986,7 @@ describe('the ask at the door', () => {
       parties: { ...seeded.first.parties, customer: landlord.partyId },
     };
     const { jobId, versionId } = await quotedJob(business);
-    await book(jobId, '2027-01-04', 'pm', 90);
+    await book(jobId, '2028-03-06', 'pm', 90);
     await paidCheckout(jobId, versionId, { kind: 'day' });
     await withBusiness(t.db, seeded.first, async (scope) => {
       expect(await earlyStartYesNeeded(scope, jobId)).toBeNull();
@@ -1996,7 +1994,7 @@ describe('the ask at the door', () => {
   });
 
   it('gives Ben the card when the wait ends with no yes, and lets him cancel a job it holds', async () => {
-    const { jobId, bookingId } = await askedVisit('2027-02-01', new Date('2027-01-20T10:00:00Z'));
+    const { jobId, bookingId } = await askedVisit('2028-04-03', new Date('2028-03-25T10:00:00Z'));
     await progress(jobId, 'on_my_way');
     await progress(jobId, 'arrived');
     const work = { jobId, bookingId };

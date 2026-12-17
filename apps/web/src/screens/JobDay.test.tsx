@@ -354,9 +354,16 @@ describe('waiting for the customer’s early-start yes', () => {
   });
 
   it('tells him to wait for her yes after I’m here, and keeps saying it on a fresh read', async () => {
-    renderApp(at, {
-      ...base(),
-      ...answer('jobSheet', { ...onTheWay, waitingForYes: { customerFirstName: 'Sam' } }, { jobId: JOB_ID }),
+    renderApp({
+      at,
+      answers: {
+        ...base(),
+        ...answer(
+          'jobSheet',
+          { ...onTheWay, waitingForYes: { customerFirstName: 'Sam' } },
+          { jobId: JOB_ID },
+        ),
+      },
     });
     const day = await screen.findByRole('region', { name: 'On the day' });
     expect(within(day).getByRole('status')).toHaveTextContent(earlyStartWaitWords('Sam'));
@@ -364,7 +371,7 @@ describe('waiting for the customer’s early-start yes', () => {
   });
 
   it('says nothing of it while she has not been asked', async () => {
-    renderApp(at, { ...base(), ...answer('jobSheet', onTheWay, { jobId: JOB_ID }) });
+    renderApp({ at, answers: { ...base(), ...answer('jobSheet', onTheWay, { jobId: JOB_ID }) } });
     const day = await screen.findByRole('region', { name: 'On the day' });
     expect(within(day).queryByText(/yes before you start/)).toBeNull();
   });
