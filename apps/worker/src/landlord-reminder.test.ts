@@ -44,7 +44,7 @@ afterAll(() => t?.close());
 /** A tenant's repair whose price went to the landlord at 10:00 and again, on a new link, at 12:00. */
 let serial = 0;
 
-async function priceSentTwice() {
+async function priceSentTwice(options: { replacementSent?: boolean } = {}) {
   const n = serial++;
   const phone = `+447700900${780 + n * 2}`;
   const made = await withBusiness(t.db, business, async (scope) => {
@@ -136,7 +136,7 @@ async function priceSentTwice() {
   await withBusiness(t.db, business, (scope) =>
     rotateJobQuoteLinks(scope, { jobId: made.jobId, generation: 'second', by: BY }),
   );
-  expect((await send('2026-12-10T12:00:00Z')).outcome).toBe('sent');
+  if (options.replacementSent !== false) expect((await send('2026-12-10T12:00:00Z')).outcome).toBe('sent');
   const turns = await t.admin<{ id: string; at: Date }>(
     `select t.id, t.occurred_at as at from turns t join conversations c on c.business_id = t.business_id and c.id = t.conversation_id
        where c.party_id = $1 and t.direction = 'outbound' order by t.occurred_at`,
@@ -203,5 +203,15 @@ describe('the landlord’s price reminders', () => {
 
     expect(await remind(repair, payload, '2026-12-10T14:30:00Z')).toBe('sent');
     expect(providers.messaging.sent.length).toBe(before + 1);
+  });
+  // Intent: the captain's choice that a reminder carries the credential of the send it was timed from:
+  // once the link is replaced and the replacement has not gone, the old send's step sends nothing.
+  it('sends nothing for the earlier send while the replacement link has not gone', async () => {
+    const repair = await priceSentTwice({ replacementSent: false });
+    const before = providers.messaging.sent.length;
+    const payload = { sentAt: repair.first.at.toISOString(), anchorTurnId: repair.first.id };
+
+    expect(await remind(repair, payload, '2026-12-10T14:30:00Z')).toBe('not_due');
+    expect(providers.messaging.sent.length).toBe(before);
   });
 });

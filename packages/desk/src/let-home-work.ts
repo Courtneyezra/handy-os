@@ -164,8 +164,60 @@ async function placeWordsSoFar(scope: BusinessScope, file: CaseFile): Promise<st
   return latest;
 }
 
-/** A correction that says the home named is not the place ("not the Elm Road flat, my own house"). */
-const SETS_ASIDE = /\b(?:not|isnt|instead|rather than|other than)\b/;
+/** Words that may stand between a negation and the address it rejects ("not at the 12 Elm Road one"). */
+const REJECTION_FILLER: ReadonlySet<string> = new Set([
+  'at',
+  'in',
+  'on',
+  'to',
+  'of',
+  'the',
+  'a',
+  'my',
+  'our',
+  'it',
+  'its',
+  'is',
+  'thats',
+  'that',
+  'this',
+  'one',
+  'flat',
+  'house',
+  'place',
+  'number',
+  'than',
+]);
+
+/**
+ * Whether the words rule this home out: a negation that goes straight on to the home's own address
+ * ("not the Sample Close one", "rather than 12 Test Road"). A negation about something else ("the tap
+ * is not working at Sample Close") says nothing against it.
+ */
+function rulesOut(said: string, home: LetHome): boolean {
+  const words = wordsOf(said);
+  const { street, numbers } = partsOf(home);
+  const postcode = squashed(home.postcode ?? '');
+  const startsAddress = (at: number): boolean => {
+    const word = words[at] ?? '';
+    if (street.length && street[0] === word) return true;
+    if (NUMBER.test(word) && numbers.includes(word) && !!street.length && words[at + 1] === street[0])
+      return true;
+    return word.length >= 3 && !!postcode && postcode.startsWith(word);
+  };
+  return words.some((word, at) => {
+    if (!['not', 'isnt', 'instead', 'than'].includes(word)) return false;
+    let next = at + 1;
+    while (REJECTION_FILLER.has(words[next] ?? '')) next++;
+    return startsAddress(next);
+  });
+}
+
+/** The let home the words name and do not rule out, or null. */
+function letHomeKept(said: string, letHomes: readonly LetHome[], onlyHome: boolean): LetHome | null {
+  const home = letHomeNamed(said, letHomes, onlyHome);
+  return home && !rulesOut(said, home) ? home : null;
+}
 
 /** Take the job off the home it was placed at and place it, verified, at the one they now name. */
 async function moveJobTo(
@@ -247,7 +299,7 @@ export async function noteLetHomeWork(
       job?.propertyId === home.propertyId &&
       UNQUOTED_STAGES.has(job.stage) &&
       ELSEWHERE.test(placeText) &&
-      (!letHomeNamed(placeWords, [home], false) || SETS_ASIDE.test(placeText))
+      (!letHomeNamed(placeWords, [home], false) || rulesOut(placeText, home))
     ) {
       await leaveHome(scope, { jobId, propertyId: home.propertyId, by: input.by });
       forgetHomeFact(file);
@@ -307,7 +359,7 @@ export async function noteLetHomeWork(
     const placeText = wordsOf(placeWords).join(' ');
     // A home mentioned only to be ruled out ("my own house, not the Sample Close one") confirms
     // nothing, so it never moves the job there either.
-    const said = SETS_ASIDE.test(placeText) ? null : letHomeNamed(placeWords, letHomes, false);
+    const said = letHomeKept(placeWords, letHomes, false);
     // They said it is their own place, or named another let home: the suggestion gives way.
     if (said && said.propertyId !== suggested.propertyId) {
       await moveJobTo(scope, { jobId, partyId, from: suggested.propertyId, to: said, by: input.by });
@@ -344,11 +396,7 @@ export async function noteLetHomeWork(
   // The latest place they gave stands: their own house said after a let home was named is not
   // placed back at it by the older words.
   const latestPlace = wordsOf(placeWords).join(' ');
-  if (
-    ELSEWHERE.test(latestPlace) &&
-    (!letHomeNamed(placeWords, letHomes, false) || SETS_ASIDE.test(latestPlace))
-  )
-    return false;
+  if (ELSEWHERE.test(latestPlace) && !letHomeKept(placeWords, letHomes, false)) return false;
   const home = letHomeNamed(provenWords, letHomes, onlyHome);
   if (!home) return false;
   // A postcode they gave themselves for another place stands over the home.

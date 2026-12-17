@@ -14,12 +14,12 @@ import {
   type GateDeps,
   sendInSlots,
   slotKey,
-  quoteVersionSendKeys,
 } from '@handy-os/comms';
 import {
   greetingFirstName,
   LANDLORD_EMERGENCY_WORDS,
   LANDLORD_REMINDER_WORDS,
+  quoteLinkSendKeys,
   queueMaxAttempts,
   systemActor,
 } from '@handy-os/contracts';
@@ -40,6 +40,7 @@ import {
   BEFORE_BOOKING,
   quoteLinkStandingOf,
   quotePageStepsOf,
+  quoteSendIdentity,
 } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -140,7 +141,18 @@ async function reminderDue(
   if (nextSociable(now).getTime() !== now.getTime()) return null;
 
   let anchor: { seq: number; at: Date; turnId: string; turnAt: Date | null } | null = null;
-  for (const key of await quoteVersionSendKeys(scope, [versionId])) {
+  // Only a send of the link as it stands anchors the step: once the link has been replaced, the
+  // retired link's send is not the one this reminder would carry, and until the replacement has gone
+  // there is no anchor at all.
+  const [version] = await scope.tx
+    .select({ quoteId: schema.quoteVersions.quoteId })
+    .from(schema.quoteVersions)
+    .where(
+      and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quoteVersions.id, versionId)),
+    );
+  if (!version) return null;
+  const identity = await quoteSendIdentity(scope, version.quoteId, versionId);
+  for (const key of quoteLinkSendKeys(identity)) {
     const link = await sendResultOf(scope, key);
     if (link?.outcome !== 'sent') continue;
     const [recorded] = await scope.tx
