@@ -69,6 +69,7 @@ import {
   raiseIfNothingToBook,
   vetHandyman,
 } from '@handy-os/orchestration';
+import { customerSaidYes } from '@handy-os/orchestration/testing';
 import { judgeInstantPrice, retryApprovedQuoteLink } from '@handy-os/quoting';
 import { addDays, setTypedDay, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -592,6 +593,8 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
           case 'handyman_progress': {
             const input = { jobId: fixture.jobId, byPartyId: handyman };
             if (beat.step === 'on_my_way' || beat.step === 'arrived') {
+              if (beat.step === 'arrived')
+                await customerSaidYes(t.db, business, fixture.jobId, new Date('2026-10-06T10:00:00Z'));
               await reportProgress(t.db, business, { ...input, step: beat.step }, notices);
             } else if (beat.step === 'photo') {
               const tasks = await t.admin<{ id: string }>(
