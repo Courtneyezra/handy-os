@@ -131,6 +131,16 @@ export {
   type OfferRankScore,
   type OfferRankWeights,
 } from './offer-rank';
+export {
+  ALLOCATION_STRATEGIES,
+  bandRankOf,
+  DEFAULT_ALLOCATION_STRATEGY,
+  packerOrder,
+  type AllocationStrategy,
+  type PackerCandidate,
+  type PackerOptions,
+  type RouteBandRank,
+} from './packer-order';
 export { formatPence, priceStepDropPence, roundToWholePounds, totalAfterPriceStep } from './money';
 export { handymanPayPence, welcomeGiftPayPence } from './pay';
 export {

@@ -578,6 +578,16 @@ export const HandymanWorkView = z.object({
   withDesk: z.array(AssignedJobCard).optional(),
   /** His home visits: those booked, soonest first, then those finished in the last four weeks. */
   visits: z.array(HandymanVisitCard).optional(),
+  /**
+   * How jobs are given out while the day packer is on (`allocation.strategy` is not `as_built`):
+   * what the app's guide tells him. Absent while Handy gives jobs out as before.
+   */
+  jobGuide: z
+    .object({
+      headStartMinutes: z.number().int().nonnegative(),
+      lateHandback: z.enum(['last_in_line', 'bar']),
+    })
+    .optional(),
 });
 export type HandymanWorkView = z.infer<typeof HandymanWorkView>;
 

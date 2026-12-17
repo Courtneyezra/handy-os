@@ -22,6 +22,8 @@ import {
   rankForOffer,
   rankingWeights,
   routeFit,
+  bandRankOf,
+  type RouteBandRank,
   type DayPlan,
   type DayShape,
   type DayStop,
@@ -43,6 +45,8 @@ import {
   heldHomeVisits,
   type ExtraVisit,
 } from '@handy-os/scheduling';
+import { loadFlexConfig } from '@handy-os/quoting';
+import { packedOrder, packerSettings } from './allocation';
 import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import {
   MATCH_HORIZON_DAYS,
@@ -577,7 +581,20 @@ export function forwardUtilisation(
   return Math.min(1, (taken + unbooked) / open);
 }
 
-/** His best day for this job: the smallest gap to the aim, then the smaller added drive. */
+/** What the packer reads of one handyman's best day for a job. */
+export interface BestFit {
+  aimGapPence: number;
+  addedDriveMinutes: number;
+  utilisation: number | null;
+  /** The route band of that day (`bandRankOf`); an empty day is 2. Null when no day fits. */
+  bandRank: RouteBandRank | null;
+  firstDay: string | null;
+}
+
+/**
+ * His best day for this job: the smallest gap to the aim, then the smaller added drive; with
+ * `packed`, the lowest route band first, as the packer orders. `onDay` reads that one day alone.
+ */
 async function bestFit(
   scope: BusinessScope,
   partyId: string,
@@ -585,34 +602,96 @@ async function bestFit(
   now: Date,
   settings: RoutingSettings,
   options: DayOptions,
-): Promise<{ aimGapPence: number; addedDriveMinutes: number; utilisation: number | null }> {
+  packed = false,
+  onDay?: string,
+): Promise<BestFit> {
   const others = await loadOpenWork(scope, partyId, now, settings.dayAimPence, candidate.jobId);
   const diary = await diaryOf(scope, partyId, now);
   const utilisation = forwardUtilisation(diary, others, now);
-  const none = { aimGapPence: Number.MAX_SAFE_INTEGER, addedDriveMinutes: 0, utilisation };
+  const none: BestFit = {
+    aimGapPence: Number.MAX_SAFE_INTEGER,
+    addedDriveMinutes: 0,
+    utilisation,
+    bandRank: null,
+    firstDay: null,
+  };
   if (!diary.some((day) => canTake(day, candidate.durationMinutes, 0))) return none;
   const drive = await driveMinutes(scope, placesOf([...others, candidate]), {
     provider: options.provider,
     persist: options.persist ?? true,
     deadline: options.deadline,
   });
-  const packed = pack(others, diary, drive, settings, now);
-  const used = new Map(packed.map((day) => [day.day, day.used]));
-  let best: { aimGapPence: number; addedDriveMinutes: number; utilisation: number | null } | null = null;
+  const packedDays = pack(others, diary, drive, settings, now);
+  const used = new Map(packedDays.map((day) => [day.day, day.used]));
+  const bands = packed ? await pickADayBands(scope) : null;
+  let best: BestFit | null = null;
   for (const day of diary) {
+    if (onDay !== undefined && day.day !== onDay) continue;
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
-    const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
+    const existing = packedDays.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
     const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
     if (!score.fits) continue;
-    if (
+    const bandRank = bandRankOf(bands ?? PICK_A_DAY_BANDS, {
+      jobsThatDay: existing.length,
+      addedDriveMinutes: score.addedDriveMinutes,
+    });
+    const better =
       !best ||
-      score.aimGapPence < best.aimGapPence ||
-      (score.aimGapPence === best.aimGapPence && score.addedDriveMinutes < best.addedDriveMinutes)
-    ) {
-      best = { aimGapPence: score.aimGapPence, addedDriveMinutes: score.addedDriveMinutes, utilisation };
-    }
+      (packed && bandRank !== best.bandRank ? bandRank < (best.bandRank ?? 3) : false) ||
+      ((!packed || bandRank === best.bandRank) &&
+        (score.aimGapPence < best.aimGapPence ||
+          (score.aimGapPence === best.aimGapPence && score.addedDriveMinutes < best.addedDriveMinutes)));
+    if (better)
+      best = {
+        aimGapPence: score.aimGapPence,
+        addedDriveMinutes: score.addedDriveMinutes,
+        utilisation,
+        bandRank,
+        firstDay: day.day,
+      };
   }
   return best ?? none;
+}
+
+/** Pick a Day's band thresholds as shipped in flex-tiers.json, for a day with nothing set. */
+const PICK_A_DAY_BANDS = { nearbyMaxAddedMinutes: 10, farRoundTripMinutes: 40 };
+
+async function pickADayBands(scope: BusinessScope) {
+  const rule = (await loadFlexConfig(scope)).tiers.find((tier) => tier.tier === 'pick_a_day');
+  return rule?.routeBands ?? PICK_A_DAY_BANDS;
+}
+
+/**
+ * What the packer reads of each of these handymen for a job: his best day (or, with `onDay`, that
+ * day alone) by route band, gap to the day aim and drive added. A handyman no day takes the job on
+ * has `bandRank` null.
+ */
+export async function packerFits(
+  scope: BusinessScope,
+  jobId: string,
+  partyIds: readonly string[],
+  now: Date,
+  options: DayOptions & { onDay?: string } = {},
+): Promise<Map<string, BestFit>> {
+  const fits = new Map<string, BestFit>();
+  const facts = await loadJobFacts(scope, jobId);
+  if (!facts) return fits;
+  const settings = await readDayPlanSettings(scope);
+  const pays = await paysFor(scope, jobId, partyIds, facts.durationMinutes, settings.dayAimPence);
+  const shared = { ...options, deadline: options.deadline ?? routingDeadline() };
+  for (const partyId of partyIds) {
+    const work: OpenJob = {
+      ...facts,
+      payPence: pays.get(partyId) ?? 0,
+      state: 'offer',
+      offerId: null,
+      expiresAt: null,
+      bookedDays: [],
+      bookedHalf: null,
+    };
+    fits.set(partyId, await bestFit(scope, partyId, work, now, settings, shared, true, options.onDay));
+  }
+  return fits;
 }
 
 /** The handymen among `partyIds` offered no job at all since `since`: the floor puts them first. */
@@ -673,6 +752,7 @@ export async function routedDayMatch(
     settings.dayAimPence,
   );
   const shared = { ...options, deadline: options.deadline ?? routingDeadline() };
+  const packer = await packerSettings(scope);
   const fits = [];
   for (let index = 0; index < ranked.length; index++) {
     const candidate = ranked[index]!;
@@ -685,8 +765,20 @@ export async function routedDayMatch(
       bookedDays: [],
       bookedHalf: null,
     };
-    const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, shared);
+    const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, shared, !!packer);
     fits.push({ ...fit, matcherRank: index, candidate });
+  }
+  if (packer) {
+    const packed = await packedOrder(
+      scope,
+      query.jobId,
+      ranked.map((c) => ({ partyId: c.contractorPartyId, rating: c.rating ?? null, miles: c.distanceMiles })),
+      new Map(fits.map((fit) => [fit.candidate.contractorPartyId, fit])),
+      await holderOf(scope, query.jobId, now),
+      now,
+    );
+    const byId = new Map(ranked.map((c) => [c.contractorPartyId, c]));
+    return [...packed!.map((h) => byId.get(h.partyId)!), ...waiting];
   }
   // Fill first while their diaries are thin, shared once they are fuller (PRD requirement 15).
   const known = fits.flatMap((fit) => (fit.utilisation === null ? [] : [fit.utilisation]));
@@ -979,4 +1071,21 @@ export async function workOnDays(
       })),
     });
   return byDay;
+}
+
+/**
+ * The handyman a quote is priced for before anyone holds the job: the first the matcher would offer
+ * it to, which is the packer's pick (the one whose day it fills) while the packer is on, else the
+ * nearest, as built.
+ */
+export async function firstToPrice(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+  options: DayOptions = {},
+): Promise<string | null> {
+  const ordered = (await packerSettings(scope))
+    ? await routedDayMatch(scope, { jobId }, now, { persist: false, ...options })
+    : await matchJob(scope, { jobId }, now);
+  return ordered[0]?.contractorPartyId ?? null;
 }

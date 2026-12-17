@@ -1,0 +1,365 @@
+/**
+ * The day packer at the steps where a handyman is chosen (HAO-876, Part 1; the plan card's answers):
+ * off by default with `allocation.strategy = as_built`, on with `full_days`. Invented handymen, jobs
+ * and places on a throwaway database.
+ */
+import { randomUUID } from 'node:crypto';
+import { systemActor } from '@handy-os/contracts';
+import { appendEvent, queueSchema, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { confirmBooking, holdSlot, loadJobBooking, setTypedDay, type LatLng } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { lastAtProperty, packedOrder } from './allocation';
+import { setAllocationSetting } from './settings';
+import { barredUntil, choosePicksAlerts, handOnShutDay, holdClaimDay, leadOf, vetHandyman } from './picks';
+import { addTestHandyman, addTestJob, milesNorth, TEST_CENTRE } from './testing';
+
+/** Monday 9 November 2026, 09:00 in the UK (GMT). */
+const NOW = new Date('2026-11-09T09:00:00Z');
+const THURSDAY = '2026-11-12';
+const BY = systemActor('allocation-test');
+
+let t: TestDatabase;
+let business: SeededBusiness;
+const inBusiness = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, business, work);
+
+const SHERWOOD: LatLng = { latitude: 52.9867, longitude: -1.1462 };
+const NEW_JOB: LatLng = { latitude: 52.99, longitude: -1.14 };
+/** Ann: based in the city centre, nothing booked on Thursday. Bea: based farther out, works Sherwood on Thursday. */
+const people = { ann: '', bea: '' };
+
+const strategy = (value: string) =>
+  inBusiness((scope) => setAllocationSetting(scope, 'allocation.strategy', value, BY));
+const setting = (key: 'allocation.head_start_minutes' | 'allocation.late_handback', value: unknown) =>
+  inBusiness((scope) => setAllocationSetting(scope, key, value, BY));
+
+async function jobAt(place: LatLng, postcode: string, minutes = 60): Promise<string> {
+  return addTestJob(t.db, business, {
+    customerPartyId: business.parties.customer,
+    skills: ['carpentry'],
+    minutes,
+    location: place,
+    postcode,
+  });
+}
+
+async function lead(jobId: string, partyId: string, booking: { day: string; slot: 'am' | 'pm' } | null) {
+  await inBusiness(async (scope) => {
+    const id = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId: partyId,
+      offerId: null,
+      role: 'lead',
+      assignedAt: NOW,
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: BY,
+      subjectId: id,
+      payload: { jobId, contractorPartyId: partyId, role: 'lead' },
+      idempotencyKey: `allocation-test:assignment:${id}`,
+      occurredAt: NOW,
+      jobId,
+      partyId,
+    });
+    if (booking) {
+      const held = await holdSlot(
+        scope,
+        { jobId, contractorPartyId: partyId, ...booking, minutes: 60, by: BY },
+        NOW,
+      );
+      await confirmBooking(scope, { bookingId: held.bookingId, by: BY }, NOW);
+    }
+  });
+}
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  const add = async (name: string, base: LatLng) => {
+    const partyId = await addTestHandyman(t.db, business, {
+      skills: ['carpentry'],
+      base,
+      radiusMiles: 20,
+      now: NOW,
+      displayName: name,
+    });
+    await inBusiness((scope) =>
+      vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: BY }, NOW),
+    );
+    return partyId;
+  };
+  people.ann = await add('Ann', TEST_CENTRE);
+  people.bea = await add('Bea', milesNorth(6));
+  // Bea already works Sherwood on Thursday morning, a few hundred metres from the new job.
+  await lead(await jobAt(SHERWOOD, 'NG5 1AA', 90), people.bea, { day: THURSDAY, slot: 'am' });
+}, 300_000);
+afterAll(() => t?.close());
+
+const holder = async (jobId: string) =>
+  (await inBusiness((scope) => loadJobBooking(scope, jobId)))?.contractorPartyId ?? null;
+const hold = (jobId: string, only?: string, day = THURSDAY) =>
+  inBusiness((scope) =>
+    holdClaimDay(
+      scope,
+      { jobId, day, slot: 'pm', minutes: 60, earlyStartRequest: null },
+      BY,
+      new Date(NOW.getTime() + 3_600_000),
+      NOW,
+      false,
+      only,
+    ),
+  );
+
+// Intent: HAO-876 plan card: the packer is off by default, and booking a picked day books the
+// handyman whose day it fills rather than the nearest once it is on.
+describe('a picked day', () => {
+  it('goes to the nearest handyman while allocation.strategy is as_built', async () => {
+    await strategy('as_built');
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    expect(await hold(jobId)).not.toBeNull();
+    expect(await holder(jobId)).toBe(people.ann);
+  });
+
+  it('goes to the handyman already working nearby once the packer is full_days', async () => {
+    await strategy('full_days');
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    expect(await hold(jobId)).not.toBeNull();
+    expect(await holder(jobId)).toBe(people.bea);
+  });
+
+  it('goes back to the nearest handyman when the way back, as_built, is set again', async () => {
+    await strategy('full_days');
+    await strategy('as_built');
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    await hold(jobId);
+    expect(await holder(jobId)).toBe(people.ann);
+  });
+});
+
+/** A paid job's open claim, as the Feed would hold it. */
+async function openClaim(): Promise<{ jobId: string; claimId: string }> {
+  const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+  const claimId = randomUUID();
+  await inBusiness(async (scope) => {
+    await scope.tx.insert(schema.jobClaims).values({
+      id: claimId,
+      businessId: scope.businessId,
+      jobId,
+      status: 'open',
+      day: '2026-11-17',
+      slot: 'am',
+      minutes: 60,
+      openedAt: NOW,
+    });
+    await appendEvent(scope, {
+      type: 'job_claim.opened',
+      actor: BY,
+      subjectId: claimId,
+      payload: { jobId, urgent: false, status: 'open' },
+      idempotencyKey: `allocation-test:claim:${claimId}`,
+    });
+  });
+  return { jobId, claimId };
+}
+const alerts = (claim: { jobId: string; claimId: string }, rest = false) =>
+  inBusiness((scope) =>
+    choosePicksAlerts(
+      scope,
+      { jobId: claim.jobId, kind: 'claimable', subjectId: claim.claimId, ...(rest ? { rest: true } : {}) },
+      NOW,
+    ),
+  );
+const ourAlerts = (chosen: { contractorPartyId: string }[]) =>
+  chosen.map((a) => a.contractorPartyId).filter((id) => id === people.ann || id === people.bea);
+
+// Intent: plan card, "Feed alerts give the packer's pick a head start; 0 alerts everyone at once".
+describe('the Feed alert', () => {
+  it('goes to every eligible handyman at once while as_built', async () => {
+    await strategy('as_built');
+    expect(ourAlerts(await alerts(await openClaim())).sort()).toEqual([people.ann, people.bea].sort());
+  });
+
+  it("goes to the packer's pick alone for the head start, and the rest ten minutes later", async () => {
+    await strategy('full_days');
+    await setting('allocation.head_start_minutes', 10);
+    const claim = await openClaim();
+    expect(ourAlerts(await alerts(claim))).toEqual([people.bea]);
+    const queued = await t.db
+      .select({ runAt: queueSchema.queueJobs.runAt, payload: queueSchema.queueJobs.payload })
+      .from(queueSchema.queueJobs)
+      .where(eq(queueSchema.queueJobs.type, 'picks.alert'));
+    const second = queued.find(
+      (job) =>
+        (job.payload as { rest?: boolean; subjectId: string }).rest &&
+        (job.payload as { subjectId: string }).subjectId === claim.claimId,
+    );
+    expect(second?.runAt.toISOString()).toBe(new Date(NOW.getTime() + 10 * 60_000).toISOString());
+    expect(ourAlerts(await alerts(claim, true))).toEqual([people.ann]);
+  });
+
+  it('goes to everyone at once when the head start is 0', async () => {
+    await strategy('full_days');
+    await setting('allocation.head_start_minutes', 0);
+    expect(ourAlerts(await alerts(await openClaim()))).toEqual([people.bea, people.ann]);
+  });
+});
+
+/** A handyman's late hand-back: a dropped claim that bars him for seven days. */
+let lateDay = 24;
+async function lateHandBack(partyId: string) {
+  const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+  const day = `2026-11-${lateDay++}`;
+  await inBusiness(async (scope) => {
+    const id = randomUUID();
+    const held = await holdSlot(
+      scope,
+      { jobId, contractorPartyId: partyId, day, slot: 'am', minutes: 60, by: BY },
+      NOW,
+    );
+    await scope.tx.insert(schema.jobClaims).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      status: 'dropped',
+      day,
+      slot: 'am',
+      minutes: 60,
+      contractorPartyId: partyId,
+      claimedAt: NOW,
+      bookingId: held.bookingId,
+      openedAt: NOW,
+      droppedAt: NOW,
+      closedAt: NOW,
+      barsUntil: new Date(NOW.getTime() + 7 * 86_400_000),
+    });
+    await appendEvent(scope, {
+      type: 'job_claim.opened',
+      actor: BY,
+      subjectId: id,
+      payload: { jobId, urgent: false, status: 'dropped' },
+      idempotencyKey: `allocation-test:late:${id}`,
+    });
+  });
+}
+
+// Intent: plan card answer late_handback = last_in_line: last in the packer's order for 7 days, still bookable.
+describe('a late hand-back', () => {
+  it('bars the handyman for seven days as built, and while the rule is bar', async () => {
+    await lateHandBack(people.ann);
+    await strategy('as_built');
+    expect(await inBusiness((scope) => barredUntil(scope, people.ann, NOW))).not.toBeNull();
+    await strategy('full_days');
+    await setting('allocation.late_handback', 'bar');
+    expect(await inBusiness((scope) => barredUntil(scope, people.ann, NOW))).not.toBeNull();
+  });
+
+  it('puts him last in line instead, and still books him, once the rule is last_in_line', async () => {
+    await strategy('full_days');
+    await setting('allocation.late_handback', 'last_in_line');
+    expect(await inBusiness((scope) => barredUntil(scope, people.ann, NOW))).toBeNull();
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    const order = await inBusiness((scope) =>
+      packedOrder(
+        scope,
+        jobId,
+        [
+          { partyId: people.ann, rating: null, miles: 1 },
+          { partyId: people.bea, rating: null, miles: 5 },
+        ],
+        new Map(),
+        null,
+        NOW,
+      ),
+    );
+    expect(order?.map((h) => h.partyId)).toEqual([people.bea, people.ann]);
+    expect(await hold(jobId, people.ann, '2026-11-26')).not.toBeNull();
+    expect(await holder(jobId)).toBe(people.ann);
+  });
+});
+
+// Intent: plan card "same_handyman": whoever last finished a job at the property comes first.
+describe('the handyman who last worked at a home', () => {
+  it('is read from the finished job at the same property, and goes first in the packer order', async () => {
+    await strategy('full_days');
+    const earlier = await jobAt(NEW_JOB, 'NG5 2AB');
+    await lead(earlier, people.bea, null);
+    const next = await jobAt(NEW_JOB, 'NG5 2AB');
+    await inBusiness(async (scope) => {
+      const [row] = await scope.tx
+        .select({ propertyId: schema.jobs.propertyId })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, earlier)));
+      const propertyId = row?.propertyId ?? null;
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, earlier)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: BY,
+        subjectId: earlier,
+        payload: { from: 'enquiry', to: 'done' },
+        idempotencyKey: `allocation-test:done:${earlier}`,
+        jobId: earlier,
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, next)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: BY,
+        subjectId: next,
+        payload: { from: 'enquiry', to: 'enquiry' },
+        idempotencyKey: `allocation-test:same:${next}`,
+        jobId: next,
+      });
+    });
+    expect(await inBusiness((scope) => lastAtProperty(scope, next))).toBe(people.bea);
+    expect(await inBusiness((scope) => lastAtProperty(scope, earlier))).toBeNull();
+  });
+});
+
+// Intent: plan card "sick_day": keep the customer's day with another handyman before the date picker.
+describe('a handyman shutting a booked day', () => {
+  it('stays on the same day with another handyman, who has the usual hour to hand it back', async () => {
+    await strategy('full_days');
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    await lead(jobId, people.bea, { day: '2026-11-19', slot: 'pm' });
+    const moved = await inBusiness((scope) => handOnShutDay(scope, jobId, NOW));
+    expect(moved).toBe(people.ann);
+    expect(await holder(jobId)).toBe(people.ann);
+    expect(await inBusiness((scope) => leadOf(scope, jobId))).toBe(people.ann);
+    const booking = await inBusiness((scope) => loadJobBooking(scope, jobId));
+    expect(booking?.firstDay).toBe('2026-11-19');
+  });
+
+  it('is left for the date picker while the packer is off', async () => {
+    await strategy('as_built');
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    await lead(jobId, people.bea, { day: '2026-11-13', slot: 'pm' });
+    expect(await inBusiness((scope) => handOnShutDay(scope, jobId, NOW))).toBeNull();
+    expect(await holder(jobId)).toBe(people.bea);
+  });
+
+  it('is left for the date picker when nobody else is free that day', async () => {
+    await strategy('full_days');
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    await lead(jobId, people.bea, { day: '2026-11-16', slot: 'pm' });
+    await inBusiness((scope) =>
+      setTypedDay(scope, { partyId: people.ann, day: '2026-11-16', isAvailable: false, by: BY }, NOW),
+    );
+    expect(await inBusiness((scope) => handOnShutDay(scope, jobId, NOW))).toBeNull();
+    expect(await holder(jobId)).toBe(people.bea);
+  });
+});

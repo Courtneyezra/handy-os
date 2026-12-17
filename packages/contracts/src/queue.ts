@@ -587,7 +587,12 @@ export const QUEUE_REGISTRY = {
    * twice, it chooses and sends once.
    */
   'picks.alert': {
-    payload: z.strictObject({ jobId: id, kind: z.enum(PICKS_ALERT_KINDS), subjectId: id }),
+    payload: z.strictObject({
+      jobId: id,
+      kind: z.enum(PICKS_ALERT_KINDS),
+      subjectId: id,
+      rest: z.boolean().optional(),
+    }),
   },
   /** An offer made before they were retired has stood its 24 hours: it lapses and his day is freed. */
   'picks.offer_lapse': { payload: z.strictObject({ offerId: id }) },

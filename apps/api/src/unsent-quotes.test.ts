@@ -38,7 +38,7 @@ import {
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { addIdentifier, addHome, addLandlord, liftOptOut, recordOptOut } from '@handy-os/identity';
-import { vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
+import { jobsNobodyCouldTake, vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import {
   draftAgentQuote,
@@ -394,6 +394,27 @@ describe('a standing draft', () => {
     expect((await versionRow(job.versionId)).status).toBe('approved');
     expect(await queued('quote.send_link', job.versionId)).toHaveLength(1);
     expect(await openCardsOf(job.jobId)).toEqual([]);
+  });
+});
+
+// Intent: HAO-876 plan card "recruit": count the jobs nobody could take, by sub-category and area.
+describe('the jobs nobody could take', () => {
+  it('counts a price left unsent for want of a handyman once, under its category and postcode district', async () => {
+    await stuckDraft('Pia Fixture', '+447700900873', DRAFTED, {
+      description: 'Mount a television',
+      category: 'tv_mounting',
+    });
+    const [home] = await at((scope) =>
+      scope.tx
+        .select({ postcode: schema.properties.postcode })
+        .from(schema.properties)
+        .where(eq(schema.properties.id, business.propertyId)),
+    );
+    const district = home!.postcode!.trim().split(/\s+/)[0]!.toUpperCase();
+    const rows = await at((scope) => jobsNobodyCouldTake(scope, NOW));
+    expect(rows).toContainEqual({ subCategory: 'tv_mounting', area: district, jobs: 1 });
+    // The shelver covers shelving, so those drafts are not on the list.
+    expect(rows.some((row) => row.subCategory === 'shelving')).toBe(false);
   });
 });
 

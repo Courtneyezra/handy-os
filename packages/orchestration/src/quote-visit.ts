@@ -9,7 +9,7 @@ import type { FlexTierRule } from '@handy-os/domain';
 import { loadFlexConfig, priorityReachEnds, type FlexDays, type ManualQuoteVisit } from '@handy-os/quoting';
 import { addDays, capacityOverDays, diaryMinutes, distanceMiles, ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { matchJob } from './matcher';
+import { firstToPrice } from './day';
 import { suggestSlots } from './suggest-slots';
 import type { TravelTimeProvider } from './travel';
 import type { VroomSolver } from './vroom';
@@ -186,7 +186,7 @@ export async function manualQuoteVisit(
     const handyman =
       lead?.partyId ??
       priced?.pricedFor?.replace(/^party:/, '') ??
-      (await matchJob(scope, { jobId: input.jobId }, now))[0]?.contractorPartyId ??
+      (await firstToPrice(scope, input.jobId, now)) ??
       null;
     const travelDistanceMiles = await travelMilesOf(scope, handyman, job);
     const flexDays: FlexDays = {};

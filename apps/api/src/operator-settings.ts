@@ -30,6 +30,7 @@ import {
   MatchingSettingError,
   setUpkeepScoreEnabled,
   QuoteWaitSettingError,
+  setAllocationSetting,
   setHandBackMinutes,
   setOfferTimeoutMinutes,
   setQuoteWaitSetting,
@@ -314,6 +315,26 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     kind: 'integer',
     about: 'minutes a handyman booked by a payment has to hand the job back with no bar (60)',
     write: (scope, value, by) => setHandBackMinutes(scope, value, by),
+  },
+  {
+    key: 'allocation.strategy',
+    kind: 'text',
+    about:
+      "who a job goes to: as_built (today's rules, the way back), full_days, short_drives, soonest or fair_share (as_built)",
+    write: (scope, value, by) => setAllocationSetting(scope, 'allocation.strategy', value, by),
+  },
+  {
+    key: 'allocation.head_start_minutes',
+    kind: 'integer',
+    about: "minutes the packer's pick hears of a Feed job before the rest; 0 alerts everyone at once (10)",
+    write: (scope, value, by) => setAllocationSetting(scope, 'allocation.head_start_minutes', value, by),
+  },
+  {
+    key: 'allocation.late_handback',
+    kind: 'text',
+    about:
+      'a hand-back inside 48 hours while the packer is on: last_in_line for 7 days, or bar (last_in_line)',
+    write: (scope, value, by) => setAllocationSetting(scope, 'allocation.late_handback', value, by),
   },
   availability(
     'availability.vouch_days',

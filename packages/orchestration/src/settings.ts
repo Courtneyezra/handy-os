@@ -26,11 +26,14 @@
 import type { Actor } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
+  ALLOCATION_STRATEGIES,
+  DEFAULT_ALLOCATION_STRATEGY,
   DEFAULT_DAY_AIM_PENCE,
   DEFAULT_FILL_FIRST_BELOW_PERCENT,
   DEFAULT_GROUPED_DAYS_FIRST,
   DEFAULT_MAX_DRIVE_MINUTES,
   OUTSIDE_ROUTING_PROVIDER,
+  type AllocationStrategy,
   type DayPlanSettings,
 } from '@handy-os/domain';
 import { CONTACT_HOURS, type WorkingClock } from '@handy-os/scheduling';
@@ -224,5 +227,70 @@ export async function setUpkeepScoreEnabled(
   if (typeof enabled !== 'boolean')
     throw new MatchingSettingError(`${UPKEEP_SCORE_SETTING} is true or false`);
   const { changed } = await writeSetting(scope, { key: UPKEEP_SCORE_SETTING, value: enabled, by });
+  return { changed };
+}
+
+export const ALLOCATION_SETTING_KEYS = {
+  strategy: 'allocation.strategy',
+  headStartMinutes: 'allocation.head_start_minutes',
+  lateHandback: 'allocation.late_handback',
+} as const;
+
+/** What a hand-back inside 48 hours costs while the packer is on: last in line for 7 days, or today's bar. */
+export const LATE_HANDBACK_RULES = ['last_in_line', 'bar'] as const;
+export type LateHandbackRule = (typeof LATE_HANDBACK_RULES)[number];
+
+export const DEFAULT_HEAD_START_MINUTES = 10;
+export const HEAD_START_MINUTES_RANGE = { min: 0, max: 120 } as const;
+
+export interface AllocationSettings {
+  /** `as_built` is today's rules: the packer, its sick-day, same-handyman and late hand-back rules are all off. */
+  strategy: AllocationStrategy;
+  headStartMinutes: number;
+  lateHandback: LateHandbackRule;
+}
+
+/** The allocation settings. A missing or unreadable row is the default, never an error. */
+export async function readAllocationSettings(scope: BusinessScope): Promise<AllocationSettings> {
+  const rows = await scope.tx
+    .select({ key: schema.settings.key, value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(
+        eq(schema.settings.businessId, scope.businessId),
+        inArray(schema.settings.key, Object.values(ALLOCATION_SETTING_KEYS)),
+      ),
+    );
+  const byKey = new Map(rows.map((row) => [row.key, row.value]));
+  const strategy = byKey.get(ALLOCATION_SETTING_KEYS.strategy);
+  const lateHandback = byKey.get(ALLOCATION_SETTING_KEYS.lateHandback);
+  return {
+    strategy: ALLOCATION_STRATEGIES.find((name) => name === strategy) ?? DEFAULT_ALLOCATION_STRATEGY,
+    headStartMinutes: wholeFrom(
+      byKey.get(ALLOCATION_SETTING_KEYS.headStartMinutes),
+      DEFAULT_HEAD_START_MINUTES,
+      HEAD_START_MINUTES_RANGE.min,
+      HEAD_START_MINUTES_RANGE.max,
+    ),
+    lateHandback: LATE_HANDBACK_RULES.find((name) => name === lateHandback) ?? 'last_in_line',
+  };
+}
+
+/** Set one allocation setting, refusing a value outside its range. */
+export async function setAllocationSetting(
+  scope: BusinessScope,
+  key: (typeof ALLOCATION_SETTING_KEYS)[keyof typeof ALLOCATION_SETTING_KEYS],
+  value: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  const { min, max } = HEAD_START_MINUTES_RANGE;
+  const ok =
+    key === ALLOCATION_SETTING_KEYS.strategy
+      ? ALLOCATION_STRATEGIES.some((name) => name === value)
+      : key === ALLOCATION_SETTING_KEYS.lateHandback
+        ? LATE_HANDBACK_RULES.some((name) => name === value)
+        : typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+  if (!ok) throw new MatchingSettingError(`${key} does not take ${JSON.stringify(value)}`);
+  const { changed } = await writeSetting(scope, { key, value, by });
   return { changed };
 }

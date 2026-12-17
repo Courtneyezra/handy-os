@@ -352,4 +352,32 @@ describe('evenings in My diary', () => {
       expect(posts(calls)).toEqual([{ days: [{ day: '2026-10-09', isAvailable: false }] }]),
     );
   });
+
+  // The task's goal: "add the handyman app guide", shown only while the day packer is on.
+  it('shows no guide on how jobs are given out while the day packer is off', async () => {
+    renderApp({ at: '/me', answers: answers() });
+    await screen.findByRole('region', { name: 'My diary' });
+    expect(screen.queryByText('How jobs are given out')).toBeNull();
+  });
+
+  it('says he is offered jobs, gets a head start, comes first at his home, and is last in line after a late hand-back', async () => {
+    renderApp({
+      at: '/me',
+      answers: {
+        ...answers(),
+        ...answer('handymanWork', {
+          offers: [],
+          quoted: [],
+          booked: [],
+          jobGuide: { headStartMinutes: 10, lateHandback: 'last_in_line' },
+        }),
+      },
+    });
+    const guide = await screen.findByText('How jobs are given out');
+    const text = guide.closest('details')!.textContent!;
+    expect(text).toContain('never orders you');
+    expect(text).toContain('10 minutes before the others');
+    expect(text).toContain('If you last worked at the home, you come first.');
+    expect(text).toContain('last in line for new jobs for 7 days. You can still book and claim jobs.');
+  });
 });

@@ -161,6 +161,12 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   // How long a handyman booked straight in by a payment may hand the job back with no bar.
   'picks.hand_back_minutes': value('orchestration'),
   'routing.new_day_cost_minutes': value('orchestration'),
+  // The day packer chooses the handyman at every booking step (HAO-876): as_built is today's rules.
+  'allocation.strategy': value('orchestration'),
+  // Minutes the packer's pick has to himself before the Feed alerts everyone else; 0 alerts all at once.
+  'allocation.head_start_minutes': value('orchestration'),
+  // What a hand-back inside 48 hours costs under the packer: last_in_line for 7 days, or bar (today's).
+  'allocation.late_handback': value('orchestration'),
   'quote_wait.promise_minutes': value('orchestration'),
   'quote_wait.update_minutes': value('orchestration'),
   'quote_wait.alert_minutes': value('orchestration'),
