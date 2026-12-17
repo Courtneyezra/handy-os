@@ -19,6 +19,9 @@ import {
   addLandlord,
   addNote,
   issueLandlordLink,
+  keepJobInPortal,
+  loadPrincipal,
+  portalLinkPrincipal,
   landlordOfLink,
   liveTenanciesOf,
   noteAccessTenant,
@@ -466,5 +469,88 @@ describe('erasing from a let home', () => {
       other.landlordId,
     );
     expect(kept).toEqual({ location: `Behind the larder door of ${other.landlordId}`, make: 'Vaillant' });
+  });
+});
+
+describe('erasing a homeowner who kept a job in Your homes', () => {
+  // Intent: the approved homeowner-portal plan, "erasure, retention and two-business tests cover the account".
+  it('closes the account, stops its link and withdraws the customer role, keeping the row and its events', async () => {
+    const { owner, jobId } = await withBusiness(t.db, business, async (scope) => {
+      const { partyId } = await partyForTypedPhone(scope, {
+        phone: '+447700900781',
+        name: 'Marguerite Holloway',
+        createdFrom: 'staff',
+        by: writing.by,
+      });
+      const propertyId = randomUUID();
+      const objectiveId = randomUUID();
+      const jobId = randomUUID();
+      await scope.tx.insert(schema.properties).values({
+        id: propertyId,
+        businessId: scope.businessId,
+        address: { line1: '1 Test Street', town: 'Nottingham' },
+        postcode: 'NG1 1AA',
+        dedupeKey: `portal-erase-${propertyId}`,
+        ownerPartyId: partyId,
+      });
+      await appendEvent(scope, {
+        type: 'property.created',
+        actor: writing.by,
+        subjectId: propertyId,
+        payload: {},
+        idempotencyKey: `property.created:${propertyId}`,
+      });
+      await scope.tx.insert(schema.objectives).values({
+        id: objectiveId,
+        businessId: scope.businessId,
+        title: 'Fix the dripping kitchen tap',
+        requestedByPartyId: partyId,
+        propertyId,
+      });
+      await appendEvent(scope, {
+        type: 'objective.created',
+        actor: writing.by,
+        subjectId: objectiveId,
+        payload: {},
+        idempotencyKey: `objective.created:${objectiveId}`,
+      });
+      await scope.tx.insert(schema.jobs).values({
+        id: jobId,
+        businessId: scope.businessId,
+        objectiveId,
+        propertyId,
+        customerPartyId: partyId,
+        stage: 'closed',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: writing.by,
+        subjectId: jobId,
+        payload: { objectiveId, stage: 'closed' },
+        idempotencyKey: `job.created:${jobId}`,
+        jobId,
+      });
+      return { owner: partyId, jobId };
+    });
+    expect(jobId).toBeTruthy();
+    const kept = await withBusiness(t.db, business, async (scope) => {
+      const made = await keepJobInPortal(scope, { jobId: jobId!, by: writing.by, now });
+      return made.link!.token;
+    });
+    expect(
+      await withBusiness(t.db, business, (scope) => portalLinkPrincipal(scope, kept, now)),
+    ).not.toBeNull();
+
+    expect(await erase(owner)).toMatchObject({ outcome: 'erased' });
+
+    expect(await withBusiness(t.db, business, (scope) => portalLinkPrincipal(scope, kept, now))).toBeNull();
+    const [account] = await t.admin<{ left_at: Date | null; link_token_hash: string | null }>(
+      `select left_at, link_token_hash from portal_accounts where business_id = $1 and party_id = $2`,
+      [business.businessId, owner],
+    );
+    expect(account!.left_at).not.toBeNull();
+    expect(account!.link_token_hash).toBeNull();
+    const principal = await withBusiness(t.db, business, (scope) => loadPrincipal(scope, owner));
+    expect(principal?.roles ?? []).not.toContain('customer');
   });
 });
