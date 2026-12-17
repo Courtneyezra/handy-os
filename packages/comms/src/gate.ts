@@ -1696,7 +1696,26 @@ async function contactMayDeliver(
 }
 
 /** A quote link's token as it stands in a message: 22 characters naming the business, then its secret. */
-const QUOTE_TOKEN = /[A-Za-z0-9_-]{38}/g;
+const QUOTE_TOKEN = /^[A-Za-z0-9_-]{38}$/;
+const QUOTE_ROUTE_TOKEN = /\/(?:q|quote)\/([A-Za-z0-9_-]{38})(?![A-Za-z0-9_-])/g;
+
+/**
+ * The tokens a message carries as quote links: those that follow a quote route in its words, and the
+ * bare token a quote template's button is filled from. Other credentials of the business (a day
+ * picker's, an invoice's) are not quote links and are not in question here.
+ */
+function quoteTokensIn(plan: Plan, businessId: string): string[] {
+  const values = Object.values(plan.template?.variables ?? {});
+  const found = new Set<string>();
+  for (const match of [plan.body, ...values].join('\n').matchAll(QUOTE_ROUTE_TOKEN)) found.add(match[1]!);
+  if (templateLinksToAQuote(plan.template ?? undefined))
+    for (const value of values) if (QUOTE_TOKEN.test(value)) found.add(value);
+  return [...found].filter((token) => {
+    const hex = Buffer.from(token.slice(0, 22), 'base64url').toString('hex');
+    const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    return id === businessId;
+  });
+}
 
 /**
  * Whether the quote links a message carries are still the recipient's to be given, for any sender, at
@@ -1705,13 +1724,7 @@ const QUOTE_TOKEN = /[A-Za-z0-9_-]{38}/g;
  * on a repair must still hold a right over it. A message with no quote link is not in question.
  */
 async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boolean> {
-  // A template carries the credential in its variables (a button's path), not in the body shown.
-  const carriedText = [plan.body, ...Object.values(plan.template?.variables ?? {})].join('\n');
-  const carried = [...new Set(carriedText.match(QUOTE_TOKEN) ?? [])].filter((token) => {
-    const hex = Buffer.from(token.slice(0, 22), 'base64url').toString('hex');
-    const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-    return id === scope.businessId;
-  });
+  const carried = quoteTokensIn(plan, scope.businessId);
   if (!carried.length) return true;
   // The jobs the tokens belong to: a plan with no job of its own (a reply on a conversation) is
   // judged by the job each link names, so a message cannot carry a link past the check by lacking one.
@@ -1723,17 +1736,8 @@ async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boole
       .from(quoteLinks)
       .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
       .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.token, token)));
-    if (!link) {
-      // A token no quote has any more is a replaced link, which stops. With no job of its own a
-      // message may carry other business-tagged credentials (a landlord's page link), so there only
-      // a token placed as a quote link is a replaced one.
-      const asQuoteLink =
-        [quoteLinkPath(''), quotePagePath('')].some((path) => carriedText.includes(`${path}${token}`)) ||
-        (templateLinksToAQuote(plan.template ?? undefined) &&
-          Object.values(plan.template?.variables ?? {}).some((value) => value.includes(token)));
-      if (plan.jobId || asQuoteLink) return false;
-      continue;
-    }
+    // A quote link no quote has any more is a replaced link, which stops.
+    if (!link) return false;
     if (plan.jobId && link.jobId !== plan.jobId) return false;
     jobIds.add(link.jobId);
     tokensOf.set(link.jobId, [...(tokensOf.get(link.jobId) ?? []), token]);

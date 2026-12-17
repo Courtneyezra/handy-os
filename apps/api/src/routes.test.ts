@@ -353,6 +353,12 @@ describe('GET /v1/me', () => {
       'customers.see_contact',
       'feed.manage',
       'offers.manage',
+      // The repair capabilities: an operator may approve, change, cancel, see evidence and sign off.
+      'repairs.approve',
+      'repairs.change',
+      'repairs.cancel',
+      'repairs.see_evidence',
+      'repairs.sign_off',
       // Ruling 290: the desk's vitals are the founder's and Ben's.
       'vitals.view',
     ]);

@@ -15,9 +15,11 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakePaymentProvider, createFakeDocumentStore, memoryObjectStore } from '@handy-os/money';
+import { reissueHeldLink } from '@handy-os/quoting';
 import { importPastJob } from '@handy-os/orchestration';
 import { samplePhoto } from '@handy-os/orchestration/testing';
 import { ERASED_WORDS } from '@handy-os/compliance';
+import { addHome, addLandlord } from '@handy-os/identity';
 import { eq } from 'drizzle-orm';
 import { createQuotePageRoutes } from './quote-page';
 import {
@@ -154,12 +156,42 @@ describe('the customer’s own words and local proof on the quote page', () => {
   });
 
   it('does not show a tenant’s words to the landlord on a repair handed over', async () => {
-    const { token, jobId } = await newcomerQuote();
-    const tenant = await seedFixtureCustomer(t.db, seeded.first, 'Tess Tenant');
+    // A repair is a landlord's job at a home they let: its tenant is attached only there.
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const tenantPhone = '+447700900981';
+    const { landlord, home } = await withBusiness(t.db, seeded.first, async (scope) => {
+      const landlord = await addLandlord(scope, {
+        by: BY,
+        createdFrom: 'staff',
+        name: 'Robin Example',
+        phone: '+447700900980',
+        kind: 'landlord',
+      });
+      const home = await addHome(scope, {
+        by: BY,
+        createdFrom: 'staff',
+        landlordId: landlord.landlordId,
+        address: '5 Context Road, Beeston, NG9 2AB',
+        tenants: [{ name: 'Tess Tenant', phone: tenantPhone }],
+      });
+      return { landlord, home };
+    });
+    const { jobId } = await seedQuoteFixture(t.db, seeded.first, {
+      handyman,
+      customer: landlord.partyId,
+    });
+    const tenant = await withBusiness(t.db, seeded.first, async (scope) => {
+      const [live] = await scope.tx
+        .select({ id: schema.tenancies.tenantPartyId })
+        .from(schema.tenancies)
+        .where(eq(schema.tenancies.propertyId, home.propertyId));
+      return live!.id;
+    });
     await withBusiness(t.db, seeded.first, async (scope) => {
       await scope.tx
         .update(schema.jobs)
         .set({
+          propertyId: home.propertyId,
           tenantPartyId: tenant,
           customerTimeframe: {
             urgency: 'by_date',
@@ -177,7 +209,12 @@ describe('the customer’s own words and local proof on the quote page', () => {
         jobId,
       });
     });
-    expect((await page(token)).context).toBeUndefined();
+    // The fixture's own home is nobody's, so the link it made was held: the desk's check renews it.
+    const token = await withBusiness(t.db, seeded.first, (scope) =>
+      reissueHeldLink(scope, { jobId, repair: true, by: BY }),
+    );
+    expect(token).not.toBeNull();
+    expect((await page(token!)).context).toBeUndefined();
   });
 
   it('shows local proof only from five finished jobs in the job’s own district, rounded down to five', async () => {

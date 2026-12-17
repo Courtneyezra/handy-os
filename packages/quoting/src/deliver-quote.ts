@@ -864,6 +864,9 @@ async function tryQuoteLink(
   if (already === 'superseded') return 'not_sendable';
   if (already === 'sent') return 'sent';
   const prepared = await withBusiness(db, context, async (scope) => {
+    // The repair record, then the links, before any read here takes the job: checkout and the desk
+    // take them in that order, so a recovery send overlapping either cannot hold the job and wait.
+    if (input.recovery) await lockJobQuoteLinks(scope, input.jobId);
     const [job] = await scope.tx
       .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
       .from(jobs)
@@ -950,7 +953,6 @@ async function tryQuoteLink(
     // Read once before and once after the token: the rows are read in turn (read committed), so a
     // rotation between them shows as two identities and the attempt is dropped, never keyed to a
     // generation its token does not belong to.
-    if (input.recovery) await lockJobQuoteLinks(scope, input.jobId);
     const identityBefore = await quoteSendIdentity(scope, input.quoteId, input.versionId);
     if (input.recovery && !(await recoveryIsCurrent(scope, input))) return null;
     const link = await createQuoteLink(scope, {
