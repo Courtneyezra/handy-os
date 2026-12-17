@@ -84,7 +84,8 @@ export async function landlordSessionOf(auth: Auth, request: Request): Promise<P
   const found = await withBusiness(
     auth.db,
     { businessId },
-    async (scope) => (await landlordLinkPrincipal(scope, token, at)) ?? (await portalLinkPrincipal(scope, token, at)),
+    async (scope) =>
+      (await landlordLinkPrincipal(scope, token, at)) ?? (await portalLinkPrincipal(scope, token, at)),
   );
   if (!found) return null;
   if (request.method !== 'GET' && request.method !== 'HEAD' && !isJson(request)) return 'refused';

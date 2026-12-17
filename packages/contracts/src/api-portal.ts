@@ -49,7 +49,9 @@ export const MyPortalView = z.object({
   /** The business's WhatsApp number, for Message Handy. Null where it has none. */
   whatsapp: z.string().nullable(),
   /** The next visit and who is coming: the soonest booked job that is not done. */
-  next: z.object({ jobId: id, title: z.string(), day: day.nullable(), handyman: z.string().nullable() }).nullable(),
+  next: z
+    .object({ jobId: id, title: z.string(), day: day.nullable(), handyman: z.string().nullable() })
+    .nullable(),
   jobs: z.array(PortalJob),
   homes: z.array(PortalHome),
 });

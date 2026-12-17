@@ -31,7 +31,13 @@ const SHUT_TITLES: Record<Shut, string> = {
   left: 'You have closed your private page',
 };
 
-function Session({ token, held, heldPortal, api, client }: LandlordAppProps & { client: LandlordLinkClient }) {
+function Session({
+  token,
+  held,
+  heldPortal,
+  api,
+  client,
+}: LandlordAppProps & { client: LandlordLinkClient }) {
   const [location, navigate] = useLocation();
   const [shut, setShut] = useState<Shut | null>(null);
   const [queries] = useState(() => {

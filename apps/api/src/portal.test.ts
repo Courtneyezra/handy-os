@@ -156,7 +156,7 @@ async function keptAndOpened() {
 
 describe('keeping a paid job from the booked page', () => {
   it('offers it only once the job is paid for, then records the account and texts one private link', async () => {
-    const { token, jobId } = await quoted();
+    const { token } = await quoted();
     expect(await page(token)).not.toHaveProperty('portal');
     const early = await post(quotePath('portal', token));
     expect(early.status).toBe(409);

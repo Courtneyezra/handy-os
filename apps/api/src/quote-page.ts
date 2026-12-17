@@ -3979,7 +3979,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const now = clock();
     const kept = await inBusinessOf(
       token,
-      async (scope): Promise<{ refused: QuotePortalRefusal } | { send: { url: string; partyId: string } | null } | null> => {
+      async (
+        scope,
+      ): Promise<
+        { refused: QuotePortalRefusal } | { send: { url: string; partyId: string } | null } | null
+      > => {
         const standing = await standingOf(scope, token);
         if (!standing) return null;
         if (!(await loadPaidCheckout(scope, standing.jobId))) return { refused: 'not_available' };

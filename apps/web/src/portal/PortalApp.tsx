@@ -110,7 +110,9 @@ function HomeTab({ view }: { view: MyPortalView }) {
           </p>
           <p>
             {next.day ? dayLabel(next.day) : 'Your day is being arranged'}
-            {next.handyman ? `. ${next.handyman} is coming.` : '. Your handyman will be named once the day is booked.'}
+            {next.handyman
+              ? `. ${next.handyman} is coming.`
+              : '. Your handyman will be named once the day is booked.'}
           </p>
           {next.address && <p className="hs-mine-sub">{next.address}</p>}
           {view.whatsapp && (
@@ -185,7 +187,9 @@ function HomeRecord({ home }: { home: PortalHome }) {
           {save.isSuccess && <p role="status">Saved for every visit to this home.</p>}
           {save.isError && (
             <p role="alert">
-              {refused ? 'We could not save that here. Please message us instead.' : 'That was not saved. Please try again.'}
+              {refused
+                ? 'We could not save that here. Please message us instead.'
+                : 'That was not saved. Please try again.'}
             </p>
           )}
         </form>

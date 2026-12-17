@@ -117,7 +117,11 @@ export async function keepJobInPortal(
     partyId,
   });
   await assignRole(scope, { partyId, role: 'customer', by: input.by });
-  const link = await issuePortalLink(scope, { accountId: accountId!, by: input.by, ...(input.now ? { now: input.now } : {}) });
+  const link = await issuePortalLink(scope, {
+    accountId: accountId!,
+    by: input.by,
+    ...(input.now ? { now: input.now } : {}),
+  });
   return { partyId, accountId: accountId!, link: { token: link.token, expiresAt: link.expiresAt } };
 }
 
@@ -181,7 +185,9 @@ export async function portalOfLink(scope: BusinessScope, token: string, now: Dat
   const [row] = await scope.tx
     .select()
     .from(portalAccounts)
-    .where(and(own(scope), eq(portalAccounts.linkTokenHash, hashLinkToken(token)), isNull(portalAccounts.leftAt)));
+    .where(
+      and(own(scope), eq(portalAccounts.linkTokenHash, hashLinkToken(token)), isNull(portalAccounts.leftAt)),
+    );
   return row?.linkExpiresAt && row.linkExpiresAt > now ? row : null;
 }
 

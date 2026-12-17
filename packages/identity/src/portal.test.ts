@@ -138,7 +138,9 @@ describe('keeping a paid job in Your homes', () => {
       // The link signs them in with the customer role alone, until it runs out.
       const signedIn = await portalLinkPrincipal(scope, kept.link!.token, NOW);
       expect(signedIn?.principal).toMatchObject({ partyId, roles: ['customer'] });
-      expect(await portalLinkPrincipal(scope, kept.link!.token, new Date(NOW.getTime() + 31 * DAY))).toBeNull();
+      expect(
+        await portalLinkPrincipal(scope, kept.link!.token, new Date(NOW.getTime() + 31 * DAY)),
+      ).toBeNull();
       expect(await portalStandingOfJob(scope, jobId)).toBe('kept');
     });
   });
@@ -161,8 +163,14 @@ describe('keeping a paid job in Your homes', () => {
     ['not_paid', 'cancelled'],
   ])('refuses %s for a job at %s', async (refusal, stage) => {
     await withBusiness(t.db, first, async (scope) => {
-      const { partyId, jobId } = await aJob(scope, `8${['quoted','enquiry','cancelled'].indexOf(stage)}0`, stage);
-      await expect(keepJobInPortal(scope, { jobId, by: partyActor(partyId), now: NOW })).rejects.toMatchObject({
+      const { partyId, jobId } = await aJob(
+        scope,
+        `8${['quoted', 'enquiry', 'cancelled'].indexOf(stage)}0`,
+        stage,
+      );
+      await expect(
+        keepJobInPortal(scope, { jobId, by: partyActor(partyId), now: NOW }),
+      ).rejects.toMatchObject({
         refusal,
       });
       expect(await portalStandingOfJob(scope, jobId)).toBeNull();
@@ -227,7 +235,12 @@ describe('leaving, and asking for a link by number', () => {
       // Within the hour, nothing new is made and the first link still opens.
       const soon = new Date(NOW.getTime() + 60_000);
       expect(
-        await issuePortalLinkUnlessRecent(scope, { accountId: found!.accountId, by, now: soon, minAgeMs: 3_600_000 }),
+        await issuePortalLinkUnlessRecent(scope, {
+          accountId: found!.accountId,
+          by,
+          now: soon,
+          minAgeMs: 3_600_000,
+        }),
       ).toBeNull();
       expect(await portalOfLink(scope, kept.link!.token, soon)).not.toBeNull();
 

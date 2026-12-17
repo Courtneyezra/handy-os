@@ -164,7 +164,11 @@ export async function landlordFormUrl(
 export async function sendLandlordLink(
   db: Database,
   context: BusinessContext,
-  link: { partyId: string; url: string; /** A homeowner's link to Your homes, in its own words. */ homeowner?: boolean },
+  link: {
+    partyId: string;
+    url: string;
+    /** A homeowner's link to Your homes, in its own words. */ homeowner?: boolean;
+  },
   deps: GateDeps & { whatsappInWindow?: boolean },
 ): Promise<SendResult> {
   const now = deps.now?.() ?? new Date();
@@ -188,7 +192,10 @@ export async function sendLandlordLink(
       approver: systemActor('landlord_link'),
       toPartyId: link.partyId,
       channel: open ? 'whatsapp' : 'sms',
-      body: filled(link.homeowner ? PORTAL_LINK_WORDS : LANDLORD_LINK_WORDS, { '1': prepared.firstName || 'there', '2': link.url }),
+      body: filled(link.homeowner ? PORTAL_LINK_WORDS : LANDLORD_LINK_WORDS, {
+        '1': prepared.firstName || 'there',
+        '2': link.url,
+      }),
       preparedThrough: prepared.preparedThrough,
       // The tail of the path is the token's: a page tab in the query must not change what is one send.
       idempotencyKey: `landlord_link:${link.url.split('?')[0]!.slice(-22)}`,
