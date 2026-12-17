@@ -165,11 +165,11 @@ export const FeedPicksView = z.object({
     .object({
       day,
       slot,
-      /** Dropping now, or once his time to hand back has passed, bars him from claiming for a week. */
+      /** Dropping inside 48 hours of the start, once his time to hand back has passed, costs him: a week's bar, or with the packer on and last_in_line, last place for 7 days (`lateHandback`). */
       dropBars: z.boolean(),
       /** Present while the day packer is on: what a late hand-back costs him (`allocation.late_handback`). */
       lateHandback: z.enum(['last_in_line', 'bar']).optional(),
-      /** A payment booked him the job: until then he hands it back with no bar. Null for a claim of his. */
+      /** A payment or a sick-day cover booked him the job: until then he hands it back with no cost. Null for a claim of his. */
       handBackUntil: at.nullable(),
       /** Where to collect the parts, by merchant: never a cost. Absent until they are listed. */
       parts: z.array(PartsByMerchant).optional(),

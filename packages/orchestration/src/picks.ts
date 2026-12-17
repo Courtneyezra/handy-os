@@ -1701,9 +1701,11 @@ export async function jobsToHandBack(scope: BusinessScope, partyId: string, now:
 
 /**
  * He gives back a job he holds from a claim. Handed back within the time a payment's booking gave him,
- * it goes back up on the same day with no bar, and Ben is alerted only if it stays unclaimed. After
- * that, or for a job he claimed: inside 48 hours of its start he is barred from claiming for a week,
- * the job goes back up urgent, and Ben is alerted at once. Given back after he set off or arrived, it
+ * it goes back up on the same day with no bar, and Ben is alerted only if it stays unclaimed; a
+ * sick-day replacement gets the same time. After that, or for a job he claimed: inside 48 hours of its
+ * start the job goes back up urgent and Ben is alerted at once, and he is barred from claiming for a
+ * week, or with the day packer on and `allocation.late_handback` = last_in_line he stays bookable but
+ * is last in its order for 7 days (`barredUntil` reads it). Given back after he set off or arrived, it
  * stays in progress without his tap, for whoever takes it next. One he has marked complete is refused:
  * the guarantee sends the handyman who did the work back to put it right.
  */

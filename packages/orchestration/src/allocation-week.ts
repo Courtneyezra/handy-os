@@ -164,12 +164,15 @@ export async function allocationWeek(
   }
   const workedDaysOf = new Map<string, string[]>();
   for (const [key] of arrivals) {
-    const [jobId, , day] = key.split(':') as [string, string, string];
+    const [jobId, partyId, day] = key.split(':') as [string, string, string];
     workedDaysOf.set(jobId, [...(workedDaysOf.get(jobId) ?? []), day]);
+    const payee = `${jobId}:${partyId}`;
+    workedDaysOf.set(payee, [...(workedDaysOf.get(payee) ?? []), day]);
   }
   const jobIds = [...new Set([...arrivals.values()].filter((t) => inWeek(t.day)).map((t) => t.jobId))];
   const minutesOf = new Map<string, number>();
-  const statementOf = new Map<string, { partyId: string; pence: number }>();
+  // A job can pay more than one handyman: keyed by job and payee.
+  const statementOf = new Map<string, number>();
   const firstPaid = new Map<string, Date>();
   if (jobIds.length) {
     const rows = await scope.tx
@@ -188,11 +191,10 @@ export async function allocationWeek(
       .from(payouts)
       .where(and(eq(payouts.businessId, scope.businessId), inArray(payouts.jobId, jobIds)));
     for (const s of paid)
-      if (s.jobId && s.netPence !== null)
-        statementOf.set(s.jobId, {
-          partyId: s.partyId,
-          pence: (statementOf.get(s.jobId)?.pence ?? 0) + s.netPence,
-        });
+      if (s.jobId && s.netPence !== null) {
+        const key = `${s.jobId}:${s.partyId}`;
+        statementOf.set(key, (statementOf.get(key) ?? 0) + s.netPence);
+      }
     const received = await scope.tx
       .select({ jobId: payments.jobId, receivedAt: payments.receivedAt })
       .from(payments)
@@ -215,9 +217,9 @@ export async function allocationWeek(
   }
   const days = [...dayRows.values()].map((d) => {
     const share = (jobId: string) => {
-      const statement = statementOf.get(jobId);
-      if (!statement || statement.partyId !== d.partyId) return null;
-      return statement.pence / (workedDaysOf.get(jobId)?.length || 1);
+      const statement = statementOf.get(`${jobId}:${d.partyId}`);
+      if (statement === undefined) return null;
+      return statement / (workedDaysOf.get(`${jobId}:${d.partyId}`)?.length || 1);
     };
     const shares = d.jobIds.map(share);
     return {
@@ -238,7 +240,8 @@ export async function allocationWeek(
   // Payment to the first visit, on UK dates, for jobs first visited in the week.
   const visits = jobIds.filter((jobId) => {
     const first = [...(workedDaysOf.get(jobId) ?? [])].sort()[0];
-    return first && inWeek(first) && firstPaid.has(jobId);
+    // A payment taken after the visit is no lead time to the visit.
+    return first && inWeek(first) && firstPaid.has(jobId) && londonDay(firstPaid.get(jobId)!) <= first;
   });
   const lag = visits.map((jobId) =>
     daysBetween(londonDay(firstPaid.get(jobId)!), [...workedDaysOf.get(jobId)!].sort()[0]!),
@@ -363,7 +366,9 @@ export async function allocationWeek(
         value: lag.length ? round1(lag.reduce((a, b) => a + b, 0) / lag.length) : null,
         unit: 'days',
         jobIds: visits,
-        note: visits.length ? null : 'No payment on record for a job first visited this week.',
+        note: visits.length
+          ? null
+          : 'No payment on record before the first visit of a job first visited this week.',
       },
       {
         key: 'lowest_weekly_pay',
