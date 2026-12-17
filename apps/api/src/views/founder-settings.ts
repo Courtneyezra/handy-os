@@ -12,6 +12,8 @@ import {
   isFounderSettingEditId,
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_PAGE_TEST_WORDS,
+  WEBSITE_PAGE_TESTS,
+  WEBSITE_PAGE_TEST_WORDS,
   type FounderSettingEntry,
   type FounderSettingSource,
   type FounderSettingsView,
@@ -40,6 +42,7 @@ import {
   loadPricingSettings,
   loadServiceOptionsConfig,
   loadQuotePageConfig,
+  loadWebsiteTestsConfig,
   loadWelcomeGiftConfig,
   tvMountMinimumPence,
 } from '@handy-os/quoting';
@@ -90,6 +93,8 @@ async function statements(
   const quotePage = await loadQuotePageConfig(scope);
   const { checkout } = quotePage;
   const runningTests = QUOTE_PAGE_EXPERIMENT_NAMES.filter((test) => quotePage.experiments[test]);
+  const websiteConfig = await loadWebsiteTestsConfig(scope);
+  const websiteTests = WEBSITE_PAGE_TESTS.map((test) => ({ test, ...websiteConfig.tests[test] }));
   const options = await loadServiceOptionsConfig(scope);
   const terms = await loadPaymentTerms(scope);
   const { settings: pricing } = await loadPricingSettings(scope);
@@ -225,6 +230,23 @@ async function statements(
       facts: QUOTE_PAGE_EXPERIMENT_NAMES.map((test) => ({
         label: QUOTE_PAGE_TEST_WORDS[test],
         value: quotePage.experiments[test] ? 'running' : 'off',
+      })),
+    },
+    website_page_tests: {
+      summary: websiteTests.some((test) => test.state !== 'off')
+        ? `Live: ${websiteTests
+            .filter((test) => test.state !== 'off')
+            .map((test) => WEBSITE_PAGE_TEST_WORDS[test.test])
+            .join('; ')}`
+        : 'No test running: every visitor sees the standard page',
+      facts: websiteTests.map((test) => ({
+        label: WEBSITE_PAGE_TEST_WORDS[test.test],
+        value:
+          test.state === 'running'
+            ? `running, ${test.share}% see the price-first page`
+            : test.state === 'locked'
+              ? `locked to the ${test.lockedTo === 'standard' ? 'standard' : 'price-first'} page`
+              : 'off',
       })),
     },
     welcome_gift: {

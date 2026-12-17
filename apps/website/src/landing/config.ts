@@ -18,6 +18,8 @@ export interface LandingConfig {
   /** The offer live when the page was built, so the first paint and a page with no script show it. */
   liveOffer?: LiveOffer;
   services: { slug: string; label: string }[];
+  /** Set on the price-first version of a city page: its opening leads with the fixed price. */
+  version?: 'price-first';
   /** The year the page was built, so the page and its script write the same one. */
   year: number;
   /** Set on the landlord offer page only: its header links home to `/` and its visits are counted as its own. */

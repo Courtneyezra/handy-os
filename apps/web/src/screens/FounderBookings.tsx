@@ -7,6 +7,7 @@
 import {
   BOOKINGS_WINDOW_DAYS,
   QUOTE_PAGE_TEST_WORDS,
+  WEBSITE_PAGE_TEST_WORDS,
   type Channel,
   type PaidJobGroup,
   type QuotePageExperiment,
@@ -227,6 +228,64 @@ function Tests({ tests }: { tests: FounderBookingsView['tests'] }) {
         <div>
           <Button variant="slate" size="sm" block={false} onClick={() => setEditing(true)}>
             Change which tests run
+          </Button>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+const VERSION_WORDS: Record<string, string> = {
+  standard: 'Standard page',
+  'price-first': 'Price-first page',
+};
+
+/** The website's page tests: start, stop or lock one here, and read the paid jobs by the version each customer first saw. */
+function WebsiteTests({ tests }: { tests: FounderBookingsView['websiteTests'] }) {
+  const [editing, setEditing] = useState(false);
+  const current = Object.fromEntries(
+    tests.map((t) => [t.test, { state: t.state, share: t.share, lockedTo: t.lockedTo }]),
+  );
+  return (
+    <Section title="Website page tests">
+      <Muted>
+        A running test shows each new visitor one of two built versions of a website page and keeps them on it
+        in their browser. Search engines and bots always see the standard page. The version travels with the
+        enquiry to the job, and a job counts here when it is paid in full. No price changes under a test.
+      </Muted>
+      <div className="fp-tables">
+        {tests.map((test) => (
+          <div key={test.test} className="hs-stack">
+            <p>
+              <strong>{WEBSITE_PAGE_TEST_WORDS[test.test]}</strong>:{' '}
+              {test.state === 'running'
+                ? `running, ${test.share}% of new visitors see the price-first page`
+                : test.state === 'locked'
+                  ? `locked, everyone sees the ${test.lockedTo === 'standard' ? 'standard' : 'price-first'} page`
+                  : 'off'}
+            </p>
+            <PaidBy
+              caption={`Paid jobs by version: ${WEBSITE_PAGE_TEST_WORDS[test.test]}`}
+              head="Version"
+              groups={test.versions.map((v) => ({
+                ...v,
+                group: VERSION_WORDS[v.group.replace(`${test.test}-`, '')] ?? v.group,
+              }))}
+            />
+          </div>
+        ))}
+      </div>
+      {editing ? (
+        <FounderSettingEditor
+          id="website_page_tests"
+          label="Website page tests"
+          edit={current}
+          onDone={() => setEditing(false)}
+        />
+      ) : (
+        <div>
+          <Button variant="slate" size="sm" block={false} onClick={() => setEditing(true)}>
+            Start, stop or lock a website test
           </Button>
         </div>
       )}
@@ -467,6 +526,7 @@ export function FounderBookings() {
         <PaidBy caption="Paid jobs by campaign" head="Campaign" groups={data.paidBy.campaign} />
       </Section>
       <Tests tests={data.tests} />
+      <WebsiteTests tests={data.websiteTests} />
       <Tailoring data={data.tailoring} />
       <MeasuringAgentPanel />
     </div>

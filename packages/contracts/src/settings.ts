@@ -69,6 +69,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.welcome_gift': value('quoting'),
   'quoting.quote_page': value('quoting'),
   'quoting.measuring_agent': value('quoting'),
+  'quoting.website_tests': value('quoting'),
   'quoting.customer_price': value('quoting'),
   'quoting.reviews': value('quoting'),
   'quoting.work_gallery': value('quoting'),
@@ -295,6 +296,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     group: 'prices',
     label: 'Quote page tests',
     keys: ['quoting.quote_page'],
+    signer: 'founder',
+  },
+  {
+    id: 'website_page_tests',
+    group: 'prices',
+    label: 'Website page tests',
+    keys: ['quoting.website_tests'],
     signer: 'founder',
   },
   {

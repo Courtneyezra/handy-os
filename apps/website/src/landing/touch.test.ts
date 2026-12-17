@@ -87,6 +87,53 @@ describe('the first touch script', () => {
   });
 });
 
+describe('the version of a tested page', () => {
+  const tag = (content: string) => {
+    document.head.innerHTML = `<meta name="hs-page-version" content="${content}">`;
+  };
+  afterEach(() => {
+    document.head.innerHTML = '';
+  });
+
+  it('keeps the version the first page was served as, and the reference carries it to the intake', () => {
+    tag('home-price-first');
+    run('/?utm_campaign=spring');
+    expect(JSON.parse(localStorage.getItem(TOUCH_KEY)!)).toEqual({
+      page: '/',
+      campaign: 'spring',
+      version: 'home-price-first',
+    });
+    tag('city-standard');
+    run('/nottingham');
+    expect(JSON.parse(localStorage.getItem(TOUCH_KEY)!).version).toBe('home-price-first');
+    const text = new URL(press('wa')).searchParams.get('text')!;
+    expect(text).toContain('(ref _.-.-.spring.home-price-first)');
+    expect(splitTouchRef(text)).toEqual({
+      body: 'Hi, a question',
+      touch: { page: '/', campaign: 'spring', version: 'home-price-first' },
+    });
+  });
+
+  it('keeps no version for a first page that was not part of a test, or a tag that is not a version', () => {
+    tag('');
+    run('/privacy');
+    tag('home-price-first');
+    run('/');
+    expect(JSON.parse(localStorage.getItem(TOUCH_KEY)!)).toEqual({ page: '/privacy' });
+    localStorage.clear();
+    tag('home-<b>');
+    run('/');
+    expect(JSON.parse(localStorage.getItem(TOUCH_KEY)!)).toEqual({ page: '/' });
+  });
+
+  it('keeps nothing for a visitor who asked not to be counted', () => {
+    tag('home-price-first');
+    localStorage.setItem('hs_visits_off', '1');
+    run('/');
+    expect(localStorage.getItem(TOUCH_KEY)).toBeNull();
+  });
+});
+
 describe('visit counting', () => {
   const env = (indexable: string) => ({
     WEBSITE_ADDRESS: 'invented.example.com',
@@ -98,6 +145,28 @@ describe('visit counting', () => {
     WEBSITE_INDEXABLE: indexable,
   });
   afterEach(() => useSiteConfig(null));
+
+  it('adds the version of the page to every event PostHog sends, and nothing for a page that has none', () => {
+    useSiteConfig(readSiteConfig(env('true')));
+    document.body.innerHTML = '<script></script>';
+    document.head.innerHTML = '<meta name="hs-page-version" content="service-price-first">';
+    new Function(
+      analyticsHead()
+        .replace(/^\s*<script>/, '')
+        .replace(/<\/script>$/, ''),
+    )();
+    const [, config] = (
+      window as unknown as {
+        posthog: { _i: [string, { before_send: (e: { properties: Record<string, string> }) => unknown }][] };
+      }
+    ).posthog._i[0]!;
+    expect(config.before_send({ properties: {} })).toEqual({
+      properties: { page_test_version: 'service-price-first' },
+    });
+    document.head.innerHTML = '';
+    expect(config.before_send({ properties: {} })).toEqual({ properties: {} });
+    delete (window as { posthog?: unknown }).posthog;
+  });
 
   it('loads PostHog on the live site and never on a staging build that was given its key', () => {
     useSiteConfig(readSiteConfig(env('true')));

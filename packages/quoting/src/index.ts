@@ -489,6 +489,7 @@ export {
   DEFAULT_QUOTE_PAGE,
   loadQuotePageConfig,
   loadMeasuringAgentConfig,
+  loadWebsiteTestsConfig,
   loadCustomerPriceConfig,
   loadBusinessReviews,
   loadWorkGallery,

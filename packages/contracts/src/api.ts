@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
 import { TouchClaim } from './touch';
+import { WEBSITE_PAGE_TESTS, WEBSITE_PAGE_VERSIONS, WebsiteTestEntry } from './website-tests';
 import { CustomerCharacterView } from './customer-character';
 import {
   PRESENTATION_PROOF,
@@ -2131,7 +2132,22 @@ export const FounderBookings = z.object({
     }),
   ),
   tailoring: TailoredAgainstStandard,
-  paidBy: z.object({ page: z.array(PaidJobGroup), campaign: z.array(PaidJobGroup) }),
+  paidBy: z.object({
+    page: z.array(PaidJobGroup),
+    campaign: z.array(PaidJobGroup),
+    /** By the version of a tested website page the customer first landed on (`home-price-first`). */
+    version: z.array(PaidJobGroup),
+  }),
+  /** Each website page test: its state and share, and the paid jobs by the version first seen. */
+  websiteTests: z.array(
+    z.object({
+      test: z.enum(WEBSITE_PAGE_TESTS),
+      state: z.enum(['off', 'running', 'locked']),
+      share: z.number().int().min(0).max(100),
+      lockedTo: z.enum(WEBSITE_PAGE_VERSIONS),
+      versions: z.array(PaidJobGroup),
+    }),
+  ),
 });
 export type FounderBookings = z.infer<typeof FounderBookings>;
 
@@ -2256,6 +2272,12 @@ export const FOUNDER_SETTING_EDITS = {
     defaultDay: z.boolean(),
     barTheme: z.boolean(),
     giftCard: z.boolean(),
+  }),
+  /** Start, stop or lock a test of a website page: the home page, a city's page or a service's. */
+  website_page_tests: z.strictObject({
+    home: WebsiteTestEntry,
+    city: WebsiteTestEntry,
+    service: WebsiteTestEntry,
   }),
   welcome_gift: z.strictObject({
     enabled: z.boolean(),
