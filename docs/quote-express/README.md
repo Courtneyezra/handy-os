@@ -174,6 +174,10 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   comparing prices (Let us pick): that way is then marked and chosen on arrival, while it can be
   booked. The extras on offer sit above Book, so the sheet no longer offers them. The
   card no longer lists the steps after booking (founder, 9 Dec 2026).
+  A Pick a day tier with no day in the window is no way to tap, so the card leaves it out (the
+  later dates stay one press away on Change, in the sheet); with no way selected, Book says plain
+  Book. Where Priority is the only visit free, Book names it and shows its own deposit before the
+  press, and the sheet opens with it chosen; a bookable Today row stays its own choice.
   The way booked is recorded by the API on `way_chosen`. No price is worked out on the page.
 - **Review and pay for everyone (founder, 16 Nov 2026).** A repair is not an impulse buy, so
   sections 3.3 to 3.6 change: the sticky bar always shows the yellow Book button, wallet or not; the
