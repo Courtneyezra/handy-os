@@ -10,8 +10,18 @@ import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { and, eq } from 'drizzle-orm';
 
 const { assignments, bookings, bridgeCalls, caseFiles, checkouts, documents, exceptions, extraWork } = schema;
-const { gapOffers, homeIssues, homeVisitChecks, invoices, jobClaims, nightVisits, quoteVersions, quotes } =
-  schema;
+const {
+  gapOffers,
+  homeIssues,
+  homeVisitChecks,
+  inboundReceipts,
+  invoices,
+  jobClaims,
+  jobOffers,
+  nightVisits,
+  quoteVersions,
+  quotes,
+} = schema;
 const { turns } = schema;
 
 type Keyed = PgTable & { businessId: PgColumn; id: PgColumn };
@@ -22,7 +32,6 @@ const BY_ROW: readonly { key: string; table: Keyed; job: PgColumn }[] = [
   { key: 'checkoutId', table: checkouts, job: checkouts.jobId },
   { key: 'bookingId', table: bookings, job: bookings.jobId },
   { key: 'claimId', table: jobClaims, job: jobClaims.jobId },
-  { key: 'offerId', table: gapOffers, job: gapOffers.jobId },
   { key: 'extraWorkId', table: extraWork, job: extraWork.jobId },
   { key: 'assignmentId', table: assignments, job: assignments.jobId },
   { key: 'caseFileId', table: caseFiles, job: caseFiles.jobId },
@@ -48,6 +57,30 @@ export async function ruleJobId(
   // A night visit's `visitId` is a visit of its own table; a home visit is no job's.
   const nightVisitId = type.startsWith('night_visit.') ? text(fields.visitId) : null;
   if (nightVisitId) return one(scope, nightVisits, nightVisits.jobId, nightVisitId);
+  // `offerId` names a row of one table or the other: a handyman's offer lapses, a gap offer is asked.
+  const offerId = text(fields.offerId);
+  if (offerId)
+    return type === 'picks.offer_lapse'
+      ? one(scope, jobOffers, jobOffers.jobId, offerId)
+      : one(scope, gapOffers, gapOffers.jobId, offerId);
+  // A retried inbound message has the job its turn was attached to, once it has a turn.
+  const receiptId = text(fields.receiptId);
+  if (receiptId) {
+    const [turn] = await scope.tx
+      .select({ jobId: turns.jobId })
+      .from(inboundReceipts)
+      .innerJoin(
+        turns,
+        and(
+          eq(turns.businessId, inboundReceipts.businessId),
+          eq(turns.channel, inboundReceipts.channel),
+          eq(turns.deliveryId, inboundReceipts.providerMessageId),
+          eq(turns.direction, 'inbound'),
+        ),
+      )
+      .where(and(eq(inboundReceipts.businessId, scope.businessId), eq(inboundReceipts.id, receiptId)));
+    return turn?.jobId ?? null;
+  }
   const versionId = text(fields.versionId);
   if (versionId) {
     const [version] = await scope.tx

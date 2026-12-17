@@ -64,29 +64,42 @@ describe('the job owner sweep', () => {
 
   it('goes on to the next job after one fails, and meets it again on the next sweep', async () => {
     const live = await t.admin<{ id: string }>(
-      `select id from jobs where business_id = $1 and stage not in ('closed','cancelled','not_serviceable')`,
+      `select id from jobs where business_id = $1 and stage not in ('closed','cancelled','not_serviceable') order by created_at`,
       [seeded.second.businessId],
     );
     expect(live.length).toBeGreaterThan(1);
+    const [bad, ...rest] = live;
+    // The database refuses this one job's owner write, as a failing disk or a rule might; the others go through.
+    await t.admin(
+      `create function refuse_owner() returns trigger language plpgsql as $$
+         begin
+           if new.type = 'job.owner_set' and new.job_id = '${bad!.id}' then raise exception 'refused'; end if;
+           return new;
+         end $$`,
+    );
+    await t.admin(
+      `create trigger refuse_owner before insert on events for each row execute function refuse_owner()`,
+    );
     const told: unknown[] = [];
-    // A date the database refuses fails each job's own transaction; none stops the next.
-    const failed = await sweepJobOwners(t.db, seeded.second, {
-      now: new Date(Number.NaN),
-      onError: (error) => told.push(error),
-    });
-    expect(failed).toBe(0);
-    expect(told).toHaveLength(live.length);
-    const recorded = await t.admin(
-      `select id from events where type = 'job.owner_set' and business_id = $1`,
-      [seeded.second.businessId],
-    );
-    expect(recorded).toEqual([]);
-    expect(await sweepJobOwners(t.db, seeded.second, { onError: (error) => told.push(error) })).toBe(
-      live.length,
-    );
+    try {
+      expect(await sweepJobOwners(t.db, seeded.second, { onError: (error) => told.push(error) })).toBe(
+        rest.length,
+      );
+      expect(told).toHaveLength(1);
+      const recorded = await t.admin<{ job: string }>(
+        `select job_id as job from events where type = 'job.owner_set' and business_id = $1`,
+        [seeded.second.businessId],
+      );
+      expect(new Set(recorded.map((row) => row.job))).toEqual(new Set(rest.map((row) => row.id)));
+    } finally {
+      await t.admin(`drop trigger refuse_owner on events`);
+      await t.admin(`drop function refuse_owner()`);
+    }
+    expect(await sweepJobOwners(t.db, seeded.second, { onError: (error) => told.push(error) })).toBe(1);
+    expect(told).toHaveLength(1);
   });
 
-  it('treats a change another writer recorded first as settled, not as a failure', async () => {
+  it('treats an owner another writer recorded first as settled, not as a failure', async () => {
     const [job] = await t.admin<{ id: string; stage: string }>(
       `select id, stage from jobs where business_id = $1 and stage not in ('closed','cancelled','not_serviceable') limit 1`,
       [seeded.second.businessId],
@@ -96,17 +109,18 @@ describe('the job owner sweep', () => {
        where type = 'job.owner_set' and business_id = $1 and job_id = $2`,
       [seeded.second.businessId, job!.id],
     );
-    // The stage that gives the job another owner, and the key the sweep will write for it.
+    // A competing sweep that had read the same count: its owner event, with the key this sweep will use,
+    // reaches the record without the job column the sweep reads by, so the sweep still sees the old count.
     const stage = (['scoping', 'quoted', 'booked'] as const).find(
       (candidate) => jobOwner({ stage: candidate, openCardKinds: [] }) !== last!.owner,
     )!;
     await withBusiness(t.db, seeded.second, async (scope) => {
       await scope.tx.update(schema.jobs).set({ stage }).where(eq(schema.jobs.id, job!.id));
       await appendEvent(scope, {
-        type: 'job.stage_changed',
-        actor: systemActor('test'),
+        type: 'job.owner_set',
+        actor: systemActor('job_owners'),
         subjectId: job!.id,
-        payload: { from: job!.stage, to: stage },
+        payload: { owner: jobOwner({ stage, openCardKinds: [] })!, previous: last!.owner as never },
         idempotencyKey: `job.owner_set:${job!.id}:${last!.n + 1}`,
       });
     });

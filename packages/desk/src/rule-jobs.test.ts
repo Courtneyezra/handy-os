@@ -2,7 +2,10 @@
  * Intent: HAO-1265's fit list, item 5: a rule's action is read by job, and a payload names a job only
  * 27 of 92 kinds of work carry directly, so the rest resolve it from the row they name.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { systemActor } from '@handy-os/contracts';
+import { attributeTurnToJob, keepInboundForRetry, receiveMessage } from '@handy-os/comms';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -39,6 +42,7 @@ describe('the job a piece of queued work is about', () => {
     ['booking.reminder', 'bookings', 'bookingId'],
     ['picks.unclaimed', 'job_claims', 'claimId'],
     ['picks.gap_ask', 'gap_offers', 'offerId'],
+    ['picks.offer_lapse', 'job_offers', 'offerId'],
     ['extra.price', 'extra_work', 'extraWorkId'],
     ['customer.handyman_assigned', 'assignments', 'assignmentId'],
     ['case.scoped', 'case_files', 'caseFileId'],
@@ -50,6 +54,36 @@ describe('the job a piece of queued work is about', () => {
   ])('%s resolves from the %s row it names', async (type, table, key) => {
     const row = await rowWithJob(table);
     expect(await inFirst((scope) => ruleJobId(scope, type, { [key]: row.id }))).toBe(row.job);
+  });
+
+  it('resolves a retried inbound message through the turn it produced', async () => {
+    const providerMessageId = randomUUID();
+    const message = {
+      channel: 'whatsapp' as const,
+      from: '+447700900611',
+      to: seeded.first.businessPhone,
+      body: 'Could you price a shelf?',
+      providerMessageId,
+    };
+    // The first try failed and the message was kept; its retry then recorded the turn.
+    await keepInboundForRetry(t.db, seeded.first, message, new Error('model unavailable'));
+    const arrived = await receiveMessage(t.db, seeded.first, message, { now: () => new Date() });
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      attributeTurnToJob(scope, {
+        turnId: arrived.turnId,
+        jobId: seeded.first.jobId,
+        by: systemActor('test'),
+      }),
+    );
+    const [receipt] = await t.admin<{ id: string }>(
+      `select id from inbound_receipts where business_id = $1 and provider_message_id = $2`,
+      [seeded.first.businessId, providerMessageId],
+    );
+    expect(receipt, 'receiving a message keeps a receipt').toBeTruthy();
+    expect(
+      await inFirst((scope) => ruleJobId(scope, 'inbound.message.retry', { receiptId: receipt!.id })),
+    ).toBe(seeded.first.jobId);
   });
 
   it('resolves a quote version through its quote', async () => {

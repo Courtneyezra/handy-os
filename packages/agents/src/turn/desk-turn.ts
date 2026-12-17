@@ -26,12 +26,14 @@ import {
   QUOTE_WAIT_NO_HANDYMAN_LINE,
   greetingFirstName,
   launchAutonomy,
+  skillOfState,
   QUOTE_WAIT_REVIEW_LINE,
   TENANT_DAYS_ASK_LINE,
   TENANT_DAYS_NOTE,
   type Escalation,
   type LandlordPageTab,
   type LeadState,
+  type SkillId,
   type StateConfigEntry,
 } from '@handy-os/contracts';
 import { formMessageOf } from '@handy-os/comms';
@@ -168,7 +170,14 @@ export interface LeadDeskDeps {
   /** Writes the turn's decisions to the decision log (`agent.decided`), with their rationale rows. */
   recordDecisions(
     file: CaseFile,
-    turn: { turnId: string | null; runId: string; jobId: string | null; configVersion: number },
+    turn: {
+      turnId: string | null;
+      runId: string;
+      jobId: string | null;
+      configVersion: number;
+      /** The skill whose stage block the pass ran on; absent, the log reads it from the case file. */
+      skill?: SkillId;
+    },
     decisions: LeadDecision[],
   ): Promise<void>;
   /**
@@ -248,7 +257,7 @@ export type LeadGateRecord =
 
 /** One write of a turn's log: a pass's decisions under the config it ran on, or a gate record. */
 export type LeadLogEntry =
-  | { kind: 'decisions'; configVersion: number; decisions: LeadDecision[] }
+  | { kind: 'decisions'; configVersion: number; skill: SkillId; decisions: LeadDecision[] }
   | { kind: 'gate'; decision: LeadGateRecord };
 
 /** What the desk lends the lead turn: its one exit, its holds and its clock. */
@@ -1350,11 +1359,20 @@ async function leadTurn(
     if (lead.recordTurn) return lead.recordTurn(file, turnRef, entries);
     for (const entry of entries)
       if (entry.kind === 'decisions')
-        await lead.recordDecisions(file, { ...turnRef, configVersion: entry.configVersion }, entry.decisions);
+        await lead.recordDecisions(
+          file,
+          { ...turnRef, configVersion: entry.configVersion, skill: entry.skill },
+          entry.decisions,
+        );
       else await lead.recordGate?.(file, turnRef, entry.decision);
   };
   const record = (r: LeadTurnResult, entry: StateConfigEntry) =>
-    void logged.push({ kind: 'decisions', configVersion: entry.version, decisions: r.decisions });
+    void logged.push({
+      kind: 'decisions',
+      configVersion: entry.version,
+      skill: skillOfState(entry.state),
+      decisions: r.decisions,
+    });
   const recordGate = (decision: LeadGateRecord) => void logged.push({ kind: 'gate', decision });
 
   /**

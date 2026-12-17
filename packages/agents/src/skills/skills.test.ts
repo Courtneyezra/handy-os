@@ -6,7 +6,6 @@
 import { LEAD_STATES, SKILLS, SKILL_IDS, skillOfState } from '@handy-os/contracts';
 import { describe, expect, it } from 'vitest';
 import { loadStateConfigFile } from '../turn/config';
-import { LEAD_SYSTEM } from '../turn/prompt';
 import { LEAD_SYSTEM as FOLDER_SYSTEM, SKILL_STAGES } from './index';
 
 describe('the skill folders', () => {
@@ -39,9 +38,8 @@ describe('the skill folders', () => {
     }
   });
 
-  it('keep the standing instructions whole in the handy folder, and the prompt builder reads that text', () => {
-    expect(LEAD_SYSTEM).toBe(FOLDER_SYSTEM);
-    expect(LEAD_SYSTEM.startsWith('You are the desk of Handy Services')).toBe(true);
-    expect(LEAD_SYSTEM.length).toBeGreaterThan(30_000);
+  it('keep the standing instructions whole in the handy folder', () => {
+    expect(FOLDER_SYSTEM.startsWith('You are the desk of Handy Services')).toBe(true);
+    expect(FOLDER_SYSTEM.length).toBeGreaterThan(30_000);
   });
 });
