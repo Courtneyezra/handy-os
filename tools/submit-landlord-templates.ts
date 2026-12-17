@@ -9,7 +9,7 @@
 import { LANDLORD_NOTICE_COPY, POST_CALL_BENS_ASK_TEMPLATE, PROPOSED_TEMPLATES } from '@handy-os/contracts';
 
 /** The landlord notices, and the post-call ask of Ben's, which has no template of its own to submit it. */
-const COPY = {
+const COPY: Record<string, (typeof PROPOSED_TEMPLATES)[string]> = {
   ...LANDLORD_NOTICE_COPY,
   [POST_CALL_BENS_ASK_TEMPLATE]: PROPOSED_TEMPLATES[POST_CALL_BENS_ASK_TEMPLATE]!,
 };
