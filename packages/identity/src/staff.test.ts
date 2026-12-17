@@ -23,6 +23,7 @@ import {
   resolveLogin,
   revokeLoginsOf,
 } from './logins';
+import { addIdentifier } from './parties';
 import { assignRole, loadPrincipal } from './roles';
 import { inviteStaff, listStaff } from './staff';
 
@@ -124,9 +125,15 @@ describe('staff and ordinary invitations stay apart', () => {
       inviteStaff(scope, { name: 'Quin Example', email: 'quin@example.invalid', role: 'operator', by }, NOW),
     );
     const own = subject();
-    await inFirst((scope) =>
-      linkLogin(scope, { partyId: first.partyId, provider: 'clerk', subject: own, by }),
-    );
+    await inFirst(async (scope) => {
+      await addIdentifier(scope, {
+        partyId: first.partyId,
+        address: { kind: 'email', value: 'quin@example.invalid' },
+        source: 'staff',
+        by,
+      });
+      await linkLogin(scope, { partyId: first.partyId, provider: 'clerk', subject: own, by });
+    });
     // The same person named again by the same address, through the new-person form.
     const again = await inFirst((scope) =>
       inviteStaff(scope, { name: 'Quin E', email: 'quin@example.invalid', role: 'admin', by }, NOW),

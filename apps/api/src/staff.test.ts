@@ -158,7 +158,8 @@ describe('inviting staff and claiming the link', () => {
     expect(made.expiresAt).toBe('2026-11-02T10:00:00.000Z');
     expect(await member(dana)).toMatchObject({
       name: 'Dana Example',
-      contact: 'dana@example.invalid',
+      // The address it went to is not saved on the person: it is not a way to reach them.
+      contact: null,
       roles: [],
       invitedAs: 'admin',
       login: 'invited',
@@ -285,7 +286,7 @@ describe('inviting staff and claiming the link', () => {
     const taken = await invite('owner', {
       partyId: seeded.first.parties.operator,
       role: 'admin',
-      email: 'dana@example.invalid',
+      email: 'other@example.invalid',
     });
     expect(taken.status).toBe(422);
     expect(await taken.json()).toMatchObject({ error: 'contact_taken' });
@@ -327,12 +328,12 @@ describe('inviting staff and claiming the link', () => {
         .filter((to) => ['+447700900161', '+447700900162'].includes(to)),
     ).toEqual(['+447700900161', '+447700900162']);
     expect(providers.email.sent.map((m) => m.to)).toEqual(['mo@example.invalid']);
-    // The destinations were typed for invitations: neither became a way to reach or match Mo.
+    // The destinations were typed for invitations: none became a way to reach or match Mo.
     const registered = await t.admin<{ value: string }>(
       'select value from party_identifiers where party_id = $1 order by value',
       [first.partyId],
     );
-    expect(registered.map((r) => r.value)).toEqual(['+447700900161']);
+    expect(registered).toEqual([]);
   });
 
   it('a link sent by text is sent, with no link left to hand over', async () => {

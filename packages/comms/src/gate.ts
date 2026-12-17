@@ -228,6 +228,8 @@ interface MessageContent {
   toPartyId: string;
   /** The one address of the party to send to, in stored form; with it, no other address is used. */
   toAddress?: string;
+  /** With `toAddress`: the address was typed for this send, so it may be one the person has not saved. */
+  addressTyped?: boolean;
   /** Obeyed when given. Otherwise WhatsApp for a person with a phone number, else email. */
   channel?: MessageChannel;
   /** The words. For a template, its rendered text: what the record keeps and what an SMS would carry. */
@@ -855,6 +857,7 @@ async function decide(
   const invitationOnly =
     message.sender === 'system.staff_invitation' &&
     !!message.toAddress &&
+    message.addressTyped === true &&
     !registeredPhone &&
     !registeredEmail &&
     (message.channel === 'sms' || message.channel === 'email');
@@ -1163,7 +1166,8 @@ async function decide(
       entry,
       sender: message.sender,
       from,
-      emailThread: opened.emailThread,
+      // An invitation to an unsaved address is a standalone letter: the customer thread's headers stay out.
+      emailThread: invitationOnly ? null : opened.emailThread,
       jobId,
       conversationId: opened.conversationId,
       runId: message.runId ?? null,

@@ -42,6 +42,7 @@ export async function sendStaffInvitation(
     return {
       channel,
       toAddress: chosen.value,
+      ...(invitation.to ? { addressTyped: true } : {}),
       body: STAFF_INVITATION_WORDS.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => slots[Number(slot) - 1]!),
     };
   });

@@ -21,7 +21,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { parseEmail, parsePhone } from './addresses';
 import { inviteLogin, loginStates, lockStaff, revokeLogin, revokeLoginsOf } from './logins';
-import { addIdentifier, addressesOfParties, createParty, findPartyByAddress } from './parties';
+import { addressesOfParties, createParty, findPartyByAddress } from './parties';
 import { revokeRole } from './roles';
 
 const { loginIdentities, parties, roleAssignments } = schema;
@@ -92,7 +92,6 @@ export async function inviteStaff(
     partyId =
       held?.partyId ??
       (await createParty(scope, { displayName: invitation.name, createdFrom: 'staff', by: invitation.by }));
-    if (!held) await addIdentifier(scope, { partyId, address: to, source: 'staff', by: invitation.by });
   }
   // Who proves a claim follows the party as it stands now, whichever form named them.
   const [linked] = await scope.tx
