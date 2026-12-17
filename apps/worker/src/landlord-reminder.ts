@@ -154,7 +154,9 @@ async function reminderDue(
     // earlier send of the same version is not one after the replacement.
     if (recorded && (!anchor || recorded.seq > anchor.seq)) anchor = { seq: recorded.seq, at: recorded.at };
   }
-  if (!anchor || (await customerWroteAfter(scope, job.landlordId, anchor))) return null;
+  // The reminder's window runs from that same send, not from the time queued for another.
+  if (!anchor || now.getTime() - anchor.at.getTime() > LANDLORD_REMINDERS_OVER_MS) return null;
+  if (await customerWroteAfter(scope, job.landlordId, anchor)) return null;
   const conversation = await conversationOf(scope, job.landlordId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
 

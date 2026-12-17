@@ -211,12 +211,22 @@ async function jobPredatesIntake(scope: BusinessScope, jobId: string): Promise<b
 
 /** The token when the job's customer may be given it, otherwise null. */
 async function tokenForPayer(scope: BusinessScope, jobId: string, token: string): Promise<string | null> {
-  if (await linkNeedsReview(scope, jobId)) return null;
   const [job] = await scope.tx
     .select({ customer: jobs.customerPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  return job && (await linkIsFor(scope, jobId, job.customer)) ? token : null;
+  return job ? tokenForRecipient(scope, jobId, token, job.customer) : null;
+}
+
+/** The token when this person may be given it (not held for review, and the link theirs), otherwise null. */
+export async function tokenForRecipient(
+  scope: BusinessScope,
+  jobId: string,
+  token: string,
+  partyId: string,
+): Promise<string | null> {
+  if (await linkNeedsReview(scope, jobId)) return null;
+  return (await linkIsFor(scope, jobId, partyId)) ? token : null;
 }
 
 /**

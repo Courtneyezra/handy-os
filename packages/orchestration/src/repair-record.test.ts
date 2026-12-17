@@ -37,8 +37,10 @@ import {
 } from '@handy-os/desk';
 import { customerInputSequence, deliveryReported, receiveMessage, sendMessage } from '@handy-os/comms';
 import {
+  approveOrEditQuote,
   createQuoteLink,
   findQuoteLink,
+  sendQuoteLinkAgain,
   findQuoteLinkForJob,
   newQuoteLinkToken,
   quoteSendIdentity,
@@ -1258,5 +1260,107 @@ describe('what a retained link may carry and what a record covers', () => {
       });
       expect(await isRepairJob(scope, repair.jobId)).toBe(false);
     });
+  });
+
+  // Intent: the captain's choice that the desk resends a verified replacement before booking, to the
+  // person who now signs the repair off, and to nobody else.
+  it('sends a repair’s replacement link before booking to the new holder, not the payer', async () => {
+    const repair = await aRepair(a);
+    const successorPhone = drama();
+    const { quoteId, versionId, successorId } = await as(a, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ tenantPartyId: null })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, repair.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: repair.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:untenanted-resend:${repair.jobId}`,
+        jobId: repair.jobId,
+      });
+      await openRepair(scope, repair.jobId, BY);
+      const drafted = await draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      await createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY });
+      await revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY });
+      await blockFinishedNotice(scope, { jobId: repair.jobId, recipientPartyId: repair.managerId, by: BY });
+      const next = await addLandlord(scope, {
+        ...writing,
+        name: 'Alex Example',
+        phone: successorPhone,
+        kind: 'manager',
+      });
+      await scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: next.partyId })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.landlord_recorded',
+        actor: BY,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:resend`,
+      });
+      return { quoteId: drafted.quoteId, versionId: drafted.versionId, successorId: next.partyId };
+    });
+    await approveOrEditQuote(t.db, a, { versionId, byPartyId: a.parties.operator });
+    await as(a, async (scope) => {
+      await handOffSignOff(scope, {
+        jobId: repair.jobId,
+        toPartyId: successorId,
+        by: BY,
+        keepHold: true,
+      });
+      await rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'resend', by: BY });
+    });
+    await receiveMessage(
+      t.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: successorPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat now.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    const input = {
+      providers,
+      quoteId,
+      versionId,
+      jobId: repair.jobId,
+      publicSiteOrigin: 'https://app.example.invalid',
+      now: new Date('2026-12-18T10:00:00Z'),
+    };
+    const before = providers.messaging.sent.length;
+    // Not the payer, who no longer signs it off, and not anyone the desk did not hand it to.
+    expect((await sendQuoteLinkAgain(t.db, a, { ...input, toPartyId: repair.managerId })).outcome).toBe(
+      'not_sendable',
+    );
+    expect(providers.messaging.sent.length).toBe(before);
+    expect((await sendQuoteLinkAgain(t.db, a, { ...input, toPartyId: successorId })).outcome).toBe('sent');
+    const [{ token }] = await as(a, (scope) =>
+      scope.tx
+        .select({ token: schema.quoteLinks.token })
+        .from(schema.quoteLinks)
+        .where(
+          and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)),
+        ),
+    );
+    const wires = providers.messaging.sent.slice(before);
+    expect(wires.length).toBeGreaterThan(0);
+    for (const wire of wires) {
+      expect(wire.to.endsWith(successorPhone.slice(-9))).toBe(true);
+      expect(JSON.stringify(wire)).toContain(token);
+    }
   });
 });

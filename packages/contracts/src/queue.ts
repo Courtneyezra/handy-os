@@ -435,7 +435,14 @@ export const QUEUE_REGISTRY = {
    * `again` marks the retry of a send a person asked for again, which passes earlier refusals.
    */
   'quote.send_link': {
-    payload: z.strictObject({ jobId: id, quoteId: id, versionId: id, again: z.literal(true).optional() }),
+    payload: z.strictObject({
+      jobId: id,
+      quoteId: id,
+      versionId: id,
+      again: z.literal(true).optional(),
+      /** The person the desk handed the repair's sign-off to, when the link goes to them and not the payer. */
+      toPartyId: id.optional(),
+    }),
   },
   /**
    * One follow-up to a customer who has a quote link and has not booked. `anchorTurnId` is the

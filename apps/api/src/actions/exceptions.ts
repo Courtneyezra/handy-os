@@ -323,7 +323,10 @@ export async function resolveDeskException(
   if (open.kind === 'held' && open.reason === SIGN_OFF_HOLD_REASON) {
     if (resolution === 'assigned' && open.jobId) {
       const jobId = open.jobId;
-      const resendFor: { target: { quoteId: string; versionId: string } | null } = { target: null };
+      const resendFor: {
+        target: { quoteId: string; versionId: string } | null;
+        toPartyId?: string;
+      } = { target: null };
       await withBusiness(db, principal, async (scope) => {
         const by = partyActor(principal.partyId);
         if (verifiedAs) {
@@ -361,6 +364,8 @@ export async function resolveDeskException(
           if (!replaced && !already) throw new SignOffHandOffRefusedError();
           if (already && !replaced) {
             resendFor.target = target;
+            const handed = (await repairRecordOf(scope, jobId))?.signOffPartyId;
+            if (handed) resendFor.toPartyId = handed;
             return;
           }
           // A repair's sign-off is the desk's until it is handed on, as for any repair whose
@@ -374,14 +379,22 @@ export async function resolveDeskException(
         // Named by the desk, else whoever the home's record names to manage it now.
         const toPartyId = signOffPartyId ?? (await homeHolderOf(scope, jobId));
         if (!toPartyId) throw new SignOffHandOffRefusedError();
-        // A repair with its quote still to go goes to its payer again where the payer holds the home:
-        // the card then stays open until that send is confirmed.
+        // A repair whose price has still to go is sent the replacement link by the desk, to whoever
+        // now signs it off, and its card stays open until that send is confirmed. Once the work is
+        // finished the notice (queued by the hand-off) carries it instead.
+        const [at] = await scope.tx
+          .select({ stage: schema.jobs.stage })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        const payer = await payerOf(scope, jobId);
+        const unfinished = !!at && !['verifying', 'done', 'closed'].includes(at.stage);
         const pending =
-          verifiedAs === 'repair' && toPartyId === (await payerOf(scope, jobId))
+          verifiedAs === 'repair' && (toPartyId === payer || unfinished)
             ? await verifiedResendTarget(scope, jobId)
             : null;
         await handOffSignOff(scope, { jobId, toPartyId, by, at: now, keepHold: !!pending && !!delivery });
         resendFor.target = pending;
+        if (pending && toPartyId !== payer) resendFor.toPartyId = toPartyId;
         // The old link names no person and is shared with the one who lost the right: the
         // successor gets a new one, and the old one opens nothing.
         await rotateJobQuoteLinks(scope, { jobId, generation: now.toISOString(), by });
@@ -403,22 +416,23 @@ export async function resolveDeskException(
           quoteId: resend.quoteId,
           versionId: resend.versionId,
           jobId: open.jobId,
+          ...(resendFor.toPartyId ? { toPartyId: resendFor.toPartyId } : {}),
           ...(delivery.compose ? { compose: delivery.compose } : {}),
           pageStart: instantPageWhen,
         });
-        // Only on this ordinary branch: a send queued for retry has not gone, so the hold stays for
-        // the desk to press again. The repair branch above has already handed sign-off off.
+        // A send queued for retry has not gone, so the card stays for the desk to press again.
         if (sent.outcome !== 'sent') throw new DeskActionError(502, 'send_failed');
-        // The card closes only on this confirmed send, the one for the replacement just made.
-        if (verifiedAs)
-          await withBusiness(db, principal, (scope) =>
-            resolveException(scope, {
-              key: signOffHoldKey(jobId),
-              resolution: 'assigned',
-              by: partyActor(principal.partyId),
-              at: now,
-            }),
-          );
+        // The card closes only on this confirmed send, which counts only the replacement's own
+        // delivery, and only if it is still the card that was pressed.
+        await withBusiness(db, principal, async (scope) => {
+          if (!(await openException(scope, exceptionId))) return;
+          await resolveException(scope, {
+            key: signOffHoldKey(jobId),
+            resolution: 'assigned',
+            by: partyActor(principal.partyId),
+            at: now,
+          });
+        });
       }
       return { id: exceptionId, outcome: 'resolved' };
     }

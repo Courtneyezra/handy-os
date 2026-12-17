@@ -1554,6 +1554,14 @@ async function maskedLineAllowed(
   return !!lead;
 }
 
+function planCarriesQuoteLink(plan: Plan): boolean {
+  const words = [plan.body, ...Object.values(plan.template?.variables ?? {})].join('\n');
+  return (
+    [quoteLinkPath(''), quotePagePath('')].some((path) => words.includes(path)) ||
+    templateLinksToAQuote(plan.template)
+  );
+}
+
 async function guardedDelivery(
   db: Database,
   context: BusinessContext,
@@ -1601,6 +1609,18 @@ async function guardedDelivery(
         ),
       log,
     );
+  // A message carrying a quote link is checked and handed to the provider in one transaction, so the
+  // holder's rights and the credential are the ones read when it leaves, not when it was prepared.
+  if (!plan.postCallFollowup && planCarriesQuoteLink(plan))
+    return deliver(
+      plan,
+      providers,
+      (send) =>
+        withBusiness(db, context, async (scope) =>
+          (await ordinaryMayDeliver(scope, plan)) ? track(send, scope) : null,
+        ),
+      log,
+    );
   return deliver(
     plan,
     providers,
@@ -1616,30 +1636,30 @@ async function mayDeliver(
   now: () => Date,
   channel: MessageChannel,
 ): Promise<boolean> {
-  if (!plan.postCallFollowup) {
-    const authorized = await withBusiness(db, context, async (scope) => {
-      await scope.tx
-        .select({ id: schema.conversations.id })
-        .from(schema.conversations)
-        .where(
-          and(
-            eq(schema.conversations.businessId, scope.businessId),
-            eq(schema.conversations.id, plan.conversationId),
-          ),
-        )
-        .for('update');
-      const contact = await conversationControl(scope, plan.conversationId);
-      return (
-        (await remainsUnanswered(scope, plan)) &&
-        (plan.entry.kind === 'person' ||
-          ((contact.control !== 'human' || !!plan.entry.passesPersonControl) && !contact.humanHoldsThread)) &&
-        // A quote link in the words goes only while it is current and the recipient's, whoever sends.
-        (await quoteLinkAllowed(scope, plan))
-      );
-    });
-    return authorized;
-  }
+  if (!plan.postCallFollowup) return withBusiness(db, context, (scope) => ordinaryMayDeliver(scope, plan));
   return withBusiness(db, context, (scope) => contactMayDeliver(scope, plan, now, channel));
+}
+
+/** The ordinary send's check: the thread is locked and still the reply's to make, and a quote link in it is current and the recipient's. */
+async function ordinaryMayDeliver(scope: BusinessScope, plan: Plan): Promise<boolean> {
+  await scope.tx
+    .select({ id: schema.conversations.id })
+    .from(schema.conversations)
+    .where(
+      and(
+        eq(schema.conversations.businessId, scope.businessId),
+        eq(schema.conversations.id, plan.conversationId),
+      ),
+    )
+    .for('update');
+  const contact = await conversationControl(scope, plan.conversationId);
+  return (
+    (await remainsUnanswered(scope, plan)) &&
+    (plan.entry.kind === 'person' ||
+      ((contact.control !== 'human' || !!plan.entry.passesPersonControl) && !contact.humanHoldsThread)) &&
+    // A quote link in the words goes only while it is current and the recipient's, whoever sends.
+    (await quoteLinkAllowed(scope, plan))
+  );
 }
 
 async function contactMayDeliver(

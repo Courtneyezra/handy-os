@@ -93,6 +93,7 @@ import {
   approvedKnowledge,
   leadReplyChannel,
   linkNeedsReview,
+  repairRecordOf,
   quoteUpdateAsked,
   raiseException,
   resolveException,
@@ -114,7 +115,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
 import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
 import { quoteSendIdentities, quoteSendIdentity } from './quote-send-identity';
-import { createQuoteLink } from './quote-links';
+import { createQuoteLink, tokenForRecipient } from './quote-links';
 
 const { jobs, quotes } = schema;
 
@@ -417,6 +418,11 @@ export interface DeliverQuoteInput {
   again?: boolean;
   /** The customer turns this reply answers, which do not count as unread (`hasPendingQuoteInput`). */
   answering?: readonly string[];
+  /**
+   * Send to this person instead of the job's customer: only the person the desk handed a repair's
+   * sign-off to, who is sent the link that is theirs and never the payer's price page.
+   */
+  toPartyId?: string;
 }
 
 /** What went, when the link did: the outbound turn, its channel and its words. */
@@ -603,7 +609,13 @@ export async function sendQuoteLinkAgain(
         scope,
         {
           type: 'quote.send_link',
-          payload: { jobId: input.jobId, quoteId: input.quoteId, versionId: input.versionId, again: true },
+          payload: {
+            jobId: input.jobId,
+            quoteId: input.quoteId,
+            versionId: input.versionId,
+            again: true,
+            ...(input.toPartyId ? { toPartyId: input.toPartyId } : {}),
+          },
           dedupeKey: `quote.send_link:${input.versionId}:again:${now.toISOString()}`,
           runAt: new Date(now.getTime() + QUOTE_LINK_RETRY_DELAY_MS),
         },
@@ -822,6 +834,13 @@ async function tryQuoteLink(
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
     if (!job) return null;
+    const recipientId = input.toPartyId ?? job.customerPartyId;
+    // Anyone but the payer must be the person the repair's sign-off was handed to.
+    if (
+      recipientId !== job.customerPartyId &&
+      (await repairRecordOf(scope, input.jobId))?.signOffPartyId !== recipientId
+    )
+      return null;
     // A tenant's emergency booked before its price went has nothing left for the landlord to approve.
     if (job.tenantPartyId && (await loadPaidCheckout(scope, input.jobId))?.quoteVersionId === input.versionId)
       return null;
@@ -883,7 +902,7 @@ async function tryQuoteLink(
       .select({ name: schema.parties.displayName })
       .from(schema.parties)
       .where(
-        and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)),
+        and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, recipientId)),
       );
     const [objective] = await scope.tx
       .select({ title: schema.objectives.title })
@@ -897,8 +916,12 @@ async function tryQuoteLink(
       quoteId: input.quoteId,
       by: systemActor('quote'),
     });
-    // No link the job's customer may be given (it is held for review, or a successor's): nothing goes.
-    if (!link.payerToken) {
+    // No link this recipient may be given (it is held for review, or another's): nothing goes.
+    const recipientToken =
+      recipientId === job.customerPartyId
+        ? link.payerToken
+        : await tokenForRecipient(scope, input.jobId, link.token, recipientId);
+    if (!recipientToken) {
       // Held for review: the desk gets the card that verifies the job and replaces the link.
       if (await linkNeedsReview(scope, input.jobId))
         await raiseException(scope, {
@@ -912,10 +935,10 @@ async function tryQuoteLink(
       return null;
     }
     const rules = await houseRulesOf(scope);
-    const spoke = await spokeToUs(scope, job.customerPartyId);
+    const spoke = await spokeToUs(scope, recipientId);
     const spokeRecently =
       spoke &&
-      (await spokeToUs(scope, job.customerPartyId, {
+      (await spokeToUs(scope, recipientId, {
         since: new Date((input.now ?? new Date()).getTime() - SPOKE_RECENTLY_MS),
       }));
     const instant = (await instantPriceOf(scope, input.jobId)).instant;
@@ -928,13 +951,13 @@ async function tryQuoteLink(
             '2': landlord.home,
             '3': topic ?? '',
             '4': tenantDayWords(landlord.days),
-            '5': link.payerToken,
+            '5': recipientToken,
           },
         }
       : null;
     // The gate sends nothing automated into a conversation a person has taken over. A quote Ben
     // made by hand is his to send there, as his own message.
-    const conversation = await conversationOf(scope, job.customerPartyId);
+    const conversation = await conversationOf(scope, recipientId);
     const bens =
       (version.pricing as { manualRequestKey?: string }).manualRequestKey &&
       conversation &&
@@ -947,7 +970,7 @@ async function tryQuoteLink(
       // Asked here because the gate takes one template for a shut window: where Meta has not approved
       // the landlord's own, the quote-ready one still names the home, which `quote_ready_link` would not.
       landlordTemplate:
-        landlordTemplate && (await resolveApprovedTemplate(scope, landlordTemplate, job.customerPartyId))
+        landlordTemplate && (await resolveApprovedTemplate(scope, landlordTemplate, recipientId))
           ? landlordTemplate
           : null,
       // Someone who has spoken to us has had their call, so none is offered; the message picks up
@@ -957,8 +980,8 @@ async function tryQuoteLink(
         !spoke &&
         rules.quoteCallLine &&
         (await shownPrice(scope, version)).totalPence >= rules.callThresholdPence,
-      customerPartyId: job.customerPartyId,
-      token: link.payerToken,
+      customerPartyId: recipientId,
+      token: recipientToken,
       origin,
       name: customer?.name ?? '',
       job: topic,
@@ -974,11 +997,11 @@ async function tryQuoteLink(
         ? (await approvedKnowledge(scope, input.now ?? new Date())).map((entry) => entry.words)
         : [],
       cueLine: await cueLineOfVersion(scope, version),
-      preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+      preparedThrough: await customerInputSequence(scope, recipientId),
       chat: conversation
         ? await recentChat(scope, conversation.conversationId, input.now ?? new Date())
         : { chat: [], greeted: false },
-      reach: await quoteSendReach(scope, job.customerPartyId),
+      reach: await quoteSendReach(scope, recipientId),
     };
   });
   if (!prepared) return 'not_sendable';
