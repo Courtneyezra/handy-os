@@ -77,20 +77,21 @@ export async function priceVisitFinding(
 async function raiseUnlessQuoted(
   scope: BusinessScope,
   input: { jobId: string; cardKey: string; by: ReturnType<typeof systemActor>; at: Date },
-): Promise<void> {
+): Promise<boolean> {
   const { quotes } = schema;
   const [quoted] = await scope.tx
     .select({ id: quotes.id })
     .from(quotes)
     .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)))
     .limit(1);
-  if (quoted) return;
+  if (quoted) return false;
   await raiseFindingUnpriced(scope, {
     jobId: input.jobId,
     checkId: input.cardKey,
     by: input.by,
     at: input.at,
   });
+  return true;
 }
 
 /**
@@ -153,13 +154,14 @@ export async function escalateUnpricedIssue(
   scope: BusinessScope,
   input: { issueId: string },
   at: Date,
-): Promise<void> {
+): Promise<'raised' | 'skipped'> {
   const repair = await issueRepairToPrice(scope, input.issueId);
-  if (!repair) return;
-  await raiseUnlessQuoted(scope, {
+  if (!repair) return 'skipped';
+  const raised = await raiseUnlessQuoted(scope, {
     jobId: repair.jobId,
     cardKey: input.issueId,
     by: systemActor('home_issue'),
     at,
   });
+  return raised ? 'raised' : 'skipped';
 }

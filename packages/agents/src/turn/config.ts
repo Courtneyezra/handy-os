@@ -6,7 +6,7 @@
  * which are the same entries. An entry's
  * version only rises: `chat_scoping` starts at 2 because the test seed writes a version 1 of it.
  */
-import { StateConfigFile, type LeadState, type StateConfigEntry } from '@handy-os/contracts';
+import { LEAD_STATES, StateConfigFile, type LeadState, type StateConfigEntry } from '@handy-os/contracts';
 import { SKILL_STAGES } from '../skills';
 
 /**
@@ -14,7 +14,13 @@ import { SKILL_STAGES } from '../skills';
  * rather than read, so the server bundle carries it.
  */
 export function loadStateConfigFile(): StateConfigFile {
-  return StateConfigFile.parse({ version: 1, entries: Object.values(SKILL_STAGES).flat() });
+  // In LEAD_STATES order, as the file was: putStateConfig locks each row in turn, so two processes
+  // syncing together must take the locks in one order.
+  const entries = Object.values(SKILL_STAGES).flat();
+  return StateConfigFile.parse({
+    version: 1,
+    entries: LEAD_STATES.flatMap((state) => entries.filter((entry) => entry.state === state)),
+  });
 }
 
 /** The entries by state. */

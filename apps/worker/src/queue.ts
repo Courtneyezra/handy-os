@@ -247,7 +247,8 @@ export function createWorker(options: WorkerOptions): Worker {
               dead(work, scope, at),
             );
             // What recovery did is a rule's action too; it commits or rolls back with the recovery.
-            if (ruleActed(recovered)) await recordRule(tx, work, at, 'recovered');
+            if (ruleActed(recovered))
+              await recordRule(tx, work, at, 'recovered').catch((error: unknown) => options.onError?.(error));
           }
         });
       } catch (failure) {
@@ -387,7 +388,8 @@ export function createWorker(options: WorkerOptions): Worker {
       const recovered = await withBusiness(tx, { businessId: row.businessId }, (scope) =>
         dead(work, scope, at),
       );
-      if (ruleActed(recovered)) await recordRule(tx, work, at, 'recovered');
+      if (ruleActed(recovered))
+        await recordRule(tx, work, at, 'recovered').catch((error: unknown) => options.onError?.(error));
       return true;
     });
 

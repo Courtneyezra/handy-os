@@ -286,54 +286,50 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
     .select({ conversationId: schema.caseFiles.conversationId, jobId: schema.caseFiles.jobId })
     .from(schema.caseFiles)
     .where(and(eq(schema.caseFiles.businessId, scope.businessId), inArray(schema.caseFiles.jobId, paid)));
-  const conversationIds = [...new Set([...links, ...fileLinks].map((row) => row.conversationId))];
-  const jobsOfConversation = new Map<string, { jobId: string; createdAt: Date }[]>();
-  if (conversationIds.length) {
-    const siblings = [
-      ...(await scope.tx
-        .selectDistinct({ conversationId: schema.turns.conversationId, jobId: schema.turns.jobId })
-        .from(schema.turns)
-        .where(
-          and(
-            eq(schema.turns.businessId, scope.businessId),
-            inArray(schema.turns.conversationId, conversationIds),
-            isNotNull(schema.turns.jobId),
-          ),
-        )),
-      ...(await scope.tx
-        .select({ conversationId: schema.caseFiles.conversationId, jobId: schema.caseFiles.jobId })
-        .from(schema.caseFiles)
-        .where(
-          and(
-            eq(schema.caseFiles.businessId, scope.businessId),
-            inArray(schema.caseFiles.conversationId, conversationIds),
-            isNotNull(schema.caseFiles.jobId),
-          ),
-        )),
-    ];
-    const siblingIds = [...new Set(siblings.flatMap((row) => (row.jobId ? [row.jobId] : [])))];
-    const created = new Map(
-      (
-        await scope.tx
-          .select({ id: jobs.id, createdAt: jobs.createdAt })
-          .from(jobs)
-          .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, siblingIds)))
-      ).map((row) => [row.id, row.createdAt] as const),
+  // The chats of the paid jobs from the record of their links, so a turn moved off a job later does not lose its chat.
+  const ownLinks = await scope.tx
+    .selectDistinct({ conversationId: events.subjectId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'conversation.job_linked'),
+        inArray(events.jobId, paid),
+      ),
     );
-    for (const { conversationId, jobId } of siblings) {
-      const createdAt = jobId ? created.get(jobId) : undefined;
-      if (!jobId || !createdAt) continue;
-      const have = jobsOfConversation.get(conversationId) ?? [];
-      if (!have.some((row) => row.jobId === jobId)) have.push({ jobId, createdAt });
-      jobsOfConversation.set(conversationId, have);
-    }
-  }
+  const conversationIds = [
+    ...new Set([...links, ...fileLinks, ...ownLinks].map((row) => row.conversationId)),
+  ];
+  // A conversation is on one job at a time and `conversation.job_linked` records each move, so the
+  // job a touch belongs to is the one the chat was on when it happened, however it is linked today.
+  const linked = conversationIds.length
+    ? await scope.tx
+        .select({
+          conversationId: events.subjectId,
+          jobId: sql<string>`${events.payload}->>'jobId'`,
+          at: events.occurredAt,
+        })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            eq(events.type, 'conversation.job_linked'),
+            inArray(events.subjectId, conversationIds),
+          ),
+        )
+        .orderBy(asc(events.occurredAt), asc(events.seq))
+    : [];
+  const historyOf = new Map<string, { jobId: string; at: Date }[]>();
+  for (const row of linked)
+    historyOf.set(row.conversationId, [...(historyOf.get(row.conversationId) ?? []), row]);
+  // A chat that was never linked (it predates the link) is on the one job its turns and files name.
+  const unlinked = new Map<string, string>();
+  for (const row of [...links, ...fileLinks])
+    if (row.jobId && !historyOf.has(row.conversationId)) unlinked.set(row.conversationId, row.jobId);
   const jobAtTime = (conversationId: string, at: Date): string | null => {
-    const own = [...(jobsOfConversation.get(conversationId) ?? [])].sort(
-      (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.jobId.localeCompare(b.jobId),
-    );
-    const begun = own.filter((row) => row.createdAt.getTime() <= at.getTime());
-    return (begun.at(-1) ?? own[0])?.jobId ?? null;
+    const history = historyOf.get(conversationId);
+    if (!history?.length) return unlinked.get(conversationId) ?? null;
+    return (history.filter((row) => row.at.getTime() <= at.getTime()).at(-1) ?? history[0]!).jobId;
   };
 
   const record = await scope.tx

@@ -121,7 +121,7 @@ Handy OS runs one agent with a folder of skills, not one agent per stage. The jo
 2. Watch skill: the held and stuck work nobody owns.
 3. Aftercare skill: the guarantee's return visits and complaints, up to the seat.
 4. Booking skill: jobs nobody holds and paid jobs with no day.
-5. Money skill: unallocated and failed payments, receipts, and the week's pay readied for one sign-off.
+5. Money skill: unallocated and failed payments, receipts, and the week's pay, which goes out on its own once the bank is connected and the checks pass (no weekly sign-off).
 6. Team skill: the handymen's availability, paperwork and vetting up to the last call.
 7. Outreach prep skill: landlords, letting agents and recruits messaged and prepared, with a person ringing once a prospect is ready for a call.
 

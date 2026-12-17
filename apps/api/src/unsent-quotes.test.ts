@@ -35,6 +35,7 @@ import {
   openException,
   raiseException,
   saveCaseFile,
+  readClockActions,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { addIdentifier, addHome, addLandlord, liftOptOut, recordOptOut } from '@handy-os/identity';
@@ -305,6 +306,25 @@ describe('a standing draft', () => {
     expect((await versionRow(young.versionId)).status).toBe('draft');
     await watch();
     expect(await queued('quote.send_link', job.versionId)).toHaveLength(1);
+  });
+
+  // Intent: HAO-1117, "every action of each rule is on the decision record": the watch runs outside the
+  // queue, so the decision reader names what it wrote from its own events, with its skill and reason.
+  it('is read from the decision record as the watch’s own action, on its job, with its skill and reason', async () => {
+    const job = await stuckDraft('Dee Sample', '+447700900843');
+    const other = await stuckDraft('Eli Sample', '+447700900844', new Date(NOW.getTime() - 5 * 60_000));
+    await watch();
+    const actions = await at((scope) =>
+      readClockActions(scope, { from: new Date(0), to: new Date('2100-01-01T00:00:00Z') }),
+    );
+    const ofJob = actions.filter((action) => action.jobId === job.jobId);
+    expect(ofJob.length).toBeGreaterThan(0);
+    expect(new Set(ofJob.map((action) => [action.skill, action.reason].join(':')))).toEqual(
+      new Set(['quoted:unsent_quote_watch']),
+    );
+    expect(ofJob.map((action) => action.type)).toContain('quote.instant_price_judged');
+    // The draft the watch left alone has none.
+    expect(actions.filter((action) => action.jobId === other.jobId)).toEqual([]);
   });
 
   it('is sent when it was held for its check from before, closing that card as the system', async () => {

@@ -38,6 +38,10 @@ describe('the skill folders', () => {
     }
   });
 
+  it('lists the state config in the lead states’ order, which the sync takes its row locks in', () => {
+    expect(loadStateConfigFile().entries.map((entry) => entry.state)).toEqual([...LEAD_STATES]);
+  });
+
   it('keep the standing instructions whole in the handy folder', () => {
     expect(FOLDER_SYSTEM.startsWith('You are the desk of Handy Services')).toBe(true);
     expect(FOLDER_SYSTEM.length).toBeGreaterThan(30_000);

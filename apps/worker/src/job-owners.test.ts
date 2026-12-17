@@ -99,33 +99,65 @@ describe('the job owner sweep', () => {
     expect(told).toHaveLength(1);
   });
 
-  it('treats an owner another writer recorded first as settled, not as a failure', async () => {
-    const [job] = await t.admin<{ id: string; stage: string }>(
-      `select id, stage from jobs where business_id = $1 and stage not in ('closed','cancelled','not_serviceable') limit 1`,
+  it('treats an owner another sweep recorded first as settled, not as a failure', async () => {
+    const live = await t.admin<{ id: string }>(
+      `select id from jobs where business_id = $1 and stage not in ('closed','cancelled','not_serviceable') order by created_at`,
       [seeded.second.businessId],
     );
-    const [last] = await t.admin<{ owner: string; n: number }>(
+    const [job] = live;
+    const [last] = await t.admin<{ owner: string | null; n: number }>(
       `select (array_agg(payload->>'owner' order by seq desc))[1] as owner, count(*)::int as n from events
        where type = 'job.owner_set' and business_id = $1 and job_id = $2`,
       [seeded.second.businessId, job!.id],
     );
-    // A competing sweep that had read the same count: its owner event, with the key this sweep will use,
-    // reaches the record without the job column the sweep reads by, so the sweep still sees the old count.
-    const stage = (['scoping', 'quoted', 'booked'] as const).find(
-      (candidate) => jobOwner({ stage: candidate, openCardKinds: [] }) !== last!.owner,
+    // Move the job to a stage with another owner, so the sweep will write one.
+    const [{ stage }] = await t.admin<{ stage: string }>(`select stage from jobs where id = $1`, [job!.id]);
+    const next = (['scoping', 'quoted', 'booked'] as const).find(
+      (candidate) => candidate !== stage && jobOwner({ stage: candidate, openCardKinds: [] }) !== last!.owner,
     )!;
     await withBusiness(t.db, seeded.second, async (scope) => {
-      await scope.tx.update(schema.jobs).set({ stage }).where(eq(schema.jobs.id, job!.id));
+      await scope.tx.update(schema.jobs).set({ stage: next }).where(eq(schema.jobs.id, job!.id));
       await appendEvent(scope, {
-        type: 'job.owner_set',
-        actor: systemActor('job_owners'),
+        type: 'job.stage_changed',
+        actor: systemActor('test'),
         subjectId: job!.id,
-        payload: { owner: jobOwner({ stage, openCardKinds: [] })!, previous: last!.owner as never },
-        idempotencyKey: `job.owner_set:${job!.id}:${last!.n + 1}`,
+        jobId: job!.id,
+        payload: { from: stage as never, to: next },
+        idempotencyKey: `test:owner-stage:${job!.id}`,
       });
     });
+    // The other sweep gets there between this one's read and its write: its owner event, with the job
+    // link and key every writer gives it, lands just before this sweep's own insert.
+    await t.admin(
+      `create function peer_sweep() returns trigger language plpgsql as $$
+         begin
+           if pg_trigger_depth() = 1 and new.type = 'job.owner_set' and new.job_id = '${job!.id}' then
+             insert into events (business_id, occurred_at, recorded_at, type, schema_version, actor, subject_table,
+                                 subject_id, job_id, party_id, channel, run_id, payload, idempotency_key)
+             values (new.business_id, new.occurred_at, new.recorded_at, new.type, new.schema_version, new.actor,
+                     new.subject_table, new.subject_id, new.job_id, new.party_id, new.channel, new.run_id,
+                     new.payload, new.idempotency_key);
+           end if;
+           return new;
+         end $$`,
+    );
+    await t.admin(
+      `create trigger peer_sweep before insert on events for each row execute function peer_sweep()`,
+    );
     const told: unknown[] = [];
-    expect(await sweepJobOwners(t.db, seeded.second, { onError: (error) => told.push(error) })).toBe(0);
+    let changed: number;
+    try {
+      changed = await sweepJobOwners(t.db, seeded.second, { onError: (error) => told.push(error) });
+    } finally {
+      await t.admin(`drop trigger peer_sweep on events`);
+      await t.admin(`drop function peer_sweep()`);
+    }
     expect(told).toEqual([]);
+    expect(changed).toBe(0);
+    const [{ n }] = await t.admin<{ n: number }>(
+      `select count(*)::int as n from events where type = 'job.owner_set' and business_id = $1 and job_id = $2`,
+      [seeded.second.businessId, job!.id],
+    );
+    expect(n).toBe(last!.n + 1);
   });
 });
