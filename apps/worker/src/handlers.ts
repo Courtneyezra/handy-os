@@ -290,7 +290,7 @@ export function queueHandlers({
     'night_visit.told': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the night visit's notice has no transport configured");
-      await sendNightVisitNotices(db, { businessId: work.businessId }, work.payload, {
+      return sendNightVisitNotices(db, { businessId: work.businessId }, work.payload, {
         ...gate,
         now: () => now,
       });
@@ -429,6 +429,7 @@ export function queueHandlers({
         now: () => now,
       });
       if (outcome === 'retry') throw new Error('the Gas Safe card ask has not gone yet');
+      return outcome;
     },
     'home_paper.notice': (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
@@ -759,13 +760,19 @@ export function queueHandlers({
       }),
     // The provider is asked outside any transaction, after the close has committed.
     'checkout.cancel_payment': async (work, now) => {
-      const checkout = await withBusiness(db, { businessId: work.businessId }, async (scope) => {
+      const closed = await withBusiness(db, { businessId: work.businessId }, async (scope) => {
         // Every close but a refused payment queues this, a replaced or superseded checkout's among them.
-        await closeInstantCheckout(scope, { checkoutId: work.payload.checkoutId, by: CHECKOUT_CLOCK }, now);
-        return loadCheckout(scope, work.payload.checkoutId);
+        const released = await closeInstantCheckout(
+          scope,
+          { checkoutId: work.payload.checkoutId, by: CHECKOUT_CLOCK },
+          now,
+        );
+        return { released, checkout: await loadCheckout(scope, work.payload.checkoutId) };
       });
-      if (!checkout?.providerReference || checkout.provider !== payments.name) return false;
-      if (checkout.status === 'open' || checkout.status === 'paid') return false;
+      // A day released here is the rule's action whether or not the provider had a payment to cancel.
+      const { checkout, released } = closed;
+      if (!checkout?.providerReference || checkout.provider !== payments.name) return released;
+      if (checkout.status === 'open' || checkout.status === 'paid') return released;
       await payments.cancelPayment(checkout.providerReference);
       return true;
     },
@@ -912,6 +919,7 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
       const by = systemActor('running_late');
       if (!fits) await raiseLateVisit(scope, { visitId, day, why: 'no_fit', by, at });
       await raiseLateVisit(scope, { visitId, day, why: 'untold', by, at });
+      return true;
     },
   };
 }

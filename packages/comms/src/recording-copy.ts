@@ -135,7 +135,10 @@ export async function escalateCallRecording(
 }
 
 /** The queue's terminal recovery and settlement share this transaction. */
-export async function escalateCallRecordingInScope(scope: BusinessScope, documentId: string): Promise<void> {
+export async function escalateCallRecordingInScope(
+  scope: BusinessScope,
+  documentId: string,
+): Promise<boolean> {
   const { calls, bridgeCalls, turns } = schema;
   const [bridge] = await scope.tx
     .select()
@@ -155,6 +158,7 @@ export async function escalateCallRecordingInScope(scope: BusinessScope, documen
     : [];
   const jobId = bridge?.jobId ?? null;
   const conversationId = bridge?.conversationId ?? turn?.conversationId ?? null;
-  if (call && (jobId || conversationId))
-    await raiseCallToReconcile(scope, { callId: call.id, jobId, conversationId, by: actor });
+  if (!call || !(jobId || conversationId)) return false;
+  await raiseCallToReconcile(scope, { callId: call.id, jobId, conversationId, by: actor });
+  return true;
 }

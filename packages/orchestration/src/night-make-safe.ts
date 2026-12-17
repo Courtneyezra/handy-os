@@ -1123,7 +1123,7 @@ export async function nightVisitRestToPrice(scope: BusinessScope, visitId: strin
 /** Handy could not price what is left from the video: Ben prices it from his card, which shows the video. */
 export async function escalateNightVisitRest(scope: BusinessScope, input: { visitId: string }, at: Date) {
   const rest = await nightVisitRestToPrice(scope, input.visitId);
-  if (!rest) return;
+  if (!rest) return false;
   await raiseNightVisitMore(scope, {
     jobId: rest.jobId,
     visitId: input.visitId,
@@ -1131,6 +1131,7 @@ export async function escalateNightVisitRest(scope: BusinessScope, input: { visi
     by: NIGHT,
     at,
   });
+  return true;
 }
 
 /**

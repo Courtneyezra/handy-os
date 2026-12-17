@@ -404,12 +404,20 @@ sweeps live jobs every five minutes and reads each job's last owner by `jobId`. 
 for Oversee and the 8am brief, not the contact lock, not a capability and not authority to charge or
 change anything: every action still passes `can` and the one-path rules.
 
-A rule-run piece of queued work is `rule.acted` with its skill and its own name as the reason, and the
-agent's choices are `agent.decided`. `ruleJobId` finds the job a piece of work is about, from the
+A rule-run piece of queued work is `rule.acted` with its skill and its own name as the reason, written
+only when the work changed something: a handler answers with an explicit outcome (checked and skipped
+work, a reminder not due, a notice already sent, a checkout that was not open, record none), and work
+the queue gave up on and then recovered records its own `rule.acted` with `phase: 'recovered'`, whose
+failure never undoes the recovery. The agent's choices are `agent.decided`. The clocks outside the
+queue write no `rule.acted`: `readClockActions` reads what they already did from their events with
+the clock's skill and reason (`CLOCK_ACTORS`, `CLOCK_EFFECTS`): the unsent-quote watch's own events and
+its approvals, and the home-visit clock's planning and its tenant and landlord notices. `ruleJobId` finds the job a piece of work is about, from the
 payload's `jobId` or the invoice, checkout, booking, claim, offer, extra work, assignment, case file,
 turn, exception, bridge call, document, quote version or home check it names, so Oversee reads rule
-actions by job. The founder's week counts a job when its invoice was paid in the week, and a card, a
-person taking the thread or a person's own reply counts only when it came before that payment.
+actions by job. The founder's week counts a job when its invoice was finally paid in the week, and a
+card, a person taking the thread or a person's own reply counts only when it came before that payment,
+against the job the conversation was linked to at that moment (`conversation.job_linked`, and before
+its first link the job its turns and files name), so a link made later never changes a closed week.
 
 ## The house rules
 

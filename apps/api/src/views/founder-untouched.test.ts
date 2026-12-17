@@ -11,9 +11,15 @@
  * and an invoice's extension (the money service does) take the real time, which lies inside the week.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
-import { attributeTurnToJob, customerInputSequence, receiveMessage, sendMessage } from '@handy-os/comms';
+import {
+  attributeTurnToJob,
+  customerInputSequence,
+  linkConversationJob,
+  receiveMessage,
+  sendMessage,
+} from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { appendEvent, withBusiness } from '@handy-os/db';
 import {
@@ -31,16 +37,23 @@ import { lastClosedWeek } from './london';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
+const MINUTE = 60_000;
+// A fixed week, so the run never depends on when it is made: the founder's view is read a week later.
+const now = new Date('2026-11-25T12:00:00Z');
+const week = lastClosedWeek(now);
+const startPlus = (minutes: number) => new Date(week.start.getTime() + minutes * MINUTE);
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  // The writers that stamp the real time (a desk reply through the gate, an invoice's extension) stamp
+  // an instant of that week, after the chats are linked and before the final payments.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(startPlus(300));
 }, 120_000);
-afterAll(() => t.close());
-
-const MINUTE = 60_000;
-const now = new Date(Date.now() + 7 * 24 * 60 * MINUTE);
-const week = lastClosedWeek(now);
-const startPlus = (minutes: number) => new Date(week.start.getTime() + minutes * MINUTE);
+afterAll(async () => {
+  vi.useRealTimers();
+  await t.close();
+});
 const lastMinute = new Date(week.end.getTime() - MINUTE);
 const TEST = systemActor('test');
 const operator = () => partyActor(seeded.first.parties.operator);
@@ -53,7 +66,10 @@ const touchesOf = (rows: { title: string; touches: unknown[] }[], title: string)
 let sequence = 700;
 let sam: string;
 /** A job whose customer wrote in. `chat` puts it on a customer's existing conversation, as a returning one's is. */
-async function job(title: string, options: { chat?: { phone: string }; linkedAt?: number } = {}) {
+async function job(
+  title: string,
+  options: { chat?: { phone: string }; linkedAt?: number; link?: boolean } = {},
+) {
   sam ??= await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', startPlus(1));
   sequence += 1;
   const phone = options.chat?.phone ?? `+447700900${sequence}`;
@@ -77,6 +93,7 @@ async function job(title: string, options: { chat?: { phone: string }; linkedAt?
   });
   await withBusiness(t.db, seeded.first, async (scope) => {
     await attributeTurnToJob(scope, { turnId: arrived.turnId, jobId: quote.jobId, by: TEST });
+    if (options.link === false) return;
     // The desk's link of the chat to the job, at the moment the test says the job began.
     await appendEvent(scope, {
       type: 'conversation.job_linked',
@@ -265,6 +282,30 @@ describe('the founder’s untouched share, job by job', () => {
       attributeTurnToJob(scope, { turnId: first.turnId, jobId: second.jobId, by: TEST, selected: true }),
     );
     await settled();
+  });
+
+  // A chat that only its turns tied to the first job, whose second job is linked after the week: the
+  // second job's first link must not move the first job's earlier take-over to it.
+  it('keeps a touch on the earlier job when the chat’s first recorded link comes after the week', async () => {
+    const before = await figures();
+    const first = await job('Replace a latch', { link: false });
+    await complaintOnChat(first.conversationId, startPlus(60));
+    await invoiceAndPay(first.jobId, startPlus(180));
+    vi.setSystemTime(new Date(week.end.getTime() + 60 * MINUTE));
+    try {
+      const second = await job('Replace a hasp', { chat: first, link: false });
+      await withBusiness(t.db, seeded.first, (scope) =>
+        linkConversationJob(scope, { conversationId: first.conversationId, jobId: second.jobId, by: TEST }),
+      );
+    } finally {
+      vi.setSystemTime(startPlus(300));
+    }
+    const after = await figures();
+    expect(touchesOf(after.touched, 'Replace a latch')).toEqual([
+      [{ by: 'card', why: 'complaint', reason: 'complaint' }],
+    ]);
+    expect(titles(after.untouched.jobs)).not.toContain('Replace a latch');
+    expect(after.untouched.denominator - before.untouched.denominator).toBe(1);
   });
 
   // An invoice paid upfront and reopened by added work is fully paid only at its last payment.

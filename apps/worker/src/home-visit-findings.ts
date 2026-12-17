@@ -102,15 +102,16 @@ export async function escalateUnpricedFinding(
   scope: BusinessScope,
   input: { checkId: string },
   at: Date,
-): Promise<void> {
+): Promise<'raised' | 'skipped'> {
   const repair = await openFindingRepair(scope, input.checkId);
-  if (!repair) return;
-  await raiseUnlessQuoted(scope, {
+  if (!repair) return 'skipped';
+  const raised = await raiseUnlessQuoted(scope, {
     jobId: repair.jobId,
     cardKey: input.checkId,
     by: systemActor('home_visit'),
     at,
   });
+  return raised ? 'raised' : 'skipped';
 }
 
 /**

@@ -281,6 +281,43 @@ export const CLOCK_ACTORS = {
 } as const satisfies Record<string, { skill: SkillId; reason: string }>;
 export type ClockActor = keyof typeof CLOCK_ACTORS;
 
+/** How long a draft stands before the unsent-quote watch takes it to AI approval. */
+export const UNSENT_DRAFT_GRACE_MS = 10 * 60_000;
+
+/**
+ * Effects a clock has through another writer's events, with the clock's skill and reason: the home-visit
+ * clock's notices come from its own actor, and the watch's approvals are written as the picks
+ * approver, so one counts only when it came after a draft had stood for `UNSENT_DRAFT_GRACE_MS`, which
+ * the approval at a price's making never does.
+ */
+export const CLOCK_EFFECTS = [
+  {
+    type: 'quote.version_approved',
+    actor: 'agent:picks',
+    skill: 'quoted',
+    reason: 'unsent_quote_watch',
+    standingFor: UNSENT_DRAFT_GRACE_MS,
+  },
+  {
+    type: 'home_visit.tenant_told',
+    actor: 'system:home_visit',
+    skill: 'landlord',
+    reason: 'home_visit_notice',
+  },
+  {
+    type: 'home_visit.landlord_told',
+    actor: 'system:home_visit',
+    skill: 'landlord',
+    reason: 'home_visit_notice',
+  },
+] as const satisfies readonly {
+  type: string;
+  actor: string;
+  skill: SkillId;
+  reason: string;
+  standingFor?: number;
+}[];
+
 /**
  * The skill a rule-run piece of queued work belongs to. A rule is fixed code, so its reason on the
  * decision record is its own name; the skill says whose stage it keeps moving.

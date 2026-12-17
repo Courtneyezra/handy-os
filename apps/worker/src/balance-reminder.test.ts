@@ -597,3 +597,61 @@ it('rechecks a resolved completion failure from stored signatures and sends the 
   expect(invoice?.balance_pay_url).toBeTruthy();
   expect(await t.admin('select id from payouts where job_id = $1', [jobId])).toHaveLength(0);
 });
+
+describe('a reminder for an invoice already paid', () => {
+  // Intent: HAO-1117 review, "the decision record counts what a rule did": a reminder for a balance the
+  // customer paid before it fell due sends nothing, so the queue finishes it without a rule.acted.
+  it('finishes a reminder for a balance paid before it fell due without recording a rule action', async () => {
+    const at = new Date(Date.now() + 40 * DAY);
+    const providers = createFakeProviders();
+    const payments = createFakePaymentProvider();
+    const prepared = await withBusiness(t.db, seeded.first, async (scope) => {
+      await liftOptOut(scope, { consentId: seeded.first.consentId, by: TEST });
+      const jobId = await newJob(scope, seeded.first);
+      const invoice = await issueInvoice(scope, {
+        jobId,
+        lines: REPAIR_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: TEST,
+      });
+      await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
+      await addCompletionPhoto(scope, jobId);
+      await addValidatedCompletion(scope, jobId);
+      return { jobId, invoice };
+    });
+    await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: prepared.jobId, by: TEST },
+      {
+        provider: payments,
+        pdf,
+        deliver: async () => {},
+        at,
+      },
+    );
+    // The balance is paid on the day, before the first reminder is due.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      pay(scope, prepared.invoice.invoiceId, prepared.invoice.balancePence, at),
+    );
+    const worker = createWorker({
+      db: t.db,
+      handlers: queueHandlers({ db: t.db, payments, comms: { providers, now: () => at } }),
+      clock: () => new Date(at.getTime() + 8 * DAY),
+    });
+    // Earlier tests' work is due by this clock too: run until the queue is empty.
+    for (let round = 0; round < 20; round++) if (!(await worker.runDue()).done) break;
+    const [reminder] = await t.admin<{ status: string }>(
+      `select status from queue.jobs where dedupe_key = $1`,
+      [`invoice.remind:${prepared.invoice.invoiceId}:7`],
+    );
+    expect(reminder).toEqual({ status: 'done' });
+    expect(
+      await t.admin(
+        `select 1 from events where business_id = $1 and job_id = $2 and type = 'rule.acted'
+           and payload->>'rule' = 'invoice.remind'`,
+        [seeded.first.businessId, prepared.jobId],
+      ),
+    ).toEqual([]);
+  });
+});

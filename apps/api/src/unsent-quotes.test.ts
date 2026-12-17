@@ -46,6 +46,7 @@ import {
   instantPriceOf,
   loadQuoteVersion,
   PICKS_APPROVER,
+  approveForPicks,
   retryApprovedQuoteLink,
   reviewOf,
 } from '@handy-os/quoting';
@@ -322,9 +323,24 @@ describe('a standing draft', () => {
     expect(new Set(ofJob.map((action) => [action.skill, action.reason].join(':')))).toEqual(
       new Set(['quoted:unsent_quote_watch']),
     );
-    expect(ofJob.map((action) => action.type)).toContain('quote.instant_price_judged');
+    expect(ofJob.map((action) => action.type)).toEqual(
+      expect.arrayContaining(['quote.instant_price_judged', 'quote.version_approved']),
+    );
     // The draft the watch left alone has none.
     expect(actions.filter((action) => action.jobId === other.jobId)).toEqual([]);
+  });
+
+  it('does not count an approval made as the price was made as the watch’s', async () => {
+    const job = await stuckDraft('Gus Sample', '+447700900845');
+    // Within a minute of the draft: the price going out as it is made, not a draft left standing.
+    const approved = await at((scope) =>
+      approveForPicks(scope, job.versionId, new Date(DRAFTED.getTime() + 60_000)),
+    );
+    expect(approved).toBe(true);
+    const actions = await at((scope) =>
+      readClockActions(scope, { from: new Date(0), to: new Date('2100-01-01T00:00:00Z') }),
+    );
+    expect(actions.filter((action) => action.jobId === job.jobId)).toEqual([]);
   });
 
   it('is sent when it was held for its check from before, closing that card as the system', async () => {
