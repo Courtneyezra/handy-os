@@ -12,7 +12,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
-import { answerWords, isSafeHandymanNotice, notifyHandyman } from './handyman-notice';
+import { answerWords, isSafeHandymanNotice, notifyHandyman, payChangeWords } from './handyman-notice';
 import { receiveMessage } from './inbound';
 
 const now = () => new Date('2026-10-08T12:00:00Z');
@@ -39,6 +39,15 @@ beforeAll(async () => {
   );
 });
 afterAll(() => t.close());
+
+// Intent: HAO-1283, the captain's choice on review: the approval notice tells the handyman the recorded pay change.
+describe('payChangeWords', () => {
+  it('says whether his pay goes up or down and by how much, and nothing when it does not move', () => {
+    expect(payChangeWords(1_250)).toBe('Your pay for it goes up by £12.50.');
+    expect(payChangeWords(-300)).toBe('Your pay for it goes down by £3.00.');
+    expect(payChangeWords(0)).toBeNull();
+  });
+});
 
 describe('isSafeHandymanNotice', () => {
   it('allows an area and refuses a price or a full postcode', () => {

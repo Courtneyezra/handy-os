@@ -20,7 +20,7 @@
  */
 import { HANDYMAN_NOTICE_REFUSAL, systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
@@ -172,6 +172,8 @@ export interface HandymanNotice {
   answerWithinMinutes?: number;
   /** A `complaint` passed on from the completion check. */
   about?: 'completion' | 'check_photos';
+  /** The record the notice is about: for a change of work, the extra work whose approval it tells of. */
+  subjectId?: string;
   /** The same for the same notice however often it is retried. */
   idempotencyKey: string;
 }
@@ -277,6 +279,44 @@ export async function originOf(scope: BusinessScope): Promise<string | null> {
 /** A link to a page of his app: the public origin and the path, or the path alone without one. */
 export async function appLink(scope: BusinessScope, path: string): Promise<string> {
   return `${(await originOf(scope)) ?? ''}${path}`;
+}
+
+/** "Your pay goes up by £12.00.": what an approved change did to the pay he agreed, as recorded. */
+export function payChangeWords(changePence: number): string | null {
+  if (!changePence) return null;
+  const amount = `£${(Math.abs(changePence) / 100).toFixed(2)}`;
+  return `Your pay for it goes ${changePence > 0 ? 'up' : 'down'} by ${amount}.`;
+}
+
+/**
+ * The change the pay record made when the customer approved this extra work for him: the new agreed
+ * figure less the one he held, as the `pay.agreed` event of the extra's quote version recorded it.
+ */
+export async function recordedPayChange(
+  scope: BusinessScope,
+  notice: Pick<HandymanNotice, 'jobId' | 'contractorPartyId' | 'subjectId'>,
+): Promise<number | null> {
+  if (!notice.subjectId) return null;
+  const [extra] = await scope.tx
+    .select({ versionId: schema.extraWork.quoteVersionId })
+    .from(schema.extraWork)
+    .where(and(eq(schema.extraWork.businessId, scope.businessId), eq(schema.extraWork.id, notice.subjectId)));
+  if (!extra?.versionId) return null;
+  const [recorded] = await scope.tx
+    .select({ change: sql<string | null>`${schema.events.payload}->>'changePence'` })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'pay.agreed'),
+        eq(schema.events.jobId, notice.jobId),
+        sql`${schema.events.payload}->>'quoteVersionId' = ${extra.versionId}`,
+        sql`${schema.events.payload}->>'contractorPartyId' = ${notice.contractorPartyId}`,
+      ),
+    )
+    .orderBy(desc(schema.events.seq))
+    .limit(1);
+  return recorded?.change == null ? null : Number(recorded.change);
 }
 
 /** Whether the notice's handyman leads its job. */
@@ -476,8 +516,14 @@ export async function notifyHandyman(
       if (freed)
         lead = `A job of yours has been cancelled. You do not need to go on ${bookingWords(freed.days, freed.slot)}.`;
     }
-    const body = `${lead} ${facts.title ? `${facts.title} in ${facts.area}. ` : `In ${facts.area}. `}${link}`;
-    if (!isSafeHandymanNotice(body)) return { skip: 'unsafe_notice' as const };
+    const rest = `${facts.title ? `${facts.title} in ${facts.area}. ` : `In ${facts.area}. `}${link}`;
+    // His own pay is the one figure he is told: the guard against a price in a notice reads the rest.
+    if (!isSafeHandymanNotice(`${lead} ${rest}`)) return { skip: 'unsafe_notice' as const };
+    if (notice.kind === 'work_changed' || notice.kind === 'extra_visit_booked') {
+      const words = payChangeWords((await recordedPayChange(scope, notice)) ?? 0);
+      if (words) lead = `${lead} ${words}`;
+    }
+    const body = `${lead} ${rest}`;
     return {
       message: {
         sender: 'system.handyman_notice' as const,

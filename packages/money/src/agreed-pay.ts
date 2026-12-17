@@ -127,13 +127,13 @@ const rowOf = (row: typeof agreedPay.$inferSelect): AgreedPayRow => ({
   agreedAt: row.agreedAt,
 });
 
-/** The newest row of an assignment, or null. */
+/** The newest row of an assignment, or null: by when it was written, not the clock a caller passed in. */
 async function newestRow(scope: BusinessScope, assignmentId: string): Promise<AgreedPayRow | null> {
   const [row] = await scope.tx
     .select()
     .from(agreedPay)
     .where(and(eq(agreedPay.businessId, scope.businessId), eq(agreedPay.assignmentId, assignmentId)))
-    .orderBy(desc(agreedPay.agreedAt), desc(agreedPay.createdAt))
+    .orderBy(desc(agreedPay.createdAt))
     .limit(1);
   return row ? rowOf(row) : null;
 }
@@ -142,7 +142,7 @@ export interface AgreedPayWritten {
   row: AgreedPayRow;
   /** What he is told: the new figure less the one he held before (the whole figure on his first row). */
   changePence: number;
-  /** False when a row for this version already stood: nothing was written. */
+  /** False when his newest row already says these figures: nothing was written. */
   written: boolean;
 }
 
@@ -150,8 +150,9 @@ export interface AgreedPayWritten {
  * Write a lead's agreed pay from the job's approved version. The one writer: `assignLead` calls it
  * in its transaction, the customer's approval of a new version calls it while a lead holds the job,
  * and the backfill calls it for a lead who held a job before the record existed. Null when the job
- * has no approved version yet; his row is then written when it is approved. Said again for the same
- * assignment and version it writes nothing.
+ * has no approved version yet; his row is then written when it is approved. A repeat that works out the
+ * same labour, route band and gift as his newest row writes nothing; a changed figure on the same version
+ * (checkout, an option, a gift) writes a new row, so the history keeps each.
  */
 export async function agreePay(
   scope: BusinessScope,
@@ -173,8 +174,14 @@ export async function agreePay(
   const pay = workOutPay(version, gift);
   if (!version || !pay) return null;
   const before = await newestRow(scope, input.assignmentId);
-  // The same version can work out differently once the customer adds a payable extra to it after booking.
-  if (before?.quoteVersionId === version.id && before.totalPence === totalOf(pay))
+  // The same version can work out differently once checkout or a payable extra changes it: only a row that
+  // already says the same three figures is a repeat.
+  if (
+    before?.quoteVersionId === version.id &&
+    before.labourPence === pay.labourPence &&
+    before.routeBandPence === pay.routeBandPence &&
+    before.giftPence === pay.giftPence
+  )
     return { row: before, changePence: 0, written: false };
   const id = crypto.randomUUID();
   await scope.tx.insert(agreedPay).values({
@@ -209,7 +216,7 @@ export async function agreePay(
       giftPence: pay.giftPence,
       changePence,
     },
-    idempotencyKey: `pay.agreed:${input.assignmentId}:${version.id}:${totalOf(pay)}`,
+    idempotencyKey: `pay.agreed:${id}`,
     occurredAt: input.at,
     jobId: input.jobId,
     partyId: input.contractorPartyId,
@@ -256,11 +263,14 @@ export async function reviseAgreedPay(
 
 /**
  * The one reader: each job's live lead's newest agreed pay row. A job nobody holds, or one whose lead
- * has no row, is absent. A released lead's rows are history and never read here.
+ * has no row, is absent. A released lead's rows are history and never read here. A handyman's own
+ * screen passes his `partyId`: the row is his, or nothing, so a job that has since changed hands never
+ * shows him the next lead's figure.
  */
 export async function liveAgreedPay(
   scope: BusinessScope,
   jobIds: readonly string[],
+  partyId?: string,
 ): Promise<Map<string, AgreedPayRow>> {
   const out = new Map<string, AgreedPayRow>();
   if (!jobIds.length) return out;
@@ -277,16 +287,21 @@ export async function liveAgreedPay(
         inArray(agreedPay.jobId, [...jobIds]),
         eq(assignments.role, 'lead'),
         isNull(assignments.releasedAt),
+        ...(partyId ? [eq(agreedPay.contractorPartyId, partyId)] : []),
       ),
     )
-    .orderBy(asc(agreedPay.agreedAt), asc(agreedPay.createdAt));
+    .orderBy(asc(agreedPay.createdAt));
   for (const { row } of rows) out.set(row.jobId, rowOf(row));
   return out;
 }
 
 /** A job's live agreed pay, or null. */
-export async function liveAgreedPayOf(scope: BusinessScope, jobId: string): Promise<AgreedPayRow | null> {
-  return (await liveAgreedPay(scope, [jobId])).get(jobId) ?? null;
+export async function liveAgreedPayOf(
+  scope: BusinessScope,
+  jobId: string,
+  partyId?: string,
+): Promise<AgreedPayRow | null> {
+  return (await liveAgreedPay(scope, [jobId], partyId)).get(jobId) ?? null;
 }
 
 /**

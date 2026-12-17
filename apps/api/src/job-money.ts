@@ -324,7 +324,7 @@ export async function jobPays(
   const ids = leads.map((lead) => lead.jobId);
   if (!ids.length) return result;
   const versions = await loadCurrentQuoteVersions(scope, ids);
-  const agreedOf = await liveAgreedPay(scope, ids);
+  const agreedOf = await liveAgreedPay(scope, ids, partyId);
   const paid = await scope.tx
     .select()
     .from(payouts)

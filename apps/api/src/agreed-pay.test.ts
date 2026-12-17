@@ -14,8 +14,15 @@ import { systemActor } from '@handy-os/contracts';
 import { DEFAULT_PAY_TIERS } from '@handy-os/domain';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses, type SeededBusinesses } from '@handy-os/db/testing';
+import { payChangeWords, recordedPayChange } from '@handy-os/comms';
 import { loadPrincipal } from '@handy-os/identity';
-import { backfillAgreedPay, issueInvoice, liveAgreedPay, liveAgreedPayOf } from '@handy-os/money';
+import {
+  backfillAgreedPay,
+  issueInvoice,
+  liveAgreedPay,
+  liveAgreedPayOf,
+  reviseAgreedPay,
+} from '@handy-os/money';
 import { addCompletionPhoto, addValidatedCompletion, pay, REPAIR_LINES } from '@handy-os/money/testing';
 import { assignLead, releaseLead } from '@handy-os/orchestration';
 import { setMoneySetting } from '@handy-os/money';
@@ -329,6 +336,56 @@ describe('writing the agreed pay', () => {
   });
 });
 
+describe('the same version worked out differently', () => {
+  it('writes a row for each change of figure, keeps them all, and does not refuse a return to an earlier one', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await take(jobId, joel());
+    const revise = (at: Date) => first((scope) => reviseAgreedPay(scope, { jobId, by: BY, at }));
+    const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
+
+    expect(await revise(at(1))).toMatchObject({ written: false });
+    await changeShare(versionId, 60);
+    expect(await revise(at(2))).toMatchObject({ written: true, changePence: 10_500 - AGREED });
+    expect(await revise(at(3))).toMatchObject({ written: false });
+    await changeShare(versionId, 50);
+    expect(await revise(at(4))).toMatchObject({ written: true, changePence: AGREED - 10_500 });
+
+    expect(
+      await rows(`select labour_pence, basis from agreed_pay where job_id = $1 order by created_at`, [jobId]),
+    ).toEqual([
+      { labour_pence: AGREED, basis: 'assigned' },
+      { labour_pence: 10_500, basis: 'quote_revised' },
+      { labour_pence: AGREED, basis: 'quote_revised' },
+    ]);
+    expect((await first((scope) => liveAgreedPayOf(scope, jobId)))?.totalPence).toBe(AGREED);
+  });
+});
+
+describe('the change he is told of', () => {
+  it('is the recorded new figure less the old one, for the extra work whose version made it', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await take(jobId, joel());
+    await changeShare(versionId, 60);
+    await first((scope) => reviseAgreedPay(scope, { jobId, by: BY, at: new Date(NOW.getTime() + 1000) }));
+    const extraWorkId = randomUUID();
+    await client.exec('ALTER TABLE extra_work DISABLE TRIGGER require_event');
+    await client.query(
+      `insert into extra_work (id, business_id, job_id, quote_version_id, status, booked_minutes) values ($1, $2, $3, $4, 'proposed', 30)`,
+      [extraWorkId, seeded.first.businessId, jobId, versionId],
+    );
+    await client.exec('ALTER TABLE extra_work ENABLE TRIGGER require_event');
+
+    const told = (subjectId: string | undefined) =>
+      first((scope) =>
+        recordedPayChange(scope, { jobId, contractorPartyId: joel(), ...(subjectId ? { subjectId } : {}) }),
+      );
+    expect(await told(extraWorkId)).toBe(10_500 - AGREED);
+    expect(payChangeWords(10_500 - AGREED)).toBe('Your pay for it goes up by £17.00.');
+    expect(await told(randomUUID())).toBeNull();
+    expect(await told(undefined)).toBeNull();
+  });
+});
+
 describe('a job that changes hands', () => {
   it('keeps the released handyman’s row as history and gives the next his own, worked out fresh (T3)', async () => {
     const { jobId, versionId } = await unheldJob();
@@ -350,6 +407,9 @@ describe('a job that changes hands', () => {
     ]);
     expect((await first((scope) => liveAgreedPayOf(scope, jobId)))?.contractorPartyId).toBe(callum());
     expect(await first((scope) => jobPay(scope, joel(), jobId))).toBeNull();
+    // Each handyman's own screen asks for his own row: the outgoing one is never shown the incoming one's figure.
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId, joel()))).toBeNull();
+    expect((await first((scope) => liveAgreedPayOf(scope, jobId, callum())))?.totalPence).toBe(10_500);
 
     await readyToSignOff(jobId);
     await signOff(jobId);
@@ -466,5 +526,15 @@ describe('the backfill', () => {
 
     expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
     expect(await payAgreedEvents(held.jobId)).toHaveLength(1);
+
+    // The older build, still running through the deploy, placed another lead after that pass: the second pass writes his.
+    const later = await unheldJob();
+    await legacyLead(later.jobId, callum());
+    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 1 });
+    expect(await first((scope) => liveAgreedPayOf(scope, later.jobId))).toMatchObject({
+      contractorPartyId: callum(),
+      basis: 'backfilled',
+      totalPence: AGREED,
+    });
   });
 });

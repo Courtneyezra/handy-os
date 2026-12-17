@@ -896,6 +896,8 @@ const partsOf = (lines: readonly QuoteLineView[]) =>
 export async function extraWorkForHandyman(
   scope: BusinessScope,
   jobId: string,
+  /** The handyman reading it: what he holds is his own agreement, never another lead's. */
+  partyId: string,
 ): Promise<JobSheetExtraWork | undefined> {
   const row = await openExtra(scope, jobId);
   if (!row) return undefined;
@@ -908,7 +910,7 @@ export async function extraWorkForHandyman(
   if (version && standing && changes.length && (status === 'checking' || status === 'proposed')) {
     const gift = (await loadPaidCheckout(scope, jobId))?.welcomeGift ?? null;
     // What he holds is his stored row; a lead with none yet holds what the standing version works out to.
-    const heldPence = (await liveAgreedPayOf(scope, jobId))?.totalPence;
+    const heldPence = (await liveAgreedPayOf(scope, jobId, partyId))?.totalPence;
     const payWas = workOutPay(standing, gift, true);
     const payIs = workOutPay(version, gift, true);
     const done = changes.filter((c) => c.change !== 'removed').map((c) => c.line);

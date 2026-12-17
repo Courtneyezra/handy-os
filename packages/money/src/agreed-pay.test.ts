@@ -60,8 +60,9 @@ describe('what a version works out for a handyman', () => {
       },
     )!;
     expect(pay.routeBandPence).toBe(1_000);
-    expect(pay.giftPence).toBeGreaterThan(0);
-    expect(totalOf(pay)).toBe(6_600 + 1_000 + pay.giftPence);
+    // £40 of sealant at his tier, 4,000p labour above the floor: 45% is 1,800p.
+    expect(pay.giftPence).toBe(1_800);
+    expect(totalOf(pay)).toBe(9_400);
   });
 
   it('pays no more for a line the customer declined', () => {
