@@ -446,7 +446,15 @@ export class SignOffHandOffRefusedError extends Error {
  */
 export async function handOffSignOff(
   scope: BusinessScope,
-  input: { jobId: string; toPartyId: string; by: Actor; at?: Date; keepHold?: boolean },
+  input: {
+    jobId: string;
+    toPartyId: string;
+    by: Actor;
+    at?: Date;
+    keepHold?: boolean;
+    /** The card the desk pressed: only that row is closed, never a later one raised under the job's key. */
+    exceptionId?: string;
+  },
 ): Promise<void> {
   // The repair's record first, before the checks and the link rotation that follows, the order every
   // other caller takes it in; a record that does not exist yet has nothing to lock.
@@ -510,6 +518,7 @@ export async function handOffSignOff(
       key: signOffHoldKey(input.jobId),
       resolution: 'assigned',
       by: input.by,
+      ...(input.exceptionId ? { id: input.exceptionId } : {}),
       ...(input.at ? { at: input.at } : {}),
     });
 }

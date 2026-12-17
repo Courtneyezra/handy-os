@@ -236,7 +236,7 @@ export async function tokenForRecipient(
  */
 export async function reissueHeldLink(
   scope: BusinessScope,
-  input: { jobId: string; repair: boolean; by: Actor },
+  input: { jobId: string; repair: boolean; by: Actor; recovery?: string },
 ): Promise<string | null> {
   const [held] = await scope.tx
     .select({ id: quoteLinks.id, quoteId: quoteLinks.quoteId })
@@ -254,7 +254,7 @@ export async function reissueHeldLink(
     type: 'quote.link_rotated',
     actor: input.by,
     subjectId: held.id,
-    payload: { quoteId: held.quoteId },
+    payload: { quoteId: held.quoteId, ...(input.recovery ? { recovery: input.recovery } : {}) },
     idempotencyKey: `quote.link_rotated:${held.id}:reissued`,
     jobId: input.jobId,
   });
@@ -269,7 +269,7 @@ export async function reissueHeldLink(
  */
 export async function rotateJobQuoteLinks(
   scope: BusinessScope,
-  input: { jobId: string; generation: string; by: Actor },
+  input: { jobId: string; generation: string; by: Actor; recovery?: string },
 ): Promise<number> {
   const links = await scope.tx
     .select({ id: quoteLinks.id, quoteId: quoteLinks.quoteId })
@@ -285,7 +285,7 @@ export async function rotateJobQuoteLinks(
       type: 'quote.link_rotated',
       actor: input.by,
       subjectId: link.id,
-      payload: { quoteId: link.quoteId },
+      payload: { quoteId: link.quoteId, ...(input.recovery ? { recovery: input.recovery } : {}) },
       idempotencyKey: `quote.link_rotated:${link.id}:${input.generation}`,
       jobId: input.jobId,
     });

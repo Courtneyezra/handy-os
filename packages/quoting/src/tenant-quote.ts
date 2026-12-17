@@ -122,7 +122,9 @@ export async function recordTenantDays(
 
 /**
  * Remind a landlord who has not answered: two hours after the price went, and again the next
- * morning. One of each for a version; each is judged again when it falls due.
+ * morning. One of each for each send to them, named by `anchorTurnId`; each is judged again when it
+ * falls due, and gives way if a later send to the landlord has replaced the one it was timed from.
+ * Steps queued before they named a send are kept by the worker only while their own send is the latest.
  */
 export async function queueLandlordReminders(
   scope: BusinessScope,

@@ -69,7 +69,7 @@ import {
   type PaymentProvider,
 } from '@handy-os/money';
 import { SlotUnavailableError } from '@handy-os/scheduling';
-import { and, eq, gte, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import {
   declineFoundWork,
   priceFoundWork,
@@ -114,18 +114,18 @@ import {
 } from '@handy-os/quoting';
 
 /**
- * Whether this quote's link was replaced after the card was raised. It places the rotation on the
- * job and the quote being resent and after the card; it does not tell which press made it, so a
- * second press resends only when no later hold was raised (the pressed row is guarded at close).
+ * Whether the quote's link as it stands was made by this card's own recovery, checked as `verifiedAs`:
+ * its latest rotation names that card and that classification. A later rotation by anyone else, or a
+ * recovery on another card, does not count.
  */
-async function rotatedSince(
+async function replacedBy(
   scope: BusinessScope,
   jobId: string,
   quoteId: string,
-  since: Date,
+  recovery: string,
 ): Promise<boolean> {
   const [row] = await scope.tx
-    .select({ id: schema.events.id })
+    .select({ payload: schema.events.payload })
     .from(schema.events)
     .innerJoin(
       schema.quoteLinks,
@@ -140,11 +140,11 @@ async function rotatedSince(
         eq(schema.events.jobId, jobId),
         eq(schema.quoteLinks.quoteId, quoteId),
         eq(schema.events.type, 'quote.link_rotated'),
-        gte(schema.events.occurredAt, since),
       ),
     )
+    .orderBy(desc(schema.events.seq))
     .limit(1);
-  return !!row;
+  return (row?.payload as { recovery?: string } | undefined)?.recovery === recovery;
 }
 
 /** A refusal the route turns into a status. Anything else is a fault. */
@@ -358,6 +358,8 @@ export async function resolveDeskException(
   if (open.kind === 'held' && open.reason === SIGN_OFF_HOLD_REASON) {
     if (resolution === 'assigned' && open.jobId) {
       const jobId = open.jobId;
+      // What this press verified and replaced, carried through the rotation, the retry and the close.
+      const recovery = `${open.id}:${verifiedAs ?? 'handoff'}`;
       const resendFor: {
         target: { quoteId: string; versionId: string } | null;
         toPartyId?: string;
@@ -370,17 +372,23 @@ export async function resolveDeskException(
           // The desk's word on a held link: it is checked as that and its token replaced, so every
           // copy sent earlier opens nothing. The new token goes to the customer only through the
           // desk's own send, which asks for the link the customer may be given.
-          const replaced = await reissueHeldLink(scope, { jobId, repair: verifiedAs === 'repair', by });
+          const replaced = await reissueHeldLink(scope, {
+            jobId,
+            repair: verifiedAs === 'repair',
+            by,
+            recovery,
+          });
           if (verifiedAs === 'ordinary') {
             // Pressed again after a refused send: the link was replaced then and the hold still stands.
             const target = await verifiedResendTarget(scope, jobId);
             const already =
               !!target &&
               (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId &&
-              (await rotatedSince(scope, jobId, target.quoteId, open.raisedAt));
+              (await replacedBy(scope, jobId, target.quoteId, recovery));
             if (!replaced && !already) throw new SignOffHandOffRefusedError();
             resendFor.target = target;
-            // The hold closes once the replacement has gone (below); with nothing to send it closes now.
+            // The hold closes once the replacement has gone (below); only with no approved quote to
+            // send at all does it close now.
             if (!target)
               await resolveException(scope, {
                 key: signOffHoldKey(jobId),
@@ -397,7 +405,7 @@ export async function resolveDeskException(
           const already =
             !!target &&
             (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId &&
-            (await rotatedSince(scope, jobId, target.quoteId, open.raisedAt)) &&
+            (await replacedBy(scope, jobId, target.quoteId, recovery)) &&
             (await repairRecordOf(scope, jobId))?.signOffOwner === 'payer';
           if (!replaced && !already) throw new SignOffHandOffRefusedError();
           if (already && !replaced) {
@@ -430,12 +438,19 @@ export async function resolveDeskException(
           verifiedAs === 'repair' && (toPartyId === payer || unfinished)
             ? await verifiedResendTarget(scope, jobId)
             : null;
-        await handOffSignOff(scope, { jobId, toPartyId, by, at: now, keepHold: !!pending });
+        await handOffSignOff(scope, {
+          jobId,
+          toPartyId,
+          by,
+          at: now,
+          keepHold: !!pending,
+          exceptionId: open.id,
+        });
         resendFor.target = pending;
         if (pending && toPartyId !== payer) resendFor.toPartyId = toPartyId;
         // The old link names no person and is shared with the one who lost the right: the
         // successor gets a new one, and the old one opens nothing.
-        await rotateJobQuoteLinks(scope, { jobId, generation: now.toISOString(), by });
+        await rotateJobQuoteLinks(scope, { jobId, generation: now.toISOString(), by, recovery });
       }).catch((error: unknown) => {
         if (error instanceof SignOffHandOffRefusedError) throw new DeskActionError(400, 'bad_request');
         throw error;
@@ -447,6 +462,8 @@ export async function resolveDeskException(
       // replacement, so only its own delivery counts; the card stays open until that send is
       // confirmed, and a refused or queued one leaves it for the desk to press again.
       const resend = resendFor.target;
+      // A replacement that cannot be sent leaves the card open and says so, never a resolved result.
+      if (resend && !delivery) throw new DeskActionError(503, 'delivery_not_configured');
       if (resend && delivery) {
         const sent = await sendQuoteLinkAgain(db, principal, {
           providers: delivery.providers,
@@ -464,10 +481,17 @@ export async function resolveDeskException(
         // The card closes only on this confirmed send, which counts only the replacement's own
         // delivery, and only if it is still the card that was pressed.
         await withBusiness(db, principal, async (scope) => {
-          // The accepted send must be the current credential's own, to the person the recovery was
-          // for (the named holder, else the payer), not any earlier success on the version.
+          // The repair's record first, the order a rotation takes it in, so the checks below read a
+          // link no rotation can replace before the card closes.
+          await repairRecordOf(scope, jobId, 'update');
+          // The accepted send must be this press's own replacement, still current, to the person the
+          // recovery was for (the named holder, else the payer), not any earlier success on the version.
           const intended = resendFor.toPartyId ?? (await payerOf(scope, jobId));
-          if (!intended || !(await quoteLinkSentTo(scope, resend.versionId, intended)))
+          if (
+            !intended ||
+            !(await replacedBy(scope, jobId, resend.quoteId, recovery)) ||
+            !(await quoteLinkSentTo(scope, resend.versionId, intended))
+          )
             throw new DeskActionError(502, 'send_failed');
           await resolveException(scope, {
             key: signOffHoldKey(jobId),

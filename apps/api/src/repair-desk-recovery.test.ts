@@ -162,7 +162,16 @@ async function aHeldRepair(serial: number, options: { replacedBeforeCard?: boole
   return { ...made, successorPhone };
 }
 
-const press = (repair: Awaited<ReturnType<typeof aHeldRepair>>) =>
+const deliveryOf = () => ({
+  providers,
+  publicSiteOrigin: 'https://app.example.invalid',
+  now: () => new Date('2026-12-18T10:00:00Z'),
+});
+
+const press = (
+  repair: Awaited<ReturnType<typeof aHeldRepair>>,
+  delivery: ReturnType<typeof deliveryOf> | null = deliveryOf(),
+) =>
   resolveDeskException(
     t.db,
     principal(),
@@ -171,11 +180,7 @@ const press = (repair: Awaited<ReturnType<typeof aHeldRepair>>) =>
     new Date('2026-12-18T10:00:00Z'),
     undefined,
     undefined,
-    {
-      providers,
-      publicSiteOrigin: 'https://app.example.invalid',
-      now: () => new Date('2026-12-18T10:00:00Z'),
-    },
+    delivery ?? undefined,
     undefined,
     undefined,
     undefined,
@@ -211,6 +216,36 @@ describe('the desk recovering a repair’s held link', () => {
     providers.email.failNext(repair.successorPhone);
     const before = providers.messaging.sent.length;
     await expect(press(repair)).rejects.toMatchObject({ status: 502, code: 'send_failed' });
+    expect(providers.messaging.sent.length).toBe(before);
+    expect(await cardOpen(repair.jobId)).toBe(true);
+  });
+
+  // Intent: "return a non-success result if required delivery could not occur": with nothing to send
+  // the replacement by, the press says so and the card stays up.
+  it('says delivery is not configured and keeps the card up when the replacement cannot be sent', async () => {
+    const repair = await aHeldRepair(712);
+    await expect(press(repair, null)).rejects.toMatchObject({
+      status: 503,
+      code: 'delivery_not_configured',
+    });
+    expect(await cardOpen(repair.jobId)).toBe(true);
+  });
+
+  // Intent: "close only after the matching send": a second press retries only the replacement its own
+  // card made; a link replaced since by someone else is not the one that press verified.
+  it('does not retry from a link replaced since by another change', async () => {
+    const repair = await aHeldRepair(713);
+    providers.messaging.failNext('whatsapp', repair.successorPhone, 63016);
+    providers.messaging.failNext('sms', repair.successorPhone, 63016);
+    providers.email.failNext(repair.successorPhone);
+    await expect(press(repair)).rejects.toMatchObject({ code: 'send_failed' });
+    await withBusiness(t.db, business, (scope) =>
+      rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'someone-else', by: BY }),
+    );
+    const before = providers.messaging.sent.length;
+
+    await expect(press(repair)).rejects.toMatchObject({ status: 400, code: 'bad_request' });
+
     expect(providers.messaging.sent.length).toBe(before);
     expect(await cardOpen(repair.jobId)).toBe(true);
   });
