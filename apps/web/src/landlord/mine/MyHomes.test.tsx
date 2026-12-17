@@ -235,7 +235,7 @@ describe('where a landlord’s confirmed repair stands', () => {
   const finished: MyRepair = {
     ...booked,
     title: 'Extractor fan is noisy',
-    quotePath: null,
+    quotePath: QUOTE,
     finishedAt: '2026-12-10T12:00:00.000Z',
     confirmed: true,
     invoicePence: 15500,
@@ -260,8 +260,24 @@ describe('where a landlord’s confirmed repair stands', () => {
     expect(screen.getByText('You confirmed it. Handy is checking it.')).toBeVisible();
     expect(screen.getByText('Handy is checking it')).toBeVisible();
     expect(screen.queryByText('Done and paid')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Confirm the work' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Confirm the work|Approve/ })).toBeNull();
     expect(screen.queryByText(/invoice are kept/)).toBeNull();
+  });
+
+  it('does not list a held repair as booked for its day', async () => {
+    renderApp({
+      at: '/my-homes/repairs',
+      answers: {
+        ...base,
+        ...answer('myLandlord', {
+          ...view,
+          repairs: [{ ...finished, signOff: 'checking', invoicePence: null, finishedAt: null }],
+        }),
+      },
+    });
+    const row = (await screen.findByRole('list', { name: 'Repairs' })).querySelector('li')!;
+    expect(row).toHaveTextContent('You confirmed it, Handy is checking it');
+    expect(row).not.toHaveTextContent('Booked for');
   });
 
   it('says a dispute asked Handy to look at it, never that the landlord confirmed', async () => {

@@ -96,8 +96,9 @@ export const HOME_PAPER_TYPES = ['application/pdf', 'image/jpeg', 'image/png', '
  *
  *   with_handy    reported, and Handy is working out the price or the next step
  *   needs_yes     the price waits for their approval, or finished work waits for their confirmation
- *   booked        paid for, and booked or under way
- *   done          finished and confirmed
+ *   booked        paid for, and booked or under way; also finished work whose confirm or dispute the
+ *                 completion check has not passed yet (`signOff` says which), with no day to show
+ *   done          the completion check passed
  */
 export const LANDLORD_REPAIR_STATES = ['needs_yes', 'with_handy', 'booked', 'done'] as const;
 export type LandlordRepairState = (typeof LANDLORD_REPAIR_STATES)[number];

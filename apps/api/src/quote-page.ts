@@ -1340,7 +1340,8 @@ async function visitOnPage(
           completion: {
             status: completion.status,
             customerSigned: !!completion.customerSignedAt,
-            verdict: completion.verdict,
+            // Before the customer answers, the column holds the handyman's own verdict.
+            verdict: completion.customerSignedAt ? completion.verdict : null,
           },
         }
       : {}),

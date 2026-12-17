@@ -1141,7 +1141,7 @@ describe('the customer’s quote', () => {
     expect(harness.confirmations).toEqual([{ verdict: 'happy' }]);
   });
 
-  it('says a confirm is being checked, with no second confirm button', async () => {
+  it('says a confirm is being checked, with no second confirm but a way to report a problem', async () => {
     renderQuote([
       booked({
         visit: 'done',
@@ -1150,12 +1150,14 @@ describe('the customer’s quote', () => {
       }),
     ]);
     expect(await screen.findByText(/You confirmed it\. Handy is checking it\./)).toBeVisible();
+    expect(screen.getByRole('heading', { name: /^Work finished/ })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: /All done/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'I confirm the work is complete' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Ask Ben to help' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Ask Ben to help' })).toBeVisible();
   });
 
-  it('says a dispute asked Handy to look at it', async () => {
-    renderQuote([
+  it('says a dispute asked Handy to look at it, and still takes a confirm of the corrected work', async () => {
+    const harness = renderQuote([
       booked({
         visit: 'done',
         photos: [{ label: 'Finished work' }],
@@ -1164,7 +1166,34 @@ describe('the customer’s quote', () => {
     ]);
     expect(await screen.findByText(/You asked Handy to look at it\./)).toBeVisible();
     expect(screen.queryByText(/You confirmed it/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'I confirm the work is complete' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'I confirm the work is complete' }));
+    expect(harness.confirmations).toEqual([{ verdict: 'happy' }]);
+  });
+
+  it('says Paid in full on a landlord’s paid job and keeps the homeowner’s wording', async () => {
+    const paid = {
+      days: ['2026-10-07'],
+      slot: 'am' as const,
+      paidPence: 15500,
+      balancePence: 0,
+      invoiceUrl: 'https://api.example.invalid/invoice.pdf',
+    };
+    renderQuote([
+      booked({
+        visit: 'done',
+        photos: [{ label: 'Finished work' }],
+        booking: paid,
+        landlord: {
+          savedCard: null,
+          limitPence: 0,
+          withinLimit: true,
+          tenantDays: [],
+          bookedUnderLimit: false,
+        } as View['landlord'],
+      }),
+    ]);
+    expect(await screen.findByText('Paid in full.')).toBeVisible();
+    expect(screen.queryByText('Nothing left to pay.')).toBeNull();
   });
 
   it('shows configured insurance proof and omits it when the business has not set it', async () => {

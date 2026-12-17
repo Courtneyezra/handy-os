@@ -14,7 +14,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { refundsOfJobs } from '@handy-os/desk';
 import { addressLine, homesOf, phonesOfParties, repairLandlordStands } from '@handy-os/identity';
-import { balanceInvoice } from '@handy-os/money';
+import { invoiceBalance } from '@handy-os/money';
 import {
   createQuoteLink,
   findQuoteLinkForJob,
@@ -22,7 +22,7 @@ import {
   quoteLinkStandingOf,
   shownPrice,
 } from '@handy-os/quoting';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notInArray } from 'drizzle-orm';
 
 const {
   bookings,
@@ -151,8 +151,10 @@ export async function repairOf(
   const signed = !!completion?.customerSignedAt;
   // The landlord's answer, a dispute included, is not the end: the job is Done only once the
   // completion check passed, and until then Ben's card may still hold it.
-  const onHold = signed && completion?.validationStatus !== 'passed' && !FINISHED.includes(job.stage);
-  const done = !onHold && (completion?.validationStatus === 'passed' || FINISHED.includes(job.stage));
+  const passed = completion?.validationStatus === 'passed';
+  const onHold = signed && !passed;
+  // A recorded check decides; a finished stage alone stands only for a job with no completion record.
+  const done = completion ? passed : FINISHED.includes(job.stage);
   const toConfirm = !done && !onHold && !!completion && !job.closedAt;
   const unpaid = !done && !onHold && !toConfirm && UNPAID.includes(job.stage);
   const signOff: MyRepair['signOff'] = !onHold
@@ -209,7 +211,7 @@ export async function repairOf(
   const invoice = done ? await invoiceOf(scope, job.id) : null;
   const owedPence =
     invoice && invoice.status === 'open'
-      ? Math.max(0, (await balanceInvoice(scope, invoice.id)).balancePence)
+      ? Math.max(0, (await invoiceBalance(scope, invoice.id)).outstandingPence)
       : 0;
 
   // The newest tenancy of this tenant at this home: whether they live there now decides their number.
@@ -277,7 +279,9 @@ export async function invoiceOf(scope: BusinessScope, jobId: string) {
   const [invoice] = await scope.tx
     .select()
     .from(invoices)
-    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId)))
+    .where(
+      and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId), ne(invoices.status, 'void')),
+    )
     .orderBy(desc(invoices.number))
     .limit(1);
   return invoice ?? null;

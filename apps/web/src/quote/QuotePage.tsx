@@ -1017,7 +1017,10 @@ function JobDone({
   const canPay = photos.length > 0 && booking.balancePence > 0 && Boolean(booking.balancePayUrl);
   return (
     <section aria-label="The finished work" className="hs-stack">
-      <h2>All done{view.customerFirstName ? `, ${view.customerFirstName}` : ''}</h2>
+      <h2>
+        {view.completion && view.completion.status !== 'passed' ? 'Work finished' : 'All done'}
+        {view.customerFirstName ? `, ${view.customerFirstName}` : ''}
+      </h2>
       {photos.length === 0 ? (
         <p>
           We are closing your job. Photos of the finished work come here first, and we will not ask you to pay
@@ -1045,17 +1048,22 @@ function JobDone({
           {view.completion.customerSigned ? (
             <p role="status">
               {view.completion.verdict === 'not_happy'
-                ? 'You asked Handy to look at it. Your invoice will follow once it is resolved.'
+                ? 'You asked Handy to look at it. Once it is put right, confirm the corrected work here.'
                 : 'You confirmed it. Handy is checking it. Your invoice will follow once it is done.'}
             </p>
           ) : (
+            <p>
+              Your handyman has signed off. Please confirm the completed work before we send your invoice.
+            </p>
+          )}
+          {/* A confirm already given is not asked for again; corrected work after a dispute is. */}
+          {!(view.completion.customerSigned && view.completion.verdict === 'happy') && (
+            <Button variant="hy" busy={signOff.isPending} onClick={() => signOff.mutate('happy')}>
+              I confirm the work is complete
+            </Button>
+          )}
+          {!(view.completion.customerSigned && view.completion.verdict === 'not_happy') && (
             <>
-              <p>
-                Your handyman has signed off. Please confirm the completed work before we send your invoice.
-              </p>
-              <Button variant="hy" busy={signOff.isPending} onClick={() => signOff.mutate('happy')}>
-                I confirm the work is complete
-              </Button>
               <label>
                 Something needs attention
                 <textarea
@@ -1071,9 +1079,9 @@ function JobDone({
               >
                 Ask Ben to help
               </Button>
-              {signOff.isError && <p role="alert">Your confirmation could not be recorded. Try again.</p>}
             </>
           )}
+          {signOff.isError && <p role="alert">Your confirmation could not be recorded. Try again.</p>}
         </div>
       )}
       {canPay && (
@@ -1087,7 +1095,7 @@ function JobDone({
           {view.business.whatsapp ? ' Message us if you have a question.' : ''}
         </p>
       )}
-      {booking.balancePence === 0 && <p>Nothing left to pay.</p>}
+      {booking.balancePence === 0 && <p>{view.landlord ? 'Paid in full.' : 'Nothing left to pay.'}</p>}
       {booking.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
       {thanks ? (
         <p role="status">{thanks}</p>

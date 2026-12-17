@@ -192,7 +192,7 @@ function RepairCard({ repair, whatsapp }: { repair: MyRepair; whatsapp: string |
 export function RepairRow({ repair }: { repair: MyRepair }) {
   const chip = chipOf(repair);
   const line =
-    repair.state === 'booked' && repair.booking?.day
+    repair.state === 'booked' && repair.signOff === 'none' && repair.booking?.day
       ? `Booked for ${visitDayWords(repair.booking.day)}`
       : repair.signOff === 'checking'
         ? 'You confirmed it, Handy is checking it'
