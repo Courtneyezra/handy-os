@@ -174,17 +174,17 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
       idempotencyKey: `test:task.created:${taskId}`,
       jobId,
     });
-    if (job.priced)
+    if (job.priced) {
+      const priced = job.priced;
+      const category = typeof priced === 'object' ? priced.category : priced === true ? undefined : priced;
       await priceTestJob(
         scope,
         jobId,
         job.minutes ?? 60,
-        ...(job.priced === true
-          ? ([undefined] as const)
-          : typeof job.priced === 'string'
-            ? ([job.priced] as const)
-            : ([job.priced.category, job.priced.subcategories] as const)),
+        category,
+        typeof priced === 'object' ? priced.subcategories : [],
       );
+    }
     return jobId;
   });
 }
