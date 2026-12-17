@@ -253,6 +253,8 @@ export async function agreePay(
      * replaced since), its gift and the route band it charged, and not to the quote as it stands now.
      */
     checkoutId?: string;
+    /** Agree exactly what `checkoutId` was paid for, whatever was accepted after it: a replay of that payment, not a placement. */
+    exactCheckout?: boolean;
     /** The acceptance this write follows (extra work's version, an option addition; a checkout's own id by default): his notice of it reads this write's change. */
     causeId?: string;
     /** What he held before the change when he has no row yet: the standing figure, so a first write is not counted as a raise from nothing. */
@@ -270,7 +272,10 @@ export async function agreePay(
   // Work the customer accepted after paying (extra work, options added after booking) is part of what a
   // lead placed later agrees to: the version she last accepted, never a desk edit or draft since, with the
   // paid checkout's band and gift.
-  const grown = paid && !input.quoteVersionId ? await acceptedAfterPaying(scope, paid.id, input.jobId) : null;
+  const grown =
+    paid && !input.quoteVersionId && !input.exactCheckout
+      ? await acceptedAfterPaying(scope, paid.id, input.jobId)
+      : null;
   const version = paid
     ? await loadQuoteVersion(scope, grown ?? paid.quoteVersionId)
     : input.quoteVersionId
@@ -542,7 +547,7 @@ export async function reconcileAgreedPay(
     .from(checkouts)
     .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.jobId, input.jobId)));
   const accepted = await scope.tx
-    .select({ type: events.type, subjectId: events.subjectId })
+    .select({ type: events.type, subjectId: events.subjectId, key: events.idempotencyKey })
     .from(events)
     .where(
       and(
@@ -577,7 +582,10 @@ export async function reconcileAgreedPay(
     .orderBy(asc(events.seq));
   // The newest acceptance is what his pay must end up as. When a row already answers it (a newer
   // build's writer, or an earlier pass), the older ones are superseded and nothing is repriced.
-  const causeOf = (event: { type: string; subjectId: string }) => event.subjectId;
+  // Options bought after booking all name the version, so each purchase is its own cause by its record's key:
+  // one purchase answered never marks another on the same version answered.
+  const causeOf = (event: { type: string; subjectId: string; key: string }) =>
+    event.type === 'quote.service_options_chosen' ? event.key : event.subjectId;
   const answered = new Set(
     (
       await scope.tx
@@ -601,8 +609,13 @@ export async function reconcileAgreedPay(
     const written = await agreePay(
       scope,
       event.type === 'checkout.paid'
-        ? { ...base, checkoutId: event.subjectId }
-        : { ...base, quoteVersionId: event.subjectId, causeId: event.subjectId, versionAsAccepted: true },
+        ? { ...base, checkoutId: event.subjectId, exactCheckout: true }
+        : {
+            ...base,
+            quoteVersionId: event.subjectId,
+            causeId: causeOf(event),
+            versionAsAccepted: true,
+          },
     );
     if (written?.written) last = written;
   }
