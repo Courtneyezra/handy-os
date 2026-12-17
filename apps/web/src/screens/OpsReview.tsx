@@ -187,7 +187,7 @@ export function OpsReview() {
     <div className="hs-stack hs-span">
       <PageTitle
         title="Review"
-        about={`The first ${sample.data.sample} threads the agents worked, plus the ongoing sample of SKU auto-sent quotes. Read them after the fact; nothing waits on you. To build the 100 reviewed cases a rare action needs, pull up more of that action below.`}
+        about={`The first ${sample.data.sample} threads the agents worked, plus the ongoing sample of SKU auto-sent quotes. Read them after the fact; nothing waits on you.`}
       />
       {threads.length ? (
         <Section title="Threads" count={threads.length} about={`${done} fully reviewed`}>

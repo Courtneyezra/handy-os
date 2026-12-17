@@ -200,11 +200,12 @@ const resolvedLevel = (
 };
 
 /**
- * An action pooling is open to: one the ladder enforces (it is named in `LAUNCH_AUTONOMY`, so its
- * level is read where it runs, which the logged outcomes such as `turn.*` and
- * `send_message.refused` are not), that starts at approve (the only level a lift to auto exists
- * from), and that is not the per-catalogue-item auto-send. The one rule the picker, the counts and
- * the command share. A new action that starts at approve joins by being named in `LAUNCH_AUTONOMY`.
+ * An action pooling is open to: one named in `LAUNCH_AUTONOMY` that starts at approve (the only
+ * level a lift to auto exists from) and is not the per-catalogue-item auto-send. Logged outcomes
+ * such as `turn.*` and `send_message.refused` are not named there, so they never pool. The one
+ * rule the picker, the counts and the command share. Being named is not itself enforcement: an
+ * approve-first action must also read its level through `autonomyLevel` where it runs, as the lead
+ * agent's tools and catalogue quoting do for theirs.
  */
 export const poolable = (action: string): boolean =>
   Object.hasOwn(LAUNCH_AUTONOMY, action) &&

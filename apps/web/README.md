@@ -313,8 +313,8 @@ tracker and the web form:
   rest are the founder's alone. All are listed under The business in the desk's Settings; on a computer
   a Builder tools row links them to each other.
   Review opens sampled threads so staff can record decision verdicts, tags and severity, and its
-  "Review more of one action" picker pulls up unreviewed named-category threads of an action open to
-  pooled promotion, to reach the 100 reviewed cases it needs. Autonomy
+  when an action is open to pooled promotion (none is today), a "Review more of one action" picker
+  appears and pulls up its unreviewed named-category threads, to reach the 100 reviewed cases it needs. Autonomy
   shows recorded levels, their source and the count toward promotion, with promotion and demotion
   controls for the founder.
   See [the desk guide](../../packages/desk/README.md#the-autonomy-ladder-and-bens-review)

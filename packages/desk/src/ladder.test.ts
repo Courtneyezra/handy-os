@@ -28,7 +28,7 @@ const minute = 60_000;
 let n = 0;
 
 // Stand-ins for actions a runtime caller reads at approve first: today none exists but catalogue
-// auto-send, which pools per item, so pooled promotion is exercised on named stand-ins.
+// auto-send, which is promoted per item, so pooled promotion is exercised on named stand-ins.
 const POOL_STAND_INS = [
   'pool_action',
   'pool_action_more',
