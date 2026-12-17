@@ -654,7 +654,7 @@ describe('the days a quote is priced for', () => {
   });
 
   it('names the handyman whose day it fills, once the packer is on', async () => {
-    const tiers = (await inBusiness((scope) => loadFlexConfig(scope))).tiers;
+    await strategy('full_days');
     const offered = (await days('pick_a_day')) as { date: string; handyman?: string }[];
     // Every day says whom it was priced for; Thursday's place beside Bea's Sherwood job is hers, the rest, with nobody working nearby, the nearest handyman's.
     expect(offered.every((day) => day.handyman === people.ann || day.handyman === people.bea)).toBe(true);
