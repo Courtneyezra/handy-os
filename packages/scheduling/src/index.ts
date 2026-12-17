@@ -254,6 +254,15 @@ export {
   type UkParts,
 } from './uk-time';
 export { distanceMiles, type LatLng } from './distance';
+export {
+  abilitiesOf,
+  answerAbility,
+  answeredAll,
+  coversNeeds,
+  loadAbilities,
+  type AbilityAnswer,
+  type AbilityAnswers,
+} from './abilities';
 export { JobNotFoundError, holdsNeededSkill, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
 export { priorityWithheldOn } from './priority';
 export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';

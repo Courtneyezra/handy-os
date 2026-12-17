@@ -18,9 +18,10 @@ import {
   type DeskHandymenView,
   type HandymanLoginState,
   type HandymanProfileGap,
+  type JobSubcategory,
 } from '@handy-os/contracts';
 import { profilePhotoUrls, sceneUrls, type ObjectStore } from '@handy-os/orchestration';
-import { standingWeek, type StandingWeek } from '@handy-os/scheduling';
+import { answeredAll, loadAbilities, standingWeek, type StandingWeek } from '@handy-os/scheduling';
 import { absoluteObjectUrl } from '../object-url';
 import { businessLines } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -157,6 +158,7 @@ export async function deskHandymen(
   const weeks = new Map<string, StandingWeek['state']>();
   for (const partyId of partyIds) weeks.set(partyId, (await standingWeek(scope, partyId, now)).state);
 
+  const answers = await loadAbilities(scope);
   const people = rows.map((row) => {
     const cis = latest.get(row.partyId);
     const login = logins.get(row.partyId)!;
@@ -214,7 +216,11 @@ export async function deskHandymen(
         taxProfile: withProfile.has(row.partyId),
         cis: !!cis,
         payoutRecipient: recipients.some((recipient) => recipient.partyId === row.partyId),
+        abilities: answeredAll(answers.get(row.partyId)),
       }),
+      abilityYes: [...(answers.get(row.partyId) ?? [])]
+        .filter(([, answer]) => answer === 'yes')
+        .map(([key]) => key as JobSubcategory),
     };
   });
   people.sort(
@@ -240,6 +246,7 @@ export function profileGaps(held: {
   taxProfile: boolean;
   cis: boolean;
   payoutRecipient: boolean;
+  abilities: boolean;
 }): HandymanProfileGap[] {
   const gaps: HandymanProfileGap[] = [];
   if (!held.photo) gaps.push('photo');
@@ -250,5 +257,6 @@ export function profileGaps(held: {
   if (!held.taxProfile) gaps.push('tax_profile');
   if (!held.cis) gaps.push('cis');
   if (!held.payoutRecipient) gaps.push('payout_recipient');
+  if (!held.abilities) gaps.push('abilities');
   return gaps;
 }

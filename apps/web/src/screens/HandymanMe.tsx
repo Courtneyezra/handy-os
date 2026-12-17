@@ -11,6 +11,20 @@ import { ukDayOf } from '../quote/format';
 import { weekGlance } from './WeekStrip';
 import { MyDiary } from './MyDiary';
 import { HandymanGasCard } from './HandymanGasCard';
+import { unansweredCount } from './HandymanAbilities';
+
+/** The way in to "What I can do", asking for the answers while any is missing. */
+function AbilitiesLink() {
+  const view = useRoute('handymanAbilities', undefined);
+  if (!view.data) return null;
+  const left = unansweredCount(view.data);
+  return (
+    <Link href="/what-i-can-do" className="hs-card hs-stack">
+      <b>What I can do</b>
+      <small>{left ? `Tell Handy what you can do: ${left} left to answer` : 'Your answers'}</small>
+    </Link>
+  );
+}
 
 /**
  * His pay at the top of Me (the founder, 24 Nov 2026): one wallet card holding three figures for this
@@ -72,6 +86,7 @@ export function HandymanMe({
         </button>
       </header>
       <PayCards />
+      <AbilitiesLink />
       {days && <MyDiary partyId={partyId} />}
       <HandymanGasCard />
     </div>

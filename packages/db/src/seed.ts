@@ -1952,6 +1952,22 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     });
     await record('email_log.kept', emailLogId, { source: 'webhook', unverified: false });
     await record('email_log.read', emailLogId, {});
+    // One answer to a sub-category: the seeded handyman's own yes.
+    const abilityId = randomUUID();
+    await tx.insert(s.handymanAbilities).values({
+      id: abilityId,
+      businessId,
+      partyId: parties.contractor,
+      subcategory: 'hang_pictures',
+      answer: 'yes',
+      answeredBy: 'handyman',
+    });
+    await record(
+      'handyman.ability_answered',
+      abilityId,
+      { partyId: parties.contractor, subcategory: 'hang_pictures', answer: 'yes', by: 'handyman' },
+      { partyId: parties.contractor },
+    );
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({
