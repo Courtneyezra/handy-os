@@ -286,7 +286,7 @@ describe('the founder’s untouched share, job by job', () => {
 
   // A chat that only its turns tied to the first job, whose second job is linked after the week: the
   // second job's first link must not move the first job's earlier take-over to it.
-  it('keeps a touch on the earlier job when the chat’s first recorded link comes after the week', async () => {
+  it('keeps a touch on the earlier job when the chat’s first recorded link and a move of its turn come after the week', async () => {
     const before = await figures();
     const first = await job('Replace a latch', { link: false });
     await complaintOnChat(first.conversationId, startPlus(60));
@@ -296,6 +296,10 @@ describe('the founder’s untouched share, job by job', () => {
       const second = await job('Replace a hasp', { chat: first, link: false });
       await withBusiness(t.db, seeded.first, (scope) =>
         linkConversationJob(scope, { conversationId: first.conversationId, jobId: second.jobId, by: TEST }),
+      );
+      // After the week the first job's own turn moves to the second job too.
+      await withBusiness(t.db, seeded.first, (scope) =>
+        attributeTurnToJob(scope, { turnId: first.turnId, jobId: second.jobId, by: TEST, selected: true }),
       );
     } finally {
       vi.setSystemTime(startPlus(300));

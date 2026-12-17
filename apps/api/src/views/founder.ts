@@ -277,16 +277,38 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
   const paid = [...cutoff.keys()];
   if (!paid.length) return { paid, untouched: [] as string[], touches };
 
-  // The jobs each conversation's turns and files name, for a touch that names no job.
-  const links = await scope.tx
-    .selectDistinct({ conversationId: schema.turns.conversationId, jobId: schema.turns.jobId })
-    .from(schema.turns)
-    .where(and(eq(schema.turns.businessId, scope.businessId), inArray(schema.turns.jobId, paid)));
+  // The chats of the paid jobs, from events that are never rewritten: a turn's attribution to a job
+  // (`turn.recorded` or `turn.job_attributed` naming it) and the chat's links. A turn moved to another
+  // job afterwards is one more attribution, so it never takes a closed week's touch away.
+  const attributionTypes = ['turn.recorded', 'turn.job_attributed'];
+  const paidTurns = await scope.tx
+    .selectDistinct({ turnId: events.subjectId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.type, attributionTypes),
+        inArray(events.jobId, paid),
+      ),
+    );
+  const turnChats = paidTurns.length
+    ? await scope.tx
+        .selectDistinct({ conversationId: schema.turns.conversationId })
+        .from(schema.turns)
+        .where(
+          and(
+            eq(schema.turns.businessId, scope.businessId),
+            inArray(
+              schema.turns.id,
+              paidTurns.map((row) => row.turnId),
+            ),
+          ),
+        )
+    : [];
   const fileLinks = await scope.tx
     .select({ conversationId: schema.caseFiles.conversationId, jobId: schema.caseFiles.jobId })
     .from(schema.caseFiles)
     .where(and(eq(schema.caseFiles.businessId, scope.businessId), inArray(schema.caseFiles.jobId, paid)));
-  // The chats of the paid jobs from the record of their links, so a turn moved off a job later does not lose its chat.
   const ownLinks = await scope.tx
     .selectDistinct({ conversationId: events.subjectId })
     .from(events)
@@ -298,8 +320,44 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
       ),
     );
   const conversationIds = [
-    ...new Set([...links, ...fileLinks, ...ownLinks].map((row) => row.conversationId)),
+    ...new Set([...turnChats, ...fileLinks, ...ownLinks].map((row) => row.conversationId)),
   ];
+  // Every job each of those chats' turns was attributed to, whether or not it was paid, in order.
+  const chatTurns = conversationIds.length
+    ? await scope.tx
+        .select({ id: schema.turns.id, conversationId: schema.turns.conversationId })
+        .from(schema.turns)
+        .where(
+          and(
+            eq(schema.turns.businessId, scope.businessId),
+            inArray(schema.turns.conversationId, conversationIds),
+          ),
+        )
+    : [];
+  const chatOfTurn = new Map(chatTurns.map((row) => [row.id, row.conversationId]));
+  const attributed = chatTurns.length
+    ? await scope.tx
+        .select({ turnId: events.subjectId, jobId: events.jobId, at: events.occurredAt })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            inArray(events.type, attributionTypes),
+            isNotNull(events.jobId),
+            inArray(
+              events.subjectId,
+              chatTurns.map((row) => row.id),
+            ),
+          ),
+        )
+        .orderBy(asc(events.occurredAt), asc(events.seq))
+    : [];
+  const attributions = new Map<string, { jobId: string; at: Date }[]>();
+  for (const row of attributed) {
+    const chat = chatOfTurn.get(row.turnId);
+    if (chat && row.jobId)
+      attributions.set(chat, [...(attributions.get(chat) ?? []), { jobId: row.jobId, at: row.at }]);
+  }
   // A conversation is on one job at a time and `conversation.job_linked` records each move, so the
   // job a touch belongs to is the one the chat was on when it happened, however it is linked today.
   const linked = conversationIds.length
@@ -322,22 +380,18 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
   const historyOf = new Map<string, { jobId: string; at: Date }[]>();
   for (const row of linked)
     historyOf.set(row.conversationId, [...(historyOf.get(row.conversationId) ?? []), row]);
-  // A chat that was never linked (it predates the link) is on the one job its turns and files name.
-  const unlinked = new Map<string, string>();
-  for (const row of [...links, ...fileLinks])
-    if (row.jobId && !historyOf.has(row.conversationId)) unlinked.set(row.conversationId, row.jobId);
-  const earlier = new Map<string, string[]>();
-  for (const row of [...links, ...fileLinks])
-    if (row.jobId) earlier.set(row.conversationId, [...(earlier.get(row.conversationId) ?? []), row.jobId]);
+  const fileJob = new Map<string, string>();
+  for (const row of fileLinks) if (row.jobId) fileJob.set(row.conversationId, row.jobId);
   const jobAtTime = (conversationId: string, at: Date): string | null => {
     const history = historyOf.get(conversationId);
-    if (!history?.length) return unlinked.get(conversationId) ?? null;
-    const known = history.filter((row) => row.at.getTime() <= at.getTime()).at(-1);
+    const known = history?.filter((row) => row.at.getTime() <= at.getTime()).at(-1);
     if (known) return known.jobId;
-    // Before the chat's first recorded link it was on the job its turns and files name, which a later
-    // job's first link must not take over.
-    const first = history[0]!.jobId;
-    return earlier.get(conversationId)?.find((jobId) => jobId !== first) ?? first;
+    // Before the chat's first recorded link (or with none) it was on the job its turns were attributed
+    // to, as of the touch, else the earliest they were: a later job's link or a turn moved afterwards
+    // takes nothing from the touch's own job.
+    const turned = attributions.get(conversationId);
+    const before = turned?.filter((row) => row.at.getTime() <= at.getTime()).at(-1);
+    return before?.jobId ?? turned?.[0]?.jobId ?? history?.[0]?.jobId ?? fileJob.get(conversationId) ?? null;
   };
 
   const record = await scope.tx

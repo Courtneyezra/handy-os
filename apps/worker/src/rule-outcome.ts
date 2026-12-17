@@ -15,6 +15,11 @@ const DID_NOTHING = new Set([
   'refused',
   'completion_held',
   'gave_up',
+  'gone',
+  'stepped_back',
+  'stale',
+  'not_sendable',
+  'no_app_origin',
 ]);
 
 export function ruleActed(result: unknown): boolean {

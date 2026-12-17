@@ -265,7 +265,7 @@ export function queueHandlers({
       retryInboundReceipt(db, { businessId: work.businessId }, work.payload.receiptId, { now: () => now }),
     'call.recording.store': async (work) => {
       if (!recordings) throw new Error('recording storage is not configured');
-      await storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);
+      return storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);
     },
     'call.summarise': async (work, now) => {
       if (!callSummaries) return 'skipped';
@@ -285,7 +285,7 @@ export function queueHandlers({
     'night_visit.tick': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, async (scope) => {
         await work.claim?.assertCurrent(scope);
-        await runNightTick(scope, work.payload, now);
+        return runNightTick(scope, work.payload, now);
       }),
     'night_visit.told': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
@@ -305,7 +305,7 @@ export function queueHandlers({
       lineNotice(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
     'call.ring': async (work, now) => {
       // With no voice provider nothing can ring, and ringWaitingCall makes the call a miss.
-      await ringWaitingCall(db, { businessId: work.businessId }, work.payload, {
+      return ringWaitingCall(db, { businessId: work.businessId }, work.payload, {
         publicBaseUrl: '',
         ...bridge,
         now: () => now,
@@ -917,9 +917,11 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
     'home_visit.late_notice': async (work, scope, at) => {
       const { visitId, day, fits } = work.payload;
       const by = systemActor('running_late');
-      if (!fits) await raiseLateVisit(scope, { visitId, day, why: 'no_fit', by, at });
-      await raiseLateVisit(scope, { visitId, day, why: 'untold', by, at });
-      return true;
+      const raised = [
+        ...(fits ? [] : [await raiseLateVisit(scope, { visitId, day, why: 'no_fit', by, at })]),
+        await raiseLateVisit(scope, { visitId, day, why: 'untold', by, at }),
+      ];
+      return raised.some(Boolean);
     },
   };
 }
