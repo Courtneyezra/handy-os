@@ -1615,6 +1615,34 @@ export async function draftQuote(
   });
 }
 
+/** Test fixture only: the date tiers a version offers, as the writer stores them (`flex_options`). */
+export async function setTestFlexOptions(
+  scope: BusinessScope,
+  versionId: string,
+  flexOptions: unknown,
+): Promise<void> {
+  refuseProductionHost('setting synthetic flex options');
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version) throw new QuoteVersionNotFoundError(versionId);
+  await scope.tx
+    .update(quoteVersions)
+    .set({ flexOptions })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await appendEvent(scope, {
+    type: 'quote.version_drafted',
+    actor: 'system:test',
+    subjectId: version.id,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      totalPence: version.totalPence,
+      depositPence: version.depositPence,
+    },
+    idempotencyKey: `test:flex-options:${version.id}:${randomUUID()}`,
+    jobId: version.jobId,
+  });
+}
+
 /** Install an invented historical pricing snapshot for charge-boundary regression fixtures. */
 export async function setTestQuotePricing(
   scope: BusinessScope,

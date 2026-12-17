@@ -433,7 +433,7 @@ export async function draftTestQuote(
 }
 
 /** Production-blocked fixture writer for historical charge-boundary snapshots. */
-export { setTestQuotePricing } from './price-writer';
+export { setTestFlexOptions, setTestQuotePricing } from './price-writer';
 
 /**
  * Makes the job one a person checks before its price goes: five separate jobs asked for, the
