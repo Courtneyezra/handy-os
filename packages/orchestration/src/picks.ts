@@ -2331,31 +2331,47 @@ export async function choosePicksAlerts(
 
   const day = ukDay(now);
   // Where the packer is on, its pick hears at once and everyone else after `allocation.head_start_minutes`.
-  const fits = packer
-    ? await packerFits(
-        scope,
-        input.jobId,
+  // Who can take this very claim: its fixed day and part of it, or the days the picker would offer each
+  // handyman (`pickableDays`: the soonest she can be told of, past the days she crossed out and the
+  // job's own hold, closed days he may open).
+  const claimFits = async (partyIds: string[], window: Parameters<typeof packerFits>[4]) =>
+    packerFits(scope, input.jobId, partyIds, now, window);
+  let fits: Awaited<ReturnType<typeof packerFits>> | null = null;
+  if (packer) {
+    const base = { persist: false, strategy: packer.strategy, minutes: claim.minutes };
+    if (claim.flexThrough) {
+      fits = new Map();
+      for (const handyman of candidates) {
+        const open = new Set(
+          (
+            await pickableDays(
+              scope,
+              {
+                jobId: input.jobId,
+                minutes: claim.minutes,
+                flexThrough: claim.flexThrough,
+                excludedDays: claim.excludedDays,
+              },
+              handyman.partyId,
+              now,
+              true,
+            )
+          ).map((offered) => offered.day),
+        );
+        const one = await claimFits([handyman.partyId], {
+          ...base,
+          from: day,
+          through: claim.flexThrough,
+          excluded: daysFrom(day, claim.flexThrough).filter((d) => !open.has(d)),
+        });
+        for (const [partyId, fit] of one) fits.set(partyId, fit);
+      }
+    } else
+      fits = await claimFits(
         candidates.map((h) => h.partyId),
-        now,
-        // Who can take this very claim: its fixed day and part of it, or any day she left open.
-        {
-          persist: false,
-          strategy: packer.strategy,
-          minutes: claim.minutes,
-          // A flexible claim is open to any weekday far enough off to tell her of, however she crossed
-          // the day out: the picker may open a closed day.
-          ...(claim.flexThrough
-            ? {
-                from: day,
-                through: claim.flexThrough,
-                excluded: daysFrom(day, claim.flexThrough).filter(
-                  (d) => isWeekend(d) || !inTimeToTell({ day: d, slot: 'am' }, now),
-                ),
-              }
-            : { onDay: claim.day, ...(claim.slot === 'full_day' ? {} : { slot: claim.slot }) }),
-        },
-      )
-    : null;
+        { ...base, onDay: claim.day, ...(claim.slot === 'full_day' ? {} : { slot: claim.slot }) },
+      );
+  }
   const packed = packer ? await packedOrder(scope, input.jobId, candidates, fits!, null, now, packer) : null;
   if (packed) {
     candidates = packed;

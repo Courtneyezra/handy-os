@@ -231,6 +231,47 @@ describe('the Feed alert', () => {
     expect(ourAlerts(await alerts(claim, true)).sort()).toEqual([people.bea, people.ann].sort());
   });
 
+  // Intent: plan card, first alert "to someone who can take it": a flexible claim's days are the ones the
+  // picker would offer, so a day the customer crossed out does not make a handyman the pick.
+  it('does not make a handyman the pick for a day the customer crossed out', async () => {
+    await strategy('full_days');
+    await setting('allocation.head_start_minutes', 10);
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    const claimId = randomUUID();
+    await inBusiness(async (scope) => {
+      await scope.tx.insert(schema.jobClaims).values({
+        id: claimId,
+        businessId: scope.businessId,
+        jobId,
+        status: 'open',
+        day: '2026-11-18',
+        slot: 'am',
+        minutes: 60,
+        flexThrough: '2026-11-20',
+        // She crossed out every weekday but Wednesday 18 November, Bea's good day (Thursday 12) with them.
+        excludedDays: [
+          '2026-11-11',
+          '2026-11-12',
+          '2026-11-13',
+          '2026-11-16',
+          '2026-11-17',
+          '2026-11-19',
+          '2026-11-20',
+        ],
+        openedAt: NOW,
+      });
+      await appendEvent(scope, {
+        type: 'job_claim.opened',
+        actor: BY,
+        subjectId: claimId,
+        payload: { jobId, urgent: false, status: 'open' },
+        idempotencyKey: `allocation-test:flex-alert:${claimId}`,
+      });
+    });
+    // Both handymen have only that Wednesday, empty, so the nearer, Ann, hears first.
+    expect(ourAlerts(await alerts({ jobId, claimId }))).toEqual([people.ann]);
+  });
+
   it('goes to everyone at once when the head start is 0', async () => {
     await strategy('full_days');
     await setting('allocation.head_start_minutes', 0);
