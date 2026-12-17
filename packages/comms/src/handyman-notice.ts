@@ -326,7 +326,7 @@ const PAY_CHANGE_WAIT_MS = 30 * 60 * 1000;
 
 /**
  * Where the pay change of the notice's extra work stands. `settled`: it is recorded, or his live agreement
- * already stands on the extra's version with no change recorded (taken as no change, though a row on that
+ * already stands on the extra's version with no change recorded (taken as no change, a fallback: a row on that
  * version does not prove this acceptance's own result), or the notice is not of extra work. `pending`: accepted a short while ago and not reached yet. `unresolved`: still not reached
  * after the wait; the notice is held for Ben rather than sent with no figure or a made-up zero.
  */
@@ -580,9 +580,10 @@ export async function notifyHandyman(
     if (!isSafeHandymanNotice(`${lead} ${rest}`)) return { skip: 'unsafe_notice' as const };
     if (notice.kind === 'work_changed' || notice.kind === 'extra_visit_booked') {
       // The acceptance's state is read before its change: catch-up that commits between the two reads is
-      // seen by the second, never missed. A missing change is not a zero: an acceptance an older build took
-      // and the catch-up has not reached is tried again (the queue retries a handler that throws), and one
-      // still unreached after the wait is held for Ben and tried again by the queue, never sent without its figure.
+      // seen by the second, never missed. A missing result is not proof of zero: an acceptance an older build
+      // took and no row reaches is tried again (the queue retries a handler that throws), and one still
+      // unreached after the wait is held for Ben and tried again by the queue. The one exception is a live
+      // agreement already on the extra's version (see payChangeState): the notice then goes out with no change.
       const state = await payChangeState(scope, notice, (deps.now ?? (() => new Date()))());
       if (state === 'pending') throw new Error(`the pay change of ${notice.subjectId} is not recorded yet`);
       const change = await recordedPayChange(scope, notice);
