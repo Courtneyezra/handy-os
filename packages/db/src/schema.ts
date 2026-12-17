@@ -2222,6 +2222,8 @@ export const portalAccounts = pgTable(
     /** The sha256 of the live private link, hex. Never the token itself. */
     linkTokenHash: text('link_token_hash'),
     linkExpiresAt: at('link_expires_at'),
+    /** When a link was last made, delivered or not: the hourly limit on asking counts attempts, not the link now held. */
+    linkIssuedAt: at('link_issued_at'),
     /** Set when they close the account; the row stays so the event record keeps its subject. */
     leftAt: at('left_at'),
     createdAt: createdAt(),

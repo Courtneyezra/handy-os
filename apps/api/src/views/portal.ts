@@ -8,22 +8,37 @@ import {
   invoicePdfPath,
   partyActor,
   quotePagePath,
+  type JobStage,
   type MyPortalView,
   type PortalJob,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { addressLine, customerDoorNotes } from '@handy-os/identity';
 import { invoicePdfTokenOfJob } from '@handy-os/money';
-import { invoiceOf, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
-import { findQuoteLinkForJob } from '@handy-os/quoting';
+import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { ukDay } from '@handy-os/scheduling';
-import { and, asc, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, isNull, notInArray } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
+import { customerVisit } from '../quote-page';
 
-const { bookings, documents, jobs, objectives, parties, payments, properties, senderIdentities } = schema;
+const {
+  bookings,
+  documents,
+  invoices,
+  jobs,
+  objectives,
+  parties,
+  payments,
+  properties,
+  quoteLinks,
+  quotes,
+  senderIdentities,
+} = schema;
 
 const BEFORE_PAYING = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
-const FINISHED = ['done', 'closed'];
+/** Finished jobs whose photos are signed on one read, newest first, and the photos of each: the page is read every half minute. */
+const PHOTO_JOBS = 12;
+const PHOTOS_PER_JOB = 6;
 /** Jobs that never became work: kept in history only when something was paid for them. */
 const CANCELLED = ['cancelled', 'not_serviceable'];
 
@@ -42,6 +57,13 @@ export async function portalHomeIds(scope: BusinessScope, partyId: string): Prom
         eq(jobs.customerPartyId, partyId),
         isNull(jobs.tenantPartyId),
         notInArray(jobs.stage, [...CANCELLED, ...BEFORE_PAYING]),
+        // Paid is a recorded payment, not a stage the job has reached.
+        exists(
+          scope.tx
+            .select({ one: payments.id })
+            .from(payments)
+            .where(and(eq(payments.businessId, jobs.businessId), eq(payments.jobId, jobs.id))),
+        ),
       ),
     );
   return rows.flatMap((row) => (row.propertyId ? [row.propertyId] : []));
@@ -54,6 +76,15 @@ export async function portalHome(
   propertyId: string,
 ): Promise<MyPortalView['homes'][number] | null> {
   if (!(await portalHomeIds(scope, partyId)).includes(propertyId)) return null;
+  return homeOf(scope, partyId, propertyId);
+}
+
+/** The home as read, for one already known to be eligible (the page lists them once). */
+async function homeOf(
+  scope: BusinessScope,
+  partyId: string,
+  propertyId: string,
+): Promise<MyPortalView['homes'][number] | null> {
   const [home] = await scope.tx
     .select({ address: properties.address, postcode: properties.postcode })
     .from(properties)
@@ -131,7 +162,9 @@ export async function myPortal(
         .where(
           and(
             eq(properties.businessId, scope.businessId),
-            inArray(properties.id, [...new Set(rows.flatMap(({ job }) => (job.propertyId ? [job.propertyId] : [])))]),
+            inArray(properties.id, [
+              ...new Set(rows.flatMap(({ job }) => (job.propertyId ? [job.propertyId] : []))),
+            ]),
           ),
         )
     : [];
@@ -165,7 +198,10 @@ export async function myPortal(
   const bookedOf = new Map<string, (typeof bookedRows)[number]>();
   for (const row of bookedRows) if (!bookedOf.has(row.jobId)) bookedOf.set(row.jobId, row);
 
-  const doneIds = rows.filter(({ job }) => FINISHED.includes(job.stage)).map(({ job }) => job.id);
+  // Finished as the job's own page says it: signed off by the handyman counts, not only a closed stage.
+  const isDone = (job: (typeof rows)[number]['job']) =>
+    !CANCELLED.includes(job.stage) && customerVisit(job.stage as JobStage, job.progressStep) === 'done';
+  const doneIds = rows.filter(({ job }) => isDone(job)).map(({ job }) => job.id);
   const finishedFiles = doneIds.length
     ? await scope.tx
         .select({
@@ -177,7 +213,7 @@ export async function myPortal(
         .where(
           and(
             eq(documents.businessId, scope.businessId),
-            inArray(documents.jobId, doneIds),
+            inArray(documents.jobId, doneIds.slice(0, PHOTO_JOBS)),
             eq(documents.kind, 'after'),
             isNull(documents.erasedAt),
           ),
@@ -185,17 +221,44 @@ export async function myPortal(
         .orderBy(asc(documents.createdAt), asc(documents.id))
     : [];
 
+  const linkRows = kept.length
+    ? await scope.tx
+        .select({ jobId: quotes.jobId, token: quoteLinks.token })
+        .from(quoteLinks)
+        .innerJoin(
+          quotes,
+          and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)),
+        )
+        .where(and(eq(quoteLinks.businessId, scope.businessId), inArray(quotes.jobId, kept)))
+        .orderBy(asc(quoteLinks.createdAt), asc(quoteLinks.id))
+    : [];
+  const tokenOf = new Map<string, string>();
+  for (const row of linkRows) if (row.jobId && !tokenOf.has(row.jobId)) tokenOf.set(row.jobId, row.token);
+  const invoiceRows = doneIds.length
+    ? await scope.tx
+        .select({
+          jobId: invoices.jobId,
+          number: invoices.number,
+          totalGrossPence: invoices.totalGrossPence,
+        })
+        .from(invoices)
+        .where(and(eq(invoices.businessId, scope.businessId), inArray(invoices.jobId, doneIds)))
+        .orderBy(desc(invoices.number))
+    : [];
+  const invoiceOf = new Map<string, (typeof invoiceRows)[number]>();
+  for (const row of invoiceRows) if (!invoiceOf.has(row.jobId)) invoiceOf.set(row.jobId, row);
+
   const list: PortalJob[] = [];
   for (const { job, title } of rows) {
-    const done = FINISHED.includes(job.stage);
+    const done = isDone(job);
     const cancelled = CANCELLED.includes(job.stage);
     const unpaid = BEFORE_PAYING.includes(job.stage);
     const booked = cancelled ? undefined : bookedOf.get(job.id);
-    const link = await findQuoteLinkForJob(scope, job.id);
-    const invoice = done ? await invoiceOf(scope, job.id) : null;
+    const token = tokenOf.get(job.id);
+    const invoice = done ? (invoiceOf.get(job.id) ?? null) : null;
     const invoiceToken = invoice ? await invoicePdfTokenOfJob(scope, job.id) : null;
     const photos: PortalJob['photos'] = [];
-    for (const file of finishedFiles.filter((f) => f.jobId === job.id)) {
+    for (const file of finishedFiles.filter((f) => f.jobId === job.id).slice(0, PHOTOS_PER_JOB)) {
       const signed = await signDocumentRead(store, {
         storageKey: file.storageKey,
         durability: file.durability as 'stored' | 'local_only',
@@ -210,7 +273,7 @@ export async function myPortal(
       day: booked?.day ?? null,
       handyman: booked?.handyman.split(' ')[0] ?? null,
       paidPence: paidOf.get(job.id) ?? 0,
-      quotePath: link ? quotePagePath(link.token) : null,
+      quotePath: token ? quotePagePath(token) : null,
       invoice: invoice
         ? {
             number: invoice.number,
@@ -226,12 +289,12 @@ export async function myPortal(
   // The next visit is the soonest booked day that has not passed; a paid job with no day yet comes after.
   const today = ukDay(now);
   const upcoming = list
-    .filter((job) => job.state === 'booked' && (job.day === null || job.day >= today))
+    .filter((job) => job.state === 'booked' && (job.day === null ? job.paidPence > 0 : job.day >= today))
     .sort((a, b) => (a.day ?? '9999').localeCompare(b.day ?? '9999'))[0];
 
   const homes: MyPortalView['homes'] = [];
   for (const propertyId of await portalHomeIds(scope, partyId)) {
-    const home = await portalHome(scope, partyId, propertyId);
+    const home = await homeOf(scope, partyId, propertyId);
     if (home) homes.push(home);
   }
 

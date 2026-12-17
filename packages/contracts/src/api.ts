@@ -3070,8 +3070,13 @@ export const QuotePageView = z.object({
   portal: z
     .object({
       state: z.enum(['offer', 'kept']),
-      /** Only on the answer to the tap: false when the text could not be sent and the link was not kept. */
-      texted: z.boolean().optional(),
+      /**
+       * Only on the answer to the tap. `sent`: the gate confirmed the text. `unconfirmed`: it was handed on
+       * or its outcome is not known, and the link stays. `failed`: it did not go, and the link was not kept.
+       */
+      delivery: z.enum(['sent', 'unconfirmed', 'failed']).optional(),
+      /** Only on the answer to the tap that opened the account: counted once, whatever became of the text. */
+      joined: z.boolean().optional(),
     })
     .optional(),
   serviceAddress: z

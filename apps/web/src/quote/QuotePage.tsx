@@ -615,7 +615,8 @@ function Accepted({
           quote={quote}
           booking={{ ...booking, slot: booking.slot }}
           client={client}
-          prompts={!addressStep}
+          // Undefined: no router drew them. A router's null means its sheet holds them.
+          prompts={addressStep === undefined}
         />
         {view.dateChangeFeePence !== undefined && (
           <ChangeDate view={view} client={client} onChanged={onChanged} />

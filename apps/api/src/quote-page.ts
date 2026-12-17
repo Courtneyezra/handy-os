@@ -1298,7 +1298,7 @@ async function trustOnPage(scope: BusinessScope, now: Date): Promise<QuotePageVi
 }
 
 /** Booked, on the way, arrived, or done, from the job's stage and the handyman's last tap. */
-function customerVisit(stage: JobStage, step: ProgressStep | null): CustomerVisit {
+export function customerVisit(stage: JobStage, step: ProgressStep | null): CustomerVisit {
   if (stage === 'done' || stage === 'closed' || step === 'complete') return 'done';
   if (step === 'arrived') return 'arrived';
   if (step === 'on_my_way' || stage === 'in_progress' || stage === 'verifying') return 'on_the_way';
@@ -3988,13 +3988,20 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
 
   /**
    * The paying homeowner keeps the job in Your homes: the account is made, and a private link goes to
-   * the number the job was booked with, through the one outbound gate. Asking again sends nothing.
+   * the number the job was booked with, through the one outbound gate. Asking again while the link still opens
+   * sends nothing; with no link that opens, it makes the next one without a second join.
    * The answer is the page.
    */
   async function keepInPortal(token: string): Promise<Response> {
     const businessId = businessOfQuoteLinkToken(token);
     const now = clock();
-    type Made = { accountId: string; issuedHash: string; partyId: string; url: string | null };
+    type Made = {
+      accountId: string;
+      issuedHash: string;
+      partyId: string;
+      url: string | null;
+      joined: boolean;
+    };
     const kept = await inBusinessOf(
       token,
       async (scope): Promise<{ refused: QuotePortalRefusal } | { made: Made | null } | null> => {
@@ -4011,6 +4018,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           if (!made.link) return { made: null };
           return {
             made: {
+              joined: made.joined,
               accountId: made.accountId,
               issuedHash: made.link.issuedHash,
               partyId: made.partyId,
@@ -4026,11 +4034,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (!kept || !businessId) return json(404, NOT_FOUND, cors);
     if ('refused' in kept) return json(409, { error: kept.refused }, cors);
 
-    // The page says a text went out only when the gate says it did; otherwise the link is dropped, so
-    // asking for one by number is not held back by a link nobody received.
-    let texted: boolean | null = null;
+    // The page says a text went out only when the gate confirms it. Handed on or unknown, the link stays
+    // and the page says so; a text that did not go drops the link, so asking by number is not held back
+    // by a link nobody received (the hourly limit still counts the attempt).
+    let delivery: 'sent' | 'unconfirmed' | 'failed' | null = null;
     if (kept.made) {
-      let sent = false;
+      let outcome: 'sent' | 'unconfirmed' | 'failed' = 'failed';
       try {
         if (kept.made.url && deps.notices) {
           const result = await sendLandlordLink(
@@ -4039,13 +4048,18 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             { partyId: kept.made.partyId, url: kept.made.url, homeowner: true },
             { ...deps.notices, whatsappInWindow: true },
           );
-          sent = result.outcome === 'sent' || result.outcome === 'pending' || result.outcome === 'unknown';
+          outcome =
+            result.outcome === 'sent'
+              ? 'sent'
+              : result.outcome === 'pending' || result.outcome === 'unknown'
+                ? 'unconfirmed'
+                : 'failed';
         }
       } catch (error) {
         deps.onError?.(error, 'quotes/portal');
       }
-      texted = sent;
-      if (!sent)
+      delivery = outcome;
+      if (outcome === 'failed')
         await withBusiness(deps.db, { businessId }, (scope) =>
           restorePortalLink(scope, {
             accountId: kept.made!.accountId,
@@ -4055,9 +4069,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         );
     }
     const page = await view(token, false);
-    if (texted === null || !page.ok) return page;
-    const body = (await page.json()) as { portal?: { state: string; texted?: boolean } };
-    return json(200, { ...body, portal: { ...(body.portal ?? { state: 'kept' }), texted } }, cors);
+    if (!page.ok) return page;
+    const body = (await page.json()) as { portal?: { state: string } };
+    // A tap that found a link already made, as another tap may be sending it, cannot say it arrived.
+    const shown = delivery ?? 'unconfirmed';
+    return json(
+      200,
+      {
+        ...body,
+        portal: {
+          ...(body.portal ?? { state: 'kept' }),
+          delivery: shown,
+          ...(kept.made?.joined ? { joined: true } : {}),
+        },
+      },
+      cors,
+    );
   }
 
   async function refresh(token: string): Promise<Response> {

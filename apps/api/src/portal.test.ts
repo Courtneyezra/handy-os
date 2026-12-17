@@ -31,6 +31,7 @@ import {
   addIdentifier,
   addLandlord,
   createStubAuthProvider,
+  issueLandlordLink,
   loadPrincipal,
   setAccessNotes,
 } from '@handy-os/identity';
@@ -66,6 +67,7 @@ const HER_WORDS = { accessNotes: 'Side gate is open', parkingNotes: 'Park on the
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 let reset: () => Promise<void>;
+let store: ReturnType<typeof memoryObjectStore>;
 let providers: FakeProviders;
 let payments: FakePaymentProvider;
 let app: ReturnType<typeof createApp>;
@@ -81,6 +83,7 @@ afterAll(() => t.close());
 beforeEach(async () => {
   await reset();
   clock = NOW;
+  store = memoryObjectStore();
   providers = createFakeProviders();
   payments = createFakePaymentProvider({ now: () => clock });
   app = createApp({
@@ -90,7 +93,7 @@ beforeEach(async () => {
       clerkWebhookSigningSecret: null,
       provider: createStubAuthProvider({}),
     },
-    photos: memoryObjectStore(),
+    photos: store,
     providers,
     delivery: { providers, publicSiteOrigin: WEB },
     notices: { providers, now: () => clock },
@@ -174,7 +177,11 @@ describe('keeping a paid job from the booked page', () => {
     expect((await page(token)).portal).toEqual({ state: 'offer' });
     const kept = await post(quotePath('portal', token));
     expect(kept.status).toBe(200);
-    expect(QuotePageView.parse(await kept.json()).portal).toEqual({ state: 'kept', texted: true });
+    expect(QuotePageView.parse(await kept.json()).portal).toEqual({
+      state: 'kept',
+      delivery: 'sent',
+      joined: true,
+    });
     expect((await page(token)).portal).toEqual({ state: 'kept' });
 
     const texts = sentToHer();
@@ -337,13 +344,18 @@ describe('leaving', () => {
 });
 
 /** A job of the seeded customer at a home of its own, at the stage given. */
-async function jobAtAnotherHome(stage: 'accepted' | 'quoted' | 'cancelled', tenant = false) {
+async function jobAtAnotherHome(
+  stage: 'accepted' | 'quoted' | 'cancelled',
+  tenant = false,
+  customerParty = seeded.first.parties.customer,
+  paid = false,
+) {
   return withBusiness(t.db, seeded.first, async (scope) => {
     const by = systemActor('portal-test');
     const propertyId = randomUUID();
     const objectiveId = randomUUID();
     const jobId = randomUUID();
-    const customer = seeded.first.parties.customer;
+    const customer = customerParty;
     await scope.tx.insert(schema.properties).values({
       id: propertyId,
       businessId: scope.businessId,
@@ -412,19 +424,41 @@ describe('delivery of the private link', () => {
     expect(texts.map((message) => message.channel)).toEqual(['sms']);
   });
 
-  it('says so, and keeps nothing, when the text did not go; the next tap makes the link', async () => {
+  it('says so, and keeps nothing, when the text did not go; the next tap makes the link without a second join', async () => {
     const { token } = await quoted();
     await pay(token);
     clock = new Date(NOW.getTime() + 120 * 24 * HOUR);
     providers.messaging.failNext('sms', await customerPhone(), null);
     const failed = QuotePageView.parse(await (await post(quotePath('portal', token))).json());
-    expect(failed.portal).toEqual({ state: 'offer', texted: false });
+    // The account is opened (counted once) but nothing was delivered, so no link is kept.
+    expect(failed.portal).toEqual({ state: 'offer', delivery: 'failed', joined: true });
     expect((await page(token)).portal).toEqual({ state: 'offer' });
-    const [account] = await t.admin(
-      `select link_token_hash from portal_accounts where business_id = $1 and party_id = $2`,
-      [seeded.first.businessId, seeded.first.parties.customer],
+    const hash = () =>
+      t.admin<{ link_token_hash: string | null }>(
+        `select link_token_hash from portal_accounts where business_id = $1 and party_id = $2`,
+        [seeded.first.businessId, seeded.first.parties.customer],
+      );
+    expect((await hash())[0]!.link_token_hash).toBeNull();
+
+    providers.messaging.recover('sms', await customerPhone());
+    const again = QuotePageView.parse(await (await post(quotePath('portal', token))).json());
+    expect(again.portal).toEqual({ state: 'kept', delivery: 'sent' });
+    expect((await hash())[0]!.link_token_hash).not.toBeNull();
+    const joins = await t.admin(
+      `select 1 from events where business_id = $1 and type = 'portal.joined' and idempotency_key not like 'seed:%'`,
+      [seeded.first.businessId],
     );
-    expect(account!.link_token_hash).toBeNull();
+    expect(joins).toHaveLength(1);
+  });
+
+  it('keeps the link and says it is not confirmed when the gate has only handed the text on', async () => {
+    const { token } = await quoted();
+    await pay(token);
+    providers.messaging.failNext('whatsapp', await customerPhone(), 'timeout');
+    const answered = QuotePageView.parse(await (await post(quotePath('portal', token))).json());
+    expect(answered.portal?.state).toBe('kept');
+    expect(answered.portal?.delivery).not.toBe('failed');
+    expect((await page(token)).portal).toEqual({ state: 'kept' });
   });
 
   it('sends a recovery link only to the number it was asked from', async () => {
@@ -457,6 +491,11 @@ describe('delivery of the private link', () => {
     }
     await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
     await Promise.all(sending);
+    // The attempt used up the hour: asking again at once makes no new link and tries no send.
+    const tried = providers.messaging.sent.length;
+    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
+    await Promise.all(sending);
+    expect(providers.messaging.sent).toHaveLength(tried);
     expect((await post(LANDLORD_SESSION_API_PATH, { token: link })).status).toBe(200);
     expect((await getWith(API_ROUTES.myPortal.path, cookie)).status).toBe(200);
     const restored = await t.admin(
@@ -548,5 +587,133 @@ describe('the standard half of the tailoring test', () => {
     expect(view).not.toHaveProperty('portal');
     expect(view).not.toHaveProperty('access');
     expect((await post(quotePath('portal', token))).status).toBe(409);
+    expect((await post(quotePath('access', token), HER_WORDS)).status).toBe(409);
+    const row = await t.admin(`select access_notes from properties where business_id = $1 and id = $2`, [
+      seeded.first.businessId,
+      seeded.first.propertyId,
+    ]);
+    expect(row[0]!.access_notes).toBeNull();
+  });
+});
+
+describe('who may read and change what', () => {
+  it('lets a homeowner change only a home they have paid for, not one that merely reached a booked stage', async () => {
+    const { cookie } = await keptAndOpened();
+    const reached = await jobAtAnotherHome('accepted');
+    expect((await myPage(cookie)).homes.map((home) => home.propertyId)).not.toContain(reached.propertyId);
+    const url = API_ROUTES.myPortalAccess.path.replace(':propertyId', reached.propertyId);
+    expect((await post(url, HER_WORDS, { cookie })).status).toBe(404);
+  });
+
+  it('shows one customer nothing of another customer of the same business', async () => {
+    const { cookie } = await keptAndOpened();
+    const theirs = await jobAtAnotherHome('accepted', false, seeded.first.parties.operator);
+    const mine = await myPage(cookie);
+    expect(mine.jobs.map((job) => job.jobId)).not.toContain(theirs.jobId);
+    expect(mine.homes.map((home) => home.propertyId)).not.toContain(theirs.propertyId);
+    const url = API_ROUTES.myPortalAccess.path.replace(':propertyId', theirs.propertyId);
+    expect((await post(url, HER_WORDS, { cookie })).status).toBe(404);
+  });
+
+  it('keeps a landlord’s session out of the homeowner’s routes, and the homeowner’s out of the landlord’s', async () => {
+    const { cookie: homeowner } = await keptAndOpened();
+    const landlord = await withBusiness(t.db, seeded.first, async (scope) => {
+      const added = await addLandlord(scope, {
+        name: 'Pat Landlord',
+        phone: '+447700900871',
+        kind: 'landlord',
+        by: OFFICE,
+        createdFrom: 'staff',
+      });
+      return issueLandlordLink(scope, { landlordId: added.landlordId, by: OFFICE, now: NOW });
+    });
+    const { cookie } = await opened(landlord.token);
+    const one = API_ROUTES.myPortalAccess.path.replace(':propertyId', seeded.first.propertyId);
+    expect((await getWith(API_ROUTES.myPortal.path, cookie)).status).toBe(403);
+    expect((await post(one, HER_WORDS, { cookie })).status).toBe(403);
+    expect((await post(API_ROUTES.myPortalLeave.path, {}, { cookie })).status).toBe(403);
+    expect((await getWith(API_ROUTES.myLandlord.path, homeowner)).status).toBe(403);
+  });
+});
+
+describe('the booked page’s own getting-in write', () => {
+  it('saves the words on the home for the handyman’s sheet and never over the office’s', async () => {
+    const { token, handyman, jobId } = await quoted().then(async (job) => (await pay(job.token), job));
+    const saved = await post(quotePath('access', token), HER_WORDS);
+    expect(saved.status).toBe(200);
+    const sheet = await withBusiness(t.db, seeded.first, async (scope) =>
+      jobSheet(scope, (await loadPrincipal(scope, handyman))!, jobId, NOW),
+    );
+    expect(sheet!.visit).toMatchObject(HER_WORDS);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setAccessNotes(scope, {
+        propertyId: seeded.first.propertyId,
+        accessNotes: 'Alarm code with the office.',
+        parkingNotes: '',
+        by: OFFICE,
+      }),
+    );
+    expect((await post(quotePath('access', token), HER_WORDS)).status).toBe(409);
+    expect((await page(token)).access).toBeUndefined();
+  });
+});
+
+describe('a homeowner with more than one job', () => {
+  it('keeps every paid job in history: one cancelled, one finished with its invoice and photo, one still to come', async () => {
+    const first = await keptAndOpened();
+    const second = await quoted();
+    await pay(second.token);
+    const stage = (jobId: string, from: string, to: string) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx
+          .update(schema.jobs)
+          .set({ stage: to as 'done' })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: OFFICE,
+          subjectId: jobId,
+          payload: { from, to },
+          idempotencyKey: `job.stage_changed:${jobId}:${to}`,
+          jobId,
+        });
+      });
+    await stage(second.jobId, 'accepted', 'cancelled');
+    await stage(first.jobId, 'accepted', 'done');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const photoId = randomUUID();
+      await store.put(`${scope.businessId}/portal/${photoId}.jpg`, Uint8Array.from([1, 2, 3]), 'image/jpeg');
+      await scope.tx.insert(schema.documents).values({
+        id: photoId,
+        businessId: scope.businessId,
+        kind: 'after',
+        storageKey: `${scope.businessId}/portal/${photoId}.jpg`,
+        durability: 'local_only',
+        retentionClass: 'job_record',
+        jobId: first.jobId,
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: OFFICE,
+        subjectId: photoId,
+        payload: { kind: 'after' },
+        idempotencyKey: `document.recorded:${photoId}`,
+        jobId: first.jobId,
+      });
+    });
+    const [invoice] = await t.admin<{ number: number; total_gross_pence: number }>(
+      `select number, total_gross_pence from invoices where business_id = $1 and job_id = $2`,
+      [seeded.first.businessId, first.jobId],
+    );
+    expect(invoice).toBeDefined();
+    const history = await myPage(first.cookie);
+    const byJob = new Map(history.jobs.map((job) => [job.jobId, job]));
+    expect(byJob.get(second.jobId)).toMatchObject({ state: 'cancelled', day: null });
+    expect(byJob.get(first.jobId)).toMatchObject({
+      state: 'done',
+      invoice: { number: invoice!.number, totalPence: invoice!.total_gross_pence },
+    });
+    expect(byJob.get(first.jobId)!.photos).toHaveLength(1);
+    expect(history.next).toBeNull();
   });
 });

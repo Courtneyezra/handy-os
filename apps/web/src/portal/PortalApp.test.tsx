@@ -5,13 +5,16 @@
  * opens their own chat with the job named; they may leave. Invented people, Ofcom drama numbers.
  */
 import { API_ROUTES, LANDLORD_SESSION_API_PATH, type MyPortalView } from '@handy-os/contracts';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Router } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
 import { answer, fakeApi, refusal, type Answers } from '../test/harness';
+import * as analytics from '../analytics/analytics';
 import { LandlordApp } from '../landlord/LandlordApp';
+
+afterEach(() => vi.restoreAllMocks());
 
 const TOKEN = 'A'.repeat(22) + 'b'.repeat(22);
 const JOB = '00000000-0000-4000-8000-000000000951';
@@ -144,5 +147,16 @@ describe('a homeowner’s private link', () => {
     expect(await screen.findByRole('textbox', { name: 'Getting in' })).toHaveValue('Key safe by the porch');
     expect(screen.getByRole('textbox', { name: 'Parking' })).toHaveValue('Front drive');
     expect(calls.filter((call) => call.path === API_ROUTES.myPortal.path)).toHaveLength(reads);
+  });
+
+  it('counts a visit once the page has opened, and not when the read is refused', async () => {
+    const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
+    open(`/landlord/${TOKEN}`, refusedPortal());
+    expect(await screen.findByText('Your private page has closed')).toBeInTheDocument();
+    expect(counted).not.toHaveBeenCalled();
+    cleanup();
+    open(`/landlord/${TOKEN}`);
+    expect(await screen.findByRole('heading', { name: 'Hello Marguerite' })).toBeInTheDocument();
+    expect(counted.mock.calls).toEqual([['portal_visit']]);
   });
 });

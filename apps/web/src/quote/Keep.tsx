@@ -27,12 +27,15 @@ export function KeepJob({
   client: QuoteClient;
   onSaved?: () => void;
 }) {
-  const [state, setState] = useState(view.portal?.state);
+  const current = view.portal?.state;
+  const [state, setState] = useState(current);
+  const [delivery, setDelivery] = useState<'sent' | 'unconfirmed'>('sent');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const heading = useId();
-  const standing = view.portal?.state ?? state;
-  if (view.state !== 'accepted' || !client.keepInPortal || !standing) return null;
+  // The page's own word wins whenever it changes; the tap's answer holds only until the page is read again.
+  useEffect(() => setState(current), [current]);
+  if (view.state !== 'accepted' || !client.keepInPortal || !current) return null;
 
   const keep = async () => {
     if (busy) return;
@@ -40,14 +43,14 @@ export function KeepJob({
     setProblem(null);
     try {
       const page = await client.keepInPortal!();
-      if (page.portal?.texted === false) {
-        // The account was not kept: no text went, so the tap can be pressed again.
+      // The account is counted when it opens, whatever became of the text; a repeat tap changes nothing.
+      if (page.portal?.joined) trackPortal('portal_joined');
+      if (page.portal?.delivery === 'failed') {
         setProblem(COULD_NOT_TEXT);
         return;
       }
+      setDelivery(page.portal?.delivery === 'sent' ? 'sent' : 'unconfirmed');
       setState(page.portal?.state ?? 'kept');
-      // Only the tap that made the account is counted; a repeat tap changes nothing.
-      if (page.portal?.texted) trackPortal('portal_joined');
       onSaved?.();
     } catch {
       setProblem(COULD_NOT_KEEP);
@@ -56,14 +59,17 @@ export function KeepJob({
     }
   };
 
-  const kept = state === 'kept' || standing === 'kept';
+  const kept = state === 'kept';
+
   return (
     <section className="kp" aria-labelledby={heading}>
       <h2 id={heading}>{kept ? 'Kept in Your homes' : 'Keep this job in Your homes'}</h2>
       {kept ? (
         <p role="status">
-          We have texted a private link to the number you booked with. It works for 30 days, and you can ask
-          for a new one by number any time.
+          {delivery === 'sent'
+            ? 'We have texted a private link to the number you booked with.'
+            : 'We are sending a private link to the number you booked with. If it has not arrived in a few minutes, ask for a new one by number.'}{' '}
+          It works for 30 days, and you can ask for a new one by number any time.
         </p>
       ) : (
         <>

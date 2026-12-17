@@ -21,6 +21,7 @@ import { addLandlord, LANDLORD_LINK_DAYS } from './homes';
 import { partyForTypedPhone } from './parties';
 import {
   keepJobInPortal,
+  issuePortalLink,
   issuePortalLinkUnlessRecent,
   leavePortal,
   portalAccountOfParty,
@@ -345,6 +346,59 @@ describe('the getting-in words on a home', () => {
       });
       expect(await clearDoorNotesWrittenBy(scope, { propertyId, authors: [customer], by })).toBe(false);
       expect(await customerDoorNotes(scope, { propertyId, customer })).toBeNull();
+    });
+  });
+});
+
+describe('asking for a link again', () => {
+  it('counts the attempt, not the link held: a link put back after a failed send still waits out the hour', async () => {
+    await withBusiness(t.db, first, async (scope) => {
+      const { partyId, jobId } = await aJob(scope, '780');
+      const one = await keepJobInPortal(scope, { jobId, by: partyActor(partyId), now: NOW });
+      const later = new Date(NOW.getTime() + 2 * 3_600_000);
+      const next = await issuePortalLinkUnlessRecent(scope, {
+        accountId: one.accountId,
+        by,
+        now: later,
+        minAgeMs: 3_600_000,
+      });
+      await restorePortalLink(scope, { accountId: one.accountId, replaced: next!.replaced, by });
+      const soon = new Date(later.getTime() + 60_000);
+      expect(
+        await issuePortalLinkUnlessRecent(scope, {
+          accountId: one.accountId,
+          by,
+          now: soon,
+          minAgeMs: 3_600_000,
+        }),
+      ).toBeNull();
+      const afterAnHour = new Date(later.getTime() + 3_600_000);
+      expect(
+        await issuePortalLinkUnlessRecent(scope, {
+          accountId: one.accountId,
+          by,
+          now: afterAnHour,
+          minAgeMs: 3_600_000,
+        }),
+      ).not.toBeNull();
+    });
+  });
+
+  it('puts nothing back when a newer link has since replaced the one that failed', async () => {
+    await withBusiness(t.db, first, async (scope) => {
+      const { partyId, jobId } = await aJob(scope, '781');
+      const one = await keepJobInPortal(scope, { jobId, by: partyActor(partyId), now: NOW });
+      const later = new Date(NOW.getTime() + 2 * 3_600_000);
+      const failed = await issuePortalLinkUnlessRecent(scope, {
+        accountId: one.accountId,
+        by,
+        now: later,
+        minAgeMs: 3_600_000,
+      });
+      const newer = await issuePortalLink(scope, { accountId: one.accountId, by, now: later });
+      await restorePortalLink(scope, { accountId: one.accountId, replaced: failed!.replaced, by });
+      expect(await portalOfLink(scope, newer.token, later)).not.toBeNull();
+      expect(await portalOfLink(scope, one.link!.token, later)).toBeNull();
     });
   });
 });

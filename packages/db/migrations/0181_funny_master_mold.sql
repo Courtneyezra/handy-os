@@ -1,0 +1,1 @@
+ALTER TABLE "portal_accounts" ADD COLUMN "link_issued_at" timestamp with time zone;

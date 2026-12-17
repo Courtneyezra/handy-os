@@ -56,7 +56,13 @@ export async function portalAccountOfParty(
 export async function keepJobInPortal(
   scope: BusinessScope,
   input: { jobId: string; by: Actor; now?: Date },
-): Promise<{ partyId: string; accountId: string; link: { token: string; expiresAt: Date; issuedHash: string } | null }> {
+): Promise<{
+  partyId: string;
+  accountId: string;
+  /** True only for the tap that opened the account (or reopened a closed one), not for a link made again. */
+  joined: boolean;
+  link: { token: string; expiresAt: Date; issuedHash: string } | null;
+}> {
   const [job] = await scope.tx
     .select({
       customerPartyId: jobs.customerPartyId,
@@ -92,11 +98,12 @@ export async function keepJobInPortal(
     // or a link run out) it makes the next one, without recording a second join.
     const at = input.now ?? new Date();
     if (held.linkTokenHash && held.linkExpiresAt && held.linkExpiresAt > at)
-      return { partyId, accountId: held.id, link: null };
+      return { partyId, accountId: held.id, joined: false, link: null };
     const again = await issuePortalLink(scope, { accountId: held.id, by: input.by, now: at });
     return {
       partyId,
       accountId: held.id,
+      joined: false,
       link: { token: again.token, expiresAt: again.expiresAt, issuedHash: hashLinkToken(again.token) },
     };
   }
@@ -122,7 +129,7 @@ export async function keepJobInPortal(
       .returning({ id: portalAccounts.id });
     if (!made) {
       const other = await portalAccountOfParty(scope, partyId);
-      return { partyId, accountId: other!.id, link: null };
+      return { partyId, accountId: other!.id, joined: false, link: null };
     }
     accountId = made.id;
   }
@@ -141,7 +148,12 @@ export async function keepJobInPortal(
     by: input.by,
     ...(input.now ? { now: input.now } : {}),
   });
-  return { partyId, accountId: accountId!, link: { token: link.token, expiresAt: link.expiresAt, issuedHash: hashLinkToken(link.token) } };
+  return {
+    partyId,
+    accountId: accountId!,
+    joined: true,
+    link: { token: link.token, expiresAt: link.expiresAt, issuedHash: hashLinkToken(link.token) },
+  };
 }
 
 /** A new private link for the account. The one before it stops opening. */
@@ -159,7 +171,7 @@ export async function issuePortalLink(
   const linkTokenHash = hashLinkToken(token);
   await scope.tx
     .update(portalAccounts)
-    .set({ linkTokenHash, linkExpiresAt: expiresAt })
+    .set({ linkTokenHash, linkExpiresAt: expiresAt, linkIssuedAt: input.now ?? new Date() })
     .where(and(own(scope), eq(portalAccounts.id, account.id)));
   await appendEvent(scope, {
     type: 'portal.link_issued',
@@ -181,12 +193,16 @@ export async function issuePortalLinkUnlessRecent(
   input: { accountId: string; by: Actor; now: Date; minAgeMs: number },
 ) {
   const [row] = await scope.tx
-    .select({ expiresAt: portalAccounts.linkExpiresAt, hash: portalAccounts.linkTokenHash })
+    .select({
+      expiresAt: portalAccounts.linkExpiresAt,
+      hash: portalAccounts.linkTokenHash,
+      issuedAt: portalAccounts.linkIssuedAt,
+    })
     .from(portalAccounts)
     .where(and(own(scope), eq(portalAccounts.id, input.accountId)))
     .for('update');
-  const issuedAt = row?.expiresAt ? row.expiresAt.getTime() - PORTAL_LINK_DAYS * 86_400_000 : null;
-  if (issuedAt !== null && input.now.getTime() - issuedAt < input.minAgeMs) return null;
+  // The last attempt, not the link held: a link put back after a failed send still counts as asked for.
+  if (row?.issuedAt && input.now.getTime() - row.issuedAt.getTime() < input.minAgeMs) return null;
   const made = await issuePortalLink(scope, input);
   const replaced: PortalLinkHeld = {
     hash: row?.hash ?? null,
