@@ -19,6 +19,7 @@ import { addHome, addLandlord, revokeRole } from '@handy-os/identity';
 import {
   approveOrEditQuote,
   newQuoteLinkToken,
+  quoteRecoveriesOf,
   retryApprovedQuoteLink,
   rotateJobQuoteLinks,
 } from '@handy-os/quoting';
@@ -283,6 +284,38 @@ describe('the desk recovering a repair’s held link', () => {
     expect(outcome).toBe('not_sendable');
     expect(providers.messaging.sent.length).toBe(before);
   });
+  // Intent: the same choice for a fresh verified press: it makes a replacement under a tag of its own,
+  // so an attempt queued by the earlier press cannot adopt the link the new press checked.
+  it('refuses a retry of an earlier press once a new press has made its own replacement', async () => {
+    const repair = await aHeldRepair(717);
+    const earlier = `${(await withBusiness(t.db, business, (scope) => openException(scope, signOffHoldKey(repair.jobId))))!.id}:repair`;
+    await expect(press(repair, null)).rejects.toMatchObject({ code: 'delivery_not_configured' });
+    await withBusiness(t.db, business, (scope) =>
+      rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'someone-else', by: BY }),
+    );
+    expect(await press(repair)).toEqual({ id: signOffHoldKey(repair.jobId), outcome: 'resolved' });
+    const tags = await withBusiness(t.db, business, (scope) =>
+      quoteRecoveriesOf(scope, repair.jobId, repair.quoteId),
+    );
+    expect(tags[0]).toMatch(new RegExp(`^${earlier}#\\d+$`));
+    const before = providers.messaging.sent.length;
+
+    const outcome = await retryApprovedQuoteLink(t.db, business, {
+      providers,
+      publicSiteOrigin: 'https://app.example.invalid',
+      now: new Date('2026-12-18T10:00:00Z'),
+      jobId: repair.jobId,
+      quoteId: repair.quoteId,
+      versionId: repair.versionId,
+      again: true,
+      toPartyId: repair.successorId,
+      recovery: earlier,
+    });
+
+    expect(outcome).toBe('not_sendable');
+    expect(providers.messaging.sent.length).toBe(before);
+  });
+
   // Intent: "close only after the matching send": after a refused send the hand-off already stands, but
   // a plain clearing of the card is not that send and leaves it up.
   it('does not close the card by clearing it while its replacement has not gone', async () => {

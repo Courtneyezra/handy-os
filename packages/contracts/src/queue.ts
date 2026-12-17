@@ -443,8 +443,10 @@ export const QUEUE_REGISTRY = {
       /** The person the desk handed the repair's sign-off to, when the link goes to them and not the payer. */
       toPartyId: id.optional(),
       /**
-       * The desk press whose replacement link this carries (`<exception id>:<verified as>`, not the
-       * credential): the retry sends only while that replacement is still the link as it stands.
+       * The tag of the rotation this send is for, not the credential. It names the card and what was
+       * verified (`<exception id>:<verified as>`), with `#n` added each time a later press re-verifies
+       * after a rotation superseded the earlier replacement, so every replacement has a tag of its own:
+       * the retry sends only while that exact replacement is still the link as it stands.
        */
       recovery: z.string().min(1).max(200).optional(),
     }),

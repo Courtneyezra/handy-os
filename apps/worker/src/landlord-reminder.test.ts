@@ -234,4 +234,25 @@ describe('the landlord’s price reminders', () => {
     expect(await chased(waiting)).toBe(false);
     expect(await chased(sent)).toBe(true);
   });
+
+  // Intent: the same choice for a reprice: a version approved and not yet sent is the standing price, so
+  // the earlier version's send is no live chase, though the earlier price stays in history.
+  it('does not count the repair as chased once a reprice is approved and not yet sent', async () => {
+    const repair = await priceSentTwice();
+    const chased = () =>
+      withBusiness(t.db, business, async (scope) =>
+        (await repairsAwaitingLandlord(scope, repair.landlordId, new Date('2026-12-10T14:30:00Z'))).find(
+          (r) => r.jobId === repair.jobId,
+        ),
+      );
+    expect((await chased())?.chased).toBe(true);
+    const repriced = await approveOrEditQuote(t.db, business, {
+      versionId: repair.versionId,
+      byPartyId: business.parties.operator,
+      edit: { lines: [{ lineKey: 'line_1', minutes: 240 }] },
+    });
+    expect(repriced.versionId).not.toBe(repair.versionId);
+
+    expect(await chased()).toEqual(expect.objectContaining({ jobId: repair.jobId, chased: false }));
+  });
 });

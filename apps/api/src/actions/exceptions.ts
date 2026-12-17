@@ -116,31 +116,48 @@ import {
   StaleQuoteVersionError,
 } from '@handy-os/quoting';
 
+/** Whether a rotation tag belongs to a press of one card: the press's own tag or a re-verification of it. */
+const ownTag = (base: string, tag: string | undefined) => tag === base || !!tag?.startsWith(`${base}#`);
+
 /**
- * Replace a link that a later rotation superseded with a new one for the same press, so the press's
- * send and its close match the link the desk now checked. Only a press whose own replacement was
- * made and then superseded: a card with nothing to verify is still refused.
+ * The tag of the quote's link as it stands when a press of this card made it, else null. Each
+ * rotation carries its own tag, so a retry that carries an older tag is not this link.
+ */
+async function currentRecovery(
+  scope: BusinessScope,
+  jobId: string,
+  quoteId: string,
+  base: string,
+): Promise<string | null> {
+  const latest = (await quoteRecoveriesOf(scope, jobId, quoteId))[0];
+  return ownTag(base, latest) ? latest! : null;
+}
+
+/**
+ * Re-verify a press whose replacement a later rotation superseded: the link is replaced again under a
+ * new tag, so the send and the close match the link the desk checked now and an attempt queued for the
+ * earlier replacement is refused. Only a card whose own replacement was made and then superseded: a
+ * card with nothing to verify is still refused. Returns the new tag.
  */
 async function replaceSuperseded(
   scope: BusinessScope,
   input: { jobId: string; quoteId: string; recovery: string; repair: boolean; by: Actor; at: Date },
-): Promise<boolean> {
+): Promise<string | null> {
   const tags = await quoteRecoveriesOf(scope, input.jobId, input.quoteId);
-  if (!tags.includes(input.recovery) || tags[0] === input.recovery) return false;
+  const mine = tags.filter((tag) => ownTag(input.recovery, tag));
+  if (!mine.length || ownTag(input.recovery, tags[0])) return null;
+  const next = `${input.recovery}#${mine.length}`;
   await rotateJobQuoteLinks(scope, {
     jobId: input.jobId,
-    generation: `${input.recovery}@${input.at.toISOString()}`,
+    generation: `${next}@${input.at.toISOString()}`,
     by: input.by,
-    recovery: input.recovery,
+    recovery: next,
     repair: input.repair,
   });
-  return true;
+  return next;
 }
 
-/**
- * Whether the quote's link as it stands is the one a desk press made, going by the tag its latest
- * rotation carries. A later rotation by anyone else, or a recovery on another card, is not it.
- */
+/** Whether the quote's link as it stands carries exactly this tag. */
 async function replacedBy(
   scope: BusinessScope,
   jobId: string,
@@ -153,9 +170,9 @@ async function replacedBy(
 /**
  * Whether a press of this card replaced the quote's link and that replacement, as the link now
  * stands, has not been confirmed sent to the person it was for. The hand-off may already stand then,
- * so the card is not a stale hold to be cleared. A later rotation by anyone else does not satisfy the
- * press, and the card's own retries then refuse too (they need the link's latest rotation to be this
- * card's): it stays open and cannot be cleared, and only a new send to the intended person settles it.
+ * so the card is not a stale hold to be cleared. After a later rotation by anyone else the card stays
+ * open and cannot be cleared: the attempts queued for the earlier replacement refuse, and only a new
+ * verified press, which makes a replacement of its own, settles it.
  */
 async function replacementUnsent(scope: BusinessScope, jobId: string, holdId: string): Promise<boolean> {
   const target = await verifiedResendTarget(scope, jobId);
@@ -380,7 +397,8 @@ export async function resolveDeskException(
     if (resolution === 'assigned' && open.jobId) {
       const jobId = open.jobId;
       // What this press verified and replaced, carried through the rotation, the retry and the close.
-      const recovery = `${open.id}:${verifiedAs ?? 'handoff'}`;
+      let recovery = `${open.id}:${verifiedAs ?? 'handoff'}`;
+      const pressed = recovery;
       const resendFor: {
         target: { quoteId: string; versionId: string } | null;
         toPartyId?: string;
@@ -402,25 +420,26 @@ export async function resolveDeskException(
           if (verifiedAs === 'ordinary') {
             // Pressed again after a refused send: the link was replaced then and the hold still stands.
             const target = await verifiedResendTarget(scope, jobId);
-            const already =
+            const standing =
               !!target &&
-              (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId &&
-              (await replacedBy(scope, jobId, target.quoteId, recovery));
+              (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId
+                ? await currentRecovery(scope, jobId, target.quoteId, pressed)
+                : null;
             // A later rotation since a refused send replaced the link the desk checked: the press
-            // makes a new matched replacement, since the old one can no longer be sent.
+            // makes a new matched replacement under its own tag, since the old one is not sent again.
             const remade =
-              !replaced &&
-              !already &&
-              !!target &&
-              (await replaceSuperseded(scope, {
-                jobId,
-                quoteId: target.quoteId,
-                recovery,
-                repair: false,
-                by,
-                at: now,
-              }));
-            if (!replaced && !already && !remade) throw new SignOffHandOffRefusedError();
+              !replaced && !standing && target
+                ? await replaceSuperseded(scope, {
+                    jobId,
+                    quoteId: target.quoteId,
+                    recovery: pressed,
+                    repair: false,
+                    by,
+                    at: now,
+                  })
+                : null;
+            if (!replaced && !standing && !remade) throw new SignOffHandOffRefusedError();
+            if (!replaced) recovery = (standing ?? remade)!;
             resendFor.target = target;
             // The hold closes once the replacement has gone (below); only with no approved quote to
             // send at all does it close now.
@@ -437,26 +456,27 @@ export async function resolveDeskException(
           // Pressed again after a refused send: the link was replaced and the sign-off handed on
           // then, so only the send is made again.
           const target = await verifiedResendTarget(scope, jobId);
-          const already =
+          const payerOwns = (await repairRecordOf(scope, jobId))?.signOffOwner === 'payer';
+          const standing =
             !!target &&
-            (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId &&
-            (await replacedBy(scope, jobId, target.quoteId, recovery)) &&
-            (await repairRecordOf(scope, jobId))?.signOffOwner === 'payer';
+            payerOwns &&
+            (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId
+              ? await currentRecovery(scope, jobId, target.quoteId, pressed)
+              : null;
           const remade =
-            !replaced &&
-            !already &&
-            !!target &&
-            (await repairRecordOf(scope, jobId))?.signOffOwner === 'payer' &&
-            (await replaceSuperseded(scope, {
-              jobId,
-              quoteId: target.quoteId,
-              recovery,
-              repair: true,
-              by,
-              at: now,
-            }));
-          if (!replaced && !already && !remade) throw new SignOffHandOffRefusedError();
-          if ((already || remade) && !replaced) {
+            !replaced && !standing && !!target && payerOwns
+              ? await replaceSuperseded(scope, {
+                  jobId,
+                  quoteId: target.quoteId,
+                  recovery: pressed,
+                  repair: true,
+                  by,
+                  at: now,
+                })
+              : null;
+          if (!replaced && !standing && !remade) throw new SignOffHandOffRefusedError();
+          if ((standing || remade) && !replaced) {
+            recovery = (standing ?? remade)!;
             resendFor.target = target;
             const handed = (await repairRecordOf(scope, jobId))?.signOffPartyId;
             if (handed) resendFor.toPartyId = handed;

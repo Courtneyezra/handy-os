@@ -213,10 +213,17 @@ function rulesOut(said: string, home: LetHome): boolean {
   });
 }
 
-/** The let home the words name and do not rule out, or null. */
+/**
+ * The let home the words name once the homes they rule out are set aside, or null. Set aside before
+ * choosing, so "Test Road, not Sample Close" names Test Road even where both streets match, and a street
+ * two homes share is still ambiguous (null) unless the rejection leaves one.
+ */
 function letHomeKept(said: string, letHomes: readonly LetHome[], onlyHome: boolean): LetHome | null {
-  const home = letHomeNamed(said, letHomes, onlyHome);
-  return home && !rulesOut(said, home) ? home : null;
+  return letHomeNamed(
+    said,
+    letHomes.filter((home) => !rulesOut(said, home)),
+    onlyHome,
+  );
 }
 
 /** Take the job off the home it was placed at and place it, verified, at the one they now name. */
@@ -293,13 +300,17 @@ export async function noteLetHomeWork(
     const moved = !home || (!!said && said !== fullPostcodeIn(home.postcode));
     // A home that was only guessed comes off at once, so that its postcode is not taken for the job's.
     const placeText = wordsOf(placeWords).join(' ');
+    const letHomes = home ? await letHomesOf(scope, partyId) : [];
+    const kept = home ? letHomeKept(placeWords, letHomes, false) : null;
+    const stays = !!home && kept?.propertyId === home.propertyId;
     if (
       home &&
       !moved &&
       job?.propertyId === home.propertyId &&
       UNQUOTED_STAGES.has(job.stage) &&
-      ELSEWHERE.test(placeText) &&
-      (!letHomeNamed(placeWords, [home], false) || rulesOut(placeText, home))
+      // Said to be their own place, or the guessed home alone is turned down: it comes off with no
+      // replacement invented (another let home they name is moved to below).
+      ((ELSEWHERE.test(placeText) && !stays) || (!kept && rulesOut(placeWords, home)))
     ) {
       await leaveHome(scope, { jobId, propertyId: home.propertyId, by: input.by });
       forgetHomeFact(file);
@@ -309,8 +320,7 @@ export async function noteLetHomeWork(
     }
     if (!moved && job?.propertyId === file.letHome.propertyId) {
       // Another let home named in the latest place message moves the job there, verified on the same record.
-      const letHomes = await letHomesOf(scope, partyId);
-      const other = letHomeKept(placeWords, letHomes, false);
+      const other = kept;
       if (
         other &&
         other.propertyId !== home!.propertyId &&
@@ -330,7 +340,7 @@ export async function noteLetHomeWork(
       // message from an unverified identifier, never makes a durable repair.
       if (
         home &&
-        letHomeKept(placeWords, [home], false) &&
+        stays &&
         UNQUOTED_STAGES.has(job.stage) &&
         job.customerPartyId === partyId &&
         (await knownLandlordOf(scope, partyId)) &&
@@ -370,7 +380,7 @@ export async function noteLetHomeWork(
       return true;
     }
     // The home named only to set it aside ("not the Elm Road flat, my own house") confirms nothing.
-    if (ELSEWHERE.test(placeText) && !said) {
+    if ((ELSEWHERE.test(placeText) || rulesOut(placeWords, suggested)) && !said) {
       await leaveHome(scope, { jobId, propertyId: suggested.propertyId, by: input.by });
       forgetHomeFact(file);
       delete file.letHome;
@@ -397,15 +407,16 @@ export async function noteLetHomeWork(
   // placed back at it by the older words.
   const latestPlace = wordsOf(placeWords).join(' ');
   if (ELSEWHERE.test(latestPlace) && !letHomeKept(placeWords, letHomes, false)) return false;
-  const home = letHomeNamed(provenWords, letHomes, onlyHome);
-  // A home named only to be ruled out is never placed, whether or not the words also say elsewhere.
-  if (!home || rulesOut(latestPlace, home)) return false;
+  // Homes the latest place message rules out are set aside before the words choose among them.
+  const open = letHomes.filter((candidate) => !rulesOut(latestPlace, candidate));
+  const home = letHomeNamed(provenWords, open, onlyHome && open.length === letHomes.length);
+  if (!home) return false;
   // A postcode they gave themselves for another place stands over the home.
   const saidPostcode = located ? fullPostcodeIn(located.value) : null;
   if (saidPostcode && saidPostcode !== fullPostcodeIn(home.postcode)) return false;
   // The repair is recorded only when they named the home; the only let home taken as a guess is
   // placed but not recorded, so a correction leaves nothing behind.
-  const named = !!letHomeKept(placeWords, [home], false);
+  const named = letHomeKept(placeWords, letHomes, false)?.propertyId === home.propertyId;
   await placeAtHome(scope, {
     jobId,
     partyId,

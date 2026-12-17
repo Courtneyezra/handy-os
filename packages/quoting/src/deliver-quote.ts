@@ -424,10 +424,10 @@ export interface DeliverQuoteInput {
    */
   toPartyId?: string;
   /**
-   * The desk press whose verified replacement this send is for (the tag its rotation carries). The
-   * send, and each retry of it, goes only while that replacement is still the quote's link as it
-   * stands, so a later rotation by anyone else never has an old press's send adopt a link the desk did
-   * not check.
+   * The tag of the rotation the desk's verified replacement made. The send, and each retry of it, goes
+   * only while that exact rotation is still the quote's link as it stands. Every replacement has a tag
+   * of its own, so neither a later rotation by anyone else nor a later press that re-verifies makes an
+   * older attempt adopt a link the desk did not check for it.
    */
   recovery?: string;
 }
@@ -1334,8 +1334,9 @@ export async function quoteLinksWereSent(
 
 /**
  * Whether this version's price ever went to the customer, by any link it has had. A caller asking
- * whether the customer has been given the price (a wait, a reminder, a routing choice) wants this;
- * one asking whether the link as it stands now has gone wants `quoteLinkWasSent`.
+ * whether the customer has ever been given a price (a wait, a routing choice, desk history) wants this;
+ * one asking whether the link as it stands now has gone wants `quoteLinkWasSent`. A live chase and the
+ * reminders read the standing version's current link instead (`repairsAwaitingLandlord`).
  */
 export async function quotePriceWasSent(scope: BusinessScope, versionId: string): Promise<boolean> {
   const statuses = await sendStatusesByKey(scope, await quoteVersionSendKeys(scope, [versionId]));
