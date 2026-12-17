@@ -616,8 +616,8 @@ describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout 
   });
 });
 
-// Intent: the downloaded return warns exactly when an entry's scheme is not proved. 2024 predates every scheme
-// history in this file, which is what leaves the plan fee undated by any record.
+// Intent: the downloaded return says when a scheme could not be proved. 2024 predates every scheme history in this
+// file, which is what leaves the plan fee undated by any record.
 describe('the warning for a scheme no record proves', () => {
   const warns = (csv: string) => csvRows(csv).some((row) => row.includes('Warning:'));
   beforeAll(async () => {
