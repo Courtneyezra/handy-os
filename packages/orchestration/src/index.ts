@@ -208,7 +208,12 @@ export {
   DEFAULT_HAND_BACK_MINUTES,
   DEFAULT_OFFER_CLOCK,
   DEFAULT_OFFER_TIMEOUT_MINUTES,
+  ALLOCATION_SETTING_KEYS,
   HAND_BACK_SETTING,
+  LATE_HANDBACK_RULES,
+  readAllocationSettings,
+  setAllocationSetting,
+  type AllocationSettings,
   HAND_BACK_MINUTES_RANGE,
   readUpkeepScoreEnabled,
   setUpkeepScoreEnabled,
@@ -562,3 +567,7 @@ export * from './growth-drafts';
 export * from './growth-skill';
 export * from './page-records';
 export * from './search-console';
+export { handOnShutDay } from './picks';
+export { jobsNobodyCouldTake, type NobodyCouldTakeRow } from './nobody-could-take';
+export { firstToPrice, packerFits } from './day';
+export { packedOrder, packerSettings, lastAtProperty } from './allocation';

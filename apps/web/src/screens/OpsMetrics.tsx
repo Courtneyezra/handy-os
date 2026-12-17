@@ -53,6 +53,27 @@ function Trend({ view }: { view: OpsMetricsView }) {
   );
 }
 
+/** Where to recruit: the jobs waiting now because no approved handyman covers them. */
+function NobodyCouldTake({ rows }: { rows: NonNullable<OpsMetricsView['nobodyCouldTake']> }) {
+  return (
+    <section aria-label="Jobs nobody could take" className="hs-card hs-stack">
+      <b>Jobs nobody could take</b>
+      <Muted>Waiting now with no price sent, by sub-category and postcode district.</Muted>
+      {rows.length ? (
+        <ul>
+          {rows.map((row) => (
+            <li key={`${row.subCategory}:${row.area}`}>
+              {row.subCategory.replaceAll('_', ' ')}, {row.area}: {row.jobs}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Muted>None.</Muted>
+      )}
+    </section>
+  );
+}
+
 export function OpsMetrics() {
   const view = useRoute('opsMetrics');
   if (view.isPending) return <Loading label="Loading the metrics" />;
@@ -78,6 +99,7 @@ export function OpsMetrics() {
         ))}
       </ul>
       <Trend view={view.data} />
+      {view.data.nobodyCouldTake ? <NobodyCouldTake rows={view.data.nobodyCouldTake} /> : null}
     </div>
   );
 }

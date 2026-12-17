@@ -1,0 +1,164 @@
+/**
+ * The day packer at every step where a handyman is chosen (HAO-876, Part 1). The order itself is
+ * pure, in @handy-os/domain (`packerOrder`); this reads what it needs from the records and applies it.
+ *
+ * Off by default: `allocation.strategy` reads `as_built`, today's rules, and then nothing here
+ * changes who is chosen. That is also the way back: set it to `as_built` and every rule below, the
+ * late hand-back's place in line, the head start, the sick-day hand-on and the same-handyman
+ * preference, goes quiet at once.
+ */
+import { schema, type BusinessScope } from '@handy-os/db';
+import { packerOrder, type AllocationStrategy, type PackerCandidate } from '@handy-os/domain';
+import { and, desc, eq, gt, inArray, max, ne } from 'drizzle-orm';
+import type { BestFit } from './day';
+import { readAllocationSettings, type AllocationSettings } from './settings';
+
+const { assignments, jobClaims, jobs, quotes, quoteVersions } = schema;
+
+/** The settings while the packer is on; null while `allocation.strategy` is `as_built`. */
+export async function packerSettings(
+  scope: BusinessScope,
+): Promise<(AllocationSettings & { strategy: Exclude<AllocationStrategy, 'as_built'> }) | null> {
+  const settings = await readAllocationSettings(scope);
+  return settings.strategy === 'as_built'
+    ? null
+    : (settings as AllocationSettings & { strategy: Exclude<AllocationStrategy, 'as_built'> });
+}
+
+/** When his late hand-back's seven days end, whatever rule applies to it; null when he has none. */
+export async function handBackBarEnds(
+  scope: BusinessScope,
+  partyId: string,
+  now: Date,
+): Promise<Date | null> {
+  const [row] = await scope.tx
+    .select({ until: jobClaims.barsUntil })
+    .from(jobClaims)
+    .where(
+      and(
+        eq(jobClaims.businessId, scope.businessId),
+        eq(jobClaims.contractorPartyId, partyId),
+        gt(jobClaims.barsUntil, now),
+      ),
+    )
+    .orderBy(desc(jobClaims.barsUntil))
+    .limit(1);
+  return row?.until ?? null;
+}
+
+/**
+ * Who last finished a job at this job's property, or null: the handyman who knows the home. Only
+ * the property itself counts here, not the landlord's other homes.
+ */
+export async function lastAtProperty(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [job] = await scope.tx
+    .select({ propertyId: jobs.propertyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job?.propertyId) return null;
+  const [last] = await scope.tx
+    .select({ partyId: assignments.contractorPartyId })
+    .from(assignments)
+    .innerJoin(jobs, and(eq(jobs.businessId, assignments.businessId), eq(jobs.id, assignments.jobId)))
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.role, 'lead'),
+        eq(jobs.propertyId, job.propertyId),
+        ne(jobs.id, jobId),
+        inArray(jobs.stage, ['done', 'closed']),
+      ),
+    )
+    .orderBy(desc(assignments.assignedAt))
+    .limit(1);
+  return last?.partyId ?? null;
+}
+
+export interface PackedHandyman {
+  partyId: string;
+  rating: number | null;
+  miles: number | null;
+}
+
+/**
+ * The handymen in the packer's order for a job. `fits` is each one's best day for it
+ * (`packerFits`), `holder` the handyman already holding the job's place. Null while the packer is off.
+ */
+export async function packedOrder<T extends PackedHandyman>(
+  scope: BusinessScope,
+  jobId: string,
+  handymen: readonly T[],
+  fits: ReadonlyMap<string, BestFit>,
+  holder: string | null,
+  now: Date,
+): Promise<T[] | null> {
+  const settings = await packerSettings(scope);
+  if (!settings) return null;
+  const atHome = await lastAtProperty(scope, jobId);
+  const lastGiven = new Map(
+    (
+      await scope.tx
+        .select({ partyId: assignments.contractorPartyId, last: max(assignments.assignedAt) })
+        .from(assignments)
+        .where(
+          and(
+            eq(assignments.businessId, scope.businessId),
+            eq(assignments.role, 'lead'),
+            inArray(
+              assignments.contractorPartyId,
+              handymen.map((h) => h.partyId),
+            ),
+          ),
+        )
+        .groupBy(assignments.contractorPartyId)
+    ).map((row) => [row.partyId, row.last]),
+  );
+  const rows = new Map<string, T>(handymen.map((h) => [h.partyId, h]));
+  const candidates: Array<PackerCandidate> = [];
+  for (const handyman of handymen) {
+    const fit = fits.get(handyman.partyId);
+    const barred = await handBackBarEnds(scope, handyman.partyId, now);
+    candidates.push({
+      partyId: handyman.partyId,
+      // A handyman no day takes the job on is last in his band; his own booking still decides below.
+      bandRank: fit?.bandRank ?? 3,
+      aimGapPence: fit?.aimGapPence ?? Number.MAX_SAFE_INTEGER,
+      addedDriveMinutes: fit?.addedDriveMinutes ?? 0,
+      firstDay: fit?.firstDay ?? null,
+      rating: handyman.rating,
+      miles: handyman.miles,
+      daysSinceLastJob: lastGiven.get(handyman.partyId)
+        ? (now.getTime() - lastGiven.get(handyman.partyId)!.getTime()) / 86_400_000
+        : null,
+      holdsPlace: handyman.partyId === holder,
+      lastAtProperty: handyman.partyId === atHome,
+      // Under the bar rule the handyman is barred as built; under last_in_line he is only late.
+      barred: settings.lateHandback === 'bar' && !!barred,
+      lateHandBack: settings.lateHandback === 'last_in_line' && !!barred,
+    });
+  }
+  return packerOrder(candidates, { strategy: settings.strategy, sameHandyman: true }).map((candidate) =>
+    rows.get(candidate.partyId)!,
+  );
+}
+
+/** The handyman the job's standing quote was priced for: the one the page's days came from. */
+export async function pricedForOf(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [row] = await scope.tx
+    .select({ pricedFor: quoteVersions.pricedFor })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quotes.jobId, jobId),
+        inArray(quoteVersions.status, ['draft', 'approved', 'held', 'offered']),
+      ),
+    )
+    .orderBy(desc(quoteVersions.versionNo))
+    .limit(1);
+  return row?.pricedFor?.replace(/^party:/, '') ?? null;
+}

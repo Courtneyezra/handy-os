@@ -67,6 +67,40 @@ function PayCards() {
   );
 }
 
+/**
+ * How Handy gives jobs out, once the day packer is on (HAO-876): offers, never orders, and what a
+ * late hand-back costs. Nothing shows while jobs are given out as before.
+ */
+function JobGuide() {
+  const work = useRoute('handymanWork', undefined, { refetchInterval: LIVE_REFRESH_MS });
+  const guide = work.data?.jobGuide;
+  if (!guide) return null;
+  return (
+    <details className="hs-card hs-stack" aria-label="How jobs are given out">
+      <summary>
+        <b>How jobs are given out</b>
+      </summary>
+      <p>
+        Handy offers you a job; it never orders you to take it. You may hand a booked job back with no reason
+        in the time you are given after a payment books it.
+      </p>
+      <p>
+        When more than one of you could take a job, Handy offers it first to the one whose day it fits best: a
+        day you already work nearby, then a full day, then the least driving.
+        {guide.headStartMinutes > 0
+          ? ` That handyman hears about a job on the Feed ${guide.headStartMinutes} minutes before the others.`
+          : ''}{' '}
+        If you last worked at the home, you come first.
+      </p>
+      <p>
+        {guide.lateHandback === 'last_in_line'
+          ? 'Handing a job back inside 48 hours of the visit puts you last in line for new jobs for 7 days. You can still book and claim jobs.'
+          : 'Handing a job back inside 48 hours of the visit bars you from claiming new jobs for 7 days.'}
+      </p>
+    </details>
+  );
+}
+
 export function HandymanMe({
   partyId,
   days,
@@ -87,6 +121,7 @@ export function HandymanMe({
       </header>
       <PayCards />
       <AbilitiesLink />
+      <JobGuide />
       {days && <MyDiary partyId={partyId} />}
       <HandymanGasCard />
     </div>

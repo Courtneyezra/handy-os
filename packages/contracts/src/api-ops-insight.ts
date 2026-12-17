@@ -56,6 +56,13 @@ export const OpsMetricsView = z.object({
   metrics: z.array(OpsMetric),
   /** The same figures for the weeks before, oldest first, ending with `week`. */
   trend: z.array(week.extend({ values: z.record(z.enum(OPS_METRIC_KEYS), z.number().nullable()) })),
+  /**
+   * Jobs whose price waits unsent because no approved handyman covers them, now, counted by
+   * sub-category and postcode district: where to recruit (HAO-876). A district, never an address.
+   */
+  nobodyCouldTake: z
+    .array(z.object({ subCategory: z.string(), area: z.string(), jobs: z.number().int().positive() }))
+    .optional(),
 });
 export type OpsMetricsView = z.infer<typeof OpsMetricsView>;
 
