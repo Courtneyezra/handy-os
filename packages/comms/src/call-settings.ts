@@ -28,9 +28,10 @@
  *                                 have a voicemail that answers first, so it rings 25 at most.
  *   call.heads_up_seconds         how long the office has to tap Ready on a call we place before it is a
  *                                 miss. Default 120; 30 to 150.
- *   call.missed_call_text         read but not sent: a missed inbound call is told in Ben's words
- *                                 inside the WhatsApp window, else by the approved missed-call
- *                                 template (`missed_call_utility_v2`) once it is configured.
+ *   call.missed_call_text         read but not sent: a missed inbound call is told in the business's
+ *                                 "we" words inside the WhatsApp window, else by the approved
+ *                                 missed-call template (`missed_call_utility_v3`, or v2 until v3 is
+ *                                 approved) once it is configured.
  *   call.customer_missed_text     the one text when the customer does not answer a call the
  *                                 handyman placed.
  *   call.voice                    the text-to-speech voice for anything the bridge says.
@@ -75,10 +76,10 @@ export const LINE_NOTICE_SECONDS = 120;
 export const DEFAULT_MIN_TALK_SECONDS = 20;
 /** The same words as the desk's missed-call line, until a row replaces them. */
 export const DEFAULT_MISSED_CALL_TEXT =
-  "Ben here from Handy Services. Sorry I missed your call just now. Reply here with what needs doing and I'll ring you back.";
+  "Handy Services here. Sorry we missed your call just now. Reply here with what needs doing and we'll take it from there.";
 /** The same words as the desk's line for a customer who missed a bridged call, until a row replaces them. */
 export const DEFAULT_CUSTOMER_MISSED_TEXT =
-  "Ben here from Handy Services. I tried to give you a ring just now. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.";
+  "Handy Services here. We tried to give you a ring just now. Reply here with what needs doing, or send us a few photos or a quick video of the job and we'll get it priced up.";
 export const DEFAULT_CALL_VOICE = 'Polly.Amy-Neural';
 /** PRD requirement 5: Ben calls a new lead within 15 minutes in working hours. */
 export const DEFAULT_CALLBACK_TARGET_MINUTES = 15;
