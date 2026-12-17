@@ -1,0 +1,211 @@
+/**
+ * What a paid homeowner is offered on the booked page, on every page of the quote test: to keep the
+ * job in Your homes with one tap, and to say how to get in and where to park.
+ *
+ * Each card carries its own colours, so it reads the same on the dark and the light page. What the
+ * API answers (the page as it then stands) replaces what the card was given: the card does not
+ * depend on its parent reading the quote again.
+ */
+import { QUOTE_ACCESS_NOTE_MAX, type QuotePageView } from '@handy-os/contracts';
+import { useId, useState, type FormEvent } from 'react';
+import { trackPortal } from '../analytics/analytics';
+import { QuoteFailure, type QuoteClient } from './api';
+import './keep.css';
+
+const COULD_NOT_KEEP = 'We could not do that just now. Please try again.';
+const COULD_NOT_SAVE = 'We could not save that. Please try again.';
+const NOT_HERE = 'We could not save that here. Please message us instead.';
+
+/** The tap that keeps a paid job in Your homes. Nothing to type and no password. */
+export function KeepJob({
+  view,
+  client,
+  onSaved,
+}: {
+  view: QuotePageView;
+  client: QuoteClient;
+  onSaved?: () => void;
+}) {
+  const [state, setState] = useState(view.portal?.state);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const heading = useId();
+  const standing = view.portal?.state ?? state;
+  if (view.state !== 'accepted' || !client.keepInPortal || !standing) return null;
+
+  const keep = async () => {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const page = await client.keepInPortal!();
+      setState(page.portal?.state ?? 'kept');
+      trackPortal('portal_joined');
+      onSaved?.();
+    } catch {
+      setProblem(COULD_NOT_KEEP);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const kept = state === 'kept' || standing === 'kept';
+  return (
+    <section className="kp" aria-labelledby={heading}>
+      <h2 id={heading}>{kept ? 'Kept in Your homes' : 'Keep this job in Your homes'}</h2>
+      {kept ? (
+        <p role="status">
+          We have texted a private link to the number you booked with. It works for 30 days, and you can ask
+          for a new one by number any time.
+        </p>
+      ) : (
+        <>
+          <p>
+            See your next visit, who is coming, your invoices and your jobs in one place. No password: we send
+            a private link to your number.
+          </p>
+          <button type="button" className="kp-go" disabled={busy} onClick={() => void keep()}>
+            {busy ? 'Keeping…' : 'Keep this job'}
+          </button>
+        </>
+      )}
+      {problem && (
+        <p className="kp-alert" role="alert">
+          {problem}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The ask once a customer has paid: how to get in and where to park. What they write is saved on the
+ * home's record, which the handyman's job sheet reads, so it is asked once for every visit there.
+ * The API decides whether the page may ask (`access` on the view): where the home's words are someone
+ * else's, nothing is shown.
+ */
+export function GettingIn({
+  view,
+  client,
+  onSaved,
+}: {
+  view: QuotePageView;
+  client: QuoteClient;
+  onSaved?: () => void;
+}) {
+  const ids = useId();
+  const [held, setHeld] = useState(view.access);
+  const [changing, setChanging] = useState(false);
+  const [access, setAccess] = useState(view.access?.accessNotes ?? '');
+  const [parking, setParking] = useState(view.access?.parkingNotes ?? '');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  // The address comes first: the home these words are kept on is the one it names.
+  if (view.state !== 'accepted' || !client.access || view.serviceAddress?.needed) return null;
+  const current = view.access ?? held;
+  if (!current)
+    return problem === NOT_HERE ? (
+      <section className="kp" aria-labelledby={`${ids}-title`}>
+        <h2 id={`${ids}-title`}>Getting in and parking</h2>
+        <p className="kp-alert" role="alert">
+          {NOT_HERE}
+        </p>
+      </section>
+    ) : null;
+
+  const who = view.handymanName ?? 'your handyman';
+  const noted = Boolean(current.accessNotes || current.parkingNotes);
+  if (noted && !changing)
+    return (
+      <section className="kp" aria-labelledby={`${ids}-title`}>
+        <h2 id={`${ids}-title`}>Getting in and parking</h2>
+        <p role="status">Saved for every visit to this home.</p>
+        <dl className="kp-words">
+          {current.accessNotes && (
+            <div>
+              <dt>Getting in</dt>
+              <dd>{current.accessNotes}</dd>
+            </div>
+          )}
+          {current.parkingNotes && (
+            <div>
+              <dt>Parking</dt>
+              <dd>{current.parkingNotes}</dd>
+            </div>
+          )}
+        </dl>
+        <button
+          type="button"
+          className="kp-link"
+          onClick={() => {
+            setAccess(current.accessNotes ?? '');
+            setParking(current.parkingNotes ?? '');
+            setChanging(true);
+          }}
+        >
+          Change
+        </button>
+      </section>
+    );
+
+  const nothingToSave = !noted && !access.trim() && !parking.trim();
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || nothingToSave) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const page = await client.access!({ accessNotes: access.trim(), parkingNotes: parking.trim() });
+      setHeld(page.access);
+      setChanging(false);
+      onSaved?.();
+    } catch (error) {
+      const refused = error instanceof QuoteFailure && error.code === 'not_available';
+      setProblem(refused ? NOT_HERE : COULD_NOT_SAVE);
+      if (refused) {
+        setHeld(undefined);
+        onSaved?.();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="kp" noValidate aria-labelledby={`${ids}-title`} onSubmit={(event) => void save(event)}>
+      <h2 id={`${ids}-title`}>Getting in and parking</h2>
+      <p>Keys, a gate code, where {who} can park. Saved for every visit to this home.</p>
+      <label htmlFor={`${ids}-access`}>
+        Getting in<span> (optional)</span>
+      </label>
+      <textarea
+        id={`${ids}-access`}
+        name="accessNotes"
+        rows={2}
+        maxLength={QUOTE_ACCESS_NOTE_MAX}
+        placeholder="For example: side gate is open"
+        value={access}
+        onChange={(event) => setAccess(event.target.value)}
+      />
+      <label htmlFor={`${ids}-parking`}>
+        Parking<span> (optional)</span>
+      </label>
+      <textarea
+        id={`${ids}-parking`}
+        name="parkingNotes"
+        rows={2}
+        maxLength={QUOTE_ACCESS_NOTE_MAX}
+        placeholder="For example: park on the drive"
+        value={parking}
+        onChange={(event) => setParking(event.target.value)}
+      />
+      {problem && (
+        <p className="kp-alert" role="alert">
+          {problem}
+        </p>
+      )}
+      <button type="submit" className="kp-go" disabled={busy || nothingToSave}>
+        {busy ? 'Saving…' : 'Save'}
+      </button>
+    </form>
+  );
+}

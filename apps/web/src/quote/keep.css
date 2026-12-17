@@ -1,0 +1,99 @@
+/*
+ * The booked page's two asks after paying: keep the job in Your homes, and how to get in. A card
+ * brings its own colours (navy, amber), so it reads the same on the dark page and the light one.
+ */
+.kp {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--navy);
+  color: var(--white);
+  text-align: left;
+  font-family: var(--font-sans);
+}
+.kp h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--white);
+}
+.kp p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--slate-200);
+}
+.kp label {
+  font-size: 14px;
+  font-weight: 700;
+}
+.kp label span {
+  font-weight: 400;
+  color: var(--slate-300);
+}
+.kp textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--white) 25%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--white) 8%, transparent);
+  color: var(--white);
+  font: inherit;
+  font-size: 16px;
+}
+.kp textarea::placeholder {
+  color: var(--slate-400);
+}
+.kp-go {
+  min-height: 48px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--amber-400);
+  color: var(--navy);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.kp-go:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.kp-link {
+  align-self: flex-start;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--amber-400);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.kp-words {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+.kp-words dt {
+  font-size: 12px;
+  color: var(--slate-300);
+}
+.kp-words dd {
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.kp .kp-alert {
+  color: var(--amber-400);
+}
+.kp :is(button, textarea):focus-visible {
+  outline: 3px solid var(--amber-400);
+  outline-offset: 2px;
+}

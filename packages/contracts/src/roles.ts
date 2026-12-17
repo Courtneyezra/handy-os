@@ -100,6 +100,8 @@ export const CAPABILITIES = [
   'feed.manage',
   /** Add, change and end the seasonal offers the website, the quote and the desk run on: the founder's and Ben's alone. */
   'offers.manage',
+  /** Read and change their own account in Your homes, the homeowner's page on a private link. */
+  'portal.use_own',
   /** See last week's main numbers on the desk, against the week before: the founder's and Ben's alone. */
   'vitals.view',
 ] as const;
@@ -158,7 +160,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'jobs.report_progress',
     'feed.take_part',
   ],
-  customer: ['jobs.view_own', 'quotes.accept', 'issues.report'],
+  customer: ['jobs.view_own', 'quotes.accept', 'issues.report', 'portal.use_own'],
   landlord: ['jobs.view_own', 'quotes.accept', 'issues.report', 'approvals.decide_own_properties'],
   tenant: ['jobs.view_own', 'issues.report'],
 };

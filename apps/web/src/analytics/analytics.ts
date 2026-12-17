@@ -93,3 +93,12 @@ export function setRecordingConsent(agreed: boolean): void {
     ?.then((posthog) => (agreed ? posthog.startSessionRecording() : posthog.stopSessionRecording()))
     .catch(() => {});
 }
+
+/**
+ * A homeowner kept a job in Your homes, or opened their page. A name and nothing else: no id, no
+ * address, no words. It is counted only where the build holds the PostHog key, which only the live
+ * app does; staging and local builds load nothing.
+ */
+export function trackPortal(event: 'portal_joined' | 'portal_visit'): void {
+  void loaded?.then((posthog) => posthog.capture(event)).catch(() => {});
+}

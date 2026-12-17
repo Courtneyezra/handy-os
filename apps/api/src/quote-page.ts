@@ -79,6 +79,8 @@ import {
   QuoteConcernRequest,
   QuoteExtraWorkAnswer,
   QuoteServiceAddressRequest,
+  QUOTE_ACCESS_NOTE_MAX,
+  QuoteAccessRequest,
   quoteLinkPath,
   quotePagePath,
   QuotePageView,
@@ -106,6 +108,8 @@ import {
   type QuoteCheckoutRefusal,
   type QuoteCheckoutStarted,
   type QuoteServiceAddressRefusal,
+  type QuoteAccessRefusal,
+  type QuotePortalRefusal,
   QuoteExtrasRequest,
   type QuoteExtrasRefusal,
   QuoteAddressPickRequest,
@@ -120,7 +124,14 @@ import {
   wistiaSwatchUrl,
   cancellationWords,
 } from '@handy-os/contracts';
-import { nudgeHandyman, customerInputSequence, ENDED_JOB_STAGES, sendMessage } from '@handy-os/comms';
+import {
+  nudgeHandyman,
+  customerInputSequence,
+  ENDED_JOB_STAGES,
+  landlordFormUrl,
+  sendLandlordLink,
+  sendMessage,
+} from '@handy-os/comms';
 import { pageImageCache } from './page-image-cache';
 import {
   enqueueJob,
@@ -303,6 +314,14 @@ import {
   recordedServiceOptions,
 } from '@handy-os/quoting';
 import {
+  customerDoorNotes,
+  DoorNotesNotTheirsError,
+  keepJobInPortal,
+  NoteSubjectNotFoundError,
+  PortalRefusedError,
+  portalStandingOfJob,
+  setCustomerDoorNotes,
+  type DoorNotes,
   landlordOwnJobOf,
   accessTenantOf,
   noteAccessTenant,
@@ -443,6 +462,11 @@ export { QUOTE_DATES_AHEAD } from '@handy-os/scheduling';
 export const MAX_CHECKOUT_BYTES = 1024;
 /** A page interaction is a name and one short detail. */
 const MAX_INTERACTION_BYTES = 256;
+/**
+ * Bytes of a getting-in request: its two notes at their longest, a character taking up to six bytes
+ * as JSON writes it.
+ */
+const MAX_ACCESS_BYTES = 2 * 6 * QUOTE_ACCESS_NOTE_MAX + 256;
 const MAX_COMPLETION_BYTES = 12_000;
 /** The header the payment provider signs its webhook in. */
 export const PAYMENT_SIGNATURE_HEADER = 'x-payment-signature';
@@ -1359,8 +1383,15 @@ async function pageOf(
   // A landlord's page is in no experiment: it carries no variation to count.
   if (body.landlord) return body;
   const { config, variation } = await quotePageVariationFor(scope, express.token);
+  // What a paid job's page adds: the getting-in ask (the address comes first, as the home the notes
+  // are kept on is the one it names) and keeping the job in Your homes.
+  const paid = body.state === 'accepted';
+  const doorNotes = paid && !body.serviceAddress?.needed ? await doorNotesOf(scope, standing) : null;
+  const portal = paid ? await portalStandingOfJob(scope, standing.jobId) : null;
   return {
     ...body,
+    ...(doorNotes ? { access: doorNotes.notes } : {}),
+    ...(portal ? { portal: { state: portal } } : {}),
     ...(body.serviceAddress && express.addressSearch
       ? { serviceAddress: { ...body.serviceAddress, search: true as const } }
       : {}),
@@ -1387,6 +1418,27 @@ async function pageOf(
         : {}),
     },
   };
+}
+
+/**
+ * The door notes of the job's home where the customer's link may ask for them: a job still to be
+ * done, with a home on record, whose notes are the customer's to write (`customerDoorNotes`).
+ */
+async function doorNotesOf(
+  scope: BusinessScope,
+  standing: Standing,
+): Promise<{ propertyId: string; notes: DoorNotes } | null> {
+  if ((ENDED_JOB_STAGES as readonly string[]).includes(standing.stage)) return null;
+  const [job] = await scope.tx
+    .select({ propertyId: schema.jobs.propertyId })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, standing.jobId)));
+  if (!job?.propertyId) return null;
+  const notes = await customerDoorNotes(scope, {
+    propertyId: job.propertyId,
+    customer: partyActor(standing.customerPartyId),
+  });
+  return notes ? { propertyId: job.propertyId, notes } : null;
 }
 
 /** The page as it stands. `opening` is the customer's own open, which starts the price lock. */
@@ -2238,6 +2290,8 @@ const ROUTES = {
   messageUs: pattern(QUOTE_PAGE_ROUTES.messageUs),
   interaction: pattern(QUOTE_PAGE_ROUTES.interaction),
   serviceAddress: pattern(QUOTE_PAGE_ROUTES.serviceAddress),
+  access: pattern(QUOTE_PAGE_ROUTES.access),
+  portal: pattern(QUOTE_PAGE_ROUTES.portal),
   extras: pattern(QUOTE_PAGE_ROUTES.extras),
   addressSearch: pattern(QUOTE_PAGE_ROUTES.addressSearch),
   addressPick: pattern(QUOTE_PAGE_ROUTES.addressPick),
@@ -3865,6 +3919,103 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return json(200, answer, cors);
   }
 
+  /**
+   * The customer says how to get in and where to park. The words go to the home's record, which the
+   * handyman's job sheet reads, and only where the page carries the ask (`access` on the view): never
+   * over words someone else wrote. The answer is the page.
+   */
+  async function access(token: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_ACCESS_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let parsed;
+    try {
+      parsed = QuoteAccessRequest.safeParse(JSON.parse(body));
+    } catch {
+      return json(400, { error: 'invalid' satisfies QuoteAccessRefusal }, cors);
+    }
+    if (!parsed.success) return json(422, { error: 'invalid' satisfies QuoteAccessRefusal }, cors);
+    const now = clock();
+    const result = await inBusinessOf(
+      token,
+      async (scope): Promise<{ refused: QuoteAccessRefusal } | { page: QuotePageView } | null> => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return null;
+        const page = await pageOf(scope, standing, now, false, apiBase, payable, choices, express(token));
+        const home = page.access ? await doorNotesOf(scope, standing) : null;
+        if (!home) return { refused: 'not_available' };
+        try {
+          await setCustomerDoorNotes(scope, {
+            propertyId: home.propertyId,
+            ...parsed.data,
+            customer: partyActor(standing.customerPartyId),
+          });
+        } catch (error) {
+          if (error instanceof DoorNotesNotTheirsError || error instanceof NoteSubjectNotFoundError)
+            return { refused: 'not_available' };
+          throw error;
+        }
+        // The page read before the write, with the notes as they now stand.
+        const saved = await doorNotesOf(scope, standing);
+        const after = { ...page };
+        if (saved) after.access = saved.notes;
+        else delete after.access;
+        return { page: after };
+      },
+    );
+    if (!result) return json(404, NOT_FOUND, cors);
+    if ('refused' in result) return json(409, { error: result.refused }, cors);
+    return json(200, QuotePageView.parse(result.page), cors);
+  }
+
+  /**
+   * The paying homeowner keeps the job in Your homes: the account is made, and a private link goes to
+   * the number the job was booked with, through the one outbound gate. Asking again sends nothing.
+   * The answer is the page.
+   */
+  async function keepInPortal(token: string): Promise<Response> {
+    const businessId = businessOfQuoteLinkToken(token);
+    const now = clock();
+    const kept = await inBusinessOf(
+      token,
+      async (scope): Promise<{ refused: QuotePortalRefusal } | { send: { url: string; partyId: string } | null } | null> => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return null;
+        if (!(await loadPaidCheckout(scope, standing.jobId))) return { refused: 'not_available' };
+        try {
+          const made = await keepJobInPortal(scope, {
+            jobId: standing.jobId,
+            by: partyActor(standing.customerPartyId),
+            now,
+          });
+          if (!made.link) return { send: null };
+          const url = await landlordFormUrl(scope, made.link.token, deps.webBaseUrl);
+          return { send: url ? { url, partyId: made.partyId } : null };
+        } catch (error) {
+          if (error instanceof PortalRefusedError) return { refused: 'not_available' };
+          throw error;
+        }
+      },
+    );
+    if (!kept || !businessId) return json(404, NOT_FOUND, cors);
+    if ('refused' in kept) return json(409, { error: kept.refused }, cors);
+    if (kept.send && deps.notices) {
+      try {
+        await sendLandlordLink(
+          deps.db,
+          { businessId },
+          { ...kept.send, homeowner: true },
+          { ...deps.notices, whatsappInWindow: true },
+        );
+      } catch (error) {
+        // The account stands; the link is asked for again by number.
+        deps.onError?.(error, 'quotes/portal');
+      }
+    }
+    return view(token, false);
+  }
+
   async function refresh(token: string): Promise<Response> {
     const now = clock();
     const businessId = businessOfQuoteLinkToken(token);
@@ -4405,6 +4556,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.messageUs)) ||
         (token = tokenOf(ROUTES.interaction)) ||
         (token = tokenOf(ROUTES.serviceAddress)) ||
+        (token = tokenOf(ROUTES.access)) ||
+        (token = tokenOf(ROUTES.portal)) ||
         (token = tokenOf(ROUTES.extras)) ||
         (token = tokenOf(ROUTES.addressSearch)) ||
         (token = tokenOf(ROUTES.addressPick)) ||
@@ -4466,6 +4619,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.serviceAddress.test(pathname)) {
           name = 'quotes/address';
           return await onTheWayToPaying(token, 'address', () => serviceAddress(token!, request));
+        }
+        if (ROUTES.access.test(pathname)) {
+          name = 'quotes/access';
+          return await access(token, request);
+        }
+        if (ROUTES.portal.test(pathname)) {
+          name = 'quotes/portal';
+          return await keepInPortal(token);
         }
         if (ROUTES.extras.test(pathname)) {
           name = 'quotes/extras';

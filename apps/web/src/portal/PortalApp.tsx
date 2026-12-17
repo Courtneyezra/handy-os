@@ -1,0 +1,319 @@
+/**
+ * A homeowner's page in Your homes, on the private link the landlords use: Home (the next visit and
+ * who is coming), Jobs (every job, each opening its own link, with its invoice and finished-work
+ * photos), Your home (the home record) and Account (leave, privacy). Tabs stay on screen as they do
+ * on the landlord's page, and it wears the same customer look.
+ */
+import type { MyPortalView, PortalHome, PortalJob } from '@handy-os/contracts';
+import { QUOTE_ACCESS_NOTE_MAX } from '@handy-os/contracts';
+import { Button, Card, Chip, CustomerPage, OutlineIcon } from '@handy-os/ui';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useLocation } from 'wouter';
+import { trackPortal } from '../analytics/analytics';
+import { LIVE_REFRESH_MS, refusalOf, usePost, useRoute } from '../api/hooks';
+import { firstName } from '../landlord/mine/words';
+import { PrivacyLink } from '../privacy/PrivacyLink';
+import { dayLabel, pounds, whatsappLink } from '../quote/format';
+import { Failed, Loading } from '../ui/states';
+
+const HOME_PATH = '/my-homes';
+const TABS = [
+  { href: HOME_PATH, label: 'Home', icon: <path d="M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5" /> },
+  {
+    href: `${HOME_PATH}/jobs`,
+    label: 'Jobs',
+    icon: <path d="M14.7 6.3a4 4 0 0 0-5 5L4 17l3 3 5.7-5.7a4 4 0 0 0 5-5l-2.4 2.4-2.3-.7-.7-2.3z" />,
+  },
+  {
+    href: `${HOME_PATH}/home`,
+    label: 'Your home',
+    icon: <path d="M3 21h18M5 21V7l7-4 7 4v14M9 11h2M13 11h2M9 15h2M13 15h2" />,
+  },
+  {
+    href: `${HOME_PATH}/account`,
+    label: 'Account',
+    icon: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6" />,
+  },
+] as const;
+
+const PRIVATE_WORDS =
+  'This is your private page. Do not forward your link: anyone who has it can see your jobs and your home.';
+
+/** Message Handy opens the customer's own chat, with the job named. */
+const messageLink = (whatsapp: string, job: Pick<PortalJob, 'title' | 'address'>) =>
+  whatsappLink(whatsapp, `About my job: ${job.title}${job.address ? ` at ${job.address}` : ''}. `);
+
+const STATE_WORDS: Readonly<Record<PortalJob['state'], { tone: 'a' | 'g' | 's'; words: string }>> = {
+  with_handy: { tone: 'a', words: 'Price waiting' },
+  booked: { tone: 'g', words: 'Booked' },
+  done: { tone: 'g', words: 'Done' },
+};
+
+function JobCard({ job, whatsapp }: { job: PortalJob; whatsapp: string | null }) {
+  return (
+    <Card className="hs-stack">
+      <p>
+        <Chip tone={STATE_WORDS[job.state].tone}>{STATE_WORDS[job.state].words}</Chip>
+      </p>
+      <h2>{job.title}</h2>
+      {job.address && <p className="hs-mine-sub">{job.address}</p>}
+      {job.day && (
+        <p>
+          {dayLabel(job.day)}
+          {job.handyman ? `, with ${job.handyman}` : ''}
+        </p>
+      )}
+      {job.paidPence > 0 && <p className="hs-mine-sub">Paid {pounds(job.paidPence)}</p>}
+      {job.invoice && (
+        <p>
+          Invoice {job.invoice.number}, {pounds(job.invoice.totalPence)}
+          {job.invoice.url && (
+            <>
+              {' '}
+              <a href={job.invoice.url}>Open the invoice</a>
+            </>
+          )}
+        </p>
+      )}
+      {job.photos.length > 0 && (
+        <div className="hs-mine-photos" aria-label="Photos of the finished work">
+          {job.photos.map((photo) => (
+            <img key={photo.url} src={photo.url} alt="Finished work" loading="lazy" />
+          ))}
+        </div>
+      )}
+      <div className="hs-mine-ask">
+        {job.quotePath && (
+          <a className="hs-btn hs-btn-line hs-mine-action" href={job.quotePath}>
+            Open this job
+          </a>
+        )}
+        {whatsapp && (
+          <a className="hs-btn hs-btn-line hs-mine-action" href={messageLink(whatsapp, job)}>
+            Message Handy
+          </a>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function HomeTab({ view }: { view: MyPortalView }) {
+  const next = view.next && view.jobs.find((job) => job.jobId === view.next!.jobId);
+  return (
+    <div className="hs-stack">
+      {next ? (
+        <Card className="hs-stack">
+          <h2>Your next visit</h2>
+          <p>
+            <b>{next.title}</b>
+          </p>
+          <p>
+            {next.day ? dayLabel(next.day) : 'Your day is being arranged'}
+            {next.handyman ? `. ${next.handyman} is coming.` : '. Your handyman will be named once the day is booked.'}
+          </p>
+          {next.address && <p className="hs-mine-sub">{next.address}</p>}
+          {view.whatsapp && (
+            <a className="hs-btn hs-btn-line" href={messageLink(view.whatsapp, next)}>
+              Message Handy
+            </a>
+          )}
+        </Card>
+      ) : (
+        <Card className="hs-stack">
+          <h2>No visit booked</h2>
+          <p>When you book a job, its day and who is coming appear here.</p>
+        </Card>
+      )}
+      <Link className="hs-btn hs-btn-line" href={`${HOME_PATH}/jobs`}>
+        All your jobs ({view.jobs.length})
+      </Link>
+    </div>
+  );
+}
+
+function JobsTab({ view }: { view: MyPortalView }) {
+  if (!view.jobs.length)
+    return (
+      <Card className="hs-stack">
+        <p>Your jobs will be listed here.</p>
+      </Card>
+    );
+  return (
+    <div className="hs-stack">
+      {view.jobs.map((job) => (
+        <JobCard key={job.jobId} job={job} whatsapp={view.whatsapp} />
+      ))}
+    </div>
+  );
+}
+
+function HomeRecord({ home }: { home: PortalHome }) {
+  const ids = useId();
+  const save = usePost('myPortalAccess', { propertyId: home.propertyId }, ['myPortal']);
+  const [access, setAccess] = useState(home.accessNotes ?? '');
+  const [parking, setParking] = useState(home.parkingNotes ?? '');
+  const refused = refusalOf(save.error) === 'not_available';
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save.mutate({ accessNotes: access.trim(), parkingNotes: parking.trim() });
+  };
+  return (
+    <Card className="hs-stack">
+      <h2>{home.address}</h2>
+      {home.editable ? (
+        <form className="hs-stack" onSubmit={submit}>
+          <label htmlFor={`${ids}-access`}>Getting in</label>
+          <textarea
+            id={`${ids}-access`}
+            rows={2}
+            maxLength={QUOTE_ACCESS_NOTE_MAX}
+            value={access}
+            onChange={(event) => setAccess(event.target.value)}
+          />
+          <label htmlFor={`${ids}-parking`}>Parking</label>
+          <textarea
+            id={`${ids}-parking`}
+            rows={2}
+            maxLength={QUOTE_ACCESS_NOTE_MAX}
+            value={parking}
+            onChange={(event) => setParking(event.target.value)}
+          />
+          <Button variant="hy" type="submit" busy={save.isPending}>
+            Save
+          </Button>
+          {save.isSuccess && <p role="status">Saved for every visit to this home.</p>}
+          {save.isError && (
+            <p role="alert">
+              {refused ? 'We could not save that here. Please message us instead.' : 'That was not saved. Please try again.'}
+            </p>
+          )}
+        </form>
+      ) : (
+        <p>Handy keeps how to get in on file. Message us to change it.</p>
+      )}
+    </Card>
+  );
+}
+
+function HomesTab({ view }: { view: MyPortalView }) {
+  if (!view.homes.length)
+    return (
+      <Card className="hs-stack">
+        <p>Your home will appear here once a job has its address.</p>
+      </Card>
+    );
+  return (
+    <div className="hs-stack">
+      {view.homes.map((home) => (
+        <HomeRecord key={home.propertyId} home={home} />
+      ))}
+    </div>
+  );
+}
+
+function AccountTab({ view, onLeave }: { view: MyPortalView; onLeave: () => void }) {
+  const leave = usePost('myPortalLeave', {}, []);
+  const [sure, setSure] = useState(false);
+  return (
+    <div className="hs-stack">
+      <Card className="hs-stack">
+        <h2>{view.name}</h2>
+        <p>
+          You signed in with a private link to your number: there is no password. Ask for a new link any time
+          from this page with the same number.
+        </p>
+        {view.whatsapp && (
+          <a className="hs-btn hs-btn-line" href={whatsappLink(view.whatsapp, 'Hello Handy: ')}>
+            Message Handy
+          </a>
+        )}
+        <PrivacyLink />
+      </Card>
+      <Card className="hs-stack">
+        <h2>Leave Your homes</h2>
+        <p>
+          Your link stops opening. Your jobs, invoices and your home's record stay with Handy as they are, and
+          each job still opens on its own link.
+        </p>
+        {sure ? (
+          <>
+            <Button
+              variant="line"
+              busy={leave.isPending}
+              onClick={() => leave.mutate(undefined, { onSuccess: onLeave })}
+            >
+              Yes, close my account
+            </Button>
+            <Button variant="line" onClick={() => setSure(false)}>
+              Keep it
+            </Button>
+          </>
+        ) : (
+          <Button variant="line" onClick={() => setSure(true)}>
+            Leave Your homes
+          </Button>
+        )}
+        {leave.isError && <p role="alert">That did not go through. Please try again.</p>}
+      </Card>
+    </div>
+  );
+}
+
+export function PortalApp({
+  onEnded,
+  onSignOut,
+}: {
+  /** The private link stopped opening while the page was up. */
+  onEnded?: () => void;
+  /** Closes the session on this device. */
+  onSignOut: () => void;
+}) {
+  const [location] = useLocation();
+  const read = useRoute('myPortal', undefined, { refetchInterval: LIVE_REFRESH_MS });
+  const view = read.data;
+  const ended = refusalOf(read.error) === 'unauthenticated';
+  useEffect(() => {
+    if (ended) onEnded?.();
+  }, [ended, onEnded]);
+  useEffect(() => trackPortal('portal_visit'), []);
+  const tab = TABS.find((each) => each.href === location)?.href ?? HOME_PATH;
+  const label = TABS.find((each) => each.href === tab)!.label;
+
+  let page: ReactNode;
+  if (read.isPending) page = <Loading label="Opening your homes" />;
+  else if (!view) page = <Failed what="your homes" onRetry={() => void read.refetch()} />;
+  else if (tab === `${HOME_PATH}/jobs`) page = <JobsTab view={view} />;
+  else if (tab === `${HOME_PATH}/home`) page = <HomesTab view={view} />;
+  else if (tab === `${HOME_PATH}/account`) page = <AccountTab view={view} onLeave={onSignOut} />;
+  else page = <HomeTab view={view} />;
+
+  return (
+    <CustomerPage
+      className="hs-mine-app"
+      bar={
+        <nav aria-label="Your homes" className="hs-mine-tabs">
+          {TABS.map((each) => (
+            <Link
+              key={each.href}
+              href={each.href}
+              className="hs-mine-tab"
+              aria-current={tab === each.href ? 'page' : undefined}
+            >
+              <OutlineIcon>{each.icon}</OutlineIcon>
+              <span>{each.label}</span>
+            </Link>
+          ))}
+        </nav>
+      }
+      lead={
+        <h1 className="hs-mine-title">
+          {tab === HOME_PATH && view ? `Hello ${firstName(view.name)}` : label}
+        </h1>
+      }
+    >
+      {page}
+      <p className="hs-tiny hs-mut">{PRIVATE_WORDS}</p>
+    </CustomerPage>
+  );
+}

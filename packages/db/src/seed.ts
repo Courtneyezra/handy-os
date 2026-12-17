@@ -1845,6 +1845,17 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId },
     );
 
+    const portalAccountId = randomUUID();
+    await tx
+      .insert(s.portalAccounts)
+      .values({ id: portalAccountId, businessId, partyId: parties.customer, jobId });
+    await record(
+      'portal.joined',
+      portalAccountId,
+      { partyId: parties.customer, jobId },
+      { jobId, partyId: parties.customer },
+    );
+
     const [depositPayment] = await tx
       .select({ id: s.payments.id })
       .from(s.payments)

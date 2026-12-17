@@ -157,7 +157,28 @@ export {
   notesAbout,
   NoteSubjectNotFoundError,
   setAccessNotes,
+  customerDoorNotes,
+  setCustomerDoorNotes,
+  DoorNotesNotTheirsError,
+  type DoorNotes,
   type Note,
   type NoteSubject,
 } from './notes';
 export { canonicalHash, lockProperties, serviceDedupeKey } from './property-key';
+
+export {
+  keepJobInPortal,
+  issuePortalLink,
+  issuePortalLinkUnlessRecent,
+  leavePortal,
+  PORTAL_LINK_DAYS,
+  portalAccountOfParty,
+  portalAccountWithPhone,
+  portalLinkPrincipal,
+  portalOfLink,
+  portalStandingOfJob,
+  PortalRefusedError,
+  revokePortalLink,
+  type PortalAccount,
+  type PortalRefusal,
+} from './portal';

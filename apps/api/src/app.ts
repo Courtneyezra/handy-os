@@ -189,6 +189,7 @@ import { mountLandlordRecap } from './landlord-recap';
 import { mountNightVisits } from './night-visits';
 import { mountTenantPicks } from './tenant-picks';
 import { mountLandlordPage } from './landlord-page';
+import { mountPortal } from './portal';
 import { mountPublicOffer } from './public-offer';
 import { mountPublicWebsiteTests } from './public-website-tests';
 import { landlordSessionOf, mountLandlordSession } from './landlord-session';
@@ -701,6 +702,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     ...(landlordDeps.now ? { now: landlordDeps.now } : {}),
   });
   mountLandlordPage(app, auth.db, photos, landlordDeps);
+  mountPortal(app, auth.db, photos, landlordDeps);
   mountLandlordPlan(app, auth.db, {
     ...landlordDeps,
     ...(options.landlordAgreement ? { agreement: options.landlordAgreement } : {}),

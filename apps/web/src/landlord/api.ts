@@ -87,3 +87,12 @@ export async function readLandlordSession(
     .get('myLandlord')
     .catch(() => null);
 }
+
+/** The homeowner's page as the private link's session reads it, or null where this browser holds none. */
+export async function readPortalSession(
+  options: LandlordLinkClientOptions = {},
+): Promise<ApiResponse<'myPortal'> | null> {
+  return createApiClient(options)
+    .get('myPortal')
+    .catch(() => null);
+}

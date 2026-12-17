@@ -2207,6 +2207,36 @@ export const merchantBranches = pgTable(
 );
 
 /**
+ * A homeowner's account in Your homes, kept from the booked page of a job they paid for. It holds
+ * the private link that signs them in (the landlords' session): no password. A landlord is never one
+ * of these rows: their homes, plans and visits hang on `landlords`.
+ */
+export const portalAccounts = pgTable(
+  'portal_accounts',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    /** The paid job whose booked page they kept it from. */
+    jobId: uuid('job_id').notNull(),
+    /** The sha256 of the live private link, hex. Never the token itself. */
+    linkTokenHash: text('link_token_hash'),
+    linkExpiresAt: at('link_expires_at'),
+    /** Set when they close the account; the row stays so the event record keeps its subject. */
+    leftAt: at('left_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('portal_accounts_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within('portal_accounts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    unique('portal_accounts_party_key').on(t.businessId, t.partyId),
+    unique('portal_accounts_link_token_key').on(t.businessId, t.linkTokenHash),
+    check('portal_accounts_link_check', sql`(${t.linkTokenHash} is null) = (${t.linkExpiresAt} is null)`),
+  ],
+);
+
+/**
  * A job's parts for one merchant, listed by code for the day and lead that hold the job. Nothing is
  * issued, bought or posted from it: it is what the handyman is shown he collects, and what Ben
  * compares with the quote's allowance. A job has one prepared order for each merchant at a time; a

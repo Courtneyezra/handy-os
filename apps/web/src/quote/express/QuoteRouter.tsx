@@ -12,6 +12,7 @@
 import { QUOTE_PAGE_BASELINE, type QuotePageView } from '@handy-os/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { QuoteClient } from '../api';
+import { GettingIn, KeepJob } from '../Keep';
 import { QuotePage, type QuotePageProps } from '../QuotePage';
 import { AddressStep } from './AddressStep';
 import { AfterPayment } from './AfterPayment';
@@ -218,7 +219,9 @@ export function QuoteRouter({
           suggestion={paidFor?.billing}
           onSaved={changed}
         />
+        <GettingIn view={view} client={client} onSaved={changed} />
         <AfterPayment view={view} client={client} onSaved={changed} />
+        <KeepJob view={view} client={client} onSaved={changed} />
       </>
     ) : null;
   const booked =

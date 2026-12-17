@@ -74,7 +74,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { endTenancy, revokeLandlordLink } from '@handy-os/identity';
+import { endTenancy, leavePortal, revokeLandlordLink } from '@handy-os/identity';
 import { endPlansForErasure } from '@handy-os/money';
 import { clearVisitUpkeep, revokeVisitReportLink, unbookHomeVisit } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNotNull, isNull, like, notInArray, or, sql } from 'drizzle-orm';
@@ -796,6 +796,9 @@ async function completeRequest(
     await revokeLandlordLink(scope, { landlordId, by: ask.by });
     await endPlansForErasure(scope, { landlordId, by: ask.by, now: ask.now });
   }
+  // An erased homeowner's account in Your homes closes: its link stops opening and the customer role
+  // goes. The row holds ids and dates only, so it stays as the event record's subject.
+  for (const partyId of partyIds) await leavePortal(scope, { partyId, by: ask.by, now: ask.now });
   const theirTenancies = await tx
     .select({ id: tenancies.id, tenantPartyId: tenancies.tenantPartyId })
     .from(tenancies)

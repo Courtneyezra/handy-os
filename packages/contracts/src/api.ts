@@ -77,6 +77,7 @@ import { DeskInvoiceRow, DeskQuoteRow } from './api-desk-money';
 import { DESK_RECORD_ROUTES } from './api-desk-records';
 import { HomeFileView } from './api-home-file';
 import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
+import { PORTAL_ROUTES } from './api-portal';
 import { LANDLORD_PLAN_ROUTES } from './landlord-plan';
 import { GAS_CARD_ROUTES } from './api-gas-card';
 import { DeskSupplierOrders, MerchantBranchesView, MerchantBranchSave, PartsByMerchant } from './api-parts';
@@ -3054,6 +3055,19 @@ export const QuotePageView = z.object({
    * while the job has no full address and has not ended. `search` is sent where the form can offer
    * address suggestions (`QUOTE_PAGE_ROUTES.addressSearch`).
    */
+  /**
+   * The getting-in ask, on a paid job until it ends: the home's getting-in and parking words where
+   * this customer wrote them, null for none yet. Saved by `QUOTE_PAGE_ROUTES.access` to the home's
+   * record, which the handyman's job sheet reads. Absent wherever the page must not ask: a landlord's
+   * page, a job with no home on record, or a home whose words someone else wrote or has changed
+   * since, which a link never shows and never replaces.
+   */
+  access: z.object({ accessNotes: z.string().nullable(), parkingNotes: z.string().nullable() }).optional(),
+  /**
+   * Whether a homeowner who has paid may keep the job in Your homes (`offer`) or already has
+   * (`kept`). Absent for a landlord, a tenant's repair, and a job not yet paid for.
+   */
+  portal: z.object({ state: z.enum(['offer', 'kept']) }).optional(),
   serviceAddress: z
     .object({ needed: z.boolean(), postcode: z.string().nullable(), search: z.literal(true).optional() })
     .optional(),
@@ -3437,6 +3451,17 @@ export const QUOTE_PAGE_ROUTES = {
    * `QuoteServiceAddressRefusal`.
    */
   serviceAddress: '/public/v1/quotes/:token/address',
+  /**
+   * POST a `QuoteAccessRequest`: the customer says how to get in and where to park, on a paid job
+   * whose view carries `access`. Saved to the home's record. Answers the view; refused with a
+   * `QuoteAccessRefusal`.
+   */
+  access: '/public/v1/quotes/:token/access',
+  /**
+   * POST with no body: the paying homeowner keeps the job in Your homes, and a private link goes to
+   * the number the job was booked with. Answers the view; refused with a `QuotePortalRefusal`.
+   */
+  portal: '/public/v1/quotes/:token/portal',
   /**
    * POST a `QuoteExtrasRequest`: the customer adds extras to the job they have booked, until the day
    * before the visit. Nothing is charged then: they join what is paid after the job. Answers the
@@ -4505,6 +4530,7 @@ export const API_ROUTES = {
   ...DESK_RECORD_ROUTES,
   ...LANDLORD_ROUTES,
   ...LANDLORD_PAGE_ROUTES,
+  ...PORTAL_ROUTES,
   ...LANDLORD_PLAN_ROUTES,
   ...HOME_VISIT_ROUTES,
   ...NIGHT_VISIT_ROUTES,

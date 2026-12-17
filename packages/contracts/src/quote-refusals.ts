@@ -64,6 +64,24 @@ export const QUOTE_SERVICE_ADDRESS_REFUSALS = [
 export type QuoteServiceAddressRefusal = (typeof QUOTE_SERVICE_ADDRESS_REFUSALS)[number];
 
 /**
+ * Why the quote page did not save how to get in.
+ *
+ *   invalid        not the two fields the route takes
+ *   not_available  the page does not ask on this link: the job is not paid or has ended, or the
+ *                  home's words are someone else's
+ */
+export const QUOTE_ACCESS_REFUSALS = ['invalid', 'not_available'] as const;
+export type QuoteAccessRefusal = (typeof QUOTE_ACCESS_REFUSALS)[number];
+
+/**
+ * Why the quote page did not keep the job in Your homes.
+ *
+ *   not_available  not a homeowner's paid job: a landlord's or tenant's, or nothing paid yet
+ */
+export const QUOTE_PORTAL_REFUSALS = ['not_available'] as const;
+export type QuotePortalRefusal = (typeof QUOTE_PORTAL_REFUSALS)[number];
+
+/**
  * Why the quote page did not add extras to a booked job.
  *
  *   invalid            not a list of extras the route takes

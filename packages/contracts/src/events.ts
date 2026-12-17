@@ -230,6 +230,7 @@ export const DOMAIN_TABLES = [
   'merchant_branches',
   'supplier_orders',
   'supplier_order_lines',
+  'portal_accounts',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -411,6 +412,17 @@ export const EVENT_REGISTRY = {
   'landlord.number_confirmed': { subject: 'landlords', version: 1, payload: none },
   /** The join message was answered, so its code confirms nothing more. */
   'landlord.confirmation_closed': { subject: 'landlords', version: 1, payload: none },
+  /** A homeowner kept a paid job in Your homes: the account, the customer role and a private link. */
+  'portal.joined': {
+    subject: 'portal_accounts',
+    version: 1,
+    payload: z.strictObject({ partyId: id, jobId: id }),
+  },
+  /** A new private link for the homeowner's account; the one before it no longer opens. */
+  'portal.link_issued': { subject: 'portal_accounts', version: 1, payload: none },
+  'portal.link_revoked': { subject: 'portal_accounts', version: 1, payload: none },
+  /** The homeowner closed their account: no link opens, the customer role is withdrawn. */
+  'portal.left': { subject: 'portal_accounts', version: 1, payload: none },
   /** The office's note on a customer or a home: the words are on the row. */
   'note.added': { subject: 'notes', version: 1, payload: none },
   /** The getting-in or parking words of a home were written by the office: the words are on the row. */

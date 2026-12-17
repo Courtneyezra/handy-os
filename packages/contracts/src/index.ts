@@ -30,6 +30,7 @@ export * from './api-feed';
 export * from './api-landlords';
 export * from './api-home-file';
 export * from './api-landlord-page';
+export * from './api-portal';
 export * from './landlord-plan';
 export * from './landlord-recap';
 export * from './api-picks';

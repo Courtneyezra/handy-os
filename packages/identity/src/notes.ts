@@ -1,13 +1,14 @@
 /**
  * What the office writes down about a customer or a home: notes, and a home's getting-in and
- * parking words. The words stay on their rows, which erasure can reach; events carry ids only.
+ * parking words, which a customer may also write from their quote page while they are theirs to
+ * write. The words stay on their rows, which erasure can reach; events carry ids only.
  */
 import { randomUUID } from 'node:crypto';
 import type { Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 
-const { notes, parties, properties } = schema;
+const { events, notes, parties, properties } = schema;
 
 /** Exactly one of the two, as the row's own check requires. */
 export type NoteSubject = { partyId: string } | { propertyId: string };
@@ -130,5 +131,73 @@ export async function setAccessNotes(
     subjectId: input.propertyId,
     payload: {},
     idempotencyKey: `property.access_noted:${input.propertyId}:${randomUUID()}`,
+  });
+}
+
+export interface DoorNotes {
+  accessNotes: string | null;
+  parkingNotes: string | null;
+}
+
+/** The home's door notes are not this customer's to see or change. */
+export class DoorNotesNotTheirsError extends Error {
+  constructor() {
+    super('the home’s door notes are not this customer’s');
+    this.name = 'DoorNotesNotTheirsError';
+  }
+}
+
+/**
+ * A home's door notes as a customer may see and change them from their own link, or null when they
+ * may not. A link proves only that someone holds it, and the notes are the home's, shared by
+ * everyone who works there: so they are the customer's only while the home has none, or while the
+ * last thing recorded on the home is that customer writing them. Words the office wrote, and a home
+ * anyone has changed since (every change to the row records an event on it), are never shown and
+ * never replaced.
+ */
+export async function customerDoorNotes(
+  scope: BusinessScope,
+  input: { propertyId: string; customer: Actor },
+): Promise<DoorNotes | null> {
+  const [home] = await scope.tx
+    .select({ accessNotes: properties.accessNotes, parkingNotes: properties.parkingNotes })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.businessId, scope.businessId),
+        eq(properties.id, input.propertyId),
+        isNull(properties.redactedAt),
+      ),
+    );
+  if (!home) return null;
+  if (home.accessNotes === null && home.parkingNotes === null) return home;
+  const [last] = await scope.tx
+    .select({ type: events.type, actor: events.actor })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectTable, 'properties'),
+        eq(events.subjectId, input.propertyId),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(1);
+  return last?.type === 'property.access_noted' && last.actor === input.customer ? home : null;
+}
+
+/** The customer writes their home's door notes, where they are theirs to write (`customerDoorNotes`). */
+export async function setCustomerDoorNotes(
+  scope: BusinessScope,
+  input: { propertyId: string; accessNotes: string; parkingNotes: string; customer: Actor },
+): Promise<void> {
+  // Held first, so nobody writes the notes between the check and this write.
+  await lockSubject(scope, { propertyId: input.propertyId });
+  if (!(await customerDoorNotes(scope, input))) throw new DoorNotesNotTheirsError();
+  await setAccessNotes(scope, {
+    propertyId: input.propertyId,
+    accessNotes: input.accessNotes,
+    parkingNotes: input.parkingNotes,
+    by: input.customer,
   });
 }
