@@ -960,6 +960,23 @@ describe('which jobs are repairs', () => {
     expect(await as(a, (scope) => repairRecordOf(scope, other.jobId))).toBeNull();
   });
 
+  // Chosen at review: only an unclear first link, on a job from before intake recorded repairs, waits for the desk.
+  it.each([
+    ['from before intake recorded repairs', new Date('2026-06-01T00:00:00Z'), true],
+    ['made since', new Date('2026-12-16T00:00:00Z'), false],
+  ])('a landlord’s job with no tenant at another’s home, %s, has its first link held: %s', async (_name, createdAt, held) => {
+    const job = await aRepair(a);
+    await unset(job.jobId, { tenantPartyId: null, propertyId: a.propertyId, createdAt });
+    const link = await as(a, async (scope) => {
+      const drafted = await draftTestQuote(scope, job.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      return createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY });
+    });
+    expect(link.payerToken === null).toBe(held);
+    expect(await as(a, (scope) => linkNeedsReview(scope, job.jobId))).toBe(held);
+  });
+
   it('keeps counting a repair after its home has been handed to another manager', async () => {
     const repair = await aRepair(a);
     await unset(repair.jobId, { tenantPartyId: null });

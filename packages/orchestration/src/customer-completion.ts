@@ -28,6 +28,7 @@ import {
   linkMayActForSend,
   openException,
   repairActorOf,
+  repairRecordOf,
   raiseException,
   resolveException,
   transitionJobStage,
@@ -73,6 +74,8 @@ async function validateCustomerCompletion(
   settled: boolean;
 } | null> {
   return withBusiness(db, context, async (scope) => {
+    // The repair's record before the job row, the order every other caller takes them in.
+    if (input) await repairRecordOf(scope, jobId, 'share');
     const [job] = await scope.tx
       .select()
       .from(jobs)

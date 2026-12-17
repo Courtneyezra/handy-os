@@ -91,6 +91,7 @@ export async function isRepairJob(scope: BusinessScope, jobId: string): Promise<
       managing: properties.managingPartyId,
       owner: properties.ownerPartyId,
       record: repairs.id,
+      propertyId: jobs.propertyId,
     })
     .from(jobs)
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
@@ -106,7 +107,8 @@ export async function isRepairJob(scope: BusinessScope, jobId: string): Promise<
   if (!job) return false;
   return !!(
     job.tenant ||
-    job.record ||
+    // A job taken off its home (the customer said the work is at their own) is no longer a repair.
+    (job.record && job.propertyId) ||
     (job.landlord && (job.managing === job.landlord || (job.managing === null && job.owner === job.landlord)))
   );
 }
@@ -218,10 +220,10 @@ async function linkMayActWith(
     (action === 'sign_off' || (await handOffGeneration(scope, record.id)) > 0)
   )
     return false;
-  const actor =
-    record.signOffPartyId && (action === 'sign_off' || action === 'see_evidence')
-      ? record.signOffPartyId
-      : await payerOf(scope, jobId);
+  // A link made for a successor grants the successor's sign-off and evidence only; approving,
+  // changing or cancelling are the payer's, whom that link never acts as, whatever the payer's rights.
+  if (record.signOffPartyId && action !== 'sign_off' && action !== 'see_evidence') return false;
+  const actor = record.signOffPartyId ?? (await payerOf(scope, jobId));
   return !!actor && (await authority(scope, actor, jobId, action)).allowed;
 }
 
@@ -367,6 +369,9 @@ export async function handOffSignOff(
   scope: BusinessScope,
   input: { jobId: string; toPartyId: string; by: Actor; at?: Date },
 ): Promise<void> {
+  // The repair's record first, before the checks and the link rotation that follows, the order every
+  // other caller takes it in; a record that does not exist yet has nothing to lock.
+  await repairRecordOf(scope, input.jobId, 'update');
   // The customer's side signs, never the desk: only whoever holds the home now, though the desk's own
   // role would pass `repairAuthority` for any repair.
   if (

@@ -65,6 +65,8 @@ import {
   APPROVED_TEMPLATES,
   greetingFirstName,
   partyActor,
+  SIGN_OFF_HOLD_REASON,
+  signOffHoldKey,
   systemActor,
   type Actor,
   type JobStage,
@@ -89,6 +91,7 @@ import {
 import {
   approvedKnowledge,
   leadReplyChannel,
+  linkNeedsReview,
   quoteUpdateAsked,
   raiseException,
   resolveException,
@@ -889,7 +892,19 @@ async function tryQuoteLink(
       by: systemActor('quote'),
     });
     // No link the job's customer may be given (it is held for review, or a successor's): nothing goes.
-    if (!link.payerToken) return null;
+    if (!link.payerToken) {
+      // Held for review: the desk gets the card that verifies the job and replaces the link.
+      if (await linkNeedsReview(scope, input.jobId))
+        await raiseException(scope, {
+          kind: 'held',
+          reason: SIGN_OFF_HOLD_REASON,
+          key: signOffHoldKey(input.jobId),
+          jobId: input.jobId,
+          context: {},
+          by: systemActor('quote'),
+        });
+      return null;
+    }
     const rules = await houseRulesOf(scope);
     const spoke = await spokeToUs(scope, job.customerPartyId);
     const spokeRecently =

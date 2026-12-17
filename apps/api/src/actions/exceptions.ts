@@ -39,6 +39,7 @@ import {
   handOffSignOff,
   homeHolderOf,
   payerOf,
+  repairRecordOf,
   signOffHeld,
   SignOffHandOffRefusedError,
   noteRefundFailed,
@@ -323,6 +324,8 @@ export async function resolveDeskException(
       await withBusiness(db, principal, async (scope) => {
         const by = partyActor(principal.partyId);
         if (verifiedAs) {
+          // The repair's record is locked before the link is replaced, the order the hand-off takes.
+          await repairRecordOf(scope, jobId, 'update');
           // The desk's word on a held link: it is checked as that and its token replaced, so every
           // copy sent earlier opens nothing. The new token goes to the customer only through the
           // desk's own send, which asks for the link the customer may be given.
