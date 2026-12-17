@@ -775,6 +775,9 @@ describe('the strategy order for a booking at once', () => {
 
 // Intent: HAO-876 plan card "price each day from its likely handyman": a booking is for the version and way
 // the customer was sold, not whichever quote is newest or whichever tier names the date first.
+// A Wednesday no other test books, so this test's holds leave the shared diaries as they were found.
+const WEDNESDAY_AFTER = '2026-12-02';
+
 describe('the handyman a sold day was priced for', () => {
   it('reads the way the customer was sold, never the first tier that names the date', async () => {
     const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
@@ -810,14 +813,14 @@ describe('the handyman a sold day was priced for', () => {
       const first = await draftTestQuote(scope, jobId, lines, NOW);
       await setTestFlexOptions(scope, first.versionId, {
         tiers: [
-          { tier: 'relax', pricedHandymen: { [THURSDAY]: people.bea } },
-          { tier: 'pick_a_day', pricedHandymen: { [THURSDAY]: people.ann } },
+          { tier: 'relax', pricedHandymen: { [WEDNESDAY_AFTER]: people.bea } },
+          { tier: 'pick_a_day', pricedHandymen: { [WEDNESDAY_AFTER]: people.ann } },
         ],
       });
       return first.versionId;
     });
     const until = new Date(NOW.getTime() + 60 * 60_000);
-    const place = { jobId, day: THURSDAY, slot: 'pm' as const, minutes: 60 };
+    const place = { jobId, day: WEDNESDAY_AFTER, slot: 'pm' as const, minutes: 60 };
     // Bea, whose diary the packer favours that day, holds it for another way.
     await inBusiness((scope) => holdClaimDay(scope, place, BY, until, NOW, false, people.bea));
     const holder = () => inBusiness(async (scope) => (await loadJobBooking(scope, jobId))?.contractorPartyId);
