@@ -726,7 +726,7 @@ export async function instantPageWhen(
 
 /** The day a claim is for, how long its work takes, and her request to start early with it. */
 type ClaimDay = Pick<ClaimRow, 'jobId' | 'day' | 'slot' | 'minutes' | 'earlyStartRequest'> &
-  Partial<Pick<ClaimRow, 'checkoutId'>> & {
+  Partial<Pick<ClaimRow, 'checkoutId' | 'soldTier'>> & {
     /** The quote version and way the customer was sold: whose route the day was priced on. */
     quoteVersionId?: string | null;
     tier?: string | null;
@@ -770,6 +770,16 @@ export async function holdClaimDay(
   // The packer (`allocation.strategy`), where it is on, chooses among them for this day: the holder,
   // or the handyman the day was priced for, first. Off, a payment books the holder straight in, so a
   // man barred now holds a day only when nobody else can.
+  const soldTier = claim.tier ?? claim.soldTier;
+  const sold = !!(claim.checkoutId || claim.quoteVersionId || soldTier);
+  const soldFor =
+    packer && sold
+      ? await pricedForOf(scope, jobId, day, {
+          checkoutId: claim.checkoutId,
+          versionId: claim.quoteVersionId,
+          tier: soldTier,
+        })
+      : null;
   const packed = packer
     ? await packedOrder(
         scope,
@@ -788,12 +798,9 @@ export async function holdClaimDay(
             slot: slot === 'am' || slot === 'pm' ? slot : undefined,
           },
         ),
-        own?.contractorPartyId ??
-          (await pricedForOf(scope, jobId, day, {
-            checkoutId: claim.checkoutId,
-            versionId: claim.quoteVersionId,
-            tier: claim.tier,
-          })),
+        // The handyman the sold version priced this day for comes before whoever holds the job: a
+        // hold from another checkout is not this payment's choice.
+        soldFor ?? own?.contractorPartyId ?? (await pricedForOf(scope, jobId, day)),
         now,
         packer,
       )
@@ -1168,6 +1175,7 @@ export async function startInstantBooking(
     minutes,
     earlyStartRequest,
     priorityThrough: input.priorityThrough ?? null,
+    soldTier: input.tier ?? null,
     ...flex,
     createdAt: now,
   });

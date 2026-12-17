@@ -799,6 +799,34 @@ describe('the handyman a sold day was priced for', () => {
     // The way sold was Pick a Day: Bea's.
     expect(await read({ versionId: sold, tier: 'pick_a_day' })).toBe(people.bea);
   });
+
+  // Intent: HAO-876 plan card, per-day price: a payment books the handyman the way sold priced the day
+  // for, never the holder of a hold another way or checkout made.
+  it('books that handyman at payment over the holder of the job-wide hold', async () => {
+    await strategy('full_days');
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    const lines = [{ title: 'Hang a door', category: 'carpentry' as const, pricePence: 9_000 }];
+    const versionId = await inBusiness(async (scope) => {
+      const first = await draftTestQuote(scope, jobId, lines, NOW);
+      await setTestFlexOptions(scope, first.versionId, {
+        tiers: [
+          { tier: 'relax', pricedHandymen: { [THURSDAY]: people.bea } },
+          { tier: 'pick_a_day', pricedHandymen: { [THURSDAY]: people.ann } },
+        ],
+      });
+      return first.versionId;
+    });
+    const until = new Date(NOW.getTime() + 60 * 60_000);
+    const place = { jobId, day: THURSDAY, slot: 'pm' as const, minutes: 60 };
+    // Bea, whose diary the packer favours that day, holds it for another way.
+    await inBusiness((scope) => holdClaimDay(scope, place, BY, until, NOW, false, people.bea));
+    const holder = () => inBusiness(async (scope) => (await loadJobBooking(scope, jobId))?.contractorPartyId);
+    expect(await holder()).toBe(people.bea);
+    await inBusiness((scope) =>
+      holdClaimDay(scope, { ...place, quoteVersionId: versionId, tier: 'pick_a_day' }, BY, until, NOW, true),
+    );
+    expect(await holder()).toBe(people.ann);
+  });
 });
 
 // Intent: plan card "Let us pick": a flexible place nobody has picked is re-packed nightly, only while the packer is on.

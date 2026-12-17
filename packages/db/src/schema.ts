@@ -4142,6 +4142,8 @@ export const jobClaims = pgTable(
     minutes: integer('minutes').notNull(),
     /** The checkout that pays for it; null on a repost after a drop. */
     checkoutId: uuid('checkout_id'),
+    /** The way (tier) of the quote version the customer was sold, so a payment recovers the day's priced handyman. */
+    soldTier: text('sold_tier'),
     /**
      * Her express request to start inside the cancellation period, made with Priority at checkout and
      * kept on every place the claim holds or books. Null for any other.
