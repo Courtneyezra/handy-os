@@ -40,7 +40,11 @@ test('a homeowner pays, keeps the job in Your homes, opens it on the texted link
   const form = page.locator('form.kp');
   await form.getByRole('textbox').nth(0).fill('Side gate is open; key under the blue pot.');
   await form.getByRole('button', { name: 'Save' }).tap();
-  await expect(page.getByText('Saved for this visit')).toBeVisible();
+  const saved = page.locator('section.kp', { hasText: 'Saved for this visit' });
+  await expect(saved.getByRole('status')).toHaveText(
+    'Saved for this visit. Confirm it in Your homes to use it every time.',
+  );
+  await expect(saved).toContainText('Side gate is open; key under the blue pot.');
 
   const link = (await textsOf(request, job.jobId))
     .map((body) => /\/landlord\/([\w-]+)/.exec(body)?.[1])
@@ -62,7 +66,9 @@ test('a homeowner pays, keeps the job in Your homes, opens it on the texted link
   await expect(page.getByRole('heading', { level: 2, name: 'Your next visit' })).toBeVisible();
 
   await page.getByRole('navigation', { name: 'Your homes' }).getByRole('link', { name: 'Your home' }).tap();
-  await expect(page.locator('textarea').first()).toHaveValue('Side gate is open; key under the blue pot.');
+  // Offered for confirmation, not yet the home's own words: the visit-only note is printed with the field.
+  await expect(page.getByRole('note')).toContainText('They are used for that visit only');
+  await expect(page.getByLabel('Getting in')).toHaveValue('Side gate is open; key under the blue pot.');
 
   await page.getByRole('navigation', { name: 'Your homes' }).getByRole('link', { name: 'Account' }).tap();
   await page.getByRole('button', { name: 'Leave Your homes' }).tap();
