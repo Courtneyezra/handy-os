@@ -1315,7 +1315,8 @@ describe('the price lock', () => {
     });
     const recorded = await t.admin<{ type: string; payload: unknown; actor: string }>(
       `select type, payload, actor from events where business_id = $1 and job_id = $2
-       and type in ('property.address_recorded', 'property.created', 'job.enquiry_projected') and actor like 'party:%'`,
+       and type in ('property.address_recorded', 'property.created', 'job.enquiry_projected') and actor like 'party:%'
+       order by seq`,
       [seeded.first.businessId, jobId],
     );
     // The fuller postcode is another property, so the job moves to it: events with no address in them.
