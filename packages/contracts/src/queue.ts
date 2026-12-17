@@ -445,8 +445,10 @@ export const QUEUE_REGISTRY = {
       /**
        * The tag of the rotation this send is for, not the credential. It names the card and what was
        * verified (`<exception id>:<verified as>`), with `#n` added each time a later press re-verifies
-       * after a rotation superseded the earlier replacement, so every replacement has a tag of its own:
-       * the retry sends only while that exact replacement is still the link as it stands.
+       * after a rotation superseded the earlier replacement, so every later replacement has a tag of its
+       * own: the retry sends only while the latest rotation still carries this tag. The first verified
+       * repair writes two rotations under the one base tag in a single transaction (the reissue, then
+       * the hand-off), which is one replacement: the retry is bound to the link as it stands then.
        */
       recovery: z.string().min(1).max(200).optional(),
     }),

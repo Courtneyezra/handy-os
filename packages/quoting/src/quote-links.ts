@@ -238,6 +238,10 @@ export async function reissueHeldLink(
   scope: BusinessScope,
   input: { jobId: string; repair: boolean; by: Actor; recovery?: string },
 ): Promise<string | null> {
+  // Taken before the hold is read, so of two first verifications the loser waits, then finds the
+  // winner's release and does nothing, rather than both passing the check and one failing on the
+  // reissue's fixed event key.
+  await lockJobQuoteLinks(scope, input.jobId);
   const [held] = await scope.tx
     .select({ id: quoteLinks.id, quoteId: quoteLinks.quoteId })
     .from(quoteLinks)
@@ -285,6 +289,7 @@ export async function rotateJobQuoteLinks(
   scope: BusinessScope,
   input: { jobId: string; generation: string; by: Actor; recovery?: string; repair?: boolean },
 ): Promise<number> {
+  await lockJobQuoteLinks(scope, input.jobId);
   const links = await scope.tx
     .select({ id: quoteLinks.id, quoteId: quoteLinks.quoteId })
     .from(quoteLinks)
@@ -304,7 +309,8 @@ export async function rotateJobQuoteLinks(
       jobId: input.jobId,
     });
     // `repair` says what the desk checked the job to be: a hand-off of a repair's sign-off (the default),
-    // or a verified ordinary quote. The new token is for the person the desk then sends it to.
+    // or a verified ordinary quote, whether the rotation is the desk's hand-off or a re-verification.
+    // The new token is for the person the desk then sends it to.
     await classifyLink(scope, { id: link.id, jobId: input.jobId }, input.repair ?? true, input.by);
   }
   return links.length;

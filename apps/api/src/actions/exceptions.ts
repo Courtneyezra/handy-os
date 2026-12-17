@@ -408,6 +408,8 @@ export async function resolveDeskException(
         if (verifiedAs) {
           // The repair's record is locked before the link is replaced, the order the hand-off takes.
           await repairRecordOf(scope, jobId, 'update');
+          // A first verified repair rotates twice under one tag, here and in the hand-off below, in this
+          // one transaction; they are one replacement, as no send reads the link between them.
           // The desk's word on a held link: it is checked as that and its token replaced, so every
           // copy sent earlier opens nothing. The new token goes to the customer only through the
           // desk's own send, which asks for the link the customer may be given.

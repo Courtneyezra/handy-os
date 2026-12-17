@@ -115,7 +115,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
 import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
 import { quoteRecoveriesOf, quoteSendIdentities, quoteSendIdentity } from './quote-send-identity';
-import { createQuoteLink, tokenForRecipient } from './quote-links';
+import { createQuoteLink, lockJobQuoteLinks, tokenForRecipient } from './quote-links';
 
 const { jobs, quotes } = schema;
 
@@ -847,6 +847,9 @@ async function tryQuoteLink(
 ): Promise<QuoteLinkOutcome> {
   // Send keys are named after the replacement once the link was replaced, so only its own delivery answers sent.
   const already = await withBusiness(db, context, async (scope) => {
+    // The links are held for the checks below, so the tag, the generation read for the send keys and
+    // the accepted send they look up belong to one rotation: none can commit between them.
+    if (input.recovery) await lockJobQuoteLinks(scope, input.jobId);
     // A press's send is for the replacement it verified: once another rotation has replaced that, it
     // is not sent, and no earlier delivery stands in for it.
     if (input.recovery && !(await recoveryIsCurrent(scope, input))) return 'superseded' as const;
@@ -947,6 +950,7 @@ async function tryQuoteLink(
     // Read once before and once after the token: the rows are read in turn (read committed), so a
     // rotation between them shows as two identities and the attempt is dropped, never keyed to a
     // generation its token does not belong to.
+    if (input.recovery) await lockJobQuoteLinks(scope, input.jobId);
     const identityBefore = await quoteSendIdentity(scope, input.quoteId, input.versionId);
     if (input.recovery && !(await recoveryIsCurrent(scope, input))) return null;
     const link = await createQuoteLink(scope, {

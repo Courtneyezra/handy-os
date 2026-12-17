@@ -884,6 +884,30 @@ describe('work a landlord asks for', () => {
     ).not.toBeNull();
   });
 
+  // Intent: the captain's choice that the latest place they gave stands over what they named before.
+  it('is placed at the let home the latest message names when an earlier one named another street', async () => {
+    const phone = '+447700900644';
+    const landlord = await aLandlord(first, phone, '200 Test Road, Beeston, NG9 2AB', 'Sam');
+    await withBusiness(t.db, first, (scope) =>
+      addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '48 Sample Close, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900975' }],
+      }),
+    );
+    const [named] = (await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId))).filter(
+      (h) => h.postcode === 'NG9 2AB',
+    );
+    const unsure = await writesIn(phone, 'The fence is down at Sample Close or Test Road', working());
+    expect((await jobRows(unsure.partyId))[0]!.propertyId).toBeNull();
+
+    const said = await writesIn(phone, 'It is the Test Road one', working());
+
+    expect(said.stored.jobId).toBe(unsure.stored.jobId);
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: named!.propertyId })]);
+  });
+
   it('guessed onto their only let home comes off it when they say only that it is not there', async () => {
     const phone = '+447700900643';
     await aLandlord(first, phone, '192 Test Road, Beeston, NG9 2AB', 'Sam');
