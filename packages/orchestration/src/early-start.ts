@@ -7,7 +7,12 @@
  * page opened before checkout stopped asking (`earlyStartFor`) into the hold it takes: that is the
  * same record, as version 1.
  */
-import { EARLY_START_REQUEST, EARLY_START_YES, type Actor, type EarlyStartHow } from '@handy-os/contracts';
+import {
+  EARLY_START_REQUEST,
+  EARLY_START_YES_VERSION,
+  type Actor,
+  type EarlyStartHow,
+} from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { loadJobBooking } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -16,11 +21,18 @@ import { liveClaimOf, lockJob } from './picks';
 
 const { bookings, jobClaims } = schema;
 
-/** The words and version a request is kept with: version 1 for the older page's tick, else the yes. */
-export function earlyStartFor(how: EarlyStartHow): { version: number; wording: string; how: EarlyStartHow } {
-  const words = how === 'older_page' ? EARLY_START_REQUEST : EARLY_START_YES;
-  return { version: words.version, wording: words.wording, how };
+/** An older page's tick, kept as version 1 with its own words. */
+export function earlyStartFor(how: 'older_page') {
+  return { version: EARLY_START_REQUEST.version, wording: EARLY_START_REQUEST.wording, how };
 }
+
+/**
+ * What a yes is recorded from: an older page's tick (its words are version 1's), or a yes given in
+ * the message or at the door, which carries the exact words that message or prompt showed.
+ */
+export type EarlyStartInput =
+  | { jobId: string; how: 'older_page'; by: Actor }
+  | { jobId: string; how: Exclude<EarlyStartHow, 'older_page'>; wording: string; by: Actor };
 
 export interface EarlyStartRecorded {
   bookings: number;
@@ -34,10 +46,15 @@ export interface EarlyStartRecorded {
  */
 export async function recordEarlyStartRequest(
   scope: BusinessScope,
-  input: { jobId: string; how: EarlyStartHow; by: Actor },
+  input: EarlyStartInput,
   now: Date,
 ): Promise<EarlyStartRecorded> {
-  const request = { ...earlyStartFor(input.how), requestedAt: now.toISOString() };
+  const words =
+    input.how === 'older_page'
+      ? earlyStartFor('older_page')
+      : { version: EARLY_START_YES_VERSION, wording: input.wording, how: input.how };
+  if (!words.wording.trim()) throw new Error('A yes is kept with the words it was given in');
+  const request = { ...words, requestedAt: now.toISOString() };
   const done: EarlyStartRecorded = { bookings: 0, claims: 0 };
 
   // The job lock first, so that a claim or booking being replaced cannot be read stale; then the

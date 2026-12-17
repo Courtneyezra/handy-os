@@ -16,7 +16,6 @@ import { z } from 'zod';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   EARLY_START_REQUEST,
-  EARLY_START_YES,
   systemActor,
   QUOTE_PAGE_ROUTES,
   QuoteChoicePrice,
@@ -1015,15 +1014,32 @@ describe('Priority', () => {
     await pay(QuoteCheckoutStarted.parse(await response.json()).payUrl);
     const book = await bookingOf(fixture.jobId);
     const yes = new Date('2026-10-08T10:30:00Z');
+    const SHOWN = {
+      message: 'Yes, please start before the 14 days are up (the words the message showed).',
+      door: 'Yes, start today (the words the handyman showed at the door).',
+    };
     const say = (how: 'message' | 'door') =>
       withBusiness(t.db, business, (scope) =>
-        recordEarlyStartRequest(scope, { jobId: fixture.jobId, how, by: systemActor('test') }, yes),
+        recordEarlyStartRequest(
+          scope,
+          { jobId: fixture.jobId, how, wording: SHOWN[how], by: systemActor('test') },
+          yes,
+        ),
       );
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        recordEarlyStartRequest(
+          scope,
+          { jobId: fixture.jobId, how: 'door', wording: '  ', by: systemActor('test') },
+          yes,
+        ),
+      ),
+    ).rejects.toThrow('words it was given in');
     expect(await say('message')).toEqual({ bookings: 1, claims: 0 });
     expect(await bookingOf(fixture.jobId)).toMatchObject({
       earlyStartRequest: {
         version: 3,
-        wording: EARLY_START_YES.wording,
+        wording: SHOWN.message,
         requestedAt: yes.toISOString(),
         how: 'message',
       },
@@ -1055,7 +1071,7 @@ describe('Priority', () => {
     const recorded = await withBusiness(t.db, business, (scope) =>
       recordEarlyStartRequest(
         scope,
-        { jobId: fixture.jobId, how: 'message', by: systemActor('test') },
+        { jobId: fixture.jobId, how: 'message', wording: 'Yes, start early.', by: systemActor('test') },
         new Date('2026-10-08T10:30:00Z'),
       ),
     );
