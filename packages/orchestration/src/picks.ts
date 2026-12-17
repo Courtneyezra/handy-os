@@ -113,6 +113,7 @@ import {
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   transferBooking,
+  bookingFits,
   ukDay,
   ukInstant,
   diaryMinutes,
@@ -2137,7 +2138,8 @@ export async function choosePicksAlerts(
     if (!gaveBack.has(handyman.partyId) && !(await barredUntil(scope, handyman.partyId, now)))
       kept.push(handyman);
   candidates = kept.filter((handyman) => !alerted.has(handyman.partyId));
-  if (!candidates.length) return [];
+  // The rest wave read again after an interruption sends every saved notice once more; the gate keys each by its alert.
+  if (!candidates.length) return input.rest ? already : [];
 
   const day = ukDay(now);
   // Where the packer is on, its pick hears at once and everyone else after `allocation.head_start_minutes`.
@@ -2208,7 +2210,7 @@ export async function choosePicksAlerts(
     });
     chosen.push({ alertId, contractorPartyId: handyman.partyId });
   }
-  return chosen;
+  return input.rest ? [...already, ...chosen] : chosen;
 }
 
 /**
@@ -2216,7 +2218,8 @@ export async function choosePicksAlerts(
  * and another eligible handyman takes it, the packer's pick among those free that day (HAO-876,
  * "sick day"). He has the usual hour to hand it back, and the customer hears who is coming. Null,
  * with nothing changed, while the packer is off, for a booking that is not one confirmed single day,
- * or when nobody can take that day: she is then sent the date picker, as ruling 252 set.
+ * or when nobody can take that day: she is then sent the date picker, as ruling 252 set. Also null
+ * when his diary can take the day again or the visit has started, so a replayed clash moves nothing.
  * Caller holds the job's lock.
  */
 export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Date): Promise<string | null> {
@@ -2224,6 +2227,9 @@ export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Da
   const booking = await loadJobBooking(scope, jobId);
   const lead = await leadOf(scope, jobId);
   if (!booking || booking.status !== 'confirmed' || !lead || daysNeeded(booking.minutes) > 1) return null;
+  // A replayed or delayed clash must not move work that has started, or that his diary can take again.
+  if (booking.startsAt && booking.startsAt <= now) return null;
+  if (await bookingFits(scope, booking, lead, now)) return null;
   const others = (await eligibleHandymen(scope, jobId, now)).filter((h) => h.partyId !== lead);
   if (!others.length) return null;
   const ordered = await packedOrder(
@@ -2240,6 +2246,9 @@ export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Da
     null,
     now,
   );
+  // Every diary this tries, in the one sorted order holdClaimDay takes them, before any transfer.
+  for (const partyId of [lead, ...(ordered ?? []).map((h) => h.partyId)].sort())
+    await lockDiary(scope, partyId);
   for (const { partyId } of ordered ?? []) {
     try {
       await transferBooking(scope, { bookingId: booking.id, toContractorPartyId: partyId, by: PICKS }, now);

@@ -776,6 +776,7 @@ export async function routedDayMatch(
       new Map(fits.map((fit) => [fit.candidate.contractorPartyId, fit])),
       await holderOf(scope, query.jobId, now),
       now,
+      packer,
     );
     const byId = new Map(ranked.map((c) => [c.contractorPartyId, c]));
     return [...packed!.map((h) => byId.get(h.partyId)!), ...waiting];

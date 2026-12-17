@@ -38,9 +38,15 @@ describe('the packer order, full days', () => {
     expect(order([a, b, c], 'full_days')).toEqual(['c', 'b', 'a']);
   });
 
-  it('is the same whatever order the candidates arrive in', () => {
-    const list = [base('x', { miles: 4 }), base('y', { miles: 4 }), base('z', { miles: 4 })];
-    expect(order([...list].reverse(), 'full_days')).toEqual(order(list, 'full_days'));
+  it('breaks a complete tie by miles then by party id, whatever order they arrive in', () => {
+    const list = [
+      base('y', { miles: 4 }),
+      base('z', { miles: 4 }),
+      base('x', { miles: 4 }),
+      base('w', { miles: 9 }),
+    ];
+    expect(order(list, 'full_days')).toEqual(['x', 'y', 'z', 'w']);
+    expect(order([...list].reverse(), 'full_days')).toEqual(['x', 'y', 'z', 'w']);
   });
 });
 
@@ -52,6 +58,16 @@ describe('the other strategies', () => {
     expect(order([early, idle, drive], 'short_drives')[0]).toBe('drive');
     expect(order([drive, idle, early], 'soonest')[0]).toBe('early');
     expect(order([drive, early, idle], 'fair_share')[0]).toBe('idle');
+  });
+
+  it('breaks a tie for the handyman who knows the home within a route band, for every strategy', () => {
+    for (const strategy of ['short_drives', 'soonest', 'fair_share'] as const)
+      expect(order([base('a'), base('knows', { lastAtProperty: true })], strategy)).toEqual(['knows', 'a']);
+  });
+
+  it('does not lift the handyman who knows the home out of a worse band when the day decides', () => {
+    const knowsWorse = base('knows', { lastAtProperty: true, bandRank: 2 });
+    expect(order([knowsWorse, base('better', { bandRank: 0 })], 'soonest')).toEqual(['better', 'knows']);
   });
 
   it('fair share treats a handyman never given a job as the longest idle', () => {

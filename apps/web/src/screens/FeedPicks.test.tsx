@@ -60,6 +60,30 @@ describe('customer picks on the Feed', () => {
     await waitFor(() => expect(sent(view.calls, `/v1/feed/${uuid(1)}/drop`)).toHaveLength(1));
   });
 
+  // Plan card late_handback = last_in_line: the warning follows the configured rule, not a bar.
+  it('warns of last place in line, not a bar, while the late hand-back rule is last_in_line', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...answer('handymanWork', {
+          offers: [],
+          quoted: [],
+          booked: [],
+          jobGuide: { headStartMinutes: 10, lateHandback: 'last_in_line' },
+        }),
+        ...answer('feedMine', {
+          barredUntil: null,
+          items: [{ postId: uuid(1), title: 'Taps fixed, shelves up', district: 'NG5', picks: claimed }],
+        }),
+      },
+      at: `/jobs/${claimed.jobId}`,
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Drop this job' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Drop this job' });
+    await waitFor(() => expect(sheet).toHaveTextContent('last in line for new jobs for 7 days'));
+    expect(sheet).not.toHaveTextContent('cannot claim');
+  });
+
   // The guarantee sends the handyman who did the work back to put it right, so the API refuses to
   // take back a job he has marked complete, as `finished`.
   it('a job he has marked complete is not given back, and the sheet says why', async () => {

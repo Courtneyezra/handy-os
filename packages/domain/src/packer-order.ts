@@ -64,8 +64,9 @@ function strategyKeys(
   b: PackerCandidate,
   { strategy, sameHandyman }: PackerOptions,
 ): number {
-  const home = sameHandyman ? Number(b.lastAtProperty) - Number(a.lastAtProperty) : 0;
   const band = a.bandRank - b.bandRank;
+  // Knowing the home breaks a tie within a route band; it never lifts a handyman out of a worse one.
+  const home = sameHandyman && band === 0 ? Number(b.lastAtProperty) - Number(a.lastAtProperty) : 0;
   const aim = a.aimGapPence - b.aimGapPence;
   const drive = a.addedDriveMinutes - b.addedDriveMinutes;
   const day = (a.firstDay ?? NO_DAY).localeCompare(b.firstDay ?? NO_DAY);

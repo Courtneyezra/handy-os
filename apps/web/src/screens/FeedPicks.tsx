@@ -10,7 +10,7 @@ import type { FeedPostView, PicksMaterialItem, PicksMaterials } from '@handy-os/
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ApiFailure } from '../api/client';
-import { useApiClient } from '../api/hooks';
+import { useApiClient, useRoute } from '../api/hooks';
 import { useClock, useNow } from '../lib/clock';
 import { dayTimeLabel, dayWords } from '../lib/format';
 
@@ -132,6 +132,7 @@ export function DropSheet({
   onClose: () => void;
 }) {
   const { run, refused } = useDrop(postId);
+  const lastInLine = useRoute('handymanWork', undefined).data?.jobGuide?.lateHandback === 'last_in_line';
   const handBack = useHandBack(handBackUntil);
   const give = () => {
     // His time ran out since the sheet last drew: it redraws with the penalty before he can send.
@@ -144,9 +145,11 @@ export function DropSheet({
         <p className="hp-warn" role="note">
           {handBack.open
             ? `Hand it back by ${dayTimeLabel(handBackUntil!)} and there is no penalty. The job goes back up for another handyman.`
-            : dropBars
-              ? 'Drop this job within 48 hours of the visit and you cannot claim jobs for a week. The job goes back up as urgent.'
-              : 'The job goes back up as urgent. Dropping within 48 hours of the visit would bar you from claiming for a week.'}
+            : lastInLine
+              ? 'The job goes back up as urgent. Dropping within 48 hours of the visit puts you last in line for new jobs for 7 days; you can still claim them.'
+              : dropBars
+                ? 'Drop this job within 48 hours of the visit and you cannot claim jobs for a week. The job goes back up as urgent.'
+                : 'The job goes back up as urgent. Dropping within 48 hours of the visit would bar you from claiming for a week.'}
         </p>
         <button type="button" className="hp-go danger" disabled={run.isPending} onClick={give}>
           {handBack.open ? 'Hand it back' : 'Drop it'}

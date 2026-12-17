@@ -122,6 +122,12 @@ export async function runDayMove(
       }
       return { carded: why };
     };
+    // The packer first tries to keep her day with another handyman, a tenant's repair included: only
+    // if nobody can does she get the picker, or Ben the tenant's day.
+    if (work.reason === 'date_clash') {
+      await lockJob(scope, work.jobId);
+      if (await handOnShutDay(scope, work.jobId, now)) return { skip: 'handed_on' };
+    }
     // The date picker is on the landlord's quote page: where the day is the tenant's, Ben arranges it.
     // A landlord's own job whose day they picked stays theirs to move, though its tenant is noted.
     const [asker] =
@@ -137,11 +143,6 @@ export async function runDayMove(
             .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, work.subjectId)));
     if (job.tenantPicksAt || (await isTenantsRepair(scope, work.jobId, asker?.partyId)))
       return card('tenants_repair');
-    if (work.reason === 'date_clash') {
-      // The packer first tries to keep her day with another handyman; only if nobody can does she get the picker.
-      await lockJob(scope, work.jobId);
-      if (await handOnShutDay(scope, work.jobId, now)) return { skip: 'handed_on' };
-    }
     if (!deps.gate) return card('notices_not_configured');
     if (work.reason === 'date_clash') {
       try {
