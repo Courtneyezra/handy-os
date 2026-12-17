@@ -1,18 +1,27 @@
 /**
- * The one-off agreed-pay backfill on the queue. The worker puts it on the queue when it starts, never
- * a migration: a deploy's old worker, which does not know the job type, must not meet it. The dedupe
- * key is permanent, so every later start adds nothing.
+ * The agreed-pay backfill: a row for each live lead who has none. It runs straight from the worker's
+ * start, never as a queue job: during a deploy the older worker is still claiming, and it marks a job
+ * kind it does not know dead for good. It is idempotent, so it runs again once the older worker has
+ * gone, which catches an assignment that build wrote after the first pass. A lead it still misses has
+ * his row written at sign-off.
  */
-import { enqueueJob, withBusiness, type Database } from '@handy-os/db';
+import { withBusiness, type Database } from '@handy-os/db';
+import { backfillAgreedPay } from '@handy-os/money';
 
-export const AGREED_PAY_BACKFILL_DEDUPE = 'agreed_pay.backfill';
+/** The older worker finishes within a few minutes of a release (docs/deploy.md); the second pass follows it. */
+export const AGREED_PAY_BACKFILL_SECOND_PASS_MS = 15 * 60 * 1000;
 
-export async function scheduleAgreedPayBackfill(db: Database, business: { businessId: string }, now: Date) {
-  return withBusiness(db, business, (scope) =>
-    enqueueJob(
-      scope,
-      { type: 'agreed_pay.backfill', payload: {}, dedupeKey: AGREED_PAY_BACKFILL_DEDUPE },
-      now,
-    ),
-  );
+export async function runAgreedPayBackfill(db: Database, business: { businessId: string }, now: Date) {
+  return withBusiness(db, business, (scope) => backfillAgreedPay(scope, now));
+}
+
+/** The first pass now, and the second after the overlap; `onError` is told of a pass that failed. */
+export function startAgreedPayBackfill(
+  db: Database,
+  business: { businessId: string },
+  onError: (error: unknown) => void,
+): void {
+  const pass = () => void runAgreedPayBackfill(db, business, new Date()).catch(onError);
+  pass();
+  setTimeout(pass, AGREED_PAY_BACKFILL_SECOND_PASS_MS).unref();
 }

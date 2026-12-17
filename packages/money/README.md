@@ -397,9 +397,13 @@ invoice collection and its stricter opt-out rules are owned by
   job's lead (`assignLead`), when the customer approves a new version or adds a payable extra while he
   holds it, and when a gift is paid for after Ben placed him. A lead with none gets one at sign-off. The
   Feed after claim, Work, Day, the desk, statements and sign-off read the live row (`liveAgreedPay`);
-  before a claim the Feed shows the quote's figure. A one-off `agreed_pay.backfill` job, queued by the
-  worker at start (never by a migration), writes a `backfilled` row for each live lead without one.
-- The production desk derives the handyman's pay from his approved quote through
+  a handyman's own screen asks for his own row, so a job that changed hands never shows him the next
+  lead's figure. Before a claim the Feed shows the quote's figure. Checkout writes the row again when it
+  settles what she kept, the options, the route band and the gift. A later row for the same version is
+  written when its figures change, and an unchanged repeat adds nothing. The worker runs the backfill
+  from its start and again after the deploy overlap, never as a queue job or a migration: a lead with no
+  row gets a `backfilled` one, and sign-off writes the row for any lead still without one.
+- The agreed pay is worked out from the approved quote through
   [`payOf`](../quoting/README.md#the-quote-agents-draft-wp5). Legacy versions preserve their approved
   labour share rather than applying a later pricing setting. Revisions with answered lines retain
   that share through handyman and operator approval, including held extra work; proved by

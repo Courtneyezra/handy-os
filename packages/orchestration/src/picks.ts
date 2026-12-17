@@ -1824,7 +1824,7 @@ export async function feedPicksOf(
     priority: paid && !!claim.priorityThrough,
     // After the claim the figure is the one agreed on his assignment; before it, the quote's.
     handyPayPence: yourClaim
-      ? ((await liveAgreedPayOf(scope, jobId))?.totalPence ?? guide.handyPayPence)
+      ? ((await liveAgreedPayOf(scope, jobId, reader.partyId))?.totalPence ?? guide.handyPayPence)
       : guide.handyPayPence,
     day: dated ? claim.day : null,
     slot: dated ? claim.slot : null,

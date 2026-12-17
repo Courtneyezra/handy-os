@@ -418,7 +418,7 @@ async function loadOpenWork(
   const ids = [...byJob.keys()];
   const minutes = await durations(scope, ids);
   const recorded = new Map<string, number>();
-  const agreedOf = await liveAgreedPay(scope, ids);
+  const agreedOf = await liveAgreedPay(scope, ids, partyId);
   if (ids.length) {
     const rows = await scope.tx
       .select({ jobId: payouts.jobId, netPence: payouts.netPence })

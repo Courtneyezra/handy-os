@@ -236,7 +236,7 @@ const describeMedia = (seen: DescribeCall[]) => async (input: DescribeCall) => {
   };
 };
 const reading = (jobId: string) =>
-  withBusiness(t.db, business, (scope) => extraWorkForHandyman(scope, jobId));
+  withBusiness(t.db, business, (scope) => extraWorkForHandyman(scope, jobId, handyman()));
 const toBen = () => providers.messaging.sent.filter((message) => message.to === BEN);
 
 describe('pricing extra work found on site', () => {

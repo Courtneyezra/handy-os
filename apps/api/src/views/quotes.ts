@@ -212,7 +212,7 @@ export async function quoteForHandyman(
     linkSent: current.status === 'approved' && (await quoteLinkWasSent(scope, current.id)),
     // Once a handyman holds the job his pay is the figure he agreed; before that, the quote's.
     payPence:
-      (await liveAgreedPayOf(scope, jobId))?.totalPence ??
+      (await liveAgreedPayOf(scope, jobId, partyId))?.totalPence ??
       payOf(current, settings.handymanLabourSharePercent),
     customerVersion: { detail: presentation.detail, leadWith: presentation.leadWith },
     welcomeGift: gift !== null,

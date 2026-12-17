@@ -3182,13 +3182,21 @@ describe('extra work found on site, answered on the quote page', () => {
           jobId,
           contractorPartyId: handyman,
           kind: 'work_changed',
+          subjectId,
           idempotencyKey: `handyman.work_changed:${subjectId}`,
         },
         { providers, now: () => now },
       );
-    // As every notice: the words, then the job's title, area and the link to its sheet.
+    // The pay record wrote the change this extra made, £22.00 more, and the notice tells him it.
+    expect(
+      await t.admin(
+        `select payload->>'changePence' as change from events where type = 'pay.agreed' and job_id = $1 order by seq desc limit 1`,
+        [jobId],
+      ),
+    ).toEqual([{ change: '2200' }]);
+    // As every notice: the words, his recorded pay change, then the job's title, area and the link to its sheet.
     expect(providers.messaging.sent.map((message) => message.body)).toEqual([
-      `The work on your job changed: see your job sheet. Fix the tap and put up shelves in Nottingham NG1. /jobs/${jobId}`,
+      `The work on your job changed: see your job sheet. Your pay for it goes up by £22.00. Fix the tap and put up shelves in Nottingham NG1. /jobs/${jobId}`,
     ]);
 
     // The captain's choice on review: an unanswered message from the customer holds the quote's price

@@ -1146,7 +1146,10 @@ export const agreedPay = pgTable(
     payRule: text('pay_rule', { enum: PAY_RULES }).notNull(),
     payRuleVersion: integer('pay_rule_version').notNull().default(0),
     agreedAt: at('agreed_at').notNull(),
-    createdAt: createdAt(),
+    // The statement's own time, not the transaction's: two rows written in one transaction keep their order.
+    createdAt: at('created_at')
+      .notNull()
+      .default(sql`clock_timestamp()`),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
@@ -1165,14 +1168,6 @@ export const agreedPay = pgTable(
       'agreed_pay_quote_version_fk',
       [t.businessId, t.quoteVersionId],
       [quoteVersions.businessId, quoteVersions.id],
-    ),
-    unique('agreed_pay_assignment_version_key').on(
-      t.businessId,
-      t.assignmentId,
-      t.quoteVersionId,
-      t.labourPence,
-      t.routeBandPence,
-      t.giftPence,
     ),
     index('agreed_pay_job_idx').on(t.businessId, t.jobId),
     oneOf('agreed_pay_basis_check', t.basis, AGREED_PAY_BASES),

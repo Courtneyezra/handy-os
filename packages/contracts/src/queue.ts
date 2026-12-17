@@ -563,8 +563,6 @@ export const QUEUE_REGISTRY = {
    * the same job twice adds nothing.
    */
   'feed.post_job': { payload: z.strictObject({ jobId: id }) },
-  /** Once per business: write an agreed pay row for each handyman who already holds a job with an approved quote. */
-  'agreed_pay.backfill': { payload: z.strictObject({}) },
   /**
    * Retired: the clocks on handymen's own prices. Nothing queues them; they stay registered so that
    * one queued before they were retired finishes quietly instead of dying as unknown work.

@@ -296,6 +296,8 @@ export {
   isHandymanCompletionFailure,
   isSafeHandymanNotice,
   notifyHandyman,
+  payChangeWords,
+  recordedPayChange,
   originOf,
   type HandymanNotice,
   type HandymanNoticeKind,

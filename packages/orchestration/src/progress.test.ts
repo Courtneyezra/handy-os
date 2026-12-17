@@ -1222,7 +1222,7 @@ describe('extra work found on site', () => {
       notices(),
     );
   const reading = (jobId: string) =>
-    withBusiness(t.db, seeded.first, (scope) => extraWorkForHandyman(scope, jobId));
+    withBusiness(t.db, seeded.first, (scope) => extraWorkForHandyman(scope, jobId, handyman()));
   const card = async (extraWorkId: string) =>
     (
       await t.admin<{ reason: string; resolution: string | null }>(

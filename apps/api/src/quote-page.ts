@@ -238,6 +238,7 @@ import {
   completeCardPage,
   addInvoiceLines,
   pricedLinesOfQuote,
+  reviseAgreedPay,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
@@ -3213,6 +3214,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         },
         now,
       );
+      // Checkout settled the lines she kept or declined, the options she bought, her route band and the
+      // gift: the handyman who holds the job agrees to what was finally paid for. Said again, it adds nothing.
+      if (settled.recorded)
+        await reviseAgreedPay(scope, { jobId: settled.jobId, by: PROVIDER_ACTOR, at: now });
       await clearPaymentFailed(scope, {
         jobId: settled.jobId,
         stage: 'deposit',
