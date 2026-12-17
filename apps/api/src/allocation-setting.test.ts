@@ -40,7 +40,7 @@ describe('the strategy switch', () => {
     expect(cosignerOf('allocation')).not.toBeNull();
     await withBusiness(t.db, business, async (scope) => {
       expect((await readAllocationSettings(scope)).strategy).toBe('as_built');
-      const view = (await founderSettings(scope)).groups
+      const view = (await founderSettings(scope, { actor: 'system:test', mayCosign: () => false })).groups
         .flatMap((g) => g.settings)
         .find((s) => s.id === 'allocation');
       expect(view?.summary).toMatch(/^Off:/);
