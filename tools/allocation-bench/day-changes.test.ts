@@ -18,11 +18,11 @@ beforeAll(async () => {
 });
 afterAll(() => bench.close());
 
-type Man = ScenarioInput['handymen'][number];
-type Job = ScenarioInput['jobs'][number];
+type Man = NonNullable<ScenarioInput['handymen']>[number];
+type Job = NonNullable<ScenarioInput['jobs']>[number];
 const ash: Man = { name: 'Ash', district: 'NG9', does: ['general_fixing'], weekdays: [0, 1, 2, 3, 4, 5, 6] };
 const fixing = (minutes: number): Job['lines'] => [{ category: 'general_fixing', minutes }];
-const play = (input: Omit<ScenarioInput, 'name' | 'start' | 'weeks'>) =>
+const play = (input: Omit<ScenarioInput, 'name' | 'start'>) =>
   bench.play(Scenario.parse({ name: 'listed-case', start: '2027-03-01', weeks: 1, ...input }), 1, BASELINE);
 
 it('sells a Tuesday morning ask for today at 09:30, and turns away the same ask at 15:30, past the afternoon cut-off', async () => {
