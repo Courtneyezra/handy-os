@@ -635,6 +635,17 @@ describe('the warning for a scheme no record proves', () => {
         by: TEST,
         idempotencyKey: 'warning-plan-fee-without-receipt',
       });
+      const bought = await signedOffJob(scope, seeded.first, {
+        paidAt: new Date('2024-05-10T12:00:00Z'),
+      });
+      await approvePayout(scope, {
+        jobId: bought.jobId,
+        contractorPartyId: seeded.first.parties.contractor,
+        labourPence: 5_000,
+        materialsPence: 0,
+        signedOffAt: new Date('2024-05-20T10:00:00Z'),
+        by: TEST,
+      });
     });
   });
 
@@ -647,5 +658,21 @@ describe('the warning for a scheme no record proves', () => {
     const q = await first((scope) => vatReturnFor(scope, '2024-04-01'));
     expect(q.boxes.salesPence).toBeGreaterThan(0);
     expect([q.schemeBasis, warns(q.csv)]).toEqual(['current_fallback', true]);
+  });
+
+  it('withholds sales and purchases the records cannot establish, and leaves them blank in the CSV', async () => {
+    const q = await first((scope) => vatReturnFor(scope, '2024-04-01'));
+    expect(q.unprovenBoxes.map((u) => u.box)).toEqual(['Box 6', 'Box 7']);
+    const row = (label: string) => csvRows(q.csv).find((r) => r.includes(label));
+    expect([row('Box 6 Total value of sales'), row('Box 7 Total value of purchases')]).toEqual([
+      '2024-04-01,2024-06-30,standard,Box 6 Total value of sales,',
+      '2024-04-01,2024-06-30,standard,Box 7 Total value of purchases,',
+    ]);
+    expect(row('Box 6 unavailable')).toBeDefined();
+  });
+
+  it('withholds nothing in a quarter every record proves', async () => {
+    const q = await first((scope) => vatReturnFor(scope, '2024-01-01'));
+    expect(q.unprovenBoxes).toEqual([]);
   });
 });

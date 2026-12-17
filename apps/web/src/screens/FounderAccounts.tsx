@@ -37,6 +37,7 @@ function VatReturnFigures({ quarterStart }: { quarterStart: string }) {
     reclaimable: 'to reclaim from HMRC',
     nil: 'nothing to pay or reclaim',
   }[settlement];
+  const unproven = new Map(view.data.unprovenBoxes.map((u) => [u.box, u.reason]));
   const rows: [string, number][] = [
     ['Box 1 VAT due on sales', boxes.vatDueOnSalesPence],
     ['Box 3 Total VAT due', boxes.totalVatDuePence],
@@ -64,14 +65,22 @@ function VatReturnFigures({ quarterStart }: { quarterStart: string }) {
         Not supplied by the ledger: {view.data.unavailableBoxes.join(', ')}. The return is not complete
         without them.
       </p>
+      {view.data.unprovenBoxes.map((u) => (
+        <p key={u.box} className="hs-tiny hs-mut">
+          {u.box} is unavailable: {u.reason}. It is left blank rather than guessed.
+        </p>
+      ))}
       <table className="hs-tiny" aria-label="VAT return boxes">
         <tbody>
-          {rows.map(([label, pence]) => (
-            <tr key={label}>
-              <th scope="row">{label}</th>
-              <td>{formatPence(pence)}</td>
-            </tr>
-          ))}
+          {rows.map(([label, pence]) => {
+            const reason = unproven.get(label.slice(0, 5));
+            return (
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                <td>{reason === undefined ? formatPence(pence) : 'Unavailable'}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       <p role="note">{view.data.adviserNote}</p>

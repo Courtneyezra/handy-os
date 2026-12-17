@@ -33,6 +33,8 @@ interface DatedEntry {
   payment: { scheme: VatScheme; vatChargedPence: number } | null;
   /** The scheme the job was last taken under, for an entry (a refund) that records no payment. */
   jobScheme: VatScheme | null;
+  /** Whether every payment of the job before this entry was taken under that one scheme. */
+  jobSchemeAgreed: boolean;
   /** The scheme this entry was taxed under, from its payment, its job's payments or the dated history; null when unprovable. */
   scheme: VatScheme | null;
   /** For a payout entry: the scheme at the original purchase (also for its reversal). */
@@ -41,12 +43,18 @@ interface DatedEntry {
   purchaseAt: number;
   /** For a landlord plan refund: the receipt it gives back, whose scheme it follows. */
   originalAt: number | null;
+  /** When the ledger recorded that receipt. */
+  originalRecordedAt: number | null;
   /** Construction reverse-charge VAT this payout entry accounts for: negative when it is undone. */
   reverseChargePence: number;
   /** CIS actually withheld when this entry paid a payout (negative on a reversal), as the monthly return counts it. */
   cisWithheldPence: number;
   /** The instant the money moved. */
   at: number;
+  /** The instant the ledger recorded it: later than `at` when a provider's payment is settled afterwards. */
+  recordedAt: number;
+  /** Whether the records establish the scheme this sale or refund was taxed under (its payment, its job's single scheme, or unchanged dated history). */
+  schemeProved: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -65,6 +73,7 @@ async function entriesBetween(scope: BusinessScope, from: string, to: string): P
       kind: ledgerEntries.kind,
       jobId: ledgerEntries.jobId,
       occurredAt: ledgerEntries.occurredAt,
+      createdAt: ledgerEntries.createdAt,
       taxPoint: ledgerEntries.taxPoint,
       account: ledgerPostings.account,
       direction: ledgerPostings.direction,
@@ -102,13 +111,17 @@ async function entriesBetween(scope: BusinessScope, from: string, to: string): P
         net: {},
         payment: null,
         jobScheme: null,
+        jobSchemeAgreed: false,
         scheme: null,
         purchaseScheme: null,
         purchaseAt: row.occurredAt.getTime(),
         originalAt: null,
+        originalRecordedAt: null,
         reverseChargePence: 0,
         cisWithheldPence: 0,
         at: row.occurredAt.getTime(),
+        recordedAt: row.createdAt.getTime(),
+        schemeProved: false,
       };
       byEntry.set(row.entryId, entry);
     }
@@ -132,19 +145,22 @@ async function attachSnapshots(scope: BusinessScope, found: DatedEntry[]): Promi
   await resolveSchemes(scope, found);
 }
 
-type SchemeAtJob = (jobId: string | null, at: number) => VatScheme | null;
+/** The scheme of the job's latest payment up to a moment, and whether its payments up to then agree. */
+type SchemeAtJob = (jobId: string | null, at: number) => { scheme: VatScheme; agreed: boolean } | null;
 
 async function attachPayments(scope: BusinessScope, found: DatedEntry[]): Promise<void> {
   const byJob = new Map<string, { jobId: string; scheme: VatScheme; receivedAt: Date }[]>();
   // The scheme of the job's latest payment up to `at`, never a later one.
   const schemeAtJob: SchemeAtJob = (jobId, at) => {
     let latest: { scheme: VatScheme; at: number } | null = null;
+    const seen = new Set<VatScheme>();
     for (const p of byJob.get(jobId ?? '') ?? []) {
       const received = p.receivedAt.getTime();
-      if (received <= at && received >= (latest?.at ?? -Infinity))
-        latest = { scheme: p.scheme, at: received };
+      if (received > at) continue;
+      seen.add(p.scheme);
+      if (received >= (latest?.at ?? -Infinity)) latest = { scheme: p.scheme, at: received };
     }
-    return latest?.scheme ?? null;
+    return latest ? { scheme: latest.scheme, agreed: seen.size === 1 } : null;
   };
   const jobIds = [...new Set(found.flatMap((e) => (e.jobId ? [e.jobId] : [])))];
   if (jobIds.length) {
@@ -163,7 +179,9 @@ async function attachPayments(scope: BusinessScope, found: DatedEntry[]): Promis
     for (const entry of found) {
       const own = byEntry.get(entry.id);
       if (own) entry.payment = { scheme: own.scheme, vatChargedPence: own.vatPence };
-      entry.jobScheme = schemeAtJob(entry.jobId, entry.at);
+      const atJob = schemeAtJob(entry.jobId, entry.at);
+      entry.jobScheme = atJob?.scheme ?? null;
+      entry.jobSchemeAgreed = atJob?.agreed ?? false;
     }
   }
 }
@@ -248,6 +266,7 @@ async function resolveSchemes(scope: BusinessScope, found: DatedEntry[]): Promis
       .select({
         refundEntryId: landlordCharges.refundEntryId,
         paidAt: ledgerEntries.occurredAt,
+        paidRecordedAt: ledgerEntries.createdAt,
       })
       .from(landlordCharges)
       .innerJoin(
@@ -266,8 +285,12 @@ async function resolveSchemes(scope: BusinessScope, found: DatedEntry[]): Promis
           ),
         ),
       );
-    const original = new Map(links.map((l) => [l.refundEntryId, l.paidAt.getTime()]));
-    for (const refund of refunds) refund.originalAt = original.get(refund.id) ?? null;
+    const original = new Map(links.map((l) => [l.refundEntryId, l]));
+    for (const refund of refunds) {
+      const link = original.get(refund.id);
+      refund.originalAt = link?.paidAt.getTime() ?? null;
+      refund.originalRecordedAt = link?.paidRecordedAt.getTime() ?? null;
+    }
   }
   let history: ((at: number) => VatScheme | null) | null = null;
   const historyAt = async (at: number) => {
@@ -301,7 +324,16 @@ async function resolveSchemes(scope: BusinessScope, found: DatedEntry[]): Promis
   };
   for (const entry of found) {
     entry.scheme = entry.payment?.scheme ?? entry.jobScheme;
-    if (entry.hasTaxPoint && !entry.scheme) entry.scheme = await historyAt(entry.originalAt ?? entry.at);
+    if (entry.payment) entry.schemeProved = true;
+    else if (entry.jobScheme) entry.schemeProved = entry.jobSchemeAgreed;
+    else if (entry.hasTaxPoint) {
+      // Only the dated history can say. A provider payment is recorded when it is settled, which can be after the
+      // moment it was taken: the scheme applied at settlement, so the history must not have changed between the two.
+      const taken = entry.originalAt ?? entry.at;
+      const settled = Math.max(taken, entry.originalRecordedAt ?? entry.recordedAt);
+      entry.scheme = await historyAt(taken);
+      entry.schemeProved = entry.scheme !== null && (await historyAt(settled)) === entry.scheme;
+    }
     // A payout is judged by its own tax evidence (a reclaim is standard accounting) and otherwise by the
     // scheme in force when it was approved, never by the customer's payment.
     if (isPayoutAccrual(entry.kind))
@@ -353,6 +385,8 @@ export interface VatReturn {
   boxes: VatReturnBoxes;
   settlement: VatSettlement;
   unavailableBoxes: string[];
+  /** Boxes the quarter's records cannot establish, each with why. Their figure is left out of the CSV. */
+  unprovenBoxes: { box: string; reason: string }[];
   adviserNote: string;
   /** The same boxes as comma-separated text, with a header. */
   csv: string;
@@ -386,6 +420,20 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
     else unresolved = true;
   }
   const schemeBasis = recorded.size && !unresolved ? 'recorded' : 'current_fallback';
+  // Where the records disagree or say nothing, the figure that depends on it is withheld, never guessed.
+  const unprovenBoxes: { box: string; reason: string }[] = [];
+  const unprovedSales = entries.filter((e) => e.hasTaxPoint && !e.schemeProved).length;
+  if (unprovedSales)
+    unprovenBoxes.push({
+      box: 'Box 6',
+      reason: `${unprovedSales} sale or refund entries have no single recorded scheme (a job paid under two schemes, or no payment or unchanged history behind them)`,
+    });
+  const unprovedPurchases = entries.filter((e) => isPayoutAccrual(e.kind) && !e.purchaseScheme).length;
+  if (unprovedPurchases)
+    unprovenBoxes.push({
+      box: 'Box 7',
+      reason: `${unprovedPurchases} handyman payout entries have no recorded scheme at purchase`,
+    });
   const schemes: VatScheme[] = recorded.size ? [...recorded].sort() : [current.scheme];
   const fallback = schemes.length === 1 ? schemes[0]! : current.scheme;
   // A purchase is registered when it reclaimed or reverse-charged VAT or was approved while registered.
@@ -434,13 +482,16 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
     reclaimable: 'to reclaim from HMRC',
     nil: 'nothing to pay or reclaim',
   };
+  const shown = (box: string, pence: number) =>
+    unprovenBoxes.some((u) => u.box === box) ? '' : pounds(pence);
   const lines: [string, string][] = [
     ['Box 1 VAT due on sales', pounds(boxes.vatDueOnSalesPence)],
     ['Box 3 Total VAT due', pounds(boxes.totalVatDuePence)],
     ['Box 4 VAT reclaimed on purchases', pounds(boxes.vatReclaimedPence)],
     [`Box 5 Net VAT ${settles[settlement]}`, pounds(boxes.netVatPence)],
-    ['Box 6 Total value of sales', pounds(boxes.salesPence)],
-    ['Box 7 Total value of purchases', pounds(boxes.purchasesPence)],
+    ['Box 6 Total value of sales', shown('Box 6', boxes.salesPence)],
+    ['Box 7 Total value of purchases', shown('Box 7', boxes.purchasesPence)],
+    ...unprovenBoxes.map((u): [string, string] => [`${u.box} unavailable: ${u.reason}`, '']),
     ...VAT_RETURN_UNAVAILABLE_BOXES.map((box): [string, string] => [`${box} not supplied`, '']),
     ...(schemeBasis === 'current_fallback'
       ? [
@@ -465,6 +516,7 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
     boxes,
     settlement,
     unavailableBoxes: [...VAT_RETURN_UNAVAILABLE_BOXES],
+    unprovenBoxes,
     adviserNote: VAT_RETURN_ADVISER_NOTE,
     csv,
   };
@@ -530,6 +582,7 @@ const EMPTY_AMOUNTS = {
  */
 function chargedVat(entry: DatedEntry): number | null {
   if (entry.payment) return entry.payment.vatChargedPence;
+  if (!entry.schemeProved) return null;
   if (entry.scheme === 'standard') return -net(entry, 'vat_control');
   if (entry.scheme === 'not_registered') return 0;
   return null;

@@ -467,6 +467,8 @@ export const VatReturnView = z.object({
   settlement: z.enum(['payable', 'reclaimable', 'nil']),
   /** Boxes the ledger cannot supply, so the return is not complete without them. */
   unavailableBoxes: z.array(z.string()),
+  /** Boxes the records cannot establish, each with why; their figure is withheld rather than guessed. */
+  unprovenBoxes: z.array(z.object({ box: z.string(), reason: z.string() })),
   /** Says the figures are unfiled and that an adviser checks them first. */
   adviserNote: z.string(),
   csv: z.string(),

@@ -17,6 +17,7 @@ const quarter: VatReturnView = {
   schemeBasis: 'recorded',
   settlement: 'payable',
   unavailableBoxes: ['Box 2', 'Box 8', 'Box 9'],
+  unprovenBoxes: [],
   flatRateBps: null,
   periodStart: '2026-04-01',
   periodEnd: '2026-06-30',
@@ -74,6 +75,34 @@ describe('the founder’s figures for the accountant', () => {
     const link = screen.getByRole('link', { name: 'Download the VAT return (CSV)' });
     expect(link).toHaveAttribute('download', 'vat-return-2026-04-01-to-2026-06-30.csv');
     expect(link).toHaveAttribute('href', `data:text/csv;charset=utf-8,${encodeURIComponent(quarter.csv)}`);
+  });
+
+  it('shows a box the records cannot prove as unavailable, with why, never as a number', async () => {
+    renderApp({
+      at: '/founder/settings',
+      answers: {
+        ...answer('me', meAs('owner')),
+        ...answer('founderSettings', { groups: [] }),
+        ...answer(
+          'founderVatReturn',
+          { ...quarter, unprovenBoxes: [{ box: 'Box 6', reason: 'a job was paid under two schemes' }] },
+          { quarterStart: '2026-04-01' },
+        ),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'For the accountant' });
+    const input = within(section).getByLabelText('VAT quarter starting');
+    await userEvent.clear(input);
+    await userEvent.type(input, '2026-04-01');
+    await userEvent.click(within(section).getByRole('button', { name: 'Show the VAT return' }));
+    const table = await screen.findByRole('table', { name: 'VAT return boxes' });
+    expect(within(table).getByRole('row', { name: /Box 6 Total value of sales/ })).toHaveTextContent(
+      'Unavailable',
+    );
+    expect(within(table).getByRole('row', { name: /Box 7 Total value of purchases/ })).toHaveTextContent(
+      '£50.00',
+    );
+    expect(screen.getByText(/Box 6 is unavailable: a job was paid under two schemes/)).toBeInTheDocument();
   });
 
   it('refuses a quarter that does not start on the first of a month', async () => {
