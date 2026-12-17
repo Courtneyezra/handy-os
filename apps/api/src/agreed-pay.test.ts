@@ -192,7 +192,21 @@ describe('writing the agreed pay', () => {
       setQuotingSetting(
         scope,
         'quoting.pay_tiers',
-        { ...DEFAULT_PAY_TIERS, version: 2, fallbackTier: 'outdoor' },
+        {
+          ...DEFAULT_PAY_TIERS,
+          version: 2,
+          // Every tier now pays far more, so a re-read of the tiers would move his figure.
+          tiers: Object.fromEntries(
+            Object.entries(DEFAULT_PAY_TIERS.tiers).map(([tier, rule]) => [
+              tier,
+              {
+                shareBps: 9_000,
+                floorHourlyPence: rule.floorHourlyPence * 3,
+                visitMinimumPence: rule.visitMinimumPence * 3,
+              },
+            ]),
+          ) as typeof DEFAULT_PAY_TIERS.tiers,
+        },
         BY,
       ),
     );
@@ -669,6 +683,19 @@ describe('a change an older build accepted without writing a row', () => {
     const brought = await live();
     expect(brought).toMatchObject({ basis: 'backfilled', quoteVersionId: offered.versionId });
     expect(brought!.totalPence).toBeGreaterThan(AGREED);
+    // The recovered change carries the acceptance, so his delayed notice of that extra work can tell him it.
+    const extraWorkId = randomUUID();
+    await client.exec('ALTER TABLE extra_work DISABLE TRIGGER require_event');
+    await client.query(
+      `insert into extra_work (id, business_id, job_id, quote_version_id, line_key, status, booked_minutes) values ($1, $2, $3, $4, 'extra-1', 'proposed', 30)`,
+      [extraWorkId, seeded.first.businessId, jobId, offered.versionId],
+    );
+    await client.exec('ALTER TABLE extra_work ENABLE TRIGGER require_event');
+    expect(
+      await first((scope) =>
+        recordedPayChange(scope, { jobId, contractorPartyId: joel(), subjectId: extraWorkId }),
+      ),
+    ).toBe(brought!.totalPence - AGREED);
     // Said again, and his agreement is left as it is.
     expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
     expect(await live()).toEqual(brought);
@@ -677,5 +704,132 @@ describe('a change an older build accepted without writing a row', () => {
     await changeShare(offered.versionId, 90);
     expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
     expect(await live()).toEqual(brought);
+  });
+});
+
+/** A checkout the customer paid for: its version, the route band it charged and the gift it carried. */
+const paidCheckout = async (
+  jobId: string,
+  versionId: string,
+  options: { band?: { bandPence: number; vatPence: number }; gift?: boolean } = {},
+) => {
+  const id = randomUUID();
+  // The payment and invoice are not what is under test: the checkout row says what was paid for.
+  await client.exec(`SET session_replication_role = replica`);
+  await client.query(
+    `insert into checkouts (id, business_id, job_id, quote_version_id, payment_option, lines, terms, amount_pence, status, invoice_id, payment_id, paid_at, expires_at, welcome_gift)
+     values ($1, $2, $3, $4, 'deposit_then_balance', '[]', '{}', 6700, 'paid', $5, $6, $7, $7, $8)`,
+    [
+      id,
+      seeded.first.businessId,
+      jobId,
+      versionId,
+      randomUUID(),
+      randomUUID(),
+      NOW,
+      options.gift
+        ? JSON.stringify({
+            skuId: randomUUID(),
+            label: 'Reseal a basin',
+            category: 'silicone_sealant',
+            listPricePence: 6_500,
+            vatPence: 1_083,
+            minutes: 30,
+            handymanPayBps: 10_000,
+          })
+        : null,
+    ],
+  );
+  await client.exec(`SET session_replication_role = origin`);
+  await first((scope) =>
+    appendEvent(scope, {
+      type: 'quote.date_route_chosen',
+      actor: BY,
+      subjectId: versionId,
+      payload: {
+        quoteId: randomUUID(),
+        versionNo: 1,
+        day: options.band ? '2026-10-14' : null,
+        band: options.band ? 'new_day' : null,
+        bandPence: options.band?.bandPence ?? 0,
+        vatPence: options.band?.vatPence ?? 0,
+      },
+      idempotencyKey: `quote.date_route_chosen:${versionId}:${id}`,
+      jobId,
+    }),
+  );
+  return id;
+};
+
+/** The version's own choice holds no route band; the checkout the customer paid charged one and carried a gift. */
+const editedAfterPaying = async () => {
+  const { jobId, versionId } = await unheldJob();
+  const checkoutId = await paidCheckout(jobId, versionId, {
+    band: { bandPence: 2_000, vatPence: 333 },
+    gift: true,
+  });
+  return { jobId, versionId, checkoutId };
+};
+
+describe('the checkout that settled', () => {
+  // HAO-1274: he agrees to the accepted work, whatever the quote says by the time the payment is read.
+  const PAID = AGREED + 1_667 + 2_700;
+
+  it('is what a lead who held the job agrees to: its version, route band and gift, never a choice the quote never held', async () => {
+    const { jobId, versionId, checkoutId } = await editedAfterPaying();
+    await take(jobId, joel());
+    // He took the job without naming the checkout: the version holds no band, so his first row has none.
+    const taken = await first((scope) => liveAgreedPayOf(scope, jobId));
+    expect(taken).toMatchObject({ routeBandPence: 0 });
+
+    await first((scope) => reviseAgreedPay(scope, { jobId, checkoutId, by: BY, at: NOW }));
+    const row = await first((scope) => liveAgreedPayOf(scope, jobId));
+    expect(row).toMatchObject({
+      quoteVersionId: versionId,
+      labourPence: AGREED,
+      routeBandPence: 1_667,
+      giftPence: 2_700,
+      totalPence: PAID,
+    });
+    expect((await payAgreedEvents(jobId)).at(-1)!.payload).toMatchObject({
+      causeId: checkoutId,
+      changePence: PAID - taken!.totalPence,
+    });
+    expect(
+      await first((scope) => reviseAgreedPay(scope, { jobId, checkoutId, by: BY, at: NOW })),
+    ).toMatchObject({ written: false });
+    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toMatchObject({ written: 0 });
+  });
+
+  it('is what a lead placed by the instant booking starts from, though the quote itself holds no band or gift', async () => {
+    const { jobId, versionId, checkoutId } = await editedAfterPaying();
+    await first((scope) =>
+      assignLead(scope, { jobId, contractorPartyId: joel(), by: BY }, NOW, {
+        tellCustomer: false,
+        paidCheckoutId: checkoutId,
+      }),
+    );
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toMatchObject({
+      basis: 'assigned',
+      quoteVersionId: versionId,
+      totalPence: PAID,
+    });
+  });
+});
+
+describe('a desk approval with no customer acceptance', () => {
+  it('gives a lead with no row his first one and leaves an agreement he already has', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await take(jobId, joel());
+    const taken = await first((scope) => liveAgreedPayOf(scope, jobId));
+    const edited = await approveOrEditQuote(db, seeded.first, {
+      versionId,
+      byPartyId: seeded.first.parties.operator,
+      edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
+    });
+    expect(edited.status).toBe('approved');
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toEqual(taken);
+    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toMatchObject({ written: 0 });
+    expect(await payAgreedEvents(jobId)).toHaveLength(1);
   });
 });

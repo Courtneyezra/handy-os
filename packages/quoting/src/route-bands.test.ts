@@ -310,7 +310,7 @@ describe("the price writer and Pick a Day's route bands", () => {
     expect(dateRouteChosenOf(booked.pricing)).toMatchObject({ bandPence: 2000 });
     // He keeps the band: his pay is his card on the time, and the £20 the day opened, net of its VAT.
     expect(payOf(booked, 50)).toBe(payOf(before, 50) + 1667);
-    // The same checkout again changes nothing; a nearby day records a band of nothing.
+    // The same checkout again changes nothing, and each checkout keeps its own choice on the record; a nearby day records a band of nothing.
     expect(await record(DAYS[2]!, 'c1', 2000)).toMatchObject({ bandPence: 2000 });
     expect(await record(DAYS[0]!, 'c2')).toMatchObject({ band: 'nearby', bandPence: 0 });
     expect(payOf(await load(versionId), 50)).toBe(payOf(before, 50));
@@ -337,6 +337,6 @@ describe("the price writer and Pick a Day's route bands", () => {
           ),
         ),
     );
-    expect(events.map((e) => (e.payload as { bandPence: number }).bandPence)).toEqual([2000, 0, 0]);
+    expect(events.map((e) => (e.payload as { bandPence: number }).bandPence)).toEqual([2000, 0, 0, 0]);
   });
 });

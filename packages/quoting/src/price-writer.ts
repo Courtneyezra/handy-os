@@ -81,6 +81,7 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  DuplicateEventError,
   contactOfJob,
   enqueueJob,
   queueSchema,
@@ -1315,6 +1316,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       quoteVersionId: v.id,
       by: v.approvedBy ?? v.createdBy,
       at: v.at ?? new Date(),
+      firstOnly: true,
     });
 }
 
@@ -4462,7 +4464,13 @@ async function approveOrEditInScope(
     });
     await markLinesApproved(scope, base.id, by, base.jobId);
     await reviewSkuDraft(scope, base, 'approved', by, now);
-    await reviseAgreedPay(scope, { jobId: base.jobId, quoteVersionId: base.id, by, at: now });
+    await reviseAgreedPay(scope, {
+      jobId: base.jobId,
+      quoteVersionId: base.id,
+      by,
+      at: now,
+      firstOnly: true,
+    });
     const { held } = await liveVersions(scope, base.quoteId);
     if (held) {
       await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
@@ -4671,6 +4679,7 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
     quoteVersionId: versionId,
     by: PICKS_APPROVER,
     at: now,
+    firstOnly: true,
   });
   // Its lines stay proposed: no handyman stood behind them. Whoever is picked does the job as priced.
   return true;
@@ -5191,7 +5200,13 @@ export async function decideHeldQuote(
         dedupeKey: `quote.flex_refresh:${held.id}:approved`,
       });
     await markLinesApproved(scope, held.id, by, held.jobId);
-    await reviseAgreedPay(scope, { jobId: held.jobId, quoteVersionId: held.id, by, at: new Date() });
+    await reviseAgreedPay(scope, {
+      jobId: held.jobId,
+      quoteVersionId: held.id,
+      by,
+      at: new Date(),
+      firstOnly: true,
+    });
     await resolveException(scope, {
       key: exceptionKey.outsideGuardrails(held.id),
       resolution: 'approved',
@@ -6276,25 +6291,33 @@ export async function recordDateRouteChoice(
     );
   const pricing = version.pricing as Record<string, unknown>;
   const was = dateRouteChosenOf(pricing);
-  if (JSON.stringify(was) === JSON.stringify(chosen)) return chosen;
-  await scope.tx
-    .update(quoteVersions)
-    .set({ pricing: { ...pricing, dateRouteChosen: chosen } })
-    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
-  await appendEvent(scope, {
-    type: 'quote.date_route_chosen',
-    actor: input.by,
-    subjectId: version.id,
-    payload: {
-      quoteId: version.quoteId,
-      versionNo: version.versionNo,
-      day: chosen?.day ?? null,
-      band: chosen?.band ?? null,
-      bandPence: chosen?.bandPence ?? 0,
-    },
-    idempotencyKey: `quote.date_route_chosen:${version.id}:${input.checkoutKey}`,
-    jobId: version.jobId,
-  });
+  if (JSON.stringify(was) !== JSON.stringify(chosen))
+    await scope.tx
+      .update(quoteVersions)
+      .set({ pricing: { ...pricing, dateRouteChosen: chosen } })
+      .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  // Each checkout keeps its own choice, even when it repeats the version's: a payment that lands after a
+  // later checkout changed the version's choice is still worth the band its own checkout charged.
+  try {
+    await appendEvent(scope, {
+      type: 'quote.date_route_chosen',
+      actor: input.by,
+      subjectId: version.id,
+      payload: {
+        quoteId: version.quoteId,
+        versionNo: version.versionNo,
+        day: chosen?.day ?? null,
+        band: chosen?.band ?? null,
+        bandPence: chosen?.bandPence ?? 0,
+        vatPence: chosen?.vatPence ?? 0,
+      },
+      idempotencyKey: `quote.date_route_chosen:${version.id}:${input.checkoutKey}`,
+      jobId: version.jobId,
+    });
+  } catch (error) {
+    // The same checkout recorded again is a retry: its choice is already on the record.
+    if (!(error instanceof DuplicateEventError)) throw error;
+  }
   return chosen;
 }
 

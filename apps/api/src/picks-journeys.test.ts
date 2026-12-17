@@ -1183,7 +1183,11 @@ describe('the offer’s gift under customer picks', () => {
     expect(day.stops.find((stop) => stop.jobId === jobId)?.payPence).toBe(agreed!.totalPence);
     // The Feed after the booking shows the same figure, not the quote's.
     const mine = await scoped((scope) => feedMine(scope, handyman, now));
-    expect(mine.items.map((item) => item.picks.handyPayPence)).toContain(11_500);
+    const [post] = (await t.admin(`select id from feed_posts where job_id = $1`, [jobId])) as Array<{
+      id: string;
+    }>;
+    const postId = post?.id;
+    expect(mine.items.find((item) => item.postId === postId)?.picks.handyPayPence).toBe(agreed!.totalPence);
   }, 300_000);
 });
 

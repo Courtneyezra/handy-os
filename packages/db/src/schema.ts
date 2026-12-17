@@ -1148,7 +1148,7 @@ export const agreedPay = pgTable(
     payRule: text('pay_rule', { enum: PAY_RULES }).notNull(),
     payRuleVersion: integer('pay_rule_version').notNull().default(0),
     agreedAt: at('agreed_at').notNull(),
-    // The statement's own time, not the transaction's: two rows written in one transaction keep their order.
+    // For the record only: the order of an assignment's rows is `revision`, never this clock, which can tie or step back.
     createdAt: at('created_at')
       .notNull()
       .default(sql`clock_timestamp()`),

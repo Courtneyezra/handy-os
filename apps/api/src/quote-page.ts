@@ -3220,9 +3220,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (settled.recorded)
         await reviseAgreedPay(scope, {
           jobId: settled.jobId,
-          quoteVersionId: settled.quoteVersionId,
-          paidFor: true,
-          causeId: settled.checkoutId,
+          checkoutId: settled.checkoutId,
           by: PROVIDER_ACTOR,
           at: now,
         });

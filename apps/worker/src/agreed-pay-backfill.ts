@@ -11,7 +11,7 @@ import { backfillAgreedPay } from '@handy-os/money';
 
 /** The older worker finishes within a few minutes of a release (docs/deploy.md); the second pass follows it. */
 export const AGREED_PAY_BACKFILL_SECOND_PASS_MS = 15 * 60 * 1000;
-/** A pass that failed is tried again after this, until it has run once. */
+/** A pass that failed is tried again after this, up to `MAX_ATTEMPTS` times. */
 export const AGREED_PAY_BACKFILL_RETRY_MS = 60 * 1000;
 const MAX_ATTEMPTS = 20;
 
@@ -25,9 +25,10 @@ export interface AgreedPayBackfillTimings {
 }
 
 /**
- * The first pass now, and the second after the overlap. A pass that fails is reported and tried again
- * until it has run, so a database that was briefly unreachable at the worker's start does not leave
- * every lead to sign-off. `onError` is told of each failure; the returned function stops the timers.
+ * The first pass now, and the second after the overlap. A pass that fails is reported and tried again a
+ * minute later, up to 20 attempts, so a database briefly unreachable at the worker's start does not leave
+ * every lead to sign-off. A pass still failing after that is left to the other pass and to sign-off, which
+ * brings its own job's row up to date. `onError` is told of each failure; the returned function stops the timers.
  */
 export function startAgreedPayBackfill(
   db: Database,

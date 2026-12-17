@@ -30,8 +30,8 @@ import {
   payTiersOf,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { and, asc, desc, eq, gt, inArray, isNull, max, or } from 'drizzle-orm';
-import { loadPaidCheckout } from './checkout';
+import { and, asc, desc, eq, gt, inArray, isNull, like, max, or } from 'drizzle-orm';
+import { loadCheckout, loadPaidCheckout } from './checkout';
 
 const { agreedPay, assignments, checkouts, events, jobs } = schema;
 
@@ -55,8 +55,10 @@ export const totalOf = (pay: Pick<WorkedOutPay, 'labourPence' | 'routeBandPence'
 export function workOutPay(
   version: QuoteVersionView | null | undefined,
   gift: WelcomeGiftGrant | null = null,
-  /** A version still waiting on the customer, to tell a handyman what approving it would change. */
+  /** A version still waiting on the customer, or one the customer paid for and Ben has replaced since. */
   preview = false,
+  /** The route band the settled checkout charged, when it kept its own: it replaces the version's latest choice. */
+  routeBand: { bandPence: number; vatPence: number } | null = null,
 ): WorkedOutPay | null {
   if (!version || (version.status !== 'approved' && !preview)) return null;
   const card = payRateCardOf(version.pricing);
@@ -64,12 +66,13 @@ export function workOutPay(
   const share = (version.pricing as { handymanLabourSharePercent?: unknown } | undefined)
     ?.handymanLabourSharePercent;
   if (!card && !tiers && typeof share !== 'number') return null;
-  const routeBandPence = dateRoutePayPence(version.pricing);
+  const versionBandPence = dateRoutePayPence(version.pricing);
+  const routeBandPence = routeBand ? routeBand.bandPence - routeBand.vatPence : versionBandPence;
   const withoutReceipts = {
     ...version,
     lines: version.lines.map((line) => ({ ...line, materials: [] })),
   } as QuoteVersionView;
-  const labourPence = payOf(withoutReceipts, typeof share === 'number' ? share : 0) - routeBandPence;
+  const labourPence = payOf(withoutReceipts, typeof share === 'number' ? share : 0) - versionBandPence;
   if (card)
     return {
       labourPence,
@@ -144,21 +147,45 @@ async function newestRow(scope: BusinessScope, assignmentId: string): Promise<Ag
   return row ? rowOf(row) : null;
 }
 
+/**
+ * The route band a checkout charged, from the choice it recorded when it opened, or null for one
+ * opened before each checkout kept its own (the version's latest choice then stands).
+ */
+async function routeBandOf(
+  scope: BusinessScope,
+  versionId: string,
+  checkoutId: string,
+): Promise<{ bandPence: number; vatPence: number } | null> {
+  const [recorded] = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote.date_route_chosen'),
+        eq(events.idempotencyKey, `quote.date_route_chosen:${versionId}:${checkoutId}`),
+      ),
+    );
+  const payload = recorded?.payload as { bandPence: number; vatPence?: number } | undefined;
+  return payload ? { bandPence: payload.bandPence, vatPence: payload.vatPence ?? 0 } : null;
+}
+
 export interface AgreedPayWritten {
   row: AgreedPayRow;
-  /** What he is told: the new figure less the one he held before (the whole figure on his first row). */
+  /** What he is told: the new figure less the one he held before, or less the standing figure the caller read when he had no row yet (the whole figure when it has none). */
   changePence: number;
   /** False when his newest row already says these figures: nothing was written. */
   written: boolean;
 }
 
 /**
- * Write a lead's agreed pay from the job's approved version. The one writer: `assignLead` calls it
- * in its transaction, the customer's approval of a new version calls it while a lead holds the job,
- * and the backfill calls it for a lead who held a job before the record existed. Null when the job
- * has no approved version yet; his row is then written when it is approved. A repeat that works out the
- * same labour, route band and gift as his newest row writes nothing; a changed figure on the same version
- * (checkout, an option, a gift) writes a new row, so the history keeps each.
+ * Write a lead's agreed pay. The one writer: `assignLead` calls it in its transaction, the customer's
+ * acceptance of work calls it while a lead holds the job, and the backfill calls it for a lead who
+ * held a job before the record existed or whose job an older build changed. It works from the
+ * job's approved version, or from the version, gift and route band of the checkout that settled. Null
+ * when the job has no approved version yet; his row is then written when one is. A repeat that works
+ * out the same version, labour, route band and gift as his newest row writes nothing; a changed figure
+ * (checkout, an option, a gift) writes the next revision, so the history keeps each.
  */
 export async function agreePay(
   scope: BusinessScope,
@@ -171,20 +198,35 @@ export async function agreePay(
     at: Date;
     /** The version just approved, when the caller has it; otherwise the job's current one. */
     quoteVersionId?: string;
-    /** `quoteVersionId` is the version a checkout was paid on: it may have been replaced since, and is still what he agrees to. */
-    paidFor?: boolean;
-    /** The acceptance this write follows (extra work's version, a checkout, an option addition): his notice of it reads this write's change. */
+    /** `quoteVersionId` is a version the customer accepted and a later one may have replaced: he agrees to it, not to the one standing now. */
+    versionAsAccepted?: boolean;
+    /**
+     * The checkout that settled: he agrees to what it was paid for, its version (which Ben may have
+     * replaced since), its gift and the route band it charged, and not to the quote as it stands now.
+     */
+    checkoutId?: string;
+    /** The acceptance this write follows (extra work's version, an option addition; a checkout's own id by default): his notice of it reads this write's change. */
     causeId?: string;
     /** What he held before the change when he has no row yet: the standing figure, so a first write is not counted as a raise from nothing. */
     baselinePence?: number;
   },
 ): Promise<AgreedPayWritten | null> {
-  const version = input.quoteVersionId
-    ? await loadQuoteVersion(scope, input.quoteVersionId)
-    : (await loadCurrentQuoteVersions(scope, [input.jobId])).get(input.jobId);
-  const gift = (await loadPaidCheckout(scope, input.jobId))?.welcomeGift ?? null;
-  const pay = workOutPay(version, gift, input.paidFor === true);
+  const settled = input.checkoutId ? await loadCheckout(scope, input.checkoutId) : null;
+  const paid = settled?.status === 'paid' && settled.jobId === input.jobId ? settled : null;
+  const version = paid
+    ? await loadQuoteVersion(scope, paid.quoteVersionId)
+    : input.quoteVersionId
+      ? await loadQuoteVersion(scope, input.quoteVersionId)
+      : (await loadCurrentQuoteVersions(scope, [input.jobId])).get(input.jobId);
+  const gift = paid ? paid.welcomeGift : ((await loadPaidCheckout(scope, input.jobId))?.welcomeGift ?? null);
+  const pay = workOutPay(
+    version,
+    gift,
+    paid !== null || input.versionAsAccepted === true,
+    paid && version ? await routeBandOf(scope, version.id, paid.id) : null,
+  );
   if (!version || !pay) return null;
+  const causeId = input.causeId ?? paid?.id;
   const before = await newestRow(scope, input.assignmentId);
   // The same version can work out differently once checkout or a payable extra changes it: only a row that
   // already says the same three figures is a repeat.
@@ -232,7 +274,7 @@ export async function agreePay(
       routeBandPence: pay.routeBandPence,
       giftPence: pay.giftPence,
       changePence,
-      ...(input.causeId ? { causeId: input.causeId } : {}),
+      ...(causeId ? { causeId } : {}),
     },
     idempotencyKey: `pay.agreed:${id}`,
     occurredAt: input.at,
@@ -247,8 +289,11 @@ export async function agreePay(
 }
 
 /**
- * The customer approved a new version while a lead holds the job: his pay is agreed again on it.
- * Nothing happens when nobody holds the job or the version works out to nothing new.
+ * The customer accepted work (extra work, an option added after booking, a paid checkout) while a lead
+ * holds the job: his pay is agreed again on it. Nothing happens when nobody holds the job or the
+ * figures say nothing new. `firstOnly` is for what the desk or the system approves with no customer
+ * acceptance (a draft, a held price, a first approval): it gives a lead with no row his first one and
+ * leaves an agreement he already has exactly as it is.
  */
 export async function reviseAgreedPay(
   scope: BusinessScope,
@@ -257,9 +302,10 @@ export async function reviseAgreedPay(
     by: Actor;
     at: Date;
     quoteVersionId?: string;
-    paidFor?: boolean;
+    checkoutId?: string;
     causeId?: string;
     baselinePence?: number;
+    firstOnly?: boolean;
   },
 ): Promise<AgreedPayWritten | null> {
   const [lead] = await scope.tx
@@ -275,6 +321,7 @@ export async function reviseAgreedPay(
     );
   if (!lead) return null;
   const held = await newestRow(scope, lead.id);
+  if (held && input.firstOnly) return null;
   return agreePay(scope, {
     assignmentId: lead.id,
     jobId: input.jobId,
@@ -284,7 +331,7 @@ export async function reviseAgreedPay(
     by: input.by,
     at: input.at,
     ...(input.quoteVersionId ? { quoteVersionId: input.quoteVersionId } : {}),
-    ...(input.paidFor ? { paidFor: true } : {}),
+    ...(input.checkoutId ? { checkoutId: input.checkoutId } : {}),
     ...(input.causeId ? { causeId: input.causeId } : {}),
     ...(input.baselinePence !== undefined ? { baselinePence: input.baselinePence } : {}),
   });
@@ -371,11 +418,12 @@ export async function flagPayDifferingFromAgreed(
 }
 
 /**
- * A live lead's row, brought up to a change an older build accepted without writing one: a version
- * approved, an option added or a checkout paid after his newest row was agreed. The newest of those
- * decides what he agrees to (a checkout's own version when the payment is the later, otherwise the
- * job's current one). A row nothing has followed is left exactly as it is, and an agreement that
- * already says the figures is a repeat, so a valid agreement is never repriced.
+ * A live lead's row, brought up to what the customer accepted after his newest row was agreed and an
+ * older build wrote no row for: a checkout paid, extra work accepted, or options added after booking.
+ * Each such acceptance, oldest first, is agreed on the version or checkout it names (never the quote as
+ * it stands now), under its own cause so the delayed notice of it can read the change. A desk
+ * approval, an option chosen while a checkout opens, and a row nothing followed change nothing, and an
+ * agreement that already says the figures is a repeat, so a valid agreement is never repriced.
  */
 export async function reconcileAgreedPay(
   scope: BusinessScope,
@@ -414,10 +462,10 @@ export async function reconcileAgreedPay(
       ),
     );
   const checkoutIds = await scope.tx
-    .select({ id: checkouts.id, quoteVersionId: checkouts.quoteVersionId })
+    .select({ id: checkouts.id })
     .from(checkouts)
     .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.jobId, input.jobId)));
-  const [later] = await scope.tx
+  const accepted = await scope.tx
     .select({ type: events.type, subjectId: events.subjectId })
     .from(events)
     .where(
@@ -427,7 +475,18 @@ export async function reconcileAgreedPay(
         or(
           and(
             eq(events.jobId, input.jobId),
-            inArray(events.type, ['quote.version_approved', 'quote.service_options_chosen']),
+            or(
+              // The customer accepting offered extra work; a desk approval is `quote.version_approved:`.
+              and(
+                eq(events.type, 'quote.version_approved'),
+                like(events.idempotencyKey, 'quote.version_accepted:%'),
+              ),
+              // Options added after booking carry their option list in the key; one chosen as a checkout opens does not.
+              and(
+                eq(events.type, 'quote.service_options_chosen'),
+                like(events.idempotencyKey, 'quote.service_options_chosen:%:%'),
+              ),
+            ),
           ),
           and(
             eq(events.type, 'checkout.paid'),
@@ -439,11 +498,18 @@ export async function reconcileAgreedPay(
         ),
       ),
     )
-    .orderBy(desc(events.seq))
-    .limit(1);
-  if (!later) return null;
-  const paid = later.type === 'checkout.paid' ? checkoutIds.find((c) => c.id === later.subjectId) : null;
-  return agreePay(scope, paid ? { ...base, quoteVersionId: paid.quoteVersionId, paidFor: true } : base);
+    .orderBy(asc(events.seq));
+  let last: AgreedPayWritten | null = null;
+  for (const event of accepted) {
+    const written = await agreePay(
+      scope,
+      event.type === 'checkout.paid'
+        ? { ...base, checkoutId: event.subjectId }
+        : { ...base, quoteVersionId: event.subjectId, causeId: event.subjectId, versionAsAccepted: true },
+    );
+    if (written?.written) last = written;
+  }
+  return last;
 }
 
 /**

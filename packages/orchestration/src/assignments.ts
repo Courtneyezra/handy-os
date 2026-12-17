@@ -155,6 +155,8 @@ export interface AssignLeadOptions {
   tellCustomer?: boolean;
   /** Send him the notice that someone else placed him. False when a fuller notice goes instead. */
   tellHandyman?: boolean;
+  /** The checkout the customer paid, when the job is placed on what it bought: his pay is agreed on it, not on a quote that has changed since. */
+  paidCheckoutId?: string;
 }
 
 /**
@@ -205,6 +207,7 @@ export async function assignLead(
     basis: 'assigned',
     by: input.by,
     at: now,
+    ...(options.paidCheckoutId ? { checkoutId: options.paidCheckoutId } : {}),
   });
   // A job the customer has already booked comes with its place: the same day, now in his diary.
   const booked = await loadJobBooking(scope, input.jobId);

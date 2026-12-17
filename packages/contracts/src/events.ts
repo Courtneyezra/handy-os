@@ -2375,6 +2375,8 @@ export const EVENT_REGISTRY = {
       day: z.iso.date().nullable(),
       band: z.enum(['nearby', 'worked', 'new_day', 'new_day_far']).nullable(),
       bandPence: pence,
+      /** The VAT inside the band: his pay takes the band net of it. Absent on a choice recorded before it was kept. */
+      vatPence: pence.optional(),
     }),
   },
   'quote.line_material_priced': {
