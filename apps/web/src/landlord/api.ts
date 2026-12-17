@@ -24,7 +24,7 @@ export class LandlordLinkFailure extends Error {
 }
 
 export interface LandlordLinkClient {
-  open(token: string): Promise<unknown>;
+  open(token: string): Promise<z.infer<typeof LandlordSessionView>>;
   close(): Promise<unknown>;
   sendLink(mobile: string): Promise<unknown>;
 }
