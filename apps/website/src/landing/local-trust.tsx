@@ -3,6 +3,7 @@ import { AnimatePresence, m } from 'framer-motion';
 import { MapPin, Star, Truck } from 'lucide-react';
 import type { City } from './config';
 import { useLanding } from './context';
+import { GUARANTEE_MONTHS } from './guarantee';
 import derbyMap from './images/map-derby.webp';
 import nottinghamMap from './images/map-nottingham.webp';
 import { AxaLogo } from './parts';
@@ -215,7 +216,7 @@ export function LocalTrustSection() {
                 <AxaLogo className="h-4 w-4 rounded-[2px]" />
               </div>
             </div>
-            <Stat figure="90-day" label="Guarantee" />
+            <Stat figure={`${GUARANTEE_MONTHS}-month`} label="Guarantee" />
           </div>
         </div>
       </div>
