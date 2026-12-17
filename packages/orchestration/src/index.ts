@@ -529,5 +529,6 @@ export {
 } from './supplier-orders';
 export { handOnShutDay } from './picks';
 export { jobsNobodyCouldTake, type NobodyCouldTakeRow } from './nobody-could-take';
+export { allocationWeek, type AllocationMeasure, type AllocationWeek } from './allocation-week';
 export { firstToPrice, packerFits } from './day';
 export { packedOrder, packerSettings, lastAtProperty } from './allocation';

@@ -125,3 +125,48 @@ it('shows no data yet when the week has no gate passes', async () => {
   const list = await screen.findByRole('list', { name: 'Metrics' });
   expect(within(list).getByRole('listitem', { name: 'Gate precision' })).toHaveTextContent('No data yet');
 });
+
+// Intent: HAO-876 plan card, the founder's week: the strategy in force, five counts, a link to each job counted.
+it('names the strategy beside the allocation counts and links the jobs counted', async () => {
+  renderApp({
+    at: '/desk/metrics',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsMetrics', {
+        week: { from: '2026-10-05', to: '2026-10-11' },
+        metrics: METRICS,
+        trend: [
+          {
+            from: '2026-10-05',
+            to: '2026-10-11',
+            values: values((key) => METRICS.find((m) => m.key === key)!.value),
+          },
+        ],
+        allocation: {
+          strategy: 'full_days',
+          measures: [
+            {
+              key: 'handed_back',
+              label: 'Jobs handed back',
+              value: 2,
+              unit: 'jobs',
+              jobIds: ['job-a', 'job-b'],
+            },
+            {
+              key: 'days_to_first_date',
+              label: 'Days from booking to the visit',
+              value: null,
+              unit: 'days',
+              jobIds: [],
+            },
+          ],
+        },
+      }),
+    },
+  });
+  const section = await screen.findByRole('region', { name: 'Who got the jobs' });
+  expect(within(section).getByText(/Under full days/)).toBeTruthy();
+  expect(within(section).getByText(/Days from booking to the visit: no data/)).toBeTruthy();
+  const links = within(section).getAllByRole('link');
+  expect(links.map((l) => l.getAttribute('href'))).toEqual(['/jobs/job-a', '/jobs/job-b']);
+});

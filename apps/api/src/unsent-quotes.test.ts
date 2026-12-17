@@ -38,7 +38,7 @@ import {
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { addIdentifier, addHome, addLandlord, liftOptOut, recordOptOut } from '@handy-os/identity';
-import { jobsNobodyCouldTake, vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
+import { allocationWeek, jobsNobodyCouldTake, vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import {
   draftAgentQuote,
@@ -400,7 +400,7 @@ describe('a standing draft', () => {
 // Intent: HAO-876 plan card "recruit": count the jobs nobody could take, by sub-category and area.
 describe('the jobs nobody could take', () => {
   it('counts a price left unsent for want of a handyman once, under its category and postcode district', async () => {
-    await stuckDraft('Pia Fixture', '+447700900873', DRAFTED, {
+    const pia = await stuckDraft('Pia Fixture', '+447700900873', DRAFTED, {
       description: 'Mount a television',
       category: 'tv_mounting',
     });
@@ -412,7 +412,15 @@ describe('the jobs nobody could take', () => {
     );
     const district = home!.postcode!.trim().split(/\s+/)[0]!.toUpperCase();
     const rows = await at((scope) => jobsNobodyCouldTake(scope, NOW));
-    expect(rows).toContainEqual({ subCategory: 'tv_mounting', area: district, jobs: 1 });
+    expect(rows).toContainEqual({ subCategory: 'tv_mounting', area: district, jobs: 1, jobIds: [pia.jobId] });
+    // The week's measures count the same job and link it.
+    const week = await at((scope) =>
+      allocationWeek(scope, { start: new Date(NOW.getTime() - 7 * 24 * HOUR), end: NOW }, NOW),
+    );
+    expect(week.measures.find((m) => m.key === 'nobody_could_take')).toMatchObject({
+      value: 1,
+      jobIds: [pia.jobId],
+    });
     // The shelver covers shelving, so those drafts are not on the list.
     expect(rows.some((row) => row.subCategory === 'shelving')).toBe(false);
   });

@@ -19,6 +19,8 @@ export interface NobodyCouldTakeRow {
   /** A postcode district such as NG5, or `unplaced` for a job with no postcode. */
   area: string;
   jobs: number;
+  /** The jobs counted, so a count can be opened. */
+  jobIds: string[];
 }
 
 export async function jobsNobodyCouldTake(scope: BusinessScope, now: Date): Promise<NobodyCouldTakeRow[]> {
@@ -60,8 +62,9 @@ export async function jobsNobodyCouldTake(scope: BusinessScope, now: Date): Prom
     );
     for (const subCategory of subs) {
       const key = `${subCategory}\u0000${area}`;
-      const row = counts.get(key) ?? { subCategory, area, jobs: 0 };
+      const row = counts.get(key) ?? { subCategory, area, jobs: 0, jobIds: [] };
       row.jobs += 1;
+      row.jobIds.push(draft.jobId);
       counts.set(key, row);
     }
   }
