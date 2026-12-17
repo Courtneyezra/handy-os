@@ -12,7 +12,7 @@ import { and, eq, gte, inArray, isNotNull, lt, lte } from 'drizzle-orm';
 import { readDayPlanSettings } from './settings';
 import { jobsNobodyCouldTake } from './nobody-could-take';
 
-const { bookings, jobClaims, payouts, settingVersions } = schema;
+const { bookings, jobClaims, payments, payouts, settingVersions } = schema;
 const DAY_MS = 24 * 3_600_000;
 /** A lone visit this short or shorter is the small visit the plan's floor guards against: three hours. */
 export const LONE_VISIT_MINUTES = 180;
@@ -70,23 +70,28 @@ export async function allocationWeek(
   const { dayAimPence } = await readDayPlanSettings(scope);
   const startDay = week.start.toISOString().slice(0, 10);
   const endDay = week.end.toISOString().slice(0, 10);
-  const worked = await scope.tx
+  const booked = await scope.tx
     .select({
       jobId: bookings.jobId,
       partyId: bookings.contractorPartyId,
       firstDay: bookings.firstDay,
+      days: bookings.days,
       minutes: bookings.minutes,
-      confirmedAt: bookings.confirmedAt,
     })
     .from(bookings)
     .where(
       and(
         eq(bookings.businessId, scope.businessId),
         eq(bookings.status, 'confirmed'),
-        gte(bookings.firstDay, startDay),
+        // A booking is worked on each of its days, so a multi-day job is read from the week it spans.
         lt(bookings.firstDay, endDay),
+        gte(bookings.lastDay, startDay),
       ),
     );
+  // One row per day actually worked inside the week.
+  const worked = booked.flatMap((b) =>
+    b.days.filter((day) => day >= startDay && day < endDay).map((day) => ({ ...b, firstDay: day })),
+  );
   const statements = worked.length
     ? await scope.tx
         .select({ jobId: payouts.jobId, netPence: payouts.netPence })
@@ -101,6 +106,23 @@ export async function allocationWeek(
           ),
         )
     : [];
+  const paidRows = booked.length
+    ? await scope.tx
+        .select({ jobId: payments.jobId, receivedAt: payments.receivedAt })
+        .from(payments)
+        .where(
+          and(
+            eq(payments.businessId, scope.businessId),
+            inArray(
+              payments.jobId,
+              booked.map((b) => b.jobId),
+            ),
+          ),
+        )
+    : [];
+  const paidAt = new Map<string, Date>();
+  for (const p of paidRows)
+    if (!paidAt.has(p.jobId) || p.receivedAt < paidAt.get(p.jobId)!) paidAt.set(p.jobId, p.receivedAt);
   const payOf = new Map<string, number>();
   for (const s of statements)
     if (s.jobId && s.netPence !== null) payOf.set(s.jobId, (payOf.get(s.jobId) ?? 0) + s.netPence);
@@ -122,11 +144,16 @@ export async function allocationWeek(
   const partial = unmeasured ? `${unmeasured} of ${days.length} days have no payout statement yet.` : null;
 
   const lone = days.filter((d) => d.rows.length === 1 && d.rows[0]!.minutes <= LONE_VISIT_MINUTES);
-  const lag = worked
-    .filter((b) => b.confirmedAt)
-    .map((b) => (Date.parse(b.firstDay) - Date.parse(b.confirmedAt!.toISOString().slice(0, 10))) / DAY_MS);
+  // Payment to the first visit, from the payment record; a job with no payment on record is left out.
+  const visits = booked.filter((b) => b.firstDay >= startDay && paidAt.has(b.jobId));
+  const lag = visits.map(
+    (b) => (Date.parse(b.firstDay) - Date.parse(paidAt.get(b.jobId)!.toISOString().slice(0, 10))) / DAY_MS,
+  );
   const weekly = new Map<string, number>();
-  for (const d of measuredDays) weekly.set(d.partyId, (weekly.get(d.partyId) ?? 0) + d.pay);
+  // A handyman with a day still unpaid is not ranked: his partial pay would read as the team's lowest.
+  const incomplete = new Set(days.filter((d) => !d.measured).map((d) => d.partyId));
+  for (const d of measuredDays)
+    if (!incomplete.has(d.partyId)) weekly.set(d.partyId, (weekly.get(d.partyId) ?? 0) + d.pay);
   const lowest = weekly.size ? Math.min(...weekly.values()) : null;
   const lowestParty = lowest === null ? null : [...weekly].find(([, pay]) => pay === lowest)![0];
 
@@ -179,8 +206,8 @@ export async function allocationWeek(
         label: 'Days from payment to the visit',
         value: lag.length ? round1(lag.reduce((a, b) => a + b, 0) / lag.length) : null,
         unit: 'days',
-        jobIds: unique(worked.filter((b) => b.confirmedAt).map((b) => b.jobId)),
-        note: null,
+        jobIds: unique(visits.map((b) => b.jobId)),
+        note: visits.length ? null : 'No payment on record for a job first visited this week.',
       },
       {
         key: 'lowest_weekly_pay',

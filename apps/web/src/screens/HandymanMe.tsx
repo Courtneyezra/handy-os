@@ -90,7 +90,8 @@ function JobGuide() {
       </summary>
       <p>
         Handy offers you a job; it never orders you to take it. You may hand a booked job back with no reason
-        in the time you are given after a payment books it.
+        in the hour after a payment books it for you, or after Handy moves a job to you because another
+        handyman is off sick. A rule that lifts a small lone visit to £75 is planned and is not in force yet.
       </p>
       <p>
         When more than one of you could take a job, Handy offers it first to the one it suits best by this
