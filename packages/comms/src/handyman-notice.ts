@@ -295,7 +295,7 @@ export function payChangeWords(changePence: number): string | null {
  * The change the pay record made for the one acceptance this notice is about: the extra work's own
  * version, or an option addition, as the `pay.agreed` events that named it as their cause recorded
  * it. Another transition of the same job (a later extra, a checkout) never counts, and a notice sent
- * again says the same words. Null when the acceptance changed no figure.
+ * again says the same words. Null when no recorded result matches this acceptance: that is not proof the figure stayed the same.
  */
 export async function recordedPayChange(
   scope: BusinessScope,
@@ -352,7 +352,7 @@ export async function payChangeState(
       ),
     );
   if (!accepted) return 'settled';
-  // His live agreement already stands on that version: the acceptance changed no figure.
+  // His live agreement already stands on that version. That does not prove this acceptance changed no figure; it is the fallback that lets a notice with no recorded change go out.
   const [reconciled] = await scope.tx
     .select({ id: schema.agreedPay.id })
     .from(schema.agreedPay)
@@ -583,7 +583,8 @@ export async function notifyHandyman(
       // seen by the second, never missed. A missing result is not proof of zero: an acceptance an older build
       // took and no row reaches is tried again (the queue retries a handler that throws), and one still
       // unreached after the wait is held for Ben and tried again by the queue. The one exception is a live
-      // agreement already on the extra's version (see payChangeState): the notice then goes out with no change.
+      // agreement already on the extra's version (see payChangeState): if no change is recorded for that
+      // acceptance, the notice goes out with none; a recorded change is always added.
       const state = await payChangeState(scope, notice, (deps.now ?? (() => new Date()))());
       if (state === 'pending') throw new Error(`the pay change of ${notice.subjectId} is not recorded yet`);
       const change = await recordedPayChange(scope, notice);
