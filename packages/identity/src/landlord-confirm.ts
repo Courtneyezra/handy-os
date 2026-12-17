@@ -9,7 +9,7 @@ import { LANDLORD_JOIN_MINUTES, partyActor, type Actor } from '@handy-os/contrac
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gt } from 'drizzle-orm';
 import { parsePhone } from './addresses';
-import { issueLandlordLink, LandlordRefusedError } from './homes';
+import { issueLandlordLink, LandlordRefusedError, lockLandlordParty } from './homes';
 import { lockPartyForConsent, recordMarketingConsent, stoppedSince } from './consent';
 import { hashLinkToken, newInvitationToken } from './logins';
 import { findPartyByAddress } from './parties';
@@ -42,6 +42,7 @@ export async function startLandlordConfirmation(
     marketingConsentIdentifierId?: string;
   },
 ): Promise<{ token: string; code: string }> {
+  await lockLandlordParty(scope, input.landlordId);
   const token = newInvitationToken(scope.businessId);
   const code = String(randomInt(10_000)).padStart(4, '0');
   const [row] = await scope.tx

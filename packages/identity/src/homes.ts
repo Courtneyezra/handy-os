@@ -18,6 +18,7 @@ import { parsePostcode, parseTypedAddress } from '@handy-os/domain';
 import { appendEvent, contactOfJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { parsePhone } from './addresses';
+import { lockPartyForConsent } from './consent';
 import { businessOfInvitationToken, hashLinkToken, newInvitationToken } from './logins';
 import { createParty, findPartyByAddress, partyForTypedPhone, phonesOfParties } from './parties';
 import { lockProperties, serviceDedupeKey } from './property-key';
@@ -75,6 +76,16 @@ export async function landlordById(scope: BusinessScope, landlordId: string) {
     .from(landlords)
     .where(and(eq(landlords.businessId, scope.businessId), eq(landlords.id, landlordId)));
   return row ?? null;
+}
+
+/**
+ * The person before their landlord row, as a STOP takes them: a STOP cancels a pending marketing tick
+ * on that row, and the link and confirmation writes below send a party-linked event after touching it,
+ * so the other order lets the two wait on each other.
+ */
+export async function lockLandlordParty(scope: BusinessScope, landlordId: string): Promise<void> {
+  const landlord = await landlordById(scope, landlordId);
+  if (landlord) await lockPartyForConsent(scope, landlord.partyId);
 }
 
 async function requireLandlord(scope: BusinessScope, landlordId: string) {
@@ -140,6 +151,7 @@ export async function keepLandlordTag(
   scope: BusinessScope,
   input: { landlordId: string; tag: string; by: Actor; at: Date },
 ): Promise<void> {
+  await lockLandlordParty(scope, input.landlordId);
   const [kept] = await scope.tx
     .update(landlords)
     .set({ fromTag: input.tag })
@@ -805,6 +817,7 @@ export async function issueLandlordLink(
   input: { landlordId: string; by: Actor; now?: Date },
 ): Promise<{ token: string; expiresAt: Date; partyId: string }> {
   const landlord = await requireLandlord(scope, input.landlordId);
+  await lockPartyForConsent(scope, landlord.partyId);
   const token = newInvitationToken(scope.businessId);
   const expiresAt = new Date((input.now ?? new Date()).getTime() + LANDLORD_LINK_DAYS * 86_400_000);
   const linkTokenHash = hashLinkToken(token);
@@ -860,6 +873,7 @@ export async function issueLandlordLinkUnlessRecent(
   scope: BusinessScope,
   input: { landlordId: string; by: Actor; now: Date; minAgeMs: number },
 ) {
+  await lockLandlordParty(scope, input.landlordId);
   const [row] = await scope.tx
     .select({ expiresAt: landlords.linkExpiresAt })
     .from(landlords)

@@ -170,9 +170,11 @@ export async function recordOptOut(
  */
 /**
  * Whether the person holds a marketing or all-messages STOP that overrides a tick given at `since`: one
- * still live, which an earlier STOP repeated since keeps at its old time, or one recorded at or after
- * `since`, lifted again or not (a lift restores service contact and gives no marketing consent). Takes
- * the person's lock first, so a STOP committing now is seen and one arriving later waits for the write.
+ * still live, one recorded at or after `since`, or one lifted at or after `since`. The last is what a
+ * repeat STOP leaves of an older one: it keeps its old time, so only its lift shows that the tick was
+ * given while it stood. A lift restores service contact and gives no marketing consent; the person
+ * ticks again. Takes the person's lock first, so a STOP committing now is seen and one arriving later
+ * waits for the write.
  */
 export async function stoppedSince(scope: BusinessScope, partyId: string, since: Date): Promise<boolean> {
   await lockPartyForConsent(scope, partyId);
@@ -192,7 +194,7 @@ export async function stoppedSince(scope: BusinessScope, partyId: string, since:
         eq(schema.partyIdentifiers.partyId, partyId),
         eq(consents.kind, 'opt_out'),
         ne(consents.scope, 'call'),
-        or(isNull(consents.liftedAt), gte(consents.recordedAt, since)),
+        or(isNull(consents.liftedAt), gte(consents.recordedAt, since), gte(consents.liftedAt, since)),
       ),
     )
     .limit(1);

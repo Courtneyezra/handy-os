@@ -872,6 +872,16 @@ describe('an inbound email', () => {
       '<p>Thanks.</p><div class=yahoo_quoted><div>Reply STOP to stop</div></div>',
       null,
     ],
+    [
+      'a Gmail wrapper holding only STOP',
+      '<p>Thanks.</p><div class="gmail_quote"><div>STOP</div></div>',
+      null,
+    ],
+    [
+      'below a Gmail wrapper of other words',
+      '<div class="gmail_quote"><div>Your quote is ready</div></div><p>STOP</p>',
+      'all',
+    ],
     ['beside a nested quote', '<p>STOP</p><blockquote>a<blockquote>b</blockquote>c</blockquote>', 'all'],
   ] as const)('reads an HTML email stop %s', async (_name, html, optOut) => {
     const result = await take(email({ subject: 'Re: Your quote', text: null, html }));

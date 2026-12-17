@@ -1570,6 +1570,78 @@ describe('book and pay in one step', () => {
     ).toEqual([]);
   });
 
+  // Rule O6: a STOP sent while the payment is being asked for wins over the tick, a lift of it later
+  // does not bring the tick back, and the payment itself still goes through.
+  it.each([
+    ['sent during the payment', false, '+447700900853'],
+    [
+      'repeated during the payment against an older STOP that is lifted before it ends',
+      true,
+      '+447700900854',
+    ],
+  ])('records no marketing consent where a STOP is %s', async (_name, olderStop, phone) => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const customer = await seedFixtureCustomer(t.db, seeded.first);
+    const identifierId = await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: phone },
+        source: 'test',
+        by: TEST,
+      }),
+    );
+    const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    const stop = (recordedAt?: Date) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        recordOptOut(scope, {
+          identifierId,
+          partyId: customer,
+          scope: 'marketing',
+          channel: 'whatsapp',
+          by: partyActor(customer),
+          ...(recordedAt ? { recordedAt } : {}),
+        }),
+      );
+    // The older STOP stood before the tick and keeps its old time when the person sends another.
+    const older = olderStop ? await stop(new Date(NOW.getTime() - 24 * 60 * 60_000)) : null;
+    const duringPayment = async () => {
+      const repeated = await stop();
+      await withBusiness(t.db, seeded.first, (scope) =>
+        liftOptOut(scope, { consentId: (older ?? repeated).consentId, by: TEST }),
+      );
+    };
+    const withStop = createQuotePageRoutes({
+      db: t.db,
+      payments: {
+        ...payments,
+        requestPayment: async (request) => {
+          const asked = await payments.requestPayment(request);
+          await duringPayment();
+          return asked;
+        },
+      },
+      documents,
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      now: () => now,
+    });
+    const response = await withStop(
+      new Request(`${API}${path('checkout', fixture.token)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...DEPOSIT, marketingConsent: true }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      await t.admin(
+        `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where i.party_id = $1 and c.kind = 'consent'`,
+        [customer],
+      ),
+    ).toEqual([]);
+  });
+
   it('holds the date and starts one payment for the deposit', async () => {
     const { handyman, token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);

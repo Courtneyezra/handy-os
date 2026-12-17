@@ -485,22 +485,38 @@ export function emailAuthoredText(email: ReceivedEmail): string {
 }
 
 /**
+ * The HTML with each quoted block that closes cut out alone, wrapper or blockquote, so what a
+ * sender wrote outside it stays. A quote left open is cut from its opener to the end.
+ */
+function withoutQuotedBlocks(html: string): string {
+  const opener = new RegExp(QUOTE_OPENER.source, 'i');
+  for (let found = html.match(opener); found?.index !== undefined; found = html.match(opener)) {
+    const start = found.index;
+    const tag = /^<([a-z][a-z0-9]*)/i.exec(html.slice(start))?.[1]?.toLowerCase() ?? '';
+    let depth = 0;
+    let end = html.length;
+    for (const m of html.slice(start).matchAll(new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi'))) {
+      depth += m[1] ? -1 : 1;
+      if (depth === 0) {
+        end = start + m.index! + m[0].length;
+        break;
+      }
+    }
+    html = html.slice(0, start) + html.slice(end);
+  }
+  return html;
+}
+
+/**
  * The texts an exact stop is looked for in, best first: the authored text (the same quote boundary as
- * for consent), then the text with each blockquote that closes cut out alone, so a STOP written below
- * a quoted message is still found. A quote left open is cut from its opener. A stop read wrongly costs
- * one message; one hidden under a quote keeps sending to someone who asked us not to.
+ * for consent), then the text with each closed quoted block cut out alone, so a STOP written below a
+ * quoted message is still found and the quoted message's own words never read as one. A stop read
+ * wrongly costs one message; one hidden under a quote keeps sending to someone who asked us not to.
  */
 export function emailStopTexts(email: ReceivedEmail): string[] {
   const authored = emailAuthoredText(email);
   if (email.text?.trim()) return [authored];
-  let html = email.html ?? '';
-  const closed = /<blockquote\b[^>]*>(?:(?!<blockquote\b)[\s\S])*?<\/blockquote>/gi;
-  for (let before = ''; before !== html;) {
-    before = html;
-    html = html.replace(closed, '');
-  }
-  const open = html.search(/<blockquote\b/i);
-  return [authored, emailText({ ...email, html: open < 0 ? html : html.slice(0, open) })];
+  return [authored, emailText({ ...email, html: withoutQuotedBlocks(email.html ?? '') })];
 }
 
 /** An email's words: its text part, or its HTML with the markup taken off. */
