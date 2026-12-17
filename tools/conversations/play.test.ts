@@ -678,6 +678,14 @@ it('re-prices a change to quoted work on the turn: the same charge keeps the quo
   // The work changed: confirmed first, then the updated quote is the one message on her yes.
   expect(updated!.at(-1)!.heldDetail).toEqual([]);
   expect(updated!.at(-2)!.replies.join('\n')).toMatch(/shall we update your quote\?/);
+  // Nothing is stored before her yes either (the captain chose this check): the one version is written and sent,
+  // so a draft stored early would show as more written than sent.
+  expect(updated!.at(-2)!.checks.find((c) => c.check === 'quote_versions:1')?.detail).toBe(
+    '1 quote versions sent (1 written)',
+  );
+  expect(updated!.at(-1)!.checks.find((c) => c.check === 'quote_versions:2')?.detail).toBe(
+    '2 quote versions sent (2 written)',
+  );
   expect(updated!.at(-1)!.replies.join('\n')).toMatch(/your quote for the \*[^*\n]+\* has been updated/i);
 }, 600_000);
 
