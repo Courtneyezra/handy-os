@@ -6,6 +6,7 @@
  * the price card", and the captain's pick "the tenant's upkeep, 1 to 5, shown to the landlord". An
  * embedded Postgres, a fake model and a scripted video reading; everyone is invented.
  */
+import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -17,7 +18,7 @@ import {
 import { eraseParty } from '@handy-os/compliance';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { enqueueJob, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -26,7 +27,7 @@ import {
 } from '@handy-os/db/testing';
 import { HOME_VISIT_WALK } from '@handy-os/domain';
 import { addHome, addLandlord } from '@handy-os/identity';
-import { memoryObjectStore } from '@handy-os/money';
+import { createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import {
   addHomeItem,
@@ -52,6 +53,8 @@ import { bookHomeVisit, HomeVisitRefused, planHomeVisits, setStandingDay } from 
 import { runHomeVisitClock } from './home-visit-clock';
 import { readRoomClip } from './home-visit-room';
 import { priceVisitFinding } from './home-visit-findings';
+import { queueHandlers } from './handlers';
+import { createWorker } from './queue';
 
 /** Tuesday 6 October 2026, 11:00 in the UK: two days before the visit, so its tenant's notice is in time. */
 const BOOKED = new Date('2026-10-06T10:00:00Z');
@@ -744,12 +747,31 @@ describe('a find on a clip', () => {
       room: { ...reading(3).room!, note, items: [], places: [] },
     });
     const client = new FakeModelClient({ specialist: () => ANSWER });
-    expect(
-      await priceVisitFinding(t.db, business, { checkId: findingId }, DAY, {
+    // Through the worker: the card it raises is the rule's action, so the queue records it, and the same
+    // job for a find that is nobody's repair (below) does nothing and records none.
+    const worker = createWorker({
+      db: t.db,
+      handlers: queueHandlers({
+        db: t.db,
+        payments: createFakePaymentProvider(),
         quoteAgent: { client, vroom: null, now: () => DAY },
       }),
-    ).toBe('skipped');
-    expect(client.calls).toEqual([]);
+      clock: () => DAY,
+    });
+    const ran = async (checkId: string) => {
+      const dedupeKey = `home_visit.finding:${checkId}`;
+      await withBusiness(t.db, business, (scope) =>
+        enqueueJob(scope, { type: 'home_visit.finding', payload: { checkId }, dedupeKey, runAt: DAY }, DAY),
+      );
+      for (let round = 0; round < 10; round++) if (!(await worker.runDue()).done) break;
+      return t.admin(
+        `select 1 from events e join queue.jobs q on e.idempotency_key = 'rule.acted:' || q.id::text
+          where q.dedupe_key = $1`,
+        [dedupeKey],
+      );
+    };
+    expect(await ran(findingId)).toHaveLength(1);
+    expect(await ran(randomUUID())).toEqual([]);
     expect(
       await t.admin(
         `select 1 from exceptions e join home_visit_checks c on c.repair_job_id = e.job_id
@@ -776,7 +798,7 @@ describe('a find on a clip', () => {
         quoteAgent: { client, vroom: null, now: () => DAY },
         describe,
       }),
-    ).toBe('skipped');
+    ).toBe('raised');
     expect(client.calls).toEqual([]);
     expect(
       await t.admin(

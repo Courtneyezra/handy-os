@@ -23,13 +23,12 @@ export async function priceVisitFinding(
   input: { checkId: string },
   now: Date,
   deps: FindingDeps,
-): Promise<'skipped' | 'drafted'> {
+): Promise<'skipped' | 'drafted' | 'raised'> {
   const repair = await withBusiness(db, context, (scope) => openFindingRepair(scope, input.checkId));
   if (!repair) return 'skipped';
   // As in work found on a job, gas work and asbestos are never priced by Handy: Ben has the card.
   if (namesGasWork(repair.note) || namesAsbestos(`${repair.note}\n${repair.clipWords ?? ''}`)) {
-    await withBusiness(db, context, (scope) => escalateUnpricedFinding(scope, input, now));
-    return 'skipped';
+    return withBusiness(db, context, (scope) => escalateUnpricedFinding(scope, input, now));
   }
   const seen = await Promise.all(
     repair.photos.map((photo) =>
@@ -45,8 +44,7 @@ export async function priceVisitFinding(
   const photoWords = seen.flatMap((photo) => (photo?.ok ? [photo.description] : []));
   // A photo read as asbestos stops the find as it does in found work, before any model is asked for a price.
   if (photoWords.some(namesAsbestos)) {
-    await withBusiness(db, context, (scope) => escalateUnpricedFinding(scope, input, now));
-    return 'skipped';
+    return withBusiness(db, context, (scope) => escalateUnpricedFinding(scope, input, now));
   }
   const result = await draftWithQuoteAgent(
     db,

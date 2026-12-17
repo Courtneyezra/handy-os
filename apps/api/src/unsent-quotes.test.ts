@@ -556,6 +556,15 @@ describe('a sent quote with no day to book', () => {
     await watch();
     expect((await told()).sort()).toEqual(['day_open', 'no_day']);
     expect(await waiting()).toEqual([]);
+    // The date the sweep re-read and reopened is its own action on the decision record, from its event.
+    const actions = await at((scope) =>
+      readClockActions(scope, { from: new Date(0), to: new Date('2100-01-01T00:00:00Z') }),
+    );
+    expect(
+      actions
+        .filter((action) => action.jobId === job.jobId && action.type === 'quote.dates_found')
+        .map((action) => [action.skill, action.reason]),
+    ).toEqual([['quoted', 'unsent_quote_watch']]);
   });
 });
 
