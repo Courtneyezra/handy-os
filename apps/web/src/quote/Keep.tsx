@@ -7,12 +7,13 @@
  * depend on its parent reading the quote again.
  */
 import { QUOTE_ACCESS_NOTE_MAX, type QuotePageView } from '@handy-os/contracts';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { trackPortal } from '../analytics/analytics';
 import { QuoteFailure, type QuoteClient } from './api';
 import './keep.css';
 
 const COULD_NOT_KEEP = 'We could not do that just now. Please try again.';
+const COULD_NOT_TEXT = 'We could not text your link just now. Please try again in a moment.';
 const COULD_NOT_SAVE = 'We could not save that. Please try again.';
 const NOT_HERE = 'We could not save that here. Please message us instead.';
 
@@ -39,8 +40,14 @@ export function KeepJob({
     setProblem(null);
     try {
       const page = await client.keepInPortal!();
+      if (page.portal?.texted === false) {
+        // The account was not kept: no text went, so the tap can be pressed again.
+        setProblem(COULD_NOT_TEXT);
+        return;
+      }
       setState(page.portal?.state ?? 'kept');
-      trackPortal('portal_joined');
+      // Only the tap that made the account is counted; a repeat tap changes nothing.
+      if (page.portal?.texted) trackPortal('portal_joined');
       onSaved?.();
     } catch {
       setProblem(COULD_NOT_KEEP);
@@ -95,6 +102,8 @@ export function GettingIn({
 }) {
   const ids = useId();
   const [held, setHeld] = useState(view.access);
+  // The page's own read replaces what a save answered; between the two, the newest answer is the one shown.
+  useEffect(() => setHeld(view.access), [view.access]);
   const [changing, setChanging] = useState(false);
   const [access, setAccess] = useState(view.access?.accessNotes ?? '');
   const [parking, setParking] = useState(view.access?.parkingNotes ?? '');
@@ -102,7 +111,7 @@ export function GettingIn({
   const [problem, setProblem] = useState<string | null>(null);
   // The address comes first: the home these words are kept on is the one it names.
   if (view.state !== 'accepted' || !client.access || view.serviceAddress?.needed) return null;
-  const current = view.access ?? held;
+  const current = held;
   if (!current)
     return problem === NOT_HERE ? (
       <section className="kp" aria-labelledby={`${ids}-title`}>

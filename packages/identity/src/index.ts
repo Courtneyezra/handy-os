@@ -157,6 +157,7 @@ export {
   notesAbout,
   NoteSubjectNotFoundError,
   setAccessNotes,
+  clearDoorNotesWrittenBy,
   customerDoorNotes,
   setCustomerDoorNotes,
   DoorNotesNotTheirsError,
@@ -178,7 +179,8 @@ export {
   portalOfLink,
   portalStandingOfJob,
   PortalRefusedError,
-  revokePortalLink,
+  restorePortalLink,
+  type PortalLinkHeld,
   type PortalAccount,
   type PortalRefusal,
 } from './portal';

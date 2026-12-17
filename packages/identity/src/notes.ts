@@ -149,11 +149,9 @@ export class DoorNotesNotTheirsError extends Error {
 
 /**
  * A home's door notes as a customer may see and change them from their own link, or null when they
- * may not. A link proves only that someone holds it, and the notes are the home's, shared by
- * everyone who works there: so they are the customer's only while the home has none, or while the
- * last thing recorded on the home is that customer writing them. Words the office wrote, and a home
- * anyone has changed since (every change to the row records an event on it), are never shown and
- * never replaced.
+ * may not. The notes are the home's, shared by everyone who works there: so they are the
+ * customer's only while the home has none, or while the last person recorded writing them is that
+ * customer. Words the office or anyone else wrote are never shown and never replaced.
  */
 export async function customerDoorNotes(
   scope: BusinessScope,
@@ -171,19 +169,44 @@ export async function customerDoorNotes(
     );
   if (!home) return null;
   if (home.accessNotes === null && home.parkingNotes === null) return home;
+  const author = await doorNotesAuthor(scope, input.propertyId);
+  return author === input.customer ? home : null;
+}
+
+/**
+ * Who last wrote the home's door notes: the actor of the newest `property.access_noted` event on it.
+ * Other events on the home (an address fix, a tenant added) do not change whose words these are.
+ */
+async function doorNotesAuthor(scope: BusinessScope, propertyId: string): Promise<string | null> {
   const [last] = await scope.tx
-    .select({ type: events.type, actor: events.actor })
+    .select({ actor: events.actor })
     .from(events)
     .where(
       and(
         eq(events.businessId, scope.businessId),
         eq(events.subjectTable, 'properties'),
-        eq(events.subjectId, input.propertyId),
+        eq(events.subjectId, propertyId),
+        eq(events.type, 'property.access_noted'),
       ),
     )
     .orderBy(desc(events.seq))
     .limit(1);
-  return last?.type === 'property.access_noted' && last.actor === input.customer ? home : null;
+  return last?.actor ?? null;
+}
+
+/**
+ * Erasing a person takes the door notes they wrote off a home that stays (the home's address stays
+ * too), and leaves words the office or anyone else wrote. Returns whether it cleared them.
+ */
+export async function clearDoorNotesWrittenBy(
+  scope: BusinessScope,
+  input: { propertyId: string; authors: readonly Actor[]; by: Actor },
+): Promise<boolean> {
+  await lockSubject(scope, { propertyId: input.propertyId });
+  const author = await doorNotesAuthor(scope, input.propertyId);
+  if (!author || !input.authors.includes(author as Actor)) return false;
+  await setAccessNotes(scope, { propertyId: input.propertyId, accessNotes: '', parkingNotes: '', by: input.by });
+  return true;
 }
 
 /** The customer writes their home's door notes, where they are theirs to write (`customerDoorNotes`). */

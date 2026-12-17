@@ -64,6 +64,7 @@ import {
   imageVariantStorageKey,
   type Actor,
   type ErasureVerification,
+  partyActor,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -74,7 +75,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { endTenancy, leavePortal, revokeLandlordLink } from '@handy-os/identity';
+import { clearDoorNotesWrittenBy, endTenancy, leavePortal, revokeLandlordLink } from '@handy-os/identity';
 import { endPlansForErasure } from '@handy-os/money';
 import { clearVisitUpkeep, revokeVisitReportLink, unbookHomeVisit } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNotNull, isNull, like, notInArray, or, sql } from 'drizzle-orm';
@@ -756,6 +757,13 @@ async function completeRequest(
     ids(linkedProperties).filter((id) => !keptPropertyIds.has(id)),
     (id) => redactProperty(scope, id, how),
   );
+  // A home that stays keeps its address and everyone else's words, but not the door notes the erased wrote.
+  for (const propertyId of keptPropertyIds)
+    await clearDoorNotesWrittenBy(scope, {
+      propertyId,
+      authors: partyIds.map((id) => partyActor(id)),
+      by: ask.by,
+    });
   // Notes on the person go; notes on a home go with its address, so a shared home keeps them.
   const droppedPropertyIds = ids(linkedProperties).filter((id) => !keptPropertyIds.has(id));
   const writtenDown = await tx

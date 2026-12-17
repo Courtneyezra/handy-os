@@ -420,7 +420,7 @@ export const EVENT_REGISTRY = {
   },
   /** A new private link for the homeowner's account; the one before it no longer opens. */
   'portal.link_issued': { subject: 'portal_accounts', version: 1, payload: none },
-  'portal.link_revoked': { subject: 'portal_accounts', version: 1, payload: none },
+  'portal.link_restored': { subject: 'portal_accounts', version: 1, payload: none },
   /** The homeowner closed their account: no link opens, the customer role is withdrawn. */
   'portal.left': { subject: 'portal_accounts', version: 1, payload: none },
   /** The office's note on a customer or a home: the words are on the row. */

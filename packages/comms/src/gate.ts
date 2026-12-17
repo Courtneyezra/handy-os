@@ -225,6 +225,8 @@ interface MessageContent {
   /** Who stands behind it. Must be who the registry row allows. */
   approver: Actor;
   toPartyId: string;
+  /** Sent only to this one of the party's numbers when given; with none that matches, nothing goes. */
+  toPhone?: string;
   /** Obeyed when given. Otherwise WhatsApp for a person with a phone number, else email. */
   channel?: MessageChannel;
   /** The words. For a template, its rendered text: what the record keeps and what an SMS would carry. */
@@ -836,7 +838,9 @@ async function decide(
     });
 
   const addresses = await addressesOfParty(scope, message.toPartyId);
-  const phone = addresses.find((a) => a.kind === 'phone_e164');
+  const phone = addresses.find(
+    (a) => a.kind === 'phone_e164' && (!message.toPhone || a.value === message.toPhone),
+  );
   const email = addresses.find((a) => a.kind === 'email');
   const upgrade =
     phone && message.channel !== 'email' && !message.template
@@ -1396,8 +1400,12 @@ export async function customerWhatsappWindowOpen(
 export async function customerWhatsappWindowEnds(
   scope: BusinessScope,
   partyId: string,
+  /** The one number asked about, where the person has more than one. */
+  number?: string,
 ): Promise<Date | null> {
-  const phone = (await addressesOfParty(scope, partyId)).find((a) => a.kind === 'phone_e164');
+  const phone = (await addressesOfParty(scope, partyId)).find(
+    (a) => a.kind === 'phone_e164' && (!number || a.value === number),
+  );
   if (!phone) return null;
   const [last] = await scope.tx
     .select({ at: turns.occurredAt })

@@ -317,6 +317,7 @@ import {
   customerDoorNotes,
   DoorNotesNotTheirsError,
   keepJobInPortal,
+  restorePortalLink,
   NoteSubjectNotFoundError,
   PortalRefusedError,
   portalStandingOfJob,
@@ -1385,9 +1386,10 @@ async function pageOf(
   const { config, variation } = await quotePageVariationFor(scope, express.token);
   // What a paid job's page adds: the getting-in ask (the address comes first, as the home the notes
   // are kept on is the one it names) and keeping the job in Your homes.
-  const paid = body.state === 'accepted';
+  // The standard half of the tailoring test keeps today's page, so neither addition is shown to it.
+  const paid = body.state === 'accepted' && !(await onStandardArm(scope, standing.customerPartyId));
   const doorNotes = paid && !body.serviceAddress?.needed ? await doorNotesOf(scope, standing) : null;
-  const portal = paid ? await portalStandingOfJob(scope, standing.jobId) : null;
+  const portal = paid ? await portalStandingOfJob(scope, standing.jobId, now) : null;
   return {
     ...body,
     ...(doorNotes ? { access: doorNotes.notes } : {}),
@@ -1439,6 +1441,21 @@ async function doorNotesOf(
     customer: partyActor(standing.customerPartyId),
   });
   return notes ? { propertyId: job.propertyId, notes } : null;
+}
+
+/** Whether the customer was placed on the standard half of the tailoring test, whose page does not change. */
+async function onStandardArm(scope: BusinessScope, partyId: string): Promise<boolean> {
+  const placed = await scope.tx
+    .select({ version: sql<string | null>`${schema.caseFiles.record} -> 'tailoring' ->> 'version'` })
+    .from(schema.caseFiles)
+    .where(
+      and(
+        eq(schema.caseFiles.businessId, scope.businessId),
+        eq(schema.caseFiles.partyId, partyId),
+        sql`${schema.caseFiles.record} -> 'landlordAccount' is null`,
+      ),
+    );
+  return placed.some((row) => row.version === 'standard');
 }
 
 /** The page as it stands. `opening` is the customer's own open, which starts the price lock. */
@@ -3977,25 +3994,29 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   async function keepInPortal(token: string): Promise<Response> {
     const businessId = businessOfQuoteLinkToken(token);
     const now = clock();
+    type Made = { accountId: string; issuedHash: string; partyId: string; url: string | null };
     const kept = await inBusinessOf(
       token,
-      async (
-        scope,
-      ): Promise<
-        { refused: QuotePortalRefusal } | { send: { url: string; partyId: string } | null } | null
-      > => {
+      async (scope): Promise<{ refused: QuotePortalRefusal } | { made: Made | null } | null> => {
         const standing = await standingOf(scope, token);
         if (!standing) return null;
         if (!(await loadPaidCheckout(scope, standing.jobId))) return { refused: 'not_available' };
+        if (await onStandardArm(scope, standing.customerPartyId)) return { refused: 'not_available' };
         try {
           const made = await keepJobInPortal(scope, {
             jobId: standing.jobId,
             by: partyActor(standing.customerPartyId),
             now,
           });
-          if (!made.link) return { send: null };
-          const url = await landlordFormUrl(scope, made.link.token, deps.webBaseUrl);
-          return { send: url ? { url, partyId: made.partyId } : null };
+          if (!made.link) return { made: null };
+          return {
+            made: {
+              accountId: made.accountId,
+              issuedHash: made.link.issuedHash,
+              partyId: made.partyId,
+              url: await landlordFormUrl(scope, made.link.token, deps.webBaseUrl),
+            },
+          };
         } catch (error) {
           if (error instanceof PortalRefusedError) return { refused: 'not_available' };
           throw error;
@@ -4004,20 +4025,39 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     );
     if (!kept || !businessId) return json(404, NOT_FOUND, cors);
     if ('refused' in kept) return json(409, { error: kept.refused }, cors);
-    if (kept.send && deps.notices) {
+
+    // The page says a text went out only when the gate says it did; otherwise the link is dropped, so
+    // asking for one by number is not held back by a link nobody received.
+    let texted: boolean | null = null;
+    if (kept.made) {
+      let sent = false;
       try {
-        await sendLandlordLink(
-          deps.db,
-          { businessId },
-          { ...kept.send, homeowner: true },
-          { ...deps.notices, whatsappInWindow: true },
-        );
+        if (kept.made.url && deps.notices) {
+          const result = await sendLandlordLink(
+            deps.db,
+            { businessId },
+            { partyId: kept.made.partyId, url: kept.made.url, homeowner: true },
+            { ...deps.notices, whatsappInWindow: true },
+          );
+          sent = result.outcome === 'sent' || result.outcome === 'pending' || result.outcome === 'unknown';
+        }
       } catch (error) {
-        // The account stands; the link is asked for again by number.
         deps.onError?.(error, 'quotes/portal');
       }
+      texted = sent;
+      if (!sent)
+        await withBusiness(deps.db, { businessId }, (scope) =>
+          restorePortalLink(scope, {
+            accountId: kept.made!.accountId,
+            replaced: { hash: null, expiresAt: null, issuedHash: kept.made!.issuedHash },
+            by: partyActor(kept.made!.partyId),
+          }),
+        );
     }
-    return view(token, false);
+    const page = await view(token, false);
+    if (texted === null || !page.ok) return page;
+    const body = (await page.json()) as { portal?: { state: string; texted?: boolean } };
+    return json(200, { ...body, portal: { ...(body.portal ?? { state: 'kept' }), texted } }, cors);
   }
 
   async function refresh(token: string): Promise<Response> {

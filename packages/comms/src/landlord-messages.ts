@@ -168,6 +168,8 @@ export async function sendLandlordLink(
     partyId: string;
     url: string;
     /** A homeowner's link to Your homes, in its own words. */ homeowner?: boolean;
+    /** The one number it may go to: the one the person asked from or booked with. */
+    toPhone?: string;
   },
   deps: GateDeps & { whatsappInWindow?: boolean },
 ): Promise<SendResult> {
@@ -180,7 +182,7 @@ export async function sendLandlordLink(
     return {
       firstName: greetingFirstName(party?.name),
       preparedThrough: await customerInputSequence(scope, link.partyId),
-      windowEnds: deps.whatsappInWindow ? await customerWhatsappWindowEnds(scope, link.partyId) : null,
+      windowEnds: deps.whatsappInWindow ? await customerWhatsappWindowEnds(scope, link.partyId, link.toPhone) : null,
     };
   });
   const open = !!prepared.windowEnds && prepared.windowEnds.getTime() > now.getTime();
@@ -191,6 +193,7 @@ export async function sendLandlordLink(
       sender: 'system.landlord_link',
       approver: systemActor('landlord_link'),
       toPartyId: link.partyId,
+      ...(link.toPhone ? { toPhone: link.toPhone } : {}),
       channel: open ? 'whatsapp' : 'sms',
       body: filled(link.homeowner ? PORTAL_LINK_WORDS : LANDLORD_LINK_WORDS, {
         '1': prepared.firstName || 'there',

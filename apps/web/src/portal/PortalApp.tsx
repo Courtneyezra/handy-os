@@ -7,10 +7,11 @@
 import type { MyPortalView, PortalHome, PortalJob } from '@handy-os/contracts';
 import { QUOTE_ACCESS_NOTE_MAX } from '@handy-os/contracts';
 import { Button, Card, Chip, CustomerPage, OutlineIcon } from '@handy-os/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { trackPortal } from '../analytics/analytics';
-import { LIVE_REFRESH_MS, refusalOf, usePost, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, refusalOf, routeKey, usePost, useRoute } from '../api/hooks';
 import { firstName } from '../landlord/mine/words';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { dayLabel, pounds, whatsappLink } from '../quote/format';
@@ -45,6 +46,7 @@ const messageLink = (whatsapp: string, job: Pick<PortalJob, 'title' | 'address'>
 
 const STATE_WORDS: Readonly<Record<PortalJob['state'], { tone: 'a' | 'g' | 's'; words: string }>> = {
   with_handy: { tone: 'a', words: 'Price waiting' },
+  cancelled: { tone: 's', words: 'Cancelled' },
   booked: { tone: 'g', words: 'Booked' },
   done: { tone: 'g', words: 'Done' },
 };
@@ -152,13 +154,25 @@ function JobsTab({ view }: { view: MyPortalView }) {
 
 function HomeRecord({ home }: { home: PortalHome }) {
   const ids = useId();
-  const save = usePost('myPortalAccess', { propertyId: home.propertyId }, ['myPortal']);
+  // The answer is the home as it now stands: it replaces that home in what is shown, with no second read.
+  const queries = useQueryClient();
+  const save = usePost('myPortalAccess', { propertyId: home.propertyId }, []);
   const [access, setAccess] = useState(home.accessNotes ?? '');
   const [parking, setParking] = useState(home.parkingNotes ?? '');
   const refused = refusalOf(save.error) === 'not_available';
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    save.mutate({ accessNotes: access.trim(), parkingNotes: parking.trim() });
+    save.mutate(
+      { accessNotes: access.trim(), parkingNotes: parking.trim() },
+      {
+        onSuccess: (saved) =>
+          queries.setQueryData<MyPortalView>(routeKey('myPortal'), (old) =>
+            old
+              ? { ...old, homes: old.homes.map((each) => (each.propertyId === saved.propertyId ? saved : each)) }
+              : old,
+          ),
+      },
+    );
   };
   return (
     <Card className="hs-stack">
@@ -275,17 +289,24 @@ export function PortalApp({
 }) {
   const [location] = useLocation();
   const read = useRoute('myPortal', undefined, { refetchInterval: LIVE_REFRESH_MS });
-  const view = read.data;
-  const ended = refusalOf(read.error) === 'unauthenticated';
+  // A refusal ends the page: what was last read is private and is not kept on screen after it.
+  const code = refusalOf(read.error);
+  const ended = code === 'unauthenticated' || code === 'forbidden';
+  const view = ended ? undefined : read.data;
   useEffect(() => {
     if (ended) onEnded?.();
   }, [ended, onEnded]);
-  useEffect(() => trackPortal('portal_visit'), []);
+  // Counted once the page has really opened, not when it was only asked for.
+  const opened = !!view;
+  useEffect(() => {
+    if (opened) trackPortal('portal_visit');
+  }, [opened]);
   const tab = TABS.find((each) => each.href === location)?.href ?? HOME_PATH;
   const label = TABS.find((each) => each.href === tab)!.label;
 
   let page: ReactNode;
   if (read.isPending) page = <Loading label="Opening your homes" />;
+  else if (ended) page = <Loading label="Closing this page" />;
   else if (!view) page = <Failed what="your homes" onRetry={() => void read.refetch()} />;
   else if (tab === `${HOME_PATH}/jobs`) page = <JobsTab view={view} />;
   else if (tab === `${HOME_PATH}/home`) page = <HomesTab view={view} />;

@@ -610,7 +610,13 @@ function Accepted({
       {addressStep}
       <PaidHero view={view} booking={booking} />
       <Panel>
-        <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} client={client} />
+        <Tracker
+          view={view}
+          quote={quote}
+          booking={{ ...booking, slot: booking.slot }}
+          client={client}
+          prompts={!addressStep}
+        />
         {view.dateChangeFeePence !== undefined && (
           <ChangeDate view={view} client={client} onChanged={onChanged} />
         )}
@@ -912,14 +918,17 @@ function Tracker({
         </p>
       )}
       <DeskContact business={view.business} />
-      <GettingIn view={view} client={client} />
-      <KeepJob view={view} client={client} />
-      <Card tone="note">
-        <b>Two quick things for the day</b>
-        <div className="hs-tiny hs-mut">
-          Where can {name ?? 'your handyman'} park, and will someone be in? Reply on WhatsApp.
-        </div>
-      </Card>
+      {/* Where the router has put the prompts in the page, they are not drawn a second time here. */}
+      {prompts && <GettingIn view={view} client={client} />}
+      {prompts && <KeepJob view={view} client={client} />}
+      {!view.access && (
+        <Card tone="note">
+          <b>Two quick things for the day</b>
+          <div className="hs-tiny hs-mut">
+            Where can {name ?? 'your handyman'} park, and will someone be in? Reply on WhatsApp.
+          </div>
+        </Card>
+      )}
       <KeyValue
         rows={[
           ['Paid', pounds(booking.paidPence)],

@@ -19,7 +19,7 @@ import {
   type QuoteCheckoutRequest,
 } from '@handy-os/contracts';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -27,16 +27,24 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { addLandlord, createStubAuthProvider, loadPrincipal, setAccessNotes } from '@handy-os/identity';
+import {
+  addIdentifier,
+  addLandlord,
+  createStubAuthProvider,
+  loadPrincipal,
+  setAccessNotes,
+} from '@handy-os/identity';
 import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   memoryObjectStore,
   type FakePaymentProvider,
 } from '@handy-os/money';
+import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from './app';
+import { jobSheet } from './views/sheet';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
@@ -166,7 +174,8 @@ describe('keeping a paid job from the booked page', () => {
     expect((await page(token)).portal).toEqual({ state: 'offer' });
     const kept = await post(quotePath('portal', token));
     expect(kept.status).toBe(200);
-    expect(QuotePageView.parse(await kept.json()).portal).toEqual({ state: 'kept' });
+    expect(QuotePageView.parse(await kept.json()).portal).toEqual({ state: 'kept', texted: true });
+    expect((await page(token)).portal).toEqual({ state: 'kept' });
 
     const texts = sentToHer();
     expect(texts).toHaveLength(1);
@@ -206,7 +215,7 @@ describe('keeping a paid job from the booked page', () => {
 
 describe('the homeowner’s own page', () => {
   it('opens on the link with their jobs, their next visit and their home, and no other route', async () => {
-    const { jobId, token, cookie, body, handyman } = await keptAndOpened();
+    const { jobId, token, cookie, body } = await keptAndOpened();
     expect(body).toEqual({ ok: true, portal: true });
 
     const mine = await myPage(cookie);
@@ -214,7 +223,7 @@ describe('the homeowner’s own page', () => {
     expect(mine.jobs[0]).toMatchObject({ state: 'booked', day: '2026-10-08', quotePath: `/quote/${token}` });
     expect(mine.next).toMatchObject({ jobId, day: '2026-10-08' });
     expect(mine.homes).toHaveLength(1);
-    expect(handyman).toBeTruthy();
+    expect(mine.next?.handyman).toBe('Sam');
 
     // Every landlord route is closed to the customer role, and the cookie reaches nothing else.
     for (const route of Object.values(API_ROUTES)) {
@@ -227,24 +236,29 @@ describe('the homeowner’s own page', () => {
           ...(route.method === 'POST' ? { body: '{}' } : {}),
         },
       );
-      expect(answered.status, route.path).not.toBe(200);
+      expect(answered.status, route.path).toBe(403);
     }
     expect((await getWith(API_ROUTES.me.path, cookie)).status).toBe(401);
   });
 
   it('keeps how to get in on the home for the handyman, and never shows or replaces the office’s words', async () => {
-    const { cookie } = await keptAndOpened();
+    const { cookie, handyman, jobId } = await keptAndOpened();
     const propertyId = (await myPage(cookie)).homes[0]!.propertyId;
     const url = API_ROUTES.myPortalAccess.path.replace(':propertyId', propertyId);
     const saved = await post(url, HER_WORDS, { cookie });
     expect(saved.status).toBe(200);
-    const home = ((await saved.json()) as ApiResponse<'myPortal'>).homes[0]!;
+    const home = (await saved.json()) as ApiResponse<'myPortalAccess'>;
     expect(home).toMatchObject({ ...HER_WORDS, editable: true });
     const row = await t.admin(
       `select access_notes, parking_notes from properties where business_id = $1 and id = $2`,
       [seeded.first.businessId, propertyId],
     );
     expect(row).toEqual([{ access_notes: HER_WORDS.accessNotes, parking_notes: HER_WORDS.parkingNotes }]);
+    // The booked handyman's own sheet reads the words.
+    const sheet = await withBusiness(t.db, seeded.first, async (scope) =>
+      jobSheet(scope, (await loadPrincipal(scope, handyman))!, jobId, NOW),
+    );
+    expect(sheet!.visit).toMatchObject(HER_WORDS);
 
     await withBusiness(t.db, seeded.first, (scope) =>
       setAccessNotes(scope, {
@@ -319,5 +333,220 @@ describe('leaving', () => {
         .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId))),
     );
     expect(job?.id).toBe(jobId);
+  });
+});
+
+/** A job of the seeded customer at a home of its own, at the stage given. */
+async function jobAtAnotherHome(stage: 'accepted' | 'quoted' | 'cancelled', tenant = false) {
+  return withBusiness(t.db, seeded.first, async (scope) => {
+    const by = systemActor('portal-test');
+    const propertyId = randomUUID();
+    const objectiveId = randomUUID();
+    const jobId = randomUUID();
+    const customer = seeded.first.parties.customer;
+    await scope.tx.insert(schema.properties).values({
+      id: propertyId,
+      businessId: scope.businessId,
+      address: { line1: '9 Other Street', town: 'Nottingham' },
+      postcode: 'NG1 1AB',
+      dedupeKey: `portal-other-${propertyId}`,
+      ownerPartyId: customer,
+    });
+    await appendEvent(scope, {
+      type: 'property.created',
+      actor: by,
+      subjectId: propertyId,
+      payload: {},
+      idempotencyKey: `property.created:${propertyId}`,
+    });
+    await scope.tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId: scope.businessId,
+      title: 'Re-hang the kitchen door',
+      requestedByPartyId: customer,
+      propertyId,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: by,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `objective.created:${objectiveId}`,
+    });
+    await scope.tx.insert(schema.jobs).values({
+      id: jobId,
+      businessId: scope.businessId,
+      objectiveId,
+      propertyId,
+      customerPartyId: customer,
+      stage,
+      ...(tenant ? { tenantPartyId: seeded.first.parties.operator } : {}),
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: by,
+      subjectId: jobId,
+      payload: { objectiveId, stage },
+      idempotencyKey: `job.created:${jobId}`,
+      jobId,
+    });
+    return { jobId, propertyId };
+  });
+}
+
+describe('delivery of the private link', () => {
+  const customerPhone = async () =>
+    (
+      await t.admin<{ value: string }>(
+        `select value from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
+        [seeded.first.businessId, seeded.first.parties.customer],
+      )
+    )[0]!.value;
+
+  it('goes by text when the WhatsApp window has shut, which the gate allows for this copy', async () => {
+    const { token } = await quoted();
+    await pay(token);
+    clock = new Date(NOW.getTime() + 120 * 24 * HOUR);
+    expect((await post(quotePath('portal', token))).status).toBe(200);
+    const texts = providers.messaging.sent.filter((message) => message.body.includes('/landlord/'));
+    expect(texts.map((message) => message.channel)).toEqual(['sms']);
+  });
+
+  it('says so, and keeps nothing, when the text did not go; the next tap makes the link', async () => {
+    const { token } = await quoted();
+    await pay(token);
+    clock = new Date(NOW.getTime() + 120 * 24 * HOUR);
+    providers.messaging.failNext('sms', await customerPhone(), null);
+    const failed = QuotePageView.parse(await (await post(quotePath('portal', token))).json());
+    expect(failed.portal).toEqual({ state: 'offer', texted: false });
+    expect((await page(token)).portal).toEqual({ state: 'offer' });
+    const [account] = await t.admin(
+      `select link_token_hash from portal_accounts where business_id = $1 and party_id = $2`,
+      [seeded.first.businessId, seeded.first.parties.customer],
+    );
+    expect(account!.link_token_hash).toBeNull();
+  });
+
+  it('sends a recovery link only to the number it was asked from', async () => {
+    const { link } = await keptAndOpened();
+    const second = '+447700900877';
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: seeded.first.parties.customer,
+        address: { kind: 'phone_e164', value: second },
+        source: 'test',
+        by: OFFICE,
+      }),
+    );
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: '07700 900877' });
+    await Promise.all(sending);
+    const fresh = sentToHer().at(-1)!;
+    expect(fresh.to.replace('whatsapp:', '')).toBe(second);
+    expect(fresh.channel).toBe('sms');
+    expect(linkIn(fresh.body)).not.toBe(link);
+  });
+
+  it('keeps the link they had when the asked-for text could not be sent', async () => {
+    const { link, cookie } = await keptAndOpened();
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    const number = await customerPhone();
+    for (const to of [number, `whatsapp:${number}`]) {
+      providers.messaging.failNext('sms', to, null);
+      providers.messaging.failNext('whatsapp', to, null);
+    }
+    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
+    await Promise.all(sending);
+    expect((await post(LANDLORD_SESSION_API_PATH, { token: link })).status).toBe(200);
+    expect((await getWith(API_ROUTES.myPortal.path, cookie)).status).toBe(200);
+    const restored = await t.admin(
+      `select type from events where business_id = $1 and type = 'portal.link_restored'`,
+      [seeded.first.businessId],
+    );
+    expect(restored).toHaveLength(1);
+  });
+});
+
+describe('what the page shows and what may be changed', () => {
+  it('keeps a paid job Handy cancelled in history, with no booking on it', async () => {
+    const { cookie } = await keptAndOpened();
+    const second = await quoted();
+    await pay(second.token);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'cancelled' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, second.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: OFFICE,
+        subjectId: second.jobId,
+        payload: { from: 'accepted', to: 'cancelled' },
+        idempotencyKey: `job.stage_changed:${second.jobId}:cancelled`,
+        jobId: second.jobId,
+      });
+    });
+    const history = (await myPage(cookie)).jobs;
+    expect(history).toHaveLength(2);
+    expect(history.find((job) => job.jobId === second.jobId)).toMatchObject({
+      state: 'cancelled',
+      day: null,
+      handyman: null,
+      quotePath: `/quote/${second.token}`,
+    });
+  });
+
+  it('never shows a visit that has passed as the next one', async () => {
+    const { cookie } = await keptAndOpened();
+    clock = new Date('2026-10-12T10:00:00Z');
+    expect((await myPage(cookie)).next).toBeNull();
+  });
+
+  it('lets a homeowner change the getting-in words only of the homes the page shows', async () => {
+    const { cookie } = await keptAndOpened();
+    const unbooked = await jobAtAnotherHome('quoted');
+    const tenants = await jobAtAnotherHome('accepted', true);
+    const cancelled = await jobAtAnotherHome('cancelled');
+    const shown = (await myPage(cookie)).homes.map((home) => home.propertyId);
+    for (const other of [unbooked, tenants, cancelled]) {
+      expect(shown).not.toContain(other.propertyId);
+      const url = API_ROUTES.myPortalAccess.path.replace(':propertyId', other.propertyId);
+      expect((await post(url, HER_WORDS, { cookie })).status).toBe(404);
+    }
+  });
+});
+
+describe('the standard half of the tailoring test', () => {
+  it('keeps today’s booked page: neither prompt is offered, and neither route works', async () => {
+    const { token } = await quoted();
+    await pay(token);
+    const [conversation] = await t.admin<{ id: string }>(
+      `select id from conversations where business_id = $1 and party_id = $2 limit 1`,
+      [seeded.first.businessId, seeded.first.parties.customer],
+    );
+    expect(conversation).toBeDefined();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const caseFileId = randomUUID();
+      await scope.tx.insert(schema.caseFiles).values({
+        id: caseFileId,
+        businessId: scope.businessId,
+        conversationId: conversation!.id,
+        partyId: seeded.first.parties.customer,
+        stage: 'quoted',
+        openedAt: NOW,
+        record: { tailoring: { version: 'standard', at: NOW.toISOString() } },
+      });
+      await appendEvent(scope, {
+        type: 'casefile.opened',
+        actor: OFFICE,
+        subjectId: caseFileId,
+        payload: { conversationId: conversation!.id, partyId: seeded.first.parties.customer },
+        idempotencyKey: `casefile.opened:${caseFileId}`,
+      });
+    });
+    const view = await page(token);
+    expect(view).not.toHaveProperty('portal');
+    expect(view).not.toHaveProperty('access');
+    expect((await post(quotePath('portal', token))).status).toBe(409);
   });
 });

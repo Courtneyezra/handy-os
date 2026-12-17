@@ -30,6 +30,7 @@ import {
   parsePhone,
   portalAccountWithPhone,
   portalLinkPrincipal,
+  restorePortalLink,
   type Principal,
 } from '@handy-os/identity';
 import type { Env, Hono } from 'hono';
@@ -165,15 +166,30 @@ export function mountLandlordSession<E extends Env>(
       return {
         url: (await landlordFormUrl(scope, made.token, deps.publicSiteOrigin))!,
         partyId: made.partyId,
-        ...(homeowner ? { homeowner: true } : {}),
+        ...(homeowner ? { homeowner: true, toPhone: phone } : {}),
+        replaced: 'replaced' in made ? { accountId: homeowner!.accountId, held: made.replaced } : null,
       };
     });
-    if (link)
-      await sendLandlordLink(db, context, link, {
+    if (!link) return;
+    const { replaced, ...message } = link;
+    let sent: Awaited<ReturnType<typeof sendLandlordLink>> | null = null;
+    try {
+      sent = await sendLandlordLink(db, context, message, {
         providers,
         whatsappInWindow: true,
         ...(deps.now ? { now: deps.now } : {}),
       });
+    } finally {
+      // A text that did not go must not cost them the link they had: it is put back, and asking again is not throttled.
+      if (replaced && (!sent || sent.outcome === 'refused' || sent.outcome === 'failed'))
+        await withBusiness(db, context, (scope) =>
+          restorePortalLink(scope, {
+            accountId: replaced.accountId,
+            replaced: replaced.held,
+            by: systemActor('landlord_link'),
+          }),
+        );
+    }
   };
 
   app.post(LANDLORD_SEND_LINK_API_PATH, async (c) => {

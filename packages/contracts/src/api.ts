@@ -3067,7 +3067,13 @@ export const QuotePageView = z.object({
    * Whether a homeowner who has paid may keep the job in Your homes (`offer`) or already has
    * (`kept`). Absent for a landlord, a tenant's repair, and a job not yet paid for.
    */
-  portal: z.object({ state: z.enum(['offer', 'kept']) }).optional(),
+  portal: z
+    .object({
+      state: z.enum(['offer', 'kept']),
+      /** Only on the answer to the tap: false when the text could not be sent and the link was not kept. */
+      texted: z.boolean().optional(),
+    })
+    .optional(),
   serviceAddress: z
     .object({ needed: z.boolean(), postcode: z.string().nullable(), search: z.literal(true).optional() })
     .optional(),

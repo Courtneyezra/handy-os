@@ -12,7 +12,7 @@ const at = z.iso.datetime();
 const day = z.iso.date();
 const pence = z.number().int();
 
-export const PORTAL_JOB_STATES = ['with_handy', 'booked', 'done'] as const;
+export const PORTAL_JOB_STATES = ['with_handy', 'booked', 'done', 'cancelled'] as const;
 export type PortalJobState = (typeof PORTAL_JOB_STATES)[number];
 
 export const PortalJob = z.object({
@@ -76,7 +76,7 @@ export const PORTAL_ROUTES = {
     method: 'POST',
     anyOf: ['portal.use_own'],
     body: QuoteAccessRequest,
-    response: MyPortalView,
+    response: PortalHome,
   },
   myPortalLeave: {
     path: '/v1/landlord/portal/leave',

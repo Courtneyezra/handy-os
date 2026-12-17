@@ -23,6 +23,7 @@ import {
   LANDLORD_FINISHED_WORDS,
   LANDLORD_INVITATION_WORDS,
   LANDLORD_LINK_WORDS,
+  PORTAL_LINK_WORDS,
   HOME_PAPER_WORDS,
   LANDLORD_PLAN_WORDS,
   LANDLORD_PLAN_RECAP_WORDS,
@@ -270,7 +271,8 @@ export const APPROVED_SMS_TEMPLATES = {
   },
   landlord_link: {
     sender: 'system.landlord_link',
-    matches: (body: string) => renderedFrom(LANDLORD_LINK_WORDS, body),
+    matches: (body: string) =>
+      [LANDLORD_LINK_WORDS, PORTAL_LINK_WORDS].some((words) => renderedFrom(words, body)),
   },
   home_visit: {
     sender: 'system.home_visit',

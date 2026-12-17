@@ -50,14 +50,38 @@ describe('scrubProperties', () => {
   });
 });
 
-// Counting joins and visits is for the live app only: no key in the build, no event.
+// Counting joins and visits is for the live app only: no key in the build, no event. The SDK is a stand-in
+// that records what the app asks it, so the test sees what would leave the page.
 describe('trackPortal', () => {
-  it('sends nothing where the build holds no PostHog key', () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    expect(import.meta.env.VITE_POSTHOG_KEY).toBeFalsy();
-    expect(trackPortal('portal_joined')).toBeUndefined();
-    expect(fetchSpy).not.toHaveBeenCalled();
+  const fake = { init: vi.fn(), capture: vi.fn() };
+  async function app(key: string) {
+    vi.resetModules();
+    fake.init.mockClear();
+    fake.capture.mockClear();
+    vi.stubEnv('VITE_POSTHOG_KEY', key);
+    vi.doMock('posthog-js', () => ({ default: fake }));
+    const analytics = await import('./analytics');
+    analytics.initAnalytics();
+    analytics.trackPortal('portal_joined');
+    analytics.trackPortal('portal_visit');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+
+  it('sends nothing, and loads no SDK, where the build holds no key', async () => {
+    await app('');
+    expect(fake.init).not.toHaveBeenCalled();
+    expect(fake.capture).not.toHaveBeenCalled();
   });
+
+  it('sends each count as a bare event name where the build holds the live key', async () => {
+    await app('phc_live_test_only');
+    expect(fake.init).toHaveBeenCalledWith(
+      'phc_live_test_only',
+      expect.objectContaining({ respect_dnt: true, autocapture: false }),
+    );
+    expect(fake.capture.mock.calls).toEqual([['portal_joined'], ['portal_visit']]);
+  });
+
   it('names a homeowner’s private link without its token', () => {
     expect(pageNameOf(`/landlord/${'A'.repeat(44)}`)).toBe('/landlord/:token');
   });

@@ -17,7 +17,7 @@ import { hashLinkToken, newInvitationToken } from './logins';
 import type { Principal } from './permissions';
 import { assignRole, loadPrincipal, revokeRole } from './roles';
 
-const { jobs, landlords, portalAccounts } = schema;
+const { jobs, landlords, parties, portalAccounts } = schema;
 
 /** The same 30 days as the landlords' link. */
 export const PORTAL_LINK_DAYS = LANDLORD_LINK_DAYS;
@@ -56,7 +56,7 @@ export async function portalAccountOfParty(
 export async function keepJobInPortal(
   scope: BusinessScope,
   input: { jobId: string; by: Actor; now?: Date },
-): Promise<{ partyId: string; accountId: string; link: { token: string; expiresAt: Date } | null }> {
+): Promise<{ partyId: string; accountId: string; link: { token: string; expiresAt: Date; issuedHash: string } | null }> {
   const [job] = await scope.tx
     .select({
       customerPartyId: jobs.customerPartyId,
@@ -75,12 +75,31 @@ export async function keepJobInPortal(
   if (landlord || job.tenantPartyId) throw new PortalRefusedError('not_a_homeowner');
 
   const partyId = job.customerPartyId;
+  // Erasure locks the same row, so an erased customer cannot be enrolled again through the job they paid for.
+  const [person] = await scope.tx
+    .select({ erasedAt: parties.erasedAt })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)))
+    .for('update');
+  if (!person || person.erasedAt) throw new PortalRefusedError('not_found');
   const [held] = await scope.tx
     .select()
     .from(portalAccounts)
     .where(and(own(scope), eq(portalAccounts.partyId, partyId)))
     .for('update');
-  if (held && !held.leftAt) return { partyId, accountId: held.id, link: null };
+  if (held && !held.leftAt) {
+    // A tap while the link still opens changes nothing; with none that opens (a text that never went,
+    // or a link run out) it makes the next one, without recording a second join.
+    const at = input.now ?? new Date();
+    if (held.linkTokenHash && held.linkExpiresAt && held.linkExpiresAt > at)
+      return { partyId, accountId: held.id, link: null };
+    const again = await issuePortalLink(scope, { accountId: held.id, by: input.by, now: at });
+    return {
+      partyId,
+      accountId: held.id,
+      link: { token: again.token, expiresAt: again.expiresAt, issuedHash: hashLinkToken(again.token) },
+    };
+  }
 
   let accountId = held?.id;
   if (held) {
@@ -122,7 +141,7 @@ export async function keepJobInPortal(
     by: input.by,
     ...(input.now ? { now: input.now } : {}),
   });
-  return { partyId, accountId: accountId!, link: { token: link.token, expiresAt: link.expiresAt } };
+  return { partyId, accountId: accountId!, link: { token: link.token, expiresAt: link.expiresAt, issuedHash: hashLinkToken(link.token) } };
 }
 
 /** A new private link for the account. The one before it stops opening. */
@@ -162,13 +181,26 @@ export async function issuePortalLinkUnlessRecent(
   input: { accountId: string; by: Actor; now: Date; minAgeMs: number },
 ) {
   const [row] = await scope.tx
-    .select({ expiresAt: portalAccounts.linkExpiresAt })
+    .select({ expiresAt: portalAccounts.linkExpiresAt, hash: portalAccounts.linkTokenHash })
     .from(portalAccounts)
     .where(and(own(scope), eq(portalAccounts.id, input.accountId)))
     .for('update');
   const issuedAt = row?.expiresAt ? row.expiresAt.getTime() - PORTAL_LINK_DAYS * 86_400_000 : null;
   if (issuedAt !== null && input.now.getTime() - issuedAt < input.minAgeMs) return null;
-  return issuePortalLink(scope, input);
+  const made = await issuePortalLink(scope, input);
+  const replaced: PortalLinkHeld = {
+    hash: row?.hash ?? null,
+    expiresAt: row?.expiresAt ?? null,
+    issuedHash: hashLinkToken(made.token),
+  };
+  return { ...made, replaced };
+}
+
+/** The link an asked-for one replaced, and the hash of the new one, for putting it back. */
+export interface PortalLinkHeld {
+  hash: string | null;
+  expiresAt: Date | null;
+  issuedHash: string;
 }
 
 /** The open account that has this number, or null. Reads only: it makes nobody. */
@@ -202,29 +234,44 @@ export async function portalLinkPrincipal(
 ): Promise<{ principal: Principal; expiresAt: Date } | null> {
   const account = await portalOfLink(scope, token, now);
   if (!account) return null;
+  const [person] = await scope.tx
+    .select({ erasedAt: parties.erasedAt })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, account.partyId)));
+  if (!person || person.erasedAt) return null;
   const held = await loadPrincipal(scope, account.partyId);
   return held?.roles.includes('customer')
     ? { principal: { ...held, roles: ['customer'] }, expiresAt: account.linkExpiresAt! }
     : null;
 }
 
-/** The link stops opening. Nothing is recorded when there is none. */
-export async function revokePortalLink(
+/**
+ * Puts back the link an asked-for one replaced, when the new one could not be delivered, so a working
+ * link is never lost to a failed text. Only while the new link is still the live one.
+ */
+export async function restorePortalLink(
   scope: BusinessScope,
-  input: { accountId: string; by: Actor },
+  input: { accountId: string; replaced: PortalLinkHeld; by: Actor },
 ): Promise<void> {
   const [row] = await scope.tx
     .update(portalAccounts)
-    .set({ linkTokenHash: null, linkExpiresAt: null })
-    .where(and(own(scope), eq(portalAccounts.id, input.accountId), isNull(portalAccounts.leftAt)))
+    .set({ linkTokenHash: input.replaced.hash, linkExpiresAt: input.replaced.expiresAt })
+    .where(
+      and(
+        own(scope),
+        eq(portalAccounts.id, input.accountId),
+        isNull(portalAccounts.leftAt),
+        eq(portalAccounts.linkTokenHash, input.replaced.issuedHash),
+      ),
+    )
     .returning({ id: portalAccounts.id });
   if (!row) return;
   await appendEvent(scope, {
-    type: 'portal.link_revoked',
+    type: 'portal.link_restored',
     actor: input.by,
     subjectId: row.id,
     payload: {},
-    idempotencyKey: `portal.link_revoked:${row.id}:${randomUUID()}`,
+    idempotencyKey: `portal.link_restored:${input.replaced.issuedHash}`,
   });
 }
 
@@ -261,6 +308,7 @@ export async function leavePortal(
 export async function portalStandingOfJob(
   scope: BusinessScope,
   jobId: string,
+  now: Date = new Date(),
 ): Promise<'offer' | 'kept' | null> {
   const [job] = await scope.tx
     .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId, stage: jobs.stage })
@@ -272,6 +320,13 @@ export async function portalStandingOfJob(
     .from(landlords)
     .where(and(eq(landlords.businessId, scope.businessId), eq(landlords.partyId, job.customerPartyId)));
   if (landlord) return null;
+  const [person] = await scope.tx
+    .select({ erasedAt: parties.erasedAt })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, job.customerPartyId)));
+  if (!person || person.erasedAt) return null;
   const account = await portalAccountOfParty(scope, job.customerPartyId);
-  return account && !account.leftAt ? 'kept' : 'offer';
+  // Kept only while a link opens: an account whose text never went is offered the tap again.
+  const live = !!account?.linkTokenHash && !!account.linkExpiresAt && account.linkExpiresAt > now;
+  return account && !account.leftAt && live ? 'kept' : 'offer';
 }
