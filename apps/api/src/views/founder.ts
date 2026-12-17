@@ -19,6 +19,7 @@ import {
   ROLES,
   roleGrants,
   type Channel,
+  type ExceptionKind,
   type FounderMonth,
   type FounderView,
   type FounderWeek,
@@ -30,7 +31,20 @@ import { quoteLinkKeyIn } from './quote-link-sql';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readRefundLimit } from '@handy-os/desk';
 import { ringWeek } from '@handy-os/quoting';
-import { and, eq, gte, inArray, isNotNull, isNull, lt, notInArray, or, sql, aliasedTable } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  sql,
+  aliasedTable,
+} from 'drizzle-orm';
 import { loadJobs, type JobRecord } from './jobs';
 import { customerMediaTimes } from './media';
 import { lastClosedMonth, lastClosedWeek, previousMonth, previousWeek, type DateWindow } from './london';
@@ -205,14 +219,20 @@ async function checkoutSteps(scope: BusinessScope, jobIds: readonly string[], en
 }
 
 /**
- * The jobs fully paid for in the window (their invoice was paid in it), and what touched each before
- * that payment: a card raised on the job or on its conversation, a person taking the conversation, or
- * a person's own reply. A job with none of these was nobody's but the system's. The cutoff is each
- * job's own payment, so what happens after it never changes a closed week.
+ * The jobs fully paid for in the window, and what touched each before that payment. A job is fully
+ * paid when the last thing its invoice did before the window's end was to be paid: added work that
+ * reopened a paid invoice leaves it unpaid until the balance is paid, and the cutoff is that final
+ * payment, so what happens after it never changes a closed week.
+ *
+ * A touch is a card raised, a person taking the conversation, or a person's own reply, each read from
+ * the event record as it was made. One naming a job belongs to it. One naming only a conversation
+ * belongs to the job that conversation had at the time: its latest job created by then, or its first
+ * when the touch came before any. A customer's one chat then never lends an earlier job's take-over
+ * to a later job, whichever paid first. A job with no touch was nobody's but the system's.
  */
 async function paidTouches(scope: BusinessScope, window: DateWindow) {
-  const paidRows = await scope.tx
-    .select({ jobId: events.jobId, at: sql<Date>`min(${events.occurredAt})` })
+  const candidates = await scope.tx
+    .selectDistinct({ jobId: events.jobId })
     .from(events)
     .where(
       and(
@@ -222,68 +242,107 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
         gte(events.occurredAt, window.start),
         lt(events.occurredAt, window.end),
       ),
-    )
-    .groupBy(events.jobId);
-  const cutoff = new Map(
-    paidRows.flatMap((row) => (row.jobId ? [[row.jobId, new Date(row.at)] as const] : [])),
-  );
-  const paid = [...cutoff.keys()];
+    );
+  const candidateIds = candidates.flatMap((row) => (row.jobId ? [row.jobId] : []));
   const touches = new Map<string, FounderWeek['touched'][number]['touches']>();
-  if (!paid.length) return { paid, untouched: [] as string[], touches };
-  const touch = (
-    jobId: string | null,
-    at: Date,
-    entry: FounderWeek['touched'][number]['touches'][number],
-  ) => {
-    if (!jobId || at.getTime() >= (cutoff.get(jobId)?.getTime() ?? 0)) return;
-    const have = touches.get(jobId) ?? [];
-    if (!have.some((row) => row.by === entry.by && row.why === entry.why)) have.push(entry);
-    touches.set(jobId, have);
-  };
-  // Cards and the desk's take-over and reply write the conversation, which may not name the job.
-  const conversations = await scope.tx
-    .selectDistinct({ id: schema.turns.conversationId, jobId: schema.turns.jobId })
-    .from(schema.turns)
-    .where(and(eq(schema.turns.businessId, scope.businessId), inArray(schema.turns.jobId, paid)));
-  const files = await scope.tx
-    .select({ id: schema.caseFiles.conversationId, jobId: schema.caseFiles.jobId })
-    .from(schema.caseFiles)
-    .where(and(eq(schema.caseFiles.businessId, scope.businessId), inArray(schema.caseFiles.jobId, paid)));
-  const jobOfConversation = new Map(
-    [...conversations, ...files].flatMap((row) => (row.jobId ? [[row.id, row.jobId] as const] : [])),
-  );
-  const conversationIds = [...jobOfConversation.keys()];
-  const jobOf = (jobId: string | null, conversationId: string | null) =>
-    jobId ?? (conversationId ? (jobOfConversation.get(conversationId) ?? null) : null);
-
-  const cards = await scope.tx
+  if (!candidateIds.length) return { paid: [] as string[], untouched: [] as string[], touches };
+  const invoiceEvents = await scope.tx
     .select({
-      jobId: exceptions.jobId,
-      conversationId: exceptions.conversationId,
-      kind: exceptions.kind,
-      at: exceptions.raisedAt,
+      type: events.type,
+      jobId: events.jobId,
+      at: events.occurredAt,
+      balance: sql<string | null>`${events.payload}->>'balancePence'`,
     })
-    .from(exceptions)
+    .from(events)
     .where(
       and(
-        eq(exceptions.businessId, scope.businessId),
-        lt(exceptions.raisedAt, window.end),
-        or(
-          inArray(exceptions.jobId, paid),
-          conversationIds.length ? inArray(exceptions.conversationId, conversationIds) : sql`false`,
-        ),
+        eq(events.businessId, scope.businessId),
+        inArray(events.type, ['invoice.paid', 'invoice.extended']),
+        inArray(events.jobId, candidateIds),
+        lt(events.occurredAt, window.end),
       ),
-    );
-  for (const card of cards)
-    touch(jobOf(card.jobId, card.conversationId), card.at, { by: 'card', why: card.kind });
+    )
+    .orderBy(asc(events.occurredAt), asc(events.seq));
+  const settledAt = new Map<string, Date | null>();
+  for (const row of invoiceEvents) {
+    if (!row.jobId) continue;
+    if (row.type === 'invoice.paid') settledAt.set(row.jobId, row.at);
+    else if (Number(row.balance) > 0) settledAt.set(row.jobId, null);
+  }
+  const cutoff = new Map(
+    [...settledAt].flatMap(([jobId, at]) =>
+      at && at.getTime() >= window.start.getTime() ? [[jobId, at] as const] : [],
+    ),
+  );
+  const paid = [...cutoff.keys()];
+  if (!paid.length) return { paid, untouched: [] as string[], touches };
 
-  const people = await scope.tx
+  // Each conversation's jobs with when they began, for a touch that names no job.
+  const links = await scope.tx
+    .selectDistinct({ conversationId: schema.turns.conversationId, jobId: schema.turns.jobId })
+    .from(schema.turns)
+    .where(and(eq(schema.turns.businessId, scope.businessId), inArray(schema.turns.jobId, paid)));
+  const fileLinks = await scope.tx
+    .select({ conversationId: schema.caseFiles.conversationId, jobId: schema.caseFiles.jobId })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), inArray(schema.caseFiles.jobId, paid)));
+  const conversationIds = [...new Set([...links, ...fileLinks].map((row) => row.conversationId))];
+  const jobsOfConversation = new Map<string, { jobId: string; createdAt: Date }[]>();
+  if (conversationIds.length) {
+    const siblings = [
+      ...(await scope.tx
+        .selectDistinct({ conversationId: schema.turns.conversationId, jobId: schema.turns.jobId })
+        .from(schema.turns)
+        .where(
+          and(
+            eq(schema.turns.businessId, scope.businessId),
+            inArray(schema.turns.conversationId, conversationIds),
+            isNotNull(schema.turns.jobId),
+          ),
+        )),
+      ...(await scope.tx
+        .select({ conversationId: schema.caseFiles.conversationId, jobId: schema.caseFiles.jobId })
+        .from(schema.caseFiles)
+        .where(
+          and(
+            eq(schema.caseFiles.businessId, scope.businessId),
+            inArray(schema.caseFiles.conversationId, conversationIds),
+            isNotNull(schema.caseFiles.jobId),
+          ),
+        )),
+    ];
+    const siblingIds = [...new Set(siblings.flatMap((row) => (row.jobId ? [row.jobId] : [])))];
+    const created = new Map(
+      (
+        await scope.tx
+          .select({ id: jobs.id, createdAt: jobs.createdAt })
+          .from(jobs)
+          .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, siblingIds)))
+      ).map((row) => [row.id, row.createdAt] as const),
+    );
+    for (const { conversationId, jobId } of siblings) {
+      const createdAt = jobId ? created.get(jobId) : undefined;
+      if (!jobId || !createdAt) continue;
+      const have = jobsOfConversation.get(conversationId) ?? [];
+      if (!have.some((row) => row.jobId === jobId)) have.push({ jobId, createdAt });
+      jobsOfConversation.set(conversationId, have);
+    }
+  }
+  const jobAtTime = (conversationId: string, at: Date): string | null => {
+    const own = [...(jobsOfConversation.get(conversationId) ?? [])].sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.jobId.localeCompare(b.jobId),
+    );
+    const begun = own.filter((row) => row.createdAt.getTime() <= at.getTime());
+    return (begun.at(-1) ?? own[0])?.jobId ?? null;
+  };
+
+  const record = await scope.tx
     .select({
       type: events.type,
       at: events.occurredAt,
       jobId: events.jobId,
       subjectId: events.subjectId,
-      conversationId: sql<string | null>`${events.payload}->>'conversationId'`,
+      payload: events.payload,
     })
     .from(events)
     .where(
@@ -291,6 +350,16 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
         eq(events.businessId, scope.businessId),
         lt(events.occurredAt, window.end),
         or(
+          and(
+            eq(events.type, 'exception.raised'),
+            or(
+              inArray(events.jobId, paid),
+              inArray(sql`${events.payload}->>'jobId'`, paid),
+              conversationIds.length
+                ? inArray(sql`${events.payload}->>'conversationId'`, conversationIds)
+                : sql`false`,
+            ),
+          ),
           and(
             eq(events.type, 'human.took_thread'),
             or(
@@ -304,21 +373,35 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
             or(
               inArray(events.jobId, paid),
               conversationIds.length
-                ? sql`${events.payload}->>'conversationId' in (${sql.join(
-                    conversationIds.map((id) => sql`${id}`),
-                    sql`, `,
-                  )})`
+                ? inArray(sql`${events.payload}->>'conversationId'`, conversationIds)
                 : sql`false`,
             ),
           ),
         ),
       ),
     );
-  for (const row of people)
-    touch(jobOf(row.jobId, row.type === 'human.took_thread' ? row.subjectId : row.conversationId), row.at, {
-      by: 'person',
-      why: row.type === 'human.took_thread' ? 'took_thread' : 'replied',
-    });
+  for (const row of record) {
+    const field = (key: string) => {
+      const value = (row.payload as Record<string, unknown>)[key];
+      return typeof value === 'string' ? value : null;
+    };
+    const conversationId = row.type === 'human.took_thread' ? row.subjectId : field('conversationId');
+    const jobId = row.jobId ?? field('jobId') ?? (conversationId ? jobAtTime(conversationId, row.at) : null);
+    const settled = jobId ? cutoff.get(jobId) : undefined;
+    if (!jobId || !settled || row.at.getTime() >= settled.getTime()) continue;
+    const entry: FounderWeek['touched'][number]['touches'][number] =
+      row.type === 'exception.raised'
+        ? {
+            by: 'card',
+            why: field('kind') as ExceptionKind,
+            ...(field('reason') ? { reason: field('reason')! } : {}),
+          }
+        : { by: 'person', why: row.type === 'human.took_thread' ? 'took_thread' : 'replied' };
+    const have = touches.get(jobId) ?? [];
+    if (!have.some((one) => one.by === entry.by && one.why === entry.why && one.reason === entry.reason))
+      have.push(entry);
+    touches.set(jobId, have);
+  }
   return { paid, untouched: paid.filter((jobId) => !touches.has(jobId)), touches };
 }
 

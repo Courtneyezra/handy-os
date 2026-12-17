@@ -12,7 +12,14 @@ export const RULE_ACTOR = systemActor('rule');
 /** Record that a rule ran. The queue delivers at least once, so the same work is recorded once. */
 export async function recordRuleAction(
   scope: BusinessScope,
-  action: { queueJobId: string; rule: QueueJobType; jobId?: string | null; at?: Date },
+  action: {
+    queueJobId: string;
+    rule: QueueJobType;
+    jobId?: string | null;
+    at?: Date;
+    /** Recovery of work the queue gave up on is its own action beside the work's. */
+    phase?: 'recovered';
+  },
 ): Promise<void> {
   try {
     await appendEvent(scope, {
@@ -21,7 +28,7 @@ export async function recordRuleAction(
       subjectId: scope.businessId,
       ...(action.jobId ? { jobId: action.jobId } : {}),
       payload: { rule: action.rule, skill: RULE_SKILL[action.rule] },
-      idempotencyKey: `rule.acted:${action.queueJobId}`,
+      idempotencyKey: `rule.acted:${action.queueJobId}${action.phase ? `:${action.phase}` : ''}`,
       ...(action.at ? { occurredAt: action.at } : {}),
     });
   } catch (error) {

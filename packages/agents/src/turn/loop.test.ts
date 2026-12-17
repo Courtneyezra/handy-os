@@ -11,7 +11,8 @@ import { SAFETY_LINES } from '@handy-os/desk';
 import { leadToolDefinitions } from '../tools/lead/index';
 import { configFor, leadCase, thread } from '../tools/lead/test-case';
 import { loadStateConfigFile } from './config';
-import { LEAD_SYSTEM, renderCase } from './prompt';
+import { LEAD_SYSTEM } from '../skills/index';
+import { renderCase } from './prompt';
 import { LeadTurnAnswer, runLeadTurn, type LeadTurnInput } from './loop';
 
 const context = { caseId: 'case-1', turnId: 'turn-1', runId: 'run-1' };

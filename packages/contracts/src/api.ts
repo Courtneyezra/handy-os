@@ -1956,6 +1956,8 @@ export const FounderWeek = z.object({
         z.object({
           by: z.enum(['card', 'person']),
           why: z.enum([...EXCEPTION_KINDS, 'took_thread', 'replied']),
+          /** The card's recorded reason, where the desk names a kind by it (an escalation for a complaint). */
+          reason: z.string().optional(),
         }),
       ),
     }),

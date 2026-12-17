@@ -482,6 +482,41 @@ describe('the lead agent in the worker', () => {
     expect(keys.map((row) => row.key.split(':').at(-1))).toEqual(['gate.verdict', 'gate.verdict.2']);
   });
 
+  // HAO-1117: production enrich moves a quoted file onto the booked block once its job is scheduled, so
+  // the decision record names the skill the pass ran on, not the one the stored file's stage implies.
+  it('records a decision under the skill its pass ran on, whatever the stored file says', async () => {
+    const phone = mobile();
+    await writesIn(phone, 'My kitchen tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(scriptedLead(['Is it a mixer tap?'])));
+    const caseFileId = await openCaseOf(phone);
+    const real = leadAgentFor(t.db, business, now);
+    const turn = { turnId: randomUUID(), runId: `run-${randomUUID()}`, jobId: null };
+    type Log = Parameters<NonNullable<typeof real.recordTurn>>;
+    const pass = (skill: 'job_day' | 'landlord'): Log[2][number] => ({
+      kind: 'decisions',
+      configVersion: 5,
+      skill,
+      decisions: [
+        {
+          step: `${skill}.send`,
+          action: 'send_message',
+          tool: 'send_message',
+          arguments: {},
+          rationale: 'answers the question',
+          autonomy: 'auto',
+        },
+      ] as never,
+    });
+    await real.recordTurn!({ id: caseFileId } as Log[0], turn, [pass('job_day'), pass('landlord')]);
+    const skills = await t.admin<{ skill: string }>(
+      `select payload->>'skill' as skill from events where business_id = $1 and subject_id = $2
+          and type = 'agent.decided' and idempotency_key like $3 order by seq`,
+      [business.businessId, caseFileId, `%${turn.turnId}:%.send`],
+    );
+    expect(skills.map((row) => row.skill)).toEqual(['job_day', 'landlord']);
+  });
+
   // HAO-651 review: the event record cannot be erased, so the name event's key must hold no name,
   // and a customer who corrects a name and then goes back to the first one is a new event each time.
   it('saves a name that changes and changes back, with no name in any event key', async () => {

@@ -32,6 +32,7 @@ import {
   outOfAreaWords,
   systemActor,
   type LeadState,
+  type SkillId,
 } from '@handy-os/contracts';
 import {
   deskEmailFor,
@@ -1120,7 +1121,7 @@ export function leadAgentFor(
             ? writeDecisions(
                 scope,
                 file.id,
-                { ...turn, configVersion: entry.configVersion },
+                { ...turn, configVersion: entry.configVersion, skill: entry.skill },
                 entry.decisions,
                 now(),
               )
@@ -1159,7 +1160,7 @@ async function writeGate(
 async function writeDecisions(
   scope: BusinessScope,
   caseFileId: string,
-  turn: LoggedTurn & { configVersion: number },
+  turn: LoggedTurn & { configVersion: number; skill?: SkillId },
   decisions: LeadDecision[],
   at: Date,
 ): Promise<void> {
@@ -1170,6 +1171,7 @@ async function writeDecisions(
       jobId: turn.jobId,
       runId: turn.runId,
       agent: 'lead',
+      ...(turn.skill ? { skill: turn.skill } : {}),
       action: d.action,
       tool: d.tool,
       arguments: { ...d.arguments, configVersion: turn.configVersion },

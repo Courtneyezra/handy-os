@@ -311,12 +311,12 @@ Line numbers are as of 12 Dec 2026.
 | O5           | `packages/desk/src/call-offer.ts:312`; `packages/comms/src/call-bridge.ts:3071`                                                                                 |
 | R4           | `packages/desk/src/fixed-lines.ts:42`; `packages/agents/src/quote-message.ts:155`                                                                               |
 | L4, L5       | `packages/desk/src/landlord-home.ts:23`; `packages/agents/src/tools/lead/landlord-changes.ts:188`                                                               |
-| L6           | `packages/agents/src/turn/prompt.ts:384`                                                                                                                        |
-| L7           | `packages/agents/src/tools/lead/landlord.ts:9`; `packages/agents/src/turn/prompt.ts:501`                                                                        |
-| L8           | `packages/agents/src/tools/lead/tools.ts:3107`; `packages/agents/src/turn/prompt.ts:487`                                                                        |
+| L6           | `packages/agents/src/skills/landlord/stages.ts:8`                                                                                                               |
+| L7           | `packages/agents/src/tools/lead/landlord.ts:9`; `packages/agents/src/skills/landlord/stages.ts:8`                                                               |
+| L8           | `packages/agents/src/tools/lead/tools.ts:3107`; `packages/agents/src/skills/landlord/stages.ts:15`                                                              |
 | L9           | `packages/desk/src/landlord-home.ts:23`                                                                                                                         |
 | L10          | `apps/worker/src/production.ts:370`                                                                                                                             |
-| L11, L12     | `packages/agents/src/turn/prompt.ts:353`; `packages/agents/src/turn/prompt.ts:364`                                                                              |
+| L11, L12     | `packages/agents/src/turn/prompt.ts:370`; `packages/agents/src/turn/prompt.ts:381`                                                                              |
 | F10, F11, C8 | `packages/desk/src/spam-sender.ts:69`; `packages/comms/src/spam-tags.ts`                                                                                        |
 | C14          | `packages/agents/src/desk.ts:808`                                                                                                                               |
 

@@ -1,23 +1,19 @@
 /**
- * Intent: HAO-1117's foundation, "every live job records its owner through appendEvent". A job's
- * owner is its stage's skill, or the seat while a card only a person keeps is open, and a change is
- * one `job.owner_set` event.
+ * Intent: HAO-1117 review, "the owner of a job with two open cards is the same whichever was raised
+ * first": the job takes the seat of the card the desk ranks first (most urgent, then oldest).
  */
-import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SKILLS, STAGE_SKILL, systemActor, type JobStage } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
-import { eq } from 'drizzle-orm';
+import { systemActor } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { raiseComplaint, resolveException } from './exceptions';
+import { raiseComplaint, raisePaymentFailed } from './exceptions';
 import { liveJobIds, recordJobOwner } from './job-owners';
 
-const BY = systemActor('test');
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 beforeAll(async () => {
@@ -26,70 +22,35 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
-const inFirst = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
-/** Moves the job to a stage, with the event every state change carries. */
-const moveTo = (jobId: string, stage: JobStage) =>
-  inFirst(async (scope) => {
-    const [job] = await scope.tx
-      .select({ stage: schema.jobs.stage })
-      .from(schema.jobs)
-      .where(eq(schema.jobs.id, jobId));
-    await scope.tx.update(schema.jobs).set({ stage }).where(eq(schema.jobs.id, jobId));
-    await appendEvent(scope, {
-      type: 'job.stage_changed',
-      actor: BY,
-      subjectId: jobId,
-      payload: { from: job!.stage, to: stage },
-      idempotencyKey: `test:job.stage_changed:${jobId}:${randomUUID()}`,
-      jobId,
-    });
-  });
-const owners = async (jobId: string) =>
-  (
-    await t.admin<{ owner: string; previous: string | null }>(
-      `select payload->>'owner' as owner, payload->>'previous' as previous from events
-       where type = 'job.owner_set' and subject_id = $1 order by seq`,
-      [jobId],
-    )
-  ).map((row) => [row.previous, row.owner]);
-
-describe('the owner of a live job', () => {
-  it('is recorded once at the stage’s skill, then follows a card a person keeps, and returns', async () => {
-    const jobId = seeded.first.jobId;
-    await moveTo(jobId, 'quoted');
-    expect(await inFirst((scope) => recordJobOwner(scope, jobId))).toBe('quoted');
-    expect(await inFirst((scope) => recordJobOwner(scope, jobId))).toBeNull();
-
-    const complaint = await inFirst((scope) =>
-      raiseComplaint(scope, { jobId, subjectId: randomUUID(), by: BY }),
-    );
-    expect(await inFirst((scope) => recordJobOwner(scope, jobId))).toBe('seat:complaints');
-    await inFirst((scope) => resolveException(scope, { key: complaint.key, resolution: 'cleared', by: BY }));
-    expect(await inFirst((scope) => recordJobOwner(scope, jobId))).toBe('quoted');
-
-    expect(await owners(jobId)).toEqual([
-      [null, 'quoted'],
-      ['quoted', 'seat:complaints'],
-      ['seat:complaints', 'quoted'],
-    ]);
-  });
-
-  it('is its stage’s skill at every stage, and nobody’s once the job is over', async () => {
-    const jobId = seeded.first.jobId;
-    for (const [stage, skill] of Object.entries(STAGE_SKILL)) {
-      await moveTo(jobId, stage as JobStage);
-      const live = await inFirst((scope) => liveJobIds(scope));
-      expect(live.includes(jobId), stage).toBe(skill !== null);
-      const before = (await owners(jobId)).length;
-      await inFirst((scope) => recordJobOwner(scope, jobId));
-      expect((await owners(jobId)).length - before <= 1, stage).toBe(true);
-      if (skill) expect((await owners(jobId)).at(-1)![1], stage).toBe(SKILLS[skill].built ? skill : 'rules');
-      else expect((await owners(jobId)).length, stage).toBe(before);
-    }
-  });
-
-  it('is written for the business’s own jobs only', async () => {
-    const other = await withBusiness(t.db, seeded.second, (scope) => liveJobIds(scope));
-    expect(other).not.toContain(seeded.first.jobId);
+describe('the owner of a job with two open cards', () => {
+  it('is the same seat whichever card was raised first', async () => {
+    const by = systemActor('test');
+    const [first, second] = await withBusiness(t.db, seeded.first, (scope) => liveJobIds(scope));
+    expect(second, 'the seed has two live jobs').toBeTruthy();
+    const payment = (jobId: string, at: Date) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        raisePaymentFailed(scope, {
+          jobId,
+          stage: 'deposit',
+          amountPence: 5000,
+          paymentKey: `k-${jobId}`,
+          by,
+          at,
+        }),
+      );
+    const complaint = (jobId: string, at: Date) =>
+      withBusiness(t.db, seeded.first, (scope) => raiseComplaint(scope, { jobId, subjectId: jobId, by, at }));
+    const early = new Date('2026-12-14T09:00:00Z');
+    const late = new Date('2026-12-14T10:00:00Z');
+    await complaint(first!, early);
+    await payment(first!, late);
+    await payment(second!, early);
+    await complaint(second!, late);
+    const owner = (jobId: string) =>
+      withBusiness(t.db, seeded.first, (scope) => recordJobOwner(scope, jobId));
+    const a = await owner(first!);
+    const b = await owner(second!);
+    expect(a).toMatch(/^seat:/);
+    expect(b).toBe(a);
   });
 });

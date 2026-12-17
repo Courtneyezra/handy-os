@@ -9,7 +9,7 @@
  */
 import { jobOwner, systemActor, type ExceptionKind, type JobOwner } from '@handy-os/contracts';
 import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, notInArray, sql } from 'drizzle-orm';
 
 const { events, exceptions, jobs } = schema;
 
@@ -67,7 +67,9 @@ export async function recordJobOwner(
         eq(exceptions.jobId, jobId),
         isNull(exceptions.resolvedAt),
       ),
-    );
+    )
+    // The desk's own order: the most urgent card first, then the oldest, so the same card wins whichever was raised first.
+    .orderBy(desc(exceptions.urgency), asc(exceptions.raisedAt), asc(exceptions.id));
   const owner = jobOwner({ stage: job.stage, openCardKinds: open.map((row) => row.kind as ExceptionKind) });
   const { last, count } = await recorded(scope, jobId);
   if (!owner || owner === last) return null;

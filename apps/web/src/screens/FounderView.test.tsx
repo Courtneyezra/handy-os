@@ -144,7 +144,7 @@ describe('the founder’s week', () => {
       'href',
       `/jobs/${door.jobId}`,
     );
-    expect(list).toHaveTextContent('a complaint card, a person took the chat');
+    expect(list).toHaveTextContent('Complaint, a person took the chat');
   });
 
   it('shows an empty week as zeros, and does not draw a funnel or a review', async () => {

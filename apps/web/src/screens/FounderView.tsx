@@ -7,6 +7,7 @@
 import {
   BEN_REFUND_LIMIT_PENCE,
   type Channel,
+  type ExceptionKind,
   type FounderView as FounderBody,
   type FounderWeek,
 } from '@handy-os/contracts';
@@ -23,6 +24,7 @@ import {
   rateComparison,
   spanDates,
 } from '../lib/format';
+import { exceptionLabel } from './DeskExceptions';
 import { PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { jobHref } from './HandymanWork';
@@ -99,7 +101,10 @@ function Touched({
             <li key={job.jobId}>
               <Link href={jobHref(job.jobId)}>{job.title}</Link>{' '}
               {job.touches
-                .map((t) => TOUCH_WORDS[t.why] ?? `a ${t.why.replaceAll('_', ' ')} card`)
+                .map(
+                  (t) =>
+                    TOUCH_WORDS[t.why] ?? exceptionLabel({ kind: t.why as ExceptionKind, reason: t.reason }),
+                )
                 .join(', ')}
             </li>
           ))}

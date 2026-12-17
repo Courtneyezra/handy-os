@@ -225,6 +225,49 @@ describe('a rule on the decision record', () => {
   });
 });
 
+describe('a rule on the decision record, under the claim lock', () => {
+  // Intent: HAO-1117 review, "the record is written under the claim's lock, at the settling clock".
+  const stamped = (dedupeKey: string) =>
+    t.admin<{ at: Date }>(
+      `select e.occurred_at as at from events e join queue.jobs q on e.idempotency_key = 'rule.acted:' || q.id::text
+       where q.dedupe_key = $1`,
+      [dedupeKey],
+    );
+
+  it('is stamped with the clock the queue settles at, not the one the work started at', async () => {
+    await drain();
+    const clock = testClock();
+    const { handlers } = recording({
+      'checkout.expire': async () => {
+        clock.set(after(2 * MINUTE));
+      },
+    });
+    const w = worker({ handlers, clock: clock.read, leaseMs: 5 * MINUTE });
+    const { dedupeKey } = await queue('checkout.expire');
+    await w.runDue();
+    expect((await stamped(dedupeKey)).map((row) => row.at)).toEqual([after(2 * MINUTE)]);
+  });
+
+  it('is not written by an attempt whose lease lapsed during the work; the attempt that settles writes it', async () => {
+    await drain();
+    const clock = testClock();
+    let attempts = 0;
+    const { handlers } = recording({
+      'checkout.expire': async () => {
+        attempts += 1;
+        // The first attempt outlives its lease; the second settles a minute later, inside its own.
+        clock.set(after(attempts === 1 ? 10 * MINUTE : 11 * MINUTE));
+      },
+    });
+    const w = worker({ handlers, clock: clock.read, leaseMs: 5 * MINUTE });
+    const { dedupeKey } = await queue('checkout.expire');
+    await w.runDue();
+    expect(attempts).toBe(2);
+    expect(await stateOf(dedupeKey)).toMatchObject({ status: 'done', attempts: 2 });
+    expect((await stamped(dedupeKey)).map((row) => row.at)).toEqual([after(11 * MINUTE)]);
+  });
+});
+
 describe('running due work', () => {
   it('runs a job once its time has come, in its own business, and never again', async () => {
     await drain();
