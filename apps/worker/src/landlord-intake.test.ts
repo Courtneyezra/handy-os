@@ -908,6 +908,29 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: named!.propertyId })]);
   });
 
+  // Intent: a correction to another let home leaves no postcode of the home the job left on the case,
+  // since the case's location is written back to the enquiry.
+  it('moved to the other let home by name has that home as its location, not the postcode it was typed with', async () => {
+    const phone = '+447700900645';
+    const landlord = await aLandlord(first, phone, '210 Test Road, Beeston, NG9 2AB', 'Sam');
+    await withBusiness(t.db, first, (scope) =>
+      addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '52 Sample Close, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900976' }],
+      }),
+    );
+    const placed = await writesIn(phone, 'The fence is down at 210 Test Road, NG9 2AB', working());
+    expect(placed.stored.file.job.location).toContain('NG9 2AB');
+
+    const said = await writesIn(phone, 'Sorry, I meant the Sample Close one', working());
+
+    expect(said.stored.jobId).toBe(placed.stored.jobId);
+    expect(said.stored.file.job.location).toContain('NG9 3CD');
+    expect(said.stored.file.job.location).not.toContain('NG9 2AB');
+  });
+
   it('guessed onto their only let home comes off it when they say only that it is not there', async () => {
     const phone = '+447700900643';
     await aLandlord(first, phone, '192 Test Road, Beeston, NG9 2AB', 'Sam');

@@ -85,7 +85,11 @@ export async function markRepairIntakeStarted(scope: BusinessScope, by: Actor): 
   if (await repairIntakeStartedAt(scope)) return;
   // The database's transaction time, the clock jobs.created_at uses, so the first job made in this
   // transaction is never older than the start it creates.
-  const [{ at }] = (await scope.tx.execute(sql`select now() as at`)).rows as Array<{ at: Date | string }>;
+  const [clock] = await scope.tx
+    .select({ at: sql<Date | string>`now()` })
+    .from(schema.businesses)
+    .where(eq(schema.businesses.id, scope.businessId));
+  const at = clock!.at;
   await writeSetting(scope, { key: REPAIR_INTAKE_STARTED_KEY, value: new Date(at).toISOString(), by });
 }
 

@@ -11,7 +11,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, isTenantsRepair, schema, type BusinessScope } from '@handy-os/db';
 import { quoteVersionSendKeys, sendResultOf } from '@handy-os/comms';
-import { fullPostcodesIn } from '@handy-os/desk';
+import { fullPostcodesIn, pendingQuoteInputs } from '@handy-os/desk';
 import { addressLine, repairLandlordStands } from '@handy-os/identity';
 import { ukDateWords } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
@@ -229,6 +229,7 @@ export async function repairsAwaitingLandlord(
   scope: BusinessScope,
   landlordPartyId: string,
   now: Date,
+  options: { answering?: readonly string[] } = {},
 ): Promise<RepairAwaitingLandlord[]> {
   const rows = await scope.tx
     .select({
@@ -258,6 +259,12 @@ export async function repairsAwaitingLandlord(
     )
     .orderBy(desc(jobs.createdAt), desc(jobs.id));
   const out: RepairAwaitingLandlord[] = [];
+  const candidates: {
+    row: Omit<(typeof rows)[number], 'address' | 'postcode' | 'days' | 'scopeVersion'>;
+    home: string;
+    days: NonNullable<(typeof rows)[number]['days']>;
+    standing: string | null;
+  }[] = [];
   for (const { address, postcode, days, scopeVersion, ...row } of rows) {
     const version = await lastSentQuote(scope, row.quoteId);
     if (!version) continue;
@@ -267,7 +274,7 @@ export async function repairsAwaitingLandlord(
     // scope: a scope review advances the scope without un-approving the version, and that price is
     // then not what the landlord is asked to book. An approved reprice not yet sent, or a link
     // rotated and not yet sent, is no live chase, though the earlier price stays in history.
-    const [standing] = await scope.tx
+    const [approved] = await scope.tx
       .select({ id: quoteVersions.id })
       .from(quoteVersions)
       .where(
@@ -280,15 +287,31 @@ export async function repairsAwaitingLandlord(
       )
       .orderBy(desc(quoteVersions.versionNo))
       .limit(1);
-    const sentAt = standing
-      ? await priceSentAt(scope, standing.id, landlordPartyId, { quoteId: row.quoteId })
-      : null;
+    candidates.push({
+      row,
+      home: addressLine(address, postcode),
+      days: days ?? [],
+      standing: approved?.id ?? null,
+    });
+  }
+  // The same holds the reminder and the quote page stand on (`quoteLinkStandingOf`): a quote waiting on
+  // a which-job question or a desk scope hold is not live, whichever turn is being answered now.
+  const held = await pendingQuoteInputs(
+    scope,
+    candidates.flatMap((c) => (c.standing ? [{ jobId: c.row.jobId, versionId: c.standing }] : [])),
+    options,
+  );
+  for (const { row, home, days, standing } of candidates) {
+    const sentAt =
+      standing && !held.has(standing)
+        ? await priceSentAt(scope, standing, landlordPartyId, { quoteId: row.quoteId })
+        : null;
     const chased =
       !!standing &&
       !!sentAt &&
       now.getTime() - sentAt.getTime() <= LANDLORD_REMINDERS_OVER_MS &&
-      (await loadPriceLock(scope, standing.id, now)).state !== 'lapsed';
-    out.push({ ...row, home: addressLine(address, postcode), days: days ?? [], chased });
+      (await loadPriceLock(scope, standing, now)).state !== 'lapsed';
+    out.push({ ...row, home, days, chased });
   }
   return out;
 }

@@ -1457,7 +1457,11 @@ async function prepare(
     formReachOf((await addressesOfParty(scope, from.partyId)).map((a) => a.value)) !== 'ben';
   // A landlord answering a repair's price is Handy's to answer from that quote, not a lead to ring.
   const repairReply =
-    !!leadAgent && answersRepairPrice(await repairsAwaitingLandlord(scope, from.partyId, now), [words]);
+    !!leadAgent &&
+    answersRepairPrice(
+      await repairsAwaitingLandlord(scope, from.partyId, now, { answering: burst.map((t) => t.id) }),
+      [words],
+    );
   if (
     (!classification?.escalations.length || gasOnly) &&
     !deskReaches &&

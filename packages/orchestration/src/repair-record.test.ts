@@ -1403,6 +1403,24 @@ describe('what a retained link may carry and what a record covers', () => {
     expect(
       (await sendQuoteLinkAgain(t.db, a, { ...input, now: new Date('2026-12-10T10:00:00Z') })).outcome,
     ).toBe('sent');
+    const chased = (now: string) =>
+      as(a, async (scope) =>
+        (
+          await repairsAwaitingLandlord(scope, repair.managerId, new Date(now), {
+            // The two "Hello." messages are being answered now: a reply is not a hold on the price.
+            answering: (
+              await scope.tx
+                .select({ id: schema.turns.id })
+                .from(schema.turns)
+                .where(
+                  and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.direction, 'inbound')),
+                )
+            ).map((turn) => turn.id),
+          })
+        ).find((row) => row.jobId === repair.jobId),
+      );
+    // Sent the price on the link as it stands, the landlord is being chased.
+    expect((await chased('2026-12-11T10:00:00Z'))?.chased).toBe(true);
     await as(a, async (scope) => {
       await scope.tx
         .update(schema.properties)
@@ -1440,14 +1458,8 @@ describe('what a retained link may carry and what a record covers', () => {
       expect(await quoteLinkSentTo(scope, versionId, successorId)).toBe(true);
       expect(await quoteLinkSentTo(scope, versionId, repair.managerId)).toBe(false);
     });
-    // Past the landlord's own chase, though the replacement to the new holder is recent.
-    const chased = (now: string) =>
-      as(a, async (scope) =>
-        (await repairsAwaitingLandlord(scope, repair.managerId, new Date(now))).find(
-          (row) => row.jobId === repair.jobId,
-        ),
-      );
-    expect((await chased('2026-12-11T10:00:00Z'))?.chased).toBe(true);
+    // The retired link's send is no live chase, whenever the landlord is looked at.
+    expect((await chased('2026-12-11T10:00:00Z'))?.chased).toBe(false);
     expect((await chased('2026-12-13T12:00:00Z'))?.chased).toBe(false);
   });
 
@@ -1562,7 +1574,7 @@ describe('what a retained link may carry and what a record covers', () => {
     );
     expect(providers.messaging.sent.length).toBe(before);
     expect((await sendQuoteLinkAgain(t.db, a, { ...input, toPartyId: successorId })).outcome).toBe('sent');
-    const [{ token }] = await as(a, (scope) =>
+    const [link] = await as(a, (scope) =>
       scope.tx
         .select({ token: schema.quoteLinks.token })
         .from(schema.quoteLinks)
@@ -1570,6 +1582,7 @@ describe('what a retained link may carry and what a record covers', () => {
           and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)),
         ),
     );
+    const token = link!.token;
     const wires = providers.messaging.sent.slice(before);
     expect(wires.length).toBeGreaterThan(0);
     for (const wire of wires) {

@@ -240,7 +240,8 @@ export async function reissueHeldLink(
 ): Promise<string | null> {
   // Taken before the hold is read, so of two first verifications the loser waits, then finds the
   // winner's release and does nothing, rather than both passing the check and one failing on the
-  // reissue's fixed event key.
+  // reissue's fixed event key. An ordinary job has no repair row, so the link rows are the point
+  // the two serialize on.
   await lockJobQuoteLinks(scope, input.jobId);
   const [held] = await scope.tx
     .select({ id: quoteLinks.id, quoteId: quoteLinks.quoteId })
@@ -267,11 +268,14 @@ export async function reissueHeldLink(
 }
 
 /**
- * Take the job's quote links for the rest of the transaction, so a rotation cannot commit between
- * the reads that decide on a link and the write that relies on them. Held after the repair's record,
- * the order a rotation takes them in.
+ * Take the job's repair record (when it has one) and then its quote links for the rest of the
+ * transaction, so a rotation cannot commit between the reads that decide on a link and the write that
+ * relies on them. The record comes first because `linkIsFor` share-locks it and a desk verification
+ * takes it before rotating: every caller that needs both reaches them in this one order. An ordinary
+ * job has no record, so there the link rows are the only thing held.
  */
 export async function lockJobQuoteLinks(scope: BusinessScope, jobId: string): Promise<void> {
+  await repairRecordOf(scope, jobId, 'update');
   await scope.tx
     .select({ id: quoteLinks.id })
     .from(quoteLinks)
