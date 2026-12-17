@@ -1018,12 +1018,12 @@ describe('Priority', () => {
       message: 'Yes, please start before the 14 days are up (the words the message showed).',
       door: 'Yes, start today (the words the handyman showed at the door).',
     };
-    const say = (how: 'message' | 'door') =>
+    const say = (how: 'message' | 'door', at = yes) =>
       withBusiness(t.db, business, (scope) =>
         recordEarlyStartRequest(
           scope,
           { jobId: fixture.jobId, how, wording: SHOWN[how], by: systemActor('test') },
-          yes,
+          at,
         ),
       );
     await expect(
@@ -1045,8 +1045,14 @@ describe('Priority', () => {
       },
     });
     // Said again at the door, it stays as first said and writes no second event.
-    expect(await say('door')).toEqual({ bookings: 0, claims: 0 });
-    expect(await bookingOf(fixture.jobId)).toMatchObject({ earlyStartRequest: { how: 'message' } });
+    expect(await say('door', new Date('2026-10-09T08:00:00Z'))).toEqual({ bookings: 0, claims: 0 });
+    // The whole first record is read back: neither the door's words nor its later time replaced them.
+    expect((await bookingOf(fixture.jobId))!.earlyStartRequest).toEqual({
+      version: 3,
+      wording: SHOWN.message,
+      requestedAt: yes.toISOString(),
+      how: 'message',
+    });
     expect(
       await t.admin(
         "select payload from events where type = 'booking.early_start_requested' and subject_id = $1",
