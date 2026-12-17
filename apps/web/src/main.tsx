@@ -15,7 +15,7 @@ import './styles.css';
 import { StrictMode, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
-import { readLandlordSession, readPortalSession } from './landlord/api';
+import { readHeldSessions } from './landlord/api';
 import { EnquireApp, enquiryBusinessIdOf } from './enquire/EnquireApp';
 import { isPrivacyPath } from './privacy/path';
 import { quoteTokenOf } from './quote/token';
@@ -136,9 +136,7 @@ if (quoteToken) {
 } else if (window.location.pathname.startsWith('/my-homes')) {
   // Your homes opens on the private link's session where the browser holds one, with no login provider.
   void (async () => {
-    const held = await readLandlordSession(api);
-    // A homeowner's session reads the same way, from their own route.
-    const heldPortal = held ? null : await readPortalSession(api);
+    const { held, heldPortal } = await readHeldSessions(api);
     if (!held && !heldPortal) return renderApp();
     const { LandlordApp } = await import('./landlord/LandlordApp');
     root.render(

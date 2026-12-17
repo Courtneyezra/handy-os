@@ -15,7 +15,7 @@ import './keep.css';
 const COULD_NOT_KEEP = 'We could not do that just now. Please try again.';
 const COULD_NOT_TEXT = 'We could not text your link just now. Please try again in a moment.';
 const NO_NUMBER =
-  'We could not tell which number to text. Ask for your private link by your mobile number on Your homes.';
+  'We could not tell which number to text, so nothing was sent. Ask for your link by your mobile number: ';
 const COULD_NOT_SAVE = 'We could not save that. Please try again.';
 const NOT_HERE = 'We could not save that here. Please message us instead.';
 
@@ -35,18 +35,22 @@ export function KeepJob({
   const [delivery, setDelivery] = useState<'sent' | 'unconfirmed' | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [recover, setRecover] = useState(false);
   const heading = useId();
-  // The page's own word wins whenever it changes; the tap's answer holds only until the page is read again.
+  // The newest read of the page is the word: each new read replaces the tap's answer, even when it says
+  // the same as before, so a page that offers the tap again is never left saying a link is on its way.
+  const portal = view.portal;
   useEffect(() => {
-    setState(current);
-    if (current !== 'kept') setDelivery(null);
-  }, [current]);
+    setState(portal?.state);
+    if (portal?.state !== 'kept') setDelivery(null);
+  }, [portal]);
   if (view.state !== 'accepted' || !client.keepInPortal || !current) return null;
 
   const keep = async () => {
     if (busy) return;
     setBusy(true);
     setProblem(null);
+    setRecover(false);
     try {
       const page = await client.keepInPortal!();
       // The account is counted when it opens, whatever became of the text; a repeat tap changes nothing.
@@ -57,6 +61,7 @@ export function KeepJob({
       }
       if (page.portal?.delivery === 'no_number') {
         setProblem(NO_NUMBER);
+        setRecover(true);
         return;
       }
       setDelivery(page.portal?.delivery === 'sent' ? 'sent' : 'unconfirmed');
@@ -97,6 +102,7 @@ export function KeepJob({
       {problem && (
         <p className="kp-alert" role="alert">
           {problem}
+          {recover && <a href="/my-homes">Send me my link</a>}
         </p>
       )}
     </section>

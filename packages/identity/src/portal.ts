@@ -51,11 +51,12 @@ export async function portalAccountOfParty(
 /**
  * The job's customer keeps it in Your homes. Their first time makes the account, gives them the
  * customer role and issues the link; asking again while the account is open changes nothing and
- * returns no link. A closed account opens again with a fresh one.
+ * returns no link. A closed account opens again with a fresh one. With `issueLink: false` the account is
+ * recorded and no credential is made, so nothing starts the by-number cool-down where there is nobody to send to.
  */
 export async function keepJobInPortal(
   scope: BusinessScope,
-  input: { jobId: string; by: Actor; now?: Date },
+  input: { jobId: string; by: Actor; now?: Date; issueLink?: boolean },
 ): Promise<{
   partyId: string;
   accountId: string;
@@ -99,6 +100,7 @@ export async function keepJobInPortal(
     const at = input.now ?? new Date();
     if (held.linkTokenHash && held.linkExpiresAt && held.linkExpiresAt > at)
       return { partyId, accountId: held.id, joined: false, link: null };
+    if (input.issueLink === false) return { partyId, accountId: held.id, joined: false, link: null };
     const again = await issuePortalLink(scope, { accountId: held.id, by: input.by, now: at });
     return {
       partyId,
@@ -143,6 +145,7 @@ export async function keepJobInPortal(
     partyId,
   });
   await assignRole(scope, { partyId, role: 'customer', by: input.by });
+  if (input.issueLink === false) return { partyId, accountId: accountId!, joined: true, link: null };
   const link = await issuePortalLink(scope, {
     accountId: accountId!,
     by: input.by,

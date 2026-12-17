@@ -86,6 +86,7 @@ describe('what the page says of the text', () => {
     const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
     await tap({ state: 'offer', delivery: 'no_number', joined: true });
     expect(await screen.findByRole('alert')).toHaveTextContent('by your mobile number');
+    expect(screen.getByRole('link', { name: 'Send me my link' })).toHaveAttribute('href', '/my-homes');
     expect(screen.getByRole('button', { name: 'Keep this job' })).toBeInTheDocument();
     expect(counted.mock.calls).toEqual([['portal_joined']]);
   });
@@ -102,15 +103,17 @@ describe('what the page says of the text', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('We have texted a private link');
   });
 
-  it('follows a fresh page that no longer offers or keeps the job', async () => {
+  it('follows each fresh read of the page: a page that offers the tap again, or none, replaces the tap’s answer', async () => {
     const keepInPortal = vi.fn().mockResolvedValue(booked({ portal: { state: 'kept', delivery: 'sent' } }));
     const { rerender, container } = render(
       <KeepJob view={booked({ portal: { state: 'offer' } })} client={asClient({ keepInPortal })} />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Keep this job' }));
     expect(await screen.findByRole('heading', { name: 'Kept in Your homes' })).toBeInTheDocument();
+    // Read again and still offered (the link was lost, say): the tap is there to press, with no claim of a link.
     rerender(<KeepJob view={booked({ portal: { state: 'offer' } })} client={asClient({ keepInPortal })} />);
-    expect(screen.getByRole('heading', { name: 'Kept in Your homes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Keep this job' })).toBeInTheDocument();
+    expect(screen.queryByText(/We have texted/)).not.toBeInTheDocument();
     rerender(<KeepJob view={booked()} client={asClient({ keepInPortal })} />);
     expect(container).toBeEmptyDOMElement();
   });

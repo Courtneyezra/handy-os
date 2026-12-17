@@ -25,7 +25,7 @@ import {
 import { RecapApp } from '../src/landlord/RecapApp';
 import { TenantPickApp } from '../src/tenant/TenantPickApp';
 import { VisitReportApp } from '../src/visits/VisitReportApp';
-import { readLandlordSession, readPortalSession } from '../src/landlord/api';
+import { readHeldSessions } from '../src/landlord/api';
 import { LandlordApp } from '../src/landlord/LandlordApp';
 import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
@@ -46,8 +46,9 @@ const report = visitReportTokenOf(location.pathname);
 const recap = landlordRecapTokenOf(location.pathname);
 const tenantPick = tenantPickTokenOf(location.pathname);
 // As in the production entry, Your homes opens on a private link's session where the browser holds one.
-const held = location.pathname.startsWith('/my-homes') ? await readLandlordSession() : null;
-const heldPortal = location.pathname.startsWith('/my-homes') && !held ? await readPortalSession() : null;
+const { held, heldPortal } = location.pathname.startsWith('/my-homes')
+  ? await readHeldSessions()
+  : { held: null, heldPortal: null };
 // The app's clock stands at the fixture server's morning. A spec moves it on, with the screen left
 // open, by writing the time it wants here.
 const clock = () => new Date(localStorage.getItem('iphone-now') ?? '2026-10-07T10:00:00Z');

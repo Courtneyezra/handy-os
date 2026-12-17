@@ -5,7 +5,7 @@
  * opens their own chat with the job named; they may leave. Invented people, Ofcom drama numbers.
  */
 import { API_ROUTES, LANDLORD_SESSION_API_PATH, type MyPortalView } from '@handy-os/contracts';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Router } from 'wouter';
@@ -202,6 +202,37 @@ describe('a homeowner’s private link', () => {
     );
     expect(await screen.findAllByRole('img', { name: 'Finished work' })).toHaveLength(2);
     expect(calls.filter((call) => call.path === photosPath)).toHaveLength(1);
+  });
+
+  it('reads a job’s photos only once its card is on screen', async () => {
+    const watching: Array<(entries: Array<{ isIntersecting: boolean }>) => void> = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+          watching.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const done: MyPortalView = {
+      ...view,
+      next: null,
+      jobs: [{ ...view.jobs[0]!, state: 'done', photoCount: 1 }],
+    };
+    const photosPath = API_ROUTES.myPortalPhotos.path.replace(':jobId', JOB);
+    const { calls } = open(
+      '/my-homes/jobs',
+      { ...answer('myPortal', done), [photosPath]: { photos: [{ url: '/p/1.jpg' }] } },
+      done,
+    );
+    expect(await screen.findByText('Done')).toBeInTheDocument();
+    expect(calls.filter((call) => call.path === photosPath)).toHaveLength(0);
+    act(() => watching.forEach((callback) => callback([{ isIntersecting: true }])));
+    expect(await screen.findAllByRole('img', { name: 'Finished work' })).toHaveLength(1);
+    expect(calls.filter((call) => call.path === photosPath)).toHaveLength(1);
+    vi.unstubAllGlobals();
   });
 
   it('counts a visit once the page has opened, and not when the read is refused', async () => {

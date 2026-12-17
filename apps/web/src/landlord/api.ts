@@ -96,3 +96,13 @@ export async function readPortalSession(
     .get('myPortal')
     .catch(() => null);
 }
+
+/**
+ * What the private-link cookie holds for Your homes, read the one way both the production entry and the
+ * browser journeys' entry open it: a landlord's session, else a homeowner's, else neither.
+ */
+export async function readHeldSessions(options: LandlordLinkClientOptions = {}) {
+  const held = await readLandlordSession(options);
+  const heldPortal = held ? null : await readPortalSession(options);
+  return { held, heldPortal };
+}

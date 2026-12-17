@@ -51,15 +51,34 @@ const STATE_WORDS: Readonly<Record<PortalJob['state'], { tone: 'a' | 'g' | 's'; 
   done: { tone: 'g', words: 'Done' },
 };
 
-/** Read only while the Jobs history is on screen, one job at a time, so the page's half-minute read signs nothing. */
+/** A signed photo address stops working after ten minutes (`signDocumentRead`), so it is read again before then. */
+const PHOTO_RENEW_MS = 8 * 60_000;
+
+/**
+ * One job's photos, read only while its card is on screen: the history is never signed in one batch,
+ * and a card scrolled to later or left open still shows photos that load.
+ */
 function JobPhotos({ jobId }: { jobId: string }) {
-  const read = useRoute('myPortalPhotos', { jobId });
-  if (!read.data?.photos.length) return null;
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
+  const [spot, setSpot] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!spot || typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver((entries) => setNear(entries.some((e) => e.isIntersecting)), {
+      rootMargin: '200px',
+    });
+    watch.observe(spot);
+    return () => watch.disconnect();
+  }, [spot]);
+  const read = useRoute('myPortalPhotos', { jobId }, { enabled: near, refetchInterval: PHOTO_RENEW_MS });
   return (
-    <div className="hs-mine-photos" aria-label="Photos of the finished work">
-      {read.data.photos.map((photo) => (
-        <img key={photo.url} src={photo.url} alt="Finished work" loading="lazy" />
-      ))}
+    <div ref={setSpot}>
+      {read.data && read.data.photos.length > 0 && (
+        <div className="hs-mine-photos" aria-label="Photos of the finished work">
+          {read.data.photos.map((photo) => (
+            <img key={photo.url} src={photo.url} alt="Finished work" loading="lazy" />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

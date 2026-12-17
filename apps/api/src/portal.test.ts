@@ -39,6 +39,7 @@ import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   memoryObjectStore,
+  newInvoicePdfToken,
   type FakePaymentProvider,
 } from '@handy-os/money';
 import { randomUUID } from 'node:crypto';
@@ -68,6 +69,7 @@ let t: TestDatabase;
 let seeded: SeededBusinesses;
 let reset: () => Promise<void>;
 let store: ReturnType<typeof memoryObjectStore>;
+let pdfs: ReturnType<typeof createFakeDocumentStore>;
 let providers: FakeProviders;
 let payments: FakePaymentProvider;
 let app: ReturnType<typeof createApp>;
@@ -84,6 +86,8 @@ beforeEach(async () => {
   await reset();
   clock = NOW;
   store = memoryObjectStore();
+  pdfs = createFakeDocumentStore();
+  toHear.length = 0;
   providers = createFakeProviders();
   payments = createFakePaymentProvider({ now: () => clock });
   app = createApp({
@@ -101,7 +105,7 @@ beforeEach(async () => {
     background: (work) => void sending.push(work),
     quotePage: {
       payments,
-      documents: createFakeDocumentStore(),
+      documents: pdfs,
       paymentWebhookSecretFor: () => SECRET,
       publicBaseUrl: API,
       webBaseUrl: WEB,
@@ -121,9 +125,15 @@ const post = (to: string, body?: unknown, headers: Record<string, string> = {}) 
 const page = async (token: string) =>
   QuotePageView.parse(await (await app.request(`${API}${quotePath('view', token)}`)).json());
 
+/**
+ * Jobs whose customer messages in once the quote is paid: an inbound message after the
+ * quote's version makes checkout refuse it as changed, so the turn is recorded after payment.
+ */
+const toHear: string[] = [];
+
 async function pay(token: string) {
   const started = await post(quotePath('checkout', token), MORNING);
-  expect(started.status).toBe(200);
+  expect(started.status, JSON.stringify(await started.clone().json())).toBe(200);
   const reference = QuoteCheckoutStarted.parse(await started.json())
     .payUrl.split('/')
     .at(-1)!;
@@ -135,12 +145,67 @@ async function pay(token: string) {
     headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
   });
   expect(await paid.json()).toEqual({ ok: true, outcome: 'booked' });
+  for (const jobId of toHear.splice(0)) await heardFrom(jobId, await customerNumber());
 }
 
 /** A quoted job of the seeded customer, led by its handyman, at the seeded home. */
-async function quoted() {
+/** A message about this job that came in from a number on the customer's record, as the channel names it. */
+async function heardFrom(jobId: string, value: string, channel: 'whatsapp' | 'sms' | 'form' = 'whatsapp') {
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    const [original] = await scope.tx
+      .select({ conversationId: schema.turns.conversationId })
+      .from(schema.turns)
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.jobId, seeded.first.jobId)))
+      .limit(1);
+    const [identifier] = await scope.tx
+      .select({ id: schema.partyIdentifiers.id })
+      .from(schema.partyIdentifiers)
+      .where(
+        and(
+          eq(schema.partyIdentifiers.businessId, scope.businessId),
+          eq(schema.partyIdentifiers.value, value),
+        ),
+      );
+    const id = randomUUID();
+    await scope.tx.insert(schema.turns).values({
+      id,
+      businessId: scope.businessId,
+      conversationId: original!.conversationId,
+      direction: 'inbound',
+      channel,
+      partyIdentifierId: identifier!.id,
+      jobId,
+      // Before the quote was made, as the enquiry it answered; a later message would change the quote.
+      occurredAt: new Date(NOW.getTime() - 30 * 24 * HOUR),
+      body: 'Can you fix the tap?',
+      status: 'received',
+      retentionClass: 'conversation',
+    });
+    await appendEvent(scope, {
+      type: 'turn.recorded',
+      actor: OFFICE,
+      subjectId: id,
+      payload: { conversationId: original!.conversationId, direction: 'inbound', channel, jobId },
+      idempotencyKey: `portal-test-turn:${id}`,
+    });
+  });
+}
+
+/** The seeded customer's number on record, as the seed holds it. */
+const customerNumber = async () =>
+  (
+    await t.admin<{ value: string }>(
+      `select value from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
+      [seeded.first.businessId, seeded.first.parties.customer],
+    )
+  )[0]!.value;
+
+/** A quote the customer has been messaging about from their own number, as most jobs are. */
+async function quoted({ heard = true }: { heard?: boolean } = {}) {
   const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
-  return { ...(await seedQuoteFixture(t.db, seeded.first, { handyman })), handyman };
+  const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman });
+  if (heard) toHear.push(fixture.jobId);
+  return { ...fixture, handyman };
 }
 
 const sentToHer = () => providers.messaging.sent.filter((message) => message.body.includes('/landlord/'));
@@ -480,10 +545,44 @@ describe('delivery of the private link', () => {
     expect(providers.messaging.sent).toHaveLength(tried);
   });
 
-  it('sends the first link only to the job’s number, and offers recovery by number where there is none to trust', async () => {
+  const addNumber = (value: string) =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: seeded.first.parties.customer,
+        address: { kind: 'phone_e164', value },
+        source: 'test',
+        by: OFFICE,
+      }),
+    );
+
+  it('sends the first link to the number the job’s own messages came from, though another is on file', async () => {
+    const other = '+447700900878';
+    await addNumber(other);
     const { token } = await quoted();
     await pay(token);
-    const second = '+447700900878';
+    const answered = QuotePageView.parse(await (await post(quotePath('portal', token))).json());
+    expect(answered.portal).toEqual({ state: 'kept', delivery: 'sent', joined: true });
+    const [message] = sentToHer();
+    expect(message!.to.replace('whatsapp:', '')).toBe(await customerNumber());
+    expect(providers.messaging.sent.filter((each) => each.to.includes(other))).toHaveLength(0);
+  });
+
+  it('sends nothing to a sole number nothing ties to the job, and a form’s typed number is not evidence', async () => {
+    for (const heard of [false, true]) {
+      await reset();
+      const { token, jobId } = await quoted({ heard: false });
+      await pay(token);
+      if (heard) await heardFrom(jobId, await customerNumber(), 'form');
+      const answered = QuotePageView.parse(await (await post(quotePath('portal', token))).json());
+      expect(answered.portal).toEqual({ state: 'offer', delivery: 'no_number', joined: true });
+      expect(sentToHer()).toHaveLength(0);
+    }
+  });
+
+  it('sends nothing when the job was messaged from two of the customer’s numbers, since neither is certain', async () => {
+    const { token, jobId } = await quoted({ heard: false });
+    await pay(token);
+    const second = '+447700900866';
     await withBusiness(t.db, seeded.first, (scope) =>
       addIdentifier(scope, {
         partyId: seeded.first.parties.customer,
@@ -492,11 +591,53 @@ describe('delivery of the private link', () => {
         by: OFFICE,
       }),
     );
-    // Two live numbers and nothing that says which the job was booked with: nothing is sent.
+    await heardFrom(jobId, await customerNumber());
+    await heardFrom(jobId, second, 'sms');
     const answered = QuotePageView.parse(await (await post(quotePath('portal', token))).json());
     expect(answered.portal).toEqual({ state: 'offer', delivery: 'no_number', joined: true });
     expect(sentToHer()).toHaveLength(0);
-    expect(providers.messaging.sent.filter((message) => message.to.includes(second))).toHaveLength(0);
+  });
+
+  it('leaves recovery by number open at once when no link was made, and the by-number text then goes', async () => {
+    const { token } = await quoted({ heard: false });
+    await pay(token);
+    await post(quotePath('portal', token));
+    const issued = await t.admin<{ link_token_hash: string | null; link_issued_at: Date | null }>(
+      `select link_token_hash, link_issued_at from portal_accounts where business_id = $1 and party_id = $2`,
+      [seeded.first.businessId, seeded.first.parties.customer],
+    );
+    expect(issued).toEqual([{ link_token_hash: null, link_issued_at: null }]);
+    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: await customerNumber() });
+    await Promise.all(sending);
+    expect(sentToHer()).toHaveLength(1);
+  });
+
+  it('keeps the credential that opens after a timed-out recovery text, and sends nothing again at once', async () => {
+    const { cookie, link } = await keptAndOpened();
+    clock = new Date(NOW.getTime() + 2 * HOUR);
+    const number = await customerNumber();
+    const hashOf = async () =>
+      (
+        await t.admin<{ link_token_hash: string | null }>(
+          `select link_token_hash from portal_accounts where business_id = $1 and party_id = $2`,
+          [seeded.first.businessId, seeded.first.parties.customer],
+        )
+      )[0]!.link_token_hash;
+    const before = await hashOf();
+    for (const channel of ['whatsapp', 'sms'] as const) providers.messaging.loseNext(channel, number);
+    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
+    await Promise.all(sending);
+    const tried = providers.messaging.sent.length;
+    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
+    await Promise.all(sending);
+    expect(providers.messaging.sent).toHaveLength(tried);
+    // The new link may be on its way, so the credential it carries is kept: restoring the old one would
+    // kill a link the customer may already hold.
+    const held = await hashOf();
+    expect(held).not.toBeNull();
+    expect(held).not.toBe(before);
+    expect((await getWith(API_ROUTES.myPortal.path, cookie)).status).toBe(401);
+    expect(link).toBeTruthy();
   });
 
   it('sends a recovery link only to the number it was asked from', async () => {
@@ -707,6 +848,8 @@ describe('a homeowner with more than one job', () => {
     const first = await keptAndOpened();
     const second = await quoted();
     await pay(second.token);
+    const third = await quoted();
+    await pay(third.token);
     const stage = (jobId: string, from: string, to: string) =>
       withBusiness(t.db, seeded.first, async (scope) => {
         await scope.tx
@@ -745,6 +888,31 @@ describe('a homeowner with more than one job', () => {
         jobId: first.jobId,
       });
     });
+    // The balance has been presented: its PDF is kept under a token of this business.
+    const pdfBytes = Uint8Array.from([37, 80, 68, 70]);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const token = newInvoicePdfToken(scope.businessId);
+      const storageKey = `invoice-pdf/${token}.pdf`;
+      await pdfs.put(storageKey, pdfBytes, 'application/pdf');
+      const documentId = randomUUID();
+      await scope.tx.insert(schema.documents).values({
+        id: documentId,
+        businessId: scope.businessId,
+        kind: 'invoice_pdf',
+        storageKey,
+        durability: 'local_only',
+        retentionClass: 'financial_record',
+        jobId: first.jobId,
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: OFFICE,
+        subjectId: documentId,
+        payload: { kind: 'invoice_pdf' },
+        idempotencyKey: `document.recorded:${documentId}`,
+        jobId: first.jobId,
+      });
+    });
     const [invoice] = await t.admin<{ number: number; total_gross_pence: number }>(
       `select number, total_gross_pence from invoices where business_id = $1 and job_id = $2`,
       [seeded.first.businessId, first.jobId],
@@ -765,10 +933,23 @@ describe('a homeowner with more than one job', () => {
       getWith(API_ROUTES.myPortalPhotos.path.replace(':jobId', jobId), cookie);
     const served = await photoUrl(first.jobId, first.cookie);
     expect(served.status).toBe(200);
-    expect(((await served.json()) as ApiResponse<'myPortalPhotos'>).photos).toHaveLength(1);
+    const photos = ((await served.json()) as ApiResponse<'myPortalPhotos'>).photos;
+    expect(photos).toHaveLength(1);
+    // The addresses the page hands out open: the photo, and the invoice's PDF.
+    const photo = await app.request(new URL(photos[0]!.url).pathname + new URL(photos[0]!.url).search);
+    expect(photo.status).toBe(200);
+    expect([...new Uint8Array(await photo.arrayBuffer())]).toEqual([1, 2, 3]);
+    const pdf = byJob.get(first.jobId)!.invoice!.url!;
+    const opened = await app.request(new URL(pdf).pathname);
+    expect(opened.status).toBe(200);
+    expect([...new Uint8Array(await opened.arrayBuffer())]).toEqual([...pdfBytes]);
+    expect(byJob.get(second.jobId)!.invoice).toBeNull();
     expect((await photoUrl(second.jobId, first.cookie)).status).toBe(404);
     const theirs = await jobAtAnotherHome('done', false, seeded.first.parties.operator);
     expect((await photoUrl(theirs.jobId, first.cookie)).status).toBe(404);
-    expect(history.next).toBeNull();
+    expect(history.next).toMatchObject({ jobId: third.jobId });
+    expect(history.jobs.map((job) => job.jobId).sort()).toEqual(
+      [first.jobId, second.jobId, third.jobId].sort(),
+    );
   });
 });
