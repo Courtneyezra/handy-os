@@ -711,7 +711,7 @@ describe('a change an older build accepted without writing a row', () => {
 const paidCheckout = async (
   jobId: string,
   versionId: string,
-  options: { band?: { bandPence: number; vatPence: number }; gift?: boolean } = {},
+  options: { band?: { bandPence: number; vatPence: number }; gift?: boolean; legacyEvent?: boolean } = {},
 ) => {
   const id = randomUUID();
   // The payment and invoice are not what is under test: the checkout row says what was paid for.
@@ -752,7 +752,7 @@ const paidCheckout = async (
         day: options.band ? '2026-10-14' : null,
         band: options.band ? 'new_day' : null,
         bandPence: options.band?.bandPence ?? 0,
-        vatPence: options.band?.vatPence ?? 0,
+        ...(options.legacyEvent ? {} : { vatPence: options.band?.vatPence ?? 0 }),
       },
       idempotencyKey: `quote.date_route_chosen:${versionId}:${id}`,
       jobId,
@@ -775,12 +775,16 @@ describe('the checkout that settled', () => {
   // HAO-1274: he agrees to the accepted work, whatever the quote says by the time the payment is read.
   const PAID = AGREED + 1_667 + 2_700;
 
-  it('is what a lead who held the job agrees to: its version, route band and gift, never a choice the quote never held', async () => {
-    const { jobId, versionId, checkoutId } = await editedAfterPaying();
+  it('is what a lead who held the job agrees to once it settles: its version, route band and gift', async () => {
+    const { jobId, versionId } = await unheldJob();
+    // He held the job before the payment settled: his first row is on the standing quote, with neither.
     await take(jobId, joel());
-    // He took the job without naming the checkout: the version holds no band, so his first row has none.
     const taken = await first((scope) => liveAgreedPayOf(scope, jobId));
-    expect(taken).toMatchObject({ routeBandPence: 0 });
+    expect(taken).toMatchObject({ routeBandPence: 0, giftPence: 0 });
+    const checkoutId = await paidCheckout(jobId, versionId, {
+      band: { bandPence: 2_000, vatPence: 333 },
+      gift: true,
+    });
 
     await first((scope) => reviseAgreedPay(scope, { jobId, checkoutId, by: BY, at: NOW }));
     const row = await first((scope) => liveAgreedPayOf(scope, jobId));
@@ -831,5 +835,28 @@ describe('a desk approval with no customer acceptance', () => {
     expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toEqual(taken);
     expect(await first((scope) => backfillAgreedPay(scope, NOW))).toMatchObject({ written: 0 });
     expect(await payAgreedEvents(jobId)).toHaveLength(1);
+  });
+});
+
+describe('a job that was paid for', () => {
+  const PAID = AGREED + 1_667 + 2_700;
+
+  it('is agreed on what was paid for when Ben places the lead, who names no checkout', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await paidCheckout(jobId, versionId, { band: { bandPence: 2_000, vatPence: 333 }, gift: true });
+    await take(jobId, joel());
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toMatchObject({
+      quoteVersionId: versionId,
+      routeBandPence: 1_667,
+      giftPence: 2_700,
+      totalPence: PAID,
+    });
+  });
+
+  it('takes the VAT out of a band recorded before its event kept the VAT', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await paidCheckout(jobId, versionId, { band: { bandPence: 2_000, vatPence: 0 }, legacyEvent: true });
+    await take(jobId, joel());
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toMatchObject({ routeBandPence: 1_667 });
   });
 });
