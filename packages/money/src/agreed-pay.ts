@@ -18,6 +18,7 @@ import {
   type PayRule,
   type WelcomeGiftGrant,
 } from '@handy-os/contracts';
+import { createHash } from 'node:crypto';
 import { vatWithin } from '@handy-os/domain';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { raiseAnomaly } from '@handy-os/desk';
@@ -216,6 +217,12 @@ async function acceptedAfterPaying(
     .orderBy(desc(events.seq))
     .limit(1);
   return later?.versionId ?? null;
+}
+
+/** The same UUID for the same text: a purchase's record key as the cause of the pay change it made. */
+function uuidOfKey(key: string): string {
+  const hex = createHash('sha256').update(key).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 export interface AgreedPayWritten {
@@ -584,8 +591,9 @@ export async function reconcileAgreedPay(
   // build's writer, or an earlier pass), the older ones are superseded and nothing is repriced.
   // Options bought after booking all name the version, so each purchase is its own cause by its record's key:
   // one purchase answered never marks another on the same version answered.
+  // `pay.agreed` names its cause by a UUID, so the key becomes a stable one.
   const causeOf = (event: { type: string; subjectId: string; key: string }) =>
-    event.type === 'quote.service_options_chosen' ? event.key : event.subjectId;
+    event.type === 'quote.service_options_chosen' ? uuidOfKey(event.key) : event.subjectId;
   const answered = new Set(
     (
       await scope.tx
