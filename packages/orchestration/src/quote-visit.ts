@@ -9,7 +9,10 @@ import type { FlexTierRule } from '@handy-os/domain';
 import { loadFlexConfig, priorityReachEnds, type FlexDays, type ManualQuoteVisit } from '@handy-os/quoting';
 import { addDays, capacityOverDays, diaryMinutes, distanceMiles, ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { firstToPrice } from './day';
+import { bandRankOf, bestPlace, type PackerPlace } from '@handy-os/domain';
+import { packerSettings } from './allocation';
+import { firstToPrice, pickADayBands } from './day';
+import { eligibleHandymen } from './picks';
 import { suggestSlots } from './suggest-slots';
 import type { TravelTimeProvider } from './travel';
 import type { VroomSolver } from './vroom';
@@ -131,6 +134,46 @@ export async function suggestTierDays(
 }
 
 /**
+ * The days a date tier suggests while the day packer is on: every eligible handyman's route is read,
+ * and each date is priced from the handyman the packer would book that day, named on the day
+ * (`handyman`) so the version records whom it was priced for and checkout prefers him. Off, or with no
+ * handyman eligible, it is the one handyman's days as before (`suggestTierDays`).
+ */
+export async function suggestPackedTierDays(
+  scope: BusinessScope,
+  input: Parameters<typeof suggestTierDays>[1],
+  now: Date,
+  deps: QuoteDayDeps,
+) {
+  const packer = await packerSettings(scope);
+  const handymen = packer ? await eligibleHandymen(scope, input.jobId, now) : [];
+  if (!packer || !handymen.length) return suggestTierDays(scope, input, now, deps);
+  const bands = await pickADayBands(scope);
+  const best = new Map<
+    string,
+    { day: Awaited<ReturnType<typeof suggestTierDays>>[number]; place: PackerPlace }
+  >();
+  for (const { partyId } of handymen) {
+    for (const day of await suggestTierDays(scope, { ...input, handyman: partyId }, now, deps)) {
+      const place: PackerPlace = {
+        day: day.date,
+        bandRank: bandRankOf(bands, {
+          jobsThatDay: day.jobsThatDay ?? 0,
+          addedDriveMinutes: day.addedDriveMinutes ?? 0,
+        }),
+        aimGapPence: 0,
+        addedDriveMinutes: day.addedDriveMinutes ?? 0,
+      };
+      const key = `${day.date}/${day.slot ?? ''}`;
+      const held = best.get(key);
+      if (!held || bestPlace([held.place, place], packer.strategy) === place)
+        best.set(key, { day: { ...day, handyman: partyId } as typeof day, place });
+    }
+  }
+  return [...best.values()].map((entry) => entry.day).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
  * The visit a hand-made quote is worked out for: the job's handyman, else the one its standing quote
  * was priced for, else the first the matcher would offer it to. A check reads the same days a send
  * does: Pick a Day's route bands come from them, and the profit floor judges each band.
@@ -195,7 +238,7 @@ export async function manualQuoteVisit(
       // Priority's days are the diary's when the customer looks, not the route's.
       for (const rule of (await loadFlexConfig(scope)).tiers)
         if (!rule.premium)
-          flexDays[rule.tier] = await suggestTierDays(
+          flexDays[rule.tier] = await (lead ? suggestTierDays : suggestPackedTierDays)(
             scope,
             { jobId: input.jobId, handyman, place: job, tier: rule.tier, minutes },
             now,

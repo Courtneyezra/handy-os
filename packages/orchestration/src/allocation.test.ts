@@ -157,8 +157,8 @@ async function openClaim(): Promise<{ jobId: string; claimId: string }> {
       businessId: scope.businessId,
       jobId,
       status: 'open',
-      day: '2026-11-17',
-      slot: 'am',
+      day: THURSDAY,
+      slot: 'pm',
       minutes: 60,
       openedAt: NOW,
     });
@@ -214,7 +214,7 @@ describe('the Feed alert', () => {
   it('goes to everyone at once when the head start is 0', async () => {
     await strategy('full_days');
     await setting('allocation.head_start_minutes', 0);
-    expect(ourAlerts(await alerts(await openClaim()))).toEqual([people.bea, people.ann]);
+    expect(ourAlerts(await alerts(await openClaim())).sort()).toEqual([people.bea, people.ann].sort());
   });
 });
 

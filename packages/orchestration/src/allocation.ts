@@ -167,7 +167,8 @@ export async function packedOrder<T extends PackedHandyman>(
       // A handyman no day takes the job on is last in his band; his own booking still decides below.
       bandRank: fit?.bandRank ?? 3,
       aimGapPence: fit?.aimGapPence ?? Number.MAX_SAFE_INTEGER,
-      addedDriveMinutes: fit?.addedDriveMinutes ?? 0,
+      addedDriveMinutes: fit?.bandRank == null ? Number.MAX_SAFE_INTEGER : fit.addedDriveMinutes,
+      fits: fit?.bandRank != null,
       firstDay: fit?.firstDay ?? null,
       rating: handyman.rating,
       miles: handyman.miles,
@@ -186,10 +187,13 @@ export async function packedOrder<T extends PackedHandyman>(
   );
 }
 
-/** The handyman the job's standing quote was priced for: the one the page's days came from. */
-export async function pricedForOf(scope: BusinessScope, jobId: string): Promise<string | null> {
+/**
+ * The handyman the job's standing quote was priced for: for `day`, the one the version recorded that
+ * date was priced from (`pricedHandymen`, the day packer's), else the one the page's days came from.
+ */
+export async function pricedForOf(scope: BusinessScope, jobId: string, day?: string): Promise<string | null> {
   const [row] = await scope.tx
-    .select({ pricedFor: quoteVersions.pricedFor })
+    .select({ pricedFor: quoteVersions.pricedFor, flexOptions: quoteVersions.flexOptions })
     .from(quoteVersions)
     .innerJoin(
       quotes,
@@ -204,5 +208,10 @@ export async function pricedForOf(scope: BusinessScope, jobId: string): Promise<
     )
     .orderBy(desc(quoteVersions.versionNo))
     .limit(1);
-  return row?.pricedFor?.replace(/^party:/, '') ?? null;
+  const tiers = (row?.flexOptions as { tiers?: Array<{ pricedHandymen?: Record<string, unknown> }> } | null)
+    ?.tiers;
+  const forDay = day
+    ? tiers?.map((tier) => tier.pricedHandymen?.[day]).find((id): id is string => typeof id === 'string')
+    : undefined;
+  return forDay ?? row?.pricedFor?.replace(/^party:/, '') ?? null;
 }

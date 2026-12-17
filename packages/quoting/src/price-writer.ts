@@ -226,6 +226,7 @@ import {
   priorityTierEntry,
   routeBandFor,
   pricedBands,
+  pricedHandymenFor,
   type FlexDays,
   type FlexOptions,
 } from './flex-options';
@@ -607,6 +608,7 @@ async function writeQuoteFlexDays(
               ...option,
               days: tierDays,
               ...(was?.routeBands ? { pricedBands: pricedBands(was.pricedBands, tierDays) } : {}),
+              ...pricedHandymenFor(was?.pricedHandymen, tierDays),
             };
           }),
         }

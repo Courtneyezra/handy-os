@@ -4,7 +4,8 @@
  *
  * The order, first difference wins:
  *   1. a handyman barred from claiming comes last (a bar is a hard rule, as built)
- *   2. a handyman who already holds the job's place comes first
+ *   2. a handyman who already holds the job's place comes first, then those a day takes it on before
+ *      those none does
  *   3. a handyman on a late hand-back comes after everyone else, still bookable
  *   4. the strategy's own order (below), each ending in the same tie-breaks
  *   5. rating, then who is nearer, then the party id, so the order is always the same
@@ -50,6 +51,8 @@ export interface PackerCandidate {
   barred: boolean;
   /** Handed a job back late within the last seven days. */
   lateHandBack: boolean;
+  /** Some day or place he holds takes the job. False comes after every handyman who can. */
+  fits?: boolean;
 }
 
 export interface PackerOptions {
@@ -95,6 +98,7 @@ export function packerOrder<T extends PackerCandidate>(
     (a, b) =>
       Number(a.barred) - Number(b.barred) ||
       Number(b.holdsPlace) - Number(a.holdsPlace) ||
+      Number(a.fits === false) - Number(b.fits === false) ||
       Number(a.lateHandBack) - Number(b.lateHandBack) ||
       strategyKeys(a, b, options) ||
       (b.rating ?? 3) - (a.rating ?? 3) ||
@@ -110,4 +114,48 @@ export function bandRankOf(
 ): RouteBandRank {
   if (route.jobsThatDay > 0) return route.addedDriveMinutes <= bands.nearbyMaxAddedMinutes ? 0 : 1;
   return route.addedDriveMinutes > bands.farRoundTripMinutes ? 3 : 2;
+}
+
+/** One day a handyman could take the job on, as `bestPlace` and `placeOrder` weigh it. */
+export interface PackerPlace {
+  day: string;
+  bandRank: RouteBandRank;
+  aimGapPence: number;
+  /** The drive the job adds; on an empty day, the round trip. */
+  addedDriveMinutes: number;
+}
+
+/**
+ * Places, best first for a strategy: the same keys `packerOrder` gives a handyman's best day, so the
+ * day a handyman is held to and the handyman chosen for it come from one comparison. An equal pair
+ * goes to the earlier day.
+ */
+export function placeOrder<T extends PackerPlace>(
+  places: readonly T[],
+  strategy: Exclude<AllocationStrategy, 'as_built'>,
+): T[] {
+  const keys = (a: T, b: T) => {
+    const band = a.bandRank - b.bandRank;
+    const aim = a.aimGapPence - b.aimGapPence;
+    const drive = a.addedDriveMinutes - b.addedDriveMinutes;
+    const day = a.day.localeCompare(b.day);
+    switch (strategy) {
+      case 'full_days':
+      case 'fair_share':
+        return band || aim || drive;
+      case 'short_drives':
+        return drive || band || aim;
+      case 'soonest':
+        return day || band || aim;
+    }
+  };
+  return [...places].sort((a, b) => keys(a, b) || a.day.localeCompare(b.day));
+}
+
+/** The place a strategy would book the job on, or null when none is open. */
+export function bestPlace<T extends PackerPlace>(
+  places: readonly T[],
+  strategy: Exclude<AllocationStrategy, 'as_built'>,
+): T | null {
+  return placeOrder(places, strategy)[0] ?? null;
 }

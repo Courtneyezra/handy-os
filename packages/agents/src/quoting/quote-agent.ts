@@ -159,6 +159,8 @@ export interface SuggestedDay {
   /** What the route measured: the driving the job adds to the day, and his jobs already on it. */
   addedDriveMinutes?: number;
   jobsThatDay?: number;
+  /** While the day packer is on: the handyman whose route this day was read from. */
+  handyman?: string;
 }
 
 export interface SlotSuggestion {

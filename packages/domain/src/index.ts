@@ -140,6 +140,9 @@ export {
   type PackerCandidate,
   type PackerOptions,
   type RouteBandRank,
+  bestPlace,
+  placeOrder,
+  type PackerPlace,
 } from './packer-order';
 export { formatPence, priceStepDropPence, roundToWholePounds, totalAfterPriceStep } from './money';
 export { handymanPayPence, welcomeGiftPayPence } from './pay';
