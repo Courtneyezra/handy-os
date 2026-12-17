@@ -18,6 +18,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lastAtProperty, packedOrder } from './allocation';
 import { allocationWeek } from './allocation-week';
 import { runDayMove } from './day-move';
+import { suggestPackedTierDays } from './quote-visit';
+import { loadFlexConfig } from '@handy-os/quoting';
 import { readHandBackMinutes, setAllocationSetting } from './settings';
 import {
   barredUntil,
@@ -625,5 +627,39 @@ describe('the nightly re-pack of a held flexible place', () => {
     expect(moved.day < '2026-11-18').toBe(true);
     expect(await inBusiness((scope) => repackHeldPlaces(scope, NOW))).toBe(0);
     expect(await claimDay(claimId)).toEqual(moved);
+  });
+});
+
+// Intent: plan card "price each day from its likely handyman": a day offered on the quote page is
+// worked out for the handyman the packer would book, and says whom.
+describe('the days a quote is priced for', () => {
+  const days = async (tier: string) => {
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    return inBusiness((scope) =>
+      suggestPackedTierDays(
+        scope,
+        { jobId, handyman: people.ann, place: { postcode: 'NG5 2AB', ...NEW_JOB }, tier, minutes: 60 },
+        NOW,
+        {},
+      ),
+    );
+  };
+
+  it("names no handyman for a day while as_built, which is the one handyman's days as before", async () => {
+    await strategy('as_built');
+    const tiers = (await inBusiness((scope) => loadFlexConfig(scope))).tiers;
+    const offered = await days(tiers[0]!.tier);
+    expect(offered.length).toBeGreaterThan(0);
+    expect(offered.every((day) => (day as { handyman?: string }).handyman === undefined)).toBe(true);
+  });
+
+  it('names the handyman whose day it fills, once the packer is on', async () => {
+    await strategy('full_days');
+    const tiers = (await inBusiness((scope) => loadFlexConfig(scope))).tiers;
+    const offered = (await days('pick_a_day')) as { date: string; handyman?: string }[];
+    // Every day says whom it was priced for; Thursday's place beside Bea's Sherwood job is hers, the rest, with nobody working nearby, the nearest handyman's.
+    expect(offered.every((day) => day.handyman === people.ann || day.handyman === people.bea)).toBe(true);
+    expect(offered.filter((day) => day.handyman === people.bea).map((day) => day.date)).toContain(THURSDAY);
+    expect(offered.some((day) => day.handyman === people.ann)).toBe(true);
   });
 });
