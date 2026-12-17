@@ -472,9 +472,12 @@ export function emailAuthoredText(email: ReceivedEmail): string {
   if (email.text?.trim()) return email.text.replace(/\r\n/g, '\n').trim();
   return emailText({
     ...email,
-    html: (email.html ?? '')
-      .replace(/<blockquote\b[^>]*>[\s\S]*?<\/blockquote>/gi, '')
-      .replace(/<div[^>]*class="[^"]*\b(?:gmail_quote|yahoo_quoted)\b[^"]*"[^>]*>[\s\S]*$/i, ''),
+    // Everything from the first quote opener on is left out, whatever it nests: a reply's words
+    // that follow a quoted block are given up rather than risk reading the quoted message as theirs.
+    html: (email.html ?? '').replace(
+      /<(?:blockquote\b|div[^>]*class="[^"]*\b(?:gmail_quote|yahoo_quoted)\b)[\s\S]*$/i,
+      '',
+    ),
   });
 }
 

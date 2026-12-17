@@ -765,6 +765,8 @@ describe('a clear yes to offers in a chat', () => {
     'my tap is dripping, please send me an update on the quote',
     'Send me your offers by WhatsApp only',
     'Please email me your offers',
+    'I want to receive your marketing emails',
+    'Sign me up for your marketing texts',
     'The ad said "send me your offers"',
     'The advert says send me your offers and I laughed',
     'My neighbour told me to ask you to send me offers',
@@ -859,6 +861,13 @@ describe('an inbound email', () => {
         html: '<p>Thanks, the date is fine.</p><blockquote>Send me your offers and sign me up for the newsletter</blockquote>',
       }),
     );
+    const nested = await take(
+      email({
+        subject: 'Re: Your quote',
+        text: null,
+        html: '<p>Thanks.</p><blockquote><p>Handy Services wrote:</p><blockquote>Send me your offers</blockquote>Sign me up for the newsletter</blockquote>',
+      }),
+    );
     const subjectOnly = await take(email({ subject: 'Send me your offers', text: 'The date is fine.' }));
     const quoted = await take(
       email({
@@ -870,6 +879,7 @@ describe('an inbound email', () => {
       optIn.outcome !== 'recorded' ||
       quoted.outcome !== 'recorded' ||
       html.outcome !== 'recorded' ||
+      nested.outcome !== 'recorded' ||
       subjectOnly.outcome !== 'recorded'
     )
       throw Error('not recorded');
@@ -878,6 +888,7 @@ describe('an inbound email', () => {
     expect(await live(optIn.partyId)).toBe(true);
     expect(await live(quoted.partyId)).toBe(false);
     expect(await live(html.partyId)).toBe(false);
+    expect(await live(nested.partyId)).toBe(false);
     expect(await live(subjectOnly.partyId)).toBe(false);
   });
 

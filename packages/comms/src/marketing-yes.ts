@@ -22,7 +22,7 @@ export function ownWords(text: string | null | undefined): string {
 }
 
 /** What they ask for, as marketing: not "updates" or "news" about their own job. */
-const THING = String.raw`(?:(?:special |latest |exclusive |seasonal )?(?:offers?|deals?|discounts?|promotions?|promos?|vouchers?)|(?:the |your |a )?newsletters?|(?:your |any |the )?marketing(?: (?:messages?|emails?|texts?))?)`;
+const THING = String.raw`(?:(?:special |latest |exclusive |seasonal )?(?:offers?|deals?|discounts?|promotions?|promos?|vouchers?)|(?:the |your |a )?newsletters?|(?:your |any |the )?marketing(?: messages?)?)`;
 
 /**
  * The wish to receive it, said outright by the sender as the whole of what they wrote: an opening

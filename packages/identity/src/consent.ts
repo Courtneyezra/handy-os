@@ -50,6 +50,19 @@ export interface NewOptOut {
   recordedAt?: Date;
 }
 
+/**
+ * A person's STOP and a message of ours to them take the same lock on the person, so a send either
+ * comes wholly before the STOP or reads it: no message is handed to a provider on consent that a
+ * committing STOP has just withdrawn.
+ */
+async function lockPartyForConsent(scope: BusinessScope, partyId: string): Promise<void> {
+  await scope.tx
+    .select({ id: schema.parties.id })
+    .from(schema.parties)
+    .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, partyId)))
+    .for('update');
+}
+
 export async function newerCallPreference(
   scope: BusinessScope,
   partyId: string,
@@ -118,6 +131,7 @@ export async function recordOptOut(
   }
   if (optOut.recordedAt && !Number.isFinite(optOut.recordedAt.getTime()))
     throw new TypeError('recordedAt must be a valid instant');
+  await lockPartyForConsent(scope, optOut.partyId);
   const [held] = await scope.tx
     .select({ id: consents.id, turnId: consents.recordedFromTurnId })
     .from(consents)
@@ -402,6 +416,7 @@ export async function withdrawMarketingConsent(
   scope: BusinessScope,
   withdrawal: { partyId: string; by: Actor },
 ): Promise<{ withdrawn: number }> {
+  await lockPartyForConsent(scope, withdrawal.partyId);
   return withdrawConsent(scope, withdrawal, 'marketing');
 }
 
