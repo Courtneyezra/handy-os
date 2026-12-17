@@ -635,6 +635,14 @@ describe('the warning for a scheme no record proves', () => {
         by: TEST,
         idempotencyKey: 'warning-plan-fee-without-receipt',
       });
+      await postEntry(scope, {
+        kind: 'plan_fee',
+        occurredAt: new Date('2024-11-03T10:00:00Z'),
+        taxPoint: '2024-11-03',
+        postings: [debit('provider_clearing', 6_000), credit('vat_control', 1_000), credit('sales', 5_000)],
+        by: TEST,
+        idempotencyKey: 'warning-plan-fee-only-sale',
+      });
       const bought = await signedOffJob(scope, seeded.first, {
         paidAt: new Date('2024-05-10T12:00:00Z'),
       });
@@ -656,7 +664,6 @@ describe('the warning for a scheme no record proves', () => {
 
   it('warns when a quarter holds a proved sale and one entry no record explains', async () => {
     const q = await first((scope) => vatReturnFor(scope, '2024-04-01'));
-    expect(q.boxes.salesPence).toBeGreaterThan(0);
     expect([q.schemeBasis, warns(q.csv)]).toEqual(['current_fallback', true]);
   });
 
@@ -669,6 +676,16 @@ describe('the warning for a scheme no record proves', () => {
       '2024-04-01,2024-06-30,standard,Box 7 Total value of purchases,',
     ]);
     expect(row('Box 6 unavailable')).toBeDefined();
+  });
+
+  it('states no scheme for a quarter whose only sale no record explains, and keeps its posted VAT', async () => {
+    const q = await first((scope) => vatReturnFor(scope, '2024-10-01'));
+    expect([q.scheme, q.schemeBasis, q.boxes.vatDueOnSalesPence, q.boxes.salesPence]).toEqual([
+      'unknown',
+      'current_fallback',
+      1_000,
+      null,
+    ]);
   });
 
   it('withholds nothing in a quarter every record proves', async () => {

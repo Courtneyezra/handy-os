@@ -937,7 +937,7 @@ describe('the provider’s fee on a payment', () => {
       expect(await accountBalance(scope, 'payment_fees')).toBe(feesBefore + 29);
       expect(await accountBalance(scope, 'provider_clearing')).toBe(clearingBefore - 29);
       // Told again, by a retried webhook, it books nothing more.
-      expect(await recordProviderFee(scope, fee)).toEqual({ recorded: false });
+      expect(await recordProviderFee(scope, fee)).toMatchObject({ recorded: false, why: 'duplicate' });
       expect(await accountBalance(scope, 'payment_fees')).toBe(feesBefore + 29);
     });
   });
@@ -945,8 +945,14 @@ describe('the provider’s fee on a payment', () => {
   it('books nothing for a payment that is not this business’s, or for a fee of nothing', async () => {
     await inFirst(async (scope) => {
       const stranger = { provider: 'fake', providerReference: 'fake_pay_unknown', at: NOW, by: TEST };
-      expect(await recordProviderFee(scope, { ...stranger, feePence: 29 })).toEqual({ recorded: false });
-      expect(await recordProviderFee(scope, { ...stranger, feePence: 0 })).toEqual({ recorded: false });
+      expect(await recordProviderFee(scope, { ...stranger, feePence: 29 })).toMatchObject({
+        recorded: false,
+        why: 'unknown_payment',
+      });
+      expect(await recordProviderFee(scope, { ...stranger, feePence: 0 })).toMatchObject({
+        recorded: false,
+        why: 'no_fee',
+      });
       await expect(recordProviderFee(scope, { ...stranger, feePence: -1 })).rejects.toThrow(/whole number/);
     });
   });

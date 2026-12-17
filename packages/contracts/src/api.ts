@@ -447,10 +447,10 @@ export type CisReturnView = z.infer<typeof CisReturnView>;
 
 /** A quarter's VAT return figures, worked from the ledger. Nothing here is filed with HMRC. */
 export const VatReturnView = z.object({
-  /** The scheme the quarter's payments were taken under; `mixed` when it changed inside the quarter. */
-  scheme: z.enum(['not_registered', 'standard', 'flat_rate', 'mixed']),
+  /** The scheme the quarter's payments were taken under; `mixed` when it changed inside the quarter, `unknown` when no record proves it. */
+  scheme: z.enum(['not_registered', 'standard', 'flat_rate', 'mixed', 'unknown']),
   schemes: z.array(z.enum(['not_registered', 'standard', 'flat_rate'])),
-  /** `current_fallback`: no payment in the quarter, so today's setting is assumed. */
+  /** `current_fallback`: some entry has no provable scheme, so none is claimed for it. */
   schemeBasis: z.enum(['recorded', 'current_fallback']),
   flatRateBps: z.number().int().min(0).max(10_000).nullable(),
   periodStart: z.iso.date(),
@@ -461,8 +461,9 @@ export const VatReturnView = z.object({
     vatReclaimedPence: z.number().int(),
     /** Never negative: `settlement` says whether it is paid to or reclaimed from HMRC. */
     netVatPence: z.number().int().nonnegative(),
-    salesPence: z.number().int(),
-    purchasesPence: z.number().int(),
+    /** Null while `unprovenBoxes` names the box: the records cannot establish it. */
+    salesPence: z.number().int().nullable(),
+    purchasesPence: z.number().int().nullable(),
   }),
   settlement: z.enum(['payable', 'reclaimable', 'nil']),
   /** Boxes the ledger cannot supply, so the return is not complete without them. */

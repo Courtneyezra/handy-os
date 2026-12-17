@@ -37,8 +37,7 @@ function VatReturnFigures({ quarterStart }: { quarterStart: string }) {
     reclaimable: 'to reclaim from HMRC',
     nil: 'nothing to pay or reclaim',
   }[settlement];
-  const unproven = new Map(view.data.unprovenBoxes.map((u) => [u.box, u.reason]));
-  const rows: [string, number][] = [
+  const rows: [string, number | null][] = [
     ['Box 1 VAT due on sales', boxes.vatDueOnSalesPence],
     ['Box 3 Total VAT due', boxes.totalVatDuePence],
     ['Box 4 VAT reclaimed on purchases', boxes.vatReclaimedPence],
@@ -54,11 +53,13 @@ function VatReturnFigures({ quarterStart }: { quarterStart: string }) {
           ? 'not registered for VAT, so nothing is owed.'
           : scheme === 'flat_rate'
             ? `Flat Rate Scheme${flatRateBps === null ? '' : ` (today's rate is ${flatRateBps / 100}%)`}.`
-            : scheme === 'mixed'
-              ? 'the scheme changed inside this quarter; each payment is read under the scheme it was taken under.'
-              : 'standard accounting.'}
+            : scheme === 'unknown'
+              ? 'no record proves the scheme of its sales, so none is stated; the VAT posted is shown as recorded.'
+              : scheme === 'mixed'
+                ? 'the scheme changed inside this quarter; each payment is read under the scheme it was taken under.'
+                : 'standard accounting.'}
         {view.data.schemeBasis === 'current_fallback'
-          ? ' Some of this quarter, or all of it, has no recorded scheme (no payment, or a plan fee or refund no history reaches), so those entries are read under today’s setting.'
+          ? ' Some of this quarter, or all of it, has no recorded scheme (no payment, or a plan fee or refund no history reaches), so no scheme is claimed for them.'
           : ''}
       </p>
       <p className="hs-tiny hs-mut">
@@ -73,11 +74,10 @@ function VatReturnFigures({ quarterStart }: { quarterStart: string }) {
       <table className="hs-tiny" aria-label="VAT return boxes">
         <tbody>
           {rows.map(([label, pence]) => {
-            const reason = unproven.get(label.slice(0, 5));
             return (
               <tr key={label}>
                 <th scope="row">{label}</th>
-                <td>{reason === undefined ? formatPence(pence) : 'Unavailable'}</td>
+                <td>{pence === null ? 'Unavailable' : formatPence(pence)}</td>
               </tr>
             );
           })}

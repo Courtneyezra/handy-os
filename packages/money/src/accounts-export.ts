@@ -364,16 +364,19 @@ export interface VatReturnBoxes {
   /** Box 5: the difference between Boxes 3 and 4, never negative; `settlement` says which way it runs. */
   netVatPence: number;
   /** Box 6: sales excluding VAT on standard accounting; everything received, VAT included, on the Flat Rate Scheme. */
-  salesPence: number;
+  /** Null when a sale or refund in the quarter has no provable scheme and its contribution depends on one. */
+  salesPence: number | null;
   /** Box 7: purchases excluding VAT. */
-  purchasesPence: number;
+  /** Null when a handyman payout has no provable scheme at purchase and its inclusion depends on one. */
+  purchasesPence: number | null;
 }
 
 export type VatSettlement = 'payable' | 'reclaimable' | 'nil';
 
 export interface VatReturn {
   /** The scheme the quarter's payments were taken under, or `mixed` when it changed inside the quarter. */
-  scheme: VatScheme | 'mixed';
+  /** `unknown`: the quarter has entries but no record proves the scheme of any sale in it. */
+  scheme: VatScheme | 'mixed' | 'unknown';
   schemes: VatScheme[];
   /** `recorded`: every entry's scheme is proved by its payment, its job's payments or the dated history. `current_fallback`: some are not, and are read under today's setting. */
   schemeBasis: 'recorded' | 'current_fallback';
@@ -411,24 +414,41 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
   const current = await loadVatAccounting(scope);
   const entries = await entriesBetween(scope, periodStart, periodEnd);
   const recorded = new Set<VatScheme>();
-  // A sale or refund no payment of the job explains (a landlord's plan fee, say) has no recorded scheme.
+  // A sale or refund no record proves the scheme of (a landlord's plan fee, say) is read under none: only
+  // the figure that would depend on a scheme is withheld, the posted VAT stays.
   let unresolved = false;
+  let unprovedSales = 0;
+  let unprovedPurchases = 0;
+  // What a sale or refund adds to Box 6 under each scheme; the entry is provable when they agree.
+  const salesUnder = (e: DatedEntry, scheme: VatScheme) => {
+    const taken = cash(e) + net(e, 'unallocated_receipts');
+    return scheme === 'flat_rate' ? taken : scheme === 'standard' ? taken + net(e, 'vat_control') : 0;
+  };
   for (const entry of entries) {
-    if (isPayoutAccrual(entry.kind) && !entry.purchaseScheme) unresolved = true;
+    if (isPayoutAccrual(entry.kind)) {
+      if (!entry.purchaseScheme) {
+        unresolved = true;
+        // A reverse-charged purchase counts in Box 7 under either registered scheme.
+        if (entry.reverseChargePence === 0) unprovedPurchases += 1;
+      }
+      continue;
+    }
     if (!entry.hasTaxPoint) continue;
-    if (entry.scheme) recorded.add(entry.scheme);
-    else unresolved = true;
+    if (entry.scheme && entry.schemeProved) recorded.add(entry.scheme);
+    else {
+      unresolved = true;
+      const all = (['flat_rate', 'standard', 'not_registered'] as const).map((x) => salesUnder(entry, x));
+      if (new Set(all).size > 1) unprovedSales += 1;
+    }
   }
   const schemeBasis = recorded.size && !unresolved ? 'recorded' : 'current_fallback';
   // Where the records disagree or say nothing, the figure that depends on it is withheld, never guessed.
   const unprovenBoxes: { box: string; reason: string }[] = [];
-  const unprovedSales = entries.filter((e) => e.hasTaxPoint && !e.schemeProved).length;
   if (unprovedSales)
     unprovenBoxes.push({
       box: 'Box 6',
       reason: `${unprovedSales} sale or refund entries have no single recorded scheme (a job paid under two schemes, or no payment or unchanged history behind them)`,
     });
-  const unprovedPurchases = entries.filter((e) => isPayoutAccrual(e.kind) && !e.purchaseScheme).length;
   if (unprovedPurchases)
     unprovenBoxes.push({
       box: 'Box 7',
@@ -449,12 +469,10 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
   let reverseCharge = 0;
   for (const entry of entries) {
     if (entry.hasTaxPoint) {
-      const scheme = entry.scheme ?? fallback;
       vatDue -= net(entry, 'vat_control');
       // A refund paid out of an unallocated receipt was never a sale, so it comes off the cash.
-      const taken = cash(entry) + net(entry, 'unallocated_receipts');
-      if (scheme === 'flat_rate') sales += taken;
-      else if (scheme === 'standard') sales += taken + net(entry, 'vat_control');
+      if (entry.schemeProved && entry.scheme) sales += salesUnder(entry, entry.scheme);
+      else sales += salesUnder(entry, 'flat_rate');
     } else if (isPayoutAccrual(entry.kind) && registered(entry)) {
       reclaimed += net(entry, 'vat_control');
       // Notice 700/12: a Flat Rate purchase counts in Box 7 only when it is reverse-charged, judged by the scheme at the purchase.
@@ -470,11 +488,12 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
     totalVatDuePence: box1,
     vatReclaimedPence: box4,
     netVatPence: Math.abs(box1 - box4),
-    salesPence: sales,
-    purchasesPence: purchases,
+    salesPence: unprovedSales ? null : sales,
+    purchasesPence: unprovedPurchases ? null : purchases,
   };
   const settlement: VatSettlement = box1 > box4 ? 'payable' : box1 < box4 ? 'reclaimable' : 'nil';
-  const schemeName = schemes.length > 1 ? 'mixed' : schemes[0]!;
+  const schemeName =
+    recorded.size === 0 && unresolved ? 'unknown' : schemes.length > 1 ? 'mixed' : schemes[0]!;
   const flatRateBps =
     schemes.includes('flat_rate') && current.scheme === 'flat_rate' ? current.flatRateBps : null;
   const settles = {
@@ -482,15 +501,14 @@ export async function vatReturnFor(scope: BusinessScope, periodStart: string): P
     reclaimable: 'to reclaim from HMRC',
     nil: 'nothing to pay or reclaim',
   };
-  const shown = (box: string, pence: number) =>
-    unprovenBoxes.some((u) => u.box === box) ? '' : pounds(pence);
+  const shown = (pence: number | null) => (pence === null ? '' : pounds(pence));
   const lines: [string, string][] = [
     ['Box 1 VAT due on sales', pounds(boxes.vatDueOnSalesPence)],
     ['Box 3 Total VAT due', pounds(boxes.totalVatDuePence)],
     ['Box 4 VAT reclaimed on purchases', pounds(boxes.vatReclaimedPence)],
     [`Box 5 Net VAT ${settles[settlement]}`, pounds(boxes.netVatPence)],
-    ['Box 6 Total value of sales', shown('Box 6', boxes.salesPence)],
-    ['Box 7 Total value of purchases', shown('Box 7', boxes.purchasesPence)],
+    ['Box 6 Total value of sales', shown(boxes.salesPence)],
+    ['Box 7 Total value of purchases', shown(boxes.purchasesPence)],
     ...unprovenBoxes.map((u): [string, string] => [`${u.box} unavailable: ${u.reason}`, '']),
     ...VAT_RETURN_UNAVAILABLE_BOXES.map((box): [string, string] => [`${box} not supplied`, '']),
     ...(schemeBasis === 'current_fallback'

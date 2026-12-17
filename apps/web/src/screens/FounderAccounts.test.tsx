@@ -85,7 +85,11 @@ describe('the founder’s figures for the accountant', () => {
         ...answer('founderSettings', { groups: [] }),
         ...answer(
           'founderVatReturn',
-          { ...quarter, unprovenBoxes: [{ box: 'Box 6', reason: 'a job was paid under two schemes' }] },
+          {
+            ...quarter,
+            boxes: { ...quarter.boxes, salesPence: null },
+            unprovenBoxes: [{ box: 'Box 6', reason: 'a job was paid under two schemes' }],
+          },
           { quarterStart: '2026-04-01' },
         ),
       },
