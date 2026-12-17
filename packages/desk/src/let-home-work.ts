@@ -183,6 +183,9 @@ export async function noteLetHomeWork(
       return true;
     }
     if (!moved && job?.propertyId === file.letHome.propertyId) return false;
+    // A correction takes the job off the home before a quote can be issued from the guess.
+    if (moved && job?.propertyId === file.letHome.propertyId && UNQUOTED_STAGES.has(job.stage))
+      await leaveHome(scope, { jobId, propertyId: file.letHome.propertyId, by: input.by });
     delete file.letHome;
     return true;
   }
@@ -198,7 +201,17 @@ export async function noteLetHomeWork(
   // A postcode they gave themselves for another place stands over the home.
   const saidPostcode = located ? fullPostcodeIn(located.value) : null;
   if (saidPostcode && saidPostcode !== fullPostcodeIn(home.postcode)) return false;
-  await placeAtHome(scope, { jobId, partyId, propertyId: home.propertyId, by: input.by, from: 'let_home' });
+  // The repair is recorded only when they named the home; the only let home taken as a guess is
+  // placed but not recorded, so a correction leaves nothing behind.
+  const named = !!letHomeNamed(saidSoFar(file), [home], false);
+  await placeAtHome(scope, {
+    jobId,
+    partyId,
+    propertyId: home.propertyId,
+    by: input.by,
+    from: 'let_home',
+    verified: named,
+  });
   delete file.letHomeElsewhere;
   file.letHome = { propertyId: home.propertyId, address: addressLine(home.address, home.postcode) };
   if (!located && home.postcode)

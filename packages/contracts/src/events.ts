@@ -2430,6 +2430,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ repair: z.boolean() }),
   },
+  /** A link was found unclear (maybe a repair's) and held: it stays held until the desk checks and renews it. */
+  'quote.link_held': { subject: 'quote_links', version: 1, payload: z.strictObject({}) },
   /** The customer first opened a version of their quote: its price is held until `lockedUntil`. */
   'quote.price_locked': {
     subject: 'quote_price_locks',

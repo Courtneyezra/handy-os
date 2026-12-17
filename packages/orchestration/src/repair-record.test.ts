@@ -908,6 +908,31 @@ describe('a link made before links were checked', () => {
     // A quote sent again is no check either: the hold stays.
     expect((await as(a, (scope) => createQuoteLink(scope, { quoteId, by: BY }))).token).toBe(routine.token);
     expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(true);
+    // Intent: the captain's choice to keep a recorded hold until the desk verifies and replaces the
+    // link. The payer holding the home again does not release the unchecked token.
+    await as(a, async (scope) => {
+      const [job] = await scope.tx
+        .select({ customer: schema.jobs.customerPartyId })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, repair.jobId)));
+      await scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: job!.customer })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.landlord_recorded',
+        actor: BY,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:payer-back`,
+      });
+    });
+    expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(true);
     // Checking it on the desk's word replaces the token, so a copy sent earlier opens nothing.
     const reissued = await as(a, (scope) =>
       reissueHeldLink(scope, { jobId: repair.jobId, repair: true, by: BY }),
@@ -963,19 +988,22 @@ describe('which jobs are repairs', () => {
   // Chosen at review: only an unclear first link, on a job from before intake recorded repairs, waits for the desk.
   it.each([
     ['from before intake recorded repairs', new Date('2026-06-01T00:00:00Z'), true],
-    ['made since', new Date('2026-12-16T00:00:00Z'), false],
-  ])('a landlord’s job with no tenant at another’s home, %s, has its first link held: %s', async (_name, createdAt, held) => {
-    const job = await aRepair(a);
-    await unset(job.jobId, { tenantPartyId: null, propertyId: a.propertyId, createdAt });
-    const link = await as(a, async (scope) => {
-      const drafted = await draftTestQuote(scope, job.jobId, [
-        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
-      ]);
-      return createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY });
-    });
-    expect(link.payerToken === null).toBe(held);
-    expect(await as(a, (scope) => linkNeedsReview(scope, job.jobId))).toBe(held);
-  });
+    ['made since intake recorded repairs', new Date('2099-01-01T00:00:00Z'), false],
+  ])(
+    'a landlord’s job with no tenant at another’s home, %s, has its first link held: %s',
+    async (_name, createdAt, held) => {
+      const job = await aRepair(a);
+      await unset(job.jobId, { tenantPartyId: null, propertyId: a.propertyId, createdAt });
+      const link = await as(a, async (scope) => {
+        const drafted = await draftTestQuote(scope, job.jobId, [
+          { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+        ]);
+        return createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY });
+      });
+      expect(link.payerToken === null).toBe(held);
+      expect(await as(a, (scope) => linkNeedsReview(scope, job.jobId))).toBe(held);
+    },
+  );
 
   it('keeps counting a repair after its home has been handed to another manager', async () => {
     const repair = await aRepair(a);

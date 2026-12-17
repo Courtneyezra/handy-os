@@ -119,6 +119,7 @@ export {
   type InstantPageStart,
   type InstantPageStartReader,
   unsentApprovedVersion,
+  verifiedResendTarget,
   type DeliveredQuote,
   type QuoteMessageComposer,
   type QuoteMessageFacts,

@@ -2484,10 +2484,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   };
 
   /**
- * The gate's deps with the right read again in the send's own transaction. A refusal there stops the
- * send only: a write an earlier transaction of the request committed (the extra-work answer, the
- * booking) has already read the right itself and stands.
- */
+   * The gate's deps with the right read again in the send's own transaction. A refusal there stops the
+   * send only: a write an earlier transaction of the request committed (the extra-work answer, the
+   * booking) has already read the right itself and stands.
+   */
   const sendGuardedBy = (token: string): GateDeps | null =>
     deps.notices
       ? {
@@ -3372,6 +3372,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       }
       const settled = await settleCheckout(scope, {
         ...payment,
+        ...(event.checkoutId ? { checkoutId: event.checkoutId } : {}),
         amountPence: event.amountPence,
         receivedAt: event.occurredAt,
       });

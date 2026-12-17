@@ -155,8 +155,8 @@ export function linkMayActForSend(
 /**
  * A link no one has checked as a repair's, at a home that is not its customer's: made before links
  * were checked, for a landlord-record customer with no tenant, at a home someone else holds; a repair record does
- * not lift the hold. It could be a repair whose home changed hands or an ordinary quote at another's home, and
- * guessing either way is wrong, so it is held, however often the quote is sent, until `reissueHeldLink` checks it on the desk's word and renews its token, or until the payer holds the home again, which releases it.
+ * not lift the hold, and nor does the payer regaining the home once the hold is recorded. It could be a repair whose home changed hands or an ordinary quote at another's home, and
+ * guessing either way is wrong, so it is held, however often the quote is sent, until `reissueHeldLink` checks it on the desk's word and renews its token. A hold once recorded stays until then, whoever holds the home.
  */
 export async function linkNeedsReview(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
@@ -179,7 +179,10 @@ export async function linkNeedsReview(scope: BusinessScope, jobId: string): Prom
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   const holder = job?.managing ?? job?.owner ?? null;
   // A record does not clear the hold: the desk opens one for an unresolved job to own its sign-off.
-  if (!job || job.tenant || !job.landlord || holder === job.customer) return false;
+  const unclear = !!job && !job.tenant && !!job.landlord && holder !== job.customer;
+  // A hold the system has recorded outlives the guess: the payer holding the home again does not
+  // revive the unchecked token, only the desk's check and renewal does.
+  if (!job) return false;
   const [unchecked] = await scope.tx
     .select({ id: schema.quoteLinks.id })
     .from(schema.quoteLinks)
@@ -195,6 +198,9 @@ export async function linkNeedsReview(scope: BusinessScope, jobId: string): Prom
         eq(schema.quoteLinks.businessId, scope.businessId),
         eq(schema.quotes.jobId, jobId),
         sql`not exists (select 1 from events e where e.business_id = ${schema.quoteLinks.businessId} and e.subject_id = ${schema.quoteLinks.id} and e.type = 'quote.link_classified')`,
+        unclear
+          ? sql`true`
+          : sql`exists (select 1 from events e where e.business_id = ${schema.quoteLinks.businessId} and e.subject_id = ${schema.quoteLinks.id} and e.type = 'quote.link_held')`,
       ),
     )
     .limit(1);
@@ -313,7 +319,9 @@ export async function transferHeldBy(
   partyId: string,
 ): Promise<number | null> {
   const record = await repairRecordOf(scope, jobId, 'update');
-  if (!record || record.signOffOwner !== 'payer') return null;
+  // A notice sent before repairs had records belongs to the payer's untransferred sign-off, generation 0.
+  if (!record) return (await payerOf(scope, jobId)) === partyId ? 0 : null;
+  if (record.signOffOwner !== 'payer') return null;
   if ((record.signOffPartyId ?? (await payerOf(scope, jobId))) !== partyId) return null;
   return handOffGeneration(scope, record.id);
 }
@@ -374,10 +382,10 @@ export async function handOffSignOff(
   await repairRecordOf(scope, input.jobId, 'update');
   // The customer's side signs, never the desk: only whoever holds the home now, though the desk's own
   // role would pass `repairAuthority` for any repair.
-  if (
-    (await homeHolderOf(scope, input.jobId)) !== input.toPartyId ||
-    !(await repairAuthority(scope, input.toPartyId, input.jobId, 'sign_off')).allowed
-  )
+  // The new holder's roles and the home are share-locked through the write, so a revocation or a change
+  // of holder still in flight finishes first and a later one waits for this hand-off.
+  const allowed = await repairAuthorityForSend(scope, input.toPartyId, input.jobId, 'sign_off');
+  if ((await homeHolderOf(scope, input.jobId)) !== input.toPartyId || !allowed.allowed)
     throw new SignOffHandOffRefusedError();
   // A job whose link is held cannot be told from an ordinary quote yet: its sign-off stays with the
   // desk until `reissueHeldLink` has checked it.

@@ -22,14 +22,14 @@ import {
   quoteHeldForPerson,
   repairRecordOf,
 } from '@handy-os/desk';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { awaitsRelease } from './review';
 
 const { jobs, quoteLinks, quotePriceLocks, quotes } = schema;
 
 /**
- * Jobs made from this day have their repair recorded where the work is placed at a let home. Set it to
- * the day that change is deployed; a job made before it, with no record, is unclear.
+ * Where no link has been classified yet, jobs made from this day have their repair recorded where the
+ * work is placed at a let home. Once a link is classified, that moment is the boundary instead.
  */
 const REPAIR_INTAKE_RECORDED_FROM = new Date('2026-12-01T00:00:00Z');
 
@@ -97,6 +97,30 @@ async function classifyLink(
   });
 }
 
+/** Records that a link is held, once, so the hold stays until the desk checks and renews the link. */
+async function holdLink(scope: BusinessScope, link: { id: string; jobId: string }, by: Actor): Promise<void> {
+  const [done] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, link.id),
+        eq(schema.events.type, 'quote.link_held'),
+      ),
+    )
+    .limit(1);
+  if (done) return;
+  await appendEvent(scope, {
+    type: 'quote.link_held',
+    actor: by,
+    subjectId: link.id,
+    payload: {},
+    idempotencyKey: `quote.link_held:${link.id}`,
+    jobId: link.jobId,
+  });
+}
+
 /**
  * The link a quote is opened at. A quote has one: asked again, it answers the one it made. The
  * `payerToken` is the token the job's customer may be sent: null while the link is held for review, or
@@ -120,14 +144,15 @@ export async function createQuoteLink(
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.quoteId, quote.id)));
   // A link is checked once, as a repair's or not, when it is made, except the first link of a job
   // that predates intake recording and is still unclear, which is held unchecked (see below). A link made before this check existed is held while `linkNeedsReview` says so,
-  // and is checked and renewed by `reissueHeldLink` on the desk's word; the hold also lifts when the payer holds the home again.
+  // and is checked and renewed by `reissueHeldLink` on the desk's word; a hold the system has recorded stays until then.
   const repair = await isRepairJob(scope, quote.jobId);
   if (repair) await openRepair(scope, quote.jobId, input.by);
   if (held) {
     // A link made before links were checked, whose customer may no longer hold the home, stays held
-    // however often a quote is sent or prepared, until the payer holds the home again or `reissueHeldLink` checks it.
-    if (!(await linkNeedsReview(scope, quote.jobId)))
-      await classifyLink(scope, { id: held.id, jobId: quote.jobId }, repair, input.by);
+    // however often a quote is sent or prepared, until `reissueHeldLink` checks it.
+    if (await linkNeedsReview(scope, quote.jobId))
+      await holdLink(scope, { id: held.id, jobId: quote.jobId }, input.by);
+    else await classifyLink(scope, { id: held.id, jobId: quote.jobId }, repair, input.by);
     return {
       linkId: held.id,
       quoteId: quote.id,
@@ -155,8 +180,9 @@ export async function createQuoteLink(
   // quote. A job from before intake recorded repairs has no such record: its first link is held, like
   // an older one, while it is unclear (a landlord's job with no tenant at a home someone else now
   // holds), and the desk verifies it.
-  if (!((await jobPredatesIntake(scope, quote.jobId)) && (await linkNeedsReview(scope, quote.jobId))))
-    await classifyLink(scope, { id: linkId, jobId: quote.jobId }, repair, input.by);
+  if ((await jobPredatesIntake(scope, quote.jobId)) && (await linkNeedsReview(scope, quote.jobId)))
+    await holdLink(scope, { id: linkId, jobId: quote.jobId }, input.by);
+  else await classifyLink(scope, { id: linkId, jobId: quote.jobId }, repair, input.by);
   return {
     linkId,
     quoteId: quote.id,
@@ -168,15 +194,25 @@ export async function createQuoteLink(
 }
 
 /**
- * Whether the job was made before repairs were recorded at intake (`REPAIR_INTAKE_RECORDED_FROM`),
- * when a repair at a home that has since changed hands cannot be told from an ordinary quote.
+ * Whether the job was made before repairs were recorded at intake, when a repair at a home that has
+ * since changed hands cannot be told from an ordinary quote. Intake started where the business first
+ * classified a link, which this same change introduced; until it has, `REPAIR_INTAKE_RECORDED_FROM`
+ * stands in. A job made before that moment is unclear, so its first link is held.
  */
 async function jobPredatesIntake(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
     .select({ createdAt: jobs.createdAt })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  return !!job && job.createdAt < REPAIR_INTAKE_RECORDED_FROM;
+  if (!job) return false;
+  const [first] = await scope.tx
+    .select({ at: sql<Date | null>`min(${schema.events.recordedAt})` })
+    .from(schema.events)
+    .where(
+      and(eq(schema.events.businessId, scope.businessId), eq(schema.events.type, 'quote.link_classified')),
+    );
+  const from = first?.at ? new Date(first.at) : REPAIR_INTAKE_RECORDED_FROM;
+  return job.createdAt < from;
 }
 
 /** The token when the job's customer may be given it, otherwise null. */

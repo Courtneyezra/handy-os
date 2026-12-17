@@ -122,6 +122,8 @@ import {
   clearCallCardsOnPersonReply,
   raiseCommunicationRecovery,
   blockFinishedNotice,
+  linkIsFor,
+  linkNeedsReview,
   transferHeldBy,
   raiseMessageUnsent,
   repairRecordOf,
@@ -1661,10 +1663,20 @@ async function contactMayDeliver(
     ))
   )
     return false;
+  // A quote's link goes only to the customer it is still for: held for review, or a successor's after
+  // a hand-off, it goes to no one, at the first try or the fallback alike.
+  if (may && plan.jobId && !(await quoteLinkAllowed(scope, plan))) return false;
   // Read again once every lock above is held and the last read is done: a role or home change that
   // committed while those locks were awaited is seen here, so nothing leaves on a stale yes.
   if (may) await assertCurrent?.(scope);
   return may;
+}
+
+async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boolean> {
+  const recorded = await recordedSend(scope, plan.turnId);
+  if (recorded.sender !== 'system.quote' || !plan.jobId) return true;
+  if (await linkNeedsReview(scope, plan.jobId)) return false;
+  return linkIsFor(scope, plan.jobId, plan.partyId);
 }
 
 async function contactMayDeliverLocked(

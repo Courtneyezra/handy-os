@@ -471,6 +471,8 @@ const byPayment = async (scope: BusinessScope, provider: string, providerReferen
 export interface CheckoutPayment {
   provider: string;
   providerReference: string;
+  /** The checkout a late saved-card success names, when its reference was never recorded. */
+  checkoutId?: string;
   amountPence: number;
   receivedAt: Date;
   by: Actor;
@@ -586,7 +588,25 @@ export async function settleCheckout(
   scope: BusinessScope,
   input: CheckoutPayment,
 ): Promise<SettledCheckout | null> {
-  const checkout = await byPayment(scope, input.provider, input.providerReference);
+  let checkout = await byPayment(scope, input.provider, input.providerReference);
+  // A charge the provider accepted but whose answer was lost has no reference on its checkout: the
+  // checkout it names takes the reference now, once, and settles as any payment does.
+  if (!checkout && input.checkoutId) {
+    const [open] = await scope.tx
+      .select({ id: checkouts.id, ref: checkouts.providerReference, status: checkouts.status })
+      .from(checkouts)
+      .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, input.checkoutId)));
+    if (open && open.ref === null && (open.status === 'open' || open.status === 'failed')) {
+      await recordPaymentRequested(scope, {
+        checkoutId: open.id,
+        provider: input.provider,
+        providerReference: input.providerReference,
+        payUrl: '',
+        by: input.by,
+      });
+      checkout = await byPayment(scope, input.provider, input.providerReference);
+    }
+  }
   if (!checkout) return null;
   const about = {
     checkoutId: checkout.id,

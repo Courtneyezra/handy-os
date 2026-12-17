@@ -104,6 +104,7 @@ import {
   reviseHeldPrice,
   QuoteVersionNotFoundError,
   sendQuoteLinkAgain,
+  verifiedResendTarget,
   rotateJobQuoteLinks,
   reissueHeldLink,
   StaleQuoteScopeError,
@@ -321,6 +322,7 @@ export async function resolveDeskException(
   if (open.kind === 'held' && open.reason === SIGN_OFF_HOLD_REASON) {
     if (resolution === 'assigned' && open.jobId) {
       const jobId = open.jobId;
+      const resendFor: { target: { quoteId: string; versionId: string } | null } = { target: null };
       await withBusiness(db, principal, async (scope) => {
         const by = partyActor(principal.partyId);
         if (verifiedAs) {
@@ -338,6 +340,7 @@ export async function resolveDeskException(
               by,
               at: now,
             });
+            resendFor.target = await verifiedResendTarget(scope, jobId);
             return;
           }
           // A repair's sign-off is the desk's until it is handed on, as for any repair whose
@@ -359,6 +362,23 @@ export async function resolveDeskException(
         if (error instanceof SignOffHandOffRefusedError) throw new DeskActionError(400, 'bad_request');
         throw error;
       });
+      // The verified customer is sent the replacement link by the desk's own press, never before it:
+      // a send of the retired link counts for nothing, and the outcome is the replacement's.
+      const resend = resendFor.target;
+      if (resend && delivery) {
+        const sent = await sendQuoteLinkAgain(db, principal, {
+          providers: delivery.providers,
+          publicSiteOrigin: delivery.publicSiteOrigin,
+          now: delivery.now?.() ?? now,
+          quoteId: resend.quoteId,
+          versionId: resend.versionId,
+          jobId: open.jobId,
+          ...(delivery.compose ? { compose: delivery.compose } : {}),
+          pageStart: instantPageWhen,
+        });
+        if (sent.outcome !== 'sent' && sent.outcome !== 'retry')
+          throw new DeskActionError(502, 'send_failed');
+      }
       return { id: exceptionId, outcome: 'resolved' };
     }
     const held =

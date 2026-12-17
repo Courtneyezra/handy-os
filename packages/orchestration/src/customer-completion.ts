@@ -25,7 +25,9 @@ import {
 import { handymanOf, holdForHandyman, isHandymanCompletionFailure } from '@handy-os/comms';
 import {
   holdingExceptions,
+  isRepairJob,
   linkMayActForSend,
+  openRepair,
   openException,
   repairActorOf,
   repairRecordOf,
@@ -75,7 +77,10 @@ async function validateCustomerCompletion(
 } | null> {
   return withBusiness(db, context, async (scope) => {
     // The repair's record before the job row, the order every other caller takes them in.
-    if (input) await repairRecordOf(scope, jobId, 'share');
+    // A repair with no record yet has it opened here, before the job row is locked, so a first open
+    // by issuance or the desk and this sign-off take the record and the job in the same order.
+    if (input && !(await repairRecordOf(scope, jobId, 'share')) && (await isRepairJob(scope, jobId)))
+      await openRepair(scope, jobId, partyActor(input.byPartyId));
     const [job] = await scope.tx
       .select()
       .from(jobs)

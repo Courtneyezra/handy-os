@@ -128,7 +128,14 @@ async function homeOf(
  */
 export async function placeAtHome(
   scope: BusinessScope,
-  input: { jobId: string; partyId: string; propertyId: string; by: Actor; from?: 'let_home' },
+  input: {
+    jobId: string;
+    partyId: string;
+    propertyId: string;
+    by: Actor;
+    from?: 'let_home';
+    verified?: boolean;
+  },
 ): Promise<void> {
   const from = input.from ?? 'tenant_home';
   const { jobs, objectives } = schema;
@@ -150,7 +157,7 @@ export async function placeAtHome(
     jobId: job.id,
   });
   // Placed at a home they let, the work is a repair from here on, whoever holds the home later.
-  if (from === 'let_home') await recordRepairAtIntake(scope, job.id, input.by);
+  if (from === 'let_home' && input.verified !== false) await recordRepairAtIntake(scope, job.id, input.by);
   const [objective] = await scope.tx
     .update(objectives)
     .set({ propertyId: input.propertyId })

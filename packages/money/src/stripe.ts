@@ -91,6 +91,13 @@ function intentPayment(intent: Stripe.PaymentIntent, payUrl = ''): ProviderPayme
  * never taken as not started.
  */
 const PROVIDER_REQUEST_MS = 8_000;
+/**
+ * The most a protected saved-card charge holds the caller, retries and the prior-intent lookup
+ * included. It ends the wait, not the charge: a charge that lands after it is matched to its
+ * checkout by the success notice (`checkoutId`), and the caller treats the outcome as unknown, never as
+ * not started.
+ */
+const CHARGE_TOTAL_MS = 12_000;
 
 /**
  * Card payments: hosted Checkout, and with a publishable key the device wallet (Apple Pay and
@@ -106,7 +113,8 @@ export function createStripePaymentProvider(options: {
   publishableKey?: string;
   client?: Stripe;
 }): PaymentProvider {
-  const stripe = options.client ?? new Stripe(options.secretKey, { maxNetworkRetries: 2, timeout: PROVIDER_REQUEST_MS });
+  const stripe =
+    options.client ?? new Stripe(options.secretKey, { maxNetworkRetries: 2, timeout: PROVIDER_REQUEST_MS });
   const assertBusiness = (businessId: string | undefined) => {
     if (options.businessId && businessId !== options.businessId)
       throw new Error('Stripe credentials belong to another business');
@@ -274,37 +282,54 @@ export function createStripePaymentProvider(options: {
     },
     async charge(request) {
       assertBusiness(request.businessId);
-      const metadata = { businessId: request.businessId, flow: SAVED_CARD_FLOW, ...request.about };
-      const taken = await takenAlready(request.card.customerRef, metadata);
-      if (taken) return chargeResult(taken);
-      try {
-        const intent = await stripe.paymentIntents.create(
-          {
-            amount: amount(request.amountPence),
-            currency: 'gbp',
-            customer: request.card.customerRef,
-            payment_method: request.card.methodRef,
-            allowed_payment_method_types: ['card'],
-            off_session: true,
-            confirm: true,
-            description: request.description,
-            metadata,
-            expand: ['latest_charge'],
-          },
-          { idempotencyKey: `${request.businessId}:${request.idempotencyKey}` },
+      const run = async (): Promise<
+        | ReturnType<typeof chargeResult>
+        | { status: 'declined'; reference: string | null; reason: ReturnType<typeof declineReason> }
+      > => {
+        const metadata = { businessId: request.businessId, flow: SAVED_CARD_FLOW, ...request.about };
+        const taken = await takenAlready(request.card.customerRef, metadata);
+        if (taken) return chargeResult(taken);
+        try {
+          const intent = await stripe.paymentIntents.create(
+            {
+              amount: amount(request.amountPence),
+              currency: 'gbp',
+              customer: request.card.customerRef,
+              payment_method: request.card.methodRef,
+              allowed_payment_method_types: ['card'],
+              off_session: true,
+              confirm: true,
+              description: request.description,
+              metadata,
+              expand: ['latest_charge'],
+            },
+            { idempotencyKey: `${request.businessId}:${request.idempotencyKey}` },
+          );
+          return chargeResult(intent);
+        } catch (error) {
+          if (!(error instanceof Stripe.errors.StripeCardError)) throw error;
+          const intent = error.payment_intent;
+          // A card the bank wants its holder to confirm leaves an intent nobody will finish.
+          if (intent && intent.status !== 'canceled' && intent.status !== 'succeeded')
+            await stripe.paymentIntents.cancel(intent.id);
+          return {
+            status: 'declined',
+            reference: intent?.id ?? null,
+            reason: declineReason({ code: error.code, decline_code: error.decline_code } as never),
+          };
+        }
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('the saved-card charge has no answer yet; it may still be taken')),
+          CHARGE_TOTAL_MS,
         );
-        return chargeResult(intent);
-      } catch (error) {
-        if (!(error instanceof Stripe.errors.StripeCardError)) throw error;
-        const intent = error.payment_intent;
-        // A card the bank wants its holder to confirm leaves an intent nobody will finish.
-        if (intent && intent.status !== 'canceled' && intent.status !== 'succeeded')
-          await stripe.paymentIntents.cancel(intent.id);
-        return {
-          status: 'declined',
-          reference: intent?.id ?? null,
-          reason: declineReason({ code: error.code, decline_code: error.decline_code } as never),
-        };
+      });
+      try {
+        return await Promise.race([run(), deadline]);
+      } finally {
+        clearTimeout(timer);
       }
     },
     async refund(request) {
@@ -615,6 +640,10 @@ export function createStripePaymentProvider(options: {
           id: event.id,
           type: paid ? 'payment.succeeded' : 'payment.expired',
           reference: intent.id,
+          // A saved-card charge whose answer timed out has no recorded reference: its checkout is the identity.
+          ...(paid && intent.metadata.flow === SAVED_CARD_FLOW && intent.metadata.checkoutId
+            ? { checkoutId: intent.metadata.checkoutId }
+            : {}),
           amountPence: amount(taken),
           businessId: intent.metadata.businessId,
           occurredAt: new Date(event.created * 1000),

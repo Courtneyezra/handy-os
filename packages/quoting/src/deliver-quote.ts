@@ -109,12 +109,12 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
 import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
 import { createQuoteLink } from './quote-links';
 
-const { jobs } = schema;
+const { jobs, quotes } = schema;
 
 /** The customer page is always under a configured public HTTP(S) origin. */
 export const quoteLink = (token: string, origin: string): string => {
@@ -809,7 +809,13 @@ async function tryQuoteLink(
   slots: number,
   delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
-  if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return 'sent';
+  // A send of an earlier token counts for nothing once the desk has verified and replaced the link:
+  // only a deliberate resend, tied to the replacement, goes out.
+  if (
+    (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) &&
+    !(input.again && (await withBusiness(db, context, (scope) => linkWasReissued(scope, input.quoteId))))
+  )
+    return 'sent';
   const prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
       .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
@@ -1192,6 +1198,45 @@ export async function requeueQuoteFollowUps(
     .limit(1);
   if (!standing || !(await quoteLinkWasSent(scope, standing.id))) return;
   await queueQuoteFollowUps(scope, { ...input, versionId: standing.id }, now);
+}
+
+/** Whether the desk has replaced this quote's held link after checking the job. */
+async function linkWasReissued(scope: BusinessScope, quoteId: string): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .innerJoin(
+      schema.quoteLinks,
+      and(
+        eq(schema.quoteLinks.businessId, schema.events.businessId),
+        eq(schema.quoteLinks.id, schema.events.subjectId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.quoteLinks.quoteId, quoteId),
+        eq(schema.events.type, 'quote.link_rotated'),
+        sql`${schema.events.idempotencyKey} like '%:reissued'`,
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/** The approved version a verified job's replacement link is sent for: the one not yet sent, else the last sent. */
+export async function verifiedResendTarget(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ quoteId: string; versionId: string } | null> {
+  const unsent = await unsentApprovedVersion(scope, jobId);
+  if (unsent) return unsent;
+  const [quote] = await scope.tx
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
+  const sent = quote ? await lastSentQuote(scope, quote.id) : null;
+  return sent ? { quoteId: sent.quoteId, versionId: sent.id } : null;
 }
 
 /** Delivery truth for the current quote version, read through the outbound gate's own record. */
