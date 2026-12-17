@@ -303,9 +303,11 @@ export async function noteLetHomeWork(
     // Matched among all their let homes, so a street or postcode two homes share confirms neither.
     const letHomes = await letHomesOf(scope, partyId);
     const suggested = letHomes.find((h) => h.propertyId === job.propertyId);
-    const said = letHomeNamed(placeWords, letHomes, false);
     if (!suggested) return false;
     const placeText = wordsOf(placeWords).join(' ');
+    // A home mentioned only to be ruled out ("my own house, not the Sample Close one") confirms
+    // nothing, so it never moves the job there either.
+    const said = SETS_ASIDE.test(placeText) ? null : letHomeNamed(placeWords, letHomes, false);
     // They said it is their own place, or named another let home: the suggestion gives way.
     if (said && said.propertyId !== suggested.propertyId) {
       await moveJobTo(scope, { jobId, partyId, from: suggested.propertyId, to: said, by: input.by });
@@ -316,7 +318,7 @@ export async function noteLetHomeWork(
       return true;
     }
     // The home named only to set it aside ("not the Elm Road flat, my own house") confirms nothing.
-    if (ELSEWHERE.test(placeText) && (!said || SETS_ASIDE.test(placeText))) {
+    if (ELSEWHERE.test(placeText) && !said) {
       await leaveHome(scope, { jobId, propertyId: suggested.propertyId, by: input.by });
       forgetHomeFact(file);
       delete file.letHome;

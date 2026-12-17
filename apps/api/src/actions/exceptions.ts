@@ -118,12 +118,11 @@ import {
  * its latest rotation names that card and that classification. A later rotation by anyone else, or a
  * recovery on another card, does not count.
  */
-async function replacedBy(
+async function latestRecoveryOf(
   scope: BusinessScope,
   jobId: string,
   quoteId: string,
-  recovery: string,
-): Promise<boolean> {
+): Promise<string | undefined> {
   const [row] = await scope.tx
     .select({ payload: schema.events.payload })
     .from(schema.events)
@@ -144,7 +143,29 @@ async function replacedBy(
     )
     .orderBy(desc(schema.events.seq))
     .limit(1);
-  return (row?.payload as { recovery?: string } | undefined)?.recovery === recovery;
+  return (row?.payload as { recovery?: string } | undefined)?.recovery;
+}
+
+async function replacedBy(
+  scope: BusinessScope,
+  jobId: string,
+  quoteId: string,
+  recovery: string,
+): Promise<boolean> {
+  return (await latestRecoveryOf(scope, jobId, quoteId)) === recovery;
+}
+
+/**
+ * Whether this card's own recovery replaced the quote's link and the replacement has not yet gone to
+ * the person it was for. The hand-off may already stand then, so the card is not a stale hold to be
+ * cleared: only the matching confirmed send closes it.
+ */
+async function replacementUnsent(scope: BusinessScope, jobId: string, holdId: string): Promise<boolean> {
+  const target = await verifiedResendTarget(scope, jobId);
+  if (!target) return false;
+  if (!(await latestRecoveryOf(scope, jobId, target.quoteId))?.startsWith(`${holdId}:`)) return false;
+  const intended = (await repairRecordOf(scope, jobId))?.signOffPartyId ?? (await payerOf(scope, jobId));
+  return !intended || !(await quoteLinkSentTo(scope, target.versionId, intended));
 }
 
 /** A refusal the route turns into a status. Anything else is a fault. */
@@ -481,8 +502,9 @@ export async function resolveDeskException(
         // The card closes only on this confirmed send, which counts only the replacement's own
         // delivery, and only if it is still the card that was pressed.
         await withBusiness(db, principal, async (scope) => {
-          // The repair's record first, the order a rotation takes it in, so the checks below read a
-          // link no rotation can replace before the card closes.
+          // Locks the repair's record when the job has one, the order a repair's rotation takes it in.
+          // An ordinary job has no record to lock, so there the checks below read the link as it
+          // stands and the pressed-row guard on the close is what keeps a later hold from closing.
           await repairRecordOf(scope, jobId, 'update');
           // The accepted send must be this press's own replacement, still current, to the person the
           // recovery was for (the named holder, else the payer), not any earlier success on the version.
@@ -507,7 +529,12 @@ export async function resolveDeskException(
     const held =
       resolution === 'cleared' &&
       !!open.jobId &&
-      (await withBusiness(db, principal, (scope) => signOffHeld(scope, open.jobId!)));
+      (await withBusiness(db, principal, async (scope) => {
+        await repairRecordOf(scope, open.jobId!, 'update');
+        return (
+          (await signOffHeld(scope, open.jobId!)) && !(await replacementUnsent(scope, open.jobId!, open.id))
+        );
+      }));
     if (!held) throw new DeskActionError(400, 'bad_request');
   }
   if (open.kind === 'held' && open.context.recovery) {
@@ -711,9 +738,16 @@ export async function resolveDeskException(
       (await refundOutstandingOnJob(scope, { jobId: open.jobId, on: open.id }))
     )
       throw new DeskActionError(400, 'bad_request');
+    const signOffHold = open.kind === 'held' && open.reason === SIGN_OFF_HOLD_REASON && !!open.jobId;
+    // The same hold is read again under the repair's lock: a recovery press that committed since
+    // leaves a replacement still to be sent, and only its matching send closes the card.
+    if (signOffHold) {
+      await repairRecordOf(scope, open.jobId!, 'update');
+      if (await replacementUnsent(scope, open.jobId!, open.id)) throw new DeskActionError(400, 'bad_request');
+    }
     const card = await resolveException(scope, {
       key: exceptionId,
-      ...(open.kind === 'complaint' || open.kind === 'refund' ? { id: open.id } : {}),
+      ...(open.kind === 'complaint' || open.kind === 'refund' || signOffHold ? { id: open.id } : {}),
       resolution,
       by,
       at: now,

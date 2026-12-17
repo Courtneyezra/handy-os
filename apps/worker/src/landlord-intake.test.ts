@@ -756,6 +756,41 @@ describe('work a landlord asks for', () => {
     expect(await withBusiness(t.db, first, (scope) => repairRecordOf(scope, said.stored.jobId!))).toBeNull();
   });
 
+  // Intent: signed L6 and the captain's verified-intake choice: another let home named only to be ruled
+  // out ("my own house, not the Sample Close one") neither confirms the suggestion nor moves the job.
+  it('already carrying a suggested home does not move to another let home named only to set it aside', async () => {
+    const phone = '+447700900699';
+    const landlord = await aLandlord(first, phone, '154 Test Road, Beeston, NG9 2AB', 'Sam');
+    await withBusiness(t.db, first, (scope) =>
+      addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '20 Sample Close, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900949' }],
+      }),
+    );
+    const [suggested] = (await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId))).filter(
+      (h) => h.postcode === 'NG9 2AB',
+    );
+    const unsaid = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    await withBusiness(t.db, first, (scope) =>
+      placeAtHome(scope, {
+        jobId: unsaid.stored.jobId!,
+        partyId: unsaid.partyId,
+        propertyId: suggested!.propertyId,
+        by,
+        from: 'let_home',
+        verified: false,
+      }),
+    );
+
+    const said = await writesIn(phone, 'It is at my own house, not the Sample Close one', working());
+
+    expect(said.stored.jobId).toBe(unsaid.stored.jobId);
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+    expect(await withBusiness(t.db, first, (scope) => repairRecordOf(scope, said.stored.jobId!))).toBeNull();
+  });
+
   // Intent: the captain's choice that a suggestion is confirmed only by a unique match among their
   // let homes: a street two of them share confirms neither.
   it('already carrying a suggested home is not recorded when what they say fits two of their homes', async () => {
