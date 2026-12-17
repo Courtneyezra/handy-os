@@ -809,8 +809,8 @@ async function tryQuoteLink(
   slots: number,
   delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
-  // A send of an earlier token counts for nothing once the desk has verified and replaced the link:
-  // only a deliberate resend, tied to the replacement, goes out.
+  // A deliberate desk resend after the link was replaced is tried again; send slots are still keyed by
+  // version, so a success recorded for the retired token is not told apart from the replacement's.
   if (
     (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) &&
     !(input.again && (await withBusiness(db, context, (scope) => linkWasReissued(scope, input.quoteId))))

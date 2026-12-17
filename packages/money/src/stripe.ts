@@ -85,17 +85,16 @@ function intentPayment(intent: Stripe.PaymentIntent, payUrl = ''): ProviderPayme
 }
 
 /**
- * One provider request's limit, in milliseconds. A repair's access removal waits behind a payment
- * being started, so the whole start takes at most this three times over, not the SDK's 80 seconds a
- * request. A request that times out has an unknown outcome: it is settled by its idempotency key,
- * never taken as not started.
+ * One provider request's limit, in milliseconds. A request that times out has an unknown outcome:
+ * it is settled by its idempotency key, never taken as not started. Retries and the lookup before a
+ * saved-card charge add requests, so `CHARGE_TOTAL_MS` is what bounds that charge.
  */
 const PROVIDER_REQUEST_MS = 8_000;
 /**
  * The most a protected saved-card charge holds the caller, retries and the prior-intent lookup
- * included. It ends the wait, not the charge: a charge that lands after it is matched to its
- * checkout by the success notice (`checkoutId`), and the caller treats the outcome as unknown, never as
- * not started.
+ * included. It ends the wait, not a charge already submitted: that one is matched to its checkout by
+ * the success notice (`checkoutId`) and the caller treats it as unknown, never as not started. A
+ * charge not yet submitted when the wait ends is never submitted.
  */
 const CHARGE_TOTAL_MS = 12_000;
 
@@ -282,6 +281,7 @@ export function createStripePaymentProvider(options: {
     },
     async charge(request) {
       assertBusiness(request.businessId);
+      let expired = false;
       const run = async (): Promise<
         | ReturnType<typeof chargeResult>
         | { status: 'declined'; reference: string | null; reason: ReturnType<typeof declineReason> }
@@ -289,6 +289,7 @@ export function createStripePaymentProvider(options: {
         const metadata = { businessId: request.businessId, flow: SAVED_CARD_FLOW, ...request.about };
         const taken = await takenAlready(request.card.customerRef, metadata);
         if (taken) return chargeResult(taken);
+        if (expired) throw new Error('the saved-card charge was not started: its wait ended first');
         try {
           const intent = await stripe.paymentIntents.create(
             {
@@ -321,10 +322,10 @@ export function createStripePaymentProvider(options: {
       };
       let timer: ReturnType<typeof setTimeout> | undefined;
       const deadline = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error('the saved-card charge has no answer yet; it may still be taken')),
-          CHARGE_TOTAL_MS,
-        );
+        timer = setTimeout(() => {
+          expired = true;
+          reject(new Error('the saved-card charge has no answer yet; it may still be taken'));
+        }, CHARGE_TOTAL_MS);
       });
       try {
         return await Promise.race([run(), deadline]);

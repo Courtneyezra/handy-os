@@ -12,6 +12,7 @@ import { and, eq } from 'drizzle-orm';
 import { customerVisibleFacts, recordFact, type CaseFile } from './case-file';
 import { provesLandlord, NOT_LANDLORDS } from './landlord-home';
 import { fullPostcodeIn } from './lexicon';
+import { recordRepairAtIntake } from './repair-record';
 import { leaveHome, placeAtHome } from './tenant-home';
 
 /** The `field` of the location fact a landlord's let home gives a conversation. */
@@ -182,7 +183,12 @@ export async function noteLetHomeWork(
       file.letHomeElsewhere = true;
       return true;
     }
-    if (!moved && job?.propertyId === file.letHome.propertyId) return false;
+    if (!moved && job?.propertyId === file.letHome.propertyId) {
+      // A home first guessed and now named by the customer is verified: the repair is recorded then.
+      if (home && letHomeNamed(saidSoFar(file), [home], false))
+        await recordRepairAtIntake(scope, jobId, input.by);
+      return false;
+    }
     // A correction takes the job off the home before a quote can be issued from the guess.
     if (moved && job?.propertyId === file.letHome.propertyId && UNQUOTED_STAGES.has(job.stage))
       await leaveHome(scope, { jobId, propertyId: file.letHome.propertyId, by: input.by });

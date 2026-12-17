@@ -1663,8 +1663,8 @@ async function contactMayDeliver(
     ))
   )
     return false;
-  // A quote's link goes only to the customer it is still for: held for review, or a successor's after
-  // a hand-off, it goes to no one, at the first try or the fallback alike.
+  // A send by the quote sender goes only while its job's link is not held and is still the recipient's,
+  // at the first try or the fallback alike. Other senders that carry a quote link are not covered.
   if (may && plan.jobId && !(await quoteLinkAllowed(scope, plan))) return false;
   // Read again once every lock above is held and the last read is done: a role or home change that
   // committed while those locks were awaited is seen here, so nothing leaves on a stale yes.

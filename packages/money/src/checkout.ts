@@ -596,14 +596,22 @@ export async function settleCheckout(
       .select({ id: checkouts.id, ref: checkouts.providerReference, status: checkouts.status })
       .from(checkouts)
       .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, input.checkoutId)));
-    if (open && open.ref === null && (open.status === 'open' || open.status === 'failed')) {
-      await recordPaymentRequested(scope, {
-        checkoutId: open.id,
-        provider: input.provider,
-        providerReference: input.providerReference,
-        payUrl: '',
-        by: input.by,
-      });
+    if (open && open.ref === null) {
+      if (open.status === 'open' || open.status === 'failed')
+        await recordPaymentRequested(scope, {
+          checkoutId: open.id,
+          provider: input.provider,
+          providerReference: input.providerReference,
+          payUrl: '',
+          by: input.by,
+        });
+      else
+        // A checkout that has closed or been replaced is not reopened and no payment is cancelled: the
+        // verified receipt takes the reference and settles through the unallocated rules below.
+        await scope.tx
+          .update(checkouts)
+          .set({ provider: input.provider, providerReference: input.providerReference, payUrl: '' })
+          .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, open.id)));
       checkout = await byPayment(scope, input.provider, input.providerReference);
     }
   }
