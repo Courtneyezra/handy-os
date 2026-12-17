@@ -23,6 +23,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { addHome, addLandlord, addTenant, assignRole, repairAuthority, revokeRole } from '@handy-os/identity';
+import { quoteLinkPath } from '@handy-os/contracts';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -1148,7 +1149,7 @@ describe('what a retained link may carry and what a record covers', () => {
           sender: 'desk.human_reply',
           approver: `party:${a.parties.operator}` as const,
           toPartyId: repair.managerId,
-          body: `Your quote: https://app.example.invalid/quote/${token}`,
+          body: `Your quote: https://app.example.invalid${quoteLinkPath(token)}`,
           idempotencyKey: `test:${randomUUID()}`,
         },
         { providers, now: () => new Date('2026-12-18T10:00:00Z') },

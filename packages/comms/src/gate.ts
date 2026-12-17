@@ -1702,10 +1702,15 @@ async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boole
       .from(quoteLinks)
       .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
       .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.token, token)));
-    // With no job of its own a message may carry other business-tagged credentials (a landlord's
-    // page link): only a token that is a quote link is judged then.
     if (!link) {
-      if (plan.jobId) return false;
+      // A token no quote has any more is a replaced link, which stops. With no job of its own a
+      // message may carry other business-tagged credentials (a landlord's page link), so there only
+      // a token placed as a quote link is a replaced one.
+      const asQuoteLink =
+        [quoteLinkPath(''), quotePagePath('')].some((path) => carriedText.includes(`${path}${token}`)) ||
+        (templateLinksToAQuote(plan.template) &&
+          Object.values(plan.template?.variables ?? {}).some((value) => value.includes(token)));
+      if (plan.jobId || asQuoteLink) return false;
       continue;
     }
     if (plan.jobId && link.jobId !== plan.jobId) return false;
