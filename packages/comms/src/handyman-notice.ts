@@ -321,10 +321,10 @@ export async function recordedPayChange(
 
 const PAY_CHANGE_WAIT_MS = 30 * 60 * 1000;
 
-/** Whether the notice's extra work was accepted a short while ago with no pay change recorded for it. */
-async function payChangePending(
+/** Whether the notice's extra work was accepted a short while ago and his agreement has not reached its version yet. After the wait the notice goes without a figure, never with a made-up zero. */
+export async function payChangePending(
   scope: BusinessScope,
-  notice: Pick<HandymanNotice, 'jobId' | 'subjectId'>,
+  notice: Pick<HandymanNotice, 'jobId' | 'contractorPartyId' | 'subjectId'>,
   now: Date,
 ): Promise<boolean> {
   if (!notice.subjectId) return false;
@@ -343,7 +343,21 @@ async function payChangePending(
         eq(schema.events.idempotencyKey, `quote.version_accepted:${extra.versionId}`),
       ),
     );
-  return Boolean(accepted) && now.getTime() - accepted!.at.getTime() < PAY_CHANGE_WAIT_MS;
+  if (!accepted || now.getTime() - accepted.at.getTime() >= PAY_CHANGE_WAIT_MS) return false;
+  // His newest agreement already stands on that version: the acceptance changed no figure, a recorded zero.
+  const [reconciled] = await scope.tx
+    .select({ id: schema.agreedPay.id })
+    .from(schema.agreedPay)
+    .where(
+      and(
+        eq(schema.agreedPay.businessId, scope.businessId),
+        eq(schema.agreedPay.jobId, notice.jobId),
+        eq(schema.agreedPay.contractorPartyId, notice.contractorPartyId),
+        eq(schema.agreedPay.quoteVersionId, extra.versionId),
+      ),
+    )
+    .limit(1);
+  return !reconciled;
 }
 
 /** Whether the notice's handyman leads its job. */
