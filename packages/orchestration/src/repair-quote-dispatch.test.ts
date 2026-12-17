@@ -125,7 +125,6 @@ async function aRepair(): Promise<Repair> {
   });
 }
 
-
 /** How many sessions are waiting on a lock while running the revocation's update of a role row. */
 async function roleUpdateWaiters(): Promise<number> {
   const [row] = await pg.admin<{ n: number }>(

@@ -622,7 +622,9 @@ describe('work a landlord asks for', () => {
         verified: false,
       }),
     );
-    expect(await withBusiness(t.db, first, (scope) => repairRecordOf(scope, unsaid.stored.jobId!))).toBeNull();
+    expect(
+      await withBusiness(t.db, first, (scope) => repairRecordOf(scope, unsaid.stored.jobId!)),
+    ).toBeNull();
 
     const named = await writesIn(phone, 'It is the one at Sample Close', working());
     expect(
@@ -657,9 +659,7 @@ describe('work a landlord asks for', () => {
 
     const named = await writesIn(phone, 'It is the one on Test Road', working());
 
-    expect(
-      await withBusiness(t.db, first, (scope) => repairRecordOf(scope, named.stored.jobId!)),
-    ).toBeNull();
+    expect(await withBusiness(t.db, first, (scope) => repairRecordOf(scope, named.stored.jobId!))).toBeNull();
   });
 
   it('is no longer told of as at that home once its job has been moved elsewhere', async () => {
