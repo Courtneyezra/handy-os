@@ -801,6 +801,17 @@ describe('the strategy order for a booking at once', () => {
     expect(ordered.map((p) => p.slot)).toEqual(['pm', 'am']);
   });
 
+  it('puts a place nobody can take after a later one a handyman can, under Soonest', async () => {
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    await strategy('soonest');
+    const offered = [
+      { day: THURSDAY, slot: 'am' as const, minutes: 540 },
+      { day: '2026-11-18', slot: 'pm' as const, minutes: 60 },
+    ];
+    const ordered = await inBusiness((scope) => orderPlacesByStrategy(scope, jobId, offered, NOW));
+    expect(ordered.map((p) => p.day)).toEqual(['2026-11-18', THURSDAY]);
+  });
+
   it('keeps whom each offered day was priced for when a stored version is read back', () => {
     const stored = {
       tiers: [

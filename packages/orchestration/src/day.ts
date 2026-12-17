@@ -792,7 +792,7 @@ export async function packedPlaceOrder<P extends { day: string; slot?: string; m
   };
   const halves = (place: P): 'am' | 'pm' | undefined =>
     place.slot === 'am' || place.slot === 'pm' ? place.slot : undefined;
-  let weighed: Array<PackerPlace & { place: P }>;
+  let weighed: Array<PackerPlace & { place: P; feasible: boolean }>;
   if (places.every((place) => !halves(place) && place.minutes === undefined)) {
     const days = places.map((place) => place.day).sort();
     const fits = await packerFits(scope, jobId, partyIds, now, {
@@ -803,12 +803,13 @@ export async function packedPlaceOrder<P extends { day: string; slot?: string; m
     });
     weighed = places.map((place) => {
       const here = [...fits.values()].flatMap((fit) => fit.places.filter((p) => p.day === place.day));
-      return { ...(bestPlace(here, strategy) ?? NONE), day: place.day, place };
+      const best = bestPlace(here, strategy);
+      return { ...(best ?? NONE), day: place.day, place, feasible: best !== null };
     });
   } else {
     // Each half and length of a day is its own place: a half that cannot take the work is last, whatever
     // the other half of that day scores.
-    const cache = new Map<string, PackerPlace>();
+    const cache = new Map<string, PackerPlace & { feasible: boolean }>();
     weighed = [];
     for (const place of places) {
       const key = `${place.day}|${halves(place) ?? ''}|${place.minutes ?? ''}`;
@@ -821,12 +822,19 @@ export async function packedPlaceOrder<P extends { day: string; slot?: string; m
           strategy,
         });
         const here = [...fits.values()].flatMap((fit) => fit.places);
-        cache.set(key, { ...(bestPlace(here, strategy) ?? NONE), day: place.day });
+        const best = bestPlace(here, strategy);
+        cache.set(key, { ...(best ?? NONE), day: place.day, feasible: best !== null });
       }
       weighed.push({ ...cache.get(key)!, place });
     }
   }
-  return placeOrder(weighed, strategy).map((item) => item.place);
+  // A place nobody can take is last under every strategy: Soonest would otherwise sort its early day
+  // ahead of a later place a handyman can really take.
+  const ordered = placeOrder(
+    weighed.filter((item) => item.feasible),
+    strategy,
+  );
+  return [...ordered, ...weighed.filter((item) => !item.feasible)].map((item) => item.place);
 }
 
 /** The handymen among `partyIds` offered no job at all since `since`: the floor puts them first. */
