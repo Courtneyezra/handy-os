@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { scrubProperties } from './analytics';
+import { describe, expect, it, vi } from 'vitest';
+import { scrubProperties, trackPortal } from './analytics';
 import { pageNameOf } from './page-name';
 
 // HAO-203: PostHog events carry page names only, never ids or a quote's token.
@@ -47,5 +47,18 @@ describe('scrubProperties', () => {
   });
   it('drops an address it cannot read', () => {
     expect(scrubProperties({ $referrer: 'not a url', $browser: 'Safari' })).toEqual({ $browser: 'Safari' });
+  });
+});
+
+// Counting joins and visits is for the live app only: no key in the build, no event.
+describe('trackPortal', () => {
+  it('sends nothing where the build holds no PostHog key', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    expect(import.meta.env.VITE_POSTHOG_KEY).toBeFalsy();
+    expect(trackPortal('portal_joined')).toBeUndefined();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+  it('names a homeowner’s private link without its token', () => {
+    expect(pageNameOf(`/landlord/${'A'.repeat(44)}`)).toBe('/landlord/:token');
   });
 });

@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+/**
+ * The booked page's two asks of a paid homeowner. Intent: the approved homeowner-portal plan: one tap
+ * keeps the job in Your homes, and "Getting in and parking" is asked after booking and saved to the home
+ * file. The client is the contract's calls, answered by hand; no session, no network.
+ */
+import '@testing-library/jest-dom/vitest';
+import '../test/dom';
+import type { QuotePageView } from '@handy-os/contracts';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { QuoteFailure, type QuoteClient } from './api';
+import { GettingIn, KeepJob } from './Keep';
+
+afterEach(cleanup);
+
+/** Only what these two cards read of the page. */
+const booked = (extra: Partial<QuotePageView> = {}) =>
+  ({ state: 'accepted', handymanName: 'Sam', ...extra }) as unknown as QuotePageView;
+const asClient = (client: Partial<QuoteClient>) => client as QuoteClient;
+
+describe('keeping the job', () => {
+  it('offers the tap on a paid job and says so once it is kept', async () => {
+    const keepInPortal = vi.fn().mockResolvedValue(booked({ portal: { state: 'kept' } }));
+    render(<KeepJob view={booked({ portal: { state: 'offer' } })} client={asClient({ keepInPortal })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Keep this job' }));
+    expect(await screen.findByRole('heading', { name: 'Kept in Your homes' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/private link/);
+    expect(keepInPortal).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows nothing where the page offers nothing, and a problem where the tap fails', async () => {
+    const { container, rerender } = render(
+      <KeepJob view={booked()} client={asClient({ keepInPortal: vi.fn() })} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    rerender(
+      <KeepJob
+        view={booked({ portal: { state: 'offer' } })}
+        client={asClient({ keepInPortal: vi.fn().mockRejectedValue(new QuoteFailure(500, 'error')) })}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Keep this job' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not do that just now');
+  });
+});
+
+describe('getting in and parking', () => {
+  it('saves what the customer writes and then shows it with a way to change it', async () => {
+    const saved = booked({ access: { accessNotes: 'Side gate is open', parkingNotes: null } });
+    const access = vi.fn().mockResolvedValue(saved);
+    const empty = booked({ access: { accessNotes: null, parkingNotes: null } });
+    // The page re-reads the quote when a save is reported, as it does in use.
+    function Page() {
+      const [view, setView] = useState(empty);
+      return <GettingIn view={view} client={asClient({ access })} onSaved={() => setView(saved)} />;
+    }
+    render(<Page />);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: /Getting in/ }), 'Side gate is open');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(access).toHaveBeenCalledWith({ accessNotes: 'Side gate is open', parkingNotes: '' });
+    expect(await screen.findByText('Side gate is open')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument();
+  });
+
+  it('is not shown where the office wrote the home’s words', () => {
+    const { container } = render(<GettingIn view={booked()} client={asClient({ access: vi.fn() })} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
