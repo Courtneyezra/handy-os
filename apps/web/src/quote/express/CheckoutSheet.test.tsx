@@ -340,8 +340,40 @@ describe('no press does nothing', () => {
     expect(reported(api, 'book_blocked')).toEqual([]);
   });
 
-  // Plan (HAO-454): with Priority on evenings alone, the sheet asks for an evening before the tick it cannot yet show.
-  it('where only Priority is free and only in the evening, asks for an evening before the tick, then books it', async () => {
+  // Intent: HAO-1285, the wallet pays the priced sole Priority visit straight from Book, with no row tap.
+  it('pays a sole Priority visit by wallet straight from Book, named and priced on the bar', async () => {
+    const only = sheetView({
+      dates: [],
+      quote: {
+        ...EXPRESS_VIEW.quote!,
+        dateTiers: EXPRESS_VIEW.quote!.dateTiers.filter((t) => t.tier === 'priority'),
+      },
+    });
+    const wallet = fakeWallet('apple');
+    const { api } = show(only, { wallet, card: fakeCard() });
+    await screen.findByRole('heading', { name: 'Hi Priya,' });
+    const book = await within(bar()).findByRole('button', { name: 'Book Priority' });
+    expect(bar().querySelector('.ex-bar-now')!.textContent).toContain('£71');
+    fireEvent.click(book);
+    await screen.findByRole('dialog', { name: 'Book your visit' });
+    await waitFor(() => expect(footerSum()).toContain('£71'));
+    await waitFor(() => expect(wallet.handlers).toBeTruthy());
+    act(() => {
+      wallet.handlers!.onClick('apple');
+    });
+    let approval: unknown;
+    await act(async () => {
+      approval = await wallet.handlers!.onApprove(undefined);
+    });
+    expect(approval).toMatchObject({ kind: 'started' });
+    act(() => wallet.handlers!.onPaid(null));
+    await paidScreen();
+    expect(api.walletCheckouts).toEqual([expect.objectContaining({ tier: 'priority' })]);
+    expect(api.walletCheckouts[0]).not.toHaveProperty('startWithinCancellationPeriod');
+  });
+
+  // Plan (HAO-454): with Priority on evenings alone, the sheet asks for an evening first.
+  it('where only Priority is free and only in the evening, asks for an evening, then books it', async () => {
     const only = sheetView({
       dates: [],
       quote: {
@@ -367,7 +399,6 @@ describe('no press does nothing', () => {
     ).toHaveFocus();
     expect(api.walletCheckouts).toEqual([]);
     await user.click(within(sheet()).getByRole('radio', { name: 'Wed 7 Oct · Evening · 6pm to 9pm · +£20' }));
-    await user.click(tick());
     await user.click(footerButton()!);
     await paidScreen();
     expect(api.walletCheckouts).toEqual([
