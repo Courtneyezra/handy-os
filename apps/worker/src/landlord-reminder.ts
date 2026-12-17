@@ -14,13 +14,13 @@ import {
   type GateDeps,
   sendInSlots,
   slotKey,
+  quoteVersionSendKeys,
 } from '@handy-os/comms';
 import {
   greetingFirstName,
   LANDLORD_EMERGENCY_WORDS,
   LANDLORD_REMINDER_WORDS,
   queueMaxAttempts,
-  quoteLinkSendKeys,
   systemActor,
 } from '@handy-os/contracts';
 import {
@@ -137,7 +137,7 @@ async function reminderDue(
   if (nextSociable(now).getTime() !== now.getTime()) return null;
 
   let anchor: { seq: number; at: Date } | null = null;
-  for (const key of quoteLinkSendKeys(versionId)) {
+  for (const key of await quoteVersionSendKeys(scope, [versionId])) {
     const link = await sendResultOf(scope, key);
     if (link?.outcome !== 'sent') continue;
     const [recorded] = await scope.tx

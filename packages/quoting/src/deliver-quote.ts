@@ -109,10 +109,10 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
 import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
-import { quoteSendIdentity } from './quote-send-identity';
+import { quoteSendIdentities, quoteSendIdentity } from './quote-send-identity';
 import { createQuoteLink } from './quote-links';
 
 const { jobs, quotes } = schema;
@@ -1226,14 +1226,7 @@ export async function quoteLinksWereSent(
   scope: BusinessScope,
   versionIds: readonly string[],
 ): Promise<Set<string>> {
-  const identities = new Map<string, string>();
-  for (const id of versionIds) {
-    const [row] = await scope.tx
-      .select({ quoteId: schema.quoteVersions.quoteId })
-      .from(schema.quoteVersions)
-      .where(and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quoteVersions.id, id)));
-    identities.set(id, row ? await quoteSendIdentity(scope, row.quoteId, id) : id);
-  }
+  const identities = await quoteSendIdentities(scope, versionIds);
   const statuses = await sendStatusesByKey(scope, [...identities.values()].flatMap(quoteLinkSendKeys));
   return new Set(
     versionIds.filter((id) =>

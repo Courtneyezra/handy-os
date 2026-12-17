@@ -1685,7 +1685,9 @@ const QUOTE_TOKEN = /[A-Za-z0-9_-]{38}/g;
  */
 async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boolean> {
   if (!plan.jobId) return true;
-  const carried = [...new Set(plan.body.match(QUOTE_TOKEN) ?? [])].filter((token) => {
+  // A template carries the credential in its variables (a button's path), not in the body shown.
+  const carriedText = [plan.body, ...Object.values(plan.template?.variables ?? {})].join('\n');
+  const carried = [...new Set(carriedText.match(QUOTE_TOKEN) ?? [])].filter((token) => {
     const hex = Buffer.from(token.slice(0, 22), 'base64url').toString('hex');
     const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
     return id === scope.businessId;
@@ -2406,6 +2408,34 @@ export async function sendStatuses(scope: BusinessScope, keys: readonly string[]
   return [...(await sendStatusesByKey(scope, keys)).values()];
 }
 
+/**
+ * Every send key a quote version's link has gone out under: the version's own, and any named after a
+ * replacement link. Readers that ask whether the price reached the customer, however its link was
+ * issued, take these; one that asks about the current link alone reads `quoteSendIdentity`'s keys.
+ */
+export async function quoteVersionSendKeys(
+  scope: BusinessScope,
+  versionIds: readonly string[],
+): Promise<string[]> {
+  const base = versionIds.flatMap((id) => quoteLinkSendKeys(id));
+  if (!versionIds.length) return base;
+  const rows = await scope.tx
+    .select({ key: events.idempotencyKey })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.recorded'),
+        or(
+          ...versionIds.map(
+            (id) => sql`${events.idempotencyKey} like ${recordedKey(`quote.link:${id}`) + '%'}`,
+          ),
+        ),
+      ),
+    );
+  return [...new Set([...base, ...rows.map((row) => row.key.slice(recordedKey('').length))])];
+}
+
 export async function sendStatusesByKey(
   scope: BusinessScope,
   keys: readonly string[],
@@ -3023,7 +3053,7 @@ export async function leadOwnsQuote(scope: BusinessScope, jobId: string): Promis
   if (!versions[0] || !['enquiry', 'scoping', 'chat_scoping', 'quoted'].includes(versions[0].stage))
     return false;
   for (const version of versions) {
-    const statuses = await sendStatuses(scope, quoteLinkSendKeys(version.id));
+    const statuses = await sendStatuses(scope, await quoteVersionSendKeys(scope, [version.id]));
     if (statuses.some((s) => s === 'sent' || s === 'delivered')) return true;
   }
   return false;

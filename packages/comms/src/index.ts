@@ -171,6 +171,7 @@ export {
   sendStatuses,
   sendStatusesByKey,
   sendTurnsByKey,
+  quoteVersionSendKeys,
   undeliveredOf,
   leadOwnsQuote,
   sendResultOf,

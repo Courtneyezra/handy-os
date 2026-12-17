@@ -66,7 +66,6 @@ import {
   type QuoteWaitSettingKey,
   type QuoteWaitSettings,
   type UnsentQuoteState,
-  quoteLinkSendKeys,
 } from '@handy-os/contracts';
 import {
   conversationOf,
@@ -78,6 +77,7 @@ import {
   slotKey,
   type GateDeps,
   type SendResult,
+  quoteVersionSendKeys,
 } from '@handy-os/comms';
 import {
   enqueueJob,
@@ -339,7 +339,10 @@ async function standingWait(
     ...(
       await sendStatusesByKey(
         scope,
-        versions.flatMap(({ id }) => quoteLinkSendKeys(id)),
+        await quoteVersionSendKeys(
+          scope,
+          versions.map(({ id }) => id),
+        ),
       )
     ).values(),
   ];
@@ -543,7 +546,10 @@ export async function raiseQuoteWaitAlert(
 }
 
 export type AvailabilityNoticeResult =
-  | { outcome: 'skipped'; reason: 'not_waiting' | 'already_told' | 'held_for_ben' | 'opted_out' | 'no_site' | 'no_link' }
+  | {
+      outcome: 'skipped';
+      reason: 'not_waiting' | 'already_told' | 'held_for_ben' | 'opted_out' | 'no_site' | 'no_link';
+    }
   | { outcome: 'sent' | 'refused' | 'retry' | 'exhausted' };
 
 /**

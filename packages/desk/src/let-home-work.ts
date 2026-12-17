@@ -214,12 +214,16 @@ export async function noteLetHomeWork(
   // let home confirms it, and only then is the repair recorded for this job.
   if (job?.propertyId && !job.tenantPartyId && job.customerPartyId === partyId) {
     if (!UNQUOTED_STAGES.has(job.stage)) return false;
-    if (!(await knownLandlordOf(scope, partyId)) || !(await provesLandlord(scope, input.turnId))) return false;
+    if (!(await knownLandlordOf(scope, partyId)) || !(await provesLandlord(scope, input.turnId)))
+      return false;
     const suggested = (await letHomesOf(scope, partyId)).find((h) => h.propertyId === job.propertyId);
     if (!suggested || !letHomeNamed(provenWords, [suggested], false)) return false;
     await recordRepairAtIntake(scope, jobId, input.by);
     delete file.letHomeElsewhere;
-    file.letHome = { propertyId: suggested.propertyId, address: addressLine(suggested.address, suggested.postcode) };
+    file.letHome = {
+      propertyId: suggested.propertyId,
+      address: addressLine(suggested.address, suggested.postcode),
+    };
     return true;
   }
   if (!job || job.propertyId || job.tenantPartyId || job.customerPartyId !== partyId) return false;

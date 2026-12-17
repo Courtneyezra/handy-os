@@ -2,10 +2,9 @@
  * Quote links customers have had and not booked, read from the record: what Ben's 8am brief counts
  * and what his home watches. It reads only. Nothing here sends, queues or hands anything over.
  */
-import { sendTurnsByKey } from '@handy-os/comms';
+import { quoteVersionSendKeys, sendTurnsByKey } from '@handy-os/comms';
 import {
   QUOTE_FOLLOW_UP_STEPS,
-  quoteLinkSendKeys,
   type QuoteFollowUpStep,
   type QuoteReach,
   type QuoteStop,
@@ -33,8 +32,9 @@ export interface UnbookedQuote {
 
 /** The first send of a version's link that reached the customer. */
 function firstArrival(versionId: string, tries: Awaited<ReturnType<typeof sendTurnsByKey>>) {
-  const [first] = quoteLinkSendKeys(versionId)
-    .flatMap((key) => tries.get(key) ?? [])
+  const [first] = [...tries]
+    .filter(([key]) => key.startsWith(`quote.link:${versionId}`))
+    .map(([, send]) => send)
     .filter((send) => send.status === 'sent' || send.status === 'delivered')
     .sort((a, b) => a.at.getTime() - b.at.getTime());
   return first;
@@ -45,7 +45,7 @@ export async function quoteFirstArrival(
   scope: BusinessScope,
   versionId: string,
 ): Promise<{ turnId: string; at: Date } | null> {
-  const tries = await sendTurnsByKey(scope, quoteLinkSendKeys(versionId));
+  const tries = await sendTurnsByKey(scope, await quoteVersionSendKeys(scope, [versionId]));
   return firstArrival(versionId, tries) ?? null;
 }
 
@@ -82,7 +82,10 @@ export async function unbookedQuotesSent(
     );
   const tries = await sendTurnsByKey(
     scope,
-    standing.flatMap((quote) => quoteLinkSendKeys(quote.versionId)),
+    await quoteVersionSendKeys(
+      scope,
+      standing.map((quote) => quote.versionId),
+    ),
   );
   const out: UnbookedQuote[] = [];
   for (const quote of standing) {

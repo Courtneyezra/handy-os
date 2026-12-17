@@ -2,15 +2,9 @@
  * A tenant's repair: the days the tenant gave, what the landlord is told with the price, and the
  * reminders to a landlord who has not answered. The tenant is sent none of it.
  */
-import {
-  LANDLORD_REMINDER_STEPS,
-  quoteLinkSendKeys,
-  TenantDays,
-  type Actor,
-  type TenantDay,
-} from '@handy-os/contracts';
+import { LANDLORD_REMINDER_STEPS, TenantDays, type Actor, type TenantDay } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, isTenantsRepair, schema, type BusinessScope } from '@handy-os/db';
-import { sendResultOf } from '@handy-os/comms';
+import { quoteVersionSendKeys, sendResultOf } from '@handy-os/comms';
 import { fullPostcodesIn } from '@handy-os/desk';
 import { addressLine, repairLandlordStands } from '@handy-os/identity';
 import { ukDateWords } from '@handy-os/scheduling';
@@ -186,7 +180,7 @@ export function answersRepairPrice(
 
 /** When a version's price reached its landlord, read from the send itself, or null. */
 async function priceSentAt(scope: BusinessScope, versionId: string): Promise<Date | null> {
-  for (const key of quoteLinkSendKeys(versionId)) {
+  for (const key of await quoteVersionSendKeys(scope, [versionId])) {
     const sent = await sendResultOf(scope, key);
     if (sent?.outcome !== 'sent') continue;
     const [turn] = await scope.tx

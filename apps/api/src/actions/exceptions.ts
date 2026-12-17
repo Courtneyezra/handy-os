@@ -390,8 +390,8 @@ export async function resolveDeskException(
           ...(delivery.compose ? { compose: delivery.compose } : {}),
           pageStart: instantPageWhen,
         });
-        if (sent.outcome !== 'sent' && sent.outcome !== 'retry')
-          throw new DeskActionError(502, 'send_failed');
+        // A send queued for retry has not gone: the hold stays for the desk to press again.
+        if (sent.outcome !== 'sent') throw new DeskActionError(502, 'send_failed');
         if (verifiedAs === 'ordinary')
           await withBusiness(db, principal, (scope) =>
             resolveException(scope, {
