@@ -630,6 +630,38 @@ describe('work a landlord asks for', () => {
     ).not.toBeNull();
   });
 
+  // Intent: the captain's choice that a suggestion is confirmed only by a unique match among their
+  // let homes: a street two of them share confirms neither.
+  it('already carrying a suggested home is not recorded when what they say fits two of their homes', async () => {
+    const phone = '+447700900671';
+    const landlord = await aLandlord(first, phone, '95 Test Road, Beeston, NG9 2AB', 'Sam');
+    const [other] = await withBusiness(t.db, first, async (scope) => [
+      await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '97 Test Road, Beeston, NG9 3CD',
+        tenants: [{ name: 'Alex Example', phone: '+447700900972' }],
+      }),
+    ]);
+    const unsaid = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    await withBusiness(t.db, first, (scope) =>
+      placeAtHome(scope, {
+        jobId: unsaid.stored.jobId!,
+        partyId: unsaid.partyId,
+        propertyId: other!.propertyId,
+        by,
+        from: 'let_home',
+        verified: false,
+      }),
+    );
+
+    const named = await writesIn(phone, 'It is the one on Test Road', working());
+
+    expect(
+      await withBusiness(t.db, first, (scope) => repairRecordOf(scope, named.stored.jobId!)),
+    ).toBeNull();
+  });
+
   it('is no longer told of as at that home once its job has been moved elsewhere', async () => {
     const phone = '+447700900625';
     await aLandlord(first, phone, '78 Test Road, Beeston, NG9 2AB', 'Sam');

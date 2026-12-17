@@ -1687,7 +1687,13 @@ export const EVENT_REGISTRY = {
   /** Ben unticked its sender's spam tag: the desk reads the turn again, as from a customer. */
   'turn.spam_released': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
   /** The job's one repair record was opened; its owner of the sign-off starts as the payer. */
-  'repair.opened': { subject: 'repairs', version: 1, payload: none },
+  'repair.opened': {
+    subject: 'repairs',
+    version: 1,
+    // The home the work was at when the record was opened; a record whose job has since moved to
+    // another home no longer says the work is a repair. Absent on a tenant's repair, which a tenant says.
+    payload: z.strictObject({ propertyId: z.uuid().optional() }),
+  },
   /** Who owes the customer's sign-off moved, and why. */
   'repair.sign_off_owner_changed': {
     subject: 'repairs',

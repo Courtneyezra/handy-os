@@ -1108,3 +1108,154 @@ describe('a message carrying a quote link', () => {
     expect(sentBefore).toBeGreaterThan(before);
   });
 });
+
+describe('what a retained link may carry and what a record covers', () => {
+  const queued = (jobId: string) =>
+    t.admin<{ n: number }>(
+      `select count(*)::int as n from queue.jobs where type = 'landlord.finished_notice' and payload->>'jobId' = $1`,
+      [jobId],
+    );
+
+  // Intent: the captain's choice to check the exact link and recipient at the existing gate for any
+  // plan, including a reply that names no job of its own.
+  it('stops a replaced link in a reply that names no job', async () => {
+    const repair = await aRepair(a);
+    const quoteId = await as(a, async (scope) => {
+      const drafted = await draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      return drafted.quoteId;
+    });
+    const first = await as(a, (scope) => createQuoteLink(scope, { quoteId, by: BY }));
+    await receiveMessage(
+      t.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    const reply = async (token: string) =>
+      sendMessage(
+        t.db,
+        a,
+        {
+          preparedThrough: await as(a, (scope) => customerInputSequence(scope, repair.managerId)),
+          sender: 'desk.human_reply',
+          approver: `party:${a.parties.operator}` as const,
+          toPartyId: repair.managerId,
+          body: `Your quote: https://app.example.invalid/quote/${token}`,
+          idempotencyKey: `test:${randomUUID()}`,
+        },
+        { providers, now: () => new Date('2026-12-18T10:00:00Z') },
+      );
+    await as(a, (scope) => rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'g1', by: BY }));
+    const sent = providers.messaging.sent.length;
+    expect(await reply(first.token)).toMatchObject({ outcome: 'failed' });
+    expect(providers.messaging.sent.length).toBe(sent);
+  });
+
+  // Intent: a replaced token is a new credential whatever replaced it, so its sends are counted afresh.
+  it('names a version’s sends after the link as it stands after any rotation', async () => {
+    const repair = await aRepair(a);
+    const drafted = await as(a, (scope) =>
+      draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]),
+    );
+    await as(a, (scope) => createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY }));
+    expect(await as(a, (scope) => quoteSendIdentity(scope, drafted.quoteId, drafted.versionId))).toBe(
+      drafted.versionId,
+    );
+    await as(a, (scope) => rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'g1', by: BY }));
+    expect(await as(a, (scope) => quoteSendIdentity(scope, drafted.quoteId, drafted.versionId))).toBe(
+      `${drafted.versionId}:r1`,
+    );
+  });
+
+  // Intent: the desk starts no finished-work notice before there is finished work.
+  it('queues no finished-work notice on a hand-off before the work is finished', async () => {
+    const repair = await aRepair(a);
+    await as(a, async (scope) => {
+      await blockFinishedNotice(scope, { jobId: repair.jobId, recipientPartyId: repair.managerId, by: BY });
+      await handOffSignOff(scope, { jobId: repair.jobId, toPartyId: repair.managerId, by: BY });
+    });
+    expect((await queued(repair.jobId))[0]!.n).toBe(0);
+  });
+
+  it('queues it once the work is finished', async () => {
+    const repair = await aRepair(a);
+    await as(a, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, repair.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: BY,
+        subjectId: repair.jobId,
+        payload: { from: 'in_progress', to: 'done' },
+        idempotencyKey: `test:stage:${repair.jobId}`,
+        jobId: repair.jobId,
+      });
+      await blockFinishedNotice(scope, { jobId: repair.jobId, recipientPartyId: repair.managerId, by: BY });
+      await handOffSignOff(scope, { jobId: repair.jobId, toPartyId: repair.managerId, by: BY });
+    });
+    expect((await queued(repair.jobId))[0]!.n).toBe(1);
+  });
+
+  // Intent: signed L6 and the captain's choice to verify the address: a record covers the home it was
+  // opened for, so work moved to another address is not that repair.
+  it('stops covering a job once it is placed at another home', async () => {
+    const repair = await aRepair(a);
+    await as(a, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ tenantPartyId: null })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, repair.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: repair.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:untenanted:${repair.jobId}`,
+        jobId: repair.jobId,
+      });
+      await openRepair(scope, repair.jobId, BY);
+      expect(await isRepairJob(scope, repair.jobId)).toBe(true);
+      const other = await addHome(scope, {
+        ...writing,
+        landlordId: (
+          await scope.tx
+            .select({ id: schema.landlords.id })
+            .from(schema.landlords)
+            .where(
+              and(
+                eq(schema.landlords.businessId, scope.businessId),
+                eq(schema.landlords.partyId, repair.managerId),
+              ),
+            )
+        )[0]!.id,
+        address: `${serial++} Other Road, Beeston, NG9 2AC`,
+        tenants: [],
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId: other.propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, repair.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: repair.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:moved:${repair.jobId}`,
+        jobId: repair.jobId,
+      });
+      expect(await isRepairJob(scope, repair.jobId)).toBe(false);
+    });
+  });
+});

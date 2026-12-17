@@ -145,6 +145,20 @@ async function saidSoFar(scope: BusinessScope, file: CaseFile): Promise<string> 
 }
 
 /**
+ * The proven words that last said where the work is. A newer message that names a place stands over
+ * an older one, so a home mentioned early is never confirmed after the customer corrected it.
+ */
+async function placeWordsSoFar(scope: BusinessScope, file: CaseFile): Promise<string> {
+  let latest = '';
+  for (const turn of file.turns) {
+    if (turn.direction !== 'inbound' || !(await provesLandlord(scope, turn.id))) continue;
+    const words = wordsOf(turn.body);
+    if (fullPostcodeIn(turn.body) || words.some((word) => STREET_TYPES.has(word))) latest = turn.body;
+  }
+  return latest;
+}
+
+/**
  * Bring a landlord's new piece of work in step with the home it is at: the job's property, the
  * postcode on the case, and the home the desk is told of. Their tenant is not put on the job: the
  * landlord scopes and pays, and the tenant is brought in only once it is booked. A
@@ -158,6 +172,7 @@ export async function noteLetHomeWork(
 ): Promise<boolean> {
   const { file, partyId, jobId } = held;
   const provenWords = await saidSoFar(scope, file);
+  const placeWords = await placeWordsSoFar(scope, file);
   const party = file.parties.find((p) => p.personId === partyId);
   if (!party || NOT_LANDLORDS.has(party.role) || file.landlordAccount || !jobId) return false;
   const { jobs } = schema;
@@ -195,7 +210,7 @@ export async function noteLetHomeWork(
       // message from an unverified identifier, never makes a durable repair.
       if (
         home &&
-        letHomeNamed(provenWords, [home], false) &&
+        letHomeNamed(placeWords, [home], false) &&
         UNQUOTED_STAGES.has(job.stage) &&
         job.customerPartyId === partyId &&
         (await knownLandlordOf(scope, partyId)) &&
@@ -216,8 +231,11 @@ export async function noteLetHomeWork(
     if (!UNQUOTED_STAGES.has(job.stage)) return false;
     if (!(await knownLandlordOf(scope, partyId)) || !(await provesLandlord(scope, input.turnId)))
       return false;
-    const suggested = (await letHomesOf(scope, partyId)).find((h) => h.propertyId === job.propertyId);
-    if (!suggested || !letHomeNamed(provenWords, [suggested], false)) return false;
+    // Matched among all their let homes, so a street or postcode two homes share confirms neither.
+    const letHomes = await letHomesOf(scope, partyId);
+    const suggested = letHomes.find((h) => h.propertyId === job.propertyId);
+    const said = letHomeNamed(placeWords, letHomes, false);
+    if (!suggested || said?.propertyId !== suggested.propertyId) return false;
     await recordRepairAtIntake(scope, jobId, input.by);
     delete file.letHomeElsewhere;
     file.letHome = {
@@ -240,7 +258,7 @@ export async function noteLetHomeWork(
   if (saidPostcode && saidPostcode !== fullPostcodeIn(home.postcode)) return false;
   // The repair is recorded only when they named the home; the only let home taken as a guess is
   // placed but not recorded, so a correction leaves nothing behind.
-  const named = !!letHomeNamed(provenWords, [home], false);
+  const named = !!letHomeNamed(placeWords, [home], false);
   await placeAtHome(scope, {
     jobId,
     partyId,

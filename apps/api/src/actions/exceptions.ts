@@ -351,7 +351,18 @@ export async function resolveDeskException(
               });
             return;
           }
-          if (!replaced) throw new SignOffHandOffRefusedError();
+          // Pressed again after a refused send: the link was replaced and the sign-off handed on
+          // then, so only the send is made again.
+          const target = await verifiedResendTarget(scope, jobId);
+          const already =
+            !!target &&
+            (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId &&
+            (await repairRecordOf(scope, jobId))?.signOffOwner === 'payer';
+          if (!replaced && !already) throw new SignOffHandOffRefusedError();
+          if (already && !replaced) {
+            resendFor.target = target;
+            return;
+          }
           // A repair's sign-off is the desk's until it is handed on, as for any repair whose
           // manager lost the right.
           await blockFinishedNotice(scope, {
@@ -363,11 +374,14 @@ export async function resolveDeskException(
         // Named by the desk, else whoever the home's record names to manage it now.
         const toPartyId = signOffPartyId ?? (await homeHolderOf(scope, jobId));
         if (!toPartyId) throw new SignOffHandOffRefusedError();
-        await handOffSignOff(scope, { jobId, toPartyId, by, at: now });
         // A repair with its quote still to go goes to its payer again where the payer holds the home:
-        // the finished-work notice has nothing to carry before there is finished work.
-        if (verifiedAs === 'repair' && toPartyId === (await payerOf(scope, jobId)))
-          resendFor.target = await verifiedResendTarget(scope, jobId);
+        // the card then stays open until that send is confirmed.
+        const pending =
+          verifiedAs === 'repair' && toPartyId === (await payerOf(scope, jobId))
+            ? await verifiedResendTarget(scope, jobId)
+            : null;
+        await handOffSignOff(scope, { jobId, toPartyId, by, at: now, keepHold: !!pending && !!delivery });
+        resendFor.target = pending;
         // The old link names no person and is shared with the one who lost the right: the
         // successor gets a new one, and the old one opens nothing.
         await rotateJobQuoteLinks(scope, { jobId, generation: now.toISOString(), by });
@@ -375,9 +389,11 @@ export async function resolveDeskException(
         if (error instanceof SignOffHandOffRefusedError) throw new DeskActionError(400, 'bad_request');
         throw error;
       });
-      // The verified customer is sent the replacement link by the desk's own press, never before it.
-      // Send keys name the replacement, so only its own delivery counts. A refused send leaves the hold
-      // open for the desk to press again.
+      // The payer is sent the replacement link by the desk's own press, never before it, for an
+      // ordinary job and for a repair whose payer holds the home. A repair handed to someone else is
+      // sent nothing here: their notice is queued once the work is finished. Send keys name the
+      // replacement, so only its own delivery counts; the card stays open until that send is
+      // confirmed, and a refused or queued one leaves it for the desk to press again.
       const resend = resendFor.target;
       if (resend && delivery) {
         const sent = await sendQuoteLinkAgain(db, principal, {
@@ -393,7 +409,8 @@ export async function resolveDeskException(
         // Only on this ordinary branch: a send queued for retry has not gone, so the hold stays for
         // the desk to press again. The repair branch above has already handed sign-off off.
         if (sent.outcome !== 'sent') throw new DeskActionError(502, 'send_failed');
-        if (verifiedAs === 'ordinary')
+        // The card closes only on this confirmed send, the one for the replacement just made.
+        if (verifiedAs)
           await withBusiness(db, principal, (scope) =>
             resolveException(scope, {
               key: signOffHoldKey(jobId),

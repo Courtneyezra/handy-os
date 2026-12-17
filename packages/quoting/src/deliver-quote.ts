@@ -81,6 +81,7 @@ import {
   sendMessage,
   sendResultOf,
   sendStatusesByKey,
+  quoteVersionSendKeys,
   slotKey,
   SMS_SLOT_MAX,
   customerInputSequence,
@@ -1238,6 +1239,17 @@ export async function quoteLinksWereSent(
   );
 }
 
+/**
+ * Whether this version's price ever went to the customer, by any link it has had. A caller asking
+ * whether the customer has been given the price (a wait, a reminder, a routing choice) wants this;
+ * one asking whether the link as it stands now has gone wants `quoteLinkWasSent`.
+ */
+export async function quotePriceWasSent(scope: BusinessScope, versionId: string): Promise<boolean> {
+  const statuses = await sendStatusesByKey(scope, await quoteVersionSendKeys(scope, [versionId]));
+  return [...statuses.values()].some((status) => status === 'sent' || status === 'delivered');
+}
+
+/** The latest approved version whose price went to the customer by any link (`quotePriceWasSent`). */
 export async function lastSentQuote(scope: BusinessScope, quoteId: string) {
   const versions = await scope.tx
     .select({ id: schema.quoteVersions.id })
@@ -1253,7 +1265,7 @@ export async function lastSentQuote(scope: BusinessScope, quoteId: string) {
     )
     .orderBy(desc(schema.quoteVersions.versionNo));
   for (const version of versions)
-    if (await quoteLinkWasSent(scope, version.id)) return loadQuoteVersion(scope, version.id);
+    if (await quotePriceWasSent(scope, version.id)) return loadQuoteVersion(scope, version.id);
   return null;
 }
 

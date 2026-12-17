@@ -125,6 +125,7 @@ import {
   isRepairJob,
   linkIsFor,
   linkNeedsReview,
+  payerOf,
   transferHeldBy,
   raiseMessageUnsent,
   repairRecordOf,
@@ -1667,7 +1668,7 @@ async function contactMayDeliver(
   )
     return false;
   // A message carrying a quote link goes only while that link is current and the recipient's.
-  if (may && plan.jobId && !(await quoteLinkAllowed(scope, plan))) return false;
+  if (may && !(await quoteLinkAllowed(scope, plan))) return false;
   // Read again once every lock above is held and the last read is done: a role or home change that
   // committed while those locks were awaited is seen here, so nothing leaves on a stale yes.
   if (may) await assertCurrent?.(scope);
@@ -1684,7 +1685,6 @@ const QUOTE_TOKEN = /[A-Za-z0-9_-]{38}/g;
  * on a repair must still hold a right over it. A message with no quote link is not in question.
  */
 async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boolean> {
-  if (!plan.jobId) return true;
   // A template carries the credential in its variables (a button's path), not in the body shown.
   const carriedText = [plan.body, ...Object.values(plan.template?.variables ?? {})].join('\n');
   const carried = [...new Set(carriedText.match(QUOTE_TOKEN) ?? [])].filter((token) => {
@@ -1693,20 +1693,40 @@ async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boole
     return id === scope.businessId;
   });
   if (!carried.length) return true;
+  // The jobs the tokens belong to: a plan with no job of its own (a reply on a conversation) is
+  // judged by the job each link names, so a message cannot carry a link past the check by lacking one.
+  const jobIds = new Set<string>();
   for (const token of carried) {
     const [link] = await scope.tx
       .select({ jobId: quotes.jobId })
       .from(quoteLinks)
       .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
       .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.token, token)));
-    if (!link || link.jobId !== plan.jobId) return false;
+    // With no job of its own a message may carry other business-tagged credentials (a landlord's
+    // page link): only a token that is a quote link is judged then.
+    if (!link) {
+      if (plan.jobId) return false;
+      continue;
+    }
+    if (plan.jobId && link.jobId !== plan.jobId) return false;
+    jobIds.add(link.jobId);
   }
-  if (await linkNeedsReview(scope, plan.jobId)) return false;
-  if (!(await linkIsFor(scope, plan.jobId, plan.partyId))) return false;
-  if (!(await isRepairJob(scope, plan.jobId))) return true;
-  for (const action of ['approve', 'sign_off', 'see_evidence'] as const)
-    if ((await repairAuthorityForSend(scope, plan.partyId, plan.jobId, action)).allowed) return true;
-  return false;
+  for (const jobId of [...jobIds].sort()) {
+    // The repair's record is taken before the link is judged, as hand-off and notices take it, so a
+    // transfer committing meanwhile is waited for, not missed.
+    await repairRecordOf(scope, jobId, 'share');
+    if (await linkNeedsReview(scope, jobId)) return false;
+    if (!(await linkIsFor(scope, jobId, plan.partyId))) return false;
+    if (!(await isRepairJob(scope, jobId))) continue;
+    // Before any hand-off the link is the payer's: nobody else is sent it.
+    const record = await repairRecordOf(scope, jobId);
+    if (!record?.signOffPartyId && (await payerOf(scope, jobId)) !== plan.partyId) return false;
+    let allowed = false;
+    for (const action of ['approve', 'sign_off', 'see_evidence'] as const)
+      if ((await repairAuthorityForSend(scope, plan.partyId, jobId, action)).allowed) allowed = true;
+    if (!allowed) return false;
+  }
+  return true;
 }
 
 async function contactMayDeliverLocked(

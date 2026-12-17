@@ -141,7 +141,7 @@ async function reminderDue(
     const link = await sendResultOf(scope, key);
     if (link?.outcome !== 'sent') continue;
     const [recorded] = await scope.tx
-      .select({ seq: events.seq })
+      .select({ seq: events.seq, at: events.occurredAt })
       .from(events)
       .where(
         and(
@@ -150,7 +150,9 @@ async function reminderDue(
           eq(events.type, 'turn.recorded'),
         ),
       );
-    if (recorded) anchor = { seq: recorded.seq, at: new Date(sentAt) };
+    // The latest qualifying send is the anchor, with its own sequence and time: a reply after an
+    // earlier send of the same version is not one after the replacement.
+    if (recorded && (!anchor || recorded.seq > anchor.seq)) anchor = { seq: recorded.seq, at: recorded.at };
   }
   if (!anchor || (await customerWroteAfter(scope, job.landlordId, anchor))) return null;
   const conversation = await conversationOf(scope, job.landlordId);

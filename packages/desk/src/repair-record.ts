@@ -54,11 +54,15 @@ export async function openRepair(scope: BusinessScope, jobId: string, by: Actor)
     .onConflictDoNothing({ target: [repairs.businessId, repairs.jobId] })
     .returning();
   if (!row) return (await repairRecordOf(scope, jobId))!;
+  const [at] = await scope.tx
+    .select({ propertyId: jobs.propertyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   await appendEvent(scope, {
     type: 'repair.opened',
     actor: by,
     subjectId: row.id,
-    payload: {},
+    payload: at?.propertyId ? { propertyId: at.propertyId } : {},
     idempotencyKey: `repair.opened:${row.id}`,
     jobId,
   });
@@ -124,8 +128,23 @@ export async function isRepairJob(scope: BusinessScope, jobId: string): Promise<
     .from(jobs)
     .leftJoin(repairs, and(eq(repairs.businessId, jobs.businessId), eq(repairs.jobId, jobs.id)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  // A job taken off its home (the customer said the work is at their own) is no longer a repair.
-  return !!job && !!(job.tenant || (job.record && job.propertyId));
+  if (!job) return false;
+  if (job.tenant) return true;
+  if (!job.record || !job.propertyId) return false;
+  // The record belongs to the home it was opened for: a job later placed at another address (a
+  // correction, a new projection) is that address's work until it is verified there.
+  const [opened] = await scope.tx
+    .select({ payload: schema.events.payload })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, job.record),
+        eq(schema.events.type, 'repair.opened'),
+      ),
+    );
+  const openedAt = (opened?.payload as { propertyId?: string } | undefined)?.propertyId;
+  return !openedAt || openedAt === job.propertyId;
 }
 
 /** Whether a landlord's or tenant's job stands at a home they let: a tenant's report, or a landlord's home on their record. */
@@ -412,12 +431,12 @@ export class SignOffHandOffRefusedError extends Error {
 /**
  * The desk names the person who may now sign the repair off: whoever holds the home now, the job's
  * payer once their access is restored or a new manager. Never a desk operator. It is refused unless that person may sign off, read now.
- * The finished-work notice is queued to them, and the desk's card closes, only here. The desk never
+ * The finished-work notice is queued to them once the work is finished, and the desk's card closes (unless `keepHold`), only here. The desk never
  * signs on anyone's behalf.
  */
 export async function handOffSignOff(
   scope: BusinessScope,
-  input: { jobId: string; toPartyId: string; by: Actor; at?: Date },
+  input: { jobId: string; toPartyId: string; by: Actor; at?: Date; keepHold?: boolean },
 ): Promise<void> {
   // The repair's record first, before the checks and the link rotation that follows, the order every
   // other caller takes it in; a record that does not exist yet has nothing to lock.
@@ -463,18 +482,26 @@ export async function handOffSignOff(
     idempotencyKey: `repair.sign_off_owner_changed:${record.id}:handed_off:${generation}`,
     jobId: input.jobId,
   });
-  // The notice to the new holder is a fresh one; the earlier try was held back.
-  await enqueueJob(scope, {
-    type: 'landlord.finished_notice',
-    payload: { jobId: input.jobId },
-    dedupeKey: `landlord.finished_notice:${input.jobId}:${generation}`,
-  });
-  await resolveException(scope, {
-    key: signOffHoldKey(input.jobId),
-    resolution: 'assigned',
-    by: input.by,
-    ...(input.at ? { at: input.at } : {}),
-  });
+  // The notice to the new holder is a fresh one; the earlier try was held back. Before the work is
+  // finished there is nothing to tell them: the notice is queued when completion asks for it.
+  const [stage] = await scope.tx
+    .select({ stage: jobs.stage })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  if (stage && ['verifying', 'done', 'closed'].includes(stage.stage))
+    await enqueueJob(scope, {
+      type: 'landlord.finished_notice',
+      payload: { jobId: input.jobId },
+      dedupeKey: `landlord.finished_notice:${input.jobId}:${generation}`,
+    });
+  // The caller sending a replacement link keeps the card open until that send is confirmed.
+  if (!input.keepHold)
+    await resolveException(scope, {
+      key: signOffHoldKey(input.jobId),
+      resolution: 'assigned',
+      by: input.by,
+      ...(input.at ? { at: input.at } : {}),
+    });
 }
 
 /** Whether the desk's card may be closed without a hand-off: the sign-off is held by someone who may give it. */
