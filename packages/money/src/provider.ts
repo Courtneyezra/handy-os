@@ -52,6 +52,8 @@ export interface ProviderPayment {
   succeededAt: Date | null;
   /** What the provider kept as its fee for taking the payment, in pence, once it says so. */
   feePence?: number;
+  /** When the provider booked that fee: the one date every path books it on. */
+  feeAt?: Date;
   /** After this it cannot be paid. Null when it has no end. */
   expiresAt: Date | null;
   /**
@@ -254,10 +256,11 @@ export interface PaymentProvider {
   readWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | null;
   /**
    * The fee the provider kept on the payment a `payment.fee_ready` event is about, with the reference
-   * that payment is recorded under here. Null when the provider has no fee for it yet. A provider
+   * that payment is recorded under here, without a fee while the provider has none for it yet. Null for a
+   * payment this provider does not record under a reference here. A provider
    * without this reads the fee from `getPayment` under the event's own reference.
    */
-  chargeFee?(reference: string): Promise<{ reference: string; feePence: number } | null>;
+  chargeFee?(reference: string): Promise<{ reference: string; feePence?: number; feeAt?: Date } | null>;
   /**
    * Give a customer money back from what the job's payments brought in. Nothing has gone back until
    * its status is `succeeded`; only then is it posted to the ledger.
@@ -282,7 +285,7 @@ export interface FakePaymentProvider extends PaymentProvider {
   /** The customer pays. Refused after the payment's expiry, as a real provider refuses it. */
   settlePayment(reference: string, at: Date): ProviderPayment;
   /** The provider reports the fee it kept on a payment, as Stripe does with the charge. */
-  setFee(reference: string, feePence: number): ProviderPayment;
+  setFee(reference: string, feePence: number, at?: Date): ProviderPayment;
   /** The webhook a real provider posts when the fee on a payment becomes known, after its success. */
   feeWebhookFor(reference: string, secret: string, at?: Date): { rawBody: string; signature: string };
   /** The customer's payment fails. */
@@ -682,8 +685,13 @@ export function createFakePaymentProvider(
       });
       return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
     },
-    setFee: (reference, feePence) => {
-      const next = { ...known(reference), feePence };
+    setFee: (reference, feePence, at) => {
+      const current = known(reference);
+      const next = {
+        ...current,
+        feePence,
+        ...((at ?? current.succeededAt) ? { feeAt: at ?? current.succeededAt! } : {}),
+      };
       payments.set(reference, next);
       return { ...next };
     },

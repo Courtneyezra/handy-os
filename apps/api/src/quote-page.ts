@@ -3010,17 +3010,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ? await payments.chargeFee(event.reference)
           : await payments
               .getPayment(event.reference)
-              .then((p) => (p?.feePence ? { reference: event.reference, feePence: p.feePence } : null));
-        if (!found) return json(200, { ok: true, outcome: 'fee_not_ready' });
+              .then((p) => (p ? { reference: event.reference, ...p } : null));
+        if (!found) return json(200, { ok: true, outcome: 'nothing_to_do' });
+        // A payment of ours whose fee is not there yet, or whose reference is not stored yet, is asked for again:
+        // a 503 has the provider deliver the notice later. A fee already booked answers 200 whatever the repeat.
+        if (!found.feePence) return json(503, { error: 'fee_not_ready', outcome: 'fee_not_ready' });
         const posted = await withBusiness(deps.db, { businessId }, (scope) =>
           recordProviderFee(scope, {
             provider: payments.name,
             providerReference: found.reference,
-            feePence: found.feePence,
-            at: event.occurredAt,
+            feePence: found.feePence!,
+            at: found.feeAt ?? event.occurredAt,
             by: PROVIDER_ACTOR,
           }),
         );
+        if (posted.why === 'unknown_payment')
+          return json(503, { error: 'fee_payment_not_stored', outcome: 'fee_not_ready' });
         return json(200, { ok: true, outcome: posted.recorded ? 'fee_recorded' : 'nothing_to_do' });
       } catch (error) {
         deps.onError?.(error, 'payments/webhook');
@@ -3347,7 +3352,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               provider: payments.name,
               providerReference: event.reference,
               feePence: succeeded.feePence!,
-              at: event.occurredAt,
+              at: succeeded.feeAt ?? event.occurredAt,
               by: PROVIDER_ACTOR,
             }),
           );

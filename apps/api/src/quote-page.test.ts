@@ -1950,8 +1950,12 @@ describe('the payment provider’s webhook', () => {
         }),
       );
     };
-    // The notice before Stripe has the fee books nothing.
-    expect(await (await notice()).json()).toEqual({ ok: true, outcome: 'fee_not_ready' });
+    // The notice before Stripe has the fee books nothing and asks to be delivered again.
+    const early = await notice();
+    expect([early.status, await early.json()]).toEqual([
+      503,
+      { error: 'fee_not_ready', outcome: 'fee_not_ready' },
+    ]);
     payments.setFee(reference, 37);
     expect(await (await notice()).json()).toEqual({ ok: true, outcome: 'fee_recorded' });
     expect(await (await notice()).json()).toEqual({ ok: true, outcome: 'nothing_to_do' });
@@ -1959,6 +1963,77 @@ describe('the payment provider’s webhook', () => {
     await webhook(reference);
     const after = (await one<{ entries: number; pence: number }>(fees, [seeded.first.businessId]))!;
     expect([after.entries - before.entries, after.pence - before.pence]).toEqual([1, 37]);
+  });
+
+  // Intent: a fee heard before the payment's reference is stored (a landlord plan charge settles later) is asked for again, not dropped.
+  it('asks Stripe to deliver again a fee notice for a payment whose reference is not stored yet, and books nothing meanwhile', async () => {
+    const lone = await payments.requestPayment({
+      idempotencyKey: 'plan-charge-before-settlement',
+      amountPence: 12000,
+      currency: 'GBP',
+      jobId: crypto.randomUUID(),
+      businessId: seeded.first.businessId,
+    });
+    payments.settlePayment(lone.reference, minutesOn(1));
+    payments.setFee(lone.reference, 43);
+    const delivery = payments.feeWebhookFor(lone.reference, SECRET, minutesOn(2));
+    const send = () =>
+      routes(
+        new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+          method: 'POST',
+          body: delivery.rawBody,
+          headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+        }),
+      );
+    const count = `select count(*)::int as entries from ledger_entries where kind = 'provider_fee' and business_id = $1`;
+    const before = (await one<{ entries: number }>(count, [seeded.first.businessId]))!.entries;
+    const early = await send();
+    expect([early.status, await early.json()]).toEqual([
+      503,
+      { error: 'fee_payment_not_stored', outcome: 'fee_not_ready' },
+    ]);
+    expect((await one<{ entries: number }>(count, [seeded.first.businessId]))!.entries).toBe(before);
+  });
+
+  // Intent: a fee is dated by the provider's balance transaction, so delivery order never moves it to another month.
+  it('books a fee on the provider’s date whichever of the success and the fee notice arrives first', async () => {
+    const monthEnd = new Date('2026-10-31T23:40:00Z');
+    const bookedOn = async (order: 'success-first' | 'notice-first') => {
+      now = minutesOn(0);
+      const { token } = await quoted();
+      const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+      payments.settlePayment(reference, minutesOn(1));
+      payments.setFee(reference, 41, monthEnd);
+      const succeed = async () => {
+        now = new Date('2026-11-03T09:00:00Z');
+        await webhook(reference);
+      };
+      const notify = async () => {
+        const delivery = payments.feeWebhookFor(reference, SECRET, new Date('2026-11-04T09:00:00Z'));
+        await routes(
+          new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+            method: 'POST',
+            body: delivery.rawBody,
+            headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+          }),
+        );
+      };
+      if (order === 'success-first') {
+        await succeed();
+        await notify();
+      } else {
+        await notify();
+        await succeed();
+      }
+      const [row] = await t.admin(
+        `select l.occurred_at from ledger_entries l join events e on e.business_id = l.business_id and e.subject_id = l.id
+         where e.idempotency_key = $1`,
+        [`ledger.entry_posted:provider_fee:${payments.name}:${reference}`],
+      );
+      return (row as { occurred_at: Date }).occurred_at.toISOString();
+    };
+    expect(await bookedOn('success-first')).toBe(monthEnd.toISOString());
+    expect(await bookedOn('notice-first')).toBe(monthEnd.toISOString());
   });
 
   // Intent: the captain chose to record fees, and a failed fee lookup must not cost the customer their booking.

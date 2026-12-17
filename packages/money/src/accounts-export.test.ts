@@ -62,7 +62,6 @@ async function pricedInvoice(scope: BusinessScope, business: SeededBusiness) {
   return { jobId, invoiceId: invoice.invoiceId };
 }
 
-const ukDateOf = (at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(at);
 /** Dated `vat.scheme` history, written straight to the record so a switch can sit at a chosen date. */
 async function seedSchemeHistory(businessId: string, changes: [at: string, scheme: string][]) {
   await t.admin('SET session_replication_role = replica');
@@ -464,6 +463,9 @@ describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout 
       ['2028-04-28', 'CIS deduction booked', 1_000, 0, 0],
       ['2028-05-03', 'Payout', 0, 1_000, -4_000],
     ]);
+    // The serialized file carries it too: the CIS withheld column is the sixth.
+    const payoutLine = book.csv.split('\r\n').find((line) => line.includes(',Payout,'))!;
+    expect(payoutLine.split(',')[5]).toBe('10.00');
   });
 
   it('takes the purchase and its reverse charge back out in the quarter of the reversal', async () => {
@@ -603,7 +605,10 @@ describe('the Flat Rate Scheme with an ordinary payout, a reverse-charge payout 
     ]);
   });
 
+  // Intent: the warning is for a quarter holding an entry no record dates, never for a quarter with nothing in it.
   it('says in the downloaded return when a scheme could not be proved from the records', async () => {
+    const held = await first((scope) => bookkeepingExportFor(scope, '2025-10-01', '2025-12-31'));
+    expect(held.rows.map((r) => r.type)).toEqual(['Unallocated receipt', 'Unallocated refund', 'Fee']);
     const q = await first((scope) => vatReturnFor(scope, '2025-10-01'));
     expect(q.schemeBasis).toBe('current_fallback');
     expect(csvRows(q.csv).at(-1)).toBe(

@@ -16,9 +16,12 @@ function amount(value: number): number {
   return value;
 }
 /** The fee Stripe kept, from the charge's balance transaction when it was expanded; an account in pounds only. */
-function feeOf(charge: Stripe.Charge | null): { feePence: number } | Record<string, never> {
+function feeOf(charge: Stripe.Charge | null): { feePence: number; feeAt: Date } | Record<string, never> {
   const taken = charge && typeof charge.balance_transaction === 'object' ? charge.balance_transaction : null;
-  return taken && taken.currency === 'gbp' && Number.isSafeInteger(taken.fee) ? { feePence: taken.fee } : {};
+  // The fee is dated by its balance transaction, so every path that reads it books it in the same period.
+  return taken && taken.currency === 'gbp' && Number.isSafeInteger(taken.fee)
+    ? { feePence: taken.fee, feeAt: new Date(taken.created * 1000) }
+    : {};
 }
 function payment(session: Stripe.Checkout.Session): ProviderPayment {
   if (session.currency !== 'gbp' || !session.amount_total) throw new Error('invalid Stripe payment');
@@ -482,8 +485,6 @@ export function createStripePaymentProvider(options: {
       });
       assertBusiness(intent.metadata?.businessId);
       const charge = typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
-      const fee = feeOf(charge);
-      if (!('feePence' in fee)) return null;
       // A hosted Checkout payment is recorded under its session or link, a wallet or saved-card one under its intent.
       const own = intent.metadata?.flow === WALLET_FLOW || intent.metadata?.flow === SAVED_CARD_FLOW;
       const [session] = own
@@ -494,7 +495,7 @@ export function createStripePaymentProvider(options: {
           ? session.payment_link
           : (session.payment_link?.id ?? session.id)
         : reference;
-      return { reference: recordedAs, feePence: fee.feePence };
+      return { reference: recordedAs, ...feeOf(charge) };
     },
     async cancelPayment(reference) {
       try {

@@ -214,10 +214,17 @@ describe('Stripe provider (no network)', () => {
     sdk.paymentIntents.retrieve = vi.fn().mockResolvedValue({
       id: 'pi_hosted',
       metadata: { businessId: request.businessId },
-      latest_charge: { created: now.getTime() / 1000, balance_transaction: { fee: 191, currency: 'gbp' } },
+      latest_charge: {
+        created: now.getTime() / 1000,
+        balance_transaction: { fee: 191, currency: 'gbp', created: now.getTime() / 1000 },
+      },
     });
     sdk.checkout.sessions.list = vi.fn().mockResolvedValue({ data: [{ ...session, payment_link: null }] });
-    expect(await provider.chargeFee!('pi_hosted')).toEqual({ reference: session.id, feePence: 191 });
+    expect(await provider.chargeFee!('pi_hosted')).toEqual({
+      reference: session.id,
+      feePence: 191,
+      feeAt: now,
+    });
     expect(sdk.paymentIntents.retrieve).toHaveBeenCalledWith('pi_hosted', {
       expand: ['latest_charge.balance_transaction'],
     });

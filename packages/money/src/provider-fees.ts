@@ -19,10 +19,10 @@ export const providerFeeEntryKey = (provider: string, providerReference: string)
 export async function recordProviderFee(
   scope: BusinessScope,
   input: { provider: string; providerReference: string; feePence: number; at: Date; by: Actor },
-): Promise<{ recorded: boolean }> {
+): Promise<{ recorded: boolean; why?: 'no_fee' | 'duplicate' | 'unknown_payment' }> {
   if (!Number.isSafeInteger(input.feePence) || input.feePence < 0)
     throw new MoneyRuleError('a provider fee is a whole number of pence, zero or more');
-  if (input.feePence === 0) return { recorded: false };
+  if (input.feePence === 0) return { recorded: false, why: 'no_fee' };
   const key = providerFeeEntryKey(input.provider, input.providerReference);
   const [prior] = await scope.tx
     .select({ id: events.id })
@@ -31,7 +31,7 @@ export async function recordProviderFee(
       and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, `ledger.entry_posted:${key}`)),
     )
     .limit(1);
-  if (prior) return { recorded: false };
+  if (prior) return { recorded: false, why: 'duplicate' };
   const [checkout] = await scope.tx
     .select({ id: checkouts.id })
     .from(checkouts)
@@ -67,7 +67,8 @@ export async function recordProviderFee(
               eq(landlordCharges.providerReference, input.providerReference),
             ),
           );
-  if (!checkout && !balance && !planCharge) return { recorded: false };
+  // A plan charge stores its reference only once it settles, so a fee heard before that is a payment not yet known.
+  if (!checkout && !balance && !planCharge) return { recorded: false, why: 'unknown_payment' };
   await postEntry(scope, {
     kind: 'provider_fee',
     occurredAt: input.at,
