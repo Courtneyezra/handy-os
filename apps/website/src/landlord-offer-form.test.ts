@@ -85,7 +85,7 @@ it('asks for marketing consent with an unticked box, and sends it only when tick
   expect(box.getAttribute('type')).toBe('checkbox');
   expect(box.checked).toBe(false);
   expect(box.closest('label')!.textContent).toBe(
-    'Send me offers and news from Handy Services. You can stop any time by replying STOP.',
+    'Send me offers and news from Handy Example. You can stop any time by replying STOP.',
   );
   expect(page.querySelector('body')!.textContent.toLowerCase()).not.toMatch(/\bai\b/);
 

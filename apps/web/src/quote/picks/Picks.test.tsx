@@ -577,11 +577,11 @@ describe('today on the instant price', () => {
     const visit = within(sheet).getByRole('region', { name: 'Your visit' });
     // Today is its own row, so Priority is no sole visit: Book chooses nothing for her.
     expect(visit).toHaveTextContent('Priority is the only visit free just now');
-    expect(within(sheet).queryByRole('checkbox')).toBeNull();
+    expect(within(sheet).queryAllByRole('checkbox', { name: /^(?!.*offers and news)/ })).toEqual([]);
 
     fireEvent.click(within(sheet).getByRole('button', { name: /^Today · afternoon, 2pm to 6pm/ }));
     expect(visit).toHaveTextContent('Today, Tue 6 Oct · afternoon, 2pm to 6pm');
-    expect(within(sheet).queryByRole('checkbox')).toBeNull();
+    expect(within(sheet).queryAllByRole('checkbox', { name: /^(?!.*offers and news)/ })).toEqual([]);
     fireEvent.click(await within(sheet).findByRole('button', { name: 'Pay £71 by card' }));
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
