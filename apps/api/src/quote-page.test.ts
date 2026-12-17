@@ -2152,7 +2152,7 @@ describe('the payment provider’s webhook', () => {
       payments.getPayment = lookup;
     }
     expect(bookedWhenAsked).toEqual({ status: 'confirmed' });
-    expect([failed.status, (await failed.json()).outcome]).toEqual([503, 'booked']);
+    expect([failed.status, ((await failed.json()) as { outcome: string }).outcome]).toEqual([503, 'booked']);
     expect(await one('select 1 as one from bookings where job_id=$1', [jobId])).toEqual({ one: 1 });
     expect((await one<{ entries: number }>(fees, [seeded.first.businessId]))!.entries).toBe(before);
     expect((await webhook(reference)).status).toBe(200);
