@@ -11,6 +11,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as analytics from '../analytics/analytics';
 import { QuoteFailure, type QuoteClient } from './api';
 import { GettingIn, KeepJob } from './Keep';
 
@@ -44,6 +45,19 @@ describe('keeping the job', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Keep this job' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('We could not do that just now');
+  });
+});
+
+describe('a text that did not go', () => {
+  it('says so and keeps the tap, and counts no join', async () => {
+    const keepInPortal = vi.fn().mockResolvedValue(booked({ portal: { state: 'offer', texted: false } }));
+    const joined = vi.spyOn(analytics, 'trackPortal');
+    render(<KeepJob view={booked({ portal: { state: 'offer' } })} client={asClient({ keepInPortal })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Keep this job' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not text your link just now');
+    expect(screen.getByRole('button', { name: 'Keep this job' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Kept in Your homes' })).not.toBeInTheDocument();
+    expect(joined).not.toHaveBeenCalled();
   });
 });
 

@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { Router } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
-import { answer, fakeApi, type Answers } from '../test/harness';
+import { answer, fakeApi, refusal, type Answers } from '../test/harness';
 import { LandlordApp } from '../landlord/LandlordApp';
 
 const TOKEN = 'A'.repeat(22) + 'b'.repeat(22);
@@ -44,6 +44,7 @@ const view: MyPortalView = {
     },
   ],
 };
+const refusedPortal = (): Answers => ({ [API_ROUTES.myPortal.path]: refusal(403, 'forbidden') });
 const linked = (): Answers => ({
   [`POST ${LANDLORD_SESSION_API_PATH}`]: { ok: true, portal: true },
   ...answer('myPortal', view),
@@ -51,15 +52,15 @@ const linked = (): Answers => ({
   [`DELETE ${LANDLORD_SESSION_API_PATH}`]: { ok: true },
 });
 
-function open(at: string) {
-  const api = fakeApi(linked());
+function open(at: string, extra: Answers = {}, held: MyPortalView = view) {
+  const api = fakeApi({ ...linked(), ...extra });
   const location = memoryLocation({ path: at, record: true });
   render(
     <Router hook={location.hook}>
       <LandlordApp
         token={at.startsWith('/landlord/') ? TOKEN : undefined}
         api={{ fetch: api.fetch }}
-        heldPortal={at.startsWith('/landlord/') ? undefined : view}
+        heldPortal={at.startsWith('/landlord/') ? undefined : held}
       />
     </Router>,
   );
@@ -102,5 +103,46 @@ describe('a homeowner’s private link', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Yes, close my account' }));
     expect(await screen.findByText('You have closed your private page')).toBeInTheDocument();
     expect(calls.filter((call) => call.path === API_ROUTES.myPortalLeave.path)).toHaveLength(1);
+  });
+
+  it('marks a paid job that was cancelled as Cancelled, not as booked', async () => {
+    const cancelled: MyPortalView = {
+      ...view,
+      next: null,
+      jobs: [{ ...view.jobs[0]!, state: 'cancelled', day: null, handyman: null }],
+    };
+    open('/my-homes/jobs', answer('myPortal', cancelled), cancelled);
+    expect(await screen.findByText('Cancelled')).toBeInTheDocument();
+    expect(screen.queryByText(/Sam is coming/)).not.toBeInTheDocument();
+  });
+
+  it('takes the private page off the screen when the read is refused as forbidden', async () => {
+    open(`/landlord/${TOKEN}`, refusedPortal());
+    expect(await screen.findByText('Your private page has closed')).toBeInTheDocument();
+    expect(screen.queryByText('Fix the dripping kitchen tap')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Hello Marguerite' })).not.toBeInTheDocument();
+  });
+
+  it('shows a saved home as the answer gives it, with no second read of the page', async () => {
+    const { calls } = open('/my-homes/home', {
+      [`POST /v1/landlord/portal/homes/${view.homes[0]!.propertyId}/access`]: {
+        ...view.homes[0]!,
+        accessNotes: 'Key safe by the porch',
+        parkingNotes: 'Front drive',
+      },
+    });
+    const box = await screen.findByRole('textbox', { name: 'Getting in' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'Key safe by the porch');
+    const reads = calls.filter((call) => call.path === API_ROUTES.myPortal.path).length;
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved for every visit');
+    // Leave and come back: the form is built again from what the page holds, which is the answer.
+    const tabs = within(screen.getByRole('navigation', { name: 'Your homes' }));
+    await userEvent.click(tabs.getByRole('link', { name: 'Jobs' }));
+    await userEvent.click(tabs.getByRole('link', { name: 'Your home' }));
+    expect(await screen.findByRole('textbox', { name: 'Getting in' })).toHaveValue('Key safe by the porch');
+    expect(screen.getByRole('textbox', { name: 'Parking' })).toHaveValue('Front drive');
+    expect(calls.filter((call) => call.path === API_ROUTES.myPortal.path)).toHaveLength(reads);
   });
 });

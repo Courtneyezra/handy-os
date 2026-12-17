@@ -126,7 +126,9 @@ export function cancelDoors(deps: {
     database.admin<T>(query, [business.businessId, jobId]);
 
   return async (request: Request, url: URL): Promise<Response | null> => {
-    const match = /^\/__e2e\/cancel\/(refunds|set-off|notify|state)\/([0-9a-f-]{36})$/.exec(url.pathname);
+    const match = /^\/__e2e\/cancel\/(refunds|set-off|notify|state|texts)\/([0-9a-f-]{36})$/.exec(
+      url.pathname,
+    );
     if (!match) return null;
     const [, door, jobId] = match as unknown as [string, string, string];
 
@@ -170,6 +172,13 @@ export function cancelDoors(deps: {
         );
       return Response.json({ results });
     }
+    // Every text the fake provider took for the customer's number, whatever it says: the homeowner's link text names no job.
+    if (door === 'texts' && request.method === 'GET')
+      return Response.json({
+        texts: providers.messaging.sent
+          .filter((message) => message.to.endsWith(business.customerPhone))
+          .map((message) => message.body),
+      });
     if (door === 'state' && request.method === 'GET') {
       const [job] = await rows<{ title: string; stage: string; closed: boolean }>(
         `select o.title, j.stage, j.closed_at is not null as closed from jobs j

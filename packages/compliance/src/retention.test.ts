@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { keepJobInPortal } from '@handy-os/identity';
 import { keepInboundForRetry, keepStaffEmail } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { memoryObjectStore } from '@handy-os/money';
@@ -574,6 +575,8 @@ describe('a retention pass over a business where everything is old', () => {
         });
         keptTurns.push(id);
       }
+      // A homeowner's account in Your homes has no period of its own: a pass leaves it and its link as they are.
+      await keepJobInPortal(scope, { jobId: history.jobId, by: partyActor(history.partyId), now: recorded });
     });
 
     const before = await everythingElse(business.businessId);
@@ -585,6 +588,7 @@ describe('a retention pass over a business where everything is old', () => {
       'parties',
       'party_identifiers',
       'properties',
+      'portal_accounts',
     ])
       expect(before[table]?.length, table).toBeGreaterThan(0);
     const otherBefore = {

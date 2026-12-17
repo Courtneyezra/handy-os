@@ -7,11 +7,8 @@
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-interface State {
-  toCustomer: string[];
-}
 const textsOf = async (request: APIRequestContext, jobId: string) =>
-  ((await (await request.get(`/__e2e/cancel/state/${jobId}`)).json()) as State).toCustomer;
+  ((await (await request.get(`/__e2e/cancel/texts/${jobId}`)).json()) as { texts: string[] }).texts;
 
 test('a homeowner pays, keeps the job in Your homes, opens it on the texted link and leaves', async ({
   page,
@@ -49,6 +46,10 @@ test('a homeowner pays, keeps the job in Your homes, opens it on the texted link
     'href',
     /About%20my%20job%3A(%20|\+)Hang(%20|\+)the(%20|\+)synthetic(%20|\+)shelf/,
   );
+
+  // The cookie the link set resumes Your homes through the browser's own entry, with no link in the address.
+  await page.goto('/my-homes');
+  await expect(page.getByRole('heading', { level: 2, name: 'Your next visit' })).toBeVisible();
 
   await page.getByRole('navigation', { name: 'Your homes' }).getByRole('link', { name: 'Account' }).tap();
   await page.getByRole('button', { name: 'Leave Your homes' }).tap();
