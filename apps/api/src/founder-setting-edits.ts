@@ -22,6 +22,8 @@ import {
   QUOTE_CALL_LINE,
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_PAGE_TEST_WORDS,
+  WEBSITE_PAGE_TESTS,
+  WEBSITE_PAGE_TEST_WORDS,
   FOUNDER_SETTING_EDITS,
   FOUNDER_SETTINGS,
   refundAssignee,
@@ -66,6 +68,7 @@ import {
   loadPriceCard,
   loadPricingSettings,
   loadQuotePageConfig,
+  loadWebsiteTestsConfig,
   loadServiceOptionsConfig,
   loadWelcomeGiftConfig,
   setPricingSetting,
@@ -500,6 +503,43 @@ const quotePageTests: Editable<'quote_page_tests'> = {
   async apply(scope, edit, by, reason) {
     const config = await loadQuotePageConfig(scope);
     await setQuotingSetting(scope, 'quoting.quote_page', { ...config, experiments: edit }, by, reason);
+  },
+};
+
+const websitePageTests: Editable<'website_page_tests'> = {
+  async current(scope) {
+    return { ...(await loadWebsiteTestsConfig(scope)).tests };
+  },
+  check: (edit) =>
+    WEBSITE_PAGE_TESTS.flatMap((test) =>
+      edit[test].state === 'locked' && edit[test].lockedTo === 'standard'
+        ? [`Locking ${WEBSITE_PAGE_TEST_WORDS[test]} to the standard page is the same as switching it off.`]
+        : [],
+    ),
+  changes: (before, after) =>
+    WEBSITE_PAGE_TESTS.flatMap((test) => {
+      const words = (e: typeof before.home) =>
+        e.state === 'running'
+          ? `running, ${e.share}% see the price-first page`
+          : e.state === 'locked'
+            ? `locked: everyone sees the ${e.lockedTo === 'standard' ? 'standard' : 'price-first'} page`
+            : 'off';
+      return changed(WEBSITE_PAGE_TEST_WORDS[test], words(before[test]), words(after[test]));
+    }),
+  async effects(_scope, edit) {
+    const live = WEBSITE_PAGE_TESTS.filter((test) => edit[test].state !== 'off');
+    return {
+      quotes: [],
+      notes: [
+        'No price changes: a version changes the page’s opening words only.',
+        live.length
+          ? 'A visitor keeps the version they were first shown on that browser. Search engines and bots always see the standard page. The website reads this within about a minute, with no new build.'
+          : 'Every visitor sees the standard page.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setQuotingSetting(scope, 'quoting.website_tests', { tests: edit }, by, reason);
   },
 };
 
@@ -969,6 +1009,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   date_options: dateOptions,
   quote_page: quotePage,
   quote_page_tests: quotePageTests,
+  website_page_tests: websitePageTests,
   welcome_gift: welcomeGift,
   service_options: serviceOptions,
   refund_limit: refundLimit,

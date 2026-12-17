@@ -19,13 +19,21 @@ import {
   BOOKING_DIMENSIONS,
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_WAYS,
+  WEBSITE_PAGE_TESTS,
+  parseWebsiteVersionToken,
   type FounderBookings,
   type PaidJobGroup,
   type QuoteWay,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readOffers } from '@handy-os/desk';
-import { loadQuotePageConfig, pictureWord, pictureWords, testsRunning } from '@handy-os/quoting';
+import {
+  loadQuotePageConfig,
+  loadWebsiteTestsConfig,
+  pictureWord,
+  pictureWords,
+  testsRunning,
+} from '@handy-os/quoting';
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { firstQuoteSends } from './founder';
 import { districtOf } from './home';
@@ -71,6 +79,7 @@ async function paidJobsBy(scope: BusinessScope, start: Date, end: Date) {
       customer: parties.displayName,
       page: sql<string | null>`${jobs.firstTouch} ->> 'page'`,
       campaign: sql<string | null>`${jobs.firstTouch} ->> 'campaign'`,
+      version: sql<string | null>`${jobs.firstTouch} ->> 'version'`,
     })
     .from(events)
     .innerJoin(jobs, and(eq(jobs.businessId, events.businessId), eq(jobs.id, events.jobId)))
@@ -85,7 +94,7 @@ async function paidJobsBy(scope: BusinessScope, start: Date, end: Date) {
     )
     .groupBy(jobs.id, parties.displayName, jobs.firstTouch)
     .orderBy(sql`min(${events.occurredAt}) desc`);
-  const group = (key: 'page' | 'campaign'): PaidJobGroup[] => {
+  const group = (key: 'page' | 'campaign' | 'version'): PaidJobGroup[] => {
     const groups = new Map<string, PaidJobGroup>();
     for (const row of rows) {
       const name = row[key] ?? UNKNOWN;
@@ -101,7 +110,7 @@ async function paidJobsBy(scope: BusinessScope, start: Date, end: Date) {
     }
     return [...groups.values()].sort((a, b) => b.paid - a.paid || a.group.localeCompare(b.group));
   };
-  return { page: group('page'), campaign: group('campaign') };
+  return { page: group('page'), campaign: group('campaign'), version: group('version') };
 }
 
 export async function founderBookings(scope: BusinessScope, now: Date): Promise<FounderBookings> {
@@ -257,6 +266,8 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
 
   const sent = [...(await firstQuoteSends(scope, now))].filter(([, at]) => at >= start).length;
   const config = await loadQuotePageConfig(scope);
+  const websiteConfig = await loadWebsiteTestsConfig(scope);
+  const paidBy = await paidJobsBy(scope, start, now);
   return {
     from: start.toISOString().slice(0, 10),
     to: now.toISOString().slice(0, 10),
@@ -277,6 +288,11 @@ export async function founderBookings(scope: BusinessScope, now: Date): Promise<
       variants: shares(byTest[test]).map(({ group, ...rest }) => ({ variant: group, ...rest })),
     })),
     tailoring: await tailoredAgainstStandard(scope, now),
-    paidBy: await paidJobsBy(scope, start, now),
+    paidBy,
+    websiteTests: WEBSITE_PAGE_TESTS.map((test) => ({
+      test,
+      ...websiteConfig.tests[test],
+      versions: paidBy.version.filter((row) => parseWebsiteVersionToken(row.group)?.test === test),
+    })),
   };
 }

@@ -34,7 +34,11 @@ export function analyticsHead(): string {
   return (
     `    <script>(function(){var off=false;try{off=localStorage.getItem(${JSON.stringify(OPT_OUT_KEY)})==='1'` +
     `||navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1'}catch(e){}` +
-    `if(off)return;${SNIPPET}posthog.init(${key},${config})})();</script>`
+    `if(off)return;${SNIPPET}var cfg=${config};` +
+    // The version of a tested page rides every event (the first pageview too), so visits are counted per version.
+    `cfg.before_send=function(e){var m=document.querySelector('meta[name="hs-page-version"]'),v=m&&m.getAttribute('content');` +
+    `if(v&&e&&e.properties)e.properties.page_test_version=v;return e};` +
+    `posthog.init(${key},cfg)})();</script>`
   );
 }
 

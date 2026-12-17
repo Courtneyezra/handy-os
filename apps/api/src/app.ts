@@ -190,6 +190,7 @@ import { mountNightVisits } from './night-visits';
 import { mountTenantPicks } from './tenant-picks';
 import { mountLandlordPage } from './landlord-page';
 import { mountPublicOffer } from './public-offer';
+import { mountPublicWebsiteTests } from './public-website-tests';
 import { landlordSessionOf, mountLandlordSession } from './landlord-session';
 import { mountLandlordOffer } from './landlord-offer';
 import { mountLandlordPlan } from './landlord-plan';
@@ -556,6 +557,8 @@ export function createApp(options: AppOptions): Hono<Env> {
   mountLandlordOffer(app, auth.db, landlordDeps);
   // The live offer, for the public website: no sign-in, no personal data.
   mountPublicOffer(app, auth.db, () => auth.now?.() ?? new Date());
+  // Which website page tests run, for the web service that chooses a visitor's version.
+  mountPublicWebsiteTests(app, auth.db);
   mountVisitReport(app, auth.db, photos, () => auth.now?.() ?? new Date());
   mountLandlordRecap(app, auth.db, () => auth.now?.() ?? new Date());
   mountTenantPicks(app, auth.db, () => auth.now?.() ?? new Date());

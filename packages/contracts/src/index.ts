@@ -60,6 +60,7 @@ export * from './roles';
 export * from './router';
 export * from './send-lines';
 export * from './touch';
+export * from './website-tests';
 export * from './settings';
 export * from './tailoring';
 export * from './vocabulary';

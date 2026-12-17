@@ -53,6 +53,8 @@ import {
   type Actor,
   MeasuringAgentConfig,
   DEFAULT_MEASURING_AGENT,
+  DEFAULT_WEBSITE_TESTS,
+  WebsiteTestsConfig,
   CustomerPriceConfig,
   DEFAULT_CUSTOMER_PRICE,
   QuoteCheckoutSettings,
@@ -681,6 +683,7 @@ const QUOTING_SETTINGS = {
   'quoting.welcome_gift': WelcomeGiftConfigSchema,
   'quoting.quote_page': QuotePageConfigSchema,
   'quoting.measuring_agent': MeasuringAgentConfig,
+  'quoting.website_tests': WebsiteTestsConfig,
   'quoting.customer_price': CustomerPriceConfig,
   // `false` once the business clears them: a setting always holds a value.
   'quoting.reviews': z.union([BusinessReviews, z.literal(false)]),
@@ -747,6 +750,10 @@ export const loadQuotePageConfig = async (scope: BusinessScope): Promise<QuotePa
 /** The measuring agent's record: its mode, the tests locked against it, the splits it set and its last report. */
 export const loadMeasuringAgentConfig = async (scope: BusinessScope): Promise<MeasuringAgentConfig> =>
   (await read(scope, 'quoting.measuring_agent')) ?? DEFAULT_MEASURING_AGENT;
+
+/** The website page tests: which are running or locked, and the share shown the price-first version. */
+export const loadWebsiteTestsConfig = async (scope: BusinessScope): Promise<WebsiteTestsConfig> =>
+  (await read(scope, 'quoting.website_tests')) ?? DEFAULT_WEBSITE_TESTS;
 
 /** The customer price record: off, the centre of each cell's factor, its reach and the agent's last report. */
 export const loadCustomerPriceConfig = async (scope: BusinessScope): Promise<CustomerPriceConfig> =>

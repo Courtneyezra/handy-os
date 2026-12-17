@@ -326,3 +326,65 @@ describe('who books: paid jobs by page and campaign', () => {
     expect(names(second)).not.toContain('/separate/first-business');
   });
 });
+
+describe('website page tests: a version counted from enquiry through to paid', () => {
+  it('carries the version of the page first seen from a form onto the party, the job and the founder’s count', async () => {
+    const a = await formFrom(seeded.first, phone(), { page: '/', version: 'home-price-first' });
+    const b = await formFrom(seeded.first, phone(), { page: '/', version: 'home-standard' });
+    const c = await formFrom(seeded.first, phone(), { page: '/nottingham', version: 'city-price-first' });
+    if (a.outcome !== 'recorded' || b.outcome !== 'recorded' || c.outcome !== 'recorded')
+      throw new Error('not recorded');
+    expect(await touchOf(a.partyId)).toEqual({ page: '/', version: 'home-price-first', via: 'form' });
+    const paidA = await jobFor(seeded.first, a.partyId, 'full');
+    await jobFor(seeded.first, b.partyId, 'full');
+    await jobFor(seeded.first, c.partyId, 'deposit');
+    const [job] = await t.admin<{ first_touch: unknown }>('select first_touch from jobs where id = $1', [
+      paidA,
+    ]);
+    expect(job!.first_touch).toMatchObject({ version: 'home-price-first' });
+
+    const view = await withBusiness(t.db, seeded.first, (scope) => founderBookings(scope, NOW));
+    const home = view.websiteTests.find((w) => w.test === 'home')!;
+    expect(home.versions.map((v) => [v.group, v.paid])).toEqual([
+      ['home-price-first', 1],
+      ['home-standard', 1],
+    ]);
+    expect(home.versions[0]!.jobs).toMatchObject([{ jobId: paidA, customer: 'Imogen Hale' }]);
+    // A deposit alone is no paid job, so the city test shows none yet.
+    expect(view.websiteTests.find((w) => w.test === 'city')!.versions).toEqual([]);
+    expect(view.paidBy.version.find((g) => g.group === 'home-price-first')?.paid).toBe(1);
+  });
+
+  it('carries the version in a WhatsApp reference, and drops a version that is not one of the closed pairs', async () => {
+    const ref = touchRef({ page: '/derby', version: 'city-price-first' })!;
+    expect(ref).toBe('(ref derby.-.-.-.city-price-first)');
+    const result = await whatsappFrom(seeded.first, phone(), `Hi ${ref}`);
+    const forged = await formFrom(seeded.first, phone(), { page: '/derby', version: 'home-evil' });
+    const swapped = await whatsappFrom(seeded.first, phone(), 'Hi (ref derby.-.-.-.bogus)');
+    if (result.outcome !== 'recorded' || forged.outcome !== 'recorded' || swapped.outcome !== 'recorded')
+      throw new Error('not recorded');
+    expect(await touchOf(result.partyId)).toEqual({
+      page: '/derby',
+      version: 'city-price-first',
+      via: 'whatsapp',
+    });
+    expect(await touchOf(forged.partyId)).toEqual({ page: '/derby', via: 'form' });
+    expect(await touchOf(swapped.partyId)).toEqual({ page: '/derby', via: 'whatsapp' });
+    expect(splitTouchRef('Hi (ref derby.-.-.-)').touch).toEqual({ page: '/derby' });
+  });
+
+  it('keeps the two businesses apart: a version counts only in the business whose page it was', async () => {
+    const own = await formFrom(seeded.first, phone(), { page: '/', version: 'service-price-first' });
+    const other = await formFrom(seeded.second, phone(), { page: '/', version: 'service-standard' });
+    if (own.outcome !== 'recorded' || other.outcome !== 'recorded') throw new Error('not recorded');
+    await jobFor(seeded.first, own.partyId, 'full');
+    await jobFor(seeded.second, other.partyId, 'full');
+    const first = await withBusiness(t.db, seeded.first, (scope) => founderBookings(scope, NOW));
+    const second = await withBusiness(t.db, seeded.second, (scope) => founderBookings(scope, NOW));
+    const versions = (view: typeof first) => view.paidBy.version.map((g) => g.group);
+    expect(versions(first)).toContain('service-price-first');
+    expect(versions(first)).not.toContain('service-standard');
+    expect(versions(second)).toContain('service-standard');
+    expect(versions(second)).not.toContain('service-price-first');
+  });
+});
