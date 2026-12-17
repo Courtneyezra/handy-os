@@ -65,15 +65,19 @@ describe('customer picks on the Feed', () => {
     renderApp({
       answers: {
         ...answer('me', meAs('contractor')),
-        ...answer('handymanWork', {
-          offers: [],
-          quoted: [],
-          booked: [],
-          jobGuide: { headStartMinutes: 10, lateHandback: 'last_in_line' },
-        }),
         ...answer('feedMine', {
           barredUntil: null,
-          items: [{ postId: uuid(1), title: 'Taps fixed, shelves up', district: 'NG5', picks: claimed }],
+          items: [
+            {
+              postId: uuid(1),
+              title: 'Taps fixed, shelves up',
+              district: 'NG5',
+              picks: {
+                ...claimed,
+                yourClaim: { ...claimed.yourClaim!, lateHandback: 'last_in_line' as const },
+              },
+            },
+          ],
         }),
       },
       at: `/jobs/${claimed.jobId}`,

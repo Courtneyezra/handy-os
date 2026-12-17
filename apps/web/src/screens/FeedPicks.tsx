@@ -10,7 +10,7 @@ import type { FeedPostView, PicksMaterialItem, PicksMaterials } from '@handy-os/
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ApiFailure } from '../api/client';
-import { useApiClient, useRoute } from '../api/hooks';
+import { useApiClient } from '../api/hooks';
 import { useClock, useNow } from '../lib/clock';
 import { dayTimeLabel, dayWords } from '../lib/format';
 
@@ -123,16 +123,17 @@ export function useHandBack(until: string | null) {
 export function DropSheet({
   postId,
   dropBars = true,
+  lateHandback,
   handBackUntil,
   onClose,
 }: {
   postId: string;
   dropBars?: boolean;
+  lateHandback?: 'last_in_line' | 'bar';
   handBackUntil: string | null;
   onClose: () => void;
 }) {
   const { run, refused } = useDrop(postId);
-  const lastInLine = useRoute('handymanWork', undefined).data?.jobGuide?.lateHandback === 'last_in_line';
   const handBack = useHandBack(handBackUntil);
   const give = () => {
     // His time ran out since the sheet last drew: it redraws with the penalty before he can send.
@@ -145,8 +146,10 @@ export function DropSheet({
         <p className="hp-warn" role="note">
           {handBack.open
             ? `Hand it back by ${dayTimeLabel(handBackUntil!)} and there is no penalty. The job goes back up for another handyman.`
-            : lastInLine
-              ? 'The job goes back up as urgent. Dropping within 48 hours of the visit puts you last in line for new jobs for 7 days; you can still claim them.'
+            : lateHandback === 'last_in_line'
+              ? dropBars
+                ? 'Drop this job within 48 hours of the visit and you go last in line for new jobs for 7 days; you can still claim them. The job goes back up as urgent.'
+                : 'The job goes back up as urgent. Dropping within 48 hours of the visit would put you last in line for new jobs for 7 days.'
               : dropBars
                 ? 'Drop this job within 48 hours of the visit and you cannot claim jobs for a week. The job goes back up as urgent.'
                 : 'The job goes back up as urgent. Dropping within 48 hours of the visit would bar you from claiming for a week.'}
@@ -194,6 +197,7 @@ export function DropClaim({ postId, claim }: { postId: string; claim: YourClaim 
         <DropSheet
           postId={postId}
           dropBars={claim.dropBars}
+          lateHandback={claim.lateHandback}
           handBackUntil={claim.handBackUntil}
           onClose={() => setOpen(false)}
         />

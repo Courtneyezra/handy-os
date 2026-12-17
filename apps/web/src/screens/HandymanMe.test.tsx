@@ -378,6 +378,8 @@ describe('evenings in My diary', () => {
     expect(text).toContain('never orders you');
     expect(text).toContain('10 minutes before the others');
     expect(text).toContain('the one who last worked at the home comes first.');
-    expect(text).toContain('last in line for new jobs for 7 days. You can still book and claim jobs.');
+    expect(text).toContain(
+      'after your free hour has passed, puts you last in line for new jobs for 7 days. You can still book and claim jobs.',
+    );
   });
 });

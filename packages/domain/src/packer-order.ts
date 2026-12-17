@@ -65,8 +65,10 @@ function strategyKeys(
   { strategy, sameHandyman }: PackerOptions,
 ): number {
   const band = a.bandRank - b.bandRank;
-  // Knowing the home breaks a tie within a route band; it never lifts a handyman out of a worse one.
-  const home = sameHandyman && band === 0 ? Number(b.lastAtProperty) - Number(a.lastAtProperty) : 0;
+  // Knowing the home breaks a tie in the strategy's first key and never lifts a handyman over it. It
+  // always sits right after that key, so the order stays one lexicographic sort and is the same
+  // whatever order the candidates arrive in.
+  const home = sameHandyman ? Number(b.lastAtProperty) - Number(a.lastAtProperty) : 0;
   const aim = a.aimGapPence - b.aimGapPence;
   const drive = a.addedDriveMinutes - b.addedDriveMinutes;
   const day = (a.firstDay ?? NO_DAY).localeCompare(b.firstDay ?? NO_DAY);
@@ -76,11 +78,11 @@ function strategyKeys(
     case 'full_days':
       return band || home || aim || drive;
     case 'short_drives':
-      return home || drive || band || aim;
+      return drive || home || band || aim;
     case 'soonest':
-      return home || day || band || aim;
+      return day || home || band || aim;
     case 'fair_share':
-      return home || idleOrder || band || aim;
+      return idleOrder || home || band || aim;
   }
 }
 

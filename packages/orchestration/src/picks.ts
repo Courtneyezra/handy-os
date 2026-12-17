@@ -236,8 +236,14 @@ export async function holdsOrMayTake(
  * hand-back puts him last in line instead (`allocation.late_handback`), he is not barred: he is
  * bookable, and `packedOrder` puts him last.
  */
-export async function barredUntil(scope: BusinessScope, partyId: string, now: Date): Promise<Date | null> {
-  const packer = await packerSettings(scope);
+export async function barredUntil(
+  scope: BusinessScope,
+  partyId: string,
+  now: Date,
+  /** The caller's own read of the packer's settings (null while it is off), so one decision reads them once. */
+  known?: Awaited<ReturnType<typeof packerSettings>>,
+): Promise<Date | null> {
+  const packer = known === undefined ? await packerSettings(scope) : known;
   if (packer?.lateHandback === 'last_in_line') return null;
   return handBackBarEnds(scope, partyId, now);
 }
@@ -741,13 +747,14 @@ export async function holdClaimDay(
   const eligible = (await eligibleHandymen(scope, jobId, now)).filter(
     (h) => only === undefined || h.partyId === only,
   );
+  const packer = await packerSettings(scope);
   const bars = new Map<string, Date | null>();
-  for (const { partyId } of eligible) bars.set(partyId, await barredUntil(scope, partyId, now));
+  for (const { partyId } of eligible) bars.set(partyId, await barredUntil(scope, partyId, now, packer));
   const barred = (h: PicksHandyman) => Number(!!bars.get(h.partyId));
   // The packer (`allocation.strategy`), where it is on, chooses among them for this day: the holder,
   // or the handyman the day was priced for, first. Off, a payment books the holder straight in, so a
   // man barred now holds a day only when nobody else can.
-  const packed = (await packerSettings(scope))
+  const packed = packer
     ? await packedOrder(
         scope,
         jobId,
@@ -761,6 +768,7 @@ export async function holdClaimDay(
         ),
         own?.contractorPartyId ?? (await pricedForOf(scope, jobId)),
         now,
+        packer,
       )
     : null;
   const candidates =
@@ -869,8 +877,9 @@ async function holdFlexiblePlace(
   const handymen = await eligibleHandymen(scope, terms.jobId, now);
   // Locked in one order before any diary is read, so two bookings cannot wait on each other.
   for (const partyId of handymen.map((h) => h.partyId).sort()) await lockDiary(scope, partyId);
+  const packer = await packerSettings(scope);
   const bars = new Map<string, Date | null>();
-  for (const { partyId } of handymen) bars.set(partyId, await barredUntil(scope, partyId, now));
+  for (const { partyId } of handymen) bars.set(partyId, await barredUntil(scope, partyId, now, packer));
   const places = await flexiblePlaces(scope, terms, handymen, now, paid);
   places.sort((a, b) => Number(!!bars.get(a.partyId)) - Number(!!bars.get(b.partyId)));
   for (const { partyId, day, slot } of places) {
@@ -1767,19 +1776,30 @@ export async function feedPicksOf(
   const eligible =
     reader.plays && (await eligibleHandymen(scope, jobId, now)).some((h) => h.partyId === reader.partyId);
 
-  const yourClaim =
-    claim?.status === 'claimed' && claim.contractorPartyId === reader.partyId
-      ? {
-          day: claim.day,
-          slot: claim.slot,
-          dropBars:
-            new Date(`${claim.day}T08:00:00Z`).getTime() - now.getTime() <=
-            CLAIM_DROP_BAR_WITHIN_HOURS * HOUR,
-          // Sent once passed too: it is what says the job was booked into his diary, not claimed.
-          handBackUntil: claim.handBackUntil?.toISOString() ?? null,
-          ...(await partsOf(scope, jobId, reader.partyId)),
-        }
-      : null;
+  const mine = claim?.status === 'claimed' && claim.contractorPartyId === reader.partyId;
+  // The visit's own start, as the drop command reads it, so the warning and the penalty agree.
+  const [booked] =
+    mine && claim.bookingId
+      ? await scope.tx
+          .select({ startsAt: bookings.startsAt })
+          .from(bookings)
+          .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, claim.bookingId)))
+      : [];
+  const packer = mine ? await packerSettings(scope) : null;
+  const yourClaim = mine
+    ? {
+        day: claim.day,
+        slot: claim.slot,
+        dropBars:
+          (booked?.startsAt ?? new Date(`${claim.day}T08:00:00Z`)).getTime() - now.getTime() <=
+          CLAIM_DROP_BAR_WITHIN_HOURS * HOUR,
+        // Where the packer is on, a late hand-back puts him last in line instead of barring him.
+        ...(packer ? { lateHandback: packer.lateHandback } : {}),
+        // Sent once passed too: it is what says the job was booked into his diary, not claimed.
+        handBackUntil: claim.handBackUntil?.toISOString() ?? null,
+        ...(await partsOf(scope, jobId, reader.partyId)),
+      }
+    : null;
 
   let state: FeedPicksView['state'];
   let action: FeedPicksView['action'] = 'none';
@@ -2133,9 +2153,10 @@ export async function choosePicksAlerts(
       ),
     );
   const gaveBack = new Set(dropped.map((row) => row.partyId));
+  const packer = await packerSettings(scope);
   const kept: PicksHandyman[] = [];
   for (const handyman of candidates)
-    if (!gaveBack.has(handyman.partyId) && !(await barredUntil(scope, handyman.partyId, now)))
+    if (!gaveBack.has(handyman.partyId) && !(await barredUntil(scope, handyman.partyId, now, packer)))
       kept.push(handyman);
   candidates = kept.filter((handyman) => !alerted.has(handyman.partyId));
   // The rest wave read again after an interruption sends every saved notice once more; the gate keys each by its alert.
@@ -2143,7 +2164,6 @@ export async function choosePicksAlerts(
 
   const day = ukDay(now);
   // Where the packer is on, its pick hears at once and everyone else after `allocation.head_start_minutes`.
-  const packer = await packerSettings(scope);
   const packed = packer
     ? await packedOrder(
         scope,
@@ -2158,6 +2178,7 @@ export async function choosePicksAlerts(
         ),
         null,
         now,
+        packer,
       )
     : null;
   if (packed) {
@@ -2213,25 +2234,42 @@ export async function choosePicksAlerts(
   return input.rest ? [...already, ...chosen] : chosen;
 }
 
+const STARTED_STAGES: readonly string[] = ['in_progress', 'verifying', 'done', 'closed', 'cancelled'];
+
+export type ShutDayCover =
+  | { kind: 'moved'; partyId: string }
+  /** The clash is out of date: the booking is already with a handyman whose diary holds it. */
+  | { kind: 'stale' }
+  | { kind: 'none' };
+
 /**
  * A handyman shut a booked day: while the packer is on, the customer keeps the day and the price
  * and another eligible handyman takes it, the packer's pick among those free that day (HAO-876,
- * "sick day"). He has the usual hour to hand it back, and the customer hears who is coming. Null,
- * with nothing changed, while the packer is off, for a booking that is not one confirmed single day,
- * or when nobody can take that day: she is then sent the date picker, as ruling 252 set. Also null
- * when his diary can take the day again or the visit has started, so a replayed clash moves nothing.
+ * "sick day"). He has the usual hour to hand it back. `none`, with nothing changed: the packer is off, the
+ * booking is not one confirmed single day, the work has begun or has no start, or nobody can take
+ * the day, so she is sent the date picker as ruling 252 set. `stale`: his diary can take the day again,
+ * as after an earlier hand-on, so a replayed clash moves nothing and she is sent nothing.
  * Caller holds the job's lock.
  */
-export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Date): Promise<string | null> {
-  if (!(await packerSettings(scope))) return null;
+export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Date): Promise<ShutDayCover> {
+  const none: ShutDayCover = { kind: 'none' };
+  const packer = await packerSettings(scope);
+  if (!packer) return none;
   const booking = await loadJobBooking(scope, jobId);
   const lead = await leadOf(scope, jobId);
-  if (!booking || booking.status !== 'confirmed' || !lead || daysNeeded(booking.minutes) > 1) return null;
-  // A replayed or delayed clash must not move work that has started, or that his diary can take again.
-  if (booking.startsAt && booking.startsAt <= now) return null;
-  if (await bookingFits(scope, booking, lead, now)) return null;
+  if (!booking || booking.status !== 'confirmed' || !lead || daysNeeded(booking.minutes) > 1) return none;
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  // Work that has begun, or a booking with no start, is never handed on: she is asked as built.
+  if (!job || !booking.startsAt || booking.startsAt <= now || STARTED_STAGES.includes(job.stage)) return none;
   const others = (await eligibleHandymen(scope, jobId, now)).filter((h) => h.partyId !== lead);
-  if (!others.length) return null;
+  // Every diary this reads or tries, in the one sorted order holdClaimDay takes them, before any transfer.
+  for (const partyId of [lead, ...others.map((h) => h.partyId)].sort()) await lockDiary(scope, partyId);
+  // A replayed or delayed clash finds the day open again, or already handed on: nothing to do.
+  if (await bookingFits(scope, booking, lead, now)) return { kind: 'stale' };
+  if (!others.length) return none;
   const ordered = await packedOrder(
     scope,
     jobId,
@@ -2245,10 +2283,8 @@ export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Da
     ),
     null,
     now,
+    packer,
   );
-  // Every diary this tries, in the one sorted order holdClaimDay takes them, before any transfer.
-  for (const partyId of [lead, ...(ordered ?? []).map((h) => h.partyId)].sort())
-    await lockDiary(scope, partyId);
   for (const { partyId } of ordered ?? []) {
     try {
       await transferBooking(scope, { bookingId: booking.id, toContractorPartyId: partyId, by: PICKS }, now);
@@ -2272,7 +2308,7 @@ export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Da
         PICKS,
         now,
       );
-    return partyId;
+    return { kind: 'moved', partyId };
   }
-  return null;
+  return none;
 }

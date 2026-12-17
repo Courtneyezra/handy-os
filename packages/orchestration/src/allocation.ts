@@ -9,11 +9,11 @@
  */
 import { schema, type BusinessScope } from '@handy-os/db';
 import { packerOrder, type AllocationStrategy, type PackerCandidate } from '@handy-os/domain';
-import { and, desc, eq, gt, inArray, max, ne } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, max, ne, or, sql } from 'drizzle-orm';
 import type { BestFit } from './day';
 import { readAllocationSettings, type AllocationSettings } from './settings';
 
-const { assignments, jobClaims, jobCompletions, jobs, quotes, quoteVersions } = schema;
+const { assignments, jobClaims, jobCompletions, jobs, properties, quotes, quoteVersions } = schema;
 
 /** The settings while the packer is on; null while `allocation.strategy` is `as_built`. */
 export async function packerSettings(
@@ -47,8 +47,8 @@ export async function handBackBarEnds(
 }
 
 /**
- * Who last finished a job at this job's property, by the completion record, or null: the handyman who knows the home. Only
- * the property itself counts here, not the landlord's other homes.
+ * Who last finished a job at this job's property, by the completion record, or null: the handyman who knows the home. The
+ * home itself counts, and so do the other homes of its landlord.
  */
 export async function lastAtProperty(scope: BusinessScope, jobId: string): Promise<string | null> {
   const [job] = await scope.tx
@@ -56,10 +56,21 @@ export async function lastAtProperty(scope: BusinessScope, jobId: string): Promi
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job?.propertyId) return null;
+  const [home] = await scope.tx
+    .select({
+      landlord: sql<string | null>`coalesce(${properties.managingPartyId}, ${properties.ownerPartyId})`,
+    })
+    .from(properties)
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, job.propertyId)));
+  const landlord = home?.landlord ?? null;
   const [last] = await scope.tx
     .select({ partyId: assignments.contractorPartyId })
     .from(jobCompletions)
     .innerJoin(jobs, and(eq(jobs.businessId, jobCompletions.businessId), eq(jobs.id, jobCompletions.jobId)))
+    .innerJoin(
+      properties,
+      and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
+    )
     .innerJoin(
       assignments,
       and(
@@ -71,7 +82,13 @@ export async function lastAtProperty(scope: BusinessScope, jobId: string): Promi
     .where(
       and(
         eq(jobCompletions.businessId, scope.businessId),
-        eq(jobs.propertyId, job.propertyId),
+        // The home itself, or another home of the same recorded landlord (manager, else owner).
+        landlord
+          ? or(
+              eq(jobs.propertyId, job.propertyId),
+              sql`coalesce(${properties.managingPartyId}, ${properties.ownerPartyId}) = ${landlord}`,
+            )
+          : eq(jobs.propertyId, job.propertyId),
         ne(jobs.id, jobId),
         inArray(jobs.stage, ['done', 'closed']),
       ),
