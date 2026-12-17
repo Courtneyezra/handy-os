@@ -156,7 +156,7 @@ export function linkMayActForSend(
  * A link no one has checked as a repair's, at a home that is not its customer's: made before links
  * were checked, for a landlord-record customer with no tenant and no record, at a home someone else
  * holds. It could be a repair whose home changed hands or an ordinary quote at another's home, and
- * guessing either way is wrong, so it is held, however often the quote is sent, until `reissueHeldLink` checks it on the desk's word and renews its token.
+ * guessing either way is wrong, so it is held, however often the quote is sent, until `reissueHeldLink` checks it on the desk's word and renews its token, or until the payer holds the home again, which releases it.
  */
 export async function linkNeedsReview(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx

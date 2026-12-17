@@ -120,12 +120,12 @@ export async function createQuoteLink(
     .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.quoteId, quote.id)));
   // A link is checked once, as a repair's or not, when it is made; a repair has its record before the
   // link can leave. A link made before this check existed is held while `linkNeedsReview` says so,
-  // and is checked and renewed by `reissueHeldLink` on the desk's word.
+  // and is checked and renewed by `reissueHeldLink` on the desk's word; the hold also lifts when the payer holds the home again.
   const repair = await isRepairJob(scope, quote.jobId);
   if (repair) await openRepair(scope, quote.jobId, input.by);
   if (held) {
     // A link made before links were checked, whose customer may no longer hold the home, stays held
-    // however often a quote is sent or prepared: only `reissueHeldLink` checks it.
+    // however often a quote is sent or prepared, until the payer holds the home again or `reissueHeldLink` checks it.
     if (!(await linkNeedsReview(scope, quote.jobId)))
       await classifyLink(scope, { id: held.id, jobId: quote.jobId }, repair, input.by);
     return {

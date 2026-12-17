@@ -2505,10 +2505,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
    * transaction kept open for the call, so a revocation that has already committed stops it and one
    * still to commit waits for it. At most `HELD_RIGHTS_AT_ONCE` rights are held at once, so the pool
    * keeps room, and a request that cannot get a place in `HELD_RIGHT_WAIT_MS` gets `REPAIR_BUSY` with
-   * nothing started. A started call is never cut short here: the provider client's own request limit
-   * ends it, so a revocation can wait that long. What it returned is recorded by the caller; a call
-   * that timed out has no returned reference and is not recorded here (a known gap: a late
-   * success is reconciled only by the provider's own notice). A denied or unknown token is `REPAIR_DENIED`. A request that is no
+   * nothing started. A started call is never cut short here: the provider client's per-request limit
+   * (with its retries) ends it, so a revocation can wait that long, and the saved-card path can run several
+   * requests. What it returned is recorded by the caller; a call that timed out has no returned
+   * reference and nothing here reconciles a late success (a known gap). A denied or unknown token is `REPAIR_DENIED`. A request that is no
    * repair action just runs.
    */
   const withRepairRight = async <T>(
