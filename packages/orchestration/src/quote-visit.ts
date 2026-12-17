@@ -10,7 +10,7 @@ import { loadFlexConfig, priorityReachEnds, type FlexDays, type ManualQuoteVisit
 import { addDays, capacityOverDays, diaryMinutes, distanceMiles, ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { packedOrder, packerSettings } from './allocation';
-import { firstToPrice, packerFits } from './day';
+import { firstToPrice, packerFits, type BestFit } from './day';
 import { eligibleHandymen } from './picks';
 import { suggestSlots } from './suggest-slots';
 import type { TravelTimeProvider } from './travel';
@@ -132,6 +132,9 @@ export async function suggestTierDays(
   }));
 }
 
+/** The most handymen one quote routes (HAO-876: `suggestSlots` once per handyman, at most ten). */
+const MAX_ROUTED_HANDYMEN = 10;
+
 /**
  * The days a date tier suggests while the day packer is on: every eligible handyman's route is read,
  * and each date is priced from the handyman the packer would book that day, named on the day
@@ -145,7 +148,16 @@ export async function suggestPackedTierDays(
   deps: QuoteDayDeps,
 ) {
   const packer = await packerSettings(scope);
-  const handymen = packer ? await eligibleHandymen(scope, input.jobId, now) : [];
+  // At most ten handymen are routed per quote, nearest first, each once.
+  const handymen = packer
+    ? (await eligibleHandymen(scope, input.jobId, now))
+        .sort(
+          (a, b) =>
+            (a.miles ?? Number.POSITIVE_INFINITY) - (b.miles ?? Number.POSITIVE_INFINITY) ||
+            a.partyId.localeCompare(b.partyId),
+        )
+        .slice(0, MAX_ROUTED_HANDYMEN)
+    : [];
   if (!packer || !handymen.length) return suggestTierDays(scope, input, now, deps);
   // Every handyman's own days, then for each date the same full order that books it (pay toward the
   // aim, route band, home history, penalties) picks among those who offered it.
@@ -159,23 +171,39 @@ export async function suggestPackedTierDays(
       offered.set(key, entry);
     }
   const out: Day[] = [];
+  if (!offered.size) return out;
+  // One read of every diary over the offered dates serves every date's order: each date's fit is that
+  // date's place in it, so the diaries are loaded and packed once per quote, not once per date.
+  const dates = [...offered.values()].map((entry) => entry.day.date).sort();
+  const fits = await packerFits(
+    scope,
+    input.jobId,
+    handymen.map((h) => h.partyId),
+    now,
+    { persist: false, strategy: packer.strategy, from: dates[0], through: dates[dates.length - 1] },
+  );
+  const onDate = (partyId: string, date: string): BestFit | undefined => {
+    const fit = fits.get(partyId);
+    const place = fit?.places.find((p) => p.day === date);
+    return fit && place
+      ? {
+          ...fit,
+          aimGapPence: place.aimGapPence,
+          addedDriveMinutes: place.addedDriveMinutes,
+          bandRank: place.bandRank,
+          firstDay: place.day,
+          places: [place],
+        }
+      : fit && { ...fit, bandRank: null, firstDay: null, places: [] };
+  };
   for (const entry of offered.values()) {
     const candidates = handymen.filter((h) => entry.by.has(h.partyId));
-    const ordered = await packedOrder(
-      scope,
-      input.jobId,
-      candidates,
-      await packerFits(
-        scope,
-        input.jobId,
-        candidates.map((h) => h.partyId),
-        now,
-        { onDay: entry.day.date, persist: false, strategy: packer.strategy },
-      ),
-      null,
-      now,
-      packer,
-    );
+    const perDate = new Map<string, BestFit>();
+    for (const h of candidates) {
+      const fit = onDate(h.partyId, entry.day.date);
+      if (fit) perDate.set(h.partyId, fit);
+    }
+    const ordered = await packedOrder(scope, input.jobId, candidates, perDate, null, now, packer);
     const pick = ordered?.[0]?.partyId ?? candidates[0]!.partyId;
     out.push({ ...entry.by.get(pick)!, handyman: pick } as Day);
   }

@@ -984,3 +984,41 @@ describe('the days a quote is priced for', () => {
     expect(offered.some((day) => day.handyman === people.ann)).toBe(true);
   });
 });
+
+// Intent: HAO-876 plan card, per-day price: a quote routes at most the ten nearest eligible handymen.
+// Last in this file: it adds handymen the other tests do not expect.
+describe('the handymen a quote is routed for', () => {
+  it('stops at the ten nearest, so a farther handyman already working nearby is not named', async () => {
+    await strategy('full_days');
+    for (let i = 0; i < 10; i++) {
+      const partyId = await addTestHandyman(t.db, business, {
+        skills: ['carpentry'],
+        base: NEW_JOB,
+        radiusMiles: 20,
+        now: NOW,
+        displayName: `Near ${i}`,
+      });
+      await inBusiness((scope) =>
+        vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: BY }, NOW),
+      );
+    }
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    const offered = (await inBusiness((scope) =>
+      suggestPackedTierDays(
+        scope,
+        {
+          jobId,
+          handyman: people.ann,
+          place: { postcode: 'NG5 2AB', ...NEW_JOB },
+          tier: 'pick_a_day',
+          minutes: 60,
+        },
+        NOW,
+        {},
+      ),
+    )) as { date: string; handyman?: string }[];
+    expect(offered.length).toBeGreaterThan(0);
+    // Bea, six miles out and working beside the job on Thursday, is the eleventh nearest or farther.
+    expect(offered.some((day) => day.handyman === people.bea || day.handyman === people.ann)).toBe(false);
+  });
+});
