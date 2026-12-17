@@ -1,9 +1,8 @@
 /**
- * A desk message carrying a repair's quote link, over a real PostgreSQL with two sessions: the
- * captain's choice that the exact link and its recipient are checked at the existing gate when the
- * message is handed to the provider, not when it was prepared. The embedded database has one
- * connection, so only this file can show a revocation on another session waiting for the send.
- * Everyone is invented, on Ofcom's drama numbers.
+ * A desk message carrying a repair's quote link, over a real PostgreSQL with two sessions: the link
+ * and its recipient are checked at the gate when the message is handed to the provider, not when it
+ * was prepared. The embedded database has one connection, so a revocation on another session
+ * waiting for the send can only be shown here. Everyone is invented, on Ofcom's drama numbers.
  */
 import { customerInputSequence, receiveMessage, sendMessage } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
@@ -172,7 +171,7 @@ async function aReplyWithTheLink(repair: Repair) {
 }
 
 describe('a desk message carrying a repair’s quote link, on two sessions', () => {
-  // Intent: the captain's choice to check the recipient and link at each send. The provider is called
+  // Intent: the recipient and link are checked at each send. The provider is called
   // inside the transaction that checked the link, so a revocation starting then waits for the send.
   it('makes a revocation that starts while the message is with the provider wait for it', async () => {
     const repair = await aRepair();

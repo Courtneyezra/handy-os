@@ -1691,8 +1691,14 @@ export const EVENT_REGISTRY = {
     subject: 'repairs',
     version: 1,
     // The home the work was at when the record was opened; a record whose job has since moved to
-    // another home no longer says the work is a repair. Absent on a tenant's repair, which a tenant says.
+    // another home no longer says the work is a repair. Absent only when the job has no home at that time.
     payload: z.strictObject({ propertyId: z.uuid().optional() }),
+  },
+  /** Work at another home was verified as a repair, on the record the job already has. */
+  'repair.home_verified': {
+    subject: 'repairs',
+    version: 1,
+    payload: z.strictObject({ propertyId: z.uuid() }),
   },
   /** Who owes the customer's sign-off moved, and why. */
   'repair.sign_off_owner_changed': {

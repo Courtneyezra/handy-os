@@ -115,7 +115,7 @@ async function record(
 
 async function reminderDue(
   scope: BusinessScope,
-  { jobId, versionId, sentAt }: QueueWork<'landlord.price_reminder'>['payload'],
+  { jobId, versionId }: QueueWork<'landlord.price_reminder'>['payload'],
   now: Date,
   configuredOrigin: string | undefined,
 ) {
@@ -132,8 +132,6 @@ async function reminderDue(
   const standing = await quoteLinkStandingOf(scope, jobId, now);
   if (!['open', 'expired'].includes(standing.standing) || standing.versionId !== versionId) return null;
   if ((await quotePageStepsOf(scope, versionId)).names.has('paid')) return null;
-  // The latest the reminder was meant to go; the queue may reach it after an outage.
-  if (now.getTime() - Date.parse(sentAt) > LANDLORD_REMINDERS_OVER_MS) return null;
   if (nextSociable(now).getTime() !== now.getTime()) return null;
 
   let anchor: { seq: number; at: Date } | null = null;
@@ -141,7 +139,7 @@ async function reminderDue(
     const link = await sendResultOf(scope, key);
     if (link?.outcome !== 'sent') continue;
     const [recorded] = await scope.tx
-      .select({ seq: events.seq, at: events.occurredAt })
+      .select({ seq: events.seq, at: events.occurredAt, to: events.partyId })
       .from(events)
       .where(
         and(
@@ -152,9 +150,11 @@ async function reminderDue(
       );
     // The latest qualifying send is the anchor, with its own sequence and time: a reply after an
     // earlier send of the same version is not one after the replacement.
-    if (recorded && (!anchor || recorded.seq > anchor.seq)) anchor = { seq: recorded.seq, at: recorded.at };
+    // Only a send to the landlord anchors it: a replacement sent to another holder is theirs to answer.
+    if (recorded?.to !== job.landlordId) continue;
+    if (!anchor || recorded.seq > anchor.seq) anchor = { seq: recorded.seq, at: recorded.at };
   }
-  // The reminder's window runs from that same send, not from the time queued for another.
+  // The latest the reminder was meant to go, from that same send; the queue may reach it after an outage.
   if (!anchor || now.getTime() - anchor.at.getTime() > LANDLORD_REMINDERS_OVER_MS) return null;
   if (await customerWroteAfter(scope, job.landlordId, anchor)) return null;
   const conversation = await conversationOf(scope, job.landlordId);

@@ -69,7 +69,7 @@ import {
   type PaymentProvider,
 } from '@handy-os/money';
 import { SlotUnavailableError } from '@handy-os/scheduling';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, gte, isNotNull } from 'drizzle-orm';
 import {
   declineFoundWork,
   priceFoundWork,
@@ -111,6 +111,26 @@ import {
   StaleQuoteScopeError,
   StaleQuoteVersionError,
 } from '@handy-os/quoting';
+
+/**
+ * Whether this job's link was replaced after the card was raised: only a replacement made for this
+ * recovery lets a second press resend, so an older rotation never stands in for it.
+ */
+async function rotatedSince(scope: BusinessScope, jobId: string, since: Date): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.jobId, jobId),
+        eq(schema.events.type, 'quote.link_rotated'),
+        gte(schema.events.occurredAt, since),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
 
 /** A refusal the route turns into a status. Anything else is a fault. */
 export class DeskActionError extends Error {
@@ -341,13 +361,15 @@ export async function resolveDeskException(
             const target = await verifiedResendTarget(scope, jobId);
             const already =
               !!target &&
-              (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId;
+              (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId &&
+              (await rotatedSince(scope, jobId, open.raisedAt));
             if (!replaced && !already) throw new SignOffHandOffRefusedError();
             resendFor.target = target;
             // The hold closes once the replacement has gone (below); with nothing to send it closes now.
             if (!target || !delivery)
               await resolveException(scope, {
                 key: signOffHoldKey(jobId),
+                id: open.id,
                 resolution: 'assigned',
                 by,
                 at: now,
@@ -360,6 +382,7 @@ export async function resolveDeskException(
           const already =
             !!target &&
             (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId &&
+            (await rotatedSince(scope, jobId, open.raisedAt)) &&
             (await repairRecordOf(scope, jobId))?.signOffOwner === 'payer';
           if (!replaced && !already) throw new SignOffHandOffRefusedError();
           if (already && !replaced) {
@@ -402,9 +425,10 @@ export async function resolveDeskException(
         if (error instanceof SignOffHandOffRefusedError) throw new DeskActionError(400, 'bad_request');
         throw error;
       });
-      // The payer is sent the replacement link by the desk's own press, never before it, for an
-      // ordinary job and for a repair whose payer holds the home. A repair handed to someone else is
-      // sent nothing here: their notice is queued once the work is finished. Send keys name the
+      // The replacement link is sent by the desk's own press, never before it: to the payer of an
+      // ordinary job or of a repair whose payer holds the home, and to the verified holder of a
+      // repair handed on before its price went. Once the work is finished the hand-off's notice
+      // carries it instead. Send keys name the
       // replacement, so only its own delivery counts; the card stays open until that send is
       // confirmed, and a refused or queued one leaves it for the desk to press again.
       const resend = resendFor.target;
@@ -425,9 +449,9 @@ export async function resolveDeskException(
         // The card closes only on this confirmed send, which counts only the replacement's own
         // delivery, and only if it is still the card that was pressed.
         await withBusiness(db, principal, async (scope) => {
-          if (!(await openException(scope, exceptionId))) return;
           await resolveException(scope, {
             key: signOffHoldKey(jobId),
+            id: open.id,
             resolution: 'assigned',
             by: partyActor(principal.partyId),
             at: now,

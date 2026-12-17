@@ -1716,6 +1716,7 @@ async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boole
   // The jobs the tokens belong to: a plan with no job of its own (a reply on a conversation) is
   // judged by the job each link names, so a message cannot carry a link past the check by lacking one.
   const jobIds = new Set<string>();
+  const tokensOf = new Map<string, string[]>();
   for (const token of carried) {
     const [link] = await scope.tx
       .select({ jobId: quotes.jobId })
@@ -1735,11 +1736,21 @@ async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boole
     }
     if (plan.jobId && link.jobId !== plan.jobId) return false;
     jobIds.add(link.jobId);
+    tokensOf.set(link.jobId, [...(tokensOf.get(link.jobId) ?? []), token]);
   }
   for (const jobId of [...jobIds].sort()) {
     // The repair's record is taken before the link is judged, as hand-off and notices take it, so a
     // transfer committing meanwhile is waited for, not missed.
     await repairRecordOf(scope, jobId, 'share');
+    // Waiting for that lock may have let a rotation commit; each token is read again so only a link
+    // still current after the wait is sent.
+    for (const token of tokensOf.get(jobId) ?? []) {
+      const [still] = await scope.tx
+        .select({ id: quoteLinks.id })
+        .from(quoteLinks)
+        .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.token, token)));
+      if (!still) return false;
+    }
     if (await linkNeedsReview(scope, jobId)) return false;
     if (!(await linkIsFor(scope, jobId, plan.partyId))) return false;
     if (!(await isRepairJob(scope, jobId))) continue;
@@ -2989,6 +3000,10 @@ async function fallbackPlan(
   )
     return null;
   if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
+  // A quote link template carries its credential in a button the stored body does not hold, so a
+  // fallback cannot prove which link it would send: it is not sent.
+  if (turn.templateId && templateLinksToAQuote({ id: turn.templateId, variables: {} } as TemplateRef))
+    return null;
   const [to] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
     .from(partyIdentifiers)
