@@ -477,7 +477,9 @@ describe('a handyman shutting a booked day', () => {
     expect(claim?.until?.toISOString()).toBe(new Date(NOW.getTime() + hour * 60_000).toISOString());
     // The same clash again, after the hand-on, is out of date: nothing moves and no picker follows.
     expect(await inBusiness((scope) => handOnShutDay(scope, jobId, NOW))).toEqual({ kind: 'stale' });
-    expect(await holder(jobId)).toBe(people.ann);
+    // A replay that arrives after the visit has started is still stale, never a clash with no cover.
+    const afterStart = new Date('2026-11-19T13:00:00Z');
+    expect(await inBusiness((scope) => handOnShutDay(scope, jobId, afterStart))).toEqual({ kind: 'stale' });
     expect(await holder(jobId)).toBe(people.ann);
     expect(await inBusiness((scope) => leadOf(scope, jobId))).toBe(people.ann);
     const booking = await inBusiness((scope) => loadJobBooking(scope, jobId));

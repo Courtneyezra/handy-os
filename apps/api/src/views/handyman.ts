@@ -185,6 +185,10 @@ export async function handymanWork(
   }
   const packer = await packerSettings(scope);
   if (packer)
-    view.jobGuide = { headStartMinutes: packer.headStartMinutes, lateHandback: packer.lateHandback };
+    view.jobGuide = {
+      strategy: packer.strategy,
+      headStartMinutes: packer.headStartMinutes,
+      lateHandback: packer.lateHandback,
+    };
   return view;
 }

@@ -586,6 +586,7 @@ export const HandymanWorkView = z.object({
    */
   jobGuide: z
     .object({
+      strategy: z.enum(ALLOCATION_STRATEGY_NAMES),
       headStartMinutes: z.number().int().nonnegative(),
       lateHandback: z.enum(['last_in_line', 'bar']),
     })

@@ -369,7 +369,7 @@ describe('evenings in My diary', () => {
           offers: [],
           quoted: [],
           booked: [],
-          jobGuide: { headStartMinutes: 10, lateHandback: 'last_in_line' },
+          jobGuide: { strategy: 'full_days', headStartMinutes: 10, lateHandback: 'last_in_line' },
         }),
       },
     });
@@ -377,9 +377,10 @@ describe('evenings in My diary', () => {
     const text = guide.closest('details')!.textContent!;
     expect(text).toContain('never orders you');
     expect(text).toContain('10 minutes before the others');
+    expect(text).toContain('a day you already work nearby, then a day it fills, then the least driving.');
     expect(text).toContain('the one who last worked at the home comes first.');
     expect(text).toContain(
-      'after your free hour has passed, puts you last in line for new jobs for 7 days. You can still book and claim jobs.',
+      'other than within the free hour you get when a booking is made for you, puts you last in line for new jobs for 7 days. You can still book and claim jobs.',
     );
   });
 });

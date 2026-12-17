@@ -53,7 +53,8 @@ import {
   queueExpiringPapers,
   watchGasCards,
   sweepSupplierOrders,
-  repackHeldPlaces,
+  heldPlaceIds,
+  repackHeldPlace,
   imageForReading,
   videoForReading,
   watchUnsentQuotes,
@@ -104,7 +105,7 @@ const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
 const HOME_VISIT_INTERVAL_MS = 60_000;
 const HOME_PAPER_INTERVAL_MS = 6 * 60 * 60_000;
 const SUPPLIER_ORDER_INTERVAL_MS = 5 * 60_000;
-/** Hourly, acting only in the small hours of London time (`repackHeldPlaces`). */
+/** Hourly, acting only in the small hours of London time (`repackHeldPlace`). */
 const REPACK_INTERVAL_MS = 60 * 60_000;
 const REPACK_HOUR_LONDON = 3;
 const LANDLORD_PLAN_INTERVAL_MS = 5 * 60_000;
@@ -433,10 +434,16 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     );
     if (hour !== REPACK_HOUR_LONDON) return Promise.resolve();
-    return withBusiness(handle.db, context, (scope) => repackHeldPlaces(scope, new Date())).then(
-      () => undefined,
-      (error: unknown) => reportFailure({ about: 'day packer repack' }, error),
-    );
+    // One transaction per claim: a pass holding one job's diary locks never waits on the next job's lock.
+    return withBusiness(handle.db, context, (scope) => heldPlaceIds(scope))
+      .then(async (ids) => {
+        for (const id of ids)
+          await withBusiness(handle.db, context, (scope) => repackHeldPlace(scope, id, new Date()));
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'day packer repack' }, error),
+      );
   }, REPACK_INTERVAL_MS);
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(

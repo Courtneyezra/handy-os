@@ -294,9 +294,10 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
   }
   if (id === 'allocation') {
     const headStart = toWhole(fields.headStart!);
-    return all({ strategy: fields.strategy, headStartMinutes: headStart, lateHandback: fields.lateHandback }, [
-      headStart,
-    ]);
+    return all(
+      { strategy: fields.strategy, headStartMinutes: headStart, lateHandback: fields.lateHandback },
+      [headStart],
+    );
   }
   if (id === 'tailoring') {
     const standardPercent = toWhole(fields.percent!);

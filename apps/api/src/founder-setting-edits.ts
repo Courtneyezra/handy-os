@@ -753,13 +753,14 @@ const allocation: Editable<'allocation'> = {
   ],
   async effects(scope, edit) {
     const now = new Date();
-    const stuck = await jobsNobodyCouldTake(scope, now);
+    // A job asking two sub-categories sits in two buckets: count each job once.
+    const stuck = [...new Set((await jobsNobodyCouldTake(scope, now)).flatMap((row) => row.jobIds))];
     return {
       quotes: [],
       notes: [
         edit.strategy === 'as_built'
           ? 'As built is the way back: new bookings go to the nearest handyman who is free at once, and the nightly re-pack and sick-day cover stop. A booking already made stays where it is.'
-          : 'New bookings, Priority recoveries, held flexible places and the nightly re-pack choose the handyman by this strategy; a sick day is covered by another handyman on the same day. A booking already made does not move except through the nightly re-pack of a held place and a sick day.',
+          : 'New bookings, Priority recoveries, held flexible places and the nightly re-pack choose the handyman by this strategy; a sick day is covered by another handyman on the same day when one is free (the customer is asked for another day when nobody is). A booking already made does not move except through the nightly re-pack of a held place and a sick day.',
         `${stuck.length} priced job${stuck.length === 1 ? '' : 's'} sit${stuck.length === 1 ? 's' : ''} unsent now because no handyman fits (the count to watch once this is on).`,
       ],
     };

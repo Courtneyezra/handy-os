@@ -62,6 +62,7 @@ import {
   type MatchQuery,
 } from './matcher';
 import { readDayPlanSettings, readMatchingSettings, type RoutingSettings } from './settings';
+import { handymanBase } from './handyman-base';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 
 const { assignments, bookings, homeVisits, jobs, objectives, offers, payouts, properties } = schema;
@@ -604,6 +605,10 @@ export interface PlaceWindow {
   through?: string;
   excluded?: readonly string[];
   slot?: HalfDay;
+  /** The minutes the place needs where they differ from the job's (a claim's own minutes). */
+  minutes?: number;
+  /** The strategy the caller already read, so one decision never mixes two settings reads. */
+  strategy?: PackerStrategy;
 }
 
 type PackerStrategy = Exclude<AllocationStrategy, 'as_built'>;
@@ -636,7 +641,9 @@ async function bestFit(
     places: [],
   };
   if (!diary.some((day) => canTake(day, candidate.durationMinutes, 0))) return none;
-  const drive = await driveMinutes(scope, placesOf([...others, candidate]), {
+  // His base joins the table so an empty day is weighed by its whole round trip, as suggestSlots does.
+  const base = strategy ? await handymanBase(scope, partyId) : null;
+  const drive = await driveMinutes(scope, [...placesOf([...others, candidate]), ...(base ? [base] : [])], {
     provider: options.provider,
     persist: options.persist ?? true,
     deadline: options.deadline,
@@ -658,7 +665,13 @@ async function bestFit(
     const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
     if (!score.fits) continue;
     // An empty day adds the whole round trip, not nothing.
-    const added = existing.length ? score.addedDriveMinutes : score.plan.totalDriveMinutes;
+    const added = existing.length
+      ? score.addedDriveMinutes
+      : base
+        ? Math.round(
+            (drive.minutes(base.id, candidate.jobId) ?? 0) + (drive.minutes(candidate.jobId, base.id) ?? 0),
+          )
+        : score.addedDriveMinutes;
     if (strategy) {
       places.push({
         day: day.day,
@@ -729,11 +742,12 @@ export async function packerFits(
   const shared = { ...options, deadline: options.deadline ?? routingDeadline() };
   const { onDay, from, through, excluded, slot } = options;
   const window: PlaceWindow = { onDay, from, through, excluded, slot };
-  const strategy = (await packerSettings(scope))?.strategy;
+  const strategy = options.strategy ?? (await packerSettings(scope))?.strategy;
   if (!strategy) return fits;
   for (const partyId of partyIds) {
     const work: OpenJob = {
       ...facts,
+      ...(options.minutes ? { durationMinutes: options.minutes } : {}),
       payPence: pays.get(partyId) ?? 0,
       state: 'offer',
       offerId: null,
@@ -765,6 +779,7 @@ export async function packedPlaceOrder<P extends { day: string }>(
     persist: false,
     from: days[0]!,
     through: days[days.length - 1]!,
+    strategy,
   });
   const NONE: PackerPlace = {
     day: '9999-12-31',

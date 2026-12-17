@@ -527,7 +527,7 @@ export {
   sweepSupplierOrders,
   withdrawSupplierOrders,
 } from './supplier-orders';
-export { handOnShutDay } from './picks';
+export { handOnShutDay, heldPlaceIds, repackHeldPlace, repackHeldPlaces, type ShutDayCover } from './picks';
 export { jobsNobodyCouldTake, type NobodyCouldTakeRow } from './nobody-could-take';
 export { allocationWeek, type AllocationMeasure, type AllocationWeek } from './allocation-week';
 export { firstToPrice, packerFits } from './day';
