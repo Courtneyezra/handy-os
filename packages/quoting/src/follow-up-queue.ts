@@ -48,7 +48,7 @@ export async function queueQuoteFollowUps(
     if (anchor.partyId !== job.customerPartyId) return;
     await queueLandlordReminders(
       scope,
-      { jobId: input.jobId, versionId: input.versionId, sentAt: anchor.at },
+      { jobId: input.jobId, versionId: input.versionId, sentAt: anchor.at, anchorTurnId: input.anchorTurnId },
       now,
     );
     // The price has reached them: where it is within the limit on their plan, it is booked.

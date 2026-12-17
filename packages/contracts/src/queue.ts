@@ -470,6 +470,8 @@ export const QUEUE_REGISTRY = {
       jobId: id,
       versionId: id,
       sentAt: z.iso.datetime(),
+      /** The send these reminders are timed from; a later send to the landlord has its own. */
+      anchorTurnId: id.optional(),
       step: z.enum(LANDLORD_REMINDER_STEPS),
     }),
   },

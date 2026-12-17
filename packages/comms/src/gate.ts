@@ -1743,12 +1743,14 @@ async function quoteLinkAllowed(scope: BusinessScope, plan: Plan): Promise<boole
     // transfer committing meanwhile is waited for, not missed.
     await repairRecordOf(scope, jobId, 'share');
     // Waiting for that lock may have let a rotation commit; each token is read again so only a link
-    // still current after the wait is sent.
+    // still current after the wait is sent. The link row itself is share-locked, so a rotation
+    // (which rewrites its token) waits for this send even where no repair record exists to lock.
     for (const token of tokensOf.get(jobId) ?? []) {
       const [still] = await scope.tx
         .select({ id: quoteLinks.id })
         .from(quoteLinks)
-        .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.token, token)));
+        .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.token, token)))
+        .for('share');
       if (!still) return false;
     }
     if (await linkNeedsReview(scope, jobId)) return false;

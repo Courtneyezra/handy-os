@@ -126,7 +126,7 @@ export async function recordTenantDays(
  */
 export async function queueLandlordReminders(
   scope: BusinessScope,
-  input: { jobId: string; versionId: string; sentAt: Date },
+  input: { jobId: string; versionId: string; sentAt: Date; anchorTurnId?: string },
   now: Date,
 ): Promise<void> {
   const first = firstFollowUpDue(input.sentAt, null);
@@ -140,9 +140,10 @@ export async function queueLandlordReminders(
           jobId: input.jobId,
           versionId: input.versionId,
           sentAt: input.sentAt.toISOString(),
+          ...(input.anchorTurnId ? { anchorTurnId: input.anchorTurnId } : {}),
           step,
         },
-        dedupeKey: `landlord.price_reminder:${input.versionId}:${step}`,
+        dedupeKey: `landlord.price_reminder:${input.versionId}:${input.anchorTurnId ? `${input.anchorTurnId}:` : ''}${step}`,
         runAt: due[step],
       },
       now,
