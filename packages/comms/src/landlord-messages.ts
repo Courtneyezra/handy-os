@@ -182,7 +182,9 @@ export async function sendLandlordLink(
     return {
       firstName: greetingFirstName(party?.name),
       preparedThrough: await customerInputSequence(scope, link.partyId),
-      windowEnds: deps.whatsappInWindow ? await customerWhatsappWindowEnds(scope, link.partyId, link.toPhone) : null,
+      windowEnds: deps.whatsappInWindow
+        ? await customerWhatsappWindowEnds(scope, link.partyId, link.toPhone)
+        : null,
     };
   });
   const open = !!prepared.windowEnds && prepared.windowEnds.getTime() > now.getTime();
