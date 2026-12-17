@@ -14,6 +14,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type {
+  Actor,
   CompletionAction,
   CompletionActionResult,
   ExceptionActionResult,
@@ -69,7 +70,7 @@ import {
   type PaymentProvider,
 } from '@handy-os/money';
 import { SlotUnavailableError } from '@handy-os/scheduling';
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import {
   declineFoundWork,
   priceFoundWork,
@@ -108,33 +109,32 @@ import {
   quoteSendIdentity,
   quoteLinkSentTo,
   rotateJobQuoteLinks,
+  lockJobQuoteLinks,
+  quoteRecoveriesOf,
   reissueHeldLink,
   StaleQuoteScopeError,
   StaleQuoteVersionError,
 } from '@handy-os/quoting';
 
-/** The recovery tag of each rotation of the quote's link on this job, the latest first. */
-async function recoveriesOf(scope: BusinessScope, jobId: string, quoteId: string): Promise<string[]> {
-  const rows = await scope.tx
-    .select({ payload: schema.events.payload })
-    .from(schema.events)
-    .innerJoin(
-      schema.quoteLinks,
-      and(
-        eq(schema.quoteLinks.businessId, schema.events.businessId),
-        eq(schema.quoteLinks.id, schema.events.subjectId),
-      ),
-    )
-    .where(
-      and(
-        eq(schema.events.businessId, scope.businessId),
-        eq(schema.events.jobId, jobId),
-        eq(schema.quoteLinks.quoteId, quoteId),
-        eq(schema.events.type, 'quote.link_rotated'),
-      ),
-    )
-    .orderBy(desc(schema.events.seq));
-  return rows.map((row) => (row.payload as { recovery?: string }).recovery ?? '');
+/**
+ * Replace a link that a later rotation superseded with a new one for the same press, so the press's
+ * send and its close match the link the desk now checked. Only a press whose own replacement was
+ * made and then superseded: a card with nothing to verify is still refused.
+ */
+async function replaceSuperseded(
+  scope: BusinessScope,
+  input: { jobId: string; quoteId: string; recovery: string; repair: boolean; by: Actor; at: Date },
+): Promise<boolean> {
+  const tags = await quoteRecoveriesOf(scope, input.jobId, input.quoteId);
+  if (!tags.includes(input.recovery) || tags[0] === input.recovery) return false;
+  await rotateJobQuoteLinks(scope, {
+    jobId: input.jobId,
+    generation: `${input.recovery}@${input.at.toISOString()}`,
+    by: input.by,
+    recovery: input.recovery,
+    repair: input.repair,
+  });
+  return true;
 }
 
 /**
@@ -147,19 +147,20 @@ async function replacedBy(
   quoteId: string,
   recovery: string,
 ): Promise<boolean> {
-  return (await recoveriesOf(scope, jobId, quoteId))[0] === recovery;
+  return (await quoteRecoveriesOf(scope, jobId, quoteId))[0] === recovery;
 }
 
 /**
  * Whether a press of this card replaced the quote's link and that replacement, as the link now
  * stands, has not been confirmed sent to the person it was for. The hand-off may already stand then,
  * so the card is not a stale hold to be cleared. A later rotation by anyone else does not satisfy the
- * press: the card stays open until a press of it makes and sends a replacement.
+ * press, and the card's own retries then refuse too (they need the link's latest rotation to be this
+ * card's): it stays open and cannot be cleared, and only a new send to the intended person settles it.
  */
 async function replacementUnsent(scope: BusinessScope, jobId: string, holdId: string): Promise<boolean> {
   const target = await verifiedResendTarget(scope, jobId);
   if (!target) return false;
-  const tags = await recoveriesOf(scope, jobId, target.quoteId);
+  const tags = await quoteRecoveriesOf(scope, jobId, target.quoteId);
   const mine = (tag: string | undefined) => !!tag?.startsWith(`${holdId}:`);
   if (!tags.some(mine)) return false;
   if (!mine(tags[0])) return true;
@@ -405,7 +406,21 @@ export async function resolveDeskException(
               !!target &&
               (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId &&
               (await replacedBy(scope, jobId, target.quoteId, recovery));
-            if (!replaced && !already) throw new SignOffHandOffRefusedError();
+            // A later rotation since a refused send replaced the link the desk checked: the press
+            // makes a new matched replacement, since the old one can no longer be sent.
+            const remade =
+              !replaced &&
+              !already &&
+              !!target &&
+              (await replaceSuperseded(scope, {
+                jobId,
+                quoteId: target.quoteId,
+                recovery,
+                repair: false,
+                by,
+                at: now,
+              }));
+            if (!replaced && !already && !remade) throw new SignOffHandOffRefusedError();
             resendFor.target = target;
             // The hold closes once the replacement has gone (below); only with no approved quote to
             // send at all does it close now.
@@ -427,8 +442,21 @@ export async function resolveDeskException(
             (await quoteSendIdentity(scope, target.quoteId, target.versionId)) !== target.versionId &&
             (await replacedBy(scope, jobId, target.quoteId, recovery)) &&
             (await repairRecordOf(scope, jobId))?.signOffOwner === 'payer';
-          if (!replaced && !already) throw new SignOffHandOffRefusedError();
-          if (already && !replaced) {
+          const remade =
+            !replaced &&
+            !already &&
+            !!target &&
+            (await repairRecordOf(scope, jobId))?.signOffOwner === 'payer' &&
+            (await replaceSuperseded(scope, {
+              jobId,
+              quoteId: target.quoteId,
+              recovery,
+              repair: true,
+              by,
+              at: now,
+            }));
+          if (!replaced && !already && !remade) throw new SignOffHandOffRefusedError();
+          if ((already || remade) && !replaced) {
             resendFor.target = target;
             const handed = (await repairRecordOf(scope, jobId))?.signOffPartyId;
             if (handed) resendFor.toPartyId = handed;
@@ -493,6 +521,7 @@ export async function resolveDeskException(
           versionId: resend.versionId,
           jobId: open.jobId,
           ...(resendFor.toPartyId ? { toPartyId: resendFor.toPartyId } : {}),
+          recovery,
           ...(delivery.compose ? { compose: delivery.compose } : {}),
           pageStart: instantPageWhen,
         });
@@ -505,6 +534,8 @@ export async function resolveDeskException(
           // An ordinary job has no record to lock, so there the checks below read the link as it
           // stands and the pressed-row guard on the close is what keeps a later hold from closing.
           await repairRecordOf(scope, jobId, 'update');
+          // The link is held too, so a rotation cannot commit between the checks below and the close.
+          await lockJobQuoteLinks(scope, jobId);
           // The accepted send must be this press's own replacement, still current, to the person the
           // recovery was for (the named holder, else the payer), not any earlier success on the version.
           const intended = resendFor.toPartyId ?? (await payerOf(scope, jobId));

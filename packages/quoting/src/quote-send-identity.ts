@@ -1,5 +1,5 @@
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
 /**
  * What a version's send keys are named after: the version itself, or, once the desk has replaced the
@@ -72,4 +72,35 @@ export async function quoteSendIdentities(
     if (n > 0) identities.set(v.id, `${v.id}:r${n}`);
   }
   return identities;
+}
+
+/**
+ * The recovery tag of each rotation of the quote's link on this job, the latest first: the desk press
+ * that made it (`<exception id>:<verified as>`), or an empty tag for any other rotation.
+ */
+export async function quoteRecoveriesOf(
+  scope: BusinessScope,
+  jobId: string,
+  quoteId: string,
+): Promise<string[]> {
+  const rows = await scope.tx
+    .select({ payload: schema.events.payload })
+    .from(schema.events)
+    .innerJoin(
+      schema.quoteLinks,
+      and(
+        eq(schema.quoteLinks.businessId, schema.events.businessId),
+        eq(schema.quoteLinks.id, schema.events.subjectId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.jobId, jobId),
+        eq(schema.quoteLinks.quoteId, quoteId),
+        eq(schema.events.type, 'quote.link_rotated'),
+      ),
+    )
+    .orderBy(desc(schema.events.seq));
+  return rows.map((row) => (row.payload as { recovery?: string }).recovery ?? '');
 }

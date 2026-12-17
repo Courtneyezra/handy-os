@@ -2,7 +2,13 @@
  * A tenant's repair: the days the tenant gave, what the landlord is told with the price, and the
  * reminders to a landlord who has not answered. The tenant is sent none of it.
  */
-import { LANDLORD_REMINDER_STEPS, TenantDays, type Actor, type TenantDay } from '@handy-os/contracts';
+import {
+  LANDLORD_REMINDER_STEPS,
+  TenantDays,
+  quoteLinkSendKeys,
+  type Actor,
+  type TenantDay,
+} from '@handy-os/contracts';
 import { appendEvent, enqueueJob, isTenantsRepair, schema, type BusinessScope } from '@handy-os/db';
 import { quoteVersionSendKeys, sendResultOf } from '@handy-os/comms';
 import { fullPostcodesIn } from '@handy-os/desk';
@@ -12,6 +18,7 @@ import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { FOLLOW_UP_LATE_LIMIT_MS, firstFollowUpDue, nextMorningFollowUpDue } from './follow-up-times';
 import { BEFORE_BOOKING, loadPriceLock } from './quote-links';
 import { lastSentQuote } from './deliver-quote';
+import { quoteSendIdentity } from './quote-send-identity';
 
 const { jobs, objectives, properties, quotes, quoteVersions } = schema;
 
@@ -190,9 +197,15 @@ async function priceSentAt(
   scope: BusinessScope,
   versionId: string,
   landlordPartyId: string,
+  currentLinkOnly: { quoteId: string } | null = null,
 ): Promise<Date | null> {
   let latest: Date | null = null;
-  for (const key of await quoteVersionSendKeys(scope, [versionId])) {
+  // Whether a chase is live asks about the link as it stands, as the reminder does: a send of a
+  // retired link anchors nothing. Desk history keeps every send of the version.
+  const keys = currentLinkOnly
+    ? quoteLinkSendKeys(await quoteSendIdentity(scope, currentLinkOnly.quoteId, versionId))
+    : await quoteVersionSendKeys(scope, [versionId]);
+  for (const key of keys) {
     const sent = await sendResultOf(scope, key);
     if (sent?.outcome !== 'sent') continue;
     const [turn] = await scope.tx
@@ -248,7 +261,7 @@ export async function repairsAwaitingLandlord(
     const version = await lastSentQuote(scope, row.quoteId);
     if (!version) continue;
     if (!(await repairLandlordStands(scope, row.jobId))) continue;
-    const sentAt = await priceSentAt(scope, version.id, landlordPartyId);
+    const sentAt = await priceSentAt(scope, version.id, landlordPartyId, { quoteId: row.quoteId });
     const chased =
       !!sentAt &&
       now.getTime() - sentAt.getTime() <= LANDLORD_REMINDERS_OVER_MS &&

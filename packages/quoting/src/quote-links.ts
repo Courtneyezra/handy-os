@@ -263,13 +263,27 @@ export async function reissueHeldLink(
 }
 
 /**
+ * Take the job's quote links for the rest of the transaction, so a rotation cannot commit between
+ * the reads that decide on a link and the write that relies on them. Held after the repair's record,
+ * the order a rotation takes them in.
+ */
+export async function lockJobQuoteLinks(scope: BusinessScope, jobId: string): Promise<void> {
+  await scope.tx
+    .select({ id: quoteLinks.id })
+    .from(quoteLinks)
+    .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
+    .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quotes.jobId, jobId)))
+    .for('update', { of: quoteLinks });
+}
+
+/**
  * A new token for every quote link of a job, so a copy of the old link opens nothing. A link names no
  * person, so this is how a repair's access moves from one holder to the next. `generation` tells
  * one change of holder from another and from a retry of the same one.
  */
 export async function rotateJobQuoteLinks(
   scope: BusinessScope,
-  input: { jobId: string; generation: string; by: Actor; recovery?: string },
+  input: { jobId: string; generation: string; by: Actor; recovery?: string; repair?: boolean },
 ): Promise<number> {
   const links = await scope.tx
     .select({ id: quoteLinks.id, quoteId: quoteLinks.quoteId })
@@ -290,7 +304,7 @@ export async function rotateJobQuoteLinks(
       jobId: input.jobId,
     });
     // The desk handing a repair's sign-off on is the check that it is a repair; the new token is the successor's.
-    await classifyLink(scope, { id: link.id, jobId: input.jobId }, true, input.by);
+    await classifyLink(scope, { id: link.id, jobId: input.jobId }, input.repair ?? true, input.by);
   }
   return links.length;
 }
