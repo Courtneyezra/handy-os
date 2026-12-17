@@ -230,6 +230,7 @@ export {
   sendJobNotice,
   sendRunningLateNotice,
   sendVisitWords,
+  sendEarlyStartDoorAsk,
   type JobNotice,
   type Visit,
 } from './notices';

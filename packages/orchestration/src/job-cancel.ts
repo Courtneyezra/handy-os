@@ -72,7 +72,13 @@ import { withdrawSupplierOrders } from './supplier-orders';
 const { assignments, bookings, exceptions, jobs, objectives } = schema;
 
 /** The cards about a booked day that cannot stand or is being moved: none stands once the job is off. */
-const PLACEMENT_CARDS = ['date_clash', 'booking_change', 'late_no_day', 'no_bookable_dates'] as const;
+const PLACEMENT_CARDS = [
+  'date_clash',
+  'booking_change',
+  'late_no_day',
+  'no_bookable_dates',
+  'early_start_unanswered',
+] as const;
 
 /** How long after the cancel its queued message falls due: after the desk's own first try. */
 export const JOB_CANCELLED_RETRY_DELAY_MS = 2 * 60_000;
@@ -111,8 +117,31 @@ export interface JobCancelled {
 }
 
 /** Whether a job can be cancelled now, read without a lock: what the job page offers. */
-const cancellable = (job: { stage: JobStage; closedAt: Date | null }) =>
-  isJobOpen(job) && CANCELLABLE.includes(job.stage);
+const cancellable = (job: { stage: JobStage; closedAt: Date | null }, heldAtDoor: boolean) =>
+  isJobOpen(job) && (CANCELLABLE.includes(job.stage) || (heldAtDoor && job.stage === 'in_progress'));
+
+/**
+ * Whether the handyman has set off but is held at the door for the customer's early-start yes, which
+ * Ben's `early_start_unanswered` card is open for: no work has started, so the job can still be
+ * cancelled and refunded in full although its stage moved when he set off.
+ */
+async function heldAtDoor(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [card] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .innerJoin(jobs, and(eq(jobs.businessId, exceptions.businessId), eq(jobs.id, exceptions.jobId)))
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.jobId, jobId),
+        isNull(exceptions.resolvedAt),
+        eq(exceptions.kind, 'held'),
+        eq(exceptions.reason, 'early_start_unanswered'),
+        eq(jobs.progressStep, 'on_my_way'),
+      ),
+    );
+  return !!card;
+}
 
 /** The places a job holds in a diary: its booking, a day held for it, and any change of either. */
 async function placesOf(scope: BusinessScope, jobId: string): Promise<BookingRow[]> {
@@ -142,7 +171,7 @@ export async function cancelJob(
   if (input.by.businessId !== scope.businessId)
     throw new PermissionDeniedError(input.by.partyId, 'approvals.decide');
   const job = await lockJobRow(scope, input.jobId);
-  if (!cancellable(job)) throw new JobCancelRefusedError(job.id);
+  if (!cancellable(job, await heldAtDoor(scope, job.id))) throw new JobCancelRefusedError(job.id);
   const by = partyActor(input.by.partyId);
 
   // Each diary the job is in is locked, in one order, and its places read again under the lock.
@@ -315,7 +344,7 @@ export async function jobCancelState(
     .select({ stage: jobs.stage, closedAt: jobs.closedAt })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  if (!job || !cancellable(job)) return null;
+  if (!job || !cancellable(job, await heldAtDoor(scope, jobId))) return null;
   return {
     refundPence: await paidAndNotRefunded(scope, jobId),
     refundedPence: await refundedOnJob(scope, jobId),
