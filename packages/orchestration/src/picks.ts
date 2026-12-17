@@ -120,12 +120,12 @@ import {
   priorityWithheldOn,
 } from '@handy-os/scheduling';
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
-import { and, asc, desc, eq, gt, gte, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import { assignLead, bookPaidDay, releaseLead, stillToSchedule } from './assignments';
 import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from './flexible';
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { handBackBarEnds, packedOrder, packerSettings, pricedForOf } from './allocation';
-import { packerFits } from './day';
+import { packedPlaceOrder, packerFits } from './day';
 import { clearProgress } from './job-progress';
 import { readHandBackMinutes } from './settings';
 import { supplierPartsFor } from './supplier-orders';
@@ -766,7 +766,7 @@ export async function holdClaimDay(
           now,
           { onDay: day, persist: false },
         ),
-        own?.contractorPartyId ?? (await pricedForOf(scope, jobId)),
+        own?.contractorPartyId ?? (await pricedForOf(scope, jobId, day)),
         now,
         packer,
       )
@@ -882,6 +882,32 @@ async function holdFlexiblePlace(
   for (const { partyId } of handymen) bars.set(partyId, await barredUntil(scope, partyId, now, packer));
   const places = await flexiblePlaces(scope, terms, handymen, now, paid);
   places.sort((a, b) => Number(!!bars.get(a.partyId)) - Number(!!bars.get(b.partyId)));
+  if (packer) {
+    // The packer picks the day, and then the handyman for it (`holdClaimDay`), from every diary.
+    const seen = new Set<string>();
+    const distinct = places.filter(
+      ({ day, slot }) => !seen.has(`${day}/${slot}`) && !!seen.add(`${day}/${slot}`),
+    );
+    const ordered = await packedPlaceOrder(
+      scope,
+      terms.jobId,
+      handymen.map((h) => h.partyId),
+      distinct,
+      now,
+      packer.strategy,
+    );
+    for (const { day, slot } of ordered) {
+      const place = {
+        jobId: terms.jobId,
+        day,
+        slot,
+        minutes: terms.minutes,
+        earlyStartRequest: terms.earlyStartRequest,
+      };
+      if (await holdClaimDay(scope, place, by, until(place), now, paid)) return { day, slot };
+    }
+    return null;
+  }
   for (const { partyId, day, slot } of places) {
     const place = {
       jobId: terms.jobId,
@@ -928,12 +954,26 @@ async function holdPaidDay(
   }
   if (!priorityThrough) return null;
   const { dates } = await picksDiary(scope, claim.jobId, claim.minutes, now);
-  for (const { day, slots } of dates.filter((date) => date.day <= priorityThrough))
-    for (const slot of slots) {
-      const moved = { ...claim, day, slot };
-      if (await holdClaimDay(scope, moved, by, paidHoldEnds(moved), now, true))
-        return setClaim(scope, claim, { day, slot }, by, now);
-    }
+  const reach = dates
+    .filter((date) => date.day <= priorityThrough)
+    .flatMap(({ day, slots }) => slots.map((slot) => ({ day, slot })));
+  const packer = await packerSettings(scope);
+  // In reach, the packer's order for the places; as built, the soonest first.
+  const inOrder = packer
+    ? await packedPlaceOrder(
+        scope,
+        claim.jobId,
+        (await eligibleHandymen(scope, claim.jobId, now)).map((h) => h.partyId),
+        reach,
+        now,
+        packer.strategy,
+      )
+    : reach;
+  for (const { day, slot } of inOrder) {
+    const moved = { ...claim, day, slot };
+    if (await holdClaimDay(scope, moved, by, paidHoldEnds(moved), now, true))
+      return setClaim(scope, claim, { day, slot }, by, now);
+  }
   return null;
 }
 
@@ -2138,7 +2178,14 @@ export async function choosePicksAlerts(
   let candidates = await eligibleHandymen(scope, input.jobId, now);
   if (input.kind !== 'claimable') return [];
   const [claim] = await scope.tx
-    .select({ status: jobClaims.status, jobId: jobClaims.jobId })
+    .select({
+      status: jobClaims.status,
+      jobId: jobClaims.jobId,
+      day: jobClaims.day,
+      slot: jobClaims.slot,
+      flexThrough: jobClaims.flexThrough,
+      excludedDays: jobClaims.excludedDays,
+    })
     .from(jobClaims)
     .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, input.subjectId)));
   if (!claim || claim.jobId !== input.jobId || claim.status !== 'open') return [];
@@ -2174,7 +2221,13 @@ export async function choosePicksAlerts(
           input.jobId,
           candidates.map((h) => h.partyId),
           now,
-          { persist: false },
+          // Who can take this very claim: its fixed day and part of it, or any day she left open.
+          {
+            persist: false,
+            ...(claim.flexThrough
+              ? { through: claim.flexThrough, excluded: claim.excludedDays ?? [] }
+              : { onDay: claim.day, ...(claim.slot === 'full_day' ? {} : { slot: claim.slot }) }),
+          },
         ),
         null,
         now,
@@ -2311,4 +2364,69 @@ export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Da
     return { kind: 'moved', partyId };
   }
   return none;
+}
+
+/**
+ * The nightly pass of the day packer (`allocation.strategy`): a held place no handyman has picked
+ * moves to a better-packed day inside the customer's window, in the order the strategy gives. A place
+ * already first, one too near to tell her of, or one no diary can move to stays. Returns the number
+ * moved; nothing runs while the packer is off.
+ */
+export async function repackHeldPlaces(scope: BusinessScope, now: Date): Promise<number> {
+  const packer = await packerSettings(scope);
+  if (!packer) return 0;
+  const held = await scope.tx
+    .select()
+    .from(jobClaims)
+    .where(
+      and(
+        eq(jobClaims.businessId, scope.businessId),
+        eq(jobClaims.status, 'open'),
+        isNotNull(jobClaims.flexThrough),
+        isNull(jobClaims.contractorPartyId),
+        isNull(jobClaims.pickedAt),
+      ),
+    )
+    .orderBy(asc(jobClaims.createdAt), asc(jobClaims.id));
+  let moved = 0;
+  for (const found of held) {
+    const job = await lockJob(scope, found.jobId);
+    const claim = await liveClaimOf(scope, found.jobId);
+    if (
+      !job ||
+      job.closedAt ||
+      !claim ||
+      claim.id !== found.id ||
+      claim.status !== 'open' ||
+      !claim.flexThrough
+    )
+      continue;
+    const handymen = await eligibleHandymen(scope, claim.jobId, now);
+    const terms = { ...claim, flexThrough: claim.flexThrough };
+    const places = await flexiblePlaces(scope, terms, handymen, now, true);
+    const seen = new Set<string>();
+    const distinct = [{ day: claim.day, slot: claim.slot }, ...places].filter(
+      ({ day, slot }) => !seen.has(`${day}/${slot}`) && !!seen.add(`${day}/${slot}`),
+    );
+    const ordered = await packedPlaceOrder(
+      scope,
+      claim.jobId,
+      handymen.map((h) => h.partyId),
+      distinct,
+      now,
+      packer.strategy,
+    );
+    for (const place of ordered) {
+      if (place.day === claim.day && place.slot === claim.slot) break;
+      if (!inTimeToTell(place, now)) continue;
+      const next = { ...claim, ...place };
+      if (await holdClaimDay(scope, next, PICKS, paidHoldEnds(next), now, true)) {
+        const changed = await setClaim(scope, claim, place, PICKS, now);
+        await queueFlexDue(scope, changed, now);
+        moved += 1;
+        break;
+      }
+    }
+  }
+  return moved;
 }

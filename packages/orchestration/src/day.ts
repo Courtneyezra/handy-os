@@ -23,6 +23,10 @@ import {
   rankingWeights,
   routeFit,
   bandRankOf,
+  bestPlace,
+  placeOrder,
+  type AllocationStrategy,
+  type PackerPlace,
   type RouteBandRank,
   type DayPlan,
   type DayShape,
@@ -589,11 +593,26 @@ export interface BestFit {
   /** The route band of that day (`bandRankOf`); an empty day is 2. Null when no day fits. */
   bandRank: RouteBandRank | null;
   firstDay: string | null;
+  /** Every day he could take the job on, each as the packer weighs it; empty off the packer. */
+  places: PackerPlace[];
 }
 
+/** Which days a fit reads: one day, a window of them, and the part of the day the work must sit in. */
+export interface PlaceWindow {
+  onDay?: string;
+  from?: string;
+  through?: string;
+  excluded?: readonly string[];
+  slot?: HalfDay;
+}
+
+type PackerStrategy = Exclude<AllocationStrategy, 'as_built'>;
+
 /**
- * His best day for this job: the smallest gap to the aim, then the smaller added drive; with
- * `packed`, the lowest route band first, as the packer orders. `onDay` reads that one day alone.
+ * His best day for this job: the smallest gap to the aim, then the smaller added drive. With a
+ * `strategy` it reads every day he could take it on and keeps the one that strategy would book
+ * (`bestPlace`), an empty day weighed by its whole round trip. `window` narrows the days and the part
+ * of the day.
  */
 async function bestFit(
   scope: BusinessScope,
@@ -602,8 +621,8 @@ async function bestFit(
   now: Date,
   settings: RoutingSettings,
   options: DayOptions,
-  packed = false,
-  onDay?: string,
+  strategy?: PackerStrategy,
+  window: PlaceWindow = {},
 ): Promise<BestFit> {
   const others = await loadOpenWork(scope, partyId, now, settings.dayAimPence, candidate.jobId);
   const diary = await diaryOf(scope, partyId, now);
@@ -614,6 +633,7 @@ async function bestFit(
     utilisation,
     bandRank: null,
     firstDay: null,
+    places: [],
   };
   if (!diary.some((day) => canTake(day, candidate.durationMinutes, 0))) return none;
   const drive = await driveMinutes(scope, placesOf([...others, candidate]), {
@@ -623,32 +643,60 @@ async function bestFit(
   });
   const packedDays = pack(others, diary, drive, settings, now);
   const used = new Map(packedDays.map((day) => [day.day, day.used]));
-  const bands = packed ? await pickADayBands(scope) : null;
+  const bands = strategy ? await pickADayBands(scope) : null;
   let best: BestFit | null = null;
+  const places: PackerPlace[] = [];
   for (const day of diary) {
-    if (onDay !== undefined && day.day !== onDay) continue;
+    if (window.onDay !== undefined && day.day !== window.onDay) continue;
+    if (window.from !== undefined && day.day < window.from) continue;
+    if (window.through !== undefined && day.day > window.through) continue;
+    if (window.excluded?.includes(day.day)) continue;
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
+    if (window.slot && day.window && halfCapacity(day.window)[window.slot] < candidate.durationMinutes)
+      continue;
     const existing = packedDays.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
     const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
     if (!score.fits) continue;
-    const bandRank = bandRankOf(bands ?? PICK_A_DAY_BANDS, {
-      jobsThatDay: existing.length,
-      addedDriveMinutes: score.addedDriveMinutes,
-    });
+    // An empty day adds the whole round trip, not nothing.
+    const added = existing.length ? score.addedDriveMinutes : score.plan.totalDriveMinutes;
+    if (strategy) {
+      places.push({
+        day: day.day,
+        bandRank: bandRankOf(bands ?? PICK_A_DAY_BANDS, {
+          jobsThatDay: existing.length,
+          addedDriveMinutes: added,
+        }),
+        aimGapPence: score.aimGapPence,
+        addedDriveMinutes: added,
+      });
+      continue;
+    }
     const better =
       !best ||
-      (packed && bandRank !== best.bandRank ? bandRank < (best.bandRank ?? 3) : false) ||
-      ((!packed || bandRank === best.bandRank) &&
-        (score.aimGapPence < best.aimGapPence ||
-          (score.aimGapPence === best.aimGapPence && score.addedDriveMinutes < best.addedDriveMinutes)));
+      score.aimGapPence < best.aimGapPence ||
+      (score.aimGapPence === best.aimGapPence && score.addedDriveMinutes < best.addedDriveMinutes);
     if (better)
       best = {
         aimGapPence: score.aimGapPence,
         addedDriveMinutes: score.addedDriveMinutes,
         utilisation,
-        bandRank,
+        bandRank: null,
         firstDay: day.day,
+        places: [],
       };
+  }
+  if (strategy) {
+    const chosen = bestPlace(places, strategy);
+    return chosen
+      ? {
+          aimGapPence: chosen.aimGapPence,
+          addedDriveMinutes: chosen.addedDriveMinutes,
+          utilisation,
+          bandRank: chosen.bandRank,
+          firstDay: chosen.day,
+          places,
+        }
+      : none;
   }
   return best ?? none;
 }
@@ -656,7 +704,7 @@ async function bestFit(
 /** Pick a Day's band thresholds as shipped in flex-tiers.json, for a day with nothing set. */
 const PICK_A_DAY_BANDS = { nearbyMaxAddedMinutes: 10, farRoundTripMinutes: 40 };
 
-async function pickADayBands(scope: BusinessScope) {
+export async function pickADayBands(scope: BusinessScope) {
   const rule = (await loadFlexConfig(scope)).tiers.find((tier) => tier.tier === 'pick_a_day');
   return rule?.routeBands ?? PICK_A_DAY_BANDS;
 }
@@ -671,7 +719,7 @@ export async function packerFits(
   jobId: string,
   partyIds: readonly string[],
   now: Date,
-  options: DayOptions & { onDay?: string } = {},
+  options: DayOptions & PlaceWindow = {},
 ): Promise<Map<string, BestFit>> {
   const fits = new Map<string, BestFit>();
   const facts = await loadJobFacts(scope, jobId);
@@ -679,6 +727,10 @@ export async function packerFits(
   const settings = await readDayPlanSettings(scope);
   const pays = await paysFor(scope, jobId, partyIds, facts.durationMinutes, settings.dayAimPence);
   const shared = { ...options, deadline: options.deadline ?? routingDeadline() };
+  const { onDay, from, through, excluded, slot } = options;
+  const window: PlaceWindow = { onDay, from, through, excluded, slot };
+  const strategy = (await packerSettings(scope))?.strategy;
+  if (!strategy) return fits;
   for (const partyId of partyIds) {
     const work: OpenJob = {
       ...facts,
@@ -689,9 +741,42 @@ export async function packerFits(
       bookedDays: [],
       bookedHalf: null,
     };
-    fits.set(partyId, await bestFit(scope, partyId, work, now, settings, shared, true, options.onDay));
+    fits.set(partyId, await bestFit(scope, partyId, work, now, settings, shared, strategy, window));
   }
   return fits;
+}
+
+/**
+ * Candidate places (a day and a part of it) in the order the active strategy would book them: each
+ * place weighed by the best fit any of these handymen has on its day, a day none can take last. The
+ * given order keeps equal places in it. `strategy` is the packer's, read once by the caller.
+ */
+export async function packedPlaceOrder<P extends { day: string }>(
+  scope: BusinessScope,
+  jobId: string,
+  partyIds: readonly string[],
+  places: readonly P[],
+  now: Date,
+  strategy: PackerStrategy,
+): Promise<P[]> {
+  if (places.length < 2) return [...places];
+  const days = places.map((place) => place.day).sort();
+  const fits = await packerFits(scope, jobId, partyIds, now, {
+    persist: false,
+    from: days[0]!,
+    through: days[days.length - 1]!,
+  });
+  const NONE: PackerPlace = {
+    day: '9999-12-31',
+    bandRank: 3,
+    aimGapPence: Number.MAX_SAFE_INTEGER,
+    addedDriveMinutes: Number.MAX_SAFE_INTEGER,
+  };
+  const weighed = places.map((place) => {
+    const here = [...fits.values()].flatMap((fit) => fit.places.filter((p) => p.day === place.day));
+    return { ...(bestPlace(here, strategy) ?? NONE), day: place.day, place };
+  });
+  return placeOrder(weighed, strategy).map((item) => item.place);
 }
 
 /** The handymen among `partyIds` offered no job at all since `since`: the floor puts them first. */
@@ -765,7 +850,15 @@ export async function routedDayMatch(
       bookedDays: [],
       bookedHalf: null,
     };
-    const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, shared, !!packer);
+    const fit = await bestFit(
+      scope,
+      candidate.contractorPartyId,
+      work,
+      now,
+      settings,
+      shared,
+      packer?.strategy,
+    );
     fits.push({ ...fit, matcherRank: index, candidate });
   }
   if (packer) {

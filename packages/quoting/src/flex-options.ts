@@ -52,6 +52,8 @@ export interface FlexDay {
   band?: RouteBand;
   /** An evening visit: the day's evening part, which adds the evening extra. */
   evening?: boolean;
+  /** Where the day packer is on: the handyman whose route this day's band was read from (HAO-876). */
+  handyman?: string;
 }
 
 /** The days each tier offers, as `suggest_slots` gave them. */
@@ -74,6 +76,8 @@ export interface FlexOption {
   routeBands?: RouteBands;
   /** Every band Pick a Day has priced on this version, by date: kept when a day leaves the offer, never dropped. */
   pricedBands?: Record<string, RouteBand>;
+  /** The handyman each date was priced for, by date, kept as `pricedBands` is: checkout prefers him that day. */
+  pricedHandymen?: Record<string, string>;
   totalPence: number;
   discountPence: number;
   /** What the premium adds; 0 without one. */
@@ -124,6 +128,7 @@ export function flexOptionsFor(
         depositPence: depositFor(price.totalPence, totals.totalMaterialsWithMarginPence, depositPercent),
         days: tierDays,
         ...(rule.routeBands ? { pricedBands: pricedBands({}, tierDays) } : {}),
+        ...pricedHandymenFor(undefined, tierDays),
       };
     }),
   };
@@ -198,6 +203,7 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
     delete read.premium;
     delete read.routeBands;
     delete read.pricedBands;
+    delete read.pricedHandymen;
     const tierDays = days[o.tier as FlexTier] ?? [];
     return [
       {
@@ -206,6 +212,7 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
         ...(routeBands
           ? { routeBands, pricedBands: pricedBands(pricedBandsOf(o.pricedBands), tierDays) }
           : {}),
+        ...pricedHandymenFor(o.pricedHandymen, tierDays),
         premiumPence: premium && Number.isInteger(o.premiumPence) ? o.premiumPence! : 0,
         premiumLabel: tierPremiumLabel(premium),
         popular: o.popular === true,
@@ -338,6 +345,19 @@ export function pricedBands(
   const record: Record<string, RouteBand> = { ...priced };
   for (const d of days) if (d.band && !record[d.date]) record[d.date] = { ...d.band };
   return record;
+}
+
+/** The handyman each date was priced for: a date already recorded keeps its handyman. Empty when none is named. */
+export function pricedHandymenFor(
+  stored: unknown,
+  days: readonly FlexDay[],
+): { pricedHandymen: Record<string, string> } | Record<string, never> {
+  const record: Record<string, string> = {};
+  if (stored && typeof stored === 'object')
+    for (const [date, partyId] of Object.entries(stored))
+      if (typeof partyId === 'string') record[date] = partyId;
+  for (const d of days) if (d.handyman && !record[d.date]) record[d.date] = d.handyman;
+  return Object.keys(record).length ? { pricedHandymen: record } : {};
 }
 
 /**

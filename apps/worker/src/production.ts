@@ -53,6 +53,7 @@ import {
   queueExpiringPapers,
   watchGasCards,
   sweepSupplierOrders,
+  repackHeldPlaces,
   imageForReading,
   videoForReading,
   watchUnsentQuotes,
@@ -103,6 +104,9 @@ const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
 const HOME_VISIT_INTERVAL_MS = 60_000;
 const HOME_PAPER_INTERVAL_MS = 6 * 60 * 60_000;
 const SUPPLIER_ORDER_INTERVAL_MS = 5 * 60_000;
+/** Hourly, acting only in the small hours of London time (`repackHeldPlaces`). */
+const REPACK_INTERVAL_MS = 60 * 60_000;
+const REPACK_HOUR_LONDON = 3;
 const LANDLORD_PLAN_INTERVAL_MS = 5 * 60_000;
 const STRICT_HANDOFFS_INTERVAL_MS = 15 * 60_000;
 
@@ -421,6 +425,19 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       }).catch((error: unknown) => reportFailure({ about: 'supplier orders' }, error)),
     SUPPLIER_ORDER_INTERVAL_MS,
   );
+  // The day packer's nightly pass: a held place no handyman has picked moves to a better-packed day.
+  const repack = startDeskLoop(() => {
+    const hour = Number(
+      new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/London' }).format(
+        new Date(),
+      ),
+    );
+    if (hour !== REPACK_HOUR_LONDON) return Promise.resolve();
+    return withBusiness(handle.db, context, (scope) => repackHeldPlaces(scope, new Date())).then(
+      () => undefined,
+      (error: unknown) => reportFailure({ about: 'day packer repack' }, error),
+    );
+  }, REPACK_INTERVAL_MS);
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
     () =>
@@ -539,6 +556,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const homePapersStopped = homePapers.stop();
     const gasCardsStopped = gasCards.stop();
     const supplierOrdersStopped = supplierOrders.stop();
+    const repackStopped = repack.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const callCardsStopped = callCards.stop();
@@ -558,6 +576,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         homePapersStopped,
         gasCardsStopped,
         supplierOrdersStopped,
+        repackStopped,
         homeVisitsStopped,
         stallWatchStopped,
         strictHandoffsStopped,
