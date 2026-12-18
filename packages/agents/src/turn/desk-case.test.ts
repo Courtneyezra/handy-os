@@ -684,5 +684,5 @@ it('keeps "not known" on a listed field when the brief is rebuilt from the recor
   );
   const brief = leadBriefOf(file, byTurn);
   expect(brief.fields.tap_type).toEqual(fields.tap_type);
-  expect(brief.notes.tap_type).toBeUndefined();
+  expect(brief.notes?.tap_type).toBeUndefined();
 });
