@@ -34,7 +34,7 @@ import {
   payTiersOf,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { and, asc, desc, eq, gt, inArray, isNull, like, max, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, like, lte, max, or, sql } from 'drizzle-orm';
 import { loadCheckout, loadPaidCheckout } from './checkout';
 
 const { agreedPay, assignments, checkouts, events, jobs } = schema;
@@ -335,6 +335,7 @@ async function optionsBoughtAfter(
   jobId: string,
   versionId: string | null,
   afterSeq: number,
+  upToSeq?: number,
 ): Promise<Set<string>> {
   const bought = await scope.tx
     .select({ key: events.idempotencyKey })
@@ -346,6 +347,7 @@ async function optionsBoughtAfter(
         eq(events.type, 'quote.service_options_chosen'),
         like(events.idempotencyKey, `quote.service_options_chosen:${versionId ?? '%'}:%`),
         gt(events.seq, afterSeq),
+        ...(upToSeq === undefined ? [] : [lte(events.seq, upToSeq)]),
       ),
     );
   return new Set(bought.flatMap((row) => row.key.split(':')[2]?.split(',') ?? []));
@@ -547,6 +549,17 @@ export async function agreePay(
   if (!agreement) return null;
   const { version, pay, paid, unproven } = agreement;
   const causeId = input.causeId ?? paid?.id;
+  // A band the record cannot prove was taken from the paid version's own standing choice: Ben checks it,
+  // whether or not the figures change here (an agreement already at that band is no more proven for it).
+  if (unproven)
+    await raiseAnomaly(scope, {
+      jobId: input.jobId,
+      check: 'agreed_band_unproven',
+      expectedPence: 0,
+      actualPence: pay.routeBandPence,
+      by: input.by,
+      at: input.at,
+    });
   const before = await newestRow(scope, input.assignmentId);
   // The same version can work out differently once checkout or a payable extra changes it: only a row that
   // already says the same three figures is a repeat.
@@ -614,16 +627,6 @@ export async function agreePay(
     jobId: input.jobId,
     partyId: input.contractorPartyId,
   });
-  // A band the record cannot prove was taken from the quote as it stands: Ben checks it.
-  if (unproven)
-    await raiseAnomaly(scope, {
-      jobId: input.jobId,
-      check: 'agreed_band_unproven',
-      expectedPence: 0,
-      actualPence: pay.routeBandPence,
-      by: input.by,
-      at: input.at,
-    });
   const [row] = await scope.tx
     .select()
     .from(agreedPay)
@@ -899,15 +902,21 @@ export async function reconcileAgreedPay(
   type Accepted = (typeof accepted)[number];
   // An acceptance is worked out with the options bought on its version up to it and none bought later: two
   // purchases on one version are each their own change.
-  const inputOf = async (event: Accepted) =>
-    event.type === 'checkout.paid'
-      ? { jobId: input.jobId, checkoutId: event.subjectId, exactCheckout: true }
-      : {
-          jobId: input.jobId,
-          quoteVersionId: event.subjectId,
-          versionAsAccepted: true,
-          exceptOptions: await optionsBoughtAfter(scope, input.jobId, event.subjectId, event.seq),
-        };
+  // Purchases anywhere on the job bound the replay: an option an acceptance copied without buying, bought
+  // later on another version, is not part of it; one bought before it (on any version) still is.
+  const inputOf = async (event: Accepted) => {
+    if (event.type === 'checkout.paid')
+      return { jobId: input.jobId, checkoutId: event.subjectId, exactCheckout: true };
+    const later = await optionsBoughtAfter(scope, input.jobId, null, event.seq);
+    for (const option of await optionsBoughtAfter(scope, input.jobId, null, 0, event.seq))
+      later.delete(option);
+    return {
+      jobId: input.jobId,
+      quoteVersionId: event.subjectId,
+      versionAsAccepted: true,
+      exceptOptions: later,
+    };
+  };
   const figureOf = async (event: Accepted) => {
     const worked = await workOutAgreement(scope, await inputOf(event));
     return worked ? totalOf(worked.pay) : null;
