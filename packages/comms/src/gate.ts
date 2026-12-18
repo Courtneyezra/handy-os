@@ -1154,6 +1154,9 @@ async function decide(
       ...(message.quoteVersionId ? { quoteVersionId: message.quoteVersionId } : {}),
       ...(postCallFollowup ? { postCallFollowup: true } : {}),
       ...(message.mediaReplyRequired ? { mediaReplyRequired: true } : {}),
+      ...(quoteButtonSlots(templatePurpose).length
+        ? { quoteButtonSlots: quoteButtonSlots(templatePurpose) }
+        : {}),
       ...(jobId ? { jobId } : {}),
     },
     idempotencyKey: recordedKey(key),
@@ -2631,6 +2634,8 @@ interface RecordedSend {
   quoteVersionId?: string;
   postCallFollowup?: boolean;
   mediaReplyRequired?: boolean;
+  /** Set when the turn was sent with a quote link in a template button; absent on older records. */
+  quoteButtonSlots?: string[];
   datePicker?: boolean;
   unansweredSince?: string;
   sender: string | null;
@@ -2662,6 +2667,7 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
     postCallFollowup: (recorded?.payload as { postCallFollowup?: boolean } | undefined)?.postCallFollowup,
     mediaReplyRequired: (recorded?.payload as { mediaReplyRequired?: boolean } | undefined)
       ?.mediaReplyRequired,
+    quoteButtonSlots: (recorded?.payload as { quoteButtonSlots?: string[] } | undefined)?.quoteButtonSlots,
     datePicker: (recorded?.payload as { datePicker?: boolean } | undefined)?.datePicker,
     unansweredSince: (recorded?.payload as { unansweredSince?: string } | undefined)?.unansweredSince,
     sender: sender ?? null,
@@ -3055,6 +3061,29 @@ async function fallbackPlan(
   now: Date,
 ): Promise<Plan | null> {
   const { sender } = recorded;
+  const [to] = turn.partyIdentifierId
+    ? await scope.tx
+        .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
+        .from(partyIdentifiers)
+        .where(
+          and(
+            eq(partyIdentifiers.businessId, scope.businessId),
+            eq(partyIdentifiers.id, turn.partyIdentifierId),
+          ),
+        )
+    : [];
+  // A finished-work notice that failed on WhatsApp still has its sign-off owned by the desk once its
+  // recipient has lost the right to the evidence, whether or not any other channel could carry it.
+  if (
+    to &&
+    turn.jobId &&
+    !(await finishedNoticeAllowed(
+      scope,
+      { jobId: turn.jobId, partyId: to.partyId } as Plan,
+      recorded.idempotencyKey ?? undefined,
+    ))
+  )
+    return null;
   const entry = senderEntry(sender ?? '');
   if (
     !entry ||
@@ -3062,31 +3091,20 @@ async function fallbackPlan(
   )
     return null;
   if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
-  const [to] = await scope.tx
-    .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
-    .from(partyIdentifiers)
-    .where(
-      and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, turn.partyIdentifierId)),
-    );
   if (!to) return null;
   // A quote template's credential sits in a button the stored words do not hold: where the words
   // carry no quote link either, the fallback cannot prove which link it would send, so it is not
-  // sent. A finished-work notice refused so still has its sign-off owned by the desk once the
-  // recipient has lost the right, as any other attempt of it would. Words that do carry the link
-  // are checked as the link itself, by the gate's exact-link check.
+  // sent. The record of the send says whether it had such a button; a record from before that was
+  // kept falls back to the template's current setting. Words that do carry the link are checked as
+  // the link itself, by the gate's exact-link check.
   if (
     turn.templateId &&
     !QUOTE_ROUTE_TOKEN_TEST.test(turn.body) &&
-    (await configuredTemplateLinksToAQuote(scope, turn.templateId))
-  ) {
-    if (turn.jobId)
-      await finishedNoticeAllowed(
-        scope,
-        { jobId: turn.jobId, partyId: to.partyId } as Plan,
-        recorded.idempotencyKey ?? undefined,
-      );
+    (recorded.quoteButtonSlots
+      ? recorded.quoteButtonSlots.length > 0
+      : await configuredTemplateLinksToAQuote(scope, turn.templateId))
+  )
     return null;
-  }
   const masked =
     sender === 'contractor.message' && turn.jobId
       ? ((await maskedSessionForJob(scope, turn.jobId, now))?.poolNumber ?? null)

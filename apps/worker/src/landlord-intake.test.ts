@@ -980,6 +980,40 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
   });
 
+  // Intent: the whole street written is compared, so a postcode does not carry a home to another
+  // street that shares its last two words. Catches: comparing only the street type and the word before it.
+  it('is not placed at North Park Road when the words give South Park Road at its postcode', async () => {
+    const phone = '+447700900694';
+    await aLandlord(first, phone, '231 North Park Road, Beeston, NG9 2AB', 'Sam');
+
+    const said = await writesIn(phone, 'The fence is down at 17 South Park Road, NG9 2AB', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
+  it('is placed at North Park Road when the words give that street and its own postcode', async () => {
+    const phone = '+447700900681';
+    const landlord = await aLandlord(first, phone, '232 North Park Road, Beeston, NG9 2AB', 'Sam');
+    const [home] = await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId));
+
+    const said = await writesIn(phone, 'The fence is down at 232 North Park Road, NG9 2AB', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: home!.propertyId })]);
+  });
+
+  // Intent: a numbered road whose name holds a scope word ("Old Main Road") is an address said.
+  // Catches: judging only the word directly before the scope word.
+  it('comes off their only let home when they say they meant a numbered Old Main Road', async () => {
+    const phone = '+447700900682';
+    await aLandlord(first, phone, '233 Test Road, Beeston, NG9 2AB', 'Sam');
+    const placed = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    expect((await jobRows(placed.partyId))[0]!.propertyId).not.toBeNull();
+
+    const said = await writesIn(phone, 'Sorry, it is at 12 Old Main Road', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
   // Intent: a correction to another let home leaves no postcode of the home the job left on the case,
   // since the case's location is written back to the enquiry.
   it('moved to the other let home by name has that home as its location, not the postcode it was typed with', async () => {

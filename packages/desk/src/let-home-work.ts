@@ -102,18 +102,6 @@ function namesStreet(said: readonly string[], home: LetHome): boolean {
   });
 }
 
-const SCOPE_WORDS = new Set([
-  'front',
-  'back',
-  'rear',
-  'side',
-  'main',
-  'long',
-  'shared',
-  'private',
-  'whole',
-  'entire',
-]);
 const ADDRESS_CUES = new Set(['at', 'on', 'to', 'in', 'meant', 'correction', 'sorry', 'actually', 'address']);
 
 const squashed = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -224,17 +212,23 @@ function rulesOut(said: string, home: LetHome): boolean {
   });
 }
 
-/** The positions of street words that read as an address said: a name, then a number or pointing word. */
-function addressStreetsIn(words: readonly string[]): number[] {
+/**
+ * The streets the words give as an address, each as the whole name written, type word included: a
+ * name of one or two words, said right after a number or pointing word ("at 17 Old Main Road",
+ * "Correction: Main Road"). "The front drive" is a part of the job and is not one.
+ */
+function addressStreetsIn(words: readonly string[]): string[][] {
+  const cued = (before: string | undefined) => !!before && (NUMBER.test(before) || ADDRESS_CUES.has(before));
   return words.flatMap((word, at) => {
-    if (!STREET_TYPES.has(word) || at < 2 || DETERMINERS.has(words[at - 1]!)) return [];
-    const cued = (before: string | undefined) =>
-      !!before && (NUMBER.test(before) || ADDRESS_CUES.has(before));
-    // "The front drive" is a part of the job; "Correction: Main Road" is a road, said right after its cue.
-    const ok = SCOPE_WORDS.has(words[at - 1]!)
-      ? cued(words[at - 2])
-      : cued(words[at - 2]) || cued(words[at - 3]);
-    return ok ? [at] : [];
+    if (!STREET_TYPES.has(word) || at < 2) return [];
+    for (const length of [1, 2]) {
+      if (!cued(words[at - length - 1])) continue;
+      const name = words.slice(at - length, at);
+      if (name.some((part) => DETERMINERS.has(part) || NUMBER.test(part) || ADDRESS_CUES.has(part)))
+        return [];
+      return [[...name, word]];
+    }
+    return [];
   });
 }
 
@@ -257,8 +251,10 @@ function namesByPostcode(said: string, words: readonly string[], home: LetHome):
   if (!home.postcode || !squashed(said).includes(squashed(home.postcode))) return false;
   const { street, numbers } = partsOf(home);
   if (!street.length) return true;
+  // The whole written name is the street, so "South Park Road" is not "North Park Road".
+  const homeName = DETERMINERS.has(street[0]!) && street.length > 1 ? street.slice(1) : street;
   const otherStreet = addressStreetsIn(words).some(
-    (at) => words[at] !== street.at(-1) || words[at - 1] !== street.at(-2),
+    (written) => written.length !== homeName.length || written.some((part, i) => part !== homeName[i]),
   );
   if (otherStreet && !namesStreet(words, home)) return false;
   if (!numbers.length) return true;

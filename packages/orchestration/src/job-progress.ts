@@ -67,6 +67,7 @@ import {
   declineOfferedWithin,
   loadQuoteForJob,
   loadQuoteVersion,
+  lockJobQuoteLinks,
   onSiteMinutes,
   StaleQuoteVersionError,
   withdrawOfferWithin,
@@ -217,6 +218,9 @@ export async function assignedJob(
  */
 export async function lockJob(scope: BusinessScope, jobId: string): Promise<void> {
   if (!isUuid(jobId)) return;
+  // The repair record and links come first, the order the gate takes them: what follows may issue a
+  // link while a send holds it and waits for this job.
+  await lockJobQuoteLinks(scope, jobId);
   await scope.tx
     .select({ id: jobs.id })
     .from(jobs)

@@ -45,6 +45,7 @@ import {
   type LateFrom,
   type Visit,
 } from '@handy-os/scheduling';
+import { lockJobQuoteLinks } from '@handy-os/quoting';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { isJobOpen, lockJobRow } from './assignments';
@@ -169,7 +170,10 @@ export async function sendLateNotice(
   const prepared = await withBusiness(db, context, async (scope): Promise<Prepared | null> => {
     if (work.day !== ukDay(now)) return null;
     if ((await lastLateReport(scope, work.handymanPartyId, work.day))?.round !== work.round) return null;
-    // The job first, as the desk's cancel locks it: a cancel that lands first has released the visit,
+    // The repair record and links come before the job, the order a date move and the gate take them:
+    // the picker below issues a link, which another send may be holding while it waits for this job.
+    await lockJobQuoteLinks(scope, work.jobId);
+    // The job next, as the desk's cancel locks it: a cancel that lands first has released the visit,
     // and nobody is told of a visit that is off or asked to pick another day for it.
     if (!isJobOpen(await lockJobRow(scope, work.jobId))) return null;
     const [standing] = await lateDay(

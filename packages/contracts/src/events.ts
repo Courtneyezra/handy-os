@@ -1087,6 +1087,8 @@ export const EVENT_REGISTRY = {
       inboundSequence: z.number().int().nonnegative().optional(),
       postCallFollowup: z.boolean().optional(),
       mediaReplyRequired: z.boolean().optional(),
+      /** The template variable slots a quote link was sent through in a button, not in the words. */
+      quoteButtonSlots: z.array(z.string()).optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),
       candidateJobIds: z.array(id).optional(),

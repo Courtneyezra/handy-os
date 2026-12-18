@@ -103,6 +103,7 @@ import {
   jobAwaitsReview,
   lastSentQuote,
   loadQuoteVersion,
+  lockJobQuoteLinks,
   PICKS_APPROVER,
   publicSiteOriginOf,
   quoteLink,
@@ -585,6 +586,8 @@ export async function sendAvailabilityNotice(
   const now = deps.now ?? (() => new Date());
   const { jobId, versionId, about } = input;
   const prepared = await withBusiness(db, context, async (scope) => {
+    // A day-open notice issues a link: the repair record and links come before anything else it reads.
+    if (about === 'day_open') await lockJobQuoteLinks(scope, jobId);
     await deps.assertCurrent?.(scope);
     const skipped = (reason: Extract<AvailabilityNoticeResult, { outcome: 'skipped' }>['reason']) => ({
       skipped: reason,

@@ -43,7 +43,14 @@ import {
   signOffHeld,
   SignOffHandOffRefusedError,
 } from '@handy-os/desk';
-import { customerInputSequence, deliveryReported, receiveMessage, sendMessage } from '@handy-os/comms';
+import {
+  customerInputSequence,
+  deliveryReported,
+  receiveMessage,
+  registerSenderIdentity,
+  retireSenderIdentity,
+  sendMessage,
+} from '@handy-os/comms';
 import {
   approveOrEditQuote,
   createQuoteLink,
@@ -622,6 +629,51 @@ describe('the delayed finished-work notice to a former manager', () => {
       signOffOwner: 'desk',
     });
   });
+
+  // Intent: HAO-1260, "any fallback stays blocked", and the sign-off stays owned, though no channel is
+  // left to fall back to. Catches: reaching the ownership check only once a fallback has been planned,
+  // which leaves the sign-off with the revoked manager when SMS and email are both unavailable.
+  it('leaves the sign-off to the desk when the notice fails and no other channel can carry it', async () => {
+    const repair = await aRepair(a);
+    await finished(repair);
+    await receiveMessage(
+      t.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    expect(await sendLandlordFinishedNotice(t.db, a, repair.jobId, options())).toBe('sent');
+    const [turn] = await t.admin<{ id: string }>(
+      'select delivery_id as id from turns where business_id = $1 and job_id = $2 and delivery_id is not null',
+      [a.businessId, repair.jobId],
+    );
+    const [sms] = await t.admin<{ address: string }>(
+      "select address from sender_identities where business_id = $1 and channel = 'sms' and retired_at is null",
+      [a.businessId],
+    );
+    await as(a, (scope) => retireSenderIdentity(scope, { channel: 'sms', by: BY }));
+    try {
+      await as(a, (scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+      const before = providers.messaging.sent.length;
+      await deliveryReported(t.db, a, { deliveryId: turn!.id, status: 'failed', code: 63024 }, options());
+      expect(providers.messaging.sent.length).toBe(before);
+      expect(await as(a, (scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
+        finishedNotice: 'blocked',
+        signOffOwner: 'desk',
+      });
+    } finally {
+      if (sms)
+        await as(a, (scope) =>
+          registerSenderIdentity(scope, { channel: 'sms', address: sms.address, label: 'SMS', by: BY }),
+        );
+    }
+  });
 });
 
 describe('a finished-work notice prepared before a hand-off', () => {
@@ -1074,11 +1126,13 @@ describe('which jobs are repairs', () => {
   });
 
   // Intent: the captain's choice to hold an older landlord job's first link when its home lost its
-  // last holder (no tenant, no repair row), unlike an enquiry at a home nobody ever held.
+  // last holder (no tenant, no repair row), unlike an enquiry at a home nobody ever held. The first
+  // link is issued through `createQuoteLink`. Catches: dropping the "once had a landlord" branch of
+  // `linkNeedsReview` (the link would go to the payer).
   it('holds the first link of an older job whose home has lost its last holder', async () => {
     const repair = await aRepair(a);
-    await unset(repair.jobId, { tenantPartyId: null });
-    await as(a, async (scope) => {
+    await unset(repair.jobId, { tenantPartyId: null, createdAt: new Date('2020-01-01T00:00:00Z') });
+    const issued = await as(a, async (scope) => {
       const drafted = await draftTestQuote(scope, repair.jobId, [
         { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
       ]);
@@ -1098,55 +1152,46 @@ describe('which jobs are repairs', () => {
         payload: {},
         idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:released`,
       });
-      // A link as one made before the check existed: no classification event.
-      const linkId = randomUUID();
-      await scope.tx.insert(schema.quoteLinks).values({
-        id: linkId,
-        businessId: scope.businessId,
-        quoteId: drafted.quoteId,
-        token: newQuoteLinkToken(scope.businessId),
-        createdBy: BY,
-      });
-      await appendEvent(scope, {
-        type: 'quote.link_created',
-        actor: BY,
-        subjectId: linkId,
-        payload: { quoteId: drafted.quoteId },
-        idempotencyKey: `quote.link_created:${drafted.quoteId}`,
-        jobId: repair.jobId,
-      });
+      return createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY });
     });
+    expect(issued.created).toBe(true);
+    expect(issued.payerToken).toBeNull();
     expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(true);
   });
 
   // Intent: only the job's current address counts, so a repair row left after the job moved off the
-  // home leaves its first link ordinary.
+  // home leaves its first link ordinary. Catches: counting a repair row without `isRepairJob`, which
+  // holds a link for a home the job has left.
   it('leaves the first link ordinary when the job has since left the home its repair was opened for', async () => {
     const repair = await aRepair(a);
-    await unset(repair.jobId, { tenantPartyId: null });
+    await unset(repair.jobId, { tenantPartyId: null, createdAt: new Date('2020-01-01T00:00:00Z') });
     await as(a, (scope) => recordRepairAtIntake(scope, repair.jobId, BY));
-    await unset(repair.jobId, { propertyId: null });
+    // Placed at another address that no landlord was ever recorded for.
+    const otherId = randomUUID();
     await as(a, async (scope) => {
+      await scope.tx.insert(schema.properties).values({
+        id: otherId,
+        businessId: scope.businessId,
+        address: {},
+        postcode: 'NG9 2ZZ',
+        dedupeKey: `test:${otherId}`,
+      });
+      await appendEvent(scope, {
+        type: 'property.created',
+        actor: BY,
+        subjectId: otherId,
+        payload: {},
+        idempotencyKey: `test:property:${otherId}`,
+      });
+    });
+    await unset(repair.jobId, { propertyId: otherId });
+    const issued = await as(a, async (scope) => {
       const drafted = await draftTestQuote(scope, repair.jobId, [
         { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
       ]);
-      const linkId = randomUUID();
-      await scope.tx.insert(schema.quoteLinks).values({
-        id: linkId,
-        businessId: scope.businessId,
-        quoteId: drafted.quoteId,
-        token: newQuoteLinkToken(scope.businessId),
-        createdBy: BY,
-      });
-      await appendEvent(scope, {
-        type: 'quote.link_created',
-        actor: BY,
-        subjectId: linkId,
-        payload: { quoteId: drafted.quoteId },
-        idempotencyKey: `quote.link_created:${drafted.quoteId}`,
-        jobId: repair.jobId,
-      });
+      return createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY });
     });
+    expect(issued.created).toBe(true);
     expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(false);
   });
 
@@ -1318,6 +1363,70 @@ describe('what a retained link may carry and what a record covers', () => {
     const sent = providers.messaging.sent.length;
     expect(await send(first.token)).toMatchObject({ outcome: 'failed' });
     expect(providers.messaging.sent.length).toBe(sent);
+  });
+
+  // Intent: the captain's choice to check the exact link at the gate, including a text sent in place of
+  // a template whose button held a link the words never show. A send records the slots its button was
+  // filled from, so a later failure callback reads how the turn was sent, not the template setting as
+  // it stands. Catches: leaving the slots out of the send's record.
+  it('records the quote button a template was sent with, and none for plain words', async () => {
+    const repair = await aRepair(a);
+    await as(a, (scope) =>
+      writeSetting(scope, {
+        key: APPROVED_TEMPLATE_SETTING,
+        value: { [QUOTE_READY_TEMPLATE]: { approved: true, id: `HX${'4'.repeat(32)}` } },
+        by: BY,
+      }),
+    );
+    const drafted = await as(a, (scope) =>
+      draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]),
+    );
+    const link = await as(a, (scope) => createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY }));
+    await receiveMessage(
+      t.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    const send = async (words: string, template?: { id: string; variables: Record<string, string> }) =>
+      sendMessage(
+        t.db,
+        a,
+        {
+          preparedThrough: await as(a, (scope) => customerInputSequence(scope, repair.managerId)),
+          sender: 'desk.human_reply',
+          approver: `party:${a.parties.operator}` as const,
+          toPartyId: repair.managerId,
+          body: words,
+          ...(template ? { template } : {}),
+          idempotencyKey: `test:${randomUUID()}`,
+        },
+        { providers, now: () => new Date('2026-12-18T10:00:00Z') },
+      );
+    const recordedSlots = async (turnId: string) =>
+      (
+        await t.admin<{ slots: string[] | null }>(
+          "select payload -> 'quoteButtonSlots' as slots from events where business_id = $1 and subject_id = $2 and type = 'turn.recorded'",
+          [a.businessId, turnId],
+        )
+      )[0]?.slots;
+    const button = await send('Your quote is ready.', {
+      id: QUOTE_READY_TEMPLATE,
+      variables: { '1': 'Sam', '2': 'the sink', '3': link.token },
+    });
+    const plain = await send('Thanks, we will be in touch.');
+    expect(button).toMatchObject({ outcome: 'sent' });
+    expect(plain).toMatchObject({ outcome: 'sent' });
+    expect(await recordedSlots((button as { turnId: string }).turnId)).toEqual(['3']);
+    expect(await recordedSlots((plain as { turnId: string }).turnId)).toBeNull();
   });
 
   // Intent: a replaced token is a new credential whatever replaced it, so its sends are counted afresh.

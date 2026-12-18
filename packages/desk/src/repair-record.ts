@@ -231,10 +231,13 @@ export function linkMayActForSend(
 }
 
 /**
- * A link no one has checked as a repair's, at a home that is not its customer's: made before links
- * were checked, for a landlord-record customer with no tenant, at a home someone else holds; a repair record does
- * not lift the hold, and nor does the payer regaining the home once the hold is recorded. It could be a repair whose home changed hands or an ordinary quote at another's home, and
- * guessing either way is wrong, so it is held, however often the quote is sent, until `reissueHeldLink` checks it on the desk's word and renews its token. A hold once recorded stays until then, whoever holds the home.
+ * A link no one has checked as a repair's, for a landlord-record customer with no tenant, made before
+ * links were checked: at a home someone else holds, or at one that once had a landlord recorded and has
+ * none now (its repair still standing at that home counts too). It could be a repair whose home changed
+ * hands or an ordinary quote at another's home, and guessing either way is wrong, so it is held,
+ * however often the quote is sent, until `reissueHeldLink` checks it on the desk's word and renews its
+ * token. A repair record does not lift the hold, nor does the payer regaining the home once the hold is
+ * recorded; a job that has left that home is outside it.
  */
 export async function linkNeedsReview(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
