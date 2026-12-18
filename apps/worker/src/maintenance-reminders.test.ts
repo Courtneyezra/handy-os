@@ -287,16 +287,14 @@ describe('the seasonal reminder clock', () => {
         gate: {
           providers,
           now: () => NOW,
-          assertCurrent: async (scope) =>
-            void (await decideReminder(scope, {
-              key: 'autumn-draughts',
-              decision: 'pause',
-              by: BY,
-              now: NOW,
-            })),
+          assertCurrent: atDelivery((scope) =>
+            decideReminder(scope, { key: 'autumn-draughts', decision: 'pause', by: BY, now: NOW }),
+          ),
         },
       });
       expect(withdrawn).toEqual({ sent: 0 });
+      // Withdrawn on purpose: a refusal, not an undelivered message for Ben to chase.
+      expect(await t.admin("select id from exceptions where public_key like 'message_unsent:%'")).toEqual([]);
       // Withdrawn on purpose: a refusal, not an undelivered message for Ben to chase.
       expect(await t.admin("select id from exceptions where public_key like 'message_unsent:%'")).toEqual([]);
       await withBusiness(t.db, business, (scope) =>
