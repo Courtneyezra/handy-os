@@ -283,12 +283,12 @@ describe('a homeowner’s private link', () => {
     expect(counted.mock.calls).toEqual([['portal_visit']]);
   });
 
-  // Intent: the approved perks answer, "Book again in one tap from Your homes, address and access notes
+  // Intent: the approved perks answer, "Book again in one tap from Handy Home, address and access notes
   // filled in, the last handyman offered first".
   it('books a finished job again in one tap, naming the address, the getting-in words and the handyman, and counts it', async () => {
     const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
     const { calls } = open(
-      '/my-homes/jobs',
+      '/handy-home/jobs',
       {
         ...answer('myPortal', { ...view, jobs: [FINISHED] }),
         [`POST ${again}`]: { jobId: '00000000-0000-4000-8000-000000000960', created: true },
@@ -309,12 +309,12 @@ describe('a homeowner’s private link', () => {
   });
 
   it('offers no Book again on a job that is not finished, and no second tap on one already started', async () => {
-    open('/my-homes/jobs');
+    open('/handy-home/jobs');
     await screen.findByRole('link', { name: 'Open this job' });
     expect(screen.queryByRole('button', { name: 'Book again' })).not.toBeInTheDocument();
     cleanup();
     const started = { ...FINISHED, bookAgain: { ...FINISHED.bookAgain!, started: true } };
-    open('/my-homes/jobs', answer('myPortal', { ...view, jobs: [started] }), { ...view, jobs: [started] });
+    open('/handy-home/jobs', answer('myPortal', { ...view, jobs: [started] }), { ...view, jobs: [started] });
     expect(await screen.findByText(/We have it/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Book again' })).not.toBeInTheDocument();
   });
@@ -322,7 +322,7 @@ describe('a homeowner’s private link', () => {
   // Intent: the review's finding that Home must not say reminders are coming while nothing can be sent.
   it('says the reminders have not started where the account said yes but none can go yet', async () => {
     const waiting = { ...view, perks: { reminders: 'waiting' as const } };
-    open('/my-homes', answer('myPortal', waiting), waiting);
+    open('/handy-home', answer('myPortal', waiting), waiting);
     expect(
       await screen.findByText(/not started sending seasonal maintenance reminders yet/),
     ).toBeInTheDocument();
@@ -335,10 +335,10 @@ describe('a homeowner’s private link', () => {
     const staleView = { ...view, jobs: [stale], homes: [{ ...view.homes[0]!, accessNotes: null }] };
     const saved = { ...view.homes[0]!, accessNotes: 'Key under the blue pot' };
     open(
-      '/my-homes/home',
+      '/handy-home/home',
       {
         ...answer('myPortal', staleView),
-        [`POST /v1/landlord/portal/homes/${saved.propertyId}/access`]: saved,
+        [`POST /v1/handy-home/portal/homes/${saved.propertyId}/access`]: saved,
       },
       staleView,
     );

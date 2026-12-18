@@ -90,8 +90,8 @@ export interface QuoteClient {
   /** Keep a paid job in Handy Home: a private link goes to the number it was booked with. */
   keepInPortal?(): Promise<QuotePageView>;
   /**
-   * What Your homes would book again for this link's job, asked as the signed-in account: null unless
-   * the browser holds a Your homes session whose job this link is and which may be booked again. The
+   * What Handy Home would book again for this link's job, asked as the signed-in account: null unless
+   * the browser holds a Handy Home session whose job this link is and which may be booked again. The
    * link alone never offers it.
    */
   bookAgainOffer?(): Promise<BookAgainOffer | null>;
@@ -117,7 +117,7 @@ export interface QuoteClient {
   answerEarlier?(request: QuoteEarlierAnswer): Promise<QuotePicksView>;
 }
 
-/** The tap Your homes offers for the job a quote link names. */
+/** The tap Handy Home offers for the job a quote link names. */
 export interface BookAgainOffer {
   jobId: string;
   handyman: string | null;
@@ -230,7 +230,7 @@ export function createQuoteClient({
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     access: (body) => ask('access', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     keepInPortal: () => ask('portal', QuotePageView, { method: 'POST' }),
-    // The Your homes session cookie is scoped to the account's own routes, so these two go there, never
+    // The Handy Home session cookie is scoped to the account's own routes, so these two go there, never
     // to the link's routes: a link holder who is not that account is refused by the account.
     bookAgainOffer: async () => {
       let response: Response;

@@ -243,7 +243,7 @@ function HomeTab({ view }: { view: MyPortalView }) {
   );
 }
 
-/** What having Your homes gives, in the words the account's holder reads on Home. */
+/** What having Handy Home gives, in the words the account's holder reads on Home. */
 function Perks({ view }: { view: MyPortalView }) {
   const finished = view.jobs.filter((job) => job.bookAgain).length;
   return (

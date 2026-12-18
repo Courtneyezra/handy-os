@@ -173,7 +173,7 @@ describe('getting in and parking', () => {
 });
 
 // Intent: the approved perks answer, "Book again in one tap from the job's link", and the review's
-// finding that the link alone is no proof of the account: the offer is Your homes' own, read as its session.
+// finding that the link alone is no proof of the account: the offer is Handy Home' own, read as its session.
 describe('booking a finished job again', () => {
   const offer = { jobId: '5b1f0c2e-4a6d-4e0b-9d7a-1c2b3a4d5e6f', handyman: 'Sam', started: false };
 
@@ -209,7 +209,7 @@ describe('booking a finished job again', () => {
     expect(counted).not.toHaveBeenCalled();
   });
 
-  it('shows nothing, and says so, to a link opened without a matching Your homes session', async () => {
+  it('shows nothing, and says so, to a link opened without a matching Handy Home session', async () => {
     const offered = vi.fn();
     const { container } = render(
       <BookAgainTap
@@ -221,7 +221,7 @@ describe('booking a finished job again', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('says it could not be done here when Your homes refuses it, and counts nothing', async () => {
+  it('says it could not be done here when Handy Home refuses it, and counts nothing', async () => {
     const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
     const bookAgain = vi.fn().mockRejectedValue(new QuoteFailure(404, 'not_found'));
     render(

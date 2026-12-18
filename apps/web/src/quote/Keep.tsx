@@ -251,8 +251,8 @@ export function GettingIn({
 }
 
 /**
- * Book a finished job again in one tap, for the holder of an open Your homes account. The offer is
- * Your homes' own, read as the signed-in account (`client.bookAgainOffer`): a link opened without that
+ * Book a finished job again in one tap, for the holder of an open Handy Home account. The offer is
+ * Handy Home' own, read as the signed-in account (`client.bookAgainOffer`): a link opened without that
  * session, or by another account, is offered nothing, and `onOffered(false)` lets the page keep its
  * ordinary ask. The new job is at this home with its getting-in words, and the day is offered to the
  * same handyman first where he fits.
@@ -306,7 +306,7 @@ export function BookAgainTap({
     <section className="kp" aria-labelledby={`${ids}-title`}>
       <h2 id={`${ids}-title`}>Book this again</h2>
       {done || offer.started ? (
-        <p role="status">We have it. Your new price comes to your Your homes page and by message.</p>
+        <p role="status">We have it. Your new price comes to your Handy Home page and by message.</p>
       ) : (
         <>
           <p>

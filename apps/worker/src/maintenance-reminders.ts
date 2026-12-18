@@ -1,7 +1,7 @@
 /**
  * The seasonal maintenance reminder clock. Once a day it takes each reminder the founder has approved
  * and not paused whose month it is, and sends it, in the founder's approved words, to every account
- * holder who has Your homes open and live consent to offers and news. It goes through the one outbound
+ * holder who has Handy Home open and live consent to offers and news. It goes through the one outbound
  * gate as marketing, as a WhatsApp template: until the business configures the approved template
  * (`comms.approved_templates`) nothing is sent, and no text or email carries it. A STOP withdraws
  * consent and the gate refuses what a stop bars, so the person who said stop hears no more.

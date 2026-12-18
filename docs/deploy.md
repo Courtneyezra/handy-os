@@ -272,12 +272,12 @@ using the approval object documented
 in [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts), rather than a bare SID.
 Emergency behavior and customer wording are owned by the
 [product guide](../README.md#notification-and-message-tone).
-The seasonal maintenance reminder, `maintenance_reminder_v1`, is a marketing template for the Your homes
+The seasonal maintenance reminder, `maintenance_reminder_v1`, is a marketing template for the Handy Home
 account holders: the crew writes its copy for Meta's approval, and the crew (not the founder) configures
 it here once approved. It sends nothing until all of these hold: that entry is configured and approved, the
 founder has approved a reminder on the Offers page, and the person has live consent to offers and news
 (HAO-1303's consent record, which is built first). Until the template is configured, the Offers page says
-so and Your homes tells an account holder who agreed to offers that reminders have not started.
+so and Handy Home tells an account holder who agreed to offers that reminders have not started.
 The approved template copy, default ContentSids and variables are defined in
 [`APPROVED_TEMPLATES`](../packages/contracts/src/approved-templates.ts).
 The business setting `comms.approved_templates` can override each post-call purpose with its

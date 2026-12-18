@@ -164,7 +164,7 @@ export const PORTAL_ROUTES = {
     response: PortalHome,
   },
   myPortalBookAgain: {
-    path: '/v1/landlord/portal/jobs/:jobId/book-again',
+    path: '/v1/handy-home/portal/jobs/:jobId/book-again',
     method: 'POST',
     anyOf: ['portal.use_own'],
     body: PortalBookAgainRequest,

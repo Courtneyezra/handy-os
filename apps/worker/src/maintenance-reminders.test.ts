@@ -45,7 +45,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
-/** The account holder, with Your homes open, consent to offers recorded, the template and the reminder approved. */
+/** The account holder, with Handy Home open, consent to offers recorded, the template and the reminder approved. */
 beforeEach(async () => {
   await reset();
   providers = createFakeProviders();
@@ -176,7 +176,7 @@ describe('the seasonal reminder clock', () => {
       expect(heard()).toHaveLength(0);
     });
 
-    it('sends nothing once they have left Your homes after the list was made', async () => {
+    it('sends nothing once they have left Handy Home after the list was made', async () => {
       const list = await listed();
       await withBusiness(t.db, business, (scope) =>
         leavePortal(scope, { partyId: business.parties.customer, by: BY }),

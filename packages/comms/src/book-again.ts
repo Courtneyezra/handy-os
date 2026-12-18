@@ -1,5 +1,5 @@
 /**
- * BOOK AGAIN IN ONE TAP. A customer who keeps a finished job in Your homes books it again without
+ * BOOK AGAIN IN ONE TAP. A customer who keeps a finished job in Handy Home books it again without
  * typing it out: the new enquiry is opened at the same home, marked as a repeat of that job so its day
  * is offered to the same handyman first (`holdClaimDay`), and their words reach the desk as a turn on
  * their own conversation. The desk then scopes and prices it as it prices any enquiry: nothing here
@@ -35,7 +35,7 @@ export interface BookAgainSource {
 /**
  * The one test of whether a job may be booked again, read by the pages that offer the tap and by the
  * tap itself so they cannot disagree. Only a homeowner's own finished, paid job at a home, never a
- * landlord's or a tenant's repair, and only while their Your homes account is open. Replies go to a
+ * landlord's or a tenant's repair, and only while their Handy Home account is open. Replies go to a
  * number a message of theirs has shown is theirs: the one they wrote about this job from, else one
  * proven on another message. A number only typed on a form is never one.
  */
@@ -64,7 +64,7 @@ export async function bookAgainSource(
         eq(jobs.customerPartyId, input.partyId),
         isNull(jobs.tenantPartyId),
         inArray(jobs.stage, ['done', 'closed']),
-        // Paid is a recorded payment, as Your homes counts a home.
+        // Paid is a recorded payment, as Handy Home counts a home.
         exists(
           scope.tx
             .select({ one: payments.id })

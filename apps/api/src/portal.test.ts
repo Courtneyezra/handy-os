@@ -1003,10 +1003,10 @@ describe('a homeowner with more than one job', () => {
   });
 });
 
-// Intent: the approved perks answer, "Book again in one tap from Your homes, address and access notes
+// Intent: the approved perks answer, "Book again in one tap from Handy Home, address and access notes
 // filled in", where "the desk prices each new job through the one price writer as now": the tap writes
 // no payment, quote, price or card of its own.
-describe('booking a finished job again from Your homes', () => {
+describe('booking a finished job again from Handy Home', () => {
   const finish = (jobId: string) =>
     withBusiness(t.db, seeded.first, async (scope) => {
       await scope.tx

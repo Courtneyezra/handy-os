@@ -1016,7 +1016,7 @@ function JobDone({
 }) {
   const photos = view.photos ?? [];
   const [thanks, setThanks] = useState<string | null>(null);
-  // The one-tap booking is Your homes' to offer; until it has answered, the ordinary ask waits so only one shows.
+  // The one-tap booking is Handy Home' to offer; until it has answered, the ordinary ask waits so only one shows.
   const [tapOffered, setTapOffered] = useState<boolean | null>(null);
   const tell = useMutation({
     mutationFn: (request: QuoteConcernRequest) => client.concern(request),

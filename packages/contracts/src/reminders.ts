@@ -2,7 +2,7 @@
  * The seasonal maintenance reminders (`marketing.reminders`): the words a business may send an account
  * holder in the month each one is for. Each starts as a draft the business wrote for itself; it goes to
  * nobody until the founder approves it, and stops the moment it is paused. Who it goes to is not
- * decided here: only someone with an open Your homes account and live consent to offers and news, through
+ * decided here: only someone with an open Handy Home account and live consent to offers and news, through
  * the one outbound gate (`apps/worker/src/maintenance-reminders.ts`).
  *
  * Pure: the setting's reader and writer are @handy-os/quoting's (`reminders.ts`).

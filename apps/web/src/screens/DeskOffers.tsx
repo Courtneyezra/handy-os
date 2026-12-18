@@ -407,7 +407,7 @@ const REMINDER_WORDS: Record<ReminderRowView['status'], string> = {
 
 /**
  * A seasonal maintenance reminder: drafted here, sent only after the founder's yes, and only to
- * Your homes account holders who agreed to offers. Pausing stops the next send.
+ * Handy Home account holders who agreed to offers. Pausing stops the next send.
  */
 function ReminderCard({ reminder, canDecide }: { reminder: ReminderRowView; canDecide: boolean }) {
   const decide = usePost('deskReminderDecide', { key: reminder.key }, ['deskReminders']);
