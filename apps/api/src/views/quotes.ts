@@ -210,9 +210,10 @@ export async function quoteForHandyman(
     editable: draft,
     pendingDecision: quote.held !== null,
     linkSent: current.status === 'approved' && (await quoteLinkWasSent(scope, current.id)),
-    // Once a handyman holds the job his pay is the figure he agreed; before that, the quote's.
+    // Once a handyman holds the job his pay is the figure he agreed; before that, and while a draft is
+    // still being worked on, it is the quote's own.
     payPence:
-      (await liveAgreedPayOf(scope, jobId, partyId))?.totalPence ??
+      (draft ? undefined : (await liveAgreedPayOf(scope, jobId, partyId))?.totalPence) ??
       payOf(current, settings.handymanLabourSharePercent),
     customerVersion: { detail: presentation.detail, leadWith: presentation.leadWith },
     welcomeGift: gift !== null,
