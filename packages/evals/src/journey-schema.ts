@@ -324,9 +324,10 @@ export type Beat =
   /** The customer accepts the quote and pays the deposit, booking no date. */
   | (BeatBase & { do: 'accept' })
   /**
-   * The customer uses the link: picks a date `daysAhead` days out and pays. With `tier`, they pick that
-   * date tier: Pick a Day takes the date, Flex offers its first `offerDays` days, Relax leaves the day
-   * to the business. `declineLines` are regexes for the labels of the lines they decline. With
+   * The customer uses the link: picks the first date their page offers `daysAhead` or more days out
+   * (that very day may be a bank holiday or one the business closed) and pays. With `tier`, they pick
+   * that date tier: Pick a Day takes the date, Flex offers its first `offerDays` days, Relax leaves the
+   * day to the business. `declineLines` are regexes for the labels of the lines they decline. With
    * `pay: false` the place is held and the payment started, and not yet paid (WP7). `with` taps the
    * named offer of the handyman it names (his price and his date, so no `daysAhead`); without it, a
    * price page that offers Handy's price books it as the first available handyman (customer picks).
