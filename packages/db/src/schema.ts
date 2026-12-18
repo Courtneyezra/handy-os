@@ -4614,6 +4614,66 @@ export const spamTags = pgTable(
 );
 
 /**
+ * One night's counts over the desk's real chats for one UTC day (@handy-os/orchestration,
+ * `recordDeskScore`). Numbers only: no message, name or id of a customer is kept, so erasure has
+ * nothing to reach and retention does not apply.
+ */
+export const deskScoreDays = pgTable(
+  'desk_score_days',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The UTC day counted, `YYYY-MM-DD`. */
+    day: text('day').notNull(),
+    /** `DeskScoreCounts` (@handy-os/contracts): one number per count. */
+    counts: jsonb('counts').$type<Record<string, number>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('desk_score_days_day_key').on(t.businessId, t.day),
+    check('desk_score_days_day_check', sql`${t.day} ~ '^\\d{4}-\\d{2}-\\d{2}$'`),
+  ],
+);
+
+/**
+ * One chat drawn for Ben to mark good or not good in a month (@handy-os/orchestration, `drawChatMarks`):
+ * 30 a month, to check the model judge. Holds the chat's id and two verdicts, never its words.
+ */
+export const deskChatMarks = pgTable(
+  'desk_chat_marks',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The month drawn for, `YYYY-MM`. */
+    month: text('month').notNull(),
+    conversationId: uuid('conversation_id').notNull(),
+    /** Ben's verdict and who gave it. Both null until he marks it. */
+    mark: text('mark', { enum: ['good', 'not_good'] }),
+    markedBy: text('marked_by'),
+    markedAt: at('marked_at'),
+    /** The judge's verdict on the same chat. Null until one is stored. */
+    judge: text('judge', { enum: ['good', 'not_good'] }),
+    judgedAt: at('judged_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'desk_chat_marks_conversation_fk',
+      [t.businessId, t.conversationId],
+      [conversations.businessId, conversations.id],
+    ),
+    unique('desk_chat_marks_chat_key').on(t.businessId, t.month, t.conversationId),
+    check('desk_chat_marks_month_check', sql`${t.month} ~ '^\\d{4}-\\d{2}$'`),
+    oneOf('desk_chat_marks_mark_check', t.mark, ['good', 'not_good']),
+    oneOf('desk_chat_marks_judge_check', t.judge, ['good', 'not_good']),
+    isActor('desk_chat_marks_marked_by_check', t.markedBy),
+    check('desk_chat_marks_marked_check', sql`(${t.mark} is null) = (${t.markedAt} is null)`),
+  ],
+);
+
+/**
  * One thing that needs a person (@handy-os/desk, `raiseException`). Open rows are Ben's queue,
  * ranked by urgency and then by age. Resolving closes the row; the same public key may be raised
  * again afterwards. A refund Ben chooses to give that takes a job past £250 has assignee `founder`:

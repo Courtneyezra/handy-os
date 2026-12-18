@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /** The scoreboard, read only: the harness's latest run of each tier, or plainly that there is none. */
-import type { EvalScoreboard, EvalScoreboardView } from '@handy-os/contracts';
+import type { ChatMarksView, EvalScoreboard, EvalScoreboardView } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
@@ -86,10 +87,18 @@ function scoreboard(over: Partial<EvalScoreboardView> = {}): EvalScoreboardView 
 }
 
 const owner = answer('me', meAs('owner', 'Test Owner'));
+const noMonth: ChatMarksView = { month: null, rows: [], marked: 0, compared: 0, agreed: 0 };
+const nothingCounted = {
+  ...answer('deskScore', { days: [] }),
+  ...answer('deskChatMarks', noMonth),
+};
 
 describe('the scoreboard', () => {
   it('shows the latest gate run: its finish line, its sets and its worst failures', async () => {
-    renderApp({ at: '/founder/scoreboard', answers: { ...owner, ...answer('founderEvals', scoreboard()) } });
+    renderApp({
+      at: '/founder/scoreboard',
+      answers: { ...owner, ...nothingCounted, ...answer('founderEvals', scoreboard()) },
+    });
     expect(await screen.findByRole('heading', { name: 'Scoreboard' })).toBeInTheDocument();
     expect(screen.getByText('Read from the results directory')).toBeInTheDocument();
 
@@ -143,6 +152,7 @@ describe('the scoreboard', () => {
       at: '/founder/scoreboard',
       answers: {
         ...owner,
+        ...nothingCounted,
         ...answer(
           'founderEvals',
           scoreboard({
@@ -163,7 +173,10 @@ describe('the scoreboard', () => {
   });
 
   it('is on the founder’s menu', async () => {
-    renderApp({ at: '/founder/scoreboard', answers: { ...owner, ...answer('founderEvals', scoreboard()) } });
+    renderApp({
+      at: '/founder/scoreboard',
+      answers: { ...owner, ...nothingCounted, ...answer('founderEvals', scoreboard()) },
+    });
     expect(await screen.findByRole('heading', { name: 'Scoreboard' })).toBeInTheDocument();
     expect(
       within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Scoreboard' }),
@@ -177,5 +190,105 @@ describe('the scoreboard', () => {
     });
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
     expect(calls.map((call) => call.path)).toEqual(['/v1/me']);
+  });
+});
+
+describe('the real-chat counts and Ben’s marks', () => {
+  const day = (date: string, counts: Record<string, number>) => ({ day: date, counts });
+  const withCounts = {
+    ...owner,
+    ...answer('founderEvals', scoreboard()),
+    ...answer('deskScore', {
+      days: [
+        day('2026-11-10', {
+          chats: 12,
+          replies_sent: 20,
+          quote_messages: 4,
+          quote_before_reply: 1,
+          median_reply_seconds: 95,
+        }),
+        day('2026-11-09', {
+          chats: 9,
+          replies_sent: 14,
+          quote_messages: 2,
+          quote_before_reply: 0,
+          median_reply_seconds: 60,
+        }),
+      ],
+    }),
+  };
+
+  it('shows each night’s counts with a total, fault over what it is a share of', async () => {
+    renderApp({ at: '/founder/scoreboard', answers: { ...withCounts, ...answer('deskChatMarks', noMonth) } });
+    const region = await screen.findByRole('region', { name: 'Real chats, counted each night' });
+    const row = within(within(region).getByRole('table', { name: 'Real chats, last days' })).getByRole(
+      'row',
+      {
+        name: /Quote went before the reply/,
+      },
+    );
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['1 of 6 (17%)', '1 of 4', '0 of 2']);
+    const chats = within(region).getByRole('row', { name: /Chats with a message/ });
+    expect(
+      within(chats)
+        .getAllByRole('cell')
+        .map((c) => c.textContent),
+    ).toEqual(['21', '12', '9']);
+  });
+
+  it('says plainly when no night has been counted', async () => {
+    renderApp({
+      at: '/founder/scoreboard',
+      answers: { ...owner, ...answer('founderEvals', scoreboard()), ...nothingCounted },
+    });
+    expect(await screen.findByText(/No night has been counted yet/)).toBeInTheDocument();
+    expect(screen.getByText(/No month has been drawn yet/)).toBeInTheDocument();
+  });
+
+  it('lists the drawn chats, compares Ben with the judge, and sends a mark', async () => {
+    const rows = [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        day: '2026-10-04',
+        jobId: '22222222-2222-4222-8222-222222222222',
+        jobTitle: 'Rehang a cabinet door',
+        mark: 'good' as const,
+        judge: 'not_good' as const,
+      },
+      {
+        id: '33333333-3333-4333-8333-333333333333',
+        day: '2026-10-06',
+        jobId: null,
+        jobTitle: null,
+        mark: null,
+        judge: null,
+      },
+    ];
+    const marksView: ChatMarksView = { month: '2026-10', rows, marked: 1, compared: 1, agreed: 0 };
+    const { calls } = renderApp({
+      at: '/founder/scoreboard',
+      answers: {
+        ...withCounts,
+        ...answer('deskChatMarks', marksView),
+        ...answer('deskChatMarkEdit', marksView),
+      },
+    });
+    const region = await screen.findByRole('region', { name: "Ben's monthly marks" });
+    expect(within(region).getByRole('status')).toHaveTextContent(
+      'Chats drawn for 2026-10: 1 of 2 marked. Ben and the judge agree on 0 of the 1 both have marked (0%).',
+    );
+    expect(within(region).getByRole('link', { name: 'Rehang a cabinet door' })).toHaveAttribute(
+      'href',
+      '/jobs/22222222-2222-4222-8222-222222222222',
+    );
+    const open = within(region).getByRole('row', { name: /No job yet/ });
+    await userEvent.click(within(open).getByRole('button', { name: 'Not good' }));
+    const posted = calls.find((call) => call.method === 'POST');
+    expect(posted?.path).toBe('/v1/desk/chat-marks');
+    expect(posted?.body).toEqual({ id: '33333333-3333-4333-8333-333333333333', mark: 'not_good' });
   });
 });

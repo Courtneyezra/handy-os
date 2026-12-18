@@ -229,6 +229,8 @@ export const DOMAIN_TABLES = [
   'landlord_charges',
   'notes',
   'spam_tags',
+  'desk_score_days',
+  'desk_chat_marks',
   'merchant_branches',
   'supplier_orders',
   'supplier_order_lines',
@@ -1739,6 +1741,26 @@ export const EVENT_REGISTRY = {
   'turn.call_facts_confirmed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
   /** Ben unticked its sender's spam tag: the desk reads the turn again, as from a customer. */
   'turn.spam_released': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
+  /** A night's counts over the day's real chats were stored. Numbers only; the day is on the row. */
+  'desk_score.recorded': { subject: 'desk_score_days', version: 1, payload: z.strictObject({ day }) },
+  /** The month's chats were drawn for Ben to mark. */
+  'desk_marks.drawn': {
+    subject: 'desk_chat_marks',
+    version: 1,
+    payload: z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$/) }),
+  },
+  /** Ben marked a drawn chat good or not good. */
+  'desk_marks.marked': {
+    subject: 'desk_chat_marks',
+    version: 1,
+    payload: z.strictObject({ mark: z.enum(['good', 'not_good']) }),
+  },
+  /** The judge's verdict on a drawn chat was stored beside Ben's. */
+  'desk_marks.judged': {
+    subject: 'desk_chat_marks',
+    version: 1,
+    payload: z.strictObject({ verdict: z.enum(['good', 'not_good']) }),
+  },
   'spam_tag.added': {
     subject: 'spam_tags',
     version: 1,

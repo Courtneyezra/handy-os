@@ -10,6 +10,7 @@ import { useRoute } from '../api/hooks';
 import { dayTimeLabel, durationLabel, percentLabel, poundsLabel, wordsOf } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
+import { ChatMarksSection, DeskScoreSection } from './DeskScorePanels';
 
 const TIER_LABEL: Record<EvalTier, string> = {
   gate: 'Gate: scripted models',
@@ -196,6 +197,7 @@ function RunTables({ run, label }: { run: EvalScoreboard; label: string }) {
 
 export function FounderScoreboard() {
   const view = useRoute('founderEvals');
+  const me = useRoute('me');
   if (view.isPending) return <Loading label="Loading the scoreboard" />;
   if (view.isError) return <Failed what="the scoreboard" onRetry={() => void view.refetch()} />;
   const { source, tiers, unavailable } = view.data;
@@ -220,6 +222,8 @@ export function FounderScoreboard() {
           </div>
         </section>
       ))}
+      <DeskScoreSection />
+      <ChatMarksSection canMark={me.data?.capabilities.includes('desk.reply') ?? false} />
     </div>
   );
 }

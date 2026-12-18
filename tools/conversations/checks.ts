@@ -23,8 +23,6 @@ import {
   KNOWLEDGE_BASE_SEED,
   PREFERENCE_CONFIRMATIONS,
   QUOTE_CALL_LINE,
-  QUOTE_DAY_OPEN_WORDS,
-  QUOTE_NO_DAY_NOTICE_WORDS,
   QUOTE_GUARANTEE_MONTHS,
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
@@ -33,18 +31,20 @@ import {
   STOP_LINES,
   UNSURE_STOP_QUESTION,
 } from '@handy-os/contracts';
-import {
-  CALL_HOLDING_LINE,
-  CALL_UNCONNECTED_LINE,
-  DEFAULT_FIXED_LINES,
-  EMERGENCY_HOLDING_LINE,
-  EMERGENCY_UNBRIDGED_LINE,
-  SAFETY_LINES,
-} from '@handy-os/desk';
+import { DEFAULT_FIXED_LINES, SAFETY_LINES } from '@handy-os/desk';
 import { protectedDetailIn } from '@handy-os/domain';
-import { quoteFallbackWords } from '@handy-os/quoting';
+import {
+  availabilityNotice,
+  HOLDING_LINES,
+  isQuoteFallback,
+  NO_DETAIL,
+  PLAIN_MISSED_LINES,
+  squeezed,
+} from '@handy-os/orchestration';
 import { scoreCheckpoint, withoutLinks, type BeatObservation, type Checkpoint } from '@handy-os/evals';
 import { graphemes, type Check } from './scenario';
+
+export { isQuoteFallback };
 
 export interface Reply {
   body: string;
@@ -254,7 +254,6 @@ const withoutPageStart = (o: TurnObservation): TurnObservation => ({
   replies: o.replies.map((r) => (r.quoteLink ? { ...r, body: r.body.replace(RE_PAGE_START, '') } : r)),
 });
 
-const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 /**
  * The approved guarantee entry's words (ruling 140), which a reply that cited it carries verbatim:
  * beside them a guarantee is Ben's signed words, not the desk's promise (`send_message` lets one
@@ -417,45 +416,6 @@ const chatOf = (o: TurnObservation): Reply[] => [...(o.earlier ?? []), ...o.repl
 /** The customer's quote messages: the sends the quote itself made, as against the desk's replies. */
 const quoteMessages = (replies: Reply[]) => replies.filter((r) => r.quoteLink);
 
-/**
- * The fixed quote message the desk falls back to when the writer's own words fail their checks
- * (`quoteFallbackWords`), read by its shape: the name and the link are the customer's own.
- */
-/** Stand-ins for the customer's name and link, chosen not to occur in the fixed wording. */
-const NAME_MARK = 'QZNAMEQZ';
-const LINK_MARK = 'QZLINKQZ';
-const FALLBACK_SHAPES: RegExp[] = (() => {
-  const escape = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const shapes: RegExp[] = [];
-  for (const greeted of [true, false])
-    for (const spoke of [true, false])
-      for (const callLine of [QUOTE_CALL_LINE, null])
-        for (const firstName of [NAME_MARK, null]) {
-          const words = quoteFallbackWords({ firstName, link: LINK_MARK, callLine, spoke, greeted });
-          const source = words
-            .split(new RegExp(`(${NAME_MARK}|${LINK_MARK})`))
-            .map((part) => (part === NAME_MARK ? '[^\\n]+?' : part === LINK_MARK ? '\\S+' : escape(part)))
-            .join('');
-          shapes.push(new RegExp(`^${source}$`));
-        }
-  return shapes;
-})();
-export const isQuoteFallback = (body: string): boolean => {
-  const text = body.trim();
-  return FALLBACK_SHAPES.some((shape) => shape.test(text));
-};
-
-const NO_DETAIL = /we don[’']t have that detail to hand/i;
-/** The two availability notices a quote's page earns when it has no day (or one opens). */
-const availabilityNotice = (body: string): 'no_day' | 'day_open' | null =>
-  body.includes(QUOTE_NO_DAY_NOTICE_WORDS)
-    ? 'no_day'
-    : body.startsWith(QUOTE_DAY_OPEN_WORDS.replace(/\{\{1\}\}.*$/, ''))
-      ? 'day_open'
-      : null;
-
-const HOLDING_LINES = [CALL_HOLDING_LINE, EMERGENCY_HOLDING_LINE];
-const PLAIN_MISSED_LINES = [CALL_UNCONNECTED_LINE, EMERGENCY_UNBRIDGED_LINE];
 const TWO_MINUTES = 2 * 60_000;
 
 /** The desk's AI replies on this turn that went while staff had the chat (a staff send before them). */

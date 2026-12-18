@@ -127,6 +127,7 @@ import { sendBalanceNotices } from './balance-notice';
 import { benMissed, lineNotice, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
 import { weeklyMeasuringAgent } from './measuring-agent-run';
+import { nightlyDeskScore } from './desk-score-run';
 import { materialsImportRun } from './materials-import';
 import { restartQuoteDraft } from './restart-quote';
 import { priceNightVisitRest } from './night-visit-rest';
@@ -798,6 +799,8 @@ export function queueHandlers({
     },
     'materials.import': (work, now) =>
       materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),
+    'desk_score.nightly': (work, now) =>
+      nightlyDeskScore(db, { businessId: work.businessId }, now, work.payload.day),
     'measuring_agent.weekly': (work, now) =>
       weeklyMeasuringAgent(db, { businessId: work.businessId }, now, work.payload.runOn),
     'payout.weekly_run': (work, now) =>
