@@ -847,6 +847,8 @@ const holdsCompletion = (scope: BusinessScope, jobIds: readonly string[]) =>
         sql`${exceptions.context}->'recovery' is null and ${exceptions.context}->'turnId' is null`,
       )!,
     ),
+    // The unproven route band is Ben's to check, not the job's to wait for.
+    not(and(eq(exceptions.kind, 'anomaly'), eq(exceptions.reason, 'agreed_band_unproven'))!),
     not(
       and(
         eq(exceptions.kind, 'message_unsent'),
@@ -1706,6 +1708,29 @@ export const raiseMessageUnsent = (
     by: input.by,
     at: input.at,
   });
+
+/** Whether this message key's unsent-message card stands open, raised for this refusal. */
+export async function holdsMessageUnsent(
+  scope: BusinessScope,
+  input: { key: string; refusal: string },
+): Promise<boolean> {
+  const open = await findOpen(scope, exceptionKey.messageUnsent(input.key));
+  return !!open && (open.context as { refusal?: string } | null)?.refusal === input.refusal;
+}
+
+/**
+ * Close the unsent-message card of this message key when it was raised for this refusal: the message
+ * has since gone out. A card raised for another refusal (a provider's, one still pending) stays.
+ */
+export async function clearMessageUnsent(
+  scope: BusinessScope,
+  input: { key: string; refusal: string; by: Actor; at?: Date },
+): Promise<void> {
+  const key = exceptionKey.messageUnsent(input.key);
+  const open = await findOpen(scope, key);
+  if (!open || (open.context as { refusal?: string } | null)?.refusal !== input.refusal) return;
+  await resolveException(scope, { key, resolution: 'cleared', by: input.by, at: input.at, id: open.id });
+}
 
 /** The one card for a handyman whose number is not on WhatsApp, however many notices it stops. */
 export const raiseHandymanNotOnWhatsApp = (

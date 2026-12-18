@@ -28,7 +28,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { raiseMessageUnsent } from '@handy-os/desk';
+import { clearMessageUnsent, raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
 export const HANDYMAN_NOTICE_TEMPLATE = 'handy_handyman_notice';
@@ -601,7 +601,7 @@ export async function notifyHandyman(
       // The acceptance's state is read before its change: catch-up that commits between the two reads is
       // seen by the second, never missed. Only the acceptance's own recorded result settles it (a change, or
       // that it changed none); an acceptance not recorded yet is tried again (the queue retries a handler that
-      // throws), one still unrecorded after the wait is held for Ben and tried again, and an option notice no
+      // throws), one still unrecorded after the wait is held for Ben and tried again (the worker queues it again once it runs out of tries, while his card stands), and an option notice no
       // acceptance can be matched to is held for Ben and not retried.
       const state = await payChangeState(scope, notice, (deps.now ?? (() => new Date()))());
       if (state === 'pending') throw new Error(`the pay change of ${notice.subjectId} is not recorded yet`);
@@ -658,6 +658,17 @@ export async function notifyHandyman(
       notice,
       result.outcome === 'refused' ? result.reason : 'pending',
       deps.now,
+    );
+  // A notice held for its unrecorded pay and sent now (resumed, or an idempotent retry of a known send)
+  // no longer needs Ben: only that card closes, never one for a refusal or a pending send.
+  if (result.outcome === 'sent')
+    await withBusiness(db, context, (scope) =>
+      clearMessageUnsent(scope, {
+        key: notice.idempotencyKey,
+        refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved`,
+        by: systemActor('handyman_notice'),
+        ...(deps.now ? { at: deps.now() } : {}),
+      }),
     );
   return result;
 }

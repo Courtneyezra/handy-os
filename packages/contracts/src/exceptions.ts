@@ -290,7 +290,7 @@ export type PayoutReversalReason = (typeof PAYOUT_REVERSAL_REASONS)[number];
  *   pay_differs_from_agreed  the current quote version works his pay out differently from the figure he agreed;
  *                            the payout is still made at the agreed figure
  *   agreed_band_unproven     a paid checkout's route band is not on the record (it was opened before each kept
- *                            its own), so his pay was agreed on the band the quote holds now: Ben checks it
+ *                            its own), so his pay was agreed on the band the quote holds now: Ben checks it; it holds neither completion nor the invoice
  */
 export const ANOMALY_CHECKS = [
   'refund_after_payout',

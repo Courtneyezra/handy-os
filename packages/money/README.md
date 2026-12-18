@@ -411,15 +411,15 @@ invoice collection and its stricter opt-out rules are owned by
   gets a `backfilled` one, and one whose job an older build changed after his newest row gets a new `backfilled` row for each customer acceptance after it (a paid checkout, extra work accepted, options added after booking), never for a desk approval. Sign-off
   does the same for its own job.
 
-  A checkout is agreed on what it was paid for: its version without an option a later checkout added
-  to it, and without what was bought after booking (each such purchase is agreed on its own). Its route band is the
+  A checkout is agreed on what it was paid for: its version without an option an abandoned checkout added
+  to it (an option is the checkout's that opened with it, or opened after it), and without what was bought after booking (each such purchase is agreed on its own). Its route band is the
   one it recorded, else the choice the version held when it opened, and a band no event ever recorded is
-  taken from the quote as it stands with an `agreed_band_unproven` card for Ben. An acceptance that
+  taken from the paid version's own choice, never a later version's, with an `agreed_band_unproven` card for Ben that holds neither completion nor the invoice. An acceptance that
   changes no figure records `pay.acceptance_settled` (`no_change`), and an older acceptance found behind a newer row
   records its own change the same way (`recovered`), never as a row ahead of that row; a notice reads these, so a row on
   the same version never stands for an acceptance's result. An option notice queued before purchases had a stable
-  id cannot be matched and is held for Ben. A changed-work notice that runs out of tries is queued again every two hours,
-  twelve times, under the same message key.
+  id cannot be matched and is held for Ben. A changed-work notice that runs out of tries is queued again, unchanged and under the same message key, every hour
+  while Ben's held message for it stands, and goes out with its amount once recorded; the held message then closes.
 
 - The agreed pay is worked out from the approved quote through
   [`payOf`](../quoting/README.md#the-quote-agents-draft-wp5). Legacy versions preserve their approved

@@ -665,31 +665,31 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       return {
         ...base,
         decision: item.payoutId ? 'Should this payout stand?' : 'Check this job’s money',
-        facts: [
-          {
-            label:
-              item.check === 'refund_after_payout'
-                ? 'Allowed back'
-                : item.check === 'agreed_band_unproven'
-                  ? 'Band proven'
-                  : item.check === 'pay_differs_from_agreed'
-                    ? 'Agreed pay'
-                    : 'Came in',
-            value: poundsLabel(item.expectedPence),
-          },
-          {
-            label:
-              item.check === 'refund_after_payout'
-                ? 'Refunded'
-                : item.check === 'agreed_band_unproven'
-                  ? 'Band used'
-                  : item.check === 'pay_differs_from_agreed'
-                    ? 'Quote works out'
-                    : 'Paid out',
-            value: poundsLabel(item.actualPence),
-          },
-          { label: 'Gap', value: poundsLabel(Math.abs(item.actualPence - item.expectedPence)) },
-        ],
+        // An unproven band has nothing to compare it with: its one figure is the premium taken from the quote.
+        facts:
+          item.check === 'agreed_band_unproven'
+            ? [{ label: 'Band used, unproven', value: poundsLabel(item.actualPence) }]
+            : [
+                {
+                  label:
+                    item.check === 'refund_after_payout'
+                      ? 'Allowed back'
+                      : item.check === 'pay_differs_from_agreed'
+                        ? 'Agreed pay'
+                        : 'Came in',
+                  value: poundsLabel(item.expectedPence),
+                },
+                {
+                  label:
+                    item.check === 'refund_after_payout'
+                      ? 'Refunded'
+                      : item.check === 'pay_differs_from_agreed'
+                        ? 'Quote works out'
+                        : 'Paid out',
+                  value: poundsLabel(item.actualPence),
+                },
+                { label: 'Gap', value: poundsLabel(Math.abs(item.actualPence - item.expectedPence)) },
+              ],
         panels: <Panel title="What happened">{happened}</Panel>,
         rename: done('It is right, close'),
       };

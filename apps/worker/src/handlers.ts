@@ -30,7 +30,7 @@ import {
   type PushProvider,
 } from '@handy-os/comms';
 import type { ModelClient } from '@handy-os/agents';
-import { queueMaxAttempts, quotePagePath, systemActor } from '@handy-os/contracts';
+import { HANDYMAN_NOTICE_REFUSAL, queueMaxAttempts, quotePagePath, systemActor } from '@handy-os/contracts';
 import { enqueueJob, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   CHECKOUT_CLOCK,
@@ -95,6 +95,7 @@ import { startApprovedReplyNudges } from './lead-agent';
 import { sendLandlordEmergencyNotice, sendLandlordReminder } from './landlord-reminder';
 import { sendQuoteFollowUp } from './quote-follow-up';
 import {
+  holdsMessageUnsent,
   raiseDeadRetryRecovery,
   raiseLateVisit,
   releaseForDraftRetry,
@@ -892,9 +893,8 @@ const deadRetry = <T extends 'case.model_retry' | 'case.draft_retry'>(
     at,
   });
 
-/** How often, and how long after, a changed-work notice that ran out of tries is queued again: a day in all. */
-const NOTICE_RESUMES = 12;
-const NOTICE_RESUME_AFTER_MS = 2 * 60 * 60 * 1000;
+/** How long after it ran out of tries a changed-work notice held for its pay is looked at again. */
+const NOTICE_RESUME_AFTER_MS = 60 * 60 * 1000;
 
 /** What the worker does once a job of these types is given up on. */
 export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadHandlers {
@@ -906,18 +906,23 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
         attempts: work.attempt,
         at,
       }),
-    // A notice of changed work that ran out of tries before the catch-up recorded its pay change is tried
-    // again, under the same message key, a few times: the gate sends it once, with the amount once recorded.
+    // A notice of changed work that ran out of tries while its pay was not recorded stays the same notice: it
+    // is queued again, unchanged and under the same message key, for as long as Ben's card for it stands, so
+    // the gate sends it once with the amount once recorded. Ben closing the card ends it.
     'handyman.notify': async (work, scope, at) => {
       const { kind, subjectId } = work.payload;
-      const resumes = work.payload.resumes ?? 0;
-      if ((kind !== 'work_changed' && kind !== 'extra_visit_booked') || resumes >= NOTICE_RESUMES) return;
+      if (kind !== 'work_changed' && kind !== 'extra_visit_booked') return;
+      const held = await holdsMessageUnsent(scope, {
+        key: `handyman.${kind}:${subjectId}`,
+        refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved`,
+      });
+      if (!held) return;
       await enqueueJob(
         scope,
         {
           type: 'handyman.notify',
-          payload: { ...work.payload, resumes: resumes + 1 },
-          dedupeKey: `handyman.${kind}:${subjectId}:resume:${resumes + 1}`,
+          payload: work.payload,
+          dedupeKey: `handyman.${kind}:${subjectId}:resume:${work.id}`,
           runAt: new Date(at.getTime() + NOTICE_RESUME_AFTER_MS),
         },
         at,

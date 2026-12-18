@@ -15,6 +15,7 @@ import { DEFAULT_PAY_TIERS } from '@handy-os/domain';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses, type SeededBusinesses } from '@handy-os/db/testing';
 import { payChangeState, payChangeWords, recordedPayChange } from '@handy-os/comms';
+import { holdingExceptions } from '@handy-os/desk';
 import { loadPrincipal } from '@handy-os/identity';
 import {
   backfillAgreedPay,
@@ -25,7 +26,7 @@ import {
 } from '@handy-os/money';
 import { addCompletionPhoto, addValidatedCompletion, pay, REPAIR_LINES } from '@handy-os/money/testing';
 import { assignLead, releaseLead } from '@handy-os/orchestration';
-import { setMoneySetting } from '@handy-os/money';
+import { optionPurchaseCause, setMoneySetting } from '@handy-os/money';
 import {
   acceptOfferedQuote,
   approveForPicks,
@@ -929,14 +930,14 @@ describe('a lead Ben places after the customer accepted more work on a paid job'
 });
 
 /** A booked add-on or an option chosen with a checkout: a service option line of the version, accepted. */
-const withOptionLine = async (versionId: string) => {
+const withOptionLine = async (versionId: string, option = 'photo_report') => {
   await client.exec(`SET session_replication_role = replica`);
   await client.exec(`drop table if exists option_line`);
   await client.exec(
     `create temp table option_line as select * from quote_lines where quote_version_id = '${versionId}' limit 1`,
   );
   await client.exec(
-    `update option_line set id = gen_random_uuid(), line_key = 'service_option:photo_report', price_basis = 'service_option', status = 'accepted', position = position + 1000`,
+    `update option_line set id = gen_random_uuid(), line_key = 'service_option:${option}', price_basis = 'service_option', status = 'accepted', position = position + 1000 + (random() * 1000)::int`,
   );
   await client.exec(`insert into quote_lines select * from option_line`);
   await client.exec(`drop table option_line`);
@@ -993,6 +994,77 @@ describe('the work a checkout was paid for (HAO-1274: the paid selection stays w
     await optionsChosen(versionId, jobId);
     await take(jobId, joel());
     expect((await first((scope) => liveAgreedPayOf(scope, jobId)))!.totalPence).toBeGreaterThan(AGREED);
+  });
+});
+
+describe('the options a replacement checkout charged', () => {
+  it('keeps the option an expired checkout added, for the checkout opened after it that charged it', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await opened(randomUUID(), jobId, versionId);
+    await withOptionLine(versionId);
+    await optionsChosen(versionId, jobId);
+    const replacement = await paidCheckout(jobId, versionId);
+    await opened(replacement, jobId, versionId);
+    await take(jobId, joel());
+    expect((await first((scope) => liveAgreedPayOf(scope, jobId)))!.totalPence).toBeGreaterThan(AGREED);
+  });
+
+  it('does not credit an option an abandoned checkout added to a later purchase on the paid version', async () => {
+    const { jobId, versionId } = await unheldJob();
+    const paid = await paidCheckout(jobId, versionId);
+    await opened(paid, jobId, versionId);
+    await opened(randomUUID(), jobId, versionId);
+    await withOptionLine(versionId);
+    await optionsChosen(versionId, jobId);
+    await take(jobId, joel());
+    await first((scope) =>
+      reviseAgreedPay(scope, { jobId, quoteVersionId: versionId, causeId: randomUUID(), by: BY, at: NOW }),
+    );
+    expect((await first((scope) => liveAgreedPayOf(scope, jobId)))!.totalPence).toBe(AGREED);
+  });
+});
+
+describe('two options bought after booking on one version, with an older build before the newer one', () => {
+  it('recovers each purchase as its own change, the first without the second\u2019s option', async () => {
+    const { jobId, versionId } = await unheldJob();
+    const paid = await paidCheckout(jobId, versionId);
+    await opened(paid, jobId, versionId);
+    await take(jobId, joel());
+    await withOptionLine(versionId, 'photo_report');
+    await withOptionLine(versionId, 'alarm_check');
+    await client.exec(`SET session_replication_role = replica`);
+    await client.query(
+      `update quote_versions set pricing = jsonb_set(pricing, '{optionsAddedAfterBooking}', '["photo_report","alarm_check"]') where id = $1`,
+      [versionId],
+    );
+    await client.exec(`SET session_replication_role = origin`);
+    const bought = (option: string) =>
+      first((scope) =>
+        appendEvent(scope, {
+          type: 'quote.service_options_chosen',
+          actor: BY,
+          subjectId: versionId,
+          payload: { quoteId: randomUUID(), versionNo: 1, options: [option], optionsPence: 1_000 },
+          idempotencyKey: `quote.service_options_chosen:${versionId}:${option}`,
+          jobId,
+        }),
+      );
+    await bought('photo_report');
+    await bought('alarm_check');
+    const changeOf = (option: string) =>
+      first((scope) =>
+        recordedPayChange(scope, {
+          jobId,
+          contractorPartyId: joel(),
+          subjectId: optionPurchaseCause(versionId, [option]),
+        }),
+      );
+    await first((scope) => backfillAgreedPay(scope, NOW));
+    const now = (await first((scope) => liveAgreedPayOf(scope, jobId)))!.totalPence;
+    const [one, two] = [await changeOf('photo_report'), await changeOf('alarm_check')];
+    expect(one).toBeGreaterThan(0);
+    expect(two).toBeGreaterThan(0);
+    expect(one! + two!).toBe(now - AGREED);
   });
 });
 
@@ -1054,6 +1126,8 @@ describe('a band the record cannot prove', () => {
         jobId,
       ]),
     ).toEqual([{ reason: 'agreed_band_unproven' }]);
+    // Ben checks it, and the job still completes and invoices.
+    expect(await first((scope) => holdingExceptions(scope, jobId))).toBe(0);
   });
 });
 

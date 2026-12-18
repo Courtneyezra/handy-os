@@ -12,7 +12,13 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
-import { answerWords, isSafeHandymanNotice, notifyHandyman, payChangeWords } from './handyman-notice';
+import {
+  answerWords,
+  holdHandymanNotice,
+  isSafeHandymanNotice,
+  notifyHandyman,
+  payChangeWords,
+} from './handyman-notice';
 import { receiveMessage } from './inbound';
 
 const now = () => new Date('2026-10-08T12:00:00Z');
@@ -129,6 +135,37 @@ describe('notifyHandyman', () => {
     );
     expect(again).toMatchObject({ outcome: 'sent', duplicate: true });
     expect(providers.messaging.sent).toHaveLength(before + 1);
+  });
+
+  it('closes only the card of its own held pay once the notice is sent', async () => {
+    const { jobId, parties } = seeded.first;
+    const open = (key: string) =>
+      t.admin<{ context: { refusal: string } }>(
+        `select context from exceptions where business_id = $1 and public_key = $2 and resolved_at is null`,
+        [seeded.first.businessId, `message_unsent:${key}`],
+      );
+    const noticeOf = (key: string) => ({
+      jobId,
+      contractorPartyId: parties.contractor,
+      kind: 'offer' as const,
+      idempotencyKey: key,
+    });
+    const heldPay = `test:held-pay:${jobId}`;
+    await holdHandymanNotice(t.db, seeded.first, noticeOf(heldPay), 'pay_unresolved', now);
+    expect(await open(heldPay)).toHaveLength(1);
+    expect(await notifyHandyman(t.db, seeded.first, noticeOf(heldPay), { providers, now })).toMatchObject({
+      outcome: 'sent',
+    });
+    expect(await open(heldPay)).toEqual([]);
+    // An idempotent retry of the known send leaves nothing open either.
+    expect(await notifyHandyman(t.db, seeded.first, noticeOf(heldPay), { providers, now })).toMatchObject({
+      duplicate: true,
+    });
+    // A card for another refusal is not Ben's pay hold: it stays.
+    const other = `test:held-other:${jobId}`;
+    await holdHandymanNotice(t.db, seeded.first, noticeOf(other), 'pending', now);
+    await notifyHandyman(t.db, seeded.first, noticeOf(other), { providers, now });
+    expect(await open(other)).toHaveLength(1);
   });
 
   it('says how long he has from the business’s own offer clock, not a fixed thirty minutes', async () => {

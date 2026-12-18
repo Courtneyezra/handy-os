@@ -303,7 +303,22 @@ async function paidSelection(
       )
       .orderBy(desc(events.seq))
       .limit(1);
+    // The checkout that opened with them, and one opened after them (a replacement of it, which must name
+    // the same options and charges them): not one opened before they were chosen.
     ownsOptions = !opener || opener.checkoutId === checkoutId;
+    if (!ownsOptions) {
+      const [own] = await scope.tx
+        .select({ seq: events.seq })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            eq(events.type, 'checkout.opened'),
+            eq(events.subjectId, checkoutId),
+          ),
+        );
+      ownsOptions = own !== undefined && own.seq > chosen.seq;
+    }
   }
   const later = withoutLaterPurchases ? new Set(optionsAddedAfterBooking(version)) : new Set<string>();
   const lines = version.lines.filter((line) => {
@@ -313,6 +328,28 @@ async function paidSelection(
     return ownsOptions || (option !== null && optionsAddedAfterBooking(version).includes(option));
   });
   return lines.length === version.lines.length ? version : { ...version, lines };
+}
+
+/** The options bought on a version after an event of the job, each named by its purchase's record key. */
+async function optionsBoughtAfter(
+  scope: BusinessScope,
+  jobId: string,
+  versionId: string,
+  afterSeq: number,
+): Promise<Set<string>> {
+  const bought = await scope.tx
+    .select({ key: events.idempotencyKey })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.jobId, jobId),
+        eq(events.type, 'quote.service_options_chosen'),
+        like(events.idempotencyKey, `quote.service_options_chosen:${versionId}:%`),
+        gt(events.seq, afterSeq),
+      ),
+    );
+  return new Set(bought.flatMap((row) => row.key.split(':')[2]?.split(',') ?? []));
 }
 
 /** The cause of the pay change of one option purchase on a version: the live write, the notice and catch-up all name it. */
@@ -328,6 +365,8 @@ async function workOutAgreement(
     versionAsAccepted?: boolean;
     checkoutId?: string;
     exactCheckout?: boolean;
+    /** Options bought later than the acceptance being worked out: its figure is without them. */
+    exceptOptions?: ReadonlySet<string>;
   },
 ) {
   // A job that was paid for is agreed on what was paid for, whoever places the lead (Ben's placements
@@ -346,32 +385,58 @@ async function workOutAgreement(
       ? await acceptedAfterPaying(scope, paid.id, input.jobId)
       : null;
   const paidVersion = paid ? await loadQuoteVersion(scope, grown ?? paid.quoteVersionId) : null;
-  const version = paid
+  const named = input.quoteVersionId;
+  const standing = paid ? null : await loadPaidCheckout(scope, input.jobId);
+  const loaded = paid
     ? paidVersion && paid && paidVersion.id === paid.quoteVersionId
       ? await paidSelection(scope, paid.id, input.jobId, paidVersion, input.exactCheckout === true)
       : paidVersion
-    : input.quoteVersionId
-      ? await loadQuoteVersion(scope, input.quoteVersionId)
+    : named
+      ? await loadQuoteVersion(scope, named)
       : (await loadCurrentQuoteVersions(scope, [input.jobId])).get(input.jobId);
-  const gift = paid ? paid.welcomeGift : ((await loadPaidCheckout(scope, input.jobId))?.welcomeGift ?? null);
-  // The VAT inside a band recorded before its event kept it is taken at the rate the paid version's own
-  // lines were priced at, never a later accepted version's.
+  // A version named for a later purchase is the one a checkout may have been paid on: its options are the
+  // paid checkout's and the purchases', never one an abandoned checkout added.
+  const selected =
+    !paid && loaded && named && standing?.quoteVersionId === loaded.id
+      ? await paidSelection(scope, standing.id, input.jobId, loaded, false)
+      : loaded;
+  const version =
+    selected && input.exceptOptions?.size
+      ? {
+          ...selected,
+          lines: selected.lines.filter((line) => {
+            const option = serviceOptionOfLine(line);
+            return !(option && input.exceptOptions!.has(option));
+          }),
+        }
+      : selected;
+  const gift = paid ? paid.welcomeGift : (standing?.welcomeGift ?? null);
+  // What the paid checkout charged is read from the version it was paid on, never from the later one
+  // accepted work may have moved the lead to.
+  const original = paid
+    ? paidVersion?.id === paid.quoteVersionId
+      ? paidVersion
+      : await loadQuoteVersion(scope, paid.quoteVersionId)
+    : null;
+  // The VAT inside a band recorded before its event kept it is taken at the rate the checkout's own lines
+  // were charged at (the paid version's lines when the checkout kept none).
   const paidRates = paid
     ? Math.max(
         0,
-        ...paid.lines.map((line) => line.vatRateBps),
-        ...((paidVersion?.id === paid.quoteVersionId
-          ? paidVersion
-          : await loadQuoteVersion(scope, paid.quoteVersionId)
-        )?.lines
-          .filter((line) => line.status !== 'declined')
-          .map((line) => line.vatRateBps) ?? []),
+        ...(paid.lines.length
+          ? paid.lines.map((line) => line.vatRateBps)
+          : (original?.lines.filter((line) => line.status !== 'declined').map((line) => line.vatRateBps) ??
+            [])),
       )
     : 0;
-  const band = paid && version ? await routeBandOf(scope, paid.quoteVersionId, paid.id, paidRates) : null;
+  const proven = paid && version ? await routeBandOf(scope, paid.quoteVersionId, paid.id, paidRates) : null;
+  // A band the record cannot prove is the paid version's own standing choice, whatever version the lead
+  // now holds, and is flagged for Ben even when that choice is nothing.
+  const unproven = paid !== null && version !== null && version !== undefined && proven === null;
+  const band = unproven ? { bandPence: dateRoutePayPence(original?.pricing), vatPence: 0 } : proven;
   const pay = workOutPay(version, gift, paid !== null || input.versionAsAccepted === true, band);
   if (!version || !pay) return null;
-  return { version, pay, paid, band };
+  return { version, pay, paid, band, unproven };
 }
 
 /** The result of an acceptance that wrote no row of its own, once per acceptance. */
@@ -449,6 +514,8 @@ export async function agreePay(
     checkoutId?: string;
     /** Agree exactly what `checkoutId` was paid for, whatever was accepted after it: a replay of that payment, not a placement. */
     exactCheckout?: boolean;
+    /** Options bought later than the acceptance this write follows: it is agreed without them (catch-up of an older acceptance). */
+    exceptOptions?: ReadonlySet<string>;
     /** The acceptance this write follows (extra work's version, an option addition; a checkout's own id by default): his notice of it reads this write's change. */
     causeId?: string;
     /** What he held before the change when he has no row yet: the standing figure, so a first write is not counted as a raise from nothing. */
@@ -457,7 +524,7 @@ export async function agreePay(
 ): Promise<AgreedPayWritten | null> {
   const agreement = await workOutAgreement(scope, input);
   if (!agreement) return null;
-  const { version, pay, paid, band } = agreement;
+  const { version, pay, paid, unproven } = agreement;
   const causeId = input.causeId ?? paid?.id;
   const before = await newestRow(scope, input.assignmentId);
   // The same version can work out differently once checkout or a payable extra changes it: only a row that
@@ -527,7 +594,7 @@ export async function agreePay(
     partyId: input.contractorPartyId,
   });
   // A band the record cannot prove was taken from the quote as it stands: Ben checks it.
-  if (paid && band === null && pay.routeBandPence > 0)
+  if (unproven)
     await raiseAnomaly(scope, {
       jobId: input.jobId,
       check: 'agreed_band_unproven',
@@ -729,7 +796,7 @@ export async function reconcileAgreedPay(
     .from(checkouts)
     .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.jobId, input.jobId)));
   const accepted = await scope.tx
-    .select({ type: events.type, subjectId: events.subjectId, key: events.idempotencyKey })
+    .select({ seq: events.seq, type: events.type, subjectId: events.subjectId, key: events.idempotencyKey })
     .from(events)
     .where(
       and(
@@ -790,19 +857,20 @@ export async function reconcileAgreedPay(
   // An acceptance an older build took before a row that already stands keeps its own change: worked out from
   // its own version less what stood before it, and recorded beside the rows, never as a row ahead of them.
   // What the record cannot prove (a version several add-ons changed) is left unrecorded.
-  const inputOf = (event: { type: string; subjectId: string; key: string }) =>
+  type Accepted = (typeof accepted)[number];
+  // An acceptance is worked out with the options bought on its version up to it and none bought later: two
+  // purchases on one version are each their own change.
+  const inputOf = async (event: Accepted) =>
     event.type === 'checkout.paid'
       ? { jobId: input.jobId, checkoutId: event.subjectId, exactCheckout: true }
-      : { jobId: input.jobId, quoteVersionId: event.subjectId, versionAsAccepted: true };
-  const figureOf = async (event: { type: string; subjectId: string; key: string }) => {
-    if (event.type === 'quote.service_options_chosen') {
-      const version = await loadQuoteVersion(scope, event.subjectId);
-      const named = event.key.split(':')[2]?.split(',') ?? [];
-      const added = version ? optionsAddedAfterBooking(version) : [];
-      if (added.length !== named.length || named.some((option) => !(added as string[]).includes(option)))
-        return null;
-    }
-    const worked = await workOutAgreement(scope, inputOf(event));
+      : {
+          jobId: input.jobId,
+          quoteVersionId: event.subjectId,
+          versionAsAccepted: true,
+          exceptOptions: await optionsBoughtAfter(scope, input.jobId, event.subjectId, event.seq),
+        };
+  const figureOf = async (event: Accepted) => {
+    const worked = await workOutAgreement(scope, await inputOf(event));
     return worked ? totalOf(worked.pay) : null;
   };
   for (const [i, event] of accepted.slice(0, Math.max(lastAnswered, 0)).entries()) {
@@ -819,17 +887,11 @@ export async function reconcileAgreedPay(
   }
   let last: AgreedPayWritten | null = null;
   for (const event of pending) {
-    const written = await agreePay(
-      scope,
-      event.type === 'checkout.paid'
-        ? { ...base, checkoutId: event.subjectId, exactCheckout: true }
-        : {
-            ...base,
-            quoteVersionId: event.subjectId,
-            causeId: causeOf(event),
-            versionAsAccepted: true,
-          },
-    );
+    const written = await agreePay(scope, {
+      ...base,
+      ...(await inputOf(event)),
+      ...(event.type === 'checkout.paid' ? {} : { causeId: causeOf(event) }),
+    });
     if (written?.written) last = written;
   }
   return last;
