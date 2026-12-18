@@ -411,7 +411,7 @@ invoice collection and its stricter opt-out rules are owned by
   gets a `backfilled` one, and one whose job an older build changed after his newest row gets a new `backfilled` row for each customer acceptance after it (a paid checkout, extra work accepted, options added after booking), never for a desk approval. Sign-off
   does the same for its own job.
 
-  A checkout is agreed on what it was paid for: its version without an option an abandoned checkout added
+  A checkout is agreed on what it was paid for, and extra work accepted since keeps the options and route band that checkout was paid with: its version without an option an abandoned checkout added
   to it (an option is the checkout's that opened with it, or opened after it), and without what was bought after booking (each such purchase is agreed on its own). Its route band is the
   one it recorded, else the choice the version held when it opened, and a band no event ever recorded is
   taken from the paid version's own choice, never a later version's, with an `agreed_band_unproven` card for Ben that holds neither completion nor the invoice. An acceptance that

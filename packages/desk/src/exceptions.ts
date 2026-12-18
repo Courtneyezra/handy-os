@@ -1718,6 +1718,26 @@ export async function holdsMessageUnsent(
   return !!open && (open.context as { refusal?: string } | null)?.refusal === input.refusal;
 }
 
+/** Whether Ben closed this message key's unsent-message card, raised for this refusal: he handled it himself. */
+export async function closedMessageUnsent(
+  scope: BusinessScope,
+  input: { key: string; refusal: string },
+): Promise<boolean> {
+  const [closed] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.publicKey, exceptionKey.messageUnsent(input.key)),
+        isNotNull(exceptions.resolvedAt),
+        sql`${exceptions.context}->>'refusal' = ${input.refusal}`,
+      ),
+    )
+    .limit(1);
+  return !!closed;
+}
+
 /**
  * Close the unsent-message card of this message key when it was raised for this refusal: the message
  * has since gone out. A card raised for another refusal (a provider's, one still pending) stays.

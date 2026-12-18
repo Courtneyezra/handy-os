@@ -28,7 +28,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { clearMessageUnsent, raiseMessageUnsent } from '@handy-os/desk';
+import { clearMessageUnsent, closedMessageUnsent, raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
 export const HANDYMAN_NOTICE_TEMPLATE = 'handy_handyman_notice';
@@ -194,7 +194,8 @@ export type NoticeResult =
   | SendResult
   | {
       outcome: 'skipped';
-      reason: 'no_job' | 'unsafe_notice' | 'pay_unresolved' | 'providers_unconfigured' | 'retired';
+      reason:
+        'no_job' | 'unsafe_notice' | 'pay_unresolved' | 'pay_handled' | 'providers_unconfigured' | 'retired';
     };
 
 /** Visible assistance for Ben; no new wire path or automatic customer/handyman chase. */
@@ -603,6 +604,14 @@ export async function notifyHandyman(
       // that it changed none); an acceptance not recorded yet is tried again (the queue retries a handler that
       // throws), one still unrecorded after the wait is held for Ben and tried again (the worker queues it again once it runs out of tries, while his card stands), and an option notice no
       // acceptance can be matched to is held for Ben and not retried.
+      // Ben closed the card for this notice: he handled it, and a queued retry neither sends it nor raises another.
+      if (
+        await closedMessageUnsent(scope, {
+          key: notice.idempotencyKey,
+          refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved`,
+        })
+      )
+        return { skip: 'pay_handled' as const };
       const state = await payChangeState(scope, notice, (deps.now ?? (() => new Date()))());
       if (state === 'pending') throw new Error(`the pay change of ${notice.subjectId} is not recorded yet`);
       const change = await recordedPayChange(scope, notice);
