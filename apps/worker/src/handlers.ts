@@ -19,6 +19,7 @@ import {
   relayMaskedTurn,
   sendCallAlert,
   checkReady,
+  payNoticeAwaitsRecord,
   lineCheck,
   ringWaitingCall,
   sendNightVisitAlert,
@@ -912,10 +913,21 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
     'handyman.notify': async (work, scope, at) => {
       const { kind, subjectId } = work.payload;
       if (kind !== 'work_changed' && kind !== 'extra_visit_booked') return;
-      const held = await holdsMessageUnsent(scope, {
-        key: `handyman.${kind}:${subjectId}`,
-        refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved`,
-      });
+      const key = `handyman.${kind}:${subjectId}`;
+      // Ben's card for it stands, or no card was raised yet (its tries ran out first, as when a worker lost its
+      // lease on each) and its own acceptance's pay is still not recorded: the resumed try raises the card.
+      const held =
+        (await holdsMessageUnsent(scope, { key, refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved` })) ||
+        (await payNoticeAwaitsRecord(
+          scope,
+          {
+            jobId: work.payload.jobId,
+            contractorPartyId: work.payload.contractorPartyId,
+            subjectId,
+            idempotencyKey: key,
+          },
+          at,
+        ));
       if (!held) return;
       await enqueueJob(
         scope,

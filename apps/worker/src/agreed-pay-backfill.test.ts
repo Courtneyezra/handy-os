@@ -9,9 +9,10 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { randomUUID } from 'node:crypto';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, withBusiness } from '@handy-os/db';
+import { optionPurchaseCause } from '@handy-os/money';
 import { HANDYMAN_NOTICE_REFUSAL, systemActor } from '@handy-os/contracts';
-import { raiseMessageUnsent } from '@handy-os/desk';
+import { clearMessageUnsent, raiseMessageUnsent } from '@handy-os/desk';
 import { deadQueueHandlers } from './handlers';
 import { runAgreedPayBackfill, startAgreedPayBackfill } from './agreed-pay-backfill';
 
@@ -119,5 +120,83 @@ describe('a changed-work notice that ran out of tries before its pay change was 
     // A notice of another kind is never resumed.
     await run({ kind: 'job_change' });
     expect(await queued()).toHaveLength(1);
+  });
+});
+
+describe('an identifiable notice that ran out of tries before any card was raised', () => {
+  // HAO-1274, the captain's choice: resume identifiable pay-pending notices before a hold exists.
+  it('is queued again while its own acceptance is unrecorded, and not once Ben closed its card or it is unmatched', async () => {
+    const dead = deadQueueHandlers({ db: t.db })['handyman.notify']!;
+    const jobId = seeded.first.jobId;
+    const versionId = randomUUID();
+    const subjectId = optionPurchaseCause(versionId, ['key_collection']);
+    const payload = {
+      jobId,
+      contractorPartyId: randomUUID(),
+      kind: 'work_changed' as const,
+      subjectId,
+    };
+    const at = new Date('2026-12-03T09:00:00Z');
+    const key = `handyman.work_changed:${subjectId}`;
+    const run = (over: Partial<typeof payload> = {}, id = randomUUID()) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        dead(
+          {
+            id,
+            type: 'handyman.notify',
+            businessId: seeded.first.businessId,
+            payload: { ...payload, ...over },
+            attempt: 8,
+          } as never,
+          scope,
+          at,
+        ),
+      );
+    const queued = (id: string) =>
+      t.admin(`select dedupe_key, run_at, payload from queue.jobs where dedupe_key = $1`, [
+        `${key}:resume:${id}`,
+      ]);
+    // The purchase was accepted and nothing records its pay.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      appendEvent(scope, {
+        type: 'quote.service_options_chosen',
+        actor: systemActor('test'),
+        subjectId: versionId,
+        payload: { quoteId: randomUUID(), versionNo: 2, options: ['key_collection'], optionsPence: 1_000 },
+        idempotencyKey: `quote.service_options_chosen:${versionId}:key_collection`,
+        jobId,
+      }),
+    );
+    const first = randomUUID();
+    await run({}, first);
+    expect(await queued(first)).toEqual([
+      expect.objectContaining({ run_at: new Date('2026-12-03T10:00:00Z'), payload }),
+    ]);
+    // An option notice no acceptance can be matched to is held for Ben, never retried on a guess.
+    const unmatched = randomUUID();
+    await run({ subjectId: randomUUID() }, unmatched);
+    expect(
+      await t.admin(`select 1 from queue.jobs where dedupe_key like $1`, [`%:resume:${unmatched}`]),
+    ).toEqual([]);
+    // Ben closed its card: he handled it.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const raised = await raiseMessageUnsent(scope, {
+        jobId,
+        key,
+        refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved`,
+        by: systemActor('handyman_notice'),
+        at,
+      });
+      await clearMessageUnsent(scope, {
+        key,
+        refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved`,
+        by: systemActor('handyman_notice'),
+        at,
+      });
+      return raised;
+    });
+    const closed = randomUUID();
+    await run({}, closed);
+    expect(await queued(closed)).toEqual([]);
   });
 });
