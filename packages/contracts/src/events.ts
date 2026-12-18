@@ -414,6 +414,8 @@ export const EVENT_REGISTRY = {
   'landlord.number_confirmed': { subject: 'landlords', version: 1, payload: none },
   /** The join message was answered, so its code confirms nothing more. */
   'landlord.confirmation_closed': { subject: 'landlords', version: 1, payload: none },
+  /** A STOP took back the marketing box the landlord ticked on the offer form, before its number confirmed. */
+  'landlord.marketing_tick_cancelled': { subject: 'landlords', version: 1, payload: none },
   /** The office's note on a customer or a home: the words are on the row. */
   'note.added': { subject: 'notes', version: 1, payload: none },
   /** The getting-in or parking words of a home were written by the office: the words are on the row. */

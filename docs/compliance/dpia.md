@@ -124,7 +124,7 @@ Retention stays off until the business enables it after review of this assessmen
 2. Retention periods in the compliance configuration, and the six-year keep for job and financial records.
 3. The decision log's rationale rows under the retention sweep (entry 3): erasure empties them, retention does not yet.
 4. Processor agreements and no-training terms (register).
-5. Whether marketing must wait for consent, or the soft opt-in stands for enquiry follow-ups.
+5. The adviser's assessment of marketing consent. The product rule is settled (desk rulebook O6 and O7): win-back messages and broadcasts need live consent, and the enquiry follow-up keeps its soft opt-in; whether that soft opt-in meets the rules is still for the adviser.
 6. Stripping photo metadata on intake, and deleting Twilio's copy of each recording after the copy.
 7. Adviser sign-off on the tenant's upkeep score (entry 6) before the business switches it on for real tenants.
 

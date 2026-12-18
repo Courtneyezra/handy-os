@@ -1036,7 +1036,7 @@ describe('the sticky bar and Change', () => {
     expect(today()).toBe('£71');
     expect(bookButton()).toHaveTextContent('Book · £71');
     await user.click(bookButton());
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /^(?!.*offers and news)/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: /Pay £71 by card/ }));
     expect(api.checkouts).toEqual([
       {

@@ -16,14 +16,17 @@
  * Marketing consent is a separate flag from service contact (PRD non-negotiable 2; WP11): a live
  * `consent` row of scope `marketing` on one of the person's addresses. Service contact needs none;
  * a marketing or all-contact withdrawal withdraws it; a call-only preference leaves it intact.
- * Whether marketing needs it before a send goes is the business's
- * setting `compliance.marketing_requires_consent` (marketingNeedsConsent below), off by default while
- * the quiet-enquiry follow-up relies on the soft opt-in; the outbound gate reads both.
+ * Win-back messages and broadcasts always need it (the sender registry's `requiresMarketingConsent`,
+ * rule O7), checked again at delivery. Whether any other marketing needs it before a send goes is the
+ * business's setting `compliance.marketing_requires_consent` (marketingNeedsConsent below), off by
+ * default while the quiet-enquiry follow-up relies on the soft opt-in; the outbound gate reads both.
+ * It is recorded only where a person gives it: an unticked box at the quote page's checkout and on the
+ * landlord sign-up page, or their own written opt-in in a chat (rule O6).
  */
 import { randomUUID } from 'node:crypto';
 import type { Actor, Channel, ConsentScope, OutboundPurpose, StopLiftReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, isNotNull, isNull, ne, or } from 'drizzle-orm';
 
 const { consents, partyIdentifiers, settings } = schema;
 
@@ -45,6 +48,19 @@ export interface NewOptOut {
   by: Actor;
   /** Original timestamp when carrying an existing suppression across at cutover. */
   recordedAt?: Date;
+}
+
+/**
+ * A person's STOP and a message of ours to them take the same lock on the person, so a send either
+ * comes wholly before the STOP or reads it: no message is handed to a provider on consent that a
+ * committing STOP has just withdrawn.
+ */
+export async function lockPartyForConsent(scope: BusinessScope, partyId: string): Promise<void> {
+  await scope.tx
+    .select({ id: schema.parties.id })
+    .from(schema.parties)
+    .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, partyId)))
+    .for('update');
 }
 
 export async function newerCallPreference(
@@ -115,6 +131,8 @@ export async function recordOptOut(
   }
   if (optOut.recordedAt && !Number.isFinite(optOut.recordedAt.getTime()))
     throw new TypeError('recordedAt must be a valid instant');
+  await lockPartyForConsent(scope, optOut.partyId);
+  if (optOut.scope !== 'call') await cancelPendingLandlordTick(scope, optOut);
   const [held] = await scope.tx
     .select({ id: consents.id, turnId: consents.recordedFromTurnId })
     .from(consents)
@@ -143,6 +161,67 @@ export async function recordOptOut(
     return { consentId: await insertOptOut(scope, optOut), recorded: false };
   }
   return { consentId: await insertOptOut(scope, optOut), recorded: true };
+}
+
+/**
+ * A STOP takes back the marketing box a landlord ticked on the offer form and has not yet confirmed.
+ * Every STOP does, a repeat of one already live too: that one keeps its old time and is lifted later,
+ * and a tick still waiting would then be written as if nobody had stopped it.
+ */
+/**
+ * Whether the person holds a marketing or all-messages STOP that overrides a tick given at `since`: one
+ * still live, one recorded at or after `since`, or one lifted at or after `since`. The last is what a
+ * repeat STOP leaves of an older one: it keeps its old time, so only its lift shows that the tick was
+ * given while it stood. A lift restores service contact and gives no marketing consent; the person
+ * ticks again. Takes the person's lock first, so a STOP committing now is seen and one arriving later
+ * waits for the write.
+ */
+export async function stoppedSince(scope: BusinessScope, partyId: string, since: Date): Promise<boolean> {
+  await lockPartyForConsent(scope, partyId);
+  const [stop] = await scope.tx
+    .select({ id: consents.id })
+    .from(consents)
+    .innerJoin(
+      schema.partyIdentifiers,
+      and(
+        eq(schema.partyIdentifiers.businessId, consents.businessId),
+        eq(schema.partyIdentifiers.id, consents.partyIdentifierId),
+      ),
+    )
+    .where(
+      and(
+        eq(consents.businessId, scope.businessId),
+        eq(schema.partyIdentifiers.partyId, partyId),
+        eq(consents.kind, 'opt_out'),
+        ne(consents.scope, 'call'),
+        or(isNull(consents.liftedAt), gte(consents.recordedAt, since), gte(consents.liftedAt, since)),
+      ),
+    )
+    .limit(1);
+  return Boolean(stop);
+}
+
+async function cancelPendingLandlordTick(scope: BusinessScope, optOut: NewOptOut): Promise<void> {
+  const cancelled = await scope.tx
+    .update(schema.landlords)
+    .set({ marketingConsentIdentifierId: null, marketingConsentAskedAt: null })
+    .where(
+      and(
+        eq(schema.landlords.businessId, scope.businessId),
+        eq(schema.landlords.partyId, optOut.partyId),
+        isNotNull(schema.landlords.marketingConsentIdentifierId),
+      ),
+    )
+    .returning({ id: schema.landlords.id });
+  for (const { id } of cancelled)
+    await appendEvent(scope, {
+      type: 'landlord.marketing_tick_cancelled',
+      actor: optOut.by,
+      subjectId: id,
+      payload: {},
+      idempotencyKey: `landlord.marketing_tick_cancelled:${id}:${optOut.turnId ?? randomUUID()}`,
+      partyId: optOut.partyId,
+    });
 }
 
 async function insertOptOut(scope: BusinessScope, optOut: NewOptOut): Promise<string> {
@@ -399,6 +478,7 @@ export async function withdrawMarketingConsent(
   scope: BusinessScope,
   withdrawal: { partyId: string; by: Actor },
 ): Promise<{ withdrawn: number }> {
+  await lockPartyForConsent(scope, withdrawal.partyId);
   return withdrawConsent(scope, withdrawal, 'marketing');
 }
 

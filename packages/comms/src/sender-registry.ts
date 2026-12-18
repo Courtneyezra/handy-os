@@ -39,6 +39,11 @@ export interface SenderEntry {
   /** Never contacts a customer with a live opt-out of any message: marketing-only counts too. */
   respectsEveryOptOut?: true;
   /**
+   * Goes only to a person holding live marketing consent, whatever `compliance.marketing_requires_consent`
+   * says: the soft opt-in covers a follow-up on their own enquiry, not an approach we start.
+   */
+  requiresMarketingConsent?: true;
+  /**
    * Goes while a stop has handed the conversation to a person (`control: human`); never past a
    * person holding the thread. Only the stop's own one-line confirmation has it.
    */
@@ -230,6 +235,22 @@ export const SENDER_REGISTRY = {
     actor: { is: 'system', name: 'lead_followup' },
     purpose: 'marketing',
     kind: 'operational',
+  },
+  /** A message to a past customer to win them back: only with their marketing consent. */
+  'system.win_back': {
+    what: 'a message to a past customer, started by the business, asking them back',
+    actor: { is: 'system', name: 'win_back' },
+    purpose: 'marketing',
+    kind: 'operational',
+    requiresMarketingConsent: true,
+  },
+  /** An offer or news sent to many people at once: only to those with marketing consent. */
+  'system.broadcast': {
+    what: 'an offer or news the business sends to many people at once',
+    actor: { is: 'system', name: 'broadcast' },
+    purpose: 'marketing',
+    kind: 'operational',
+    requiresMarketingConsent: true,
   },
   'system.call_bridge': {
     what: 'missed-call texts and the approved acknowledgement after a completed Ben call fits',

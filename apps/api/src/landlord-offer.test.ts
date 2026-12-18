@@ -25,10 +25,13 @@ import { schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import {
   addHome,
+  addIdentifier,
   addLandlord,
   createStubAuthProvider,
   issueLandlordLink,
+  hasMarketingConsent,
   landlordWithPhone,
+  liftOptOut,
 } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
@@ -295,6 +298,127 @@ describe('the landlord offer form', () => {
     expect(await answered.json()).toEqual({ ok: true, callFirst: true });
     expect(await landlords()).toBe(before + 1);
     expect(sentTo('+447700900305')).toHaveLength(0);
+  });
+
+  // The unticked box on the sign-up form: a tick on a typed number becomes consent only once that
+  // number sends the confirmation code, and the consent sits on that number.
+  describe('the marketing box', () => {
+    const consented = (phone: string, source = seeded.first) =>
+      withBusiness(t.db, source, async (scope) => {
+        const landlord = await landlordWithPhone(scope, phone);
+        return landlord ? hasMarketingConsent(scope, landlord.partyId) : null;
+      });
+
+    it('waits for the number to be confirmed, and records nothing without a tick', async () => {
+      const ticked = await join({ mobile: '07700 900381', marketingConsent: true });
+      const unticked = await join({ mobile: '07700 900382' });
+      expect(await consented('+447700900381')).toBe(false);
+
+      await whatsapp('+447700900381', ticked.message);
+      await whatsapp('+447700900382', unticked.message);
+      expect(await consented('+447700900381')).toBe(true);
+      expect(await consented('+447700900382')).toBe(false);
+      expect(
+        await t.admin(
+          `select i.value, c.channel from consents c join party_identifiers i on i.id = c.party_identifier_id where c.kind = 'consent' and c.scope = 'marketing' and i.value = '+447700900381'`,
+        ),
+      ).toEqual([{ value: '+447700900381', channel: 'form' }]);
+    });
+
+    it('is never recorded for a call-first request or a bot, nor for the other business', async () => {
+      await post(form({ mobile: '07700 900383', marketingConsent: true, callFirst: true }));
+      await post(form({ mobile: '07700 900384', marketingConsent: true, elapsedMs: 10 }));
+      expect(await consented('+447700900383')).toBe(false);
+      expect(await consented('+447700900384')).toBeNull();
+      const confirm = await join({ mobile: '07700 900385', marketingConsent: true });
+      await whatsapp('+447700900385', confirm.message);
+      expect(await consented('+447700900385', seeded.second)).toBeNull();
+    });
+
+    it('is not given by another number of the same person, only by the one typed beside the box', async () => {
+      const joined = await join({ mobile: '07700 900387', marketingConsent: true });
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const landlord = await landlordWithPhone(scope, '+447700900387');
+        await addIdentifier(scope, {
+          partyId: landlord!.partyId,
+          address: { kind: 'phone_e164', value: '+447700900388' },
+          source: 'test',
+          by: systemActor('test'),
+        });
+      });
+      await whatsapp('+447700900388', joined.message);
+      expect(await consented('+447700900387')).toBe(false);
+    });
+
+    it('is dropped by a STOP sent while the number is still to be confirmed', async () => {
+      const joined = await join({ mobile: '07700 900389', marketingConsent: true });
+      await whatsapp('+447700900389', 'STOP');
+      await whatsapp('+447700900389', joined.message);
+      expect(await consented('+447700900389')).toBe(false);
+      // Not merely masked by the STOP: no consent was written at all.
+      expect(
+        await t.admin(
+          `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where c.kind = 'consent' and c.scope = 'marketing' and i.value = '+447700900389'`,
+        ),
+      ).toEqual([]);
+    });
+
+    it('is dropped by a repeated STOP, even where an earlier STOP already blocks the person', async () => {
+      await whatsapp('+447700900390', 'STOP');
+      // The form is sent after that STOP was recorded, so only a STOP still live can hold the tick back.
+      const saved = clock;
+      clock = new Date(Date.now() + 24 * 60 * 60_000);
+      try {
+        const joined = await join({ mobile: '07700 900390', marketingConsent: true });
+        await whatsapp('+447700900390', 'STOP');
+        await whatsapp('+447700900390', joined.message);
+      } finally {
+        clock = saved;
+      }
+      expect(
+        await t.admin(
+          `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where c.kind = 'consent' and c.scope = 'marketing' and i.value = '+447700900390'`,
+        ),
+      ).toEqual([]);
+    });
+
+    // The earlier STOP keeps its old time, so lifting it later must not bring the waiting tick back.
+    it('is not brought back by lifting the earlier STOP after a repeated one', async () => {
+      await whatsapp('+447700900391', 'STOP');
+      const saved = clock;
+      clock = new Date(Date.now() + 24 * 60 * 60_000);
+      let joined;
+      try {
+        joined = await join({ mobile: '07700 900391', marketingConsent: true });
+        await whatsapp('+447700900391', 'STOP');
+      } finally {
+        clock = saved;
+      }
+      const stops = await t.admin<{ id: string }>(
+        `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where c.kind = 'opt_out' and i.value = '+447700900391'`,
+      );
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        for (const stop of stops) await liftOptOut(scope, { consentId: stop.id, by: systemActor('test') });
+      });
+      clock = new Date(Date.now() + 24 * 60 * 60_000);
+      try {
+        await whatsapp('+447700900391', joined.message);
+      } finally {
+        clock = saved;
+      }
+      expect(
+        await t.admin(
+          `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where c.kind = 'consent' and c.scope = 'marketing' and i.value = '+447700900391'`,
+        ),
+      ).toEqual([]);
+    });
+
+    it('takes an earlier tick back when the form is sent again unticked', async () => {
+      await join({ mobile: '07700 900386', marketingConsent: true });
+      const again = await join({ mobile: '07700 900386' });
+      await whatsapp('+447700900386', again.message);
+      expect(await consented('+447700900386')).toBe(false);
+    });
   });
 
   it('refuses what is not a phone number, and a business that does not exist', async () => {

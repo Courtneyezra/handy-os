@@ -43,6 +43,7 @@ import {
   setQuotingSetting,
   type QuotePageConfig,
 } from '@handy-os/quoting';
+import { addIdentifier } from '@handy-os/identity';
 import { and, asc, eq } from 'drizzle-orm';
 import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { recordedQuoteChoices } from './quote-choices';
@@ -353,6 +354,42 @@ describe('a wallet payment', () => {
     const inWallet = await post(path('checkout', card.token), { ...DEPOSIT, wallet: true });
     expect(inWallet.status).toBe(409);
     expect(await inWallet.json()).toEqual({ error: 'payment_in_progress' });
+  });
+
+  // Rule O6: a box ticked on a request refused only after the checkout started (the same choice asked
+  // the other way, while the first payment is under way) keeps no consent.
+  it('keeps no marketing consent from a checkout refused after it started', async () => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const customer = await seedFixtureCustomer(t.db, seeded.first);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: '+447700900841' },
+        source: 'test',
+        by: TEST,
+      }),
+    );
+    const { token } = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    expect((await post(path('checkout', token), { ...DEPOSIT, wallet: true })).status).toBe(200);
+    const late = await post(path('checkout', token), { ...DEPOSIT, marketingConsent: true });
+    expect([late.status, await late.json()]).toEqual([409, { error: 'payment_in_progress' }]);
+    expect(
+      await t.admin(
+        `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where i.party_id = $1 and c.kind = 'consent'`,
+        [customer],
+      ),
+    ).toEqual([]);
+    // The same tick on an accepted request is recorded, so the assertion above can fail.
+    const again = await post(path('checkout', token), { ...DEPOSIT, wallet: true, marketingConsent: true });
+    expect(again.status).toBe(200);
+    expect(
+      (
+        await t.admin(
+          `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where i.party_id = $1 and c.kind = 'consent'`,
+          [customer],
+        )
+      ).length,
+    ).toBe(1);
   });
 
   // A quote open in two windows is paid once: while the bank checks the card one window confirmed

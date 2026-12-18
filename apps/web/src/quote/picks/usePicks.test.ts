@@ -45,4 +45,32 @@ describe('booking Handy’s price', () => {
     await paying.checkout!(request);
     expect(booked).toEqual([{ ...request, gift }, request]);
   });
+  it('sends the ticked box on both the card and the wallet booking, and nothing when it is not ticked', async () => {
+    const booked: Omit<QuoteBookInstantRequest, 'wallet'>[] = [];
+    const answer = { payUrl: 'https://pay.example.invalid/instant', amountPence: 6_000, holdExpiresAt: '' };
+    const client = {
+      bookInstant: async (request: Omit<QuoteBookInstantRequest, 'wallet'>) => {
+        booked.push(request);
+        return answer;
+      },
+      bookInstantWallet: async (request: Omit<QuoteBookInstantRequest, 'wallet'>) => {
+        booked.push(request);
+        return { clientSecret: 'secret', amountPence: 6_000, holdExpiresAt: '' };
+      },
+    } as unknown as QuoteClient;
+    const paying = payingThrough(client, true);
+    const request = {
+      paymentOption: 'deposit_then_balance' as const,
+      tier: 'flex' as const,
+      days: ['2026-10-14'],
+    };
+    await paying.checkout!({ ...request, marketingConsent: true });
+    await paying.checkoutWallet!({ ...request, marketingConsent: true });
+    await paying.checkout!(request);
+    expect(booked).toEqual([
+      { ...request, marketingConsent: true },
+      { ...request, marketingConsent: true },
+      request,
+    ]);
+  });
 });

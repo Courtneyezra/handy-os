@@ -1,7 +1,7 @@
 /**
  * THE CUSTOMER PRIVACY NOTICE, as published at `/privacy`.
  *
- * Signed off by: the founder (Handy Services) · Date: 10 December 2026 (the paragraph on which booking option a quote opens on, printed only while the page has three ways to book); 8 December 2026 (the paragraph on prices that follow the customer, printed only while that is switched on); 7 December 2026 (the quote-reminder paragraph); the rest 6 November 2026 · Live on the notice from: first production deploy
+ * Signed off by: the founder (Handy Services) · Date: 10 December 2026 (the paragraph on which booking option a quote opens on, printed only while the page has three ways to book); 8 December 2026 (the paragraph on prices that follow the customer, printed only while that is switched on); 7 December 2026 (the quote-reminder paragraph); 17 December 2026 (the paragraph on offers and news, signed off by the founder in this exact wording, before the change that adds that capture was merged); the rest 6 November 2026 · Live on the notice from: first production deploy
  *
  * The wording is this file's. It was made from the two signed drafts
  * (docs/compliance/privacy-notice-customer-context-draft.md, whose paragraph on tailored presentation
@@ -164,6 +164,12 @@ function Notice({ view }: { view: PrivacyNoticeView }) {
             your quote clearly, in keeping a record of the decisions our systems make, and in testing our
             systems before we change them, using conversations with the details that identify a person
             removed. And to meet our legal obligations, such as keeping financial records.
+          </p>
+          <p>
+            If you agree to receive offers and news from Handy Services, we keep a record of your choice and
+            when you made it. We use your contact details to send you those messages with your consent. You
+            can withdraw your consent at any time by replying STOP or by contacting us using the details in
+            this notice. You do not have to opt in to get a quote, book a job or join the landlord plan.
           </p>
         </section>
 

@@ -2627,6 +2627,8 @@ export const QuoteApproveRequest = z.strictObject({
   versionId: z.uuid(),
   /** The landlord leaves the day to their tenant, who is sent a link to pick a weekday daytime. */
   tenantPicks: z.boolean().optional(),
+  /** The landlord ticked the unticked box asking for offers and news; read on their own job only. */
+  marketingConsent: z.literal(true).optional(),
   /** On the landlord's own job, which no tenant gives days for: the day and part of it they picked. */
   day: day.optional(),
   slot: slot.optional(),
@@ -3270,6 +3272,11 @@ export const QuoteCheckoutRequest = z
      * provider's script confirms the payment with, in place of a pay page.
      */
     wallet: z.literal(true).optional(),
+    /**
+     * The customer ticked the unticked box that asks for offers and news from Handy Services: their
+     * marketing consent. Absent unless ticked; the box is never ticked for them.
+     */
+    marketingConsent: z.literal(true).optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {
     message: 'a date and a part of the day, or a tier',

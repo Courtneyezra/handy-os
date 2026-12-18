@@ -1416,6 +1416,124 @@ describe('the opt-out ledger at the gate', () => {
       await setRequirement(false);
     }
   });
+
+  // Desk rulebook O6 and O7: win-back messages and broadcasts need live marketing consent whatever the
+  // business-wide setting says; the quiet-enquiry follow-up keeps the soft opt-in.
+  describe('win-back messages and broadcasts', () => {
+    const outreach = (partyId: string, sender: 'system.win_back' | 'system.broadcast') =>
+      reply(partyId, {
+        sender,
+        approver: systemActor(sender === 'system.win_back' ? 'win_back' : 'broadcast'),
+      });
+    const consent = (who: { partyId: string; identifierId: string }, business = seeded.first) =>
+      withBusiness(t.db, business, (s) =>
+        recordMarketingConsent(s, {
+          partyId: who.partyId,
+          identifierId: who.identifierId,
+          channel: 'form',
+          by: partyActor(who.partyId),
+        }),
+      );
+
+    it.each(['system.win_back', 'system.broadcast'] as const)(
+      '%s goes only to a person with live consent, while the quiet follow-up still goes without it',
+      async (sender) => {
+        const customer = await whatsappCustomer();
+        // The setting is off, as it is by default: the follow-up goes on the soft opt-in, the others do not.
+        expect((await send(await marketing(customer.partyId))).outcome).toBe('sent');
+        expectRefused(await send(await outreach(customer.partyId, sender)), 'no_marketing_consent');
+
+        await consent(customer);
+        expect((await send(await outreach(customer.partyId, sender))).outcome).toBe('sent');
+
+        await optOut(customer, 'marketing');
+        expectRefused(await send(await outreach(customer.partyId, sender)), 'opted_out');
+        expect(wires(customer.phone)).toEqual(['whatsapp', 'whatsapp']);
+      },
+    );
+
+    it('a STOP texted in withdraws the consent the customer wrote in, and a win-back is then refused', async () => {
+      const customer = await whatsappCustomer();
+      const said = (body: string) =>
+        receiveMessage(
+          t.db,
+          seeded.first,
+          {
+            channel: 'whatsapp',
+            from: `whatsapp:${customer.phone}`,
+            to: `whatsapp:${seeded.first.businessPhone}`,
+            body,
+            providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+          },
+          { now: () => NOW },
+        );
+      await said('Yes please, send me your offers');
+      const live = () =>
+        t.admin<{ lifted_at: Date | null }>(
+          `select lifted_at from consents where party_identifier_id = $1 and kind = 'consent' and scope = 'marketing'`,
+          [customer.identifierId],
+        );
+      expect(await live()).toEqual([{ lifted_at: null }]);
+      expect((await send(await outreach(customer.partyId, 'system.win_back'))).outcome).toBe('sent');
+
+      await said('STOP');
+      expect((await live())[0]!.lifted_at).not.toBeNull();
+      expectRefused(await send(await outreach(customer.partyId, 'system.win_back')), 'opted_out');
+      expect(wires(customer.phone)).toEqual(['whatsapp']);
+    });
+
+    it('holds the message back when consent is withdrawn between planning and delivery', async () => {
+      const customer = await whatsappCustomer();
+      await consent(customer);
+      let guards = 0;
+      const result = await sendMessage(
+        t.db,
+        seeded.first,
+        await outreach(customer.partyId, 'system.broadcast'),
+        {
+          providers,
+          now: () => NOW,
+          // The first call is the plan's; the second is the delivery guard's, before the provider is asked.
+          assertCurrent: async (scope) => {
+            guards += 1;
+            if (guards === 2)
+              await recordOptOut(scope, {
+                partyId: customer.partyId,
+                identifierId: customer.identifierId,
+                scope: 'marketing',
+                by: partyActor(customer.partyId),
+              });
+          },
+        },
+      );
+      expect(guards).toBe(2);
+      expect(result.outcome).not.toBe('sent');
+      expect(wires(customer.phone)).toEqual([]);
+    });
+
+    it("one business's consent does not reach the same number in the other", async () => {
+      const first = await whatsappCustomer();
+      await consent(first);
+      const arrived = await receiveMessage(
+        t.db,
+        seeded.second,
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${first.phone}`,
+          to: `whatsapp:${seeded.second.businessPhone}`,
+          body: 'Hi, can you fix my tap?',
+          providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+        },
+        { now: () => NOW },
+      );
+      if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+      expect((await send(await outreach(first.partyId, 'system.win_back'))).outcome).toBe('sent');
+      expectRefused(
+        await send(await outreach(arrived.partyId, 'system.win_back'), seeded.second),
+        'no_marketing_consent',
+      );
+    });
+  });
 });
 
 describe('the WhatsApp window', () => {

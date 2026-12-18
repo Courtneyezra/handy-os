@@ -93,6 +93,15 @@ describe('the privacy notice', () => {
     );
   });
 
+  // The captain approved this exact paragraph, under this heading, on review of the consent capture
+  // (16 Dec 2026).
+  it('says under why we may use it that offers and news need a yes, and how to withdraw it', async () => {
+    show(VIEW);
+    expect(await screen.findByRole('region', { name: 'Why we are allowed to use it' })).toHaveTextContent(
+      'If you agree to receive offers and news from Handy Services, we keep a record of your choice and when you made it. We use your contact details to send you those messages with your consent. You can withdraw your consent at any time by replying STOP or by contacting us using the details in this notice. You do not have to opt in to get a quote, book a job or join the landlord plan.',
+    );
+  });
+
   // HAO-611 piece 5: the page picks a dearer way for an urgent customer, so the notice says so.
   it('says what chooses the booking option a quote opens on only while the page has three ways', async () => {
     show(VIEW);

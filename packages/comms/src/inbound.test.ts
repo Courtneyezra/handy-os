@@ -731,6 +731,62 @@ describe('a STOP', () => {
   });
 });
 
+describe('a clear yes to offers in a chat', () => {
+  const live = (partyId: string, business = seeded.first) =>
+    withBusiness(t.db, business, (scope) => hasMarketingConsent(scope, partyId));
+  const consentTurn = (partyId: string) =>
+    t.admin<{ recorded_from_turn_id: string; channel: string }>(
+      `select c.recorded_from_turn_id, c.channel from consents c join party_identifiers i on i.id = c.party_identifier_id where i.party_id = $1 and c.kind = 'consent' and c.scope = 'marketing' and c.lifted_at is null`,
+      [partyId],
+    );
+
+  it('records consent from the turn that said it, and a later stop withdraws it', async () => {
+    const phone = mobile();
+    const yes = await receive(whatsapp(phone, { body: 'Yes please, send me your offers' }));
+    if (yes.outcome !== 'recorded') throw Error(yes.outcome);
+    expect(await live(yes.partyId)).toBe(true);
+    expect(await consentTurn(yes.partyId)).toEqual([
+      { recorded_from_turn_id: yes.turnId, channel: 'whatsapp' },
+    ]);
+
+    const stop = await receive(whatsapp(phone, { body: 'STOP' }));
+    if (stop.outcome !== 'recorded') throw Error(stop.outcome);
+    expect(await live(yes.partyId)).toBe(false);
+  });
+
+  it.each([
+    'Yes',
+    'Yes please',
+    'Can you send me your offers?',
+    'Please do not send me offers',
+    'Send me offers but not at weekends',
+    'Maybe send me offers later',
+    'Please send me updates about my booking',
+    'my tap is dripping, please send me an update on the quote',
+    'Send me your offers by WhatsApp only',
+    'Please email me your offers',
+    'I want to receive your marketing emails',
+    'Sign me up for your marketing texts',
+    'The ad said "send me your offers"',
+    'The advert says send me your offers and I laughed',
+    'My neighbour told me to ask you to send me offers',
+    'Just send me the news about the job',
+  ])('records nothing for %j', async (body) => {
+    const sent = await receive(whatsapp(mobile(), { body }));
+    if (sent.outcome !== 'recorded') throw Error(sent.outcome);
+    expect(await live(sent.partyId)).toBe(false);
+  });
+
+  it('does not reach the same number in the other business', async () => {
+    const phone = mobile();
+    const yes = await receive(whatsapp(phone, { body: 'Yes, send me your latest offers' }));
+    const other = await receive(whatsapp(phone, {}, seeded.second), seeded.second);
+    if (yes.outcome !== 'recorded' || other.outcome !== 'recorded') throw Error('not recorded');
+    expect(await live(yes.partyId)).toBe(true);
+    expect(await live(other.partyId, seeded.second)).toBe(false);
+  });
+});
+
 describe('an inbound email', () => {
   const email = (over: Partial<ReceivedEmail> = {}): ReceivedEmail => {
     const id = randomUUID();
@@ -756,7 +812,6 @@ describe('an inbound email', () => {
     ['Please do not call me.', 'call'],
     ["don't call me, text only", 'call'],
     ["Please don't call me. No texts either.", 'all'],
-    ['STOP', 'all'],
     [
       'Does my quote include materials or anything else, can you come on Friday, and please do not call me?',
       'call',
@@ -786,6 +841,174 @@ describe('an inbound email', () => {
       ),
     ).toEqual([{ scope: expected, channel: 'email', recorded_from_turn_id: result.turnId }]);
   });
+  // Rule O2: an exact STOP is honoured without asking, as on the phone channels, whatever subject
+  // the reply carries and however much of the earlier message it quotes.
+  it.each([
+    ['Re: Your quote', 'STOP'],
+    ['Re: Your quote', 'STOP\n\nOn Mon, 5 Oct 2026, Handy Services wrote:\n> Reply STOP to stop.'],
+    ['', 'unsubscribe'],
+  ])('honours a plain email stop with subject %j: %j', async (subject, text) => {
+    const result = await take(email({ subject, text }));
+    expect(result).toMatchObject({ outcome: 'recorded', optOut: 'all' });
+  });
+
+  // Rule O2 and O6: an HTML reply flattens to one text, so a STOP above or below a quoted message must
+  // still be found, and words only the quoted message holds are neither a stop nor a yes.
+  it.each([
+    [
+      'above a quote',
+      '<p>STOP</p><blockquote><p>Handy Services wrote:</p>Reply STOP to stop.</blockquote>',
+      'all',
+    ],
+    ['below a quote', '<blockquote>Your quote is ready</blockquote><p>STOP</p>', 'all'],
+    ['quoted only', '<p>Thanks, the date is fine.</p><blockquote>Reply STOP to stop</blockquote>', null],
+    [
+      'above a single-quoted Gmail wrapper',
+      "<p>STOP</p><div class='gmail_quote'><div>Reply STOP to stop</div></div>",
+      'all',
+    ],
+    [
+      'quoted only in a Yahoo wrapper',
+      '<p>Thanks.</p><div class=yahoo_quoted><div>Reply STOP to stop</div></div>',
+      null,
+    ],
+    [
+      'a Gmail wrapper holding only STOP',
+      '<p>Thanks.</p><div class="gmail_quote"><div>STOP</div></div>',
+      null,
+    ],
+    [
+      'below a Gmail wrapper of other words',
+      '<div class="gmail_quote"><div>Your quote is ready</div></div><p>STOP</p>',
+      'all',
+    ],
+    ['beside a nested quote', '<p>STOP</p><blockquote>a<blockquote>b</blockquote>c</blockquote>', 'all'],
+    [
+      'quoted only below an Outlook header',
+      '<div id="divRplyFwdMsg"><b>From:</b> Handy</div><p>STOP</p>',
+      null,
+    ],
+    [
+      'above an Outlook header',
+      '<p>STOP</p><div id="divRplyFwdMsg"><b>From:</b> Handy</div><p>Your quote</p>',
+      'all',
+    ],
+  ] as const)('reads an HTML email stop %s', async (_name, html, optOut) => {
+    const result = await take(email({ subject: 'Re: Your quote', text: null, html }));
+    expect(result).toMatchObject({ outcome: 'recorded', optOut });
+  });
+
+  it('leaves a live consent in place and lets a win-back go when the only STOP is quoted below an Outlook header', async () => {
+    const opening = email({ subject: 'Overflowing gutters' });
+    const first = await take(opening);
+    if (first.outcome !== 'recorded') throw Error('not recorded');
+    const [identifier] = await t.admin<{ id: string }>(
+      'select id from party_identifiers where business_id=$1 and party_id=$2',
+      [seeded.first.businessId, first.partyId],
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordMarketingConsent(scope, {
+        identifierId: identifier!.id,
+        partyId: first.partyId,
+        channel: 'form',
+        by: partyActor(first.partyId),
+      }),
+    );
+    const replied = await take(
+      email({
+        from: opening.from,
+        subject: 'Re: Your quote',
+        text: null,
+        html: '<div id="divRplyFwdMsg"><b>From:</b> Handy</div><p>STOP</p>',
+      }),
+    );
+    expect(replied).toMatchObject({ outcome: 'recorded', optOut: null, partyId: first.partyId });
+    expect(await withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, first.partyId))).toBe(
+      true,
+    );
+    const winBack = await sendMessage(
+      t.db,
+      seeded.first,
+      {
+        preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+          customerInputSequence(scope, first.partyId),
+        ),
+        sender: 'system.win_back',
+        approver: systemActor('win_back'),
+        toPartyId: first.partyId,
+        body: 'We have new offers',
+        idempotencyKey: `test:${randomUUID()}`,
+      },
+      { providers, now },
+    );
+    expect(winBack.outcome).toBe('sent');
+  });
+
+  it('does not read an Outlook-style quoted message as the sender’s yes', async () => {
+    const result = await take(
+      email({
+        subject: 'Re: Your quote',
+        text: null,
+        html: '<p>Thanks.</p><div id="divRplyFwdMsg"><b>From:</b> Handy</div><p>Send me your offers</p>',
+      }),
+    );
+    const single = await take(
+      email({
+        subject: 'Re: Your quote',
+        text: null,
+        html: "<div class='gmail_quote'><div>Send me your offers</div></div>",
+      }),
+    );
+    if (single.outcome !== 'recorded') throw Error('not recorded');
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, single.partyId)),
+    ).toBe(false);
+    if (result.outcome !== 'recorded') throw Error('not recorded');
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, result.partyId)),
+    ).toBe(false);
+  });
+
+  it('records consent from an email that opts in, and not from the same words quoted in a reply', async () => {
+    const optIn = await take(email({ subject: 'Offers', text: 'Hello, please send me your offers. Thanks' }));
+    const html = await take(
+      email({
+        subject: 'Re: Your quote',
+        text: null,
+        html: '<p>Thanks, the date is fine.</p><blockquote>Send me your offers and sign me up for the newsletter</blockquote>',
+      }),
+    );
+    const nested = await take(
+      email({
+        subject: 'Re: Your quote',
+        text: null,
+        html: '<p>Thanks.</p><blockquote><p>Handy Services wrote:</p><blockquote>Send me your offers</blockquote>Sign me up for the newsletter</blockquote>',
+      }),
+    );
+    const subjectOnly = await take(email({ subject: 'Send me your offers', text: 'The date is fine.' }));
+    const quoted = await take(
+      email({
+        subject: 'Re: Your quote',
+        text: 'Thanks, the date is fine.\n\nOn Mon, 5 Oct 2026, Handy Services wrote:\n> Send me your offers\n> and sign me up for the newsletter',
+      }),
+    );
+    if (
+      optIn.outcome !== 'recorded' ||
+      quoted.outcome !== 'recorded' ||
+      html.outcome !== 'recorded' ||
+      nested.outcome !== 'recorded' ||
+      subjectOnly.outcome !== 'recorded'
+    )
+      throw Error('not recorded');
+    const live = (partyId: string) =>
+      withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, partyId));
+    expect(await live(optIn.partyId)).toBe(true);
+    expect(await live(quoted.partyId)).toBe(false);
+    expect(await live(html.partyId)).toBe(false);
+    expect(await live(nested.partyId)).toBe(false);
+    expect(await live(subjectOnly.partyId)).toBe(false);
+  });
+
   it.each(['I have received no messages about my quote', 'I received no texts about my booking'])(
     'keeps an email delivery-status report out of withdrawals: %s',
     async (text) => {

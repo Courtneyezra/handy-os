@@ -19,6 +19,7 @@ import {
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   agentActor,
+  partyActor,
   API_ROUTES,
   BUSINESS_HEADER,
   invoicePdfPath,
@@ -61,8 +62,12 @@ import {
   addHome,
   addIdentifier,
   addLandlord,
+  setPayerName,
   createStubAuthProvider,
+  hasMarketingConsent,
+  liftOptOut,
   linkLogin,
+  recordOptOut,
   loadPrincipal,
 } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
@@ -1441,6 +1446,202 @@ describe('the price lock', () => {
 });
 
 describe('book and pay in one step', () => {
+  let newcomers = 0;
+  it('records marketing consent only from the ticked box', async () => {
+    const book = async (marketingConsent: true | undefined) => {
+      const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+      const customer = await seedFixtureCustomer(t.db, seeded.first);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        addIdentifier(scope, {
+          partyId: customer,
+          address: { kind: 'phone_e164', value: `+4477009008${String(++newcomers).padStart(2, '0')}` },
+          source: 'test',
+          by: TEST,
+        }),
+      );
+      const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+      await checkout(fixture.token, { ...DEPOSIT, ...(marketingConsent ? { marketingConsent } : {}) });
+      return {
+        customer,
+        consented: await withBusiness(t.db, seeded.first, (scope) => hasMarketingConsent(scope, customer)),
+      };
+    };
+    expect((await book(undefined)).consented).toBe(false);
+    const ticked = await book(true);
+    expect(ticked.consented).toBe(true);
+    expect(
+      await one(
+        `select count(*)::int as n, min(c.channel) as channel, min(i.party_id::text) as owner
+           from consents c join party_identifiers i on i.business_id = c.business_id and i.id = c.party_identifier_id
+          where c.kind = 'consent' and c.scope = 'marketing' and c.business_id = $1`,
+        [seeded.first.businessId],
+      ),
+      // The one grant is the ticking customer's own, on the web form, and nobody else's.
+    ).toEqual({ n: 1, channel: 'form', owner: ticked.customer });
+  });
+
+  // Rule O6: a box ticked on a checkout that is refused, or where somebody else pays, records nothing.
+  it('records no marketing consent from a refused checkout or where another party pays', async () => {
+    const consents = async () =>
+      (await one<{ n: number }>(
+        `select count(*)::int as n from consents where kind = 'consent' and scope = 'marketing' and business_id = $1`,
+        [seeded.first.businessId],
+      ))!.n;
+    const before = await consents();
+
+    const lapsed = await quoted();
+    await page(lapsed.token, 'open');
+    now = hoursOn(48);
+    const refused = await post(path('checkout', lapsed.token), { ...DEPOSIT, marketingConsent: true });
+    expect(refused.status).toBe(409);
+    expect(await consents()).toBe(before);
+
+    now = NOW;
+    const fresh = async (phone: string) => {
+      const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+      const customer = await seedFixtureCustomer(t.db, seeded.first);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        addIdentifier(scope, {
+          partyId: customer,
+          address: { kind: 'phone_e164', value: phone },
+          source: 'test',
+          by: TEST,
+        }),
+      );
+      return seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    };
+
+    // A payment already under way refuses a different choice late, after the request was read.
+    const underway = await fresh('+447700900898');
+    await checkout(underway.token, DEPOSIT);
+    const late = await post(path('checkout', underway.token), {
+      day: THU,
+      slot: 'pm',
+      paymentOption: 'pay_in_full',
+      marketingConsent: true,
+    });
+    expect([late.status, await late.json()]).toEqual([409, { error: 'payment_in_progress' }]);
+    expect(await consents()).toBe(before);
+
+    const fixture = await fresh('+447700900899');
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setPayerName(scope, {
+        jobId: fixture.jobId,
+        name: 'Orla Penhallow',
+        createdFrom: 'web_form',
+        by: TEST,
+      }),
+    );
+    await checkout(fixture.token, { ...DEPOSIT, marketingConsent: true });
+    expect(await consents()).toBe(before);
+  });
+
+  // Rule O6: a STOP sent after the box was ticked wins, and lifting it later does not bring the tick back.
+  it('records no marketing consent where the person sent a STOP since ticking, even once it is lifted', async () => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const customer = await seedFixtureCustomer(t.db, seeded.first);
+    const identifierId = await withBusiness(t.db, seeded.first, async (scope) => {
+      return addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: '+447700900851' },
+        source: 'test',
+        by: TEST,
+      });
+    });
+    const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const stop = await recordOptOut(scope, {
+        identifierId,
+        partyId: customer,
+        scope: 'marketing',
+        channel: 'whatsapp',
+        by: partyActor(customer),
+        recordedAt: NOW,
+      });
+      await liftOptOut(scope, { consentId: stop.consentId, by: TEST });
+    });
+    const started = await post(path('checkout', fixture.token), { ...DEPOSIT, marketingConsent: true });
+    expect(started.status).toBe(200);
+    expect(
+      await t.admin(
+        `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where i.party_id = $1 and c.kind = 'consent'`,
+        [customer],
+      ),
+    ).toEqual([]);
+  });
+
+  // Rule O6: a STOP sent while the payment is being asked for wins over the tick, a lift of it later
+  // does not bring the tick back, and the payment itself still goes through.
+  it.each([
+    ['sent during the payment', false, '+447700900853'],
+    [
+      'repeated during the payment against an older STOP that is lifted before it ends',
+      true,
+      '+447700900854',
+    ],
+  ])('records no marketing consent where a STOP is %s', async (_name, olderStop, phone) => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const customer = await seedFixtureCustomer(t.db, seeded.first);
+    const identifierId = await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: phone },
+        source: 'test',
+        by: TEST,
+      }),
+    );
+    const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    const stop = (recordedAt?: Date) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        recordOptOut(scope, {
+          identifierId,
+          partyId: customer,
+          scope: 'marketing',
+          channel: 'whatsapp',
+          by: partyActor(customer),
+          ...(recordedAt ? { recordedAt } : {}),
+        }),
+      );
+    // The older STOP stood before the tick and keeps its old time when the person sends another.
+    const older = olderStop ? await stop(new Date(NOW.getTime() - 24 * 60 * 60_000)) : null;
+    const duringPayment = async () => {
+      const repeated = await stop();
+      await withBusiness(t.db, seeded.first, (scope) =>
+        liftOptOut(scope, { consentId: (older ?? repeated).consentId, by: TEST }),
+      );
+    };
+    const withStop = createQuotePageRoutes({
+      db: t.db,
+      payments: {
+        ...payments,
+        requestPayment: async (request) => {
+          const asked = await payments.requestPayment(request);
+          await duringPayment();
+          return asked;
+        },
+      },
+      documents,
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      now: () => now,
+    });
+    const response = await withStop(
+      new Request(`${API}${path('checkout', fixture.token)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...DEPOSIT, marketingConsent: true }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      await t.admin(
+        `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id where i.party_id = $1 and c.kind = 'consent'`,
+        [customer],
+      ),
+    ).toEqual([]);
+  });
+
   it('holds the date and starts one payment for the deposit', async () => {
     const { handyman, token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);

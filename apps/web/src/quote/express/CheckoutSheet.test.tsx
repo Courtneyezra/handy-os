@@ -142,7 +142,7 @@ describe('the sheet opens ready to pay', () => {
     expect(within(pays).getByRole('radio', { name: /today/ })).toBeChecked();
     expect(within(pays).getByRole('radio', { name: /in full/ })).not.toBeChecked();
     expect(priority()).toHaveAttribute('aria-pressed', 'false');
-    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
+    expect(within(sheet()).queryByRole('checkbox', { name: /start within the 14-day/i })).toBeNull();
     // One suggested extra, not ticked; the rest are not offered before paying.
     const adds = within(sheet()).getAllByRole('button', { name: /^(Add|Remove) / });
     expect(adds.map((b) => b.getAttribute('aria-label'))).toEqual(['Add Photo report']);
@@ -247,6 +247,31 @@ describe('the footer pays', () => {
     expect(api.checkouts).toHaveLength(1);
   });
 
+  it('offers an unticked box for offers and news, and sends consent only when it is ticked', async () => {
+    for (const ticked of [false, true]) {
+      cleanup();
+      const { user, api } = show(sheetView(), { wallet: fakeWallet(null), card: fakeCard('broken') });
+      await ready();
+      await book();
+      const box = within(sheet()).getByRole('checkbox', { name: /offers and news from/ });
+      expect(box).not.toBeChecked();
+      expect(box.closest('label')!.textContent).not.toMatch(/\bAI\b/);
+      if (ticked) await user.click(box);
+      await user.click(await within(sheet()).findByRole('button', { name: `Pay ${PRESET_TODAY} by card` }));
+      await waitFor(() => expect(api.checkouts).toHaveLength(1));
+      if (ticked) expect(api.checkouts[0]).toMatchObject({ marketingConsent: true });
+      else expect(api.checkouts[0]).not.toHaveProperty('marketingConsent');
+    }
+  });
+
+  it('offers no such box where another party is named to pay', async () => {
+    show(sheetView({ payerNamed: true }), { wallet: fakeWallet(null), card: fakeCard('broken') });
+    await ready();
+    await book();
+    await within(sheet()).findByRole('button', { name: `Pay ${PRESET_TODAY} by card` });
+    expect(within(sheet()).queryByRole('checkbox', { name: /offers and news/ })).toBeNull();
+  });
+
   it('takes an address first, where paying still needs one', async () => {
     show(sheetView({ serviceAddress: { needed: true, postcode: null } }), { wallet: fakeWallet('apple') });
     await ready();
@@ -280,7 +305,7 @@ describe('no press does nothing', () => {
     const { user, api } = await onWallet();
     await user.click(priority());
     await waitFor(() => expect(footerSum()).toContain('£71'));
-    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
+    expect(within(sheet()).queryByRole('checkbox', { name: /^(?!.*offers and news)/ })).toBeNull();
     expect(within(sheet()).queryByText(/Tick the box/)).toBeNull();
     await user.click(within(footer()).getByRole('button', { name: 'Pay by card instead' }));
     await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
@@ -331,7 +356,7 @@ describe('no press does nothing', () => {
     await waitFor(() => expect(within(bar()).getByRole('button', { name: /^Book/ })).toBeEnabled());
     await book();
     expect(priority()).toHaveAttribute('aria-pressed', 'true');
-    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
+    expect(within(sheet()).queryByRole('checkbox', { name: /^(?!.*offers and news)/ })).toBeNull();
     await waitFor(() => expect(footerSum()).toContain('£71'));
     await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
     await user.click(footerButton()!);

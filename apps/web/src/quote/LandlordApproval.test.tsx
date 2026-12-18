@@ -90,6 +90,7 @@ function show(page: View, extra: Partial<QuoteClient> = {}) {
   const calls = {
     approvals: [] as string[],
     tenantPicks: [] as boolean[],
+    consents: [] as boolean[],
     places: [] as Array<{ day?: string; slot?: string }>,
     checkouts: 0,
   };
@@ -106,8 +107,9 @@ function show(page: View, extra: Partial<QuoteClient> = {}) {
     acceptExtraWork: async () => current,
     declineExtraWork: async () => current,
     concern: async () => current,
-    approveSavedCard: async ({ versionId, tenantPicks, day, slot }) => {
+    approveSavedCard: async ({ versionId, tenantPicks, day, slot, marketingConsent }) => {
       calls.approvals.push(versionId);
+      calls.consents.push(marketingConsent === true);
       calls.tenantPicks.push(tenantPicks === true);
       calls.places.push({ ...(day ? { day } : {}), ...(slot ? { slot } : {}) });
       current = booked(false, current.landlord?.ownJob ? { ownJob: true, tenantDays: [] } : {});
@@ -313,6 +315,31 @@ describe('a landlord opening the price of their own job', () => {
     expect(calls.tenantPicks).toEqual([false]);
     expect(calls.checkouts).toBe(0);
     expect(screen.getByText('Your job at 14 Test Road, Beeston, NG9 2AB')).toBeInTheDocument();
+  });
+
+  it('sends consent to offers and news only when the unticked box is ticked, on their own job', async () => {
+    for (const ticked of [false, true]) {
+      cleanup();
+      const user = userEvent.setup();
+      const calls = show(own());
+      await user.click(await screen.findByRole('radio', { name: /Wed 9 Dec.*Afternoon/ }));
+      const box = screen.getByRole('checkbox', { name: /offers and news from/ });
+      expect(box).not.toBeChecked();
+      if (ticked) await user.click(box);
+      await user.click(screen.getByRole('button', { name: /Approve and pay £31/ }));
+      await screen.findByRole('heading', { name: /booked in/i });
+      expect(calls.consents).toEqual([ticked]);
+    }
+  });
+
+  it('offers no such box on a tenant’s repair or where another party pays', async () => {
+    show(asLandlord());
+    await screen.findByRole('button', { name: /Approve and pay/ });
+    expect(screen.queryByRole('checkbox', { name: /offers and news/ })).toBeNull();
+    cleanup();
+    show(QuotePageView.parse({ ...own(), payerNamed: true }));
+    await screen.findByRole('button', { name: /Approve and pay/ });
+    expect(screen.queryByRole('checkbox', { name: /offers and news/ })).toBeNull();
   });
 
   it('shows six places first and the rest on Show more days', async () => {
