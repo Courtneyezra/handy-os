@@ -31,6 +31,7 @@ import { optionPurchaseCause, setMoneySetting } from '@handy-os/money';
 import {
   acceptOfferedQuote,
   approveForPicks,
+  addServiceOptionLinesAfterBooking,
   approveOrEditQuote,
   setQuotingSetting,
 } from '@handy-os/quoting';
@@ -1136,7 +1137,7 @@ describe('accepted extra work on a paid job (HAO-1274: the paid checkout binds i
   });
 
   it('replays accepted extra work with the option the checkout paid for, and without one it never bought', async () => {
-    const run = async (paidByCheckout: boolean, boughtLater: boolean) => {
+    const run = async (paidByCheckout: boolean, boughtLater: boolean | 'resold') => {
       const { jobId, versionId } = await unheldJob();
       await withOptionLine(versionId, 'key_collection', 90);
       // Paid before the lead is placed: the opening, its option choice and the payment come first.
@@ -1170,7 +1171,29 @@ describe('accepted extra work on a paid job (HAO-1274: the paid checkout binds i
       };
       const b = await extra(versionId, 'extra-b');
       const c = await extra(b, 'extra-c');
-      if (boughtLater)
+      if (boughtLater === 'resold') {
+        // C's work drops the option the checkout paid for (a historical line write), and the customer buys it
+        // back on C through the booked-option writer: a new sale after C was accepted.
+        await client.exec(`SET session_replication_role = replica`);
+        await client.query(
+          `delete from quote_lines where quote_version_id = $1 and line_key = 'service_option:key_collection'`,
+          [c],
+        );
+        await client.query(
+          `update quote_versions set pricing = (pricing - 'optionsAddedAfterBooking') || '{"factorBasis":{}}'::jsonb where id = $1`,
+          [c],
+        );
+        await client.exec(`SET session_replication_role = origin`);
+        await first((scope) =>
+          addServiceOptionLinesAfterBooking(scope, {
+            versionId: c,
+            options: ['key_collection'],
+            workPence: 0,
+            by: BY,
+            at: new Date('2026-10-13T10:00:00Z'),
+          }),
+        );
+      } else if (boughtLater)
         await first((scope) =>
           appendEvent(scope, {
             type: 'quote.service_options_chosen',
@@ -1199,7 +1222,6 @@ describe('accepted extra work on a paid job (HAO-1274: the paid checkout binds i
     // Paid for by the checkout: B and C each add one 30-minute job, and the option stays in the pay (17,100p),
     // sold again on C or not; the second sale changes nothing.
     expect(await run(true, false)).toEqual({ changeB: 2_300, changeC: 2_300, purchase: null, total: 17_100 });
-    expect(await run(true, true)).toEqual({ changeB: 2_300, changeC: 2_300, purchase: 0, total: 17_100 });
     // Only copied into B from an abandoned checkout: B is without it (2,200p), and only a real purchase on C
     // brings it in, as its own 3,800p change.
     expect(await run(false, false)).toEqual({
@@ -1213,6 +1235,14 @@ describe('accepted extra work on a paid job (HAO-1274: the paid checkout binds i
       changeC: 2_300,
       purchase: 3_800,
       total: 17_100,
+    });
+    // Paid for, carried by B, dropped by C and sold again on C by the booked-option writer: C's change is its
+    // own work less the dropped option (2,300 - 3,800), and the new sale is its own 1,100p, never C's.
+    expect(await run(true, 'resold')).toEqual({
+      changeB: 2_300,
+      changeC: -1_500,
+      purchase: 1_100,
+      total: 14_400,
     });
   });
 
