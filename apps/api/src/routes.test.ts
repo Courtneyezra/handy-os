@@ -8,6 +8,7 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   ESCALATION_URGENCY,
+  JOB_SUBCATEGORIES,
   exceptionKey,
   partyActor,
   systemActor,
@@ -3862,5 +3863,43 @@ describe('opt-out workflow', () => {
     expect(await t.admin('select resolved_at from exceptions where id=$1', [other.id])).toEqual([
       { resolved_at: null },
     ]);
+  });
+});
+
+describe('What I can do (HAO-869 part 4)', () => {
+  const call = (path: string, body: unknown | null, as: Person) =>
+    createApp({ auth }).request(`${ORIGIN}${path}`, {
+      method: body === null ? 'GET' : 'POST',
+      headers: {
+        authorization: `Bearer ${as}`,
+        [BUSINESS_HEADER]: seeded.first.businessId,
+        'content-type': 'application/json',
+      },
+      ...(body === null ? {} : { body: JSON.stringify(body) }),
+    });
+
+  it('lets a handyman answer for himself, lists every sub-category, and lets Ben take a yes away, nobody else', async () => {
+    const handyman = seeded.first.parties.contractor;
+    expect(
+      (await call('/v1/handyman/abilities', { subcategory: 'shelves', answer: 'yes' }, 'customer')).status,
+    ).toBe(403);
+    expect(
+      (await call('/v1/handyman/abilities', { subcategory: 'nothing', answer: 'yes' }, 'handyman')).status,
+    ).toBe(400);
+    const saved = await call('/v1/handyman/abilities', { subcategory: 'shelves', answer: 'yes' }, 'handyman');
+    expect(saved.status).toBe(200);
+    const listed = (await (await call('/v1/handyman/abilities', null, 'handyman')).json()) as {
+      abilities: { subcategory: string; answer: string | null }[];
+    };
+    expect(listed.abilities).toHaveLength(JOB_SUBCATEGORIES.length);
+    expect(listed.abilities.find((a) => a.subcategory === 'shelves')?.answer).toBe('yes');
+    expect(listed.abilities.find((a) => a.subcategory === 'taps')?.answer).toBeNull();
+
+    const remove = (as: Person) =>
+      call(`/v1/desk/handymen/${handyman}/abilities/remove`, { subcategory: 'shelves' }, as);
+    expect((await remove('handyman')).status).toBe(403);
+    expect((await remove('operator')).status).toBe(200);
+    const after = (await (await call('/v1/handyman/abilities', null, 'handyman')).json()) as typeof listed;
+    expect(after.abilities.find((a) => a.subcategory === 'shelves')?.answer).toBe('no');
   });
 });

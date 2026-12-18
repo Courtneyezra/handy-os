@@ -138,6 +138,7 @@ const GAP_WORDS: Readonly<Record<HandymanProfileGap, string>> = {
   tax_profile: 'tax paperwork',
   cis: 'HMRC verification',
   payout_recipient: 'bank payee',
+  abilities: 'answers to What I can do',
 };
 
 export const gapWords = (gaps: readonly HandymanProfileGap[]): string =>

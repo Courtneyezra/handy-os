@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
  * handyman said to an earlier offer comes into it.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
+import { subcategoriesOf, systemActor } from '@handy-os/contracts';
 import { openEnquiryJob } from '@handy-os/desk';
 import { draftQuoteFromIntake, loadQuoteVersion, onSiteMinutes } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
@@ -20,6 +20,7 @@ import {
 } from '@handy-os/db/testing';
 import { revokeRole } from '@handy-os/identity';
 import {
+  answerAbility,
   addDays,
   distanceMiles,
   loadJobBooking,
@@ -147,6 +148,62 @@ describe('skills', () => {
     expect(named).not.toContain(oldOther);
   });
 
+  describe('answers to What I can do (HAO-869 part 4)', () => {
+    const by = systemActor('test-fixture');
+    const answer = (partyId: string, subcategory: string, value: 'yes' | 'no') =>
+      inFirst((scope) =>
+        answerAbility(scope, { partyId, subcategory, answer: value, by: 'handyman', actor: by }, NOW),
+      );
+    const tiling = { category: 'tiling', subcategories: ['tile_floors', 'tile_repairs'] } as const;
+
+    it('offers a line to a handyman with a yes for each of its sub-categories, not one with a no or no answer', async () => {
+      const yes = await handyman({ skills: ['tiling'] });
+      const oneMissing = await handyman({ skills: ['tiling'] });
+      const no = await handyman({ skills: ['tiling'] });
+      for (const key of tiling.subcategories) await answer(yes, key, 'yes');
+      await answer(oneMissing, 'tile_floors', 'yes');
+      await answer(no, 'tile_floors', 'yes');
+      await answer(no, 'tile_repairs', 'no');
+      const found = await ids(
+        await job({ skills: [], priced: { ...tiling, subcategories: [...tiling.subcategories] } }),
+      );
+      expect(found).toContain(yes);
+      expect(found).not.toContain(oneMissing);
+      expect(found).not.toContain(no);
+    });
+
+    it('needs a yes to every sub-category of the category for a line that names none', async () => {
+      const some = await handyman({ skills: ['tiling'] });
+      const all = await handyman({ skills: ['tiling'] });
+      for (const entry of subcategoriesOf('tiling')) await answer(all, entry.key, 'yes');
+      await answer(some, 'tile_floors', 'yes');
+      const found = await ids(await job({ skills: [], priced: 'tiling' }));
+      expect(found).toContain(all);
+      expect(found).not.toContain(some);
+    });
+
+    it('matches a handyman who has answered nothing on his old ticks, and retires his Other tick once he answers', async () => {
+      const unanswered = await handyman({ skills: ['tiling'] });
+      const oldOther = await handyman({ skills: ['other'] });
+      const answered = await handyman({ skills: ['other'] });
+      await answer(answered, 'hang_pictures', 'yes');
+      const found = await ids(await job({ skills: [], priced: 'windows' }));
+      expect(found).toContain(oldOther);
+      expect(found).not.toContain(answered);
+      expect(await ids(await job({ skills: [], priced: 'tiling' }))).toContain(unanswered);
+    });
+
+    it('reads the sub-categories a quoted job needs from its lines', async () => {
+      const jobId = await job({
+        skills: [],
+        priced: { ...tiling, subcategories: [...tiling.subcategories] },
+      });
+      const needs = await inFirst((scope) => jobNeeds(scope, jobId));
+      expect(needs.subcategories).toEqual(['tile_floors', 'tile_repairs']);
+      expect(needs.subcategorySkills).toEqual(['tiling']);
+    });
+  });
+
   it('matches nobody to a job whose tasks name no skill', async () => {
     await handyman({ skills: [newSkill()] });
     expect(await match(await job({ skills: [] }))).toEqual([]);
@@ -160,6 +217,8 @@ describe('skills', () => {
       skills: [skill],
       quoteSkills: [],
       accreditations: [],
+      subcategories: [],
+      subcategorySkills: [],
       minutes: 90,
       // Either-or booking: tasks leave no choice open, so the most it may come to is what it comes to.
       longestMinutes: 90,

@@ -46,7 +46,8 @@ import {
   capacityOverDays,
   distanceMiles,
   isEngaged,
-  holdsNeededSkill,
+  coversNeeds,
+  loadAbilities,
   jobNeeds,
   startDays,
   ukDay,
@@ -161,13 +162,14 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     .where(eq(contractorProfiles.businessId, scope.businessId));
   const lastJobs = await lastJobOf(scope);
   const gas = await currentGasCards(scope);
+  const answers = await loadAbilities(scope);
   const { softRadiusMiles } = await readMatchingSettings(scope);
   const candidates: MatchCandidate[] = [];
   const waiting: MatchCandidate[] = [];
   for (const profile of profiles) {
     if (exclude.has(profile.partyId)) continue;
     // Skills: all of them. Somebody who covers part of a job is not offered it.
-    if (!needs.skills.every((skill) => holdsNeededSkill(needs, profile.skills, skill))) continue;
+    if (!coversNeeds(needs, profile.skills, answers.get(profile.partyId))) continue;
     const accredited = accreditationsOf(profile.accreditations, gasWorkOn(gas.get(profile.partyId), today));
     if (!needs.accreditations.every((held) => accredited.includes(held))) continue;
 

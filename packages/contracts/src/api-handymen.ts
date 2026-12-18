@@ -4,6 +4,7 @@
  * invitation's claim is apart from them, because the person claiming it is nobody here yet.
  */
 import { z } from 'zod';
+import { JOB_SUBCATEGORIES } from './job-subcategories';
 import { HANDYMAN_SKILLS, type JobCategory } from './vocabulary';
 
 const id = z.uuid();
@@ -160,6 +161,7 @@ export type InvitationClaimView = z.infer<typeof InvitationClaimView>;
  *   tax_profile        no name and address on record for his paperwork
  *   cis                HMRC has never verified him, so he cannot be paid
  *   payout_recipient   no bank knows him as a payee
+ *   abilities          he has not answered yes or no to every sub-category ("What I can do")
  *
  * His own rates are not a gap: without them his quotes are priced at the business's. Identity and
  * insurance documents are not on this record, so they are not checked here.
@@ -173,6 +175,7 @@ export const HANDYMAN_PROFILE_GAPS = [
   'tax_profile',
   'cis',
   'payout_recipient',
+  'abilities',
 ] as const;
 export type HandymanProfileGap = (typeof HANDYMAN_PROFILE_GAPS)[number];
 
@@ -268,3 +271,24 @@ export const HandymanPhotoView = z.object({
   slot: z.enum(HANDYMAN_PICTURE_SLOTS).optional(),
 });
 export type HandymanPhotoView = z.infer<typeof HandymanPhotoView>;
+
+/** One sub-category as a handyman sees it, with his answer: null until he has given one. */
+export const HandymanAbility = z.object({
+  subcategory: z.enum(JOB_SUBCATEGORIES),
+  answer: z.enum(['yes', 'no']).nullable(),
+});
+export type HandymanAbility = z.infer<typeof HandymanAbility>;
+
+/** "What I can do": every sub-category with his answer to it. */
+export const HandymanAbilitiesView = z.object({ abilities: z.array(HandymanAbility) });
+export type HandymanAbilitiesView = z.infer<typeof HandymanAbilitiesView>;
+
+export const HandymanAbilityRequest = z.object({
+  subcategory: z.enum(JOB_SUBCATEGORIES),
+  answer: z.enum(['yes', 'no']),
+});
+export type HandymanAbilityRequest = z.infer<typeof HandymanAbilityRequest>;
+
+/** Ben takes one of a handyman's yes answers away. */
+export const AbilityRemoveRequest = z.object({ subcategory: z.enum(JOB_SUBCATEGORIES) });
+export type AbilityRemoveRequest = z.infer<typeof AbilityRemoveRequest>;

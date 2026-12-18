@@ -67,6 +67,7 @@ import {
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
 import { databaseReady, enqueueJob, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
+import { abilitiesOf, answerAbility } from '@handy-os/scheduling';
 import { type EnquiryLocation, startDeskQuote, stopIgnoringSender, tagSenderAgain } from '@handy-os/desk';
 import {
   LandlordNotFoundError,
@@ -693,6 +694,68 @@ export function createApp(options: AppOptions): Hono<Env> {
             : refuse(409, `masked_number_${error.refusal}`);
         throw error;
       }
+    });
+  }
+  serve('handymanAbilities', async ({ scope, principal }) => ({
+    abilities: await abilitiesOf(scope, principal.partyId),
+  }));
+  {
+    // His own yes or no to a sub-category: his word, so only for himself.
+    const route = API_ROUTES.handymanAbilityAnswer;
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const parsed = route.body.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return refuse(400, 'invalid');
+      const abilities = await withBusiness(auth.db, principal, async (scope) => {
+        await answerAbility(scope, {
+          partyId: principal.partyId,
+          subcategory: parsed.data.subcategory,
+          answer: parsed.data.answer,
+          by: 'handyman',
+          actor: partyActor(principal.partyId),
+        });
+        return abilitiesOf(scope, principal.partyId);
+      });
+      return c.json(route.response.parse({ abilities }));
+    });
+  }
+  {
+    // Ben takes a yes away. A no or an unanswered sub-category is left as it is.
+    const route = API_ROUTES.deskHandymanAbilityRemove;
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const partyId = c.req.param('partyId');
+      if (!partyId || !isUuid(partyId)) return refuse(404, 'not_found');
+      const parsed = route.body.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return refuse(400, 'invalid');
+      const abilities = await withBusiness(auth.db, principal, async (scope) => {
+        const [profile] = await scope.tx
+          .select({ id: schema.contractorProfiles.id })
+          .from(schema.contractorProfiles)
+          .where(
+            and(
+              eq(schema.contractorProfiles.businessId, scope.businessId),
+              eq(schema.contractorProfiles.partyId, partyId),
+            ),
+          );
+        if (!profile) return null;
+        const before = (await abilitiesOf(scope, partyId)).find(
+          (a) => a.subcategory === parsed.data.subcategory,
+        );
+        if (before?.answer === 'yes')
+          await answerAbility(scope, {
+            partyId,
+            subcategory: parsed.data.subcategory,
+            answer: 'no',
+            by: 'desk',
+            actor: partyActor(principal.partyId),
+          });
+        return abilitiesOf(scope, partyId);
+      });
+      if (!abilities) return refuse(404, 'not_found');
+      return c.json(route.response.parse({ abilities }));
     });
   }
   mountHomeVisits(app, auth.db, photos, landlordDeps, notices);

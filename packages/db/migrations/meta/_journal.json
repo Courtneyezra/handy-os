@@ -1261,6 +1261,20 @@
       "when": 1797484555279,
       "tag": "0179_job_subcategories",
       "breakpoints": true
+    },
+    {
+      "idx": 180,
+      "version": "7",
+      "when": 1797484806770,
+      "tag": "0180_handyman_abilities",
+      "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "7",
+      "when": 1797484814588,
+      "tag": "0181_guard_handyman_abilities",
+      "breakpoints": true
     }
   ]
 }
