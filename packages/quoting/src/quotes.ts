@@ -5,6 +5,7 @@
 import { hasPendingQuoteInput, pendingQuoteInputs } from '@handy-os/desk';
 import type { EnvelopeBreach } from '@handy-os/domain';
 import { vatWithin } from '@handy-os/domain';
+import { IMPORTED_FLAG } from '@handy-os/money';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { PricedMaterial } from './engine-types';
@@ -155,7 +156,14 @@ async function viewsOf(
     rows.map((r) => r.version.id),
   );
   return rows.map(({ version, jobId }) => {
-    const all = lines.get(version.id) ?? [];
+    // Only a cutover quote's own lines may carry the moved-over mark that fixes their tax basis: a model can
+    // write any flag, so the pricing record (which no model writes) decides whether the mark is trusted.
+    const cutover = (version.pricing as { imported?: unknown } | null)?.imported === true;
+    const all = (lines.get(version.id) ?? []).map((line) =>
+      cutover || !line.flags.includes(IMPORTED_FLAG)
+        ? line
+        : { ...line, flags: line.flags.filter((flag) => flag !== IMPORTED_FLAG) },
+    );
     return {
       ...version,
       jobId,

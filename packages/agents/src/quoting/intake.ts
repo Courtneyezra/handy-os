@@ -22,7 +22,8 @@ import { z } from 'zod';
 import { PRICE_BOTH_MARK } from './quote-agent';
 import { jobListState } from './job-list';
 import { assumedFieldAssumptions, fromDescriptionAssumptions } from '../turn/desk-case';
-import { JOB_CATEGORIES } from '@handy-os/contracts';
+import { JOB_CATEGORIES, subcategoriesFor } from '@handy-os/contracts';
+import { FILING_GUIDE } from './filing';
 import {
   JOB_LIST_SUBJECT,
   regulatedLineFor,
@@ -65,6 +66,8 @@ export const intakeOutputSchema = z.object({
       z.object({
         title: z.string().min(1).max(400),
         category: z.enum(JOB_CATEGORIES).nullable(),
+        /** The keys of the sub-categories of that category the work names; none when only the category fits. */
+        subcategories: z.array(z.string()).max(8).optional(),
         qty: z.number().int().min(1).max(99),
         detail: z.string().max(1000).nullable(),
         assumptions: z.array(z.string().min(1).max(400)).max(12),
@@ -95,6 +98,7 @@ export function clampIntake(out: IntakeOutput): IntakeOutput {
     lines: out.lines.map((l) => ({
       title: clamp(l.title, 120),
       category: l.category,
+      subcategories: l.category ? subcategoriesFor(l.category, l.subcategories) : [],
       qty: l.qty,
       detail: l.detail ? clamp(l.detail, 160) : null,
       assumptions: l.assumptions.map((a) => clamp(a, 120)).slice(0, 4),
@@ -170,6 +174,7 @@ function uncoveredWork(
 const INTAKE_SYSTEM = [
   'You are the Quoting specialist. You never write to the customer. You turn the thread into the lines of a quote for the pricing engine to price, for the assigned handyman to approve. No prose and never a figure of money. You do not estimate time or a price.',
   'lines: one per piece of eligible work the customer asked for, title in plain words ("Replace one 6ft fence panel"), a category, qty, detail (what matters for pricing: size, material, access, what the customer supplies), assumptions the quote will state, and what is not included. Only what the thread supports; never invent.',
+  `category: how to file a line, by its work (the category sets the price; subcategories, the keys listed under it, decide who is offered the job):\n${FILING_GUIDE}`,
   'Only work the customer asked for is a line. A defect, damage or wear seen only in a photo description is never a line.',
   'For a supported task in the scoping assessment, copy its task text exactly as the line title. Do not shorten or rephrase it: the title associates the scoping assumptions with that line. Put any further pricing detail in detail.',
   'priceBoth: when the customer asks for the price of two ways of doing the same job and will keep one (an electric or a mixer shower, with or without something, a price for both), make one line for the first way and put the other way in priceBoth, never as a second line; null otherwise. Keep it whenever the customer asked, however the job is described.',
@@ -343,6 +348,7 @@ function toIntakeLines(
       title: l.title,
       detail: detail || null,
       category: l.category,
+      subcategories: l.subcategories ?? [],
       ...(l.qty > 1 ? { quantity: l.qty } : {}),
       assumptions: l.assumptions,
       notIncluded: l.notIncluded,

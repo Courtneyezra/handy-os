@@ -46,6 +46,7 @@ import {
   capacityOverDays,
   distanceMiles,
   isEngaged,
+  holdsNeededSkill,
   jobNeeds,
   startDays,
   ukDay,
@@ -166,7 +167,7 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
   for (const profile of profiles) {
     if (exclude.has(profile.partyId)) continue;
     // Skills: all of them. Somebody who covers part of a job is not offered it.
-    if (!needs.skills.every((skill) => profile.skills.includes(skill))) continue;
+    if (!needs.skills.every((skill) => holdsNeededSkill(needs, profile.skills, skill))) continue;
     const accredited = accreditationsOf(profile.accreditations, gasWorkOn(gas.get(profile.partyId), today));
     if (!needs.accreditations.every((held) => accredited.includes(held))) continue;
 

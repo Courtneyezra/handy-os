@@ -17,7 +17,15 @@ import {
 } from '@handy-os/db/testing';
 import { FakeModelClient } from '@handy-os/agents';
 import type { IntakeLine } from '@handy-os/quoting';
-import { loadQuoteVersion, priorAttempt, setQuotingSetting } from '@handy-os/quoting';
+import {
+  loadManualStanding,
+  loadQuoteVersion,
+  manualQuoteJobsOf,
+  previewManualQuote,
+  priorAttempt,
+  setQuotingSetting,
+  startManualQuote,
+} from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner, draftUnsent } from '@handy-os/quoting/testing';
 import { draftWithQuoteAgent } from './quote-agent-lane';
 import { draftScopedQuote, storedScopedQuote } from './quote-draft';
@@ -268,6 +276,181 @@ describe('the worker drafts a scoped job', () => {
       [null, 30],
       [6, undefined],
     ]);
+  });
+
+  // Intent: the skills the intake filed each line to stay with that work when the draft is stored,
+  // whether the quote agent wrote it, the pricing engine did, or the agent failed and the engine took over.
+  describe('the skills a line was filed to', () => {
+    const filed: IntakeLine[] = [
+      {
+        lineId: 'line_1',
+        title: 'Fix the dripping kitchen tap',
+        category: 'plumbing_minor',
+        subcategories: ['taps'],
+      },
+      { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving', subcategories: ['shelves'] },
+    ];
+    const storedVersion = (versionId: string) =>
+      withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId));
+    const storedFiling = async (versionId: string) =>
+      (await storedVersion(versionId))!.lines.map(
+        (l) => [l.lineKey, l.description, l.category, l.subcategories] as const,
+      );
+    const answer = (...lines: [key: string, words: string, category: string, subcategory?: string][]) => ({
+      lines: lines.map(([line_key, description, category, subcategory]) => ({
+        line_key,
+        description,
+        hours: 1,
+        materials: [],
+        confidence: 0.9,
+        category,
+        ...(subcategory ? { subcategory } : {}),
+        not_included: [],
+        assumptions: [],
+      })),
+      open_questions: [],
+      no_catalogue_match: [],
+      explanation: 'The work.',
+    });
+    const engine = () => ({
+      llm: createFakeModel({ priceFor: () => 9_000 }),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', {
+          lines: [
+            { lineIndex: 0, time: { minutes: 60, confidence: 'high' } },
+            { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
+          ],
+        });
+      }),
+      retryDelayMs: 0,
+    });
+
+    it('stay with the work through the pricing engine', async () => {
+      const jobId = await newJob(seeded.first);
+      const drafted = await draftScopedQuote(t.db, seeded.first, { jobId, lines: filed }, engine());
+      expect((await storedVersion(drafted.versionId))!.createdBy).toBe('agent:pricing-engine');
+      expect(await storedFiling(drafted.versionId)).toEqual([
+        ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', ['taps']],
+        ['line_2', 'Put up three shelves', 'shelving', ['shelves']],
+      ]);
+    });
+
+    it('stay with the work when the agent returns no draft and the engine takes over', async () => {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', TEST),
+      );
+      const jobId = await newJob(seeded.first);
+      const client = new FakeModelClient({ specialist: () => answer() });
+      const drafted = await draftScopedQuote(
+        t.db,
+        seeded.first,
+        { jobId, lines: filed },
+        { ...engine(), quoteAgent: { client } },
+      );
+      expect(client.calls.length).toBeGreaterThan(0);
+      expect((await storedVersion(drafted.versionId))!.createdBy).toBe('agent:pricing-engine');
+      expect(await storedFiling(drafted.versionId)).toEqual([
+        ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', ['taps']],
+        ['line_2', 'Put up three shelves', 'shelving', ['shelves']],
+      ]);
+    });
+
+    const agentOnly = (reply: ReturnType<typeof answer>) => ({
+      llm: createFakeModel(),
+      runner: createFakeRunner(async () => {}),
+      quoteAgent: { client: new FakeModelClient({ specialist: () => reply }) },
+    });
+    const viaAgent = async (
+      reply: ReturnType<typeof answer>,
+      jobId?: string,
+      reprice?: string,
+      lines: IntakeLine[] = filed,
+    ) => {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', TEST),
+      );
+      const job = jobId ?? (await newJob(seeded.first));
+      const drafted = await draftScopedQuote(
+        t.db,
+        seeded.first,
+        { jobId: job, lines, ...(reprice ? { reprice: { sourceVersionId: reprice } } : {}) },
+        agentOnly(reply),
+      );
+      expect((await storedVersion(drafted.versionId))!.createdBy).toBe('agent:quote-agent');
+      return { jobId: job, versionId: drafted.versionId, stored: await storedFiling(drafted.versionId) };
+    };
+
+    it('stay with each line by its key when the agent answers in another order, and refuse a skill of another trade', async () => {
+      // A light fitting is not a plumbing skill, so it cannot be the tap's: the intake's own filing stands.
+      const { stored } = await viaAgent(
+        answer(
+          ['line_2', 'Put up three shelves', 'shelving', 'shelves'],
+          ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', 'light_fittings'],
+        ),
+      );
+      expect(stored).toContainEqual(['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', ['taps']]);
+      expect(stored).toContainEqual(['line_2', 'Put up three shelves', 'shelving', ['shelves']]);
+    });
+
+    it('stay with each line through a reversed replacement and a desk edit of it', async () => {
+      const first = await viaAgent(
+        answer(
+          ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', 'taps'],
+          ['line_2', 'Put up three shelves', 'shelving', 'shelves'],
+        ),
+      );
+      expect(first.stored).toEqual([
+        ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', ['taps']],
+        ['line_2', 'Put up three shelves', 'shelving', ['shelves']],
+      ]);
+      // The replacement lists the shelves first, offers the tap a light fitting's skill, and takes more
+      // time on each line so it is a new version. A re-price must keep the standing keys, so they stand.
+      const reply = answer(
+        ['line_2', 'Put up three shelves', 'shelving', 'shelves'],
+        ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', 'light_fittings'],
+      );
+      const second = await viaAgent(
+        { ...reply, lines: reply.lines.map((line) => ({ ...line, hours: 2 })) },
+        first.jobId,
+        first.versionId,
+        [filed[1]!, filed[0]!],
+      );
+      expect(second.versionId).not.toBe(first.versionId);
+      expect(second.stored).toEqual([
+        ['line_2', 'Put up three shelves', 'shelving', ['shelves']],
+        ['line_1', 'Fix the dripping kitchen tap', 'plumbing_minor', ['taps']],
+      ]);
+
+      // Ben lengthens the shelves on the desk and sends: the version is new, the keys, work and skills stand.
+      const sent = await withBusiness(t.db, seeded.first, async (scope) => {
+        const standing = (await loadManualStanding(scope, first.jobId))!;
+        return manualQuoteJobsOf(standing.version!);
+      }).then(async (form) => {
+        const request = {
+          jobs: form.map((job, i) => (i === 0 ? { ...job, minutes: job.minutes + 30 } : job)),
+        };
+        const args = { jobId: first.jobId, byPartyId: seeded.first.parties.operator, request };
+        const preview = await previewManualQuote(t.db, seeded.first, args);
+        return startManualQuote(t.db, seeded.first, { ...args, previewKey: preview.previewKey });
+      });
+      expect(sent.versionId).not.toBe(second.versionId);
+      expect(await storedFiling(sent.versionId)).toEqual(second.stored);
+    });
+
+    it('give the whole category, never another trade’s skill, to a line the agent renumbers', async () => {
+      const { stored } = await viaAgent(
+        answer(
+          ['x_1', 'Put up three shelves', 'shelving', 'shelves'],
+          ['x_2', 'Fix the dripping kitchen tap', 'plumbing_minor', 'light_fittings'],
+        ),
+      );
+      expect(stored.map(([, words, category, skills]) => [words, category, skills])).toEqual(
+        expect.arrayContaining([
+          ['Fix the dripping kitchen tap', 'plumbing_minor', []],
+          ['Put up three shelves', 'shelving', ['shelves']],
+        ]),
+      );
+    });
   });
 
   it.each([true, false])('keeps quote receipts and review notes with in-memory case %s', async (inMemory) => {

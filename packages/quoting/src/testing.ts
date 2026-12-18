@@ -254,7 +254,12 @@ export async function addSeedHandymanTrades(
 }
 
 /** Price an invented fixture through the engine and the one writer, before making an offer. */
-export async function priceTestJob(scope: BusinessScope, jobId: string, minutes = 60): Promise<void> {
+export async function priceTestJob(
+  scope: BusinessScope,
+  jobId: string,
+  minutes = 60,
+  category: JobCategory = 'general_fixing',
+): Promise<void> {
   await draftQuoteInTestScope(
     scope,
     {
@@ -268,7 +273,7 @@ export async function priceTestJob(scope: BusinessScope, jobId: string, minutes 
           {
             lineId: 'fixture',
             title: 'Synthetic repair',
-            category: 'general_fixing',
+            category,
             minutesLow: minutes,
             minutesHigh: minutes,
             minutesPoint: minutes,
