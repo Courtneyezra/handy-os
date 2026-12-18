@@ -2950,7 +2950,7 @@ const recordResponse: LeadToolDef<{ line_ids: string[]; response: 'accept' | 'de
 const proposeSlots: LeadToolDef<{ within: 'this_week' | 'next_week' | 'two_weeks' }> = {
   name: 'propose_slots',
   description:
-    'The days the diary has room on for this job. The only source of a day you may name to the customer.',
+    'The days the diary has room on for this job. The only source of a day you may name to the customer. A day marked evening: true has the evening, 6pm to 9pm, free too; daytime: false means only the evening.',
   input: z.strictObject({ within: z.enum(['this_week', 'next_week', 'two_weeks']) }),
   async run(args, ctx) {
     if (!ctx.ports.proposeSlots)

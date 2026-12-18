@@ -343,9 +343,111 @@ describe('the Handy Guarantee', () => {
     );
     expect(guarantee()).not.toHaveTextContent(/evenings or weekends/);
     cleanup();
-    show(expressView({}, { presentation: { fears: 'business', guaranteeOrder: ['out_of_hours_business'] } }));
+    // The promise is on the quote, but no evening or weekend day is on offer to keep it with.
+    const business = {
+      presentation: { fears: 'business' as const, guaranteeOrder: ['out_of_hours_business' as const] },
+    };
+    show(expressView({}, business));
+    await ready();
+    expect(guarantee()).not.toHaveTextContent(/evenings or weekends/);
+    cleanup();
+    show(
+      expressView(
+        {
+          dates: [{ day: '2026-10-13', slots: ['am', 'evening'] }],
+          quote: { ...EXPRESS_VIEW.quote!, dateTiers: [] },
+        },
+        business,
+      ),
+    );
     await ready();
     expect(guarantee()).toHaveTextContent('We can work evenings or weekends, so you need not close.');
+    cleanup();
+    show(
+      expressView(
+        {
+          dates: [{ day: '2026-10-17', slots: ['am', 'pm'] }],
+          quote: { ...EXPRESS_VIEW.quote!, dateTiers: [] },
+        },
+        business,
+      ),
+    );
+    await ready();
+    expect(guarantee()).toHaveTextContent('We can work evenings or weekends, so you need not close.');
+  });
+
+  // HAO-469, the captain's review choice: the promise follows the days the page offers once it has
+  // priced the customer's choices, not the days the quote opened with.
+  it('drops the evenings or weekends promise when pricing the jobs kept leaves no such day', async () => {
+    const quote = NO_GIFT.quote!;
+    const weekdays = <T extends { day: string }>(days: T[]) =>
+      days.filter((d) => ![0, 6].includes(new Date(`${d.day}T12:00:00Z`).getUTCDay()));
+    const dateTiers = quote.dateTiers.map((tier) => ({
+      ...tier,
+      days: weekdays(tier.days).map((d) =>
+        d.day === '2026-10-13' ? { ...d, slots: ['am' as const, 'evening' as const] } : d,
+      ),
+    }));
+    const view = expressView(
+      { dates: [], quote: { ...quote, dateTiers, eveningFeePence: 6500 } },
+      { presentation: { fears: 'business' as const, guaranteeOrder: ['out_of_hours_business' as const] } },
+    );
+    const api = fakeApi(view);
+    const price = api.client.price!;
+    // With a job put off, the last evening no longer fits the diary.
+    api.client.price = async (request) => {
+      const answer = await price(request);
+      return request.declined?.length
+        ? {
+            ...answer,
+            dateTiers: answer.dateTiers!.map((tier) => ({
+              ...tier,
+              days: tier.days.map((d) => ({ ...d, slots: d.slots.filter((s) => s !== 'evening') })),
+            })),
+          }
+        : answer;
+    };
+    const { user } = show(view, { api });
+    await ready();
+    expect(guarantee()).toHaveTextContent('We can work evenings or weekends, so you need not close.');
+    await user.click(screen.getAllByRole('button', { name: /save it for another visit/i }).at(-1)!);
+    await waitFor(() => expect(api.prices.at(-1)).toMatchObject({ declined: expect.any(Array) }));
+    await waitFor(() =>
+      expect(guarantee()).not.toHaveTextContent('We can work evenings or weekends, so you need not close.'),
+    );
+    // Daytime days are still on offer, so the page stays bookable: only the promise goes.
+    expect(within(bar()).getByRole('button', { name: /^(Book|Pick a day)/ })).toBeEnabled();
+    expect(screen.queryByText(/We have no dates to show online just now/)).toBeNull();
+    expect(within(bar()).queryByText('No dates yet')).toBeNull();
+  });
+
+  // Review of HAO-469: a choice the API refuses to price leaves no confirmed offer, so the promise made
+  // by the opening quote is not kept standing.
+  it('drops the evenings or weekends promise when the jobs kept cannot be priced', async () => {
+    const quote = NO_GIFT.quote!;
+    const dateTiers = quote.dateTiers.map((tier) => ({
+      ...tier,
+      days: tier.days
+        .filter((d) => ![0, 6].includes(new Date(`${d.day}T12:00:00Z`).getUTCDay()))
+        .map((d) => (d.day === '2026-10-13' ? { ...d, slots: ['am' as const, 'evening' as const] } : d)),
+    }));
+    const view = expressView(
+      { dates: [], quote: { ...quote, dateTiers, eveningFeePence: 6500 } },
+      { presentation: { fears: 'business' as const, guaranteeOrder: ['out_of_hours_business' as const] } },
+    );
+    const api = fakeApi(view);
+    const price = api.client.price!;
+    api.client.price = async (request) => {
+      if (request.declined?.length) throw new QuoteFailure(200, 'needs_confirmation');
+      return price(request);
+    };
+    const { user } = show(view, { api });
+    await ready();
+    expect(guarantee()).toHaveTextContent('We can work evenings or weekends, so you need not close.');
+    await user.click(screen.getAllByRole('button', { name: /save it for another visit/i }).at(-1)!);
+    await waitFor(() =>
+      expect(guarantee()).not.toHaveTextContent('We can work evenings or weekends, so you need not close.'),
+    );
   });
 
   it('claims insurance and a DBS check only from what the business has set', async () => {
@@ -835,6 +937,108 @@ describe('the sticky bar and Change', () => {
     expect(api.interactions.filter((event) => event.name === 'pay_option')).toEqual([
       expect.objectContaining({ name: 'pay_option', option: 'full' }),
     ]);
+  });
+
+  // Plan (HAO-454): on quotes that offer evenings, Let us pick says it is daytime.
+  it('says Let us pick is a daytime visit only where the quote offers evenings', async () => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('button', { name: /Let us pick/ })).not.toHaveTextContent(/daytime/);
+    cleanup();
+    const offered = NO_GIFT.quote
+      ? { ...NO_GIFT, quote: { ...NO_GIFT.quote, eveningFeePence: 2000 } }
+      : NO_GIFT;
+    const second = show(offered);
+    await ready();
+    await second.user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('button', { name: /Let us pick/ })).toHaveTextContent(
+      'any day, 14 days, daytime',
+    );
+  });
+
+  // Plan (HAO-454): a day that has only an evening is tagged so nobody books one by surprise.
+  it('tags a day open only in the evening, and leaves a day with a daytime part untagged', async () => {
+    const quote = NO_GIFT.quote!;
+    const dateTiers = quote.dateTiers!.map((tier) =>
+      tier.tier === 'pick_a_day'
+        ? {
+            ...tier,
+            days: tier.days.map((day) =>
+              day.day === '2026-10-13' ? { ...day, slots: ['evening' as const] } : day,
+            ),
+          }
+        : tier,
+    );
+    const { user } = show(expressView({ quote: { ...quote, dateTiers, eveningFeePence: 2000 } }));
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    expect(calDay(/Tue 13 Oct, evening only/)).toHaveTextContent('Evening');
+    expect(calDay(/Mon 12 Oct/)).not.toHaveTextContent('Evening');
+    expect(calDay(/Mon 12 Oct/).getAttribute('aria-label')).not.toMatch(/evening only/);
+  });
+
+  // Plan (HAO-454): Priority dates that are all evenings are offered by name, never picked by a generic tap.
+  const withPriorityDays = (days: { day: string; slots: ('am' | 'pm' | 'evening')[] }[]) => {
+    const quote = NO_GIFT.quote!;
+    const dateTiers = quote.dateTiers!.map((tier) =>
+      tier.tier === 'priority' ? { ...tier, days: days.map((d) => ({ ...d, reason: null })) } : tier,
+    );
+    return expressView({ quote: { ...quote, dateTiers, eveningFeePence: 2000 } });
+  };
+
+  it('offers a Priority that is all evenings by name, and a tap on its row picks none', async () => {
+    const { user } = show(withPriorityDays([{ day: '2026-10-07', slots: ['evening'] }]));
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    const row = screen.getByRole('button', { name: /Priority/ });
+    expect(row).toHaveAttribute('aria-pressed', 'false');
+    await user.click(row);
+    expect(screen.getByRole('button', { name: /Priority/ })).toHaveAttribute('aria-pressed', 'false');
+    const evening = screen.getByRole('radio', { name: 'Wed 7 Oct · Evening · 6pm to 9pm · +£20' });
+    expect(evening).toHaveAttribute('aria-checked', 'false');
+    await user.click(evening);
+    expect(screen.getByRole('button', { name: /Priority/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('radio', { name: /Wed 7 Oct · Evening/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+
+  it('picks the daytime day on a tap of Priority when dates are mixed, never the evening', async () => {
+    const { user } = show(
+      withPriorityDays([
+        { day: '2026-10-07', slots: ['evening'] },
+        { day: '2026-10-08', slots: ['am', 'pm'] },
+      ]),
+    );
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: /Priority/ }));
+    expect(screen.getByRole('radio', { name: /Thu 8 Oct/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: /Wed 7 Oct/ })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('shuts the arrival window on a Priority evening as on a Pick a day evening, and keeps removal', async () => {
+    const { user } = show(
+      withPriorityDays([
+        { day: '2026-10-07', slots: ['evening'] },
+        { day: '2026-10-08', slots: ['am', 'pm'] },
+      ]),
+    );
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: /Priority/ }));
+    await user.click(screen.getByRole('radio', { name: /Wed 7 Oct/ }));
+    const add = screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' });
+    expect(add).toBeDisabled();
+    expect(add).toHaveTextContent('Not for evenings');
+    await user.click(screen.getByRole('radio', { name: /Thu 8 Oct/ }));
+    const daytime = screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' });
+    expect(daytime).toBeEnabled();
+    await user.click(daytime);
+    await user.click(screen.getByRole('radio', { name: /Wed 7 Oct/ }));
+    expect(screen.getByRole('button', { name: 'Remove Guaranteed 2-hour arrival window' })).toBeEnabled();
   });
 
   it('grows into every other choice, each at the API’s price, and Book names the amount', async () => {
@@ -3565,6 +3769,29 @@ describe('the list adds up to the total', () => {
       addsUp();
     });
 
+    // A checkout opened before its tier was kept: the receipt reports the amount agreed with the £20
+    // fee as its own row. That the tier is unread is the API's and `payingChoice`'s tests.
+    it('reads back a payment whose tier was not kept with the agreed amount and its evening fee', async () => {
+      const totalPence = tierOf('pick_a_day').totalPence + 2_000;
+      show(
+        paying(
+          totalPence,
+          {
+            tier: null,
+            label: null,
+            discountPence: 0,
+            eveningPence: 2_000,
+            tierUnknown: true,
+          },
+          { day: '2026-10-07', slot: 'evening' as unknown as 'am' },
+        ),
+      );
+      await screen.findByRole('link', { name: /Finish paying/ });
+      expect(total()).toBe(pounds(totalPence));
+      const rows = screen.getByRole('list', { name: 'Also in your price' });
+      expect(rows).toHaveTextContent('Evening visit£20');
+    });
+
     it('adds up with a job crossed off and an extra added before paying', async () => {
       const [tap, shelves, door] = accepted;
       const photo = {
@@ -3635,6 +3862,59 @@ describe('three ways to book', () => {
     expect(way(/Let us pick/)).toHaveAttribute('aria-checked', 'false');
     expect(total()).toBe('£180');
     expect(within(bar()).getByRole('button', { name: 'Book Pick a day' })).toBeInTheDocument();
+  });
+
+  // Plan (HAO-454): Priority on evenings alone is priced on its tile, opens its evenings by name on a
+  // tap, and books the evening only once one is named.
+  it('prices and opens an all-evening Priority from its tile, and books the evening named', async () => {
+    const view = expressView({ welcomeGift: undefined }, { ways: 'three_ways' });
+    const dateTiers = view.quote!.dateTiers.map((t) =>
+      t.tier === 'priority'
+        ? { ...t, days: [{ day: '2026-10-07', slots: ['evening' as const], reason: null }] }
+        : t,
+    );
+    const { user, api } = show({ ...view, quote: { ...view.quote!, dateTiers, eveningFeePence: 2000 } });
+    await ready();
+    const tile = way(/Priority/);
+    expect(tile).toBeEnabled();
+    expect(tile).toHaveTextContent('£237');
+    // No day can be booked at that base alone: the tile says the evening's £20 comes with it.
+    expect(tile).toHaveTextContent('evening only, +£20');
+    expect(tile).not.toHaveTextContent(/Full until/);
+    await user.click(tile);
+    expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'true');
+    const evening = await screen.findByRole('radio', { name: 'Wed 7 Oct · Evening · 6pm to 9pm · +£20' });
+    await user.click(evening);
+    expect(way(/Priority/)).toHaveAttribute('aria-checked', 'true');
+    // Once the evening is named, the tile is that visit's price, the £20 in: £237 and £20, as the bar's total is.
+    await waitFor(() => expect(way(/Priority/)).toHaveTextContent('£257'));
+    expect(total()).toBe('£257');
+    expect(way(/Priority/)).not.toHaveTextContent('evening only');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).toMatchObject({ tier: 'priority', day: '2026-10-07', slot: 'evening' });
+  });
+
+  // HAO-469, the captain's review choice: an evening booked as Priority costs its own, higher fee.
+  it('shows the Priority evening at its own fee and the daytime-way evening at the standard one', async () => {
+    const view = expressView({ welcomeGift: undefined }, { ways: 'three_ways' });
+    const dateTiers = view.quote!.dateTiers.map((t) =>
+      t.tier === 'priority'
+        ? { ...t, days: [{ day: '2026-10-07', slots: ['evening' as const], reason: null }] }
+        : t,
+    );
+    const { user, api } = show({
+      ...view,
+      quote: { ...view.quote!, dateTiers, eveningFeePence: 6500, eveningPriorityFeePence: 12000 },
+    });
+    await ready();
+    expect(way(/Priority/)).toHaveTextContent('evening only, +£120');
+    await user.click(way(/Priority/));
+    await user.click(await screen.findByRole('radio', { name: 'Wed 7 Oct · Evening · 6pm to 9pm · +£120' }));
+    await waitFor(() => expect(way(/Priority/)).toHaveTextContent('£357'));
+    expect(total()).toBe('£357');
+    expect(api.prices.at(-1)).toMatchObject({ tier: 'priority', slot: 'evening' });
   });
 
   // HAO-824 q7: no day within Priority's reach shows it greyed, not missing.

@@ -7,6 +7,7 @@ import { withCollectionTrip } from './availability-settings';
 import {
   dayFits,
   daysNeeded,
+  openDays,
   resolveDay,
   sameDayHalves,
   startDays,
@@ -413,5 +414,36 @@ describe('slots and days', () => {
     expect(addDays('2026-10-31', 1)).toBe('2026-11-01');
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
     expect(weekdayOf('2026-10-06')).toBe(2);
+  });
+});
+
+// Intent (approved plan for evening booking): work that fits the evening's three hours is offered it,
+// beside the day's halves, only on a quote that offers evenings and only where his evening is clear.
+describe('offering the evening', () => {
+  const evening = (over: Partial<DayCapacity> = {}): DayCapacity => ({
+    ...resolveDay(facts({ standing: FULL }), NOW),
+    eveningMinutes: 180,
+    ...over,
+  });
+
+  it('adds the evening to a day that has it, for work up to three hours, when evenings are offered', () => {
+    expect(openDays([evening()], 120, { evenings: true })).toEqual([
+      { day: '2026-10-08', slots: ['am', 'pm', 'evening'] },
+    ]);
+    expect(openDays([evening()], 180, { evenings: true })[0]?.slots).toContain('evening');
+  });
+
+  it('never offers it by default, for work over three hours, or where the evening is part taken', () => {
+    expect(openDays([evening()], 120)[0]?.slots).toEqual(['am', 'pm']);
+    expect(openDays([evening()], 181, { evenings: true })[0]?.slots).toEqual(['am', 'pm']);
+    expect(openDays([evening({ eveningMinutes: 90 })], 120, { evenings: true })[0]?.slots).toEqual([
+      'am',
+      'pm',
+    ]);
+  });
+
+  it('calls a day with only its evening open an open day', () => {
+    const only = evening({ freeMinutes: { am: 0, pm: 0 }, offered: false });
+    expect(openDays([only], 120, { evenings: true })).toEqual([{ day: '2026-10-08', slots: ['evening'] }]);
   });
 });

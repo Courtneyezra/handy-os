@@ -8,14 +8,14 @@
 
 import { EVENING_HOURS } from '@handy-os/domain';
 
-export type SlotType = 'am' | 'pm' | 'full_day';
+export type SlotType = 'am' | 'pm' | 'full_day' | 'evening';
 /** The two halves a day's daytime capacity is counted in. */
 export type HalfDay = 'am' | 'pm';
-/** Every stretch of a day work can take: its two halves, and its evening. No booking slot names the evening. */
+/** Every stretch of a day work can take: its two halves, and its evening. */
 export type DayPart = HalfDay | 'evening';
 export const HALF_DAYS: readonly HalfDay[] = ['am', 'pm'];
 
-export const SLOT_TIMES: Readonly<Record<SlotType | 'evening', { start: string; end: string }>> = {
+export const SLOT_TIMES: Readonly<Record<SlotType, { start: string; end: string }>> = {
   am: { start: '09:00', end: '13:00' },
   pm: { start: '14:00', end: '18:00' },
   full_day: { start: '09:00', end: '18:00' },
@@ -23,7 +23,7 @@ export const SLOT_TIMES: Readonly<Record<SlotType | 'evening', { start: string; 
 };
 
 /** The minutes of work a slot holds. A full day is its two halves, never the evening. */
-export const SLOT_CAPACITY_MIN: Readonly<Record<SlotType | 'evening', number>> = {
+export const SLOT_CAPACITY_MIN: Readonly<Record<SlotType, number>> = {
   am: 240,
   pm: 240,
   full_day: 480,
@@ -95,6 +95,7 @@ export function dayHalves(window: DayWindow | undefined): Readonly<Record<HalfDa
 
 /** Where on a day a visit in `slot` begins, in minutes from midnight, when no start of its own is kept. */
 export function slotOpens(slot: SlotType, window: DayWindow | undefined): number {
+  if (slot === 'evening') return minuteOfDay(SLOT_TIMES.evening.start);
   return dayHalves(window)[slot === 'pm' ? 'pm' : 'am']?.start ?? minuteOfDay(SLOT_TIMES[slot].start);
 }
 

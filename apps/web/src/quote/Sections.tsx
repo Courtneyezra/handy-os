@@ -658,6 +658,26 @@ function PolicyDetails({ trust }: { trust: QuotePageView['trust'] }) {
   );
 }
 
+/** The tiers and dates a page offers as it stands for the choices made on it. */
+export interface DaysOnOffer {
+  tiers: readonly { days: readonly { day: string; slots: readonly string[] }[] }[];
+  dates: QuotePageView['dates'];
+}
+
+/** The out-of-hours promise is made only where the page offers an evening or a weekend day to keep it with. */
+function offersOutOfHours(view: QuotePageView, offers: DaysOnOffer | null): boolean {
+  // The days as they stand for what the customer has chosen, once the page priced them again: a
+  // quote that offers tiers sells their days alone, and the dates beside them are not on offer.
+  const tiers = offers ? offers.tiers : (view.quote?.dateTiers ?? []);
+  const days = tiers.length
+    ? tiers.flatMap((tier) => tier.days.map((d) => ({ day: d.day, slots: d.slots })))
+    : (offers?.dates ?? view.dates);
+  return days.some(({ day, slots }) => {
+    const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+    return slots.includes('evening') || weekday === 0 || weekday === 6;
+  });
+}
+
 /**
  * The Handy Guarantee, straight after the price: the old price-objection headline, then each fear
  * and the promise that answers it. Which promises, their order and which fears are the quote's own
@@ -666,10 +686,13 @@ function PolicyDetails({ trust }: { trust: QuotePageView['trust'] }) {
 export function HandyGuarantee({
   view,
   imageUrl,
+  offers = null,
 }: {
   view: QuotePageView;
   /** The handyman's guarantee scene, when the business has set one. */
   imageUrl?: string | undefined;
+  /** The days on offer once priced for the customer's choices; the quote's own until then. */
+  offers?: DaysOnOffer | null;
 }) {
   if (!view.quote) return null;
   const { guaranteeOrder, fears } = view.quote.presentation;
@@ -677,7 +700,9 @@ export function HandyGuarantee({
     ...guaranteeOrder,
     ...(cancellationWordsFor(view) ? (['changed_mind'] as const) : []),
   ];
+  const outOfHours = offersOutOfHours(view, offers);
   const cards = order.flatMap((key) => {
+    if (key === 'out_of_hours_business' && !outOfHours) return [];
     const promised = key === 'vetted' ? vettedPromise(view.trust) : PROMISES[key];
     return promised ? [{ key, ...promised }] : [];
   });

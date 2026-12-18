@@ -291,7 +291,14 @@ export function priceOf(view: View, request: QuoteChoicePriceRequest): QuoteChoi
     request.day && chosen?.tier === 'pick_a_day'
       ? (chosen.days.find((d) => d.day === request.day)?.band?.pence ?? 0)
       : 0;
-  const totalPence = (chosen ? chosen.totalPence : quote.totalPence - dropped + added) + band;
+  // The evening's fee is the quote's own frozen amount, charged on top of the chosen way's price.
+  const eveningFee =
+    request.slot === 'evening'
+      ? ((request.tier === 'priority' ? quote.eveningPriorityFeePence : undefined) ??
+        quote.eveningFeePence ??
+        0)
+      : 0;
+  const totalPence = (chosen ? chosen.totalPence : quote.totalPence - dropped + added) + band + eveningFee;
   const duePence = Math.round((totalPence * 0.3) / 100) * 100;
   return {
     dates: view.dates,
@@ -305,6 +312,7 @@ export function priceOf(view: View, request: QuoteChoicePriceRequest): QuoteChoi
     discountPence: chosen?.discountPence ?? 0,
     ...(chosen?.premiumPence ? { premiumPence: chosen.premiumPence } : {}),
     ...(band ? { routeBandPence: band } : {}),
+    ...(eveningFee ? { eveningPence: eveningFee } : {}),
     vatPence: 0,
     deposit: { duePence, balancePence: totalPence - duePence },
   };
@@ -374,6 +382,7 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
       options: request.options ?? [],
       ...(request.tier ? { tier: request.tier } : {}),
       ...(request.day ? { day: request.day } : {}),
+      ...(request.slot ? { slot: request.slot } : {}),
     });
     return request.paymentOption === 'pay_in_full' ? priced.payInFull!.duePence : priced.deposit.duePence;
   };

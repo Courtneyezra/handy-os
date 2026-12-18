@@ -7,6 +7,7 @@
  */
 import {
   DateChangeHold,
+  type DiarySlot,
   ApiError,
   QUOTE_PAGE_ROUTES,
   QuoteAddressPicked,
@@ -66,9 +67,19 @@ export interface QuoteClient {
   concern(request: QuoteConcernRequest): Promise<QuotePageView>;
   confirmCompletion?(request: CustomerCompletionRequest): Promise<QuotePageView>;
   /** Book a day for a paid job that has none. */
-  pickDay?(request: { day: string; slot: 'am' | 'pm' | 'full_day' }): Promise<QuotePageView>;
-  holdDateChange?(request: { day: string; slot: 'am' | 'pm' | 'full_day' }): Promise<DateChangeHold>;
-  confirmDateChange?(request: { changeId: string; acceptedFeePence: number }): Promise<QuotePageView>;
+  pickDay?(request: {
+    day: string;
+    slot: DiarySlot;
+    acceptedEveningPence?: number;
+    acceptedWindowPence?: number;
+  }): Promise<QuotePageView>;
+  holdDateChange?(request: { day: string; slot: DiarySlot }): Promise<DateChangeHold>;
+  confirmDateChange?(request: {
+    changeId: string;
+    acceptedFeePence: number;
+    acceptedEveningPence?: number;
+    acceptedWindowPence?: number;
+  }): Promise<QuotePageView>;
   /** What the lines kept come to at a date tier. Holds nothing. */
   price?(request: QuoteChoicePriceRequest): Promise<QuoteChoicePrice>;
   /** Ask the business to message the customer on WhatsApp, from its own number. */

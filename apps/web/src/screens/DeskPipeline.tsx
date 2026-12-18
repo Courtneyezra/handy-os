@@ -82,7 +82,7 @@ function holdWords({ kind, reason, check }: NonNullable<PipelineCard['hold']>): 
   return EXCEPTION_KIND_WORDS[kind].label;
 }
 
-const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'all day' } as const;
+const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'all day', evening: 'evening' } as const;
 const LIVE: ReadonlySet<PipelineStanding> = new Set(['ringing', 'on_call', 'on_the_way', 'on_site']);
 
 /** The one line under a card's title. */

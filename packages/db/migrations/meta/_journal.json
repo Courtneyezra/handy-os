@@ -1275,6 +1275,13 @@
       "when": 1797484814588,
       "tag": "0181_guard_handyman_abilities",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1797603982198,
+      "tag": "0182_evening_slot",
+      "breakpoints": true
     }
   ]
 }

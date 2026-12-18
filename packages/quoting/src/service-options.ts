@@ -313,6 +313,7 @@ export const serviceOptionQuotedLines = (priced: readonly PricedServiceOption[],
     materialsPence: 0,
     adjustmentPence: 0,
     vatRateBps,
+    option: option.option,
   }));
 
 /** The job category an option's line is in: none of the trades, so the price list's "other". */

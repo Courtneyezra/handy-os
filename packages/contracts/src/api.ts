@@ -2534,12 +2534,28 @@ export const DateChangeHold = z.object({
   changeId: z.uuid(),
   holdExpiresAt: z.iso.datetime(),
   feePence: pence,
+  /** The evening fee this move charges (above 0) or gives back (below 0); absent when it moves neither. */
+  eveningPence: z.number().int().optional(),
+  /** What a paid two-hour window comes to, settled (taken off the invoice) by a move into an evening; absent when there is none. */
+  windowPence: z.number().int().optional(),
 });
 export type DateChangeHold = z.infer<typeof DateChangeHold>;
 export const DateChangeChoice = z.strictObject({ day: z.iso.date(), slot: z.enum(DIARY_SLOTS) });
+/**
+ * A paid customer with no day picks one. An evening she did not pay for needs her agreeing to its fee
+ * (`acceptedEveningPence`); one that ends a paid two-hour window needs her agreeing to the window's
+ * credit (`acceptedWindowPence`), apart from the fee.
+ */
+export const PaidDayChoice = DateChangeChoice.extend({
+  acceptedEveningPence: z.number().int().optional(),
+  acceptedWindowPence: z.number().int().optional(),
+});
+/** Confirming a move: the late fee, the evening difference and the paid window's credit, each as she agreed to it. */
 export const DateChangeConfirmation = z.strictObject({
   changeId: z.uuid(),
   acceptedFeePence: z.union([z.literal(0), z.literal(1500)]),
+  acceptedEveningPence: z.number().int().optional(),
+  acceptedWindowPence: z.number().int().optional(),
 });
 
 /**
@@ -2647,10 +2663,17 @@ export const QuoteCheckoutPrice = z.object({
   discountPence: pence,
   premiumPence: pence.optional(),
   routeBandPence: pence.optional(),
+  /** The evening's own fee line, when the payment is for an evening. */
+  eveningPence: pence.optional(),
+  /** The tier was not kept with a payment opened before it was, so `tier` null here is unread, not Pick a day. */
+  tierUnknown: z.literal(true).optional(),
   /** What the £50 price step took off the labour, so the rows add up to the total. */
   stepPence: pence.optional(),
 });
 export type QuoteCheckoutPrice = z.infer<typeof QuoteCheckoutPrice>;
+
+/** The breakdown a checkout agreed, kept with it as it was charged; the tier's label is read from the quote when shown. */
+export type SavedCheckoutPrice = Omit<QuoteCheckoutPrice, 'label'>;
 
 /** The fewest finished jobs in a postcode district before a quote page may say it has done work there. */
 export const LOCAL_PROOF_MIN_JOBS = 5;
@@ -2659,13 +2682,17 @@ export const QuotePageView = z.object({
   dateChangeFeePence: pence.optional(),
   /** The business has asked to move this booking to another day: the customer chooses one, with no fee. */
   dateChangeAsked: z.literal(true).optional(),
-  /** Paid, and the job has no day: the customer picks one from `dates`, at the price already paid. */
+  /** Paid, and the job has no day: the customer picks one from `dates`, at the price already paid, plus or less an evening's fee (`pickDayEvening`). */
   pickDay: z.literal(true).optional(),
   /**
    * We cancelled the job (state `unavailable`): nothing can be paid, booked or moved. `paid` says the
    * customer had paid, which the Handy Guarantee refunds.
    */
   cancelled: z.strictObject({ paid: z.boolean() }).optional(),
+  /** With `pickDay`: what an evening adds to what she paid, what a daytime day gives back of it, and (`windowPence`) the credit for a paid two-hour window an evening ends, which she agrees to apart from the fee. */
+  pickDayEvening: z
+    .object({ chargePence: pence, refundPence: pence, windowPence: pence.optional() })
+    .optional(),
   state: z.enum(QUOTE_PAGE_STATES),
   business: z.object({
     name: z.string(),
@@ -2784,6 +2811,10 @@ export const QuotePageView = z.object({
        */
       presentation: QuotePagePresentation.default(standardQuotePresentation),
       totalPence: pence,
+      /** What choosing an evening adds to the total: the fee this version froze. Absent where the quote offers no evening. */
+      eveningFeePence: pence.optional(),
+      /** The same for an evening booked as Priority, the late-night rush; absent on a quote written before it was kept. */
+      eveningPriorityFeePence: pence.optional(),
       /** What the fast-track booking adds to the total as its own line, on Handy's instant price sold fast-track. Absent otherwise. */
       fastTrackPence: pence.optional(),
       /** The retired fixed-price guarantee's own line, on a quote paid while it was still charged. Absent otherwise. */
@@ -3288,6 +3319,8 @@ export const QuoteChoicePriceRequest = z.strictObject({
   options: ServiceOptionSet.default([]),
   /** The day picked on Pick a Day: its route band goes into the total. */
   day: day.optional(),
+  /** The part of the day picked: an evening adds its fee to the total. */
+  slot: slot.optional(),
 });
 export type QuoteChoicePriceRequest = z.input<typeof QuoteChoicePriceRequest>;
 
@@ -3307,6 +3340,8 @@ export const QuoteChoicePrice = z.object({
   discountPence: pence,
   /** What Priority's premium adds to the lines kept; absent on other tiers. */
   premiumPence: pence.optional(),
+  /** What an evening visit adds by the fee its version froze; absent for any other part of the day. */
+  eveningPence: pence.optional(),
   /** What the day picked on Pick a Day adds by its route band; absent otherwise. */
   routeBandPence: pence.optional(),
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track; absent otherwise. */

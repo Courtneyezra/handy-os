@@ -122,10 +122,11 @@ export function walletVisitOptions(input: {
   if (choice.kind === 'day') {
     const pick = tierNamed(tiers, 'pick_a_day');
     const day = pick?.days.find((d) => d.day === choice.day);
-    // The other part of the same day costs the same: only a day with no route band is offered.
+    // The other daytime part of the same day costs the same: only a day with no route band is offered,
+    // and never the evening, which adds its fee.
     if (day && !(day.band?.pence ?? 0))
       for (const slot of day.slots)
-        if (slot !== choice.slot)
+        if (slot !== choice.slot && slot !== 'evening')
           add(`day:${choice.day}:${slot}`, { kind: 'day', day: choice.day, slot }, pick);
   }
   const flex = tierNamed(tiers, 'flex');

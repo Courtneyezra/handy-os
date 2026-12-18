@@ -2381,6 +2381,8 @@ export const EVENT_REGISTRY = {
       day: z.iso.date().nullable(),
       band: z.enum(['nearby', 'worked', 'new_day', 'new_day_far']).nullable(),
       bandPence: pence,
+      /** The evening visit's fee the checkout charged; absent when the booking is not an evening. */
+      eveningPence: pence.optional(),
     }),
   },
   'quote.line_material_priced': {
@@ -2749,6 +2751,12 @@ export const EVENT_REGISTRY = {
     subject: 'checkouts',
     version: 1,
     payload: z.strictObject({ invoiceId: id, paymentId: id }),
+  },
+  /** A move into an evening ended the paid two-hour window: the visit is now told as the part of the day. */
+  'checkout.window_settled': {
+    subject: 'checkouts',
+    version: 1,
+    payload: z.strictObject({ jobId: id, windowPence: Pence }),
   },
   /** Money arrived for a checkout that no longer stood: held on the ledger, unallocated, for a person to decide. */
   'checkout.payment_unallocated': {

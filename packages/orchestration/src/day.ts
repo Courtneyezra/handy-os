@@ -89,7 +89,7 @@ interface OpenJob extends JobFacts {
   /** The days a held or confirmed booking puts it on. The resolver has already taken its minutes. */
   bookedDays: string[];
   /** The part of each booked day it holds: a half, or the whole `day`. Null when it is not booked. */
-  bookedHalf: 'am' | 'pm' | 'day' | null;
+  bookedHalf: 'am' | 'pm' | 'evening' | 'day' | null;
   /** Held while the customer pays, confirmed once paid; null when it is not booked. */
   bookingStatus?: 'held' | 'confirmed' | null;
   bookedStartMinute?: number;
@@ -127,7 +127,7 @@ const toStop = (job: OpenJob): DayStop => ({
   durationMinutes: job.durationMinutes,
   payPence: job.payPence,
   kept: job.state === 'accepted' || job.bookedDays.length > 0,
-  half: job.bookedHalf,
+  half: job.bookedHalf === 'evening' ? null : job.bookedHalf,
   bookedStartMinute: job.bookedStartMinute,
 });
 
@@ -219,8 +219,9 @@ function pack(
           payPence: Math.round(payFor(minutes) / days.length),
         });
     };
-    spread(job.bookedDays, booked, {});
-    for (const visit of extras)
+    // The route is the daytime's: an evening visit takes no part of it.
+    if (job.bookedHalf !== 'evening') spread(job.bookedDays, booked, {});
+    for (const visit of extras.filter((visit) => visit.slot !== 'evening'))
       spread(visit.days, visit.minutes, { bookedHalf: visit.slot === 'full_day' ? 'day' : visit.slot });
   }
   const ordered = work

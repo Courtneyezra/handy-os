@@ -6,8 +6,17 @@
 import { FLEXIBLE_DAY_NOTICE_HOURS, type DiarySlot, type QuotePicksView } from '@handy-os/contracts';
 import { ArrowDown, Check, Gift, Lock, ShieldCheck, Tag, Zap } from 'lucide-react';
 import { visitLines } from '../eitherOr';
-import { pounds, SLOT_LABELS } from '../format';
-import { dateOf, longDay, tapDay, tierNamed, type Quote, type VisitChoice } from './choice';
+import { firstSlot, pounds, SLOT_LABELS } from '../format';
+import {
+  dateOf,
+  eveningOnly,
+  firstDaytimeDay,
+  longDay,
+  tapDay,
+  tierNamed,
+  type Quote,
+  type VisitChoice,
+} from './choice';
 import type { ExpressChoice } from './useExpressChoice';
 
 const DOWS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -33,8 +42,8 @@ type Choosing = {
 /** The soonest Priority visit on offer, or null where there is none. */
 export function soonestPriority(state: ExpressChoice, handyPrice: HandyPrice | null): VisitChoice | null {
   if (handyPrice) return handyPrice.priorityPence === null ? null : { kind: 'priority_48h' };
-  const firstDay = tierNamed(state.tiers, 'priority')?.days[0];
-  return firstDay ? { kind: 'priority', day: firstDay.day, slot: firstDay.slots[0]! } : null;
+  const firstDay = firstDaytimeDay(tierNamed(state.tiers, 'priority')?.days ?? []);
+  return firstDay ? { kind: 'priority', day: firstDay.day, slot: firstSlot(firstDay.slots) } : null;
 }
 
 /**
@@ -52,8 +61,13 @@ export function PriorityChoice({
   const { choice, tiers } = state;
   const tier = handyPrice ? null : tierNamed(tiers, 'priority');
   const soonest = soonestPriority(state, handyPrice);
-  if (!soonest) return null;
-  const on = choice.kind === soonest.kind;
+  // Every Priority date an evening: no tap on the row picks one, since an evening is its own choice
+  // with its own fee, so each is offered by name beside the price.
+  const eveningDays = !handyPrice && !soonest && tier ? tier.days : [];
+  if (!soonest && !eveningDays.length) return null;
+  const on = soonest ? choice.kind === soonest.kind : choice.kind === 'priority';
+  const eveningWords = (day: string) =>
+    `${longDay(day)} · Evening · 6pm to 9pm${state.eveningPriorityFeePence ? ` · +${pounds(state.eveningPriorityFeePence)}` : ''}`;
   return (
     <>
       <button
@@ -61,7 +75,11 @@ export function PriorityChoice({
         className="ex-row"
         data-kind="priority"
         aria-pressed={on}
-        onClick={() => onChoose(on ? off : soonest)}
+        aria-disabled={!soonest}
+        onClick={() => {
+          if (soonest) onChoose(on ? off : soonest);
+          else if (on) onChoose(off);
+        }}
       >
         <Zap size={22} strokeWidth={2.2} aria-hidden="true" />
         <span className="ex-row-name">
@@ -71,7 +89,23 @@ export function PriorityChoice({
           {pounds(handyPrice ? handyPrice.priorityPence! : tier!.totalPence)}
         </span>
       </button>
-      {choice.kind === 'priority' && tier && tier.days.length > 1 && (
+      {eveningDays.length > 0 && (
+        <div className="ex-parts" role="radiogroup" aria-label="Priority evening">
+          {eveningDays.map((d) => (
+            <button
+              key={d.day}
+              type="button"
+              role="radio"
+              className="ex-part"
+              aria-checked={choice.kind === 'priority' && choice.day === d.day}
+              onClick={() => onChoose({ kind: 'priority', day: d.day, slot: 'evening' })}
+            >
+              {eveningWords(d.day)}
+            </button>
+          ))}
+        </div>
+      )}
+      {choice.kind === 'priority' && tier && tier.days.length > 1 && !eveningDays.length && (
         <div className="ex-parts" role="radiogroup" aria-label="Priority day">
           {tier.days.map((d) => (
             <button
@@ -80,9 +114,11 @@ export function PriorityChoice({
               role="radio"
               className="ex-part"
               aria-checked={choice.day === d.day}
-              onClick={() => onChoose({ kind: 'priority', day: d.day, slot: d.slots[0]! })}
+              onClick={() => onChoose({ kind: 'priority', day: d.day, slot: firstSlot(d.slots) })}
             >
               {longDay(d.day)}
+              {d.slots.every((slot) => slot === 'evening') &&
+                ` · Evening · 6pm to 9pm${state.eveningPriorityFeePence ? ` · +${pounds(state.eveningPriorityFeePence)}` : ''}`}
             </button>
           ))}
         </div>
@@ -191,13 +227,15 @@ export function DayCalendar({
                 aria-label={`${longDay(cell.day)}${
                   !offeredDay
                     ? ', unavailable'
-                    : `${cell.nearby ? `, ${who} is nearby` : ''}${price ? `, ${price}` : ''}`
+                    : `${cell.nearby ? `, ${who} is nearby` : eveningOnly(cell) ? ', evening only' : ''}${price ? `, ${price}` : ''}`
                 }`}
                 onClick={() => onChoose(tapDay(choice, cell, flex?.maxDates ?? 1))}
               >
                 <span className="ex-cal-num">{dateOf(cell.day)}</span>
                 <span className="ex-cal-price">{offeredDay ? (price ?? '') : '–'}</span>
-                <span className="ex-cal-tag">{cell.nearby ? 'Nearby' : ''}</span>
+                <span className="ex-cal-tag">
+                  {cell.nearby ? 'Nearby' : eveningOnly(cell) ? 'Evening' : ''}
+                </span>
               </button>
             </li>
           );
@@ -227,6 +265,14 @@ export function DayParts({
     choice.kind === 'day'
       ? (state.calendar.find((cell) => cell.day === choice.day)?.standard?.slots ?? [])
       : (tierNamed(state.tiers, 'priority')?.days.find((d) => d.day === choice.day)?.slots ?? []);
+  const eveningFee = choice.kind === 'priority' ? state.eveningPriorityFeePence : state.eveningFeePence;
+  if (parts.length === 1 && parts[0] === 'evening')
+    return (
+      <p className="ex-window-note" role="status">
+        Evening · {SLOT_LABELS.evening.hours}
+        {eveningFee ? ` · +${pounds(eveningFee)}` : ''}
+      </p>
+    );
   if (parts.length <= 1) return null;
   return (
     <div className="ex-parts" role="radiogroup" aria-label="Time of day">
@@ -240,6 +286,7 @@ export function DayParts({
           onClick={() => onChoose({ ...choice, slot: part })}
         >
           {SLOT_LABELS[part].name} · {SLOT_LABELS[part].hours}
+          {part === 'evening' && eveningFee ? ` · +${pounds(eveningFee)}` : ''}
         </button>
       ))}
     </div>
@@ -263,13 +310,22 @@ export function LetUsPick({ state, handyPrice, onChoose, off }: Choosing & { off
             <Check size={14} strokeWidth={3.4} />
           </span>
           <span className="ex-row-name">
-            Let us pick <span>· any day, {relax.windowDays} days</span>
+            Let us pick{' '}
+            <span>
+              · any day, {relax.windowDays} days{state.eveningFeePence !== null ? ', daytime' : ''}
+            </span>
           </span>
           <span className="ex-row-price">{pounds(relax.totalPence)}</span>
         </button>
       )}
       {handyPrice?.flexible && (
-        <AnyDayUpTo offer={handyPrice.flexible} choice={choice} off={off} onChoose={onChoose} />
+        <AnyDayUpTo
+          offer={handyPrice.flexible}
+          choice={choice}
+          off={off}
+          onChoose={onChoose}
+          daytime={state.eveningFeePence !== null}
+        />
       )}
     </>
   );
@@ -281,11 +337,14 @@ function AnyDayUpTo({
   choice,
   off,
   onChoose,
+  daytime,
 }: {
   offer: NonNullable<NonNullable<QuotePicksView['instant']>['flexible']>;
   choice: VisitChoice;
   off: VisitChoice;
   onChoose: (choice: VisitChoice) => void;
+  /** The quote offers evenings, so Let us pick says it is daytime. */
+  daytime: boolean;
 }) {
   const on = choice.kind === 'relax';
   return (
@@ -303,6 +362,7 @@ function AnyDayUpTo({
           Let us pick{' '}
           <span>
             · any day up to <span className="ex-row-date">{longDay(offer.through)}</span>
+            {daytime ? ', daytime' : ''}
           </span>
         </span>
         <span className="ex-row-price">{pounds(offer.totalPence)}</span>

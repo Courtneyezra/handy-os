@@ -20,7 +20,7 @@ import {
   type ServiceOption,
 } from '@handy-os/contracts';
 import { priceStepDropPence } from '@handy-os/domain';
-import { pounds, SLOT_LABELS } from '../format';
+import { firstSlot, pounds, SLOT_LABELS } from '../format';
 
 export type Quote = NonNullable<QuotePageView['quote']>;
 export type Tier = Quote['dateTiers'][number];
@@ -87,7 +87,8 @@ export function priceTierOf(choice: VisitChoice, tiers: readonly Tier[]): Tier |
 /** Whether a tier costs more than the standard price: Priority's premium. Never a default. */
 const costsExtra = (tier: Tier): boolean => (tier.premiumPence ?? 0) > 0;
 /** Whether a day adds to the price by its route band. Never a default. */
-const dayCostsExtra = (day: TierDay): boolean => (day.band?.pence ?? 0) > 0;
+const dayCostsExtra = (day: TierDay): boolean =>
+  (day.band?.pence ?? 0) > 0 || day.slots.every((slot) => slot === 'evening');
 
 /**
  * The visit chosen on arrival (the handoff's section 2). `soonest_cheaper`: the nearest day the
@@ -110,10 +111,13 @@ export function defaultChoice(
     pick && !costsExtra(pick)
       ? [...pick.days].sort((a, b) => a.day.localeCompare(b.day)).find((day) => !dayCostsExtra(day))
       : undefined;
-  const standard: VisitChoice | null = free ? { kind: 'day', day: free.day, slot: free.slots[0]! } : null;
+  const standard: VisitChoice | null = free
+    ? { kind: 'day', day: free.day, slot: firstSlot(free.slots) }
+    : null;
   const first = preset === 'soonest_standard' ? (standard ?? cheaper) : (cheaper ?? standard);
   if (first) return first;
-  if (!tiers.length && dates[0]) return { kind: 'day', day: dates[0].day, slot: dates[0].slots[0]! };
+  const plain = dates.find((date) => date.slots.some((slot) => slot !== 'evening'));
+  if (!tiers.length && plain) return { kind: 'day', day: plain.day, slot: firstSlot(plain.slots) };
   return NONE;
 }
 
@@ -154,7 +158,7 @@ export function validChoice(
     default: {
       const day = daysFor(choice.kind, tiers, dates).find((d) => d.day === choice.day);
       if (!day) return NONE;
-      return day.slots.includes(choice.slot) ? choice : { ...choice, slot: day.slots[0]! };
+      return day.slots.includes(choice.slot) ? choice : { ...choice, slot: firstSlot(day.slots) };
     }
   }
 }
@@ -247,9 +251,18 @@ export function tapDay(choice: VisitChoice, cell: CalendarDay, maxNearby: number
   const slot =
     choice.kind === 'day' && cell.standard.slots.includes(choice.slot)
       ? choice.slot
-      : cell.standard.slots[0]!;
+      : firstSlot(cell.standard.slots);
   return { kind: 'day', day: cell.day, slot };
 }
+
+/** The first day a tap may book without choosing the evening: one with a daytime part. */
+export const firstDaytimeDay = <T extends { slots: readonly DiarySlot[] }>(
+  days: readonly T[],
+): T | undefined => days.find((day) => day.slots.some((slot) => slot !== 'evening'));
+
+/** A day that can be booked only in the evening, which costs extra and so is tagged, never defaulted to. */
+export const eveningOnly = (cell: CalendarDay): boolean =>
+  !cell.nearby && Boolean(cell.standard) && cell.standard!.slots.every((slot) => slot === 'evening');
 
 export interface ChoiceExtras {
   paymentOption: PaymentOption;
@@ -259,6 +272,10 @@ export interface ChoiceExtras {
   /** The two hours picked for the arrival window extra, when it is added. */
   arrivalWindow?: ArrivalWindowStart | null;
 }
+
+/** Whether the choice is a visit in the evening, Pick a day or Priority: the paid window is not sold with one. */
+export const eveningVisitChosen = (choice: VisitChoice): boolean =>
+  (choice.kind === 'day' || choice.kind === 'priority') && arrivalWindowStartsIn(choice.slot).length === 0;
 
 /**
  * The paid arrival window needs a part of the day the customer picked (Pick a Day), and two hours
@@ -373,6 +390,8 @@ export interface PriceParts {
   discountPence: number;
   premiumPence: number;
   routeBandPence: number;
+  /** What an evening visit adds, the quote's own fee. */
+  eveningPence?: number;
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track. */
   fastTrackPence?: number;
   /** The retired fixed-price guarantee's own line: only a quote paid while it was charged still carries one. */
@@ -402,7 +421,13 @@ export const receiptRows = (rows: readonly PriceRow[]): PriceRow[] => rows.filte
  * The visit a payment in progress is for, as its rows are worded: its tier on the day held. The page
  * offers no choice while it is paid for, so this is never chosen, only read back.
  */
-export function payingChoice(tier: FlexTier | null, held: { day: string; slot: DiarySlot }): VisitChoice {
+export function payingChoice(
+  tier: FlexTier | null,
+  held: { day: string; slot: DiarySlot },
+  /** The API could not read the tier back: no way to book is named for a payment that was not read. */
+  tierUnknown = false,
+): VisitChoice {
+  if (tierUnknown) return { kind: 'none' };
   switch (tier) {
     case 'relax':
       return { kind: 'relax' };
@@ -414,6 +439,10 @@ export function payingChoice(tier: FlexTier | null, held: { day: string; slot: D
       return { kind: 'day', day: held.day, slot: held.slot };
   }
 }
+
+export const EVENING_ROW = 'Evening visit';
+export const isFeeRow = (row: PriceRow) =>
+  row.label === FAST_TRACK_ROW || row.label === FIXED_PRICE_COVER_ROW || row.label === EVENING_ROW;
 
 /** The rows the price is read back in, on the review sheet and in the wallet. Every amount is the API's. */
 export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
@@ -441,6 +470,7 @@ export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
       label: choice.kind === 'day' ? 'Your chosen day' : 'Travel charge on the cheapest day',
       pence: parts.routeBandPence,
     });
+  if ((parts.eveningPence ?? 0) > 0) rows.push({ label: EVENING_ROW, pence: parts.eveningPence! });
   if ((parts.fastTrackPence ?? 0) > 0) rows.push({ label: FAST_TRACK_ROW, pence: parts.fastTrackPence! });
   if ((parts.fixedPriceCoverPence ?? 0) > 0)
     rows.push({ label: FIXED_PRICE_COVER_ROW, pence: parts.fixedPriceCoverPence! });
@@ -489,6 +519,8 @@ export interface Way {
    * greyed, "Full until" that day, and a tap on it books nothing.
    */
   fullUntil?: string;
+  /** Priority on dates that are all evenings: the fee its price is before, since no day can be booked at the base alone. */
+  eveningOnlyPence?: number;
 }
 
 /** Handy's own Priority and Let us pick, where the instant price is the page's. */
@@ -512,12 +544,18 @@ export function waysToBook(input: {
   offers: WayOffers | null;
   /** This job is sold no Priority at all (`wayAdvice`), so none is shown as full either. */
   priorityWithheld?: boolean;
+  /** The frozen evening fee, where the quote offers evenings. */
+  eveningPriorityFeePence?: number | null;
 }): Way[] {
   const { choice, standard, dateTiers, tiers, duePence, offers, priorityWithheld } = input;
   const chosen = wayOfChoice(choice);
   const relaxOn = offers ? Boolean(offers.flexible) : Boolean(tierNamed(dateTiers, 'relax'));
-  const priorityDay = offers ? null : tierNamed(dateTiers, 'priority')?.days[0];
-  const priorityOn = offers ? offers.priorityPence !== null : Boolean(priorityDay);
+  const priorityDay = offers ? null : firstDaytimeDay(tierNamed(dateTiers, 'priority')?.days ?? []);
+  // Priority on dates that are all evenings is still on offer: it is chosen by naming an evening, so
+  // the way stays, with no daytime day for a tap to pick.
+  const priorityOn = offers
+    ? offers.priorityPence !== null
+    : Boolean(priorityDay) || Boolean(tierNamed(dateTiers, 'priority')?.days.length);
   // A tier with no day in the window is no visit to tap: its tap would book nothing, so it is no way.
   const dayOn = dateTiers.some(
     (tier) => (tier.tier === 'pick_a_day' || tier.tier === 'flex') && tier.days.length > 0,
@@ -548,8 +586,28 @@ export function waysToBook(input: {
   if (priorityOn) {
     const choice: VisitChoice = offers
       ? { kind: 'priority_48h' }
-      : { kind: 'priority', day: priorityDay!.day, slot: priorityDay!.slots[0]! };
-    ways.push({ id: 'priority', choice, pricePence: priceOf('priority', choice), savePence: 0 });
+      : priorityDay
+        ? { kind: 'priority', day: priorityDay.day, slot: firstSlot(priorityDay.slots) }
+        : { kind: 'none' };
+    // With no daytime day there is no choice to price it by: before an evening is named it is
+    // Priority's own price, before the fee; once one is, it is the price of that visit, the fee in.
+    const pricePence =
+      choice.kind === 'none'
+        ? chosen === 'priority'
+          ? duePence
+          : (tierNamed(tiers, 'priority')?.totalPence ?? null)
+        : priceOf('priority', choice);
+    const eveningOnlyPence =
+      choice.kind === 'none' && chosen !== 'priority' && input.eveningPriorityFeePence
+        ? input.eveningPriorityFeePence
+        : undefined;
+    ways.push({
+      id: 'priority',
+      choice,
+      pricePence,
+      savePence: 0,
+      ...(eveningOnlyPence ? { eveningOnlyPence } : {}),
+    });
   }
   if (ways.length < 2) return [];
   // Priority is the page's dearest way and leaving it out when the diary is full hides what the
@@ -590,8 +648,9 @@ export function advisedChoice(
 ): VisitChoice | null {
   if (advice?.recommend === 'priority') {
     if (offers) return offers.priorityPence !== null ? { kind: 'priority_48h' } : null;
-    const day = tierNamed(dateTiers, 'priority')?.days[0];
-    return day ? { kind: 'priority', day: day.day, slot: day.slots[0]! } : null;
+    // The evening costs extra, so a Priority day with only an evening is never opened on.
+    const day = firstDaytimeDay(tierNamed(dateTiers, 'priority')?.days ?? []);
+    return day ? { kind: 'priority', day: day.day, slot: firstSlot(day.slots) } : null;
   }
   if (advice?.recommend === 'let_us_pick')
     return (offers ? offers.flexible : tierNamed(dateTiers, 'relax')) ? { kind: 'relax' } : null;
@@ -603,7 +662,10 @@ export function wayNote(
   id: WayId,
   relax: { through: string } | { windowDays: number } | null,
   fullUntil?: string,
+  /** The quote offers evenings, so Let us pick says it is daytime. */
+  daytime = false,
 ): string {
+  if (id === 'relax' && daytime) return `${wayNote(id, relax)}, daytime`;
   if (id === 'priority' && fullUntil) return `Full until ${longDay(fullUntil)}`;
   if (id === 'day') return 'You choose the date';
   if (id === 'priority') return 'Within 48 hours';

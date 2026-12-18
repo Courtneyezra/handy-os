@@ -60,6 +60,8 @@ export async function quoteDiary(
   minutes: number,
   now: Date,
   ignoreBookingId?: string,
+  /** Whether the evening is offered: only a quote that promises out-of-hours visits offers it. */
+  evenings = false,
 ) {
   const capacities = await capacityOverDays(
     scope,
@@ -72,7 +74,7 @@ export async function quoteDiary(
     now,
   );
   return {
-    dates: openDays(capacities, minutes),
+    dates: openDays(capacities, minutes, { evenings }),
     nextWorkingDay: capacities.find((day) => day.window !== undefined)?.day ?? null,
   };
 }

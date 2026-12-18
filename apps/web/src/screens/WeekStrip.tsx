@@ -62,8 +62,12 @@ export function weekGlance(
       ...checks.map((check) => ({ days: [check.day], slot: check.slot })),
     ].filter((visit) => visit.days.includes(day));
     // A morning or an afternoon visit takes its half; a full day, or a visit with no slot, takes both.
+    // An evening visit takes neither half.
     const takes = (slot: 'am' | 'pm') =>
-      here.some((visit) => visit.slot === slot || (visit.slot !== 'am' && visit.slot !== 'pm'));
+      here.some(
+        (visit) =>
+          visit.slot === slot || (visit.slot !== 'am' && visit.slot !== 'pm' && visit.slot !== 'evening'),
+      );
     return { day, am: takes('am'), pm: takes('pm') };
   });
   let paidPence = 0;
