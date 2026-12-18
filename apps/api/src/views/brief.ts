@@ -16,7 +16,7 @@ import {
   exceptionTitle,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { ringList, unbookedQuotesSent } from '@handy-os/quoting';
+import { callbackList, ringList, unbookedQuotesSent } from '@handy-os/quoting';
 import {
   availabilityVouchDays,
   heldExtraVisits,
@@ -175,6 +175,14 @@ function ringLines(rings: readonly { title: string; totalPence: number }[]): str
   ];
 }
 
+function callbackLines(owed: number): string[] {
+  return owed
+    ? [
+        `${countPhrase(owed, 'customer', 'customers')} to ring back after a call went untaken. The list is on your Today screen.`,
+      ]
+    : [];
+}
+
 /**
  * The quotes sent since the last brief and not booked, by how far each customer got: something for
  * Ben to know, with nothing for him to do. Nothing when there are none.
@@ -290,6 +298,7 @@ export async function deskBrief(
       ...(await onCallLines(scope, window.day)),
       ...(await lapsedLines(scope, vetted, now)),
       ...ringLines(await ringList(scope, now)),
+      ...callbackLines((await callbackList(scope, now)).length),
       ...unbookedLines(unbooked),
     ],
   };

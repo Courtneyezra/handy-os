@@ -57,6 +57,8 @@ import {
   EMERGENCY_OFFER_LINE,
   EMERGENCY_UNBRIDGED_LINE,
   CALL_IN_CHAT_LINE,
+  CALL_OWED_LINE,
+  recordCallbackOwed,
   CALL_ELSEWHERE_LINE,
   asksRingElsewhere,
   asksRingInstead,
@@ -875,7 +877,10 @@ export class Desk implements DeskLike {
     const at = this.now();
     const canRing = await deps.times.nowCanRing(at);
     // Out of hours, a request for a call waits for Ben's ring list (a quote over the line); the chat reply is unchanged.
-    if (!canRing) file.callAskedAt = at.toISOString();
+    if (!canRing) {
+      file.callAskedAt = at.toISOString();
+      if (reply.kind !== 'at_time') recordCallbackOwed(file, at);
+    }
     if (reply.kind === 'now' && !canRing) return null;
     const read = offerAnswerOf(reply, turn.body);
     if (!read || read.kind === 'declined') return null;
@@ -931,24 +936,43 @@ export class Desk implements DeskLike {
       return { line: null, pending: null, note: 'the booked callback time is confirmed' };
     }
     if (offer?.state === 'offered' && a && a.kind !== 'declined') {
-      const inChat = (text: string, why: string) => {
+      const inChat = (text: string | null, why: string, owes = false) => {
         recordDeclined(offer, at, `carried on in the chat: ${why}`, turn.id);
-        return { line: callOfferLine('call_offer_pick', text), pending: null, note: why };
+        // What they asked for and did not get is owed: Ben's callback list holds it until a call connects.
+        if (owes) recordCallbackOwed(file, at);
+        return {
+          line: text === null ? null : callOfferLine('call_offer_pick', text),
+          pending: null,
+          note: why,
+        };
       };
-      if (a.kind === 'later') return inChat(CALL_IN_CHAT_LINE, 'the call was asked for at another time');
+      // "We don't book times" is true only of a time they name, and said once.
+      if (a.kind === 'later' && a.timed) {
+        const told = file.turns.some((t) => t.direction === 'outbound' && t.body.includes(CALL_IN_CHAT_LINE));
+        return inChat(told ? null : CALL_IN_CHAT_LINE, 'the call was asked for at a stated time');
+      }
+      if (a.kind === 'later')
+        return inChat(
+          CALL_OWED_LINE,
+          'the call was asked for with no time named, so a ring back is owed',
+          true,
+        );
       if (reopenedByMissedCall(offer) && asksRingElsewhere(turn.body))
         return inChat(CALL_ELSEWHERE_LINE, 'after a missed call they asked to be rung where we cannot ring');
       const canRing = await deps.times.nowCanRing(at);
-      if ((a.kind !== 'now' && !offer.nowOffered) || !canRing)
-        return inChat(CALL_IN_CHAT_LINE, 'a yes to the call when no call can ring now');
-      if (!deps.acts) return inChat(CALL_UNCONNECTED_LINE, 'nothing to ring now with');
+      // After a call that did not connect, a plain yes asks us to try again: the reopened offer clears
+      // "ring now", so it is the missed call, not the words, that says what the yes means.
+      const mayRing = a.kind === 'now' || offer.nowOffered || reopenedByMissedCall(offer);
+      if (!mayRing || !canRing)
+        return inChat(CALL_OWED_LINE, 'a yes to the call when no call can ring now', true);
+      if (!deps.acts) return inChat(CALL_UNCONNECTED_LINE, 'nothing to ring now with', true);
       const rung = await deps.acts
         .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
         .catch((error: unknown) => {
           rethrowObsoleteWork(error);
           return { ok: false as const, detail: messageOf(error) };
         });
-      if (!rung.ok) return inChat(CALL_UNCONNECTED_LINE, `a call now could not ring (${rung.detail})`);
+      if (!rung.ok) return inChat(CALL_UNCONNECTED_LINE, `a call now could not ring (${rung.detail})`, true);
       recordRungNow(offer, at, rung.bridgeId, turn.id);
       this.recordCallAction(file, turn, rung.bridgeId);
       // No "now" until a person has accepted the leg (the founder, 19 Nov 2026): their phone

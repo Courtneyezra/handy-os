@@ -286,6 +286,7 @@ export function emptyDeskHome(over: Partial<DeskHomeView> = {}): DeskHomeView {
     judgement: [],
     quietQuotes: [],
     rings: [],
+    callbacks: [],
     done: [],
     team: [],
     unheld: [],

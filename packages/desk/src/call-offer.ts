@@ -197,6 +197,17 @@ export const EMERGENCY_UNBRIDGED_LINE =
 export const CALL_IN_CHAT_LINE =
   "We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos.";
 /**
+ * A call asked for with no time named, when none can ring now or after one that did not connect:
+ * they are owed a ring back, which Ben's list holds (HAO-952 part 7). It books no time and says none.
+ */
+export const CALL_OWED_LINE =
+  "No problem, we've noted that you'd like a call and Ben will ring you back when he can. You can carry on telling us about the job here meanwhile.";
+/**
+ * The times line, said at most once: a second time they name a time, the chat just carries on.
+ */
+export const CALL_TIME_NOTED_LINE =
+  "Thanks, we can't promise a time for a call, but we've noted it. Tell us a bit more about the job here and we'll carry on.";
+/**
  * A request to be rung somewhere we cannot ring (WhatsApp, another number) after a call that did not
  * connect. It says so plainly and keeps scoping, instead of the generic no-times line.
  */
@@ -443,8 +454,9 @@ export function breakInAdvice(text: string): string | null {
 
 // ---------------------------------------------------------------- the answer
 
+/** `timed` on a later answer: they named a time ("at five"), the only case "we don't book times" is true of. */
 export type OfferAnswer =
-  { kind: 'declined'; why: string } | { kind: 'now' } | { kind: 'later' } | { kind: 'yes' };
+  { kind: 'declined'; why: string } | { kind: 'now' } | { kind: 'later'; timed: boolean } | { kind: 'yes' };
 
 /**
  * How the customer's reply reads about a call (the captain, 26 Oct 2026, option (a)): ring now, later
@@ -501,6 +513,9 @@ const POLITE_WORDS = new Set([
 /** A plain no to the call, or text only, the whole message: "No thanks", "Text is fine", "No calls please". */
 const RE_PLAIN_NO =
   /^(?:no|nah|nope|not really|no calls?|no need|text only|text is (?:fine|easier|better)|(?:just )?text (?:me|please)|(?:i'?d )?rather (?:just )?text)(?: (?:please|thanks|thank you|ta|cheers))*$/;
+/** A day, a part of a day or a clock time the customer wrote: the only thing "we don't book times" is true of. */
+const RE_NAMED_TIME =
+  /\b(?:\d{1,2}(?::\d{2})?\s?(?:am|pm)|\d{1,2}:\d{2}|at \d{1,2}|tomorrow|tonight|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|(?:in|after) (?:\d+|an?|a few|one|two|three|four|five|ten|fifteen|twenty|thirty) (?:minutes?|mins?|hours?|days?))\b/i;
 const RE_NOW = /\b(?:now|straight away|right away|asap)\b/;
 
 const normalised = (body: string) =>
@@ -556,7 +571,7 @@ export function offerAnswerOf(reply: CallReply | null, text: string): OfferAnswe
   if (!reply || reply.kind === 'not_an_answer') return null;
   if (reply.kind === 'declined') return { kind: 'declined', why: reply.why ?? 'they turned the call down' };
   if (reply.kind === 'now') return RE_NOW.test(normalised(text)) ? { kind: 'now' } : { kind: 'yes' };
-  return { kind: 'later' };
+  return { kind: 'later', timed: reply.kind === 'at_time' || RE_NAMED_TIME.test(text) };
 }
 
 // ---------------------------------------------------------------- the record

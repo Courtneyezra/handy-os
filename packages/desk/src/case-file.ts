@@ -1081,6 +1081,11 @@ export interface CaseFile {
    */
   callAskedAt?: string;
   /**
+   * When a call became owed (ISO): we missed a call they asked for, or they asked for one when none
+   * could ring. Ben's callback list reads it until a call connects (`callbackOwedAt` in ./call-situation).
+   */
+  callbackOwedAt?: string;
+  /**
    * The quoter's questions put back on the gate (WP4, `reopenCaseGate` in ./gate.ts): the quote
    * agent's draft that asked them, and the fields it put back. Absent or null while nothing is reopened.
    */

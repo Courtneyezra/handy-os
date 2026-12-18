@@ -32,6 +32,7 @@ import {
   callbackOfRun,
   closeMissedCallbackBooking,
   recordBenMissed,
+  recordCallbackOwed,
   recordCallNowFailed,
   saveCaseFile,
 } from '@handy-os/desk';
@@ -240,6 +241,7 @@ export async function benMissed(
         );
         if (!landed.ok) return;
         if (held.file.callOffer) recordBenMissed(held.file.callOffer, at, sent.turnId);
+        recordCallbackOwed(held.file, at);
         await saveCaseFile(scope, held, { by: BRIDGE, now: at });
       });
     try {
@@ -335,6 +337,8 @@ async function callNowFailed(
         if (!held || held.conversationId !== row.conversationId || !held.file.callOffer) return;
         if (turnId && !held.file.turns.some((t) => t.id === turnId)) return;
         if (!recordCallNowFailed(held.file.callOffer, at, { bridgeId: row.id, why, turnId })) return;
+        // Ben's list owes them a ring unless they wrote again first, which rang nobody by their own doing.
+        if (outcome.kind === 'fallback' && row.error !== 'superseded') recordCallbackOwed(held.file, at);
         await saveCaseFile(scope, held, { by: BRIDGE, now: at });
       });
     return write().catch((error: unknown) => {

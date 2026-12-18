@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   EMERGENCY_UNBRIDGED_LINE,
   CALL_IN_CHAT_LINE,
+  CALL_OWED_LINE,
   CALL_ELSEWHERE_LINE,
   recordCustomerMissed,
   DEFAULT_FIXED_LINES,
@@ -1085,6 +1086,39 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(result.received).not.toContain(CALL_IN_CHAT_LINE);
   });
 
+  // HAO-952 part 7: after a call that did not connect, the reopened offer has "ring now" cleared, so a
+  // plain yes used to get the no-times line. The missed call says what the yes means: ring again.
+  it('rings again on a plain yes after a missed call, with no no-times line', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'b2' }));
+    const door = offerDoor({ callOffer: callFirst({ ringNow }), now: () => NOW }, { 'Yes please': 'now' });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips' });
+    const offer = recordOffer(first.file, { at: NOW, turnId: null, nowOffered: true });
+    offer.state = 'taken';
+    offer.takenAs = 'now';
+    offer.bridgeId = 'b1';
+    recordCustomerMissed(offer, NOW, 'b1');
+    door.store.put(first.file);
+    const result = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(result.received).not.toContain(CALL_IN_CHAT_LINE);
+  });
+
+  // HAO-952 part 7: "we don't book times" is said once, and only to a customer who names a time.
+  it('says the no-times line once, and owes the callback when no time was named', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'must-not-ring' }));
+    const door = offerDoor(
+      { callOffer: callFirst({ ringNow }), now: () => NOW },
+      { 'Yes, at 3pm': atTime('at 3pm'), 'Yes, at 5pm': atTime('at 5pm') },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Yes, at 3pm' });
+    expect(first.received).toContain(CALL_IN_CHAT_LINE);
+    expect(first.file.callbackOwedAt).toBeUndefined();
+    const again = await door.message({ from: DRAMA_PHONE, text: 'Yes, at 5pm' });
+    expect(again.received).not.toContain(CALL_IN_CHAT_LINE);
+  });
+
   // The captain unticked callbacks as a reason to hold for Ben (5 Dec 2026): no call time is booked.
   it.each(['2', 'the second one', 'tomorrow at 2pm', 'Wednesday at 2pm'])(
     'carries on in the chat on call time %s, booking nothing, with no card for a person',
@@ -1179,8 +1213,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     ['Yes please. Tomorrow would be better', atTime('Tomorrow'), 'chat'],
     ['Yes please. At 3pm if possible.', atTime('At 3pm'), 'chat'],
     ["Yes please. In five minutes since I'm at work.", { answer: 'later', time: 'In five minutes' }, 'chat'],
-    ['Yes ring me after I finish dinner', { answer: 'later', time: 'after I finish dinner' }, 'chat'],
-    ["Yes please, it's not a good time", 'later', 'chat'],
+    ['Yes ring me after I finish dinner', { answer: 'later', time: 'after I finish dinner' }, 'owed'],
+    ["Yes please, it's not a good time", 'later', 'owed'],
     ['The leak is around the base', 'not_an_answer', 'scope'],
     ['This is a mixer tap', 'not_an_answer', 'scope'],
   ] as const)('acts on the reading of a reply to an ordinary offer: %s', async (text, reading, outcome) => {
@@ -1200,6 +1234,9 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(callback).toBe(false);
     expect(said.includes(DEFAULT_FIXED_LINES.callback_to_ben)).toBe(false);
     expect(said.includes(CALL_IN_CHAT_LINE)).toBe(outcome === 'chat');
+    // HAO-952 part 7: a deferral with no clock time owes a callback; "we don't book times" is for a stated time.
+    expect(said.includes(CALL_OWED_LINE)).toBe(outcome === 'owed');
+    expect(answer.file.callbackOwedAt !== undefined).toBe(outcome === 'owed');
     // Only a customer's own no marks the offer refused; asking for a call later does not (the ring list reads it).
     expect(answer.file.callOffer?.refused).toBeUndefined();
     // Job information goes on to scoping: the legacy lane leaves the offer standing and scopes the turn.

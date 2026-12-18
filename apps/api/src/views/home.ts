@@ -53,6 +53,7 @@ import {
   type HomeJudgement,
   type HomeProposal,
   type HomeQuietQuote,
+  type HomeCallback,
   type HomeRing,
   type JobStage,
   type ProgressStep,
@@ -64,6 +65,7 @@ import {
   loadCurrentQuoteVersions,
   quoteLinksWereSent,
   quoteQuietness,
+  callbackList,
   ringContext,
   ringList,
   unbookedQuotesSent,
@@ -1256,6 +1258,14 @@ export async function deskHome(
       ...context,
     });
   }
+  const callbacks: HomeCallback[] = (await callbackList(scope, now)).map((item) => ({
+    conversationId: item.conversationId,
+    jobId: item.jobId,
+    who: item.who,
+    owedAt: item.owedAt.toISOString(),
+    call: item.call,
+    chat: item.chat,
+  }));
   const quiet = new Set(quietQuotes.map((quote) => quote.jobId));
 
   // Each live job's flag: its most urgent queue item in red, else a watch in amber.
@@ -1417,6 +1427,7 @@ export async function deskHome(
     judgement,
     quietQuotes,
     rings,
+    callbacks,
     ...(await latestOf(scope, now, names)),
     team,
     unheld,

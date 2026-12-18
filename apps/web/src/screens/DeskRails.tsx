@@ -2,7 +2,7 @@
  * The two panels beside Today's card: Activity (what waits on Ben, what moves without him and what
  * happened lately, under tabs he can sort) and the team's week. Each row opens on the stage.
  */
-import type { DeskHomeView, ExceptionsView, HomeHandyman, HomeRing } from '@handy-os/contracts';
+import type { DeskHomeView, ExceptionsView, HomeCallback, HomeHandyman, HomeRing } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
@@ -327,6 +327,51 @@ export function RingList({ rings, now }: { rings: readonly HomeRing[]; now: Date
   );
 }
 
+function CallbackRow({ item, now }: { item: HomeCallback; now: Date }) {
+  const call = usePost('deskLeadCall', { conversationId: item.conversationId }, ['deskCalls', 'deskHome']);
+  return (
+    <li className="hs-stack">
+      <b>{item.who}</b>
+      <span>We owe them a call. They asked {agoLabel(new Date(item.owedAt), now)}.</span>
+      <details>
+        <summary>What they said</summary>
+        {item.call && <p>Last call: {item.call}</p>}
+        {item.chat.length > 0 && (
+          <ul>
+            {item.chat.map((message, index) => (
+              <li key={index}>
+                {message.from === 'customer' ? 'Customer' : 'Us'}: {message.text}
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+      <span className="hs-row">
+        <Button disabled={call.isPending} onClick={() => call.mutate({})}>
+          Ring
+        </Button>
+        {item.jobId && <Link href={jobHref(item.jobId)}>Open the job</Link>}
+      </span>
+      {call.isError && <p role="alert">That did not go through. Try again.</p>}
+    </li>
+  );
+}
+
+/** Customers whose call went untaken, or who asked for one when none could ring. The call that connects clears the row. */
+export function CallbackList({ callbacks, now }: { callbacks: readonly HomeCallback[]; now: Date }) {
+  if (!callbacks.length) return null;
+  return (
+    <section aria-label="Callbacks owed" className="hs-stack">
+      <h3>Callbacks owed ({callbacks.length})</h3>
+      <ul className="hs-stack">
+        {callbacks.map((item) => (
+          <CallbackRow key={item.conversationId} item={item} now={now} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Activity's tabs: the four over the jobs, and the email log before Latest for whoever may read it. */
 const PANEL_TABS = [...ACTIVITY_TABS.slice(0, -1), ['email', 'Email'], ...ACTIVITY_TABS.slice(-1)] as const;
 type PanelTab = (typeof PANEL_TABS)[number][0];
@@ -429,7 +474,14 @@ export function ActivityPanel({
         </label>
       )}
       <div className="hb-scroll">
-        {tab === 'email' ? email?.rows : <RingList rings={view?.rings ?? []} now={now} />}
+        {tab === 'email' ? (
+          email?.rows
+        ) : (
+          <>
+            <RingList rings={view?.rings ?? []} now={now} />
+            <CallbackList callbacks={view?.callbacks ?? []} now={now} />
+          </>
+        )}
         {(tab === 'stage' || tab === 'handyman') && queueState}
         {groups.map((group) => (
           <Group key={`${tab}:${group.key}`} group={group} open={open} onOpen={onOpen}>

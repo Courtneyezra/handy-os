@@ -657,7 +657,15 @@ export {
   type JobMaterialsLine,
 } from './job-materials';
 export { materialSourceOf } from './engine-types';
-export { closeRingItem, raiseRingItems, ringContext, ringList, ringWeek } from './ring-list';
+export {
+  callbackList,
+  type OwedCallback,
+  closeRingItem,
+  raiseRingItems,
+  ringContext,
+  ringList,
+  ringWeek,
+} from './ring-list';
 export {
   AGENT_MATURE_DAYS,
   AGENT_WINDOW_DAYS,

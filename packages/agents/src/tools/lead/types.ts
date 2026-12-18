@@ -276,6 +276,8 @@ export interface LeadCase {
   callFirst?: boolean;
   /** The customer turned the offer down: it is offered again only if they ask (ruling 250). */
   callDeclined?: boolean;
+  /** Where the chat's call stands, in words (`callSituationWords`); absent while no call is on the chat. */
+  callSituation?: string;
   /**
    * The business's house rules (`readHouseRules`, @handy-os/desk): its emoji style, when a call is
    * offered and the threshold the rule names. Absent, the defaults (`DEFAULT_HOUSE_RULES`).

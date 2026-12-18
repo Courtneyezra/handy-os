@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FIXED_LINES,
   CALL_IN_CHAT_LINE,
+  CALL_OWED_LINE,
   EMERGENCY_UNBRIDGED_LINE,
   complaintWithHandymanLine,
   JOB_LIST_SUBJECT,
@@ -275,8 +276,8 @@ describe('the lead agent on the desk', () => {
     ['Yes please. Tomorrow would be better', atTime('Tomorrow'), 'chat'],
     ['Yes please. At 3pm if possible.', atTime('At 3pm'), 'chat'],
     ["Yes please. In five minutes since I'm at work.", later('In five minutes'), 'chat'],
-    ['Yes ring me after I finish dinner', later('after I finish dinner'), 'chat'],
-    ["Yes please, it's not a good time", later(), 'chat'],
+    ['Yes ring me after I finish dinner', later('after I finish dinner'), 'owed'],
+    ["Yes please, it's not a good time", later(), 'owed'],
     ['The leak is around the base', 'not_an_answer', 'scope'],
   ] as const)(
     'acts on the reading of a reply on the lead ordinary-call path: %s',
@@ -307,6 +308,9 @@ describe('the lead agent on the desk', () => {
       expect(ringNow).toHaveBeenCalledTimes(outcome === 'ring' ? 1 : 0);
       expect(answer.file.held.some((item) => item.exception === 'callback')).toBe(false);
       expect(said.includes(CALL_IN_CHAT_LINE)).toBe(outcome === 'chat');
+      // HAO-952 part 7: a deferral with no clock time owes a callback; "we don't book times" is for a stated time.
+      expect(said.includes(CALL_OWED_LINE)).toBe(outcome === 'owed');
+      expect(answer.file.callbackOwedAt !== undefined).toBe(outcome === 'owed');
       if (outcome === 'scope')
         expect(answer.file.callOffer?.history.at(-1)?.detail).toBe(
           'left: the customer replied without taking the call',
@@ -690,7 +694,7 @@ describe('the lead agent on the desk', () => {
         const { door, ringNow } = askingDoor(text, reading, canRing, at);
         const told = await door.message({ from: DRAMA_PHONE, text });
         expect(ringNow).not.toHaveBeenCalled();
-        expect(told.received).toEqual([CALL_IN_CHAT_LINE]);
+        expect(told.received).toEqual([_what === 'no time' ? CALL_OWED_LINE : CALL_IN_CHAT_LINE]);
         expect(told.file.callOffer).toMatchObject({ state: 'declined' });
         expect(told.file.held).toEqual([]);
         // Out of call hours the ask waits for Ben's ring list (the HAO-554 follow-up); in hours it does not.
@@ -4995,7 +4999,7 @@ describe('an emergency written to us (ruling 279)', () => {
       expect(next.received.at(-1)).toBe(
         "We're getting you connected to someone, give us a couple of minutes.",
       );
-    if (text.includes('dinner')) expect(next.received).toEqual([CALL_IN_CHAT_LINE]);
+    if (text.includes('dinner')) expect(next.received).toEqual([CALL_OWED_LINE]);
     if (text === 'The leak is around the base') expect(next.received).toEqual([asked]);
   });
 

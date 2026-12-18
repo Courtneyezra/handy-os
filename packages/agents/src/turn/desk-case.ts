@@ -5,6 +5,8 @@ import {
   nextPictureQuestion,
   whosePlaceSaid,
   writingStyleOf,
+  callSituation,
+  callSituationWords,
 } from '@handy-os/desk';
 /**
  * The desk's conversation record as the lead agent reads it, and the agent's brief written back.
@@ -476,6 +478,7 @@ export function leadCaseOf(
     ...callStartOf(file, byTurn),
     customerName: knownName(party.name),
     callDeclined: file.callOffer?.state === 'declined',
+    ...callSituationOf(file),
     ...(opts.callFirst === undefined ? {} : { callFirst: opts.callFirst }),
     prefersText:
       party.prefersText || messages.some((m) => m.from === 'customer' && /\btext only\b/i.test(m.text)),
@@ -611,4 +614,9 @@ export function recordLeadBrief(
   if (brief.category && lastCustomer) put('category', brief.category, lastCustomer.n, 1);
   rememberCompletion();
   return refused;
+}
+
+function callSituationOf(file: CaseFile): { callSituation?: string } {
+  const situation = callSituation(file);
+  return situation.kind === 'none' ? {} : { callSituation: callSituationWords(situation) };
 }
