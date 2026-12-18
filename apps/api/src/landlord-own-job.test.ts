@@ -20,6 +20,7 @@ import {
   QuotePageView,
   QuotePicksView,
   TenantPickView,
+  partyActor,
   systemActor,
   type PicksCustomerNoticeKind,
 } from '@handy-os/contracts';
@@ -35,7 +36,9 @@ import {
   addIdentifier,
   addLandlord,
   createStubAuthProvider,
+  liftOptOut,
   payerNameLockOf,
+  recordOptOut,
 } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
@@ -376,6 +379,85 @@ describe("a landlord's own job on its price link", () => {
       [business.businessId, opened.quote!.versionId],
     );
     expect(kept).toEqual([{ n: '0' }]);
+  });
+
+  // Rule O6: the unticked box on the landlord's own saved-card approval records consent for the
+  // landlord who ticked it, and only once the approval went through.
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('with the box ticked as %s on Approve, records %i marketing consents', async (ticked, n) => {
+    vi.setSystemTime(NOW);
+    const job = await anOwnJob(ticked ? 31 : 32);
+    const versionId = (await openedView(job.token)).quote!.versionId!;
+    const marketing = () =>
+      t.admin<{ n: number; channel: string | null }>(
+        `select count(*)::int as n, min(c.channel) as channel from consents c
+          join party_identifiers i on i.business_id = c.business_id and i.id = c.party_identifier_id
+          where c.business_id = $1 and c.kind = 'consent' and c.scope = 'marketing' and i.party_id = $2`,
+        [business.businessId, job.keeper.partyId],
+      );
+    const day = (await picksOf(job.token)).instant!.days[0]!;
+    const body = {
+      versionId,
+      day: day.day,
+      slot: day.slots[0]!,
+      ...(ticked ? { marketingConsent: true } : {}),
+    };
+    expect((await post('approveSavedCard', job.token, body)).status).toBe(200);
+    const [row] = await marketing();
+    expect(row!.n).toBe(n);
+    if (n) expect(row!.channel).toBe('form');
+  });
+
+  // Rule O6: a STOP sent while the saved card is being charged wins over the tick, and lifting it
+  // later does not bring the tick back; the approval itself still goes through.
+  it.each([
+    ['sent during the charge', false, 33],
+    ['repeated during the charge against an older STOP lifted before it ends', true, 34],
+  ])('records no marketing consent where a STOP is %s', async (_name, olderStop, n) => {
+    vi.setSystemTime(NOW);
+    const job = await anOwnJob(n);
+    const partyId = job.keeper.partyId;
+    const [identifier] = await t.admin<{ id: string }>(
+      `select id from party_identifiers where business_id = $1 and party_id = $2`,
+      [business.businessId, partyId],
+    );
+    const stop = (recordedAt?: Date) =>
+      scoped((scope) =>
+        recordOptOut(scope, {
+          identifierId: identifier!.id,
+          partyId,
+          scope: 'marketing',
+          channel: 'whatsapp',
+          by: partyActor(partyId),
+          ...(recordedAt ? { recordedAt } : {}),
+        }),
+      );
+    const older = olderStop ? await stop(new Date(NOW.getTime() - 24 * 60 * 60_000)) : null;
+    const versionId = (await openedView(job.token)).quote!.versionId!;
+    const day = (await picksOf(job.token)).instant!.days[0]!;
+    const cards = payments.cards!;
+    const charge = cards.charge.bind(cards);
+    cards.charge = async (request) => {
+      const charged = await charge(request);
+      const repeated = await stop();
+      await scoped((scope) => liftOptOut(scope, { consentId: (older ?? repeated).consentId, by: BY }));
+      return charged;
+    };
+    try {
+      const body = { versionId, day: day.day, slot: day.slots[0]!, marketingConsent: true };
+      expect((await post('approveSavedCard', job.token, body)).status).toBe(200);
+    } finally {
+      cards.charge = charge;
+    }
+    expect(
+      await t.admin(
+        `select c.id from consents c join party_identifiers i on i.id = c.party_identifier_id
+          where c.business_id = $1 and i.party_id = $2 and c.kind = 'consent'`,
+        [business.businessId, partyId],
+      ),
+    ).toEqual([]);
   });
 
   it('asks for a day before Approve, then books the day picked and charges the deposit once', async () => {

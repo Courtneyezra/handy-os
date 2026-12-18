@@ -342,6 +342,8 @@ export const LandlordOfferRequest = z.strictObject({
   homes: z.number().int().min(1).max(500),
   /** Ben rings before anything is sent: no link is texted. */
   callFirst: z.boolean(),
+  /** The landlord ticked the unticked box that asks for offers and news from Handy Services. */
+  marketingConsent: z.literal(true).optional(),
   /** The page address's `from` tag. Read by `landlordTag`: a bad one is dropped, never refused. */
   from: z.string().max(200).optional(),
   /** The hidden field a person never sees. */

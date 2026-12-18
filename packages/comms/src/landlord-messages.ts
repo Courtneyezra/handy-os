@@ -216,6 +216,7 @@ export async function answerLandlordJoin(
         body: turns.body,
         at: turns.occurredAt,
         partyId: partyIdentifiers.partyId,
+        identifierId: partyIdentifiers.id,
         name: parties.displayName,
       })
       .from(turns)
@@ -236,6 +237,7 @@ export async function answerLandlordJoin(
     // The code is judged when the message arrived, however long this work then waited.
     const confirmed = await confirmLandlordCode(scope, {
       partyId: from.partyId,
+      identifierId: from.identifierId,
       code,
       by: JOIN,
       now: from.at,

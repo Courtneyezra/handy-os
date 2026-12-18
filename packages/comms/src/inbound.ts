@@ -53,6 +53,7 @@ import {
   parsePhone,
   partyArrivedFrom,
   recordFirstTouch,
+  recordMarketingConsent,
   recordOptOut,
   type Address,
   type PartyIdentifier,
@@ -63,6 +64,7 @@ import { officeVoicemailAnswered } from './call-bridge';
 import { callContentAllowed } from './call-content';
 import { conversationOfReplyKey, deskMailboxKey, ensureConversation, noteEmailThread } from './conversations';
 import { MAX_CUSTOMER_MEDIA_BYTES } from './inbound-media';
+import { detectMarketingYes, ownWords } from './marketing-yes';
 import { detectOptOut } from './opt-out-detect';
 import { liveJobsOf } from './live-jobs';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
@@ -292,13 +294,31 @@ export async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTu
   };
 }
 
-/** Record an opt-out the turn's words were, on the address they arrived on. */
+/** Record an opt-out the turn's words were, or a clear yes to offers, on the address they arrived on. */
 async function recordOptOutIfAsked(
   scope: BusinessScope,
-  said: { text: string | null | undefined; from: PartyIdentifier; channel: Channel; turnId: string },
+  said: {
+    text: string | null | undefined;
+    /** What the sender alone wrote, where `text` also holds a subject or a quoted message. */
+    ownText?: string | null;
+    from: PartyIdentifier;
+    channel: Channel;
+    turnId: string;
+  },
 ): Promise<ConsentScope | null> {
   const match = detectOptOut(said.text);
-  if (!match) return null;
+  if (!match) {
+    // A clear yes to offers is consent, recorded from the turn that gave it (the stop above withdraws it).
+    if (detectMarketingYes(said.ownText ?? said.text))
+      await recordMarketingConsent(scope, {
+        identifierId: said.from.identifierId,
+        partyId: said.from.partyId,
+        channel: said.channel,
+        turnId: said.turnId,
+        by: partyActor(said.from.partyId),
+      });
+    return null;
+  }
   await recordOptOut(scope, {
     identifierId: said.from.identifierId,
     partyId: said.from.partyId,
@@ -444,6 +464,67 @@ const header = (email: ReceivedEmail, name: string): string | null => {
   return null;
 };
 
+/**
+ * Where an HTML reply's quoted earlier message opens: a blockquote, or a tag carrying one of the
+ * names mail programs give their quote wrapper, in any attribute form (single, double or no quotes).
+ */
+const QUOTE_OPENER =
+  /<(?:blockquote\b|[a-z][^>]*\b(?:gmail_quote|yahoo_quoted|moz-cite-prefix|divRplyFwdMsg|appendonsend|protonmail_quote)\b)/i;
+
+/**
+ * What the sender wrote in an email: the text part, or the HTML cut at the first quote opener, so a
+ * reply's quoted earlier message is never read as their words. Everything from that opener on is left
+ * out, whatever it nests: words that follow a quoted block are given up rather than risk reading the
+ * quoted message as theirs.
+ */
+export function emailAuthoredText(email: ReceivedEmail): string {
+  if (email.text?.trim()) return email.text.replace(/\r\n/g, '\n').trim();
+  const html = email.html ?? '';
+  const at = html.search(QUOTE_OPENER);
+  return emailText({ ...email, html: at < 0 ? html : html.slice(0, at) });
+}
+
+/**
+ * The HTML with each quoted block that closes cut out alone, wrapper or blockquote, so what a
+ * sender wrote outside it stays. A quote left open is cut from its opener to the end.
+ */
+function withoutQuotedBlocks(html: string): string {
+  const opener = new RegExp(QUOTE_OPENER.source, 'i');
+  for (let found = html.match(opener); found?.index !== undefined; found = html.match(opener)) {
+    const start = found.index;
+    // Outlook's header and its append marker sit beside the history they introduce, not around it:
+    // everything after one is the quoted message.
+    if (/divRplyFwdMsg|appendonsend/i.test(/^<[^>]*>/.exec(html.slice(start))?.[0] ?? '')) {
+      html = html.slice(0, start);
+      continue;
+    }
+    const tag = /^<([a-z][a-z0-9]*)/i.exec(html.slice(start))?.[1]?.toLowerCase() ?? '';
+    let depth = 0;
+    let end = html.length;
+    for (const m of html.slice(start).matchAll(new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi'))) {
+      depth += m[1] ? -1 : 1;
+      if (depth === 0) {
+        end = start + m.index! + m[0].length;
+        break;
+      }
+    }
+    html = html.slice(0, start) + html.slice(end);
+  }
+  return html;
+}
+
+/**
+ * The texts an exact stop is looked for in, best first: the authored text (the same quote boundary as
+ * for consent), then the text with each closed quoted block cut out alone, so a STOP written below a
+ * quoted message is still found and the quoted message's own words never read as one. A stop read
+ * wrongly costs one message; one hidden under a quote keeps sending to someone who asked us not to.
+ */
+export function emailStopTexts(email: ReceivedEmail): string[] {
+  const authored = emailAuthoredText(email);
+  if (email.text?.trim()) return [authored];
+  return [authored, emailText({ ...email, html: withoutQuotedBlocks(email.html ?? '') })];
+}
+
 /** An email's words: its text part, or its HTML with the markup taken off. */
 export function emailText(email: ReceivedEmail): string {
   if (email.text?.trim()) return email.text.replace(/\r\n/g, '\n').trim();
@@ -548,6 +629,8 @@ export async function receiveEmail(
       ...(keyed ? { joins: keyed.partyId } : {}),
     });
     const body = emailText(email);
+    const stopTexts = emailStopTexts(email);
+    const stopBody = stopTexts.find((text) => detectOptOut(ownWords(text))) ?? stopTexts[0]!;
     const { media, skipped } = emailMedia(email);
     const turn = await recordInboundTurn(scope, {
       from,
@@ -581,7 +664,12 @@ export async function receiveEmail(
       eventKey: `email:${email.id}`,
     });
     const optOut = await recordOptOutIfAsked(scope, {
-      text: turnWords({ channel: 'email', subject: email.subject, body }),
+      // A plain STOP reply carries a subject and often the quoted message, so the sender's own words
+      // are read alone first (rule O2); any other wording is read with the subject, as before.
+      text: detectOptOut(ownWords(stopBody))
+        ? ownWords(stopBody)
+        : turnWords({ channel: 'email', subject: email.subject, body: stopBody }),
+      ownText: emailAuthoredText(email),
       from,
       channel: 'email',
       turnId: turn.turnId,

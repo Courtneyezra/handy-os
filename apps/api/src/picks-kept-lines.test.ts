@@ -35,6 +35,7 @@ import {
   tidyJobPost,
   vetHandyman,
 } from '@handy-os/orchestration';
+import { addIdentifier } from '@handy-os/identity';
 import { judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
 import {
   addDays,
@@ -46,7 +47,7 @@ import {
   ukDay,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
-import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
+import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
@@ -520,3 +521,61 @@ it('keeps the day she is paying for when the room kept between jobs is raised be
   });
   await between(45);
 }, 120_000);
+
+// The unticked marketing box rides Handy's price booking too (rule O6): consent is recorded for the
+// customer who ticked it and for nobody who did not.
+it.each([
+  [true, 1],
+  [undefined, 0],
+] as const)(
+  'with the box ticked as %s on Handy’s price, records %i marketing consents',
+  async (ticked, n) => {
+    const sam = await vettedSam();
+    // A customer of their own with a phone and no STOP: the seeded one holds a STOP, which keeps a tick out.
+    const customer = await seedFixtureCustomer(t.db, business);
+    await withBusiness(t.db, business, (scope) =>
+      addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: `+4477009009${ticked ? '61' : '62'}` },
+        source: 'test',
+        by: BY,
+      }),
+    );
+    const { fixture, bookInstant, pay } = await sold(sam, { customer });
+    // Every live marketing consent of the business, with the person whose address holds it.
+    const consents = () =>
+      t.admin<{ id: string; party_id: string; channel: string }>(
+        `select c.id, i.party_id, c.channel from consents c
+           join party_identifiers i on i.business_id = c.business_id and i.id = c.party_identifier_id
+          where c.business_id = $1 and c.kind = 'consent' and c.scope = 'marketing' and c.lifted_at is null`,
+        [business.businessId],
+      );
+    const [job] = await t.admin<{ customer: string }>(
+      `select customer_party_id as customer from jobs where business_id = $1 and id = $2`,
+      [business.businessId, fixture.jobId],
+    );
+    const known = new Set((await consents()).map((c) => c.id));
+    const pressed = await bookInstant({
+      day: addDays(ukDay(NOW), 3),
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+      ...(ticked ? { marketingConsent: true } : {}),
+    });
+    expect(pressed.status).toBe(200);
+    expect((await pay(QuoteCheckoutStarted.parse(await pressed.json()).payUrl)).status).toBe(200);
+    // The booking itself went through, and the consent is the paying customer's own, on the web form.
+    expect(
+      await t.admin(`select status from bookings where business_id = $1 and job_id = $2`, [
+        business.businessId,
+        fixture.jobId,
+      ]),
+    ).toEqual([{ status: 'confirmed' }]);
+    // Only the ticked box adds a consent, and it is the paying customer's own, from the web form: no
+    // other person in the business gains one.
+    const added = (await consents()).filter((c) => !known.has(c.id));
+    expect(added).toEqual(
+      n === 1 ? [{ id: expect.any(String), party_id: job!.customer, channel: 'form' }] : [],
+    );
+  },
+  120_000,
+);

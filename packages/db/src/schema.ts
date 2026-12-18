@@ -493,6 +493,13 @@ export const landlords = pgTable(
     confirmHash: text('confirm_hash'),
     confirmExpiresAt: at('confirm_expires_at'),
     /**
+     * The sign-up form's marketing box was ticked beside this typed number, and waits: it becomes
+     * marketing consent only when the WhatsApp code arrives from that very identifier, and not if the
+     * person sent a STOP after `marketingConsentAskedAt`.
+     */
+    marketingConsentIdentifierId: uuid('marketing_consent_identifier_id'),
+    marketingConsentAskedAt: at('marketing_consent_asked_at'),
+    /**
      * A confirmed browser's token (sha256), and the link it was confirmed with: the token opens the
      * page only while that is still the live link, so it ends when the link does.
      */
@@ -506,6 +513,11 @@ export const landlords = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('landlords_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    within(
+      'landlords_marketing_identifier_fk',
+      [t.businessId, t.marketingConsentIdentifierId],
+      [partyIdentifiers.businessId, partyIdentifiers.id],
+    ),
     unique('landlords_party_key').on(t.businessId, t.partyId),
     unique('landlords_link_token_key').on(t.businessId, t.linkTokenHash),
     unique('landlords_confirm_key').on(t.businessId, t.confirmHash),

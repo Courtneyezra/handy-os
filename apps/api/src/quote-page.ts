@@ -306,9 +306,12 @@ import {
   namesAnotherGuaranteePeriod,
 } from '@handy-os/quoting';
 import {
+  addressesOfParty,
   landlordOwnJobOf,
   accessTenantOf,
   noteAccessTenant,
+  recordMarketingConsent,
+  stoppedSince,
   recordTenantAtJobHome,
   LandlordRefusedError,
   payerNameOfJob,
@@ -2510,22 +2513,53 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(409, { error: 'wallet_unavailable' satisfies QuoteCheckoutRefusal }, cors);
 
     const now = clock();
-    return pay(token, inWallet, async (scope) =>
-      withTenantAtHome(
-        scope,
-        parsed.data,
-        await startCheckout(
+    return pay(
+      token,
+      inWallet,
+      async (scope) => {
+        const started = await withTenantAtHome(
           scope,
-          token,
           parsed.data,
-          payments.minSessionMinutes,
+          await startCheckout(
+            scope,
+            token,
+            parsed.data,
+            payments.minSessionMinutes,
+            now,
+            choices,
+            payments.name === 'stripe',
+          ),
           now,
-          choices,
-          payments.name === 'stripe',
-        ),
-        now,
-      ),
+        );
+        return started;
+      },
+      parsed.data.marketingConsent === true,
     );
+  }
+
+  /**
+   * The box ticked on the page: consent on the customer's best address, given on the web form. Not
+   * where a payer is named apart from the customer: the payer cannot opt the job's contact in.
+   */
+  async function recordConsentFromPage(
+    scope: BusinessScope,
+    standing: { jobId: string; customerPartyId: string },
+    by: Actor,
+    tickedAt: Date,
+  ): Promise<void> {
+    if (await payerNameOfJob(scope, standing.jobId)) return;
+    const partyId = standing.customerPartyId;
+    // A STOP sent since the box was ticked wins, now and after a later lift of it, and the person's
+    // lock orders the two: the payment's outcome is untouched.
+    if (await stoppedSince(scope, partyId, tickedAt)) return;
+    const [address] = await addressesOfParty(scope, partyId);
+    if (address)
+      await recordMarketingConsent(scope, {
+        identifierId: address.identifierId,
+        partyId,
+        channel: 'form',
+        by,
+      });
   }
 
   /**
@@ -2569,8 +2603,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     start: (
       scope: BusinessScope,
     ) => Promise<Pick<Started, 'standing' | 'checkout' | 'holdExpiresAt' | 'by'> | null>,
+    ticked = false,
   ): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
+    const tickedAt = clock();
     let started;
     try {
       started = await inBusinessOf(token, start);
@@ -2604,6 +2640,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     if (row.payUrl && startedInWallet !== inWallet)
       return json(409, { error: 'payment_in_progress' satisfies QuoteCheckoutRefusal }, cors);
     let clientSecret: string | null = null;
+    // The tick counts once the checkout is accepted: every refusal below answers 409 first, so a
+    // refused attempt keeps no consent.
+    const keepTick = () =>
+      ticked
+        ? inBusinessOf(token, (scope) => recordConsentFromPage(scope, standing, by, tickedAt))
+        : Promise.resolve();
     // A choice this one replaced was closed with it, and the queue withdraws its payment.
     if (!row.payUrl) {
       // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
@@ -2647,6 +2689,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         : null;
       if (!clientSecret)
         return json(409, { error: 'payment_in_progress' satisfies QuoteCheckoutRefusal }, cors);
+      await keepTick();
       const answer: QuoteWalletCheckoutStarted = {
         clientSecret,
         amountPence: row.amountPence,
@@ -2654,6 +2697,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       };
       return json(200, answer, { ...cors, 'cache-control': 'no-store' });
     }
+    await keepTick();
     const answer: QuoteCheckoutStarted = {
       payUrl: row.payUrl!,
       amountPence: row.amountPence,
@@ -2875,22 +2919,28 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const sessionMinutes = payments.minSessionMinutes;
     // The checkout every booking takes: her kept lines, her tier, her answers recorded, the
     // contribution checked; the place is a claim that waits for her payment.
-    return pay(token, inWallet, async (scope) =>
-      withTenantAtHome(
-        scope,
-        read.data,
-        await startCheckout(
+    return pay(
+      token,
+      inWallet,
+      async (scope) => {
+        const started = await withTenantAtHome(
           scope,
-          token,
           read.data,
-          sessionMinutes,
+          await startCheckout(
+            scope,
+            token,
+            read.data,
+            sessionMinutes,
+            now,
+            choices,
+            payments.name === 'stripe',
+            true,
+          ),
           now,
-          choices,
-          payments.name === 'stripe',
-          true,
-        ),
-        now,
-      ),
+        );
+        return started;
+      },
+      read.data.marketingConsent === true,
     );
   }
 
@@ -2912,6 +2962,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       const lock = await loadPriceLock(scope, standing.version.id, now);
       return {
         jobId: standing.jobId,
+        customerPartyId: standing.customerPartyId,
         versionId: standing.version.id,
         isLandlord: landlord.landlord !== undefined,
         ownJob: landlord.landlord?.ownJob === true,
@@ -2957,6 +3008,16 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // Not due: something else holds the job's booking (a checkout of the customer's, a booking that
     // already went through, a home or price that no longer qualifies); it is not this press's charge.
     if (outcome === 'not_due') return json(409, { error: 'not_bookable' }, cors);
+    // Their own job only: on a tenant's repair the contact is the tenant, whom they cannot opt in.
+    if (read.data.marketingConsent && found.ownJob)
+      await inBusinessOf(token, (scope) =>
+        recordConsentFromPage(
+          scope,
+          { jobId: found.jobId, customerPartyId: found.customerPartyId },
+          partyActor(found.customerPartyId),
+          now,
+        ),
+      );
     return view(token, false);
   }
 

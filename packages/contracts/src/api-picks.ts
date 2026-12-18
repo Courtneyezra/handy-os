@@ -324,6 +324,8 @@ export const QuoteBookInstantRequest = z
     /** The gift the customer picked: one of the page's `welcomeGift.options`, by id. */
     gift: z.uuid().optional(),
     wallet: z.literal(true).optional(),
+    /** The customer ticked the unticked box asking for offers and news: see `QuoteCheckoutRequest`. */
+    marketingConsent: z.literal(true).optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {
     message: 'a date and a part of the day, or a tier',

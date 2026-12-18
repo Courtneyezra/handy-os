@@ -79,6 +79,9 @@ export interface ExpressChoice {
   extras: ChoiceExtras;
   /** What the choice saves against the standard price, for "You're saving £x". */
   savingPence: number;
+  /** The unticked box asking for offers and news from the business. */
+  marketingConsent: boolean;
+  setMarketingConsent: (ticked: boolean) => void;
   /** The two hours picked for the arrival window extra, and how to change them. */
   arrivalWindow: ArrivalWindowStart | null;
   setArrivalWindow: (start: ArrivalWindowStart | null) => void;
@@ -173,6 +176,7 @@ export function useExpressChoice({
   const touched = useRef(false);
   const [chosenPaymentOption, setPaymentOption] = useState<PaymentOption>('deposit_then_balance');
   const paymentOption = view.checkout?.paymentOption ?? chosenPaymentOption;
+  const [marketingConsent, setMarketingConsent] = useState(false);
   const [arrivalWindow, setArrivalWindow] = useState<ArrivalWindowStart | null>(null);
 
   // The welcome gift stays on the visit while the jobs kept come to its floor; below it, it waits.
@@ -408,7 +412,14 @@ export function useExpressChoice({
       : 0);
   const parts: PriceParts = { ...unstepped, stepPence };
   const rows = priceRows(parts, shownChoice);
-  const extras: ChoiceExtras = { paymentOption, declined, gift: activeGift, options, arrivalWindow };
+  const extras: ChoiceExtras = {
+    paymentOption,
+    declined,
+    gift: activeGift,
+    options,
+    arrivalWindow,
+    marketingConsent,
+  };
   const windowOwed = options.includes('arrival_window') && windowFor(choice, extras) === null;
 
   const blocker: ExpressChoice['blocker'] =
@@ -466,6 +477,8 @@ export function useExpressChoice({
     parts,
     linePrices: pricing || failed ? null : linePrices,
     extras,
+    marketingConsent,
+    setMarketingConsent,
     arrivalWindow,
     setArrivalWindow,
     activeGift,

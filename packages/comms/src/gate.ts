@@ -886,7 +886,7 @@ async function decide(
     );
   if (
     purpose === 'marketing' &&
-    (await marketingNeedsConsent(scope)) &&
+    (entry.requiresMarketingConsent || (await marketingNeedsConsent(scope))) &&
     !(await hasMarketingConsent(scope, message.toPartyId))
   )
     return refuse(
@@ -1581,6 +1581,7 @@ async function guardedDelivery(
     assertCurrent ||
     plan.inboundSequence !== undefined ||
     plan.fallback ||
+    plan.entry.requiresMarketingConsent ||
     plan.entry.kind === 'agent' ||
     (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
   )
@@ -1632,6 +1633,15 @@ async function mayDeliver(
   return withBusiness(db, context, (scope) => contactMayDeliver(scope, plan, now, channel));
 }
 
+/**
+ * A sender that needs marketing consent is checked again at delivery, after the contact's lock is
+ * taken, in the transaction that also hands the message to the provider: a stop that committed under
+ * that lock holds the message back, and one that waits for it comes after the send.
+ */
+async function consentStillLive(scope: BusinessScope, plan: Plan): Promise<boolean> {
+  return !plan.entry.requiresMarketingConsent || hasMarketingConsent(scope, plan.partyId);
+}
+
 async function contactMayDeliver(
   scope: BusinessScope,
   plan: Plan,
@@ -1667,6 +1677,7 @@ async function contactMayDeliver(
   )
     return false;
   await lockContact(scope, plan.partyId, plan.jobId);
+  if (!(await consentStillLive(scope, plan))) return false;
   if (plan.sender === 'contractor.message' && channel === 'sms') {
     const session = plan.jobId ? await maskedSessionForJob(scope, plan.jobId, now()) : null;
     if (
