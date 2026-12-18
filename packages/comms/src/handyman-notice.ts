@@ -455,6 +455,28 @@ async function hasCustomerMedia(scope: BusinessScope, jobId: string) {
 }
 
 /**
+ * Whether a notice of changed work is still waiting for its own acceptance's pay result: identifiable
+ * (never an older option notice no acceptance can be matched to), not yet recorded, and not one Ben already
+ * closed. A notice that ran out of tries before its hold was raised is looked at again by this, never one
+ * that is settled (a provider failure is no business of pay) or already sent.
+ */
+export async function payNoticeAwaitsRecord(
+  scope: BusinessScope,
+  notice: { jobId: string; contractorPartyId: string; subjectId: string; idempotencyKey: string },
+  now: Date,
+): Promise<boolean> {
+  if (
+    await closedMessageUnsent(scope, {
+      key: notice.idempotencyKey,
+      refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved`,
+    })
+  )
+    return false;
+  const state = await payChangeState(scope, notice, now);
+  return state === 'pending' || state === 'unresolved';
+}
+
+/**
  * Tell the handyman. The read happens first; the send is the gate's own transaction, so this is
  * never nested inside a caller's `withBusiness`. A refusal or a missing job does not throw.
  */

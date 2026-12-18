@@ -136,6 +136,16 @@ const legacyLead = (jobId: string, partyId: string) =>
     });
   });
 
+/** Hold or release the job's lead with no event: the state an older build left, with no row written for what followed. */
+const setLeadReleased = async (jobId: string, releasedAt: string | null) => {
+  await client.exec('ALTER TABLE assignments DISABLE TRIGGER require_event');
+  await client.query(
+    `update assignments set released_at = $2::timestamptz, released_reason = case when $2::timestamptz is null then null else 'reassigned' end where job_id = $1 and role = 'lead'`,
+    [jobId, releasedAt],
+  );
+  await client.exec('ALTER TABLE assignments ENABLE TRIGGER require_event');
+};
+
 /** The version's own pay rule changed after he agreed: its snapshot of his share. */
 const changeShare = async (versionId: string, percent: number) => {
   // A direct write, as the quote's own writer would not change an approved version's share.
@@ -1430,6 +1440,49 @@ describe('what an accepted change did to his pay when it wrote no row', () => {
     // An option notice from before purchases had an identity: no acceptance matches it, a row on its
     // version proves nothing, so it is held for Ben.
     expect(await first((scope) => payChangeState(scope, noticeOf(randomUUID()), NOW))).toBe('legacy');
+  });
+});
+
+describe('a lead with no row who held the job through two accepted changes (HAO-1274: recover proven changes)', () => {
+  it('tells each change over the figure before it, without inserting a row ahead of his current one', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await withOptionLine(versionId, 'key_collection', 90);
+    await paidCheckout(jobId, versionId, { opening: { abandonedFirst: false } });
+    // Placed by an older build after payment: no row, and the two extras below are accepted while he holds it.
+    await legacyLead(jobId, joel());
+    const accept = async (baseVersionId: string, lineKey: string) => {
+      const offered = await approveOrEditQuote(db, seeded.first, {
+        versionId: baseVersionId,
+        byPartyId: joel(),
+        kind: 'extra_work',
+        edit: {
+          lines: [{ lineKey, add: { title: `Work ${lineKey}`, category: 'general_fixing', minutes: 30 } }],
+        },
+      });
+      // A lead released across the acceptance: the new build writes no row, as the older build did.
+      await setLeadReleased(jobId, '2026-10-12T10:00:30Z');
+      await acceptOfferedQuote(db, seeded.first, {
+        versionId: offered.versionId,
+        byPartyId: seeded.first.parties.customer,
+      });
+      await setLeadReleased(jobId, null);
+      return offered.versionId;
+    };
+    const b = await accept(versionId, 'extra-b');
+    const c = await accept(b, 'extra-c');
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toBeNull();
+
+    await first((scope) => backfillAgreedPay(scope, NOW));
+    const current = await first((scope) => liveAgreedPayOf(scope, jobId));
+    expect(current).toMatchObject({ basis: 'backfilled', revision: 1, quoteVersionId: c });
+    const changeOf = (subjectId: string) =>
+      first((scope) => recordedPayChange(scope, { jobId, contractorPartyId: joel(), subjectId }));
+    expect([await changeOf(b), await changeOf(c)]).toEqual([2_300, 2_300]);
+    expect(current!.totalPence).toBe(17_100);
+    // Said again: nothing new, and the current row is where it was.
+    await first((scope) => backfillAgreedPay(scope, NOW));
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toMatchObject({ revision: 1 });
+    expect(await changeOf(versionId)).toBeNull();
   });
 });
 

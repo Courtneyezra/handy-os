@@ -809,6 +809,48 @@ export async function flagPayDifferingFromAgreed(
   return true;
 }
 
+/** What the customer accepted on a job after an event, oldest first: a checkout paid, extra work accepted, options added after booking. */
+async function acceptancesOf(scope: BusinessScope, jobId: string, afterSeq: number) {
+  const checkoutIds = await scope.tx
+    .select({ id: checkouts.id })
+    .from(checkouts)
+    .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.jobId, jobId)));
+  return scope.tx
+    .select({ seq: events.seq, type: events.type, subjectId: events.subjectId, key: events.idempotencyKey })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        gt(events.seq, afterSeq),
+        or(
+          and(
+            eq(events.jobId, jobId),
+            or(
+              // The customer accepting offered extra work; a desk approval is `quote.version_approved:`.
+              and(
+                eq(events.type, 'quote.version_approved'),
+                like(events.idempotencyKey, 'quote.version_accepted:%'),
+              ),
+              // Options added after booking carry their option list in the key; one chosen as a checkout opens does not.
+              and(
+                eq(events.type, 'quote.service_options_chosen'),
+                like(events.idempotencyKey, 'quote.service_options_chosen:%:%'),
+              ),
+            ),
+          ),
+          and(
+            eq(events.type, 'checkout.paid'),
+            inArray(
+              events.subjectId,
+              checkoutIds.length ? checkoutIds.map((checkout) => checkout.id) : [crypto.randomUUID()],
+            ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(events.seq));
+}
+
 /**
  * A live lead's row, brought up to what the customer accepted after his newest row was agreed and an
  * older build wrote no row for: a checkout paid, extra work accepted, or options added after booking.
@@ -848,94 +890,9 @@ export async function reconcileAgreedPay(
     by: input.by,
     at: input.at,
   };
-  if (!held) return agreePay(scope, base);
-  // Acceptances are counted from his first row: a later row written by a newer build for a different
-  // acceptance must not hide one an older build accepted before it.
-  const [firstRow] = await scope.tx
-    .select()
-    .from(agreedPay)
-    .where(and(eq(agreedPay.businessId, scope.businessId), eq(agreedPay.assignmentId, lead.id)))
-    .orderBy(asc(agreedPay.revision))
-    .limit(1);
-  const [recorded] = await scope.tx
-    .select({ seq: events.seq })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'pay.agreed'),
-        eq(events.subjectId, firstRow!.id),
-      ),
-    );
-  const checkoutIds = await scope.tx
-    .select({ id: checkouts.id })
-    .from(checkouts)
-    .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.jobId, input.jobId)));
-  const acceptedAll = await scope.tx
-    .select({ seq: events.seq, type: events.type, subjectId: events.subjectId, key: events.idempotencyKey })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        gt(events.seq, recorded?.seq ?? 0),
-        or(
-          and(
-            eq(events.jobId, input.jobId),
-            or(
-              // The customer accepting offered extra work; a desk approval is `quote.version_approved:`.
-              and(
-                eq(events.type, 'quote.version_approved'),
-                like(events.idempotencyKey, 'quote.version_accepted:%'),
-              ),
-              // Options added after booking carry their option list in the key; one chosen as a checkout opens does not.
-              and(
-                eq(events.type, 'quote.service_options_chosen'),
-                like(events.idempotencyKey, 'quote.service_options_chosen:%:%'),
-              ),
-            ),
-          ),
-          and(
-            eq(events.type, 'checkout.paid'),
-            inArray(
-              events.subjectId,
-              checkoutIds.length ? checkoutIds.map((checkout) => checkout.id) : [crypto.randomUUID()],
-            ),
-          ),
-        ),
-      ),
-    )
-    .orderBy(asc(events.seq));
-  // The newest acceptance is what his pay must end up as. When a row already answers it (a newer
-  // build's writer, or an earlier pass), the older ones are superseded and nothing is repriced.
-  // Options bought after booking all name the version, so each purchase is its own cause, the one the live
-  // write and the notice name (`optionPurchaseCause`, from the same record key): one purchase answered never
-  // marks another on the same version answered. Older notices that name a random id are not matched.
   const causeOf = (event: { type: string; subjectId: string; key: string }) =>
     event.type === 'quote.service_options_chosen' ? uuidOfKey(event.key) : event.subjectId;
-  const upTo = input.before ? acceptedAll.findIndex((event) => causeOf(event) === input.before) : -1;
-  const accepted = upTo < 0 ? acceptedAll : acceptedAll.slice(0, upTo);
-  const answered = new Set(
-    (
-      await scope.tx
-        .select({ cause: sql<string>`${events.payload}->>'causeId'` })
-        .from(events)
-        .where(
-          and(
-            eq(events.businessId, scope.businessId),
-            inArray(events.type, ['pay.agreed', 'pay.acceptance_settled']),
-            eq(events.jobId, input.jobId),
-            sql`${events.payload}->>'assignmentId' = ${lead.id}`,
-          ),
-        )
-    ).map((row) => row.cause),
-  );
-  // Only what follows the newest acceptance a row answers is written: an older one is never appended after a newer row.
-  const lastAnswered = accepted.findLastIndex((event) => answered.has(causeOf(event)));
-  const pending = accepted.slice(lastAnswered + 1);
-  // An acceptance an older build took before a row that already stands keeps its own change: worked out from
-  // its own version less what stood before it, and recorded beside the rows, never as a row ahead of them.
-  // What the record cannot prove (a version several add-ons changed) is left unrecorded.
-  type Accepted = (typeof accepted)[number];
+  type Accepted = Awaited<ReturnType<typeof acceptancesOf>>[number];
   // An acceptance is worked out with the options bought on its version up to it and none bought later: two
   // purchases on one version are each their own change.
   // Purchases anywhere on the job bound the replay: an option an acceptance copied without buying, bought
@@ -960,6 +917,92 @@ export async function reconcileAgreedPay(
     const worked = await workOutAgreement(scope, await inputOf(event));
     return worked ? totalOf(worked.pay) : null;
   };
+  const upToOf = (all: Accepted[]) => {
+    const upTo = input.before ? all.findIndex((event) => causeOf(event) === input.before) : -1;
+    return upTo < 0 ? all : all.slice(0, upTo);
+  };
+  // A lead with no row yet is agreed on today's figure. The changes the customer accepted while he held the
+  // job are each told as their own change when the records prove what stood before them (the acceptance
+  // before it, worked out the same way); the first acceptance of the job has no such predecessor and an
+  // earlier row is never inserted: his current pay is not touched.
+  const recoverTenureChanges = async (written: AgreedPayWritten | null) => {
+    if (!written) return;
+    const [made] = await scope.tx
+      .select({ seq: events.seq })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.type, 'assignment.made'),
+          eq(events.subjectId, lead.id),
+        ),
+      );
+    if (!made) return;
+    const chain = upToOf(await acceptancesOf(scope, input.jobId, 0));
+    for (const [i, event] of chain.entries()) {
+      if (i === 0 || event.seq < made.seq) continue;
+      const own = await figureOf(event);
+      const before = await figureOf(chain[i - 1]!);
+      if (own === null || before === null) continue;
+      await recordAcceptanceSettled(scope, {
+        ...base,
+        causeId: causeOf(event),
+        outcome: 'recovered',
+        changePence: own - before,
+      });
+    }
+  };
+  if (!held) {
+    const first = await agreePay(scope, base);
+    await recoverTenureChanges(first);
+    return first;
+  }
+  // Acceptances are counted from his first row: a later row written by a newer build for a different
+  // acceptance must not hide one an older build accepted before it.
+  const [firstRow] = await scope.tx
+    .select()
+    .from(agreedPay)
+    .where(and(eq(agreedPay.businessId, scope.businessId), eq(agreedPay.assignmentId, lead.id)))
+    .orderBy(asc(agreedPay.revision))
+    .limit(1);
+  const [recorded] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'pay.agreed'),
+        eq(events.subjectId, firstRow!.id),
+      ),
+    );
+  const acceptedAll = await acceptancesOf(scope, input.jobId, recorded?.seq ?? 0);
+  // The newest acceptance is what his pay must end up as. When a row already answers it (a newer
+  // build's writer, or an earlier pass), the older ones are superseded and nothing is repriced.
+  // Options bought after booking all name the version, so each purchase is its own cause, the one the live
+  // write and the notice name (`optionPurchaseCause`, from the same record key): one purchase answered never
+  // marks another on the same version answered. Older notices that name a random id are not matched.
+  const accepted = upToOf(acceptedAll);
+  const answered = new Set(
+    (
+      await scope.tx
+        .select({ cause: sql<string>`${events.payload}->>'causeId'` })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            inArray(events.type, ['pay.agreed', 'pay.acceptance_settled']),
+            eq(events.jobId, input.jobId),
+            sql`${events.payload}->>'assignmentId' = ${lead.id}`,
+          ),
+        )
+    ).map((row) => row.cause),
+  );
+  // Only what follows the newest acceptance a row answers is written: an older one is never appended after a newer row.
+  const lastAnswered = accepted.findLastIndex((event) => answered.has(causeOf(event)));
+  const pending = accepted.slice(lastAnswered + 1);
+  // An acceptance an older build took before a row that already stands keeps its own change: worked out from
+  // its own version less what stood before it, and recorded beside the rows, never as a row ahead of them.
+  // What the record cannot prove (a version several add-ons changed) is left unrecorded.
   for (const [i, event] of accepted.slice(0, Math.max(lastAnswered, 0)).entries()) {
     if (answered.has(causeOf(event))) continue;
     const own = await figureOf(event);
