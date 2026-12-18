@@ -234,8 +234,12 @@ function rulesOut(said: string, home: LetHome): boolean {
   });
 }
 
-/** Words that end one address and start another ("Test Road, not Sample Close"), so never sit inside a name. */
-const REJECTION_WORDS = new Set(['not', 'isnt', 'instead', 'than', 'but', 'and']);
+/**
+ * Words that end one address and start another ("Test Road, not Sample Close"): a name never spans them.
+ * "and" is not here, since it sits inside names ("Crown and Anchor Road"); a street type word before it
+ * ends the name instead ("Test Road and Sample Close").
+ */
+const REJECTION_WORDS = new Set(['not', 'isnt', 'instead', 'than', 'but']);
 
 /** Words that lead into an address without being part of its name ("sorry, it is Main Road"). */
 const LEAD_IN = new Set([
@@ -268,6 +272,9 @@ function addressStreetsIn(words: readonly string[]): string[][] {
       while (name.length > 1 && LEAD_IN.has(name[0]!)) name.shift();
       // "17 The Old London Road" is a numbered street; "at the front drive" is a part of the job.
       if (name.length > 1 && DETERMINERS.has(name[0]!) && NUMBER.test(words[at - length - 1]!)) name.shift();
+      // A street type before "and" ends one street and starts another ("Test Road and Sample Close").
+      const joined = name.indexOf('and');
+      if (joined > 0 && name.slice(0, joined).some((part) => STREET_TYPES.has(part))) return [];
       if (
         name.some(
           (part) =>

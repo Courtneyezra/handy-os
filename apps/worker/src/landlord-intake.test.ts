@@ -1051,6 +1051,17 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
   });
 
+  // Intent: "and" inside a numbered street name keeps it whole, so its end is not another saved street.
+  // Catches: dropping any name with "and" in it, which leaves the saved "Anchor Road" matching as a suffix.
+  it('is not placed at 17 Anchor Road when the words give 17 Crown and Anchor Road', async () => {
+    const phone = '+447700900689';
+    await aLandlord(first, phone, '17 Anchor Road, Beeston, NG9 2AB', 'Sam');
+
+    const said = await writesIn(phone, 'The fence is down at 17 Crown and Anchor Road', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
   // Intent: a clear numbered street of three name words contradicts a saved home's postcode.
   // Catches: reading at most two name words, which ignores the street and trusts the postcode.
   it('is not placed at the home whose postcode is given with a three-word street that is none of theirs', async () => {
