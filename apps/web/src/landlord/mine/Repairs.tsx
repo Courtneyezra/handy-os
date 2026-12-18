@@ -15,15 +15,7 @@ import { whatsappLink } from '../../quote/format';
 import { Empty, Failed, Loading } from '../../ui/states';
 import { Address } from './Address';
 import { money } from './money';
-import {
-  bookedWords,
-  firstName,
-  instantDate,
-  paidWords,
-  STATE_CHIP,
-  STEP_WORDS,
-  tenantDaysWords,
-} from './words';
+import { bookedWords, firstName, instantDate, chipOf, paidWords, STEP_WORDS, tenantDaysWords } from './words';
 
 export const HOME_PATH = '/my-homes';
 export const REPAIRS_PATH = `${HOME_PATH}/repairs`;
@@ -108,6 +100,17 @@ function Content({ repair, whatsapp }: { repair: MyRepair; whatsapp: string | nu
         <AskHandy repair={repair} whatsapp={whatsapp} />
       </>
     );
+  if (repair.signOff !== 'none')
+    return (
+      <>
+        <p>
+          {repair.signOff === 'checking'
+            ? 'You confirmed it. Handy is checking it.'
+            : 'You asked Handy to look at it.'}
+        </p>
+        <AskHandy repair={repair} whatsapp={whatsapp} />
+      </>
+    );
   if (repair.toConfirm)
     return (
       <>
@@ -153,12 +156,25 @@ function Content({ repair, whatsapp }: { repair: MyRepair; whatsapp: string | nu
           The photos and {money(repair.invoicePence)} invoice are kept with {repair.address.split(',')[0]}.
         </p>
       )}
+      {repair.owedPence > 0 && (
+        <>
+          <p className="hs-mine-big">{money(repair.owedPence)} to pay</p>
+          {repair.payUrl ? (
+            <a className="hs-btn hs-btn-hy hs-mine-action" href={repair.payUrl}>
+              Pay {money(repair.owedPence)}
+            </a>
+          ) : (
+            <p className="hs-mine-sub">Your bill is being prepared. The pay link comes here.</p>
+          )}
+        </>
+      )}
+      {repair.invoicePence !== null && repair.owedPence === 0 && <p>Paid</p>}
     </>
   );
 }
 
 function RepairCard({ repair, whatsapp }: { repair: MyRepair; whatsapp: string | null }) {
-  const chip = STATE_CHIP[repair.state];
+  const chip = chipOf(repair);
   return (
     <Card className="hs-stack">
       <p>
@@ -174,19 +190,25 @@ function RepairCard({ repair, whatsapp }: { repair: MyRepair; whatsapp: string |
 
 /** One line of a repair: what it is, where, where it stands, and the price when it waits for a yes. */
 export function RepairRow({ repair }: { repair: MyRepair }) {
-  const chip = STATE_CHIP[repair.state];
+  const chip = chipOf(repair);
   const line =
-    repair.state === 'booked' && repair.booking?.day
+    repair.state === 'booked' && repair.signOff === 'none' && repair.booking?.day
       ? `Booked for ${visitDayWords(repair.booking.day)}`
-      : repair.toConfirm
-        ? 'Finished, waiting for you to confirm'
-        : repair.state === 'done' && repair.finishedAt
-          ? `Finished ${instantDate(repair.finishedAt)}`
-          : repair.state === 'with_handy'
-            ? `Reported ${instantDate(repair.reportedAt)}`
-            : repair.tenant
-              ? `${firstName(repair.tenant.name)} reported this`
-              : 'Waiting for your yes';
+      : repair.signOff === 'checking'
+        ? 'You confirmed it, Handy is checking it'
+        : repair.signOff === 'asked'
+          ? 'You asked Handy to look at it'
+          : repair.toConfirm
+            ? 'Finished, waiting for you to confirm'
+            : repair.state === 'done' && repair.invoicePence !== null && repair.owedPence > 0
+              ? `${money(repair.owedPence)} to pay`
+              : repair.state === 'done' && repair.finishedAt
+                ? `Finished ${instantDate(repair.finishedAt)}`
+                : repair.state === 'with_handy'
+                  ? `Reported ${instantDate(repair.reportedAt)}`
+                  : repair.tenant
+                    ? `${firstName(repair.tenant.name)} reported this`
+                    : 'Waiting for your yes';
   return (
     <Card className="hs-mine-pressable hs-mine-rowcard">
       <span className="hs-mine-rowtext">

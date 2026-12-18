@@ -2908,6 +2908,8 @@ export const QuotePageView = z.object({
   completion: z
     .object({
       customerSigned: z.boolean(),
+      /** The customer's answer, once given; a dispute is `not_happy`. */
+      verdict: z.enum(['happy', 'not_happy']).nullable().optional(),
       status: z.enum(['awaiting_customer', 'passed', 'failed']),
     })
     .optional(),
