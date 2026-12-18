@@ -939,7 +939,7 @@ export async function reconcileAgreedPay(
   // job are each told as their own change when the records prove what stood before them (the acceptance
   // before it, worked out the same way); the first acceptance of the job has no such predecessor and an
   // earlier row is never inserted: his current pay is not touched.
-  const recoverTenureChanges = async () => {
+  const madeSeqOf = async () => {
     const [made] = await scope.tx
       .select({ seq: events.seq })
       .from(events)
@@ -950,10 +950,14 @@ export async function reconcileAgreedPay(
           eq(events.subjectId, lead.id),
         ),
       );
-    if (!made) return;
+    return made?.seq ?? null;
+  };
+  const recoverTenureChanges = async () => {
+    const madeSeq = await madeSeqOf();
+    if (madeSeq === null) return;
     const chain = upToOf(await acceptancesOf(scope, input.jobId, 0));
     for (const [i, event] of chain.entries()) {
-      if (i === 0 || event.seq < made.seq) continue;
+      if (i === 0 || event.seq < madeSeq) continue;
       if (await acceptanceAnswered(scope, lead.id, causeOf(event))) continue;
       const own = await figureOf(event);
       const before = await figureOf(chain[i - 1]!);
@@ -973,6 +977,7 @@ export async function reconcileAgreedPay(
     }
     const chain = input.onAccepted ? await acceptancesOf(scope, input.jobId, 0) : [];
     const newest = chain.at(-1);
+    // An acceptance from before this assignment began belongs to an earlier tenure and is not told to him.
     // The first row answers the newest acceptance once, with its own change over the acceptance before it;
     // when that predecessor is not provable the row names no acceptance, and its notice is held, never read
     // as the whole figure.
@@ -980,7 +985,10 @@ export async function reconcileAgreedPay(
     const first = await agreePay(scope, {
       ...base,
       ...(newest ? await inputOf(newest) : {}),
-      ...(newest && newest.type !== 'checkout.paid' && previous !== null
+      ...(newest &&
+      newest.type !== 'checkout.paid' &&
+      previous !== null &&
+      newest.seq >= ((await madeSeqOf()) ?? 0)
         ? { causeId: causeOf(newest), baselinePence: previous }
         : {}),
     });
