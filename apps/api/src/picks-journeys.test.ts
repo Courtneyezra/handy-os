@@ -1246,7 +1246,14 @@ describe('the offer’s gift under customer picks', () => {
     const reclaimedAt = new Date();
     let other: string | null = null;
     for (const candidate of profiles.filter((profile) => profile.party_id !== handyman)) {
-      if ((await claim(nameOf(candidate.party_id))).status === 200) {
+      // A seeded profile the door never registered by name cannot act through it.
+      let name: string;
+      try {
+        name = nameOf(candidate.party_id);
+      } catch {
+        continue;
+      }
+      if ((await claim(name)).status === 200) {
         other = candidate.party_id;
         break;
       }
