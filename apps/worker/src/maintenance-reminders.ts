@@ -191,7 +191,7 @@ async function currentReminder(
   };
   const resolved = await resolveApprovedTemplate(scope, template, candidate.partyId);
   // Only the founder's approved words may go: a slot that came out otherwise is refused, not mended.
-  if (!resolved || resolved.template.variables['2'] !== reminder.words.trim().replace(/\s+/g, ' '))
+  if (!resolved || resolved.template.variables?.['2'] !== reminder.words.trim().replace(/\s+/g, ' '))
     return null;
   return {
     key,
