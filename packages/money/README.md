@@ -414,7 +414,7 @@ invoice collection and its stricter opt-out rules are owned by
   A checkout is agreed on what it was paid for, and extra work accepted since keeps the options and route band that checkout was paid with: its version without an option an abandoned checkout added
   to it (an option is the checkout's that opened with it, or opened after it), and without what was bought after booking (each such purchase is agreed on its own). Its route band is the
   one it recorded, else the choice the version held when it opened, and a band no event ever recorded is
-  taken from the paid version's own choice, never a later version's, with an `agreed_band_unproven` card for Ben that holds neither completion nor the invoice. An acceptance that
+  taken from the paid version's own choice, never a later version's, with an `agreed_band_unproven` card for Ben, raised whether or not the figures change, that holds neither completion nor the invoice. An acceptance that
   changes no figure records `pay.acceptance_settled` (`no_change`), and an older acceptance found behind a newer row
   records its own change the same way (`recovered`), never as a row ahead of that row; a notice reads these, so a row on
   the same version never stands for an acceptance's result. An option notice queued before purchases had a stable

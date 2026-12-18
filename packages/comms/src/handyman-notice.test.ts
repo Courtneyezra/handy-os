@@ -18,6 +18,7 @@ import {
   isSafeHandymanNotice,
   notifyHandyman,
   payChangeWords,
+  recordedPayChange,
 } from './handyman-notice';
 import { receiveMessage } from './inbound';
 import { resolveException } from '@handy-os/desk';
@@ -187,6 +188,55 @@ describe('notifyHandyman', () => {
         by: TEST,
       }),
     );
+    const before = providers.messaging.sent.length;
+    expect(await notifyHandyman(t.db, seeded.first, notice, { providers, now })).toEqual({
+      outcome: 'skipped',
+      reason: 'pay_handled',
+    });
+    expect(providers.messaging.sent).toHaveLength(before);
+    expect(
+      await t.admin(
+        `select 1 from exceptions where business_id = $1 and public_key = $2 and resolved_at is null`,
+        [seeded.first.businessId, `message_unsent:${notice.idempotencyKey}`],
+      ),
+    ).toEqual([]);
+  });
+
+  it('stops a closed pay hold even when its acceptance has a recorded result by the next attempt', async () => {
+    const { jobId, parties } = seeded.first;
+    const subjectId = randomUUID();
+    const notice = {
+      jobId,
+      contractorPartyId: parties.contractor,
+      kind: 'work_changed' as const,
+      subjectId,
+      idempotencyKey: `handyman.work_changed:${subjectId}`,
+    };
+    await holdHandymanNotice(t.db, seeded.first, notice, 'pay_unresolved', now);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await resolveException(scope, {
+        key: `message_unsent:${notice.idempotencyKey}`,
+        resolution: 'cleared',
+        by: TEST,
+      });
+      const assignmentId = randomUUID();
+      await appendEvent(scope, {
+        type: 'pay.acceptance_settled',
+        actor: TEST,
+        subjectId: assignmentId,
+        payload: {
+          jobId,
+          assignmentId,
+          contractorPartyId: parties.contractor,
+          causeId: subjectId,
+          outcome: 'recovered',
+          changePence: 1_500,
+        },
+        idempotencyKey: `pay.acceptance_settled:${assignmentId}:${subjectId}`,
+        jobId,
+      });
+    });
+    expect(await withBusiness(t.db, seeded.first, (scope) => recordedPayChange(scope, notice))).toBe(1_500);
     const before = providers.messaging.sent.length;
     expect(await notifyHandyman(t.db, seeded.first, notice, { providers, now })).toEqual({
       outcome: 'skipped',
