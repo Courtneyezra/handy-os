@@ -424,6 +424,14 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       taggedAt: new Date('2026-10-07T09:00:00Z'),
     });
     await record('spam_tag.added', spamTagId, { partyId: parties.customer, status: 'untagged' });
+    const scoreDayId = randomUUID();
+    await tx.insert(s.deskScoreDays).values({
+      id: scoreDayId,
+      businessId,
+      day: '2026-10-06',
+      counts: { chats: 1, replies_sent: 2 },
+    });
+    await record('desk_score.recorded', scoreDayId, { day: '2026-10-06' });
 
     const objectiveId = randomUUID();
     await tx.insert(s.objectives).values({
@@ -649,6 +657,14 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { partyId: parties.customer },
       { jobId, partyId: parties.customer },
     );
+    const chatMarkId = randomUUID();
+    await tx.insert(s.deskChatMarks).values({
+      id: chatMarkId,
+      businessId,
+      month: '2026-09',
+      conversationId,
+    });
+    await record('desk_marks.drawn', chatMarkId, { month: '2026-09' });
 
     const turn = async (direction: 'inbound' | 'outbound', body: string) => {
       const id = randomUUID();

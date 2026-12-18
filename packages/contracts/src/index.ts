@@ -15,6 +15,7 @@ export * from './api-ops-ladder';
 export * from './api-ops-money';
 export * from './api-ops-threads';
 export * from './api-eval-scoreboard';
+export * from './api-desk-score';
 export * from './api-knowledge';
 export * from './api-offers';
 export * from './api-handymen';
