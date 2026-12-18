@@ -84,6 +84,13 @@ export {
 } from './customer-context';
 export { depositFor } from './deposit';
 export {
+  CANCELLATION_PERIOD_DAYS,
+  cancellationPeriodEnds,
+  needsEarlyStartYes,
+  type EarlyStartAudience,
+  type EarlyStartWay,
+} from './early-start';
+export {
   checkFlexChoice,
   type FlexChoiceCheck,
   type FlexChoiceRule,

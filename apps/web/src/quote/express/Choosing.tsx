@@ -3,14 +3,8 @@
  * sheet (`ExpressBar.tsx`, `ReviewSheet.tsx`) and by the ready-to-pay sheet (`CheckoutSheet.tsx`).
  * None of them holds a choice or works out a price: each shows the API's and reports a tap.
  */
-import {
-  EARLY_START_REQUEST,
-  FLEXIBLE_DAY_NOTICE_HOURS,
-  type DiarySlot,
-  type QuotePicksView,
-} from '@handy-os/contracts';
+import { FLEXIBLE_DAY_NOTICE_HOURS, type DiarySlot, type QuotePicksView } from '@handy-os/contracts';
 import { ArrowDown, Check, Gift, Lock, ShieldCheck, Tag, Zap } from 'lucide-react';
-import type { Ref } from 'react';
 import { visitLines } from '../eitherOr';
 import { pounds, SLOT_LABELS } from '../format';
 import { dateOf, longDay, tapDay, tierNamed, type Quote, type VisitChoice } from './choice';
@@ -36,56 +30,28 @@ type Choosing = {
   onChoose: (choice: VisitChoice) => void;
 };
 
-export function EarlyStartTick({
-  state,
-  onTick,
-  inputRef,
-}: {
-  state: ExpressChoice;
-  onTick?: (ticked: boolean) => void;
-  inputRef?: Ref<HTMLInputElement>;
-}) {
-  return (
-    <label className="ex-consent">
-      <input
-        ref={inputRef}
-        type="checkbox"
-        checked={state.earlyStart}
-        onChange={(event) => (onTick ?? state.setEarlyStart)(event.target.checked)}
-      />
-      <span>{EARLY_START_REQUEST.wording}</span>
-    </label>
-  );
+/** The soonest Priority visit on offer, or null where there is none. */
+export function soonestPriority(state: ExpressChoice, handyPrice: HandyPrice | null): VisitChoice | null {
+  if (handyPrice) return handyPrice.priorityPence === null ? null : { kind: 'priority_48h' };
+  const firstDay = tierNamed(state.tiers, 'priority')?.days[0];
+  return firstDay ? { kind: 'priority', day: firstDay.day, slot: firstDay.slots[0]! } : null;
 }
 
 /**
- * The Priority row, Handy's or the tier's, with its day where the tier has several and the request
- * to start early once chosen. `askFirst` shows that request before Priority is chosen, where
- * Priority is the only visit there is: ticking it then chooses the soonest Priority visit.
+ * The Priority row, Handy's or the tier's, with its day where the tier has several.
  */
 export function PriorityChoice({
   state,
   handyPrice,
   onChoose,
   off,
-  askFirst = false,
-  tickRef,
 }: Choosing & {
   /** What a tap on the chosen row goes back to. */
   off: VisitChoice;
-  askFirst?: boolean;
-  tickRef?: Ref<HTMLInputElement>;
 }) {
   const { choice, tiers } = state;
   const tier = handyPrice ? null : tierNamed(tiers, 'priority');
-  const firstDay = tier?.days[0];
-  const soonest: VisitChoice | null = handyPrice
-    ? handyPrice.priorityPence === null
-      ? null
-      : { kind: 'priority_48h' }
-    : firstDay
-      ? { kind: 'priority', day: firstDay.day, slot: firstDay.slots[0]! }
-      : null;
+  const soonest = soonestPriority(state, handyPrice);
   if (!soonest) return null;
   const on = choice.kind === soonest.kind;
   return (
@@ -121,39 +87,22 @@ export function PriorityChoice({
           ))}
         </div>
       )}
-      {(on || askFirst) && (
-        <EarlyStartTick
-          state={state}
-          {...(tickRef ? { inputRef: tickRef } : {})}
-          {...(on
-            ? {}
-            : {
-                onTick: (ticked: boolean) => {
-                  // Choosing first: it is a Priority choice that keeps the tick.
-                  onChoose(soonest);
-                  state.setEarlyStart(ticked);
-                },
-              })}
-        />
-      )}
     </>
   );
 }
 
 /**
- * Today on Handy's price, at Priority's price: the part of today chosen, the other part where both
- * are still to be had, and Priority's request to start early, which booking it needs.
+ * Today on Handy's price, at Priority's price: the part of today chosen, and the other part where
+ * both are still to be had.
  */
 export function TodayChoice({
   state,
   handyPrice,
   onChoose,
   off,
-  tickRef,
 }: Choosing & {
   /** What a tap on the chosen row goes back to. */
   off: VisitChoice;
-  tickRef?: Ref<HTMLInputElement>;
 }) {
   const offer = handyPrice?.today;
   if (!offer) return null;
@@ -197,7 +146,6 @@ export function TodayChoice({
           ))}
         </div>
       )}
-      {on && <EarlyStartTick state={state} {...(tickRef ? { inputRef: tickRef } : {})} />}
     </>
   );
 }

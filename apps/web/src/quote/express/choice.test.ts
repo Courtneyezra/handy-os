@@ -225,7 +225,7 @@ describe('what the API is asked to book', () => {
       expect(unsent).not.toHaveProperty('arrivalWindow');
   });
 
-  it('carries Priority’s express request, the gift, the add-ons and the lines left out', () => {
+  it('carries Priority with no early-start flag, the gift, the add-ons and the lines left out', () => {
     expect(
       checkoutRequestFor({ kind: 'priority', day: '2026-10-07', slot: 'am' }, TIERS, {
         paymentOption: 'pay_in_full',
@@ -240,7 +240,6 @@ describe('what the API is asked to book', () => {
       slot: 'am',
       declined: ['door'],
       gift: 'gift-id',
-      startWithinCancellationPeriod: true,
       options: ['photo_report'],
     });
   });

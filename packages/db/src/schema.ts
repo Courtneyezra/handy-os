@@ -159,6 +159,7 @@ import {
   type RoomDraft,
   type WelcomeGiftGrant,
   type ArrivalTold,
+  type EarlyStartHow,
   type SendLine,
   LANDLORD_CHARGE_STATUSES,
   LANDLORD_PLAN_END_REASONS,
@@ -2811,12 +2812,14 @@ export const quotePriceLocks = pgTable(
 
 /**
  * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
- * Priority books it: the version and the words shown, and when she made it.
+ * Priority books it: the version and the words shown, and when she made it. `how` says how it came;
+ * a request kept before that was recorded has none.
  */
 export interface EarlyStartRequest {
   version: number;
   wording: string;
   requestedAt: string;
+  how?: EarlyStartHow;
 }
 
 /**
@@ -2857,7 +2860,8 @@ export const bookings = pgTable(
     releasedReason: text('released_reason', { enum: BOOKING_RELEASE_REASONS }),
     /**
      * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
-     * a Priority booking records it: the version and the words shown, and when. Null for any other.
+     * the customer's yes (or an older page's tick) records it: the version, the words, when and how it
+     * came. Null until she says it.
      */
     earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
     /**
@@ -4068,8 +4072,8 @@ export const jobClaims = pgTable(
     /** The checkout that pays for it; null on a repost after a drop. */
     checkoutId: uuid('checkout_id'),
     /**
-     * Her express request to start inside the cancellation period, made with Priority at checkout and
-     * kept on every place the claim holds or books. Null for any other.
+     * Her express request to start inside the cancellation period, kept on the claim once she says it
+     * (an older page's tick at checkout, else her yes after paying). Null until then.
      */
     earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
     /**

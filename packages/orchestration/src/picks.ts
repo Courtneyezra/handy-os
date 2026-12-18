@@ -64,6 +64,7 @@ import {
   systemActor,
   type Actor,
   type DiarySlot,
+  type EarlyStartHow,
   type FeedPicksView,
   type JobStage,
   type PicksAlertKind,
@@ -986,7 +987,7 @@ export async function startInstantBooking(
     by: Actor;
     minutes?: number;
     holdMinutes?: number;
-    earlyStartRequest?: { version: number; wording: string };
+    earlyStartRequest?: { version: number; wording: string; how?: EarlyStartHow };
     priorityThrough?: string | null;
     /** As on `picksDiary`. */
     anyDay?: boolean;

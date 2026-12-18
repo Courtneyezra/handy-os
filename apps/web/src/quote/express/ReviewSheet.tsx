@@ -19,7 +19,7 @@ import { PrivacyLink } from '../../privacy/PrivacyLink';
 import { pounds } from '../format';
 import { ADDRESS_FORM } from './AddressForm';
 import { choiceLong, dateOf, weekdayOf, type Quote, type VisitChoice } from './choice';
-import { EarlyStartTick, PayRows, PriceReceipt, TrustRow, VisitJobs } from './Choosing';
+import { PayRows, PriceReceipt, TrustRow, VisitJobs } from './Choosing';
 import type { ExpressChoice } from './useExpressChoice';
 
 /** Off the sheet but still laid out: the provider's button mounts before the page can use it. */
@@ -103,8 +103,7 @@ export function ReviewSheet({
   const [tileTop, tileNum] = tileOf(state.choice);
   const { due } = state;
   const full = state.paymentOption === 'pay_in_full';
-  const askEarlyStart = state.choice.kind === 'priority_48h' || state.choice.kind === 'today';
-  const walletReady = walletUsable && !address && !(askEarlyStart && !state.earlyStart);
+  const walletReady = walletUsable && !address;
   return (
     <div
       className="ex-sheet"
@@ -147,8 +146,6 @@ export function ReviewSheet({
             </div>
             <VisitJobs quote={quote} declined={declined} giftLabel={giftLabel} />
           </section>
-
-          {askEarlyStart && <EarlyStartTick state={state} />}
 
           <PriceReceipt state={state} heldUntil={heldUntil} />
 

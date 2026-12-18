@@ -1072,6 +1072,13 @@ export const INSURANCE_WARNING_DAYS = 30;
  *   dropped           he gave it back; a new `open` claim follows, urgent unless handed back in time
  *   cancelled         the payment never came, Ben placed it himself, or the desk cancelled the job
  */
+/**
+ * How a customer's yes to an early start came to us: in a message, at the door, by booking a day
+ * inside the 14, or as the tick of a quote page opened before checkout stopped asking.
+ */
+export const EARLY_START_HOWS = ['message', 'door', 'booked_day', 'older_page'] as const;
+export type EarlyStartHow = (typeof EARLY_START_HOWS)[number];
+
 export const JOB_CLAIM_STATUSES = ['awaiting_payment', 'open', 'claimed', 'dropped', 'cancelled'] as const;
 export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];
 
