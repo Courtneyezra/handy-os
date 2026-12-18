@@ -281,6 +281,7 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
   // (`turn.recorded` or `turn.job_attributed` naming it) and the chat's links. A turn moved to another
   // job afterwards is one more attribution, so it never takes a closed week's touch away.
   const attributionTypes = ['turn.recorded', 'turn.job_attributed'];
+  const turnLinkTypes = [...attributionTypes, 'turn.job_unattributed'];
   const paidTurns = await scope.tx
     .selectDistinct({ turnId: events.subjectId })
     .from(events)
@@ -337,13 +338,13 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
   const chatOfTurn = new Map(chatTurns.map((row) => [row.id, row.conversationId]));
   const attributed = chatTurns.length
     ? await scope.tx
-        .select({ turnId: events.subjectId, jobId: events.jobId, at: events.occurredAt })
+        .select({ turnId: events.subjectId, type: events.type, jobId: events.jobId, at: events.occurredAt })
         .from(events)
         .where(
           and(
             eq(events.businessId, scope.businessId),
-            inArray(events.type, attributionTypes),
-            isNotNull(events.jobId),
+            inArray(events.type, turnLinkTypes),
+            lt(events.occurredAt, window.end),
             inArray(
               events.subjectId,
               chatTurns.map((row) => row.id),
@@ -352,11 +353,14 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
         )
         .orderBy(asc(events.occurredAt), asc(events.seq))
     : [];
-  const attributions = new Map<string, { jobId: string; at: Date }[]>();
+  // Each turn's links as they were made, a removal as a link to no job. Only what was recorded before
+  // the week's end counts, so a link made once it is closed cannot reach back into it.
+  const attributions = new Map<string, { turnId: string; jobId: string | null; at: Date }[]>();
   for (const row of attributed) {
     const chat = chatOfTurn.get(row.turnId);
-    if (chat && row.jobId)
-      attributions.set(chat, [...(attributions.get(chat) ?? []), { jobId: row.jobId, at: row.at }]);
+    if (!chat) continue;
+    const jobId = row.type === 'turn.job_unattributed' ? null : row.jobId;
+    attributions.set(chat, [...(attributions.get(chat) ?? []), { turnId: row.turnId, jobId, at: row.at }]);
   }
   // A conversation is on one job at a time and `conversation.job_linked` records each move, so the
   // job a touch belongs to is the one the chat was on when it happened, however it is linked today.
@@ -372,6 +376,7 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
           and(
             eq(events.businessId, scope.businessId),
             eq(events.type, 'conversation.job_linked'),
+            lt(events.occurredAt, window.end),
             inArray(events.subjectId, conversationIds),
           ),
         )
@@ -380,8 +385,6 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
   const historyOf = new Map<string, { jobId: string; at: Date }[]>();
   for (const row of linked)
     historyOf.set(row.conversationId, [...(historyOf.get(row.conversationId) ?? []), row]);
-  const fileJob = new Map<string, string>();
-  for (const row of fileLinks) if (row.jobId) fileJob.set(row.conversationId, row.jobId);
   const jobAtTime = (conversationId: string, at: Date): string | null => {
     const history = historyOf.get(conversationId);
     const known = history?.filter((row) => row.at.getTime() <= at.getTime()).at(-1);
@@ -389,9 +392,17 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
     // Before the chat's first recorded link (or with none) it was on the job its turns were attributed
     // to, as of the touch, else the earliest they were: a later job's link or a turn moved afterwards
     // takes nothing from the touch's own job.
-    const turned = attributions.get(conversationId);
-    const before = turned?.filter((row) => row.at.getTime() <= at.getTime()).at(-1);
-    return before?.jobId ?? turned?.[0]?.jobId ?? history?.[0]?.jobId ?? fileJob.get(conversationId) ?? null;
+    const turned = attributions.get(conversationId) ?? [];
+    const latestPerTurn = new Map<string, { jobId: string | null; at: Date }>();
+    for (const row of turned) if (row.at.getTime() <= at.getTime()) latestPerTurn.set(row.turnId, row);
+    const standing = [...latestPerTurn.values()]
+      .filter((row) => row.jobId)
+      .sort((a, b) => a.at.getTime() - b.at.getTime())
+      .at(-1);
+    // A turn whose link was removed before the touch leaves it with no job; only a touch that came
+    // before every recorded link falls back to the earliest one.
+    if (latestPerTurn.size) return standing?.jobId ?? null;
+    return turned.find((row) => row.jobId)?.jobId ?? history?.[0]?.jobId ?? null;
   };
 
   const record = await scope.tx

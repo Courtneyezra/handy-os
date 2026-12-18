@@ -310,6 +310,63 @@ describe('the founder’s untouched share, job by job', () => {
     expect(after.untouched.denominator - before.untouched.denominator).toBe(1);
   });
 
+  // The chat's job at a touch comes from the turn's own attribution as it stood then, not from a link or
+  // a case file made later, and a link taken off the turn before the touch leaves it with no job.
+  it('counts a touch by the turn’s attribution before it, and not once that attribution was removed', async () => {
+    const before = await figures();
+    vi.setSystemTime(startPlus(10));
+    const attributed = await job('Fix a gate', { link: false });
+    const removed = await job('Fix a door', { link: false });
+    vi.setSystemTime(startPlus(300));
+    await withBusiness(t.db, seeded.first, (scope) =>
+      appendEvent(scope, {
+        type: 'turn.job_unattributed',
+        actor: TEST,
+        subjectId: removed.turnId,
+        payload: { jobId: removed.jobId },
+        idempotencyKey: `test:unattribute:${removed.turnId}`,
+        jobId: removed.jobId,
+        occurredAt: startPlus(30),
+      }),
+    );
+    for (const each of [attributed, removed]) {
+      await complaintOnChat(each.conversationId, startPlus(60));
+      await invoiceAndPay(each.jobId, startPlus(180));
+    }
+    const after = await figures();
+    expect(touchesOf(after.touched, 'Fix a gate')).toEqual([
+      [{ by: 'card', why: 'complaint', reason: 'complaint' }],
+    ]);
+    expect(titles(after.untouched.jobs)).toContain('Fix a door');
+    expect(after.untouched.denominator - before.untouched.denominator).toBe(2);
+  });
+
+  // Nothing made after the closed week reaches into it: a chat first tied to the paid job once the week
+  // is over has no evidence from the week, so an old card on it is no touch of that job.
+  it('ignores a first link to the paid job made after the week', async () => {
+    const before = await figures();
+    vi.setSystemTime(new Date(week.end.getTime() + 60 * MINUTE));
+    let paidJob: Awaited<ReturnType<typeof job>>;
+    try {
+      paidJob = await job('Fix a fence', { link: false });
+      await withBusiness(t.db, seeded.first, (scope) =>
+        linkConversationJob(scope, {
+          conversationId: paidJob.conversationId,
+          jobId: paidJob.jobId,
+          by: TEST,
+        }),
+      );
+    } finally {
+      vi.setSystemTime(startPlus(300));
+    }
+    await complaintOnChat(paidJob.conversationId, startPlus(60));
+    await invoiceAndPay(paidJob.jobId, startPlus(180));
+    const after = await figures();
+    expect(titles(after.untouched.jobs)).toContain('Fix a fence');
+    expect(titles(after.touched)).not.toContain('Fix a fence');
+    expect(after.untouched.denominator - before.untouched.denominator).toBe(1);
+  });
+
   // An invoice paid upfront and reopened by added work is fully paid only at its last payment.
   it('counts a job at its final payment: touches between prepay and the balance count, and a reopened invoice owing is not counted', async () => {
     const before = await figures();

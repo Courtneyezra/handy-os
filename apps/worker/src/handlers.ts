@@ -312,11 +312,14 @@ export function queueHandlers({
       lineNotice(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
     'call.ring': async (work, now) => {
       // With no voice provider nothing can ring, and ringWaitingCall makes the call a miss.
-      return ringWaitingCall(db, { businessId: work.businessId }, work.payload, {
+      const outcome = await ringWaitingCall(db, { businessId: work.businessId }, work.payload, {
         publicBaseUrl: '',
         ...bridge,
         now: () => now,
       });
+      // A call a newer message or a takeover superseded is ended here (a state change), while the same
+      // word from any other handler means nothing was done.
+      return outcome === 'refused' ? 'superseded' : outcome;
     },
     'home_visit.report': (work, now) => {
       const transport = providers ?? comms?.providers;

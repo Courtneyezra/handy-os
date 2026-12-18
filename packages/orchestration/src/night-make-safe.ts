@@ -470,20 +470,23 @@ export async function runNightTick(
   scope: BusinessScope,
   input: { visitId: string; offeredTo: string },
   now: Date,
-): Promise<'repeated' | 'passed' | 'ended' | 'stale'> {
+): Promise<'repeated' | 'passed' | 'ended' | 'stale' | 'charge_cleared'> {
   const [visit] = await scope.tx
     .select()
     .from(nightVisits)
     .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, input.visitId)))
     .for('update');
   if (!visit || !visit.offerExpiresAt) return 'stale';
-  if (visit.pendingBy && (await holdWhileCharging(scope, visit, now))) return 'stale';
+  // A lapsed charge is cancelled and its hold cleared on the way, a change even if nothing else follows.
+  const held = visit.pendingBy ? await holdWhileCharging(scope, visit, now) : null;
+  if (held) return 'stale';
+  const idle = visit.pendingBy ? 'charge_cleared' : 'stale';
   if (visit.status === 'with_ben' && input.offeredTo === visit.id) {
-    if (now < visit.offerExpiresAt) return 'stale';
+    if (now < visit.offerExpiresAt) return idle;
     await endVisit(scope, visit, now);
     return 'ended';
   }
-  if (visit.status !== 'offered' || visit.offeredTo !== input.offeredTo) return 'stale';
+  if (visit.status !== 'offered' || visit.offeredTo !== input.offeredTo) return idle;
   if (now < visit.offerExpiresAt) {
     const offeredAt = visit.offerExpiresAt.getTime() - (await readNightAcceptMinutes(scope)) * 60_000;
     const round = Math.max(0, Math.floor((now.getTime() - offeredAt) / (REPEAT_MINUTES * 60_000)));

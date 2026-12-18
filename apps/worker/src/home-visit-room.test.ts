@@ -764,14 +764,21 @@ describe('a find on a clip', () => {
         enqueueJob(scope, { type: 'home_visit.finding', payload: { checkId }, dedupeKey, runAt: DAY }, DAY),
       );
       for (let round = 0; round < 10; round++) if (!(await worker.runDue()).done) break;
-      return t.admin(
+      const [job] = await t.admin<{ status: string }>('select status from queue.jobs where dedupe_key = $1', [
+        dedupeKey,
+      ]);
+      const recorded = await t.admin(
         `select 1 from events e join queue.jobs q on e.idempotency_key = 'rule.acted:' || q.id::text
           where q.dedupe_key = $1`,
         [dedupeKey],
       );
+      return { status: job?.status, recorded: recorded.length };
     };
-    expect(await ran(findingId)).toHaveLength(1);
-    expect(await ran(randomUUID())).toEqual([]);
+    expect(await ran(findingId)).toEqual({ status: 'done', recorded: 1 });
+    // No finding, so nothing to do: the job finished, and it recorded no action.
+    expect(await ran(randomUUID())).toEqual({ status: 'done', recorded: 0 });
+    // Neither run asked the pricing model about a regulated find.
+    expect(client.calls).toEqual([]);
     expect(
       await t.admin(
         `select 1 from exceptions e join home_visit_checks c on c.repair_job_id = e.job_id

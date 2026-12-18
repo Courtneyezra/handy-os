@@ -16,7 +16,7 @@ import {
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceProvider, setTestSetting } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { enqueueJob, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -26,6 +26,8 @@ import {
 import { listOpenExceptions, takeThread } from '@handy-os/desk';
 import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
 import { benMissed, ringCallback } from './call-first';
+import { queueHandlers } from './handlers';
+import { createWorker } from './queue';
 
 const BEN = '+441632960811';
 let t: TestDatabase;
@@ -275,5 +277,51 @@ describe('before Ben is rung again', () => {
       (row) => row.key === `call.remind:${booked.exceptionId}`,
     );
     expect(reminders).toHaveLength(what ? 1 : 0);
+  });
+});
+
+describe('what the call.ring clock records as a rule action', () => {
+  // Intent: HAO-1117 review, "the decision record counts what a rule did, not that its callback returned":
+  // a call a takeover superseded is ended, which is an action; one already gone is nothing.
+  const ringRecords = async () =>
+    t.admin<{ payload: unknown }>(
+      `select payload from events where business_id = $1 and type = 'rule.acted' and payload->>'rule' = 'call.ring'`,
+      [business.businessId],
+    );
+  const ring = async (bridgeId: string) => {
+    await withBusiness(t.db, business, (scope) =>
+      enqueueJob(
+        scope,
+        {
+          type: 'call.ring',
+          payload: { bridgeId, via: 'button' },
+          dedupeKey: `call.ring:${bridgeId}`,
+          runAt: at,
+        },
+        at,
+      ),
+    );
+    return createWorker({
+      db: t.db,
+      handlers: queueHandlers({ db: t.db, bridge: deps() }),
+      clock: () => at,
+    }).runDue();
+  };
+
+  it('records the ending of a call a takeover superseded, and nothing for a call that is gone', async () => {
+    const placed = await placeBenCall(
+      t.db,
+      business,
+      { conversationId: business.conversationId, runId: `desk:${randomUUID()}:call_now` },
+      deps(),
+    );
+    if (!placed.ok) throw new Error(placed.reason);
+    await interruptions['a takeover']();
+    expect(await ring(placed.bridgeId)).toMatchObject({ retried: 0, dead: 0 });
+    expect(await status(placed.bridgeId)).toEqual({ status: 'refused', error: 'superseded' });
+    expect(await ringRecords()).toEqual([{ payload: { rule: 'call.ring', skill: expect.any(String) } }]);
+
+    expect(await ring(randomUUID())).toMatchObject({ retried: 0, dead: 0 });
+    expect(await ringRecords()).toHaveLength(1);
   });
 });
