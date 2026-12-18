@@ -401,8 +401,8 @@ describe('no press does nothing', () => {
     expect(api.walletCheckouts[0]).not.toHaveProperty('startWithinCancellationPeriod');
   });
 
-  // Plan (HAO-454): with Priority on evenings alone, the sheet asks for an evening before the tick it cannot yet show.
-  it('where only Priority is free and only in the evening, asks for an evening before the tick, then books it', async () => {
+  // Plan (HAO-454): with Priority on evenings alone, the sheet asks for an evening before paying.
+  it('where only Priority is free and only in the evening, asks for an evening, then books it', async () => {
     const only = sheetView({
       dates: [],
       quote: {
@@ -425,7 +425,6 @@ describe('no press does nothing', () => {
     expect(await within(sheet()).findByText('Choose an evening to book Priority.')).toBeVisible();
     expect(api.walletCheckouts).toEqual([]);
     await user.click(within(sheet()).getByRole('radio', { name: 'Wed 7 Oct · Evening · 6pm to 9pm · +£20' }));
-    await user.click(tick());
     await user.click(footerButton()!);
     await paidScreen();
     expect(api.walletCheckouts).toEqual([
