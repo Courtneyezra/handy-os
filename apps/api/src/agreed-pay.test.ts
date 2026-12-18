@@ -752,9 +752,8 @@ const paidCheckout = async (
         issueInvoice(scope, { jobId, lines: REPAIR_LINES, paymentOption: 'deposit_then_balance', by: BY }),
       )
     ).invoiceId;
-    [{ lines: charged }] = await rows<{ lines: unknown[] }>(`select lines from invoices where id = $1`, [
-      invoiceId,
-    ]);
+    charged = (await rows<{ lines: unknown[] }>(`select lines from invoices where id = $1`, [invoiceId]))[0]!
+      .lines;
     // The paid checkout charged the option it opened with: its line is among the charged lines.
     if (!options.opening.abandonedFirst)
       charged = [
