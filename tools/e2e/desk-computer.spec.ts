@@ -48,7 +48,7 @@ test('Ben works the whole desk from Today: its four views, Settings on the stage
   await expect(page).toHaveURL('/desk/landlords');
   await expect(view('Landlords')).toHaveAttribute('aria-current', 'page');
 
-  // Settings: a sheet over the cards, listing what Ben may open and none of the founder's pages.
+  // Settings: a sheet over the cards, listing what Ben may open (Review included) and none of the founder's other pages.
   await bar.getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(page).toHaveURL('/desk/settings');
   const settings = page.getByRole('region', { name: 'Settings', exact: true });
@@ -57,6 +57,7 @@ test('Ben works the whole desk from Today: its four views, Settings on the stage
     'Calendar and offers',
     'Knowledge base',
     'Erase a person',
+    'Review',
   ]);
   await expect(menu.getByRole('link', { name: 'Calendar and offers' })).toHaveAttribute(
     'aria-current',

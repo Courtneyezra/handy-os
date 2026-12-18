@@ -309,10 +309,14 @@ tracker and the web form:
   [The compliance guide](../../packages/compliance/README.md) owns eligibility, verification and retention rules.
 - **The ops console** adds **Review** (`/desk/review`), **Autonomy** (`/desk/ladder`),
   **Metrics** (`/desk/metrics`), **Evals** (`/desk/evals`) and **Config** (`/desk/config`).
-  They are the founder's alone, listed under The business in the desk's Settings; on a computer a
-  Builder tools row links them to each other.
-  Review opens sampled threads so the founder can record decision verdicts, tags and severity. Autonomy
-  shows recorded levels and decision metrics, with promotion and demotion controls for the founder.
+  Review is open to whoever may decide approvals (Ben's operator included), checked by capability; the
+  rest are the founder's alone. All are listed under The business in the desk's Settings; on a computer
+  a Builder tools row links them to each other.
+  Review opens sampled threads so staff can record decision verdicts, tags and severity, and its
+  when an action is open to pooled promotion (none is today), a "Review more of one action" picker
+  appears and pulls up its unreviewed named-category threads, to reach the 100 reviewed cases it needs. Autonomy
+  shows recorded levels, their source and the count toward promotion, with promotion and demotion
+  controls for the founder.
   See [the desk guide](../../packages/desk/README.md#the-autonomy-ladder-and-bens-review)
   for sampling and promotion rules, and [the lead agent guide](../../packages/agents/README.md#the-lead-agent-wp3)
   for enforcement.

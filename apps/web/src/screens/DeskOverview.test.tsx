@@ -692,8 +692,8 @@ describe('the top bar', () => {
   // Ruling 290: the gear's Settings is the desk's one menu, and the pages outside the desk are the
   // founder's, listed under The business.
   it.each([
-    ['operator', ['Calendar and offers', 'Knowledge base', 'Erase a person'], []],
-    ['admin', ['Knowledge base', 'Erase a person'], ['Settings']],
+    ['operator', ['Calendar and offers', 'Knowledge base', 'Erase a person'], ['Review']],
+    ['admin', ['Knowledge base', 'Erase a person'], ['Settings', 'Review']],
     ['owner', ['Calendar and offers', 'Knowledge base', 'Erase a person'], OUTSIDE],
   ] as const)(
     'opens Settings from the gear, listing only what an %s may open',
