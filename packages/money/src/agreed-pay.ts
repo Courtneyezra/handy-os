@@ -154,9 +154,9 @@ async function newestRow(scope: BusinessScope, assignmentId: string): Promise<Ag
 /**
  * The route band a checkout charged. Its own recorded choice when it kept one; for a checkout opened
  * before that, the choice the version held when it opened (the newest recorded before it: the older
- * writer recorded a choice only when it changed, so none before means none was held). Null when
- * the record cannot say (the version holds a band no event ever recorded): the caller then uses the
- * version's standing choice and tells Ben.
+ * writer recorded a choice only when it changed). Null when the record cannot prove the band: a choice
+ * is recorded only after the checkout opened, or the version holds a band no event ever recorded. The
+ * caller then uses the paid version's own standing choice and tells Ben.
  */
 async function routeBandOf(
   scope: BusinessScope,
@@ -428,13 +428,21 @@ async function workOutAgreement(
       };
     }
   }
+  // Options bought after the acceptance being worked out are left out, but never one the settled checkout
+  // itself was paid for: a later purchase of the same name (after the work dropped it) is a different sale.
+  const paidFor = new Set<string>();
+  if (settledOn && original && input.exceptOptions?.size)
+    for (const line of (await paidSelection(scope, settledOn.id, input.jobId, original, true)).lines) {
+      const option = serviceOptionOfLine(line);
+      if (option) paidFor.add(option);
+    }
   const version =
     selected && input.exceptOptions?.size
       ? {
           ...selected,
           lines: selected.lines.filter((line) => {
             const option = serviceOptionOfLine(line);
-            return !(option && input.exceptOptions!.has(option));
+            return !(option && input.exceptOptions!.has(option) && !paidFor.has(option));
           }),
         }
       : selected;
@@ -460,6 +468,27 @@ async function workOutAgreement(
   const pay = workOutPay(version, gift, paid !== null || input.versionAsAccepted === true, band);
   if (!version || !pay) return null;
   return { version, pay, paid, band, unproven };
+}
+
+/** Whether the acceptance has a recorded result on this assignment: a pay change or a settled no-change. */
+async function acceptanceAnswered(
+  scope: BusinessScope,
+  assignmentId: string,
+  causeId: string,
+): Promise<boolean> {
+  const [found] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.type, ['pay.agreed', 'pay.acceptance_settled']),
+        sql`${events.payload}->>'assignmentId' = ${assignmentId}`,
+        sql`${events.payload}->>'causeId' = ${causeId}`,
+      ),
+    )
+    .limit(1);
+  return found !== undefined;
 }
 
 /** The result of an acceptance that wrote no row of its own, once per acceptance. */
@@ -551,7 +580,8 @@ export async function agreePay(
   const causeId = input.causeId ?? paid?.id;
   // A band the record cannot prove was taken from the paid version's own standing choice: Ben checks it,
   // whether or not the figures change here (an agreement already at that band is no more proven for it).
-  if (unproven)
+  // An acceptance already answered was flagged then: a replay of it never raises the card again once Ben cleared it.
+  if (unproven && !(causeId && (await acceptanceAnswered(scope, input.assignmentId, causeId))))
     await raiseAnomaly(scope, {
       jobId: input.jobId,
       check: 'agreed_band_unproven',
@@ -569,13 +599,14 @@ export async function agreePay(
     before.routeBandPence === pay.routeBandPence &&
     before.giftPence === pay.giftPence
   ) {
-    // The acceptance changed no figure: say so on the record, so its notice is sent as that and not held.
-    if (input.causeId)
+    // The acceptance changed no figure: say so on the record, so its notice is sent as that and not held, and
+    // a replay of an unchanged checkout is answered and cannot raise the premium flag again after Ben cleared it.
+    if (causeId)
       await recordAcceptanceSettled(scope, {
         assignmentId: input.assignmentId,
         jobId: input.jobId,
         contractorPartyId: input.contractorPartyId,
-        causeId: input.causeId,
+        causeId,
         outcome: 'no_change',
         changePence: 0,
         by: input.by,
