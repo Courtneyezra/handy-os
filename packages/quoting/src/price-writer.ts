@@ -4943,7 +4943,7 @@ export async function reviseHeldPrice(
 export async function repriceableVersion(
   scope: BusinessScope,
   jobId: string,
-): Promise<{ versionId: string; supersedesVersionId: string | null } | null> {
+): Promise<{ versionId: string; supersedesVersionId: string | null; handyPriced: boolean } | null> {
   if (!isUuid(jobId)) return null;
   const [row] = await scope.tx
     .select({
@@ -4974,7 +4974,12 @@ export async function repriceableVersion(
     (row.approvedBy !== PICKS_APPROVER && !(await approvedByLead(scope, jobId, row.approvedBy)))
   )
     return null;
-  return { versionId: row.versionId, supersedesVersionId: row.supersedesVersionId };
+  // `handyPriced`: the system approved it, not a handyman from when handymen priced.
+  return {
+    versionId: row.versionId,
+    supersedesVersionId: row.supersedesVersionId,
+    handyPriced: row.approvedBy === PICKS_APPROVER,
+  };
 }
 
 /** Whether the approval standing on a job is its live lead's own, from when handymen priced. */

@@ -1,7 +1,8 @@
 /**
  * HAO-846 (the captain): a change that itself asks what the added work would cost is priced at once
- * (`Route.scopeAmendment.askedPrice`), with no question first; Ben is flagged, nothing is held. The
- * confirm-first rule below stays for a change that does not ask for a price. The desk's question is
+ * (`Route.scopeAmendment.askedPrice`), or that outright asks for it (`asksOutright`, the captain, 17 Dec 2026, on a price Handy
+ * set, never a what-if or a mixed message), with no question first; Ben is flagged, nothing is held. The
+ * confirm-first rule below stays for a change that neither asks for a price nor asks outright. The desk's question is
  * never counted against the question budget, and a pending question waits for her yes or no (or
  * two days, `pendingExpired`) rather than being dropped by her next message.
  *
@@ -91,11 +92,14 @@ export function confirmsRequote(
 export const PENDING_UPDATE_DAYS = 2;
 
 /**
- * The work a router reading says the customer asked to have priced, to be re-priced at once; null
+ * The work a router reading says the customer asked to have priced, or outright asked to have added
+ * (the captain, 17 Dec 2026; a what-if is not outright), to be re-priced at once; null
  * where it only mentions or describes the work, or names none (the "shall we update?" path then asks).
  */
-export function pricesAtOnce(read: { added?: string[]; askedPrice?: boolean } | undefined): string[] | null {
-  return read?.askedPrice && read.added?.length ? read.added : null;
+export function pricesAtOnce(
+  read: { added?: string[]; askedPrice?: boolean; asksOutright?: boolean } | undefined,
+): string[] | null {
+  return (read?.askedPrice || read?.asksOutright) && read.added?.length ? read.added : null;
 }
 
 /**
