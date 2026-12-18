@@ -37,7 +37,6 @@
   "packages/desk/src/case-file.test.ts": [143, 186, 216],
   "packages/desk/src/case-file.ts": [156, 170, 183, 186, 216],
   "packages/desk/src/desk-types.ts": [186],
-  "packages/desk/src/fixed-lines.ts": [162],
   "packages/desk/src/guards.ts": [21],
   "packages/desk/src/hold-reasons.ts": [21, 143, 156, 162, 170, 186],
   "packages/desk/src/lane-matchers.ts": [172],

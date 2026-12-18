@@ -204,6 +204,9 @@ export const QUOTE_WAIT_UPDATE_TEMPLATE = 'quote_wait_update_v1';
 
 /** The proposed utility copy for a customer whose call did not reach their handyman (`PROPOSED_TEMPLATES`). */
 export const HANDYMAN_MISSED_CALL_TEMPLATE = 'handyman_missed_call_v1';
+/** A missed inbound call's utility copy: v2 in Ben's voice until v3, in the business's "we", is approved. */
+export const MISSED_CALL_TEMPLATE_V2 = 'missed_call_utility_v2';
+export const MISSED_CALL_TEMPLATE_V3 = 'missed_call_utility_v3';
 /** The proposed utility copy for a customer who did not answer Ben's call (`PROPOSED_TEMPLATES`). */
 export const BEN_MISSED_YOU_TEMPLATE = 'ben_missed_you_v3';
 /** The proposed utility copy of a handyman's sign-in invitation (`PROPOSED_TEMPLATES`). */
@@ -349,7 +352,8 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  * until then it resolves to nothing, and the missed-call flow raises a desk exception without
  * sending legacy copy, as the photo ask is held for Ben.
  *
- *   missed_call_utility_v2   a missed inbound call, named as a call (PRD requirement 4), in Ben's first person
+ *   missed_call_utility_v3   a missed inbound call in the "we" voice, no promise to ring; sends once approved, in place of v2
+ *   missed_call_utility_v2   a missed inbound call, named as a call (PRD requirement 4), in Ben's first person; sends until v3 is approved
  *   ben_missed_you_v3        Ben rang a lead and they did not answer, in his first person (ruling 89):
  *                            a reply or photos, never a time for a call, which the desk no longer books
  *   ben_missed_you_v2        retired: it asked them to name a time for a call
@@ -438,6 +442,16 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: "Sorry, {{1}} couldn't take your call just now. They've been told you rang and will ring you back.",
     category: 'utility',
     variables: { '1': 'handyman' },
+  },
+  /**
+   * The same call in the business's "we" voice, with no promise to ring back and no timing word
+   * (rulebook X7). It replaces `missed_call_utility_v2` once Meta approves it and its id is in
+   * `comms.approved_templates`; until then v2 keeps sending.
+   */
+  missed_call_utility_v3: {
+    body: "Hi {{1}}, it's Handy Services. Sorry we missed your call just now. Reply here with what needs doing and we'll take it from there.",
+    category: 'utility',
+    variables: { '1': 'name' },
   },
   missed_call_utility_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. Sorry I missed your call just now. Reply here with what needs doing, or leave it with me and I'll ring you back.",

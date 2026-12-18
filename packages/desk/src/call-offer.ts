@@ -182,7 +182,7 @@ export function customerMissedLine(hasMedia: boolean): string {
 }
 /** A missed inbound call from a customer whose WhatsApp window is open. */
 export const INBOUND_MISSED_LINE =
-  "Ben here from Handy Services. Sorry I missed your call just now. Reply here with what needs doing and I'll ring you back.";
+  "Handy Services here. Sorry we missed your call just now. Reply here with what needs doing and we'll take it from there.";
 /**
  * The call that rides on an emergency's safety advice (ruling 256): offered at once, at any hour, and
  * rung on a yes (the captain, 23 Oct 2026: "(a) Offer then ring"; the signed emergency-any-hour journey).
