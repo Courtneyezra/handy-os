@@ -67,7 +67,7 @@ export async function seedCancelFixtures(
       inFull: await quote('Refit the synthetic kitchen doors', 240),
       refused: await quote('Mend the synthetic fence panel'),
       started: await quote('Hang the synthetic blinds'),
-      // The customer keeps this one in Your homes (portal.spec.ts); nobody cancels it.
+      // The customer keeps this one in Handy Home (portal.spec.ts); nobody cancels it.
       kept: await quote('Hang the synthetic shelf'),
     },
   };

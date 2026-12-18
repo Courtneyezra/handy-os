@@ -575,7 +575,7 @@ describe('a retention pass over a business where everything is old', () => {
         });
         keptTurns.push(id);
       }
-      // A homeowner's account in Your homes has no period of its own: a pass leaves it and its link as they are.
+      // A homeowner's account in Handy Home has no period of its own: a pass leaves it and its link as they are.
       await keepJobInPortal(scope, { jobId: history.jobId, by: partyActor(history.partyId), now: recorded });
     });
 

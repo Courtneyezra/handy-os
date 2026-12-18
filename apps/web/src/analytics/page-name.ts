@@ -8,6 +8,7 @@ const NAMED_ROUTES: readonly [RegExp, string][] = [
   [/^\/enquire\/[^/]+/, '/enquire/:business'],
   [/^\/join\/[^/]+/, '/join/:token'],
   [/^\/landlord\/[^/]+/, '/landlord/:token'],
+  [/^\/handy-home\/[A-Za-z0-9_-]{44}\/?$/, '/handy-home/:token'],
   [/^\/visit-report\/[^/]+/, '/visit-report/:token'],
   [/^\/landlord-recap\/[^/]+/, '/landlord-recap/:token'],
   [/^\/pick-a-day\/[^/]+/, '/pick-a-day/:token'],

@@ -1,5 +1,5 @@
 /**
- * A homeowner keeping a paid job in Your homes. Intent: the approved homeowner-portal plan: one tap on
+ * A homeowner keeping a paid job in Handy Home. Intent: the approved homeowner-portal plan: one tap on
  * the booked page records the account with its event, gives the customer role (never assigned before),
  * and issues a 30-day private link with no password; a landlord, a tenant's repair and an unpaid job
  * are never kept this way; leaving ends the link and the role; and the account belongs to its
@@ -133,7 +133,7 @@ const eventsOf = (scope: BusinessScope, type: string, subjectId: string) =>
       ),
     );
 
-describe('keeping a paid job in Your homes', () => {
+describe('keeping a paid job in Handy Home', () => {
   it('records the account with its event, assigns the customer role and issues a 30-day link', async () => {
     await withBusiness(t.db, first, async (scope) => {
       const { partyId, jobId } = await aJob(scope, '700');

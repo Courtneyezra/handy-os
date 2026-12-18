@@ -82,7 +82,7 @@ export interface QuoteClient {
   serviceAddress?(address: QuoteServiceAddressRequest): Promise<QuotePageView>;
   /** Say how to get in and where to park, on a paid job whose page asks. Answers the page as it then stands. */
   access?(request: QuoteAccessRequest): Promise<QuotePageView>;
-  /** Keep a paid job in Your homes: a private link goes to the number it was booked with. */
+  /** Keep a paid job in Handy Home: a private link goes to the number it was booked with. */
   keepInPortal?(): Promise<QuotePageView>;
   /** Add extras to a booked job, until the day before the visit. Answers the page as it then stands. */
   addExtras?(request: QuoteExtrasRequest): Promise<QuotePageView>;

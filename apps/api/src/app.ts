@@ -193,6 +193,7 @@ import { mountPortal } from './portal';
 import { mountPublicOffer } from './public-offer';
 import { mountPublicWebsiteTests } from './public-website-tests';
 import { landlordSessionOf, mountLandlordSession } from './landlord-session';
+import { homeSessionOf, mountHomeSession } from './home-session';
 import { mountLandlordOffer } from './landlord-offer';
 import { mountLandlordPlan } from './landlord-plan';
 import {
@@ -554,6 +555,13 @@ export function createApp(options: AppOptions): Hono<Env> {
     ...(options.background ? { background: options.background } : {}),
     ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
   });
+  // Handy Home's own private link, apart from the landlords': its own cookie, address and routes.
+  mountHomeSession(app, auth.db, {
+    ...landlordDeps,
+    ...(businessId ? { businessId } : {}),
+    ...(options.background ? { background: options.background } : {}),
+    ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
+  });
   // The website's offer form: public, so it too sits apart from the routes.
   mountLandlordOffer(app, auth.db, landlordDeps);
   // The live offer, for the public website: no sign-in, no personal data.
@@ -593,7 +601,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
 
   app.use('/v1/*', async (c, next): Promise<Response | void> => {
-    const link = await landlordSessionOf(auth, c.req.raw);
+    const link = (await landlordSessionOf(auth, c.req.raw)) ?? (await homeSessionOf(auth, c.req.raw));
     if (link === 'refused') return c.json({ error: 'unsupported_media_type' }, 415);
     const principal = link ?? (await authenticateRequest(auth, c.req.raw));
     if (!principal) return unauthenticated();

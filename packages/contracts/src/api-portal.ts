@@ -1,16 +1,50 @@
 /**
- * A homeowner's page in Your homes (`myPortal…` in `API_ROUTES`): Home, Jobs, Your home and Account.
- * It opens on the landlords' private-link session and reads the customer from who is signed in, never
- * from the address. The routes sit under `/v1/landlord`, the only path that session's cookie reaches.
+ * A homeowner's page in Handy Home (`myPortal…` in `API_ROUTES`): Home, Jobs, Your home and Account.
+ * Handy Home has its own front door, apart from the landlords' Your homes: its own address
+ * (`/handy-home`), its own private-link session and cookie, and routes under `/v1/handy-home`, the only
+ * path that cookie reaches. The customer is read from who is signed in, never from the address.
  *
  * Spread into `API_ROUTES` (./api). Imports only zod.
  */
 import { z } from 'zod';
 
 const id = z.uuid();
+const typedPhone = z.string().trim().min(1).max(40);
 const at = z.iso.datetime();
 const day = z.iso.date();
 const pence = z.number().int();
+
+/** The characters of a Handy Home link's token: the business it belongs to and a random part. */
+export const HANDY_HOME_LINK_PATTERN = /^[A-Za-z0-9_-]{44}$/;
+
+/** The address of Handy Home's own page, which the texted link and the cookie open. */
+export const HANDY_HOME_PATH = '/handy-home';
+
+/** The page of the app a homeowner's private link opens. */
+export const handyHomeLinkPath = (token: string): string => `${HANDY_HOME_PATH}/${token}`;
+
+/** The token in a Handy Home link's path, or null when the path is not one. */
+export function handyHomeTokenOf(pathname: string): string | null {
+  const match = /^\/handy-home\/([A-Za-z0-9_-]+)\/?$/.exec(pathname);
+  return match && HANDY_HOME_LINK_PATTERN.test(match[1]!) ? match[1]! : null;
+}
+
+/**
+ * The homeowner's private link, with no sign-in. `POST` a link's token here to swap it for a session
+ * cookie that opens only Handy Home's own routes (`/v1/handy-home…`) with the customer role's rights,
+ * until the link runs out or is replaced; `DELETE` forgets the cookie. It never opens a landlord's page.
+ */
+export const HANDY_HOME_SESSION_API_PATH = '/public/v1/handy-home-session';
+export const HandyHomeSessionRequest = z.strictObject({ token: z.string().regex(HANDY_HOME_LINK_PATTERN) });
+export type HandyHomeSessionRequest = z.infer<typeof HandyHomeSessionRequest>;
+export const HandyHomeSessionView = z.object({ ok: z.literal(true) });
+
+/** `POST` a mobile here to have a fresh private link sent to it, if a homeowner kept a job with it. */
+export const HANDY_HOME_SEND_LINK_API_PATH = '/public/v1/handy-home-link';
+export const HandyHomeSendLinkRequest = z.strictObject({ mobile: typedPhone });
+export type HandyHomeSendLinkRequest = z.infer<typeof HandyHomeSendLinkRequest>;
+/** The same answer whatever the number, so it cannot be used to find who has an account. */
+export const HandyHomeSendLinkAccepted = z.object({ ok: z.literal(true) });
 
 export const PORTAL_JOB_STATES = ['with_handy', 'booked', 'done', 'cancelled'] as const;
 export type PortalJobState = (typeof PORTAL_JOB_STATES)[number];
@@ -80,21 +114,21 @@ export const QuoteAccessRequest = z.strictObject({
 export type QuoteAccessRequest = z.infer<typeof QuoteAccessRequest>;
 
 export const PORTAL_ROUTES = {
-  myPortal: { path: '/v1/landlord/portal', anyOf: ['portal.use_own'], response: MyPortalView },
+  myPortal: { path: '/v1/handy-home/portal', anyOf: ['portal.use_own'], response: MyPortalView },
   myPortalPhotos: {
-    path: '/v1/landlord/portal/jobs/:jobId/photos',
+    path: '/v1/handy-home/portal/jobs/:jobId/photos',
     anyOf: ['portal.use_own'],
     response: PortalPhotos,
   },
   myPortalAccess: {
-    path: '/v1/landlord/portal/homes/:propertyId/access',
+    path: '/v1/handy-home/portal/homes/:propertyId/access',
     method: 'POST',
     anyOf: ['portal.use_own'],
     body: QuoteAccessRequest,
     response: PortalHome,
   },
   myPortalLeave: {
-    path: '/v1/landlord/portal/leave',
+    path: '/v1/handy-home/portal/leave',
     method: 'POST',
     anyOf: ['portal.use_own'],
     response: PortalDoneView,

@@ -122,11 +122,11 @@ describe('the privacy notice', () => {
     expect(article).not.toHaveTextContent('[');
   });
 
-  // Intent: the approved homeowner-portal plan prints a paragraph on the Your homes account in the notice.
-  it('says what a Your homes account holds, for how long its link works and how it ends', async () => {
+  // Intent: the approved homeowner-portal plan prints a paragraph on the Handy Home account in the notice.
+  it('says what a Handy Home account holds, for how long its link works and how it ends', async () => {
     show(VIEW);
     const article = await screen.findByRole('article');
-    expect(article).toHaveTextContent('keep it in Your homes');
+    expect(article).toHaveTextContent('keep it in Handy Home');
     expect(article).toHaveTextContent('The link works for 30 days and no password is kept.');
     expect(article).toHaveTextContent('Closing it, or asking us to erase your information, stops the link.');
   });

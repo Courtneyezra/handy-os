@@ -1,5 +1,5 @@
 /**
- * What a signed-in homeowner reads in Your homes: their next visit, every job they pay for, and the
+ * What a signed-in homeowner reads in Handy Home: their next visit, every job they pay for, and the
  * homes those jobs are at. Every read starts from the customer who is signed in: a job is theirs only
  * while they are its customer, and a home's getting-in words are shown to them only while they wrote
  * them (`customerDoorNotes`), as on the quote page.

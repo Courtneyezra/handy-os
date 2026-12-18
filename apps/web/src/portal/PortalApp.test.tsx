@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
- * A homeowner's page in Your homes, opened on their private link. Intent: the approved homeowner-portal
+ * A homeowner's page in Handy Home, opened on their private link. Intent: the approved homeowner-portal
  * plan: a homeowner sees Home (next visit, who is coming), Jobs, Your home and Account; "Message Handy"
  * opens their own chat with the job named; they may leave. Invented people, Ofcom drama numbers.
  */
-import { API_ROUTES, LANDLORD_SESSION_API_PATH, type MyPortalView } from '@handy-os/contracts';
+import { API_ROUTES, HANDY_HOME_SESSION_API_PATH, type MyPortalView } from '@handy-os/contracts';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ import { Router } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
 import { answer, fakeApi, refusal, type Answers } from '../test/harness';
 import * as analytics from '../analytics/analytics';
-import { LandlordApp } from '../landlord/LandlordApp';
+import { HandyHomeApp } from './HandyHomeApp';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -50,22 +50,23 @@ const view: MyPortalView = {
 };
 const refusedPortal = (): Answers => ({ [API_ROUTES.myPortal.path]: refusal(403, 'forbidden') });
 const linked = (): Answers => ({
-  [`POST ${LANDLORD_SESSION_API_PATH}`]: { ok: true, portal: true },
+  [`POST ${HANDY_HOME_SESSION_API_PATH}`]: { ok: true },
   ...answer('myPortal', view),
   [`POST ${API_ROUTES.myPortalLeave.path}`]: { ok: true },
-  [`DELETE ${LANDLORD_SESSION_API_PATH}`]: { ok: true },
+  [`DELETE ${HANDY_HOME_SESSION_API_PATH}`]: { ok: true },
 });
 
 function open(at: string, extra: Answers = {}, held: MyPortalView = view) {
   const answers: Answers = { ...linked(), ...extra };
   const api = fakeApi(answers);
   const location = memoryLocation({ path: at, record: true });
+  const onLink = at === `/handy-home/${TOKEN}`;
   render(
     <Router hook={location.hook}>
-      <LandlordApp
-        token={at.startsWith('/landlord/') ? TOKEN : undefined}
+      <HandyHomeApp
+        token={onLink ? TOKEN : undefined}
         api={{ fetch: api.fetch }}
-        heldPortal={at.startsWith('/landlord/') ? undefined : held}
+        held={onLink ? undefined : held}
       />
     </Router>,
   );
@@ -73,8 +74,8 @@ function open(at: string, extra: Answers = {}, held: MyPortalView = view) {
 }
 
 describe('a homeowner’s private link', () => {
-  it('opens Your homes with the next visit, who is coming, and a Message Handy that names the job', async () => {
-    open(`/landlord/${TOKEN}`);
+  it('opens Handy Home with the next visit, who is coming, and a Message Handy that names the job', async () => {
+    open(`/handy-home/${TOKEN}`);
     expect(await screen.findByRole('heading', { name: 'Hello Marguerite' })).toBeInTheDocument();
     expect(screen.getByText(/Sam is coming/)).toBeInTheDocument();
     const message = screen.getAllByRole('link', { name: 'Message Handy' })[0]!;
@@ -84,7 +85,7 @@ describe('a homeowner’s private link', () => {
       'About my job: Fix the dripping kitchen tap at 3 Test Street, Nottingham, NG1 1AA. ',
     );
     // A homeowner has no landlord's tabs.
-    const tabs = within(screen.getByRole('navigation', { name: 'Your homes' }));
+    const tabs = within(screen.getByRole('navigation', { name: 'Handy Home' }));
     expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual([
       'Home',
       'Jobs',
@@ -96,27 +97,27 @@ describe('a homeowner’s private link', () => {
 
   // Intent: the approved homeowner-portal plan, "Message Handy ... no WhatsApp number: no link".
   it('shows no Message Handy link on any tab when no WhatsApp number is on record', async () => {
-    open(`/landlord/${TOKEN}`, answer('myPortal', { ...view, whatsapp: null }));
+    open(`/handy-home/${TOKEN}`, answer('myPortal', { ...view, whatsapp: null }));
     expect(await screen.findByRole('heading', { name: 'Hello Marguerite' })).toBeInTheDocument();
     expect(screen.queryAllByRole('link', { name: 'Message Handy' })).toHaveLength(0);
     await userEvent.click(screen.getByRole('link', { name: 'Jobs' }));
     expect(await screen.findByText('Fix the dripping kitchen tap')).toBeInTheDocument();
     expect(screen.queryAllByRole('link', { name: 'Message Handy' })).toHaveLength(0);
     await userEvent.click(screen.getByRole('link', { name: 'Account' }));
-    expect(await screen.findByRole('heading', { name: 'Leave Your homes' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Leave Handy Home' })).toBeInTheDocument();
     expect(screen.queryAllByRole('link', { name: 'Message Handy' })).toHaveLength(0);
   });
 
   it('opens each job on its own link', async () => {
-    const { calls } = open('/my-homes/jobs');
+    const { calls } = open('/handy-home/jobs');
     const job = await screen.findByRole('link', { name: 'Open this job' });
     expect(job).toHaveAttribute('href', '/quote/abc');
     expect(calls.some((call) => call.method === 'POST' && call.path.includes('/access'))).toBe(false);
   });
 
   it('leaves only after a second press and then ends the session on this device', async () => {
-    const { calls } = open('/my-homes/account');
-    await userEvent.click(await screen.findByRole('button', { name: 'Leave Your homes' }));
+    const { calls } = open('/handy-home/account');
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave Handy Home' }));
     expect(calls.filter((call) => call.path === API_ROUTES.myPortalLeave.path)).toHaveLength(0);
     await userEvent.click(screen.getByRole('button', { name: 'Yes, close my account' }));
     expect(await screen.findByText('You have closed your private page')).toBeInTheDocument();
@@ -129,21 +130,21 @@ describe('a homeowner’s private link', () => {
       next: null,
       jobs: [{ ...view.jobs[0]!, state: 'cancelled', day: null, handyman: null }],
     };
-    open('/my-homes/jobs', answer('myPortal', cancelled), cancelled);
+    open('/handy-home/jobs', answer('myPortal', cancelled), cancelled);
     expect(await screen.findByText('Cancelled')).toBeInTheDocument();
     expect(screen.queryByText(/Sam is coming/)).not.toBeInTheDocument();
   });
 
   it('takes the private page off the screen when the read is refused as forbidden', async () => {
-    open(`/landlord/${TOKEN}`, refusedPortal());
+    open(`/handy-home/${TOKEN}`, refusedPortal());
     expect(await screen.findByText('Your private page has closed')).toBeInTheDocument();
     expect(screen.queryByText('Fix the dripping kitchen tap')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Hello Marguerite' })).not.toBeInTheDocument();
   });
 
   it('shows a saved home as the answer gives it, with no second read of the page', async () => {
-    const { calls } = open('/my-homes/home', {
-      [`POST /v1/landlord/portal/homes/${view.homes[0]!.propertyId}/access`]: {
+    const { calls } = open('/handy-home/home', {
+      [`POST /v1/handy-home/portal/homes/${view.homes[0]!.propertyId}/access`]: {
         ...view.homes[0]!,
         accessNotes: 'Key safe by the porch',
         parkingNotes: 'Front drive',
@@ -156,7 +157,7 @@ describe('a homeowner’s private link', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Saved for every visit');
     // Leave and come back: the form is built again from what the page holds, which is the answer.
-    const tabs = within(screen.getByRole('navigation', { name: 'Your homes' }));
+    const tabs = within(screen.getByRole('navigation', { name: 'Handy Home' }));
     await userEvent.click(tabs.getByRole('link', { name: 'Jobs' }));
     await userEvent.click(tabs.getByRole('link', { name: 'Your home' }));
     expect(await screen.findByRole('textbox', { name: 'Getting in' })).toHaveValue('Key safe by the porch');
@@ -166,7 +167,7 @@ describe('a homeowner’s private link', () => {
 
   it('takes a page that was read off the screen when a later read is refused as forbidden', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { answers } = open(`/landlord/${TOKEN}`);
+    const { answers } = open(`/handy-home/${TOKEN}`);
     expect(await screen.findByRole('heading', { name: 'Hello Marguerite' })).toBeInTheDocument();
     answers[API_ROUTES.myPortal.path] = refusal(403, 'forbidden');
     // The page's own half-minute read.
@@ -187,7 +188,7 @@ describe('a homeowner’s private link', () => {
         },
       ],
     };
-    open('/my-homes/home', answer('myPortal', withWords), withWords);
+    open('/handy-home/home', answer('myPortal', withWords), withWords);
     expect(await screen.findByRole('note')).toHaveTextContent('for that visit only');
     expect(screen.getByRole('textbox', { name: 'Getting in' })).toHaveValue('Key under the pot');
     expect(screen.getByRole('textbox', { name: 'Parking' })).toHaveValue('Drive');
@@ -201,7 +202,7 @@ describe('a homeowner’s private link', () => {
     };
     const photosPath = API_ROUTES.myPortalPhotos.path.replace(':jobId', JOB);
     const { calls } = open(
-      '/my-homes',
+      '/handy-home',
       {
         ...answer('myPortal', done),
         [photosPath]: { photos: [{ url: '/p/1.jpg' }, { url: '/p/2.jpg' }] },
@@ -211,7 +212,7 @@ describe('a homeowner’s private link', () => {
     expect(await screen.findByRole('heading', { name: 'No visit booked' })).toBeInTheDocument();
     expect(calls.filter((call) => call.path === photosPath)).toHaveLength(0);
     await userEvent.click(
-      within(screen.getByRole('navigation', { name: 'Your homes' })).getByRole('link', { name: 'Jobs' }),
+      within(screen.getByRole('navigation', { name: 'Handy Home' })).getByRole('link', { name: 'Jobs' }),
     );
     expect(await screen.findAllByRole('img', { name: 'Finished work' })).toHaveLength(2);
     expect(calls.filter((call) => call.path === photosPath)).toHaveLength(1);
@@ -237,7 +238,7 @@ describe('a homeowner’s private link', () => {
     };
     const photosPath = API_ROUTES.myPortalPhotos.path.replace(':jobId', JOB);
     const { calls } = open(
-      '/my-homes/jobs',
+      '/handy-home/jobs',
       { ...answer('myPortal', done), [photosPath]: { photos: [{ url: '/p/1.jpg' }] } },
       done,
     );
@@ -259,11 +260,11 @@ describe('a homeowner’s private link', () => {
 
   it('counts a visit once the page has opened, and not when the read is refused', async () => {
     const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
-    open(`/landlord/${TOKEN}`, refusedPortal());
+    open(`/handy-home/${TOKEN}`, refusedPortal());
     expect(await screen.findByText('Your private page has closed')).toBeInTheDocument();
     expect(counted).not.toHaveBeenCalled();
     cleanup();
-    open(`/landlord/${TOKEN}`);
+    open(`/handy-home/${TOKEN}`);
     expect(await screen.findByRole('heading', { name: 'Hello Marguerite' })).toBeInTheDocument();
     expect(counted.mock.calls).toEqual([['portal_visit']]);
   });

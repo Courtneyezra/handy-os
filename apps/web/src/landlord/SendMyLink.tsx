@@ -6,7 +6,7 @@ import { Button, Card, CustomerPage } from '@handy-os/ui';
 import { useMutation } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
-import { LandlordLinkFailure, type LandlordLinkClient } from './api';
+import type { LandlordLinkClient } from './api';
 
 export function LandlordFrame({ children }: { children: ReactNode }) {
   return (
@@ -17,18 +17,22 @@ export function LandlordFrame({ children }: { children: ReactNode }) {
   );
 }
 
+// Both private-link clients (landlords', Handy Home's) fail with an error that carries the API's code.
 const wordsFor = (error: unknown) =>
-  error instanceof LandlordLinkFailure && error.code === 'phone_unread'
+  (error as { code?: unknown } | null)?.code === 'phone_unread'
     ? 'That does not read as a mobile number. Check it and try again.'
     : 'That was not sent. Check your connection and try again.';
 
 export function SendMyLink({
   title,
   client,
+  holder = 'a landlord',
   onSignIn,
 }: {
   title: string;
-  client: LandlordLinkClient;
+  client: Pick<LandlordLinkClient, 'sendLink'>;
+  /** Who the number is held for, in the words after sending. A landlord's page by default. */
+  holder?: string;
   /** For a landlord who has a sign-in; not offered where there is none to give. */
   onSignIn?: () => void;
 }) {
@@ -41,7 +45,7 @@ export function SendMyLink({
         <h1>{title}</h1>
         {send.isSuccess ? (
           <p role="status">
-            If that is the number we hold for a landlord, a private link is on its way to it. We send one at
+            If that is the number we hold for {holder}, a private link is on its way to it. We send one at
             most once an hour.
           </p>
         ) : (

@@ -2779,7 +2779,7 @@ describe('booked', () => {
     );
     expect(await screen.findByRole('region', { name: "You're booked" })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { name: 'Getting in and parking' })).toHaveLength(1);
-    expect(screen.getAllByRole('heading', { name: 'Keep this job in Your homes' })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { name: 'Keep this job in Handy Home' })).toHaveLength(1);
     expect(screen.queryByText(/Two quick things for the day/)).not.toBeInTheDocument();
   });
 

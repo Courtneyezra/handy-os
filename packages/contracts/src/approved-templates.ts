@@ -223,11 +223,11 @@ export const LANDLORD_LINK_WORDS =
   'Hi {{1}}, this is Handy Services. Add your homes and tenants here: {{2}}\nThe link works for 30 days.';
 
 /**
- * A homeowner's private link to Your homes, sent when they keep a paid job there: fixed copy, by text,
+ * A homeowner's private link to Handy Home, sent when they keep a paid job there: fixed copy, by text,
  * or on WhatsApp in an open window. {{1}} their first name, {{2}} the link.
  */
 export const PORTAL_LINK_WORDS =
-  'Hi {{1}}, this is Handy Services. Your job is kept in Your homes: {{2}}\nThe link works for 30 days. Ask for a new one any time with this number.';
+  'Hi {{1}}, this is Handy Services. Your job is kept in Handy Home: {{2}}\nThe link works for 30 days. Ask for a new one any time with this number.';
 
 /**
  * The replies to a landlord's join message, sent in the WhatsApp window it opened. {{1}} their first

@@ -823,7 +823,7 @@ async function completeRequest(
     await revokeLandlordLink(scope, { landlordId, by: ask.by });
     await endPlansForErasure(scope, { landlordId, by: ask.by, now: ask.now });
   }
-  // An erased homeowner's account in Your homes closes: its link stops opening and the customer role
+  // An erased homeowner's account in Handy Home closes: its link stops opening and the customer role
   // goes. The row holds ids and dates only, so it stays as the event record's subject.
   for (const partyId of partyIds) await leavePortal(scope, { partyId, by: ask.by, now: ask.now });
   const theirTenancies = await tx

@@ -412,7 +412,7 @@ export const EVENT_REGISTRY = {
   'landlord.number_confirmed': { subject: 'landlords', version: 1, payload: none },
   /** The join message was answered, so its code confirms nothing more. */
   'landlord.confirmation_closed': { subject: 'landlords', version: 1, payload: none },
-  /** A homeowner kept a paid job in Your homes: the account, the customer role and a private link. */
+  /** A homeowner kept a paid job in Handy Home: the account, the customer role and a private link. */
   'portal.joined': {
     subject: 'portal_accounts',
     version: 1,

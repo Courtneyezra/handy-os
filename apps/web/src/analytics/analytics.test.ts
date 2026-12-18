@@ -83,6 +83,7 @@ describe('trackPortal', () => {
   });
 
   it('names a homeowner’s private link without its token', () => {
-    expect(pageNameOf(`/landlord/${'A'.repeat(44)}`)).toBe('/landlord/:token');
+    expect(pageNameOf(`/handy-home/${'A'.repeat(44)}`)).toBe('/handy-home/:token');
+    expect(pageNameOf('/handy-home')).toBe('/handy-home');
   });
 });

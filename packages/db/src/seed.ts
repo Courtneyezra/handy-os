@@ -1845,7 +1845,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId },
     );
 
-    // Closed, so the seeded customer is offered Your homes like any other homeowner.
+    // Closed, so the seeded customer is offered Handy Home like any other homeowner.
     const portalAccountId = randomUUID();
     await tx.insert(s.portalAccounts).values({
       id: portalAccountId,

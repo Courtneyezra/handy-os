@@ -731,6 +731,10 @@ choice is made once, on the first read. The page asks them not to forward the li
 closes it on this device. Your homes with no session, and a link that has run out, offer **Send me my
 private link** (`SendMyLink.tsx`).
 
+**Handy Home** (`/handy-home`, `src/portal/`) is the homeowner's own page with its own private-link session
+(`HandyHomeApp.tsx`, `api.ts`): Home, Jobs, Your home and Account. It shares nothing with the landlords'
+Your homes below but the customer look and the `SendMyLink` page.
+
 **Your homes** (`/my-homes`, `src/landlord/mine/`), for a private link's session or a signed-in landlord,
 wears the customer look outside the shell: `CustomerPage` from `@handy-os/ui`, one dark bar over one
 centred column, with the four tabs in the bar from 600px and at the foot of a phone. Its styles are the

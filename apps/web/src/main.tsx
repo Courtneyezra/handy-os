@@ -15,7 +15,8 @@ import './styles.css';
 import { StrictMode, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
-import { readHeldSessions } from './landlord/api';
+import { readLandlordSession } from './landlord/api';
+import { readHandyHomeSession } from './portal/api';
 import { EnquireApp, enquiryBusinessIdOf } from './enquire/EnquireApp';
 import { isPrivacyPath } from './privacy/path';
 import { quoteTokenOf } from './quote/token';
@@ -23,6 +24,8 @@ import { chooseSession } from './session/choose';
 import { watchForUpdates } from './lib/update';
 import { initAnalytics, trackPage } from './analytics/analytics';
 import {
+  HANDY_HOME_PATH,
+  handyHomeTokenOf,
   landlordRecapTokenOf,
   landlordTokenOf,
   tenantPickTokenOf,
@@ -65,6 +68,9 @@ async function renderApp() {
 const quoteToken = quoteTokenOf(window.location.pathname);
 const enquiryBusinessId = enquiryBusinessIdOf(window.location.pathname);
 const landlordToken = landlordTokenOf(window.location.pathname);
+const handyHomeToken = handyHomeTokenOf(window.location.pathname);
+const atHandyHome =
+  window.location.pathname === HANDY_HOME_PATH || window.location.pathname.startsWith(`${HANDY_HOME_PATH}/`);
 const reportToken = visitReportTokenOf(window.location.pathname);
 const recapToken = landlordRecapTokenOf(window.location.pathname);
 const tenantPickToken = tenantPickTokenOf(window.location.pathname);
@@ -72,6 +78,7 @@ if (
   quoteToken ||
   enquiryBusinessId ||
   landlordToken ||
+  handyHomeToken ||
   reportToken ||
   recapToken ||
   tenantPickToken ||
@@ -101,6 +108,24 @@ if (quoteToken) {
       </StrictMode>,
     ),
   );
+} else if (handyHomeToken) {
+  void import('./portal/HandyHomeApp').then(({ HandyHomeApp }) =>
+    root.render(
+      <StrictMode>
+        <HandyHomeApp token={handyHomeToken} api={api} />
+      </StrictMode>,
+    ),
+  );
+} else if (atHandyHome) {
+  // Handy Home opens on its own private link's session where the browser holds one, with no login provider.
+  void readHandyHomeSession(api).then(async (held) => {
+    const { HandyHomeApp, HandyHomeSignedOut } = await import('./portal/HandyHomeApp');
+    root.render(
+      <StrictMode>
+        {held ? <HandyHomeApp held={held} api={api} /> : <HandyHomeSignedOut api={api} />}
+      </StrictMode>,
+    );
+  });
 } else if (recapToken) {
   void import('./landlord/RecapApp').then(({ RecapApp }) =>
     root.render(
@@ -135,16 +160,15 @@ if (quoteToken) {
   );
 } else if (window.location.pathname.startsWith('/my-homes')) {
   // Your homes opens on the private link's session where the browser holds one, with no login provider.
-  void (async () => {
-    const { held, heldPortal } = await readHeldSessions(api);
-    if (!held && !heldPortal) return renderApp();
+  void readLandlordSession(api).then(async (held) => {
+    if (!held) return renderApp();
     const { LandlordApp } = await import('./landlord/LandlordApp');
     root.render(
       <StrictMode>
-        <LandlordApp {...(held ? { held } : {})} {...(heldPortal ? { heldPortal } : {})} api={api} />
+        <LandlordApp held={held} api={api} />
       </StrictMode>,
     );
-  })();
+  });
 } else {
   void renderApp();
 }

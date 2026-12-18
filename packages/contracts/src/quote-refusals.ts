@@ -74,7 +74,7 @@ export const QUOTE_ACCESS_REFUSALS = ['invalid', 'not_available'] as const;
 export type QuoteAccessRefusal = (typeof QUOTE_ACCESS_REFUSALS)[number];
 
 /**
- * Why the quote page did not keep the job in Your homes.
+ * Why the quote page did not keep the job in Handy Home.
  *
  *   not_available  not a homeowner's paid job: a landlord's or tenant's, or nothing paid yet
  */

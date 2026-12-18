@@ -17,6 +17,8 @@ import { quoteTokenOf } from '../src/quote/token';
 import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
 import { isPrivacyPath } from '../src/privacy/path';
 import {
+  HANDY_HOME_PATH,
+  handyHomeTokenOf,
   landlordRecapTokenOf,
   landlordTokenOf,
   tenantPickTokenOf,
@@ -25,8 +27,10 @@ import {
 import { RecapApp } from '../src/landlord/RecapApp';
 import { TenantPickApp } from '../src/tenant/TenantPickApp';
 import { VisitReportApp } from '../src/visits/VisitReportApp';
-import { readHeldSessions } from '../src/landlord/api';
+import { readLandlordSession } from '../src/landlord/api';
 import { LandlordApp } from '../src/landlord/LandlordApp';
+import { readHandyHomeSession } from '../src/portal/api';
+import { HandyHomeApp, HandyHomeSignedOut } from '../src/portal/HandyHomeApp';
 import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
 const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
@@ -45,10 +49,13 @@ const landlord = landlordTokenOf(location.pathname);
 const report = visitReportTokenOf(location.pathname);
 const recap = landlordRecapTokenOf(location.pathname);
 const tenantPick = tenantPickTokenOf(location.pathname);
+const handyHome = handyHomeTokenOf(location.pathname);
+// As in the production entry, Handy Home opens on its own private link's session where the browser holds one.
+const atHandyHome =
+  location.pathname === HANDY_HOME_PATH || location.pathname.startsWith(`${HANDY_HOME_PATH}/`);
+const heldHome = atHandyHome && !handyHome ? await readHandyHomeSession() : null;
 // As in the production entry, Your homes opens on a private link's session where the browser holds one.
-const { held, heldPortal } = location.pathname.startsWith('/my-homes')
-  ? await readHeldSessions()
-  : { held: null, heldPortal: null };
+const held = location.pathname.startsWith('/my-homes') ? await readLandlordSession() : null;
 // The app's clock stands at the fixture server's morning. A spec moves it on, with the screen left
 // open, by writing the time it wants here.
 const clock = () => new Date(localStorage.getItem('iphone-now') ?? '2026-10-07T10:00:00Z');
@@ -60,12 +67,12 @@ createRoot(document.getElementById('root')!).render(
       <EnquireApp businessId={enquiry} />
     ) : PrivacyApp ? (
       <PrivacyApp />
-    ) : landlord || held || heldPortal ? (
-      <LandlordApp
-        token={landlord ?? undefined}
-        held={held ?? undefined}
-        heldPortal={heldPortal ?? undefined}
-      />
+    ) : landlord || held ? (
+      <LandlordApp token={landlord ?? undefined} held={held ?? undefined} />
+    ) : handyHome || heldHome ? (
+      <HandyHomeApp token={handyHome ?? undefined} held={heldHome ?? undefined} />
+    ) : atHandyHome ? (
+      <HandyHomeSignedOut />
     ) : report ? (
       <VisitReportApp token={report} />
     ) : recap ? (

@@ -156,6 +156,12 @@ session ends when a new link replaces it or after its 30 days; `DELETE` on the s
 device. A change sent with the cookie must be JSON. `POST /public/v1/landlord-link` sends a fresh link to a
 landlord's number on record, at most once an hour, on WhatsApp while their window is open and by text
 otherwise; it answers every number alike, and is served only where the deployment names its business.
+
+Handy Home's private link (`src/home-session.ts`) is its own, apart from the landlords': `POST
+/public/v1/handy-home-session` swaps a homeowner's token for the `handy_home` cookie, which signs in that one
+homeowner, with the customer role only, on `/v1/handy-home` and nowhere else; a landlord's link and cookie
+open nothing there and this one opens nothing of theirs. `POST /public/v1/handy-home-link` sends a fresh link
+to the number of an account, under the same hourly limit and the same answer for every number.
 Proved by `src/landlord-session.test.ts`.
 
 The landlord offer form (`POST /public/v1/landlord-offer/:businessId`, `src/landlord-offer.ts`) is

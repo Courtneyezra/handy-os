@@ -1,15 +1,16 @@
 /**
- * A homeowner's page in Your homes, driven through the real routes as the customer, the payment
+ * A homeowner's page in Handy Home, driven through the real routes as the customer, the payment
  * provider and the outbound gate drive it. Intent: the approved homeowner-portal plan. After paying,
  * the booked page offers one tap that keeps the job (the account, the customer role, a 30-day private
- * link texted to the number it was booked with); the link opens a page of their own on the landlords'
- * session, and only that page; asking for a link by number reopens it and answers the same for every
+ * link texted to the number it was booked with); the link opens a page of their own on Handy Home's
+ * own session, and only that page; asking for a link by number reopens it and answers the same for every
  * number; leaving ends it; and words about getting in are theirs only while they wrote them. Invented
  * people, an embedded Postgres, the fake payment provider and the fake gate.
  */
 import {
   API_ROUTES,
-  LANDLORD_SEND_LINK_API_PATH,
+  HANDY_HOME_SEND_LINK_API_PATH,
+  HANDY_HOME_SESSION_API_PATH,
   LANDLORD_SESSION_API_PATH,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
@@ -211,12 +212,12 @@ async function quoted({ heard = true }: { heard?: boolean } = {}) {
   return { ...fixture, handyman };
 }
 
-const sentToHer = () => providers.messaging.sent.filter((message) => message.body.includes('/landlord/'));
-const linkIn = (body: string) => /\/landlord\/([A-Za-z0-9_-]+)/.exec(body)![1]!;
+const sentToHer = () => providers.messaging.sent.filter((message) => message.body.includes('/handy-home/'));
+const linkIn = (body: string) => /\/handy-home\/([A-Za-z0-9_-]+)/.exec(body)![1]!;
 
 /** The link opened in a browser: the cookie it is given for what follows. */
 async function opened(token: string) {
-  const answered = await post(LANDLORD_SESSION_API_PATH, { token });
+  const answered = await post(HANDY_HOME_SESSION_API_PATH, { token });
   expect(answered.status).toBe(200);
   return { cookie: answered.headers.get('set-cookie')!.split(';')[0]!, body: await answered.json() };
 }
@@ -255,7 +256,7 @@ describe('keeping a paid job from the booked page', () => {
     const texts = sentToHer();
     expect(texts).toHaveLength(1);
     expect(texts[0]!.body).toContain('30 days');
-    expect(texts[0]!.body).toContain(`${WEB}/landlord/`);
+    expect(texts[0]!.body).toContain(`${WEB}/handy-home/`);
 
     const principal = await withBusiness(t.db, seeded.first, (scope) =>
       loadPrincipal(scope, seeded.first.parties.customer),
@@ -294,7 +295,7 @@ describe('keeping a paid job from the booked page', () => {
 describe('the homeowner’s own page', () => {
   it('opens on the link with their jobs, their next visit and their home, and no other route', async () => {
     const { jobId, token, cookie, body } = await keptAndOpened();
-    expect(body).toEqual({ ok: true, portal: true });
+    expect(body).toEqual({ ok: true });
 
     const mine = await myPage(cookie);
     expect(mine.jobs.map((job) => job.jobId)).toEqual([jobId]);
@@ -305,7 +306,7 @@ describe('the homeowner’s own page', () => {
 
     // Every landlord route is closed to the customer role, and the cookie reaches nothing else.
     for (const route of Object.values(API_ROUTES)) {
-      if (!route.path.startsWith('/v1/landlord') || route.path.startsWith('/v1/landlord/portal')) continue;
+      if (!route.path.startsWith('/v1/landlord') || route.path.startsWith('/v1/handy-home/portal')) continue;
       const answered = await app.request(
         `${API}${route.path.replace(/:\w+/g, '00000000-0000-4000-8000-000000000000')}`,
         {
@@ -314,7 +315,7 @@ describe('the homeowner’s own page', () => {
           ...('method' in route && route.method === 'POST' ? { body: '{}' } : {}),
         },
       );
-      expect(answered.status, route.path).toBe(403);
+      expect(answered.status, route.path).toBe(401);
     }
     expect((await getWith(API_ROUTES.me.path, cookie)).status).toBe(401);
   });
@@ -382,8 +383,8 @@ describe('asking for a link by number', () => {
     // The seeded customer's own number, as the seed holds it.
     const value = await customerNumber();
     void known;
-    const stranger = await post(LANDLORD_SEND_LINK_API_PATH, { mobile: '07700 900999' });
-    const asked = await post(LANDLORD_SEND_LINK_API_PATH, { mobile: value });
+    const stranger = await post(HANDY_HOME_SEND_LINK_API_PATH, { mobile: '07700 900999' });
+    const asked = await post(HANDY_HOME_SEND_LINK_API_PATH, { mobile: value });
     expect(await stranger.json()).toEqual(await asked.json());
     await Promise.all(sending);
     // Within the hour of the first link: nothing new is made, and the first still opens.
@@ -391,12 +392,12 @@ describe('asking for a link by number', () => {
     expect((await getWith(API_ROUTES.myPortal.path, cookie)).status).toBe(200);
 
     clock = new Date(NOW.getTime() + 2 * HOUR);
-    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: value });
+    await post(HANDY_HOME_SEND_LINK_API_PATH, { mobile: value });
     await Promise.all(sending);
     const fresh = sentToHer().at(-1)!;
     expect(linkIn(fresh.body)).not.toBe(link);
-    expect((await post(LANDLORD_SESSION_API_PATH, { token: link })).status).toBe(404);
-    expect((await opened(linkIn(fresh.body))).body).toEqual({ ok: true, portal: true });
+    expect((await post(HANDY_HOME_SESSION_API_PATH, { token: link })).status).toBe(404);
+    expect((await opened(linkIn(fresh.body))).body).toEqual({ ok: true });
   });
 });
 
@@ -406,7 +407,7 @@ describe('leaving', () => {
     const left = await post(API_ROUTES.myPortalLeave.path, undefined, { cookie });
     expect(await left.json()).toEqual({ ok: true });
     expect((await getWith(API_ROUTES.myPortal.path, cookie)).status).toBe(401);
-    expect((await post(LANDLORD_SESSION_API_PATH, { token: link })).status).toBe(404);
+    expect((await post(HANDY_HOME_SESSION_API_PATH, { token: link })).status).toBe(404);
     const principal = await withBusiness(t.db, seeded.first, (scope) =>
       loadPrincipal(scope, seeded.first.parties.customer),
     );
@@ -498,7 +499,7 @@ describe('delivery of the private link', () => {
     await pay(token);
     clock = new Date(NOW.getTime() + 120 * 24 * HOUR);
     expect((await post(quotePath('portal', token))).status).toBe(200);
-    const texts = providers.messaging.sent.filter((message) => message.body.includes('/landlord/'));
+    const texts = providers.messaging.sent.filter((message) => message.body.includes('/handy-home/'));
     expect(texts.map((message) => message.channel)).toEqual(['sms']);
   });
 
@@ -626,7 +627,7 @@ describe('delivery of the private link', () => {
       [seeded.first.businessId, seeded.first.parties.customer],
     );
     expect(issued).toEqual([{ link_token_hash: null, link_issued_at: null }]);
-    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: await customerNumber() });
+    await post(HANDY_HOME_SEND_LINK_API_PATH, { mobile: await customerNumber() });
     await Promise.all(sending);
     expect(sentToHer()).toHaveLength(1);
   });
@@ -644,23 +645,24 @@ describe('delivery of the private link', () => {
       )[0]!.link_token_hash;
     const before = await hashOf();
     for (const channel of ['whatsapp', 'sms'] as const) providers.messaging.loseNext(channel, number);
-    const accepted = () => providers.messaging.sent.filter((each) => each.body.includes('/landlord/')).length;
+    const accepted = () =>
+      providers.messaging.sent.filter((each) => each.body.includes('/handy-home/')).length;
     const acceptedBefore = accepted();
     const attemptedBefore = providers.messaging.attempted.length;
-    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
+    await post(HANDY_HOME_SEND_LINK_API_PATH, { mobile: number });
     await Promise.all(sending);
     // The send was tried and timed out: the provider accepted no receipt, so its outcome is unknown, not refused.
     expect(providers.messaging.attempted.length).toBeGreaterThan(attemptedBefore);
     expect(accepted()).toBe(acceptedBefore);
     // The link in the lost text: the provider may have taken it, so it must open.
-    const attempt = providers.messaging.attempted.filter((each) => /\/landlord\//.test(each.body));
+    const attempt = providers.messaging.attempted.filter((each) => /\/handy-home\//.test(each.body));
     expect(attempt.length).toBeGreaterThan(0);
     const lostLink = linkIn(attempt.at(-1)!.body);
     const attempts = providers.messaging.attempted.length;
-    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
+    await post(HANDY_HOME_SEND_LINK_API_PATH, { mobile: number });
     await Promise.all(sending);
     expect(providers.messaging.attempted).toHaveLength(attempts);
-    expect((await post(LANDLORD_SESSION_API_PATH, { token: lostLink })).status).toBe(200);
+    expect((await post(HANDY_HOME_SESSION_API_PATH, { token: lostLink })).status).toBe(200);
     const held = await hashOf();
     expect(held).not.toBeNull();
     expect(held).not.toBe(before);
@@ -681,7 +683,7 @@ describe('delivery of the private link', () => {
       }),
     );
     clock = new Date(NOW.getTime() + 2 * HOUR);
-    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: '07700 900877' });
+    await post(HANDY_HOME_SEND_LINK_API_PATH, { mobile: '07700 900877' });
     await Promise.all(sending);
     const fresh = sentToHer().at(-1)!;
     expect(fresh.to.replace('whatsapp:', '')).toBe(second);
@@ -697,14 +699,14 @@ describe('delivery of the private link', () => {
       providers.messaging.failNext('sms', to, null);
       providers.messaging.failNext('whatsapp', to, null);
     }
-    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
+    await post(HANDY_HOME_SEND_LINK_API_PATH, { mobile: number });
     await Promise.all(sending);
     // The attempt used up the hour: asking again at once makes no new link and tries no send.
     const tried = providers.messaging.sent.length;
-    await post(LANDLORD_SEND_LINK_API_PATH, { mobile: number });
+    await post(HANDY_HOME_SEND_LINK_API_PATH, { mobile: number });
     await Promise.all(sending);
     expect(providers.messaging.sent).toHaveLength(tried);
-    expect((await post(LANDLORD_SESSION_API_PATH, { token: link })).status).toBe(200);
+    expect((await post(HANDY_HOME_SESSION_API_PATH, { token: link })).status).toBe(200);
     expect((await getWith(API_ROUTES.myPortal.path, cookie)).status).toBe(200);
     const restored = await t.admin(
       `select type from events where business_id = $1 and type = 'portal.link_restored'`,
@@ -823,8 +825,8 @@ describe('who may read and change what', () => {
     expect((await post(url, HER_WORDS, { cookie })).status).toBe(404);
   });
 
-  it('keeps a landlord’s session out of the homeowner’s routes, and the homeowner’s out of the landlord’s', async () => {
-    const { cookie: homeowner } = await keptAndOpened();
+  it('keeps a landlord’s session out of Handy Home, and the homeowner’s out of the landlords’ pages', async () => {
+    const { cookie: homeowner, link } = await keptAndOpened();
     const landlord = await withBusiness(t.db, seeded.first, async (scope) => {
       const added = await addLandlord(scope, {
         name: 'Pat Landlord',
@@ -835,12 +837,24 @@ describe('who may read and change what', () => {
       });
       return issueLandlordLink(scope, { landlordId: added.landlordId, by: OFFICE, now: NOW });
     });
-    const { cookie } = await opened(landlord.token);
+    // Each link opens only its own door.
+    expect((await post(HANDY_HOME_SESSION_API_PATH, { token: landlord.token })).status).toBe(404);
+    expect((await post(LANDLORD_SESSION_API_PATH, { token: link })).status).toBe(404);
+    const landlordOpened = await post(LANDLORD_SESSION_API_PATH, { token: landlord.token });
+    expect(landlordOpened.status).toBe(200);
+    expect(landlordOpened.headers.get('set-cookie')).not.toContain('handy_home');
+    expect(landlordOpened.headers.get('set-cookie')).toContain('Path=/v1/landlord');
+    // The homeowner's cookie is scoped to Handy Home's own routes.
+    expect(homeowner).toMatch(/^handy_home=/);
+    const cookie = landlordOpened.headers.get('set-cookie')!.split(';')[0]!;
     const one = API_ROUTES.myPortalAccess.path.replace(':propertyId', seeded.first.propertyId);
-    expect((await getWith(API_ROUTES.myPortal.path, cookie)).status).toBe(403);
-    expect((await post(one, HER_WORDS, { cookie })).status).toBe(403);
-    expect((await post(API_ROUTES.myPortalLeave.path, {}, { cookie })).status).toBe(403);
-    expect((await getWith(API_ROUTES.myLandlord.path, homeowner)).status).toBe(403);
+    expect((await getWith(API_ROUTES.myPortal.path, cookie)).status).toBe(401);
+    expect((await post(one, HER_WORDS, { cookie })).status).toBe(401);
+    expect((await post(API_ROUTES.myPortalLeave.path, {}, { cookie })).status).toBe(401);
+    expect((await getWith(API_ROUTES.myLandlord.path, homeowner)).status).toBe(401);
+    // Handy Home's cookie is set for its own path only.
+    const home = await post(HANDY_HOME_SESSION_API_PATH, { token: link });
+    expect(home.headers.get('set-cookie')).toContain('Path=/v1/handy-home');
   });
 });
 

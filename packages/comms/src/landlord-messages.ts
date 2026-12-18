@@ -10,6 +10,7 @@ import {
   PORTAL_LINK_WORDS,
   landlordJoinCodeOf,
   landlordFormPath,
+  handyHomeLinkPath,
   PROPOSED_TEMPLATES,
   systemActor,
   TENANT_WELCOME_TEMPLATE,
@@ -155,6 +156,16 @@ export async function landlordFormUrl(
 ): Promise<string | null> {
   const origin = (await originOf(scope)) ?? publicSiteOrigin?.replace(/\/+$/, '') ?? null;
   return origin ? `${origin}${landlordFormPath(token)}` : null;
+}
+
+/** The link that opens a homeowner's Handy Home page, or null where the business has no address to build it on. */
+export async function handyHomeUrl(
+  scope: BusinessScope,
+  token: string,
+  publicSiteOrigin?: string | null,
+): Promise<string | null> {
+  const origin = (await originOf(scope)) ?? publicSiteOrigin?.replace(/\/+$/, '') ?? null;
+  return origin ? `${origin}${handyHomeLinkPath(token)}` : null;
 }
 
 /**

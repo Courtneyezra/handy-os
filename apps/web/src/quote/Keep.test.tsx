@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The booked page's two asks of a paid homeowner. Intent: the approved homeowner-portal plan: one tap
- * keeps the job in Your homes, and "Getting in and parking" is asked after booking and saved to the home
+ * keeps the job in Handy Home, and "Getting in and parking" is asked after booking and saved to the home
  * file. The client is the contract's calls, answered by hand; no session, no network.
  */
 import '@testing-library/jest-dom/vitest';
@@ -32,7 +32,7 @@ describe('keeping the job', () => {
     const keepInPortal = vi.fn().mockResolvedValue(booked({ portal: { state: 'kept' } }));
     render(<KeepJob view={booked({ portal: { state: 'offer' } })} client={asClient({ keepInPortal })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Keep this job' }));
-    expect(await screen.findByRole('heading', { name: 'Kept in Your homes' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Kept in Handy Home' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/private link/);
     expect(keepInPortal).toHaveBeenCalledTimes(1);
   });
@@ -72,7 +72,7 @@ describe('what the page says of the text', () => {
     await tap({ state: 'offer', delivery: 'failed', joined: true });
     expect(await screen.findByRole('alert')).toHaveTextContent('We could not text your link just now');
     expect(screen.getByRole('button', { name: 'Keep this job' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Kept in Your homes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Kept in Handy Home' })).not.toBeInTheDocument();
     expect(counted.mock.calls).toEqual([['portal_joined']]);
   });
 
@@ -88,7 +88,7 @@ describe('what the page says of the text', () => {
     const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
     await tap({ state: 'offer', delivery: 'no_number', joined: true });
     expect(await screen.findByRole('alert')).toHaveTextContent('by your mobile number');
-    expect(screen.getByRole('link', { name: 'Send me my link' })).toHaveAttribute('href', '/my-homes');
+    expect(screen.getByRole('link', { name: 'Send me my link' })).toHaveAttribute('href', '/handy-home');
     expect(screen.getByRole('button', { name: 'Keep this job' })).toBeInTheDocument();
     expect(counted.mock.calls).toEqual([['portal_joined']]);
   });
@@ -111,7 +111,7 @@ describe('what the page says of the text', () => {
       <KeepJob view={booked({ portal: { state: 'offer' } })} client={asClient({ keepInPortal })} />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Keep this job' }));
-    expect(await screen.findByRole('heading', { name: 'Kept in Your homes' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Kept in Handy Home' })).toBeInTheDocument();
     // Read again and still offered (the link was lost, say): the tap is there to press, with no claim of a link.
     rerender(<KeepJob view={booked({ portal: { state: 'offer' } })} client={asClient({ keepInPortal })} />);
     expect(screen.getByRole('button', { name: 'Keep this job' })).toBeInTheDocument();
@@ -140,7 +140,7 @@ describe('the page read through the quote query', () => {
       </QueryClientProvider>,
     );
     await userEvent.click(await screen.findByRole('button', { name: 'Keep this job' }));
-    expect(await screen.findByRole('heading', { name: 'Kept in Your homes' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Kept in Handy Home' })).toBeInTheDocument();
     await queries.refetchQueries({ queryKey: ['quote'] });
     expect(await screen.findByRole('button', { name: 'Keep this job' })).toBeInTheDocument();
     expect(screen.queryByText(/We have texted/)).not.toBeInTheDocument();

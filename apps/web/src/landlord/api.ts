@@ -24,7 +24,7 @@ export class LandlordLinkFailure extends Error {
 }
 
 export interface LandlordLinkClient {
-  open(token: string): Promise<z.infer<typeof LandlordSessionView>>;
+  open(token: string): Promise<unknown>;
   close(): Promise<unknown>;
   sendLink(mobile: string): Promise<unknown>;
 }
@@ -86,23 +86,4 @@ export async function readLandlordSession(
   return createApiClient(options)
     .get('myLandlord')
     .catch(() => null);
-}
-
-/** The homeowner's page as the private link's session reads it, or null where this browser holds none. */
-export async function readPortalSession(
-  options: LandlordLinkClientOptions = {},
-): Promise<ApiResponse<'myPortal'> | null> {
-  return createApiClient(options)
-    .get('myPortal')
-    .catch(() => null);
-}
-
-/**
- * What the private-link cookie holds for Your homes, read the one way both the production entry and the
- * browser journeys' entry open it: a landlord's session, else a homeowner's, else neither.
- */
-export async function readHeldSessions(options: LandlordLinkClientOptions = {}) {
-  const held = await readLandlordSession(options);
-  const heldPortal = held ? null : await readPortalSession(options);
-  return { held, heldPortal };
 }

@@ -1,12 +1,12 @@
 /**
  * What a paid homeowner is offered on the booked page, on every page of the quote test: to keep the
- * job in Your homes with one tap, and to say how to get in and where to park.
+ * job in Handy Home with one tap, and to say how to get in and where to park.
  *
  * Each card carries its own colours, so it reads the same on the dark and the light page. What the
  * API answers (the page as it then stands) replaces what the card was given: the card does not
  * depend on its parent reading the quote again.
  */
-import { QUOTE_ACCESS_NOTE_MAX, type QuotePageView } from '@handy-os/contracts';
+import { HANDY_HOME_PATH, QUOTE_ACCESS_NOTE_MAX, type QuotePageView } from '@handy-os/contracts';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { trackPortal } from '../analytics/analytics';
 import { QuoteFailure, type QuoteClient } from './api';
@@ -19,7 +19,7 @@ const NO_NUMBER =
 const COULD_NOT_SAVE = 'We could not save that. Please try again.';
 const NOT_HERE = 'We could not save that here. Please message us instead.';
 
-/** The tap that keeps a paid job in Your homes. Nothing to type and no password. */
+/** The tap that keeps a paid job in Handy Home. Nothing to type and no password. */
 export function KeepJob({
   view,
   client,
@@ -78,7 +78,7 @@ export function KeepJob({
 
   return (
     <section className="kp" aria-labelledby={heading}>
-      <h2 id={heading}>{kept ? 'Kept in Your homes' : 'Keep this job in Your homes'}</h2>
+      <h2 id={heading}>{kept ? 'Kept in Handy Home' : 'Keep this job in Handy Home'}</h2>
       {kept ? (
         <p role="status">
           {delivery === 'sent'
@@ -102,7 +102,7 @@ export function KeepJob({
       {problem && (
         <p className="kp-alert" role="alert">
           {problem}
-          {recover && <a href="/my-homes">Send me my link</a>}
+          {recover && <a href={HANDY_HOME_PATH}>Send me my link</a>}
         </p>
       )}
     </section>
@@ -112,7 +112,7 @@ export function KeepJob({
 /**
  * The ask once a customer has paid: how to get in and where to park. What they write is saved for this
  * visit only, which the handyman's job sheet reads; the home's own words change only when they confirm
- * them in Your homes. The API decides whether the page may ask (`access` on the view).
+ * them in Handy Home. The API decides whether the page may ask (`access` on the view).
  */
 export function GettingIn({
   view,
@@ -151,7 +151,7 @@ export function GettingIn({
     return (
       <section className="kp" aria-labelledby={`${ids}-title`}>
         <h2 id={`${ids}-title`}>Getting in and parking</h2>
-        <p role="status">Saved for this visit. Confirm it in Your homes to use it every time.</p>
+        <p role="status">Saved for this visit. Confirm it in Handy Home to use it every time.</p>
         <dl className="kp-words">
           {current.accessNotes && (
             <div>
@@ -206,7 +206,7 @@ export function GettingIn({
     <form className="kp" noValidate aria-labelledby={`${ids}-title`} onSubmit={(event) => void save(event)}>
       <h2 id={`${ids}-title`}>Getting in and parking</h2>
       <p>
-        Keys, a gate code, where {who} can park. Saved for this visit. Confirm it in Your homes to use it
+        Keys, a gate code, where {who} can park. Saved for this visit. Confirm it in Handy Home to use it
         every time.
       </p>
       <label htmlFor={`${ids}-access`}>

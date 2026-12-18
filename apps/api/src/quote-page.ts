@@ -128,7 +128,7 @@ import {
   nudgeHandyman,
   customerInputSequence,
   ENDED_JOB_STAGES,
-  landlordFormUrl,
+  handyHomeUrl,
   sendLandlordLink,
   sendMessage,
 } from '@handy-os/comms';
@@ -1383,7 +1383,7 @@ async function pageOf(
   if (body.landlord) return body;
   const { config, variation } = await quotePageVariationFor(scope, express.token);
   // What a paid job's page adds: the getting-in ask (the address comes first, as the home the notes
-  // are kept on is the one it names) and keeping the job in Your homes.
+  // are kept on is the one it names) and keeping the job in Handy Home.
   // The standard half of the tailoring test keeps today's page, so neither addition is shown to it.
   const paid = body.state === 'accepted' && !(await onStandardArm(scope, standing.customerPartyId));
   const doorNotes = paid && !body.serviceAddress?.needed ? await doorNotesOf(scope, standing) : null;
@@ -3997,7 +3997,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
-   * The paying homeowner keeps the job in Your homes: the account is made, and a private link goes to
+   * The paying homeowner keeps the job in Handy Home: the account is made, and a private link goes to
    * the number the job was booked with, through the one outbound gate. Asking again while the link still opens
    * sends nothing; with no link that opens, it makes the next one without a second join.
    * The answer is the page.
@@ -4041,7 +4041,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               accountId: made.accountId,
               issuedHash: made.link.issuedHash,
               partyId: made.partyId,
-              url: await landlordFormUrl(scope, made.link.token, deps.webBaseUrl),
+              url: await handyHomeUrl(scope, made.link.token, deps.webBaseUrl),
               toPhone,
             },
           };

@@ -1,5 +1,5 @@
 /**
- * A homeowner's account in Your homes, kept from the booked page of a job they paid for. It is the
+ * A homeowner's account in Handy Home, kept from the booked page of a job they paid for. It is the
  * landlords' private link again: a 30-day token swapped for the landlord session's cookie, no
  * password. Its holder acts with the customer role only, so the landlord's routes stay closed to it.
  *
@@ -49,7 +49,7 @@ export async function portalAccountOfParty(
 }
 
 /**
- * The job's customer keeps it in Your homes. Their first time makes the account, gives them the
+ * The job's customer keeps it in Handy Home. Their first time makes the account, gives them the
  * customer role and issues the link; asking again while the account is open changes nothing and
  * returns no link. A closed account opens again with a fresh one. With `issueLink: false` the account is
  * recorded and no credential is made, so nothing starts the by-number cool-down where there is nobody to send to.

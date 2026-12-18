@@ -95,7 +95,7 @@ export function setRecordingConsent(agreed: boolean): void {
 }
 
 /**
- * A homeowner kept a job in Your homes, or opened their page. A name and nothing else: no id, no
+ * A homeowner kept a job in Handy Home, or opened their page. A name and nothing else: no id, no
  * address, no words. It is counted only where the build holds the PostHog key, which only the live
  * app does; staging and local builds load nothing.
  */

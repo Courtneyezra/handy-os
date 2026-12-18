@@ -243,8 +243,7 @@ export const LandlordSessionRequest = z.strictObject({
   token: z.string().regex(LANDLORD_LINK_PATTERN),
 });
 export type LandlordSessionRequest = z.infer<typeof LandlordSessionRequest>;
-/** `portal`: the link was a homeowner's, so the page to open is theirs, not Your homes for landlords. */
-export const LandlordSessionView = z.object({ ok: z.literal(true), portal: z.literal(true).optional() });
+export const LandlordSessionView = z.object({ ok: z.literal(true) });
 
 /** `POST` a mobile here to have a fresh private link sent to it, if it is a landlord's. */
 export const LANDLORD_SEND_LINK_API_PATH = '/public/v1/landlord-link';

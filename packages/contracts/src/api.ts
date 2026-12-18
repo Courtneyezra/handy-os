@@ -3064,7 +3064,7 @@ export const QuotePageView = z.object({
    */
   access: z.object({ accessNotes: z.string().nullable(), parkingNotes: z.string().nullable() }).optional(),
   /**
-   * Whether a homeowner who has paid may keep the job in Your homes (`offer`) or already has
+   * Whether a homeowner who has paid may keep the job in Handy Home (`offer`) or already has
    * (`kept`). Absent for a landlord, a tenant's repair, and a job not yet paid for.
    */
   portal: z
@@ -3470,7 +3470,7 @@ export const QUOTE_PAGE_ROUTES = {
    */
   access: '/public/v1/quotes/:token/access',
   /**
-   * POST with no body: the paying homeowner keeps the job in Your homes, and a private link goes to
+   * POST with no body: the paying homeowner keeps the job in Handy Home, and a private link goes to
    * the number the job was booked with. Answers the view; refused with a `QuotePortalRefusal`.
    */
   portal: '/public/v1/quotes/:token/portal',

@@ -2213,7 +2213,7 @@ export const merchantBranches = pgTable(
 );
 
 /**
- * A homeowner's account in Your homes, kept from the booked page of a job they paid for. It holds
+ * A homeowner's account in Handy Home, kept from the booked page of a job they paid for. It holds
  * the private link that signs them in (the landlords' session): no password. A landlord is never one
  * of these rows: their homes, plans and visits hang on `landlords`.
  */

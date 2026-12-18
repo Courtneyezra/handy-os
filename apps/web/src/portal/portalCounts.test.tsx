@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * What is counted when a homeowner joins Your homes or visits it. Intent: the approved homeowner-portal
+ * What is counted when a homeowner joins Handy Home or visits it. Intent: the approved homeowner-portal
  * plan: PostHog counts each only on the live app (a build with its key), once per join and once per
  * opened page, and respects do-not-track. The real Keep tap and the real private page run against a
  * stand-in SDK that records what the app asks of it and, as the real SDK does for `respect_dnt`, sends
@@ -10,7 +10,7 @@
 import '@testing-library/jest-dom/vitest';
 import '../test/dom';
 import type { MyPortalView, QuotePageView } from '@handy-os/contracts';
-import { LANDLORD_SESSION_API_PATH } from '@handy-os/contracts';
+import { HANDY_HOME_SESSION_API_PATH } from '@handy-os/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const view: MyPortalView = {
@@ -50,7 +50,7 @@ async function run({ key, doNotTrack }: Config) {
   const { cleanup, render, screen } = await import('@testing-library/react');
   const { default: userEvent } = await import('@testing-library/user-event');
   const { KeepJob } = await import('../quote/Keep');
-  const { LandlordApp } = await import('../landlord/LandlordApp');
+  const { HandyHomeApp } = await import('./HandyHomeApp');
   const { Router } = await import('wouter');
   const { memoryLocation } = await import('wouter/memory-location');
   const { answer, fakeApi } = await import('../test/harness');
@@ -71,12 +71,12 @@ async function run({ key, doNotTrack }: Config) {
   const visit = async () => {
     const api = fakeApi({
       ...answer('myPortal', view),
-      [`POST ${LANDLORD_SESSION_API_PATH}`]: { ok: true, portal: true },
+      [`POST ${HANDY_HOME_SESSION_API_PATH}`]: { ok: true },
     });
-    const location = memoryLocation({ path: '/my-homes' });
+    const location = memoryLocation({ path: '/handy-home' });
     render(
       <Router hook={location.hook}>
-        <LandlordApp api={{ fetch: api.fetch }} heldPortal={view} />
+        <HandyHomeApp api={{ fetch: api.fetch }} held={view} />
       </Router>,
     );
     await screen.findByRole('heading', { name: 'Hello Marguerite' });

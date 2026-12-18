@@ -1,11 +1,11 @@
 /**
- * A homeowner's page in Your homes, on the private link the landlords use: Home (the next visit and
+ * A homeowner's page in Handy Home, on its own private link: Home (the next visit and
  * who is coming), Jobs (every job, each opening its own link, with its invoice and finished-work
  * photos), Your home (the home record) and Account (leave, privacy). Tabs stay on screen as they do
  * on the landlord's page, and it wears the same customer look.
  */
 import type { MyPortalView, PortalHome, PortalJob } from '@handy-os/contracts';
-import { QUOTE_ACCESS_NOTE_MAX } from '@handy-os/contracts';
+import { HANDY_HOME_PATH, QUOTE_ACCESS_NOTE_MAX } from '@handy-os/contracts';
 import { Button, Card, Chip, CustomerPage, OutlineIcon } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
@@ -17,7 +17,7 @@ import { PrivacyLink } from '../privacy/PrivacyLink';
 import { dayLabel, pounds, whatsappLink } from '../quote/format';
 import { Failed, Loading } from '../ui/states';
 
-const HOME_PATH = '/my-homes';
+const HOME_PATH = HANDY_HOME_PATH;
 const TABS = [
   { href: HOME_PATH, label: 'Home', icon: <path d="M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5" /> },
   {
@@ -284,7 +284,7 @@ function AccountTab({ view, onLeave }: { view: MyPortalView; onLeave: () => void
         <PrivacyLink />
       </Card>
       <Card className="hs-stack">
-        <h2>Leave Your homes</h2>
+        <h2>Leave Handy Home</h2>
         <p>
           Your link stops opening. Your jobs, invoices and your home's record stay with Handy as they are, and
           each job still opens on its own link.
@@ -304,7 +304,7 @@ function AccountTab({ view, onLeave }: { view: MyPortalView; onLeave: () => void
           </>
         ) : (
           <Button variant="line" onClick={() => setSure(true)}>
-            Leave Your homes
+            Leave Handy Home
           </Button>
         )}
         {leave.isError && <p role="alert">That did not go through. Please try again.</p>}
@@ -340,9 +340,9 @@ export function PortalApp({
   const label = TABS.find((each) => each.href === tab)!.label;
 
   let page: ReactNode;
-  if (read.isPending) page = <Loading label="Opening your homes" />;
+  if (read.isPending) page = <Loading label="Opening Handy Home" />;
   else if (ended) page = <Loading label="Closing this page" />;
-  else if (!view) page = <Failed what="your homes" onRetry={() => void read.refetch()} />;
+  else if (!view) page = <Failed what="Handy Home" onRetry={() => void read.refetch()} />;
   else if (tab === `${HOME_PATH}/jobs`) page = <JobsTab view={view} />;
   else if (tab === `${HOME_PATH}/home`) page = <HomesTab view={view} />;
   else if (tab === `${HOME_PATH}/account`) page = <AccountTab view={view} onLeave={onSignOut} />;
@@ -352,7 +352,7 @@ export function PortalApp({
     <CustomerPage
       className="hs-mine-app"
       bar={
-        <nav aria-label="Your homes" className="hs-mine-tabs">
+        <nav aria-label="Handy Home" className="hs-mine-tabs">
           {TABS.map((each) => (
             <Link
               key={each.href}

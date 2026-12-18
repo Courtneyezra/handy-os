@@ -264,6 +264,7 @@ export {
 export {
   answerLandlordJoin,
   landlordFormUrl,
+  handyHomeUrl,
   sendLandlordLink,
   sendTenantWelcomes,
   tenantWelcomeReady,

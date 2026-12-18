@@ -1,5 +1,5 @@
 /**
- * A homeowner's own routes in Your homes, on the landlords' private-link session: read their page,
+ * A homeowner's own routes in Handy Home, on its own private-link session (`home-session.ts`): read their page,
  * write how to get in to a home of theirs, and close the account. The customer is whoever is signed
  * in; no route takes one from its address.
  */
