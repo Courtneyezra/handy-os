@@ -6,7 +6,7 @@
  */
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { MAINTENANCE_REMINDER_TEMPLATE, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -131,6 +131,20 @@ describe('the seasonal reminder clock', () => {
     expect(heard()).toHaveLength(0);
   });
 
+  it('keeps a pause that carries an earlier clock than the approval it stops', async () => {
+    // Two staff requests read the clock before taking their turn: the pause is applied last, stamped first.
+    await withBusiness(t.db, business, async (scope) => {
+      await decideReminder(scope, {
+        key: 'autumn-draughts',
+        decision: 'pause',
+        by: BY,
+        now: new Date(NOW.getTime() - 5_000),
+      });
+    });
+    expect(await run()).toEqual({ sent: 0 });
+    expect(heard()).toHaveLength(0);
+  });
+
   it('sends nothing at night, after the account is closed, or while the template is not configured', async () => {
     expect(await run(new Date('2026-10-06T02:00:00Z'))).toEqual({ sent: 0 });
     await withBusiness(t.db, business, async (scope) => {
@@ -182,6 +196,51 @@ describe('the seasonal reminder clock', () => {
         leavePortal(scope, { partyId: business.parties.customer, by: BY }),
       );
       expect(await send(list)).toEqual({ sent: 0 });
+      expect(heard()).toHaveLength(0);
+    });
+  });
+
+  // Intent: the same findings, one step later: the change lands after the send is prepared, so only the
+  // gate's own last check before delivery can stop it. `assertCurrent` runs in that check's transaction.
+  describe.each([
+    [
+      'the reminder is paused',
+      (scope: BusinessScope) =>
+        decideReminder(scope, { key: 'autumn-draughts', decision: 'pause', by: BY, now: NOW }),
+    ],
+    [
+      'they say STOP',
+      async (scope: BusinessScope) =>
+        recordOptOut(scope, {
+          identifierId: (
+            await scope.tx
+              .select({ id: schema.partyIdentifiers.id })
+              .from(schema.partyIdentifiers)
+              .where(
+                and(
+                  eq(schema.partyIdentifiers.businessId, scope.businessId),
+                  eq(schema.partyIdentifiers.partyId, business.parties.customer),
+                  eq(schema.partyIdentifiers.kind, 'phone_e164'),
+                ),
+              )
+          )[0]!.id,
+          partyId: business.parties.customer,
+          scope: 'marketing',
+          channel: 'whatsapp',
+          by: BY,
+        }),
+    ],
+    [
+      'they leave Handy Home',
+      (scope: BusinessScope) => leavePortal(scope, { partyId: business.parties.customer, by: BY }),
+    ],
+  ])('when %s after the send was prepared', (_name, change) => {
+    it('sends nothing', async () => {
+      const list = await dueReminders(t.db, business, NOW);
+      const result = await sendDueReminders(t.db, business, NOW, list, {
+        gate: { providers, now: () => NOW, assertCurrent: async (scope) => void (await change(scope)) },
+      });
+      expect(result).toEqual({ sent: 0 });
       expect(heard()).toHaveLength(0);
     });
   });

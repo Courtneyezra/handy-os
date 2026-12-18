@@ -69,10 +69,12 @@ export const DEFAULT_REMINDERS: RemindersSetting = {
   ],
 };
 
-/** Whether a reminder may go out now: approved by a person and not paused since. */
+/**
+ * Whether a reminder may go out now: approved by a person and not paused. Approving removes `pausedAt`,
+ * so its presence is the pause, whatever clock a request read before it took its turn on the setting.
+ */
 export const reminderIsApproved = (reminder: MaintenanceReminder): boolean =>
-  reminder.approvedAt !== undefined &&
-  (reminder.pausedAt === undefined || Date.parse(reminder.pausedAt) < Date.parse(reminder.approvedAt));
+  reminder.approvedAt !== undefined && reminder.pausedAt === undefined;
 
 export const REMINDER_STATUSES = ['draft', 'approved', 'paused'] as const;
 export type ReminderStatus = (typeof REMINDER_STATUSES)[number];
