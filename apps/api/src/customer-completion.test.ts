@@ -935,7 +935,7 @@ it('pays the agreed labour on the statement of a job the customer disputed and t
   });
   expect(await t.admin('select id from payouts where job_id = $1', [f.jobId])).toEqual([]);
   expect((await f.publicPost('completion', { verdict: 'happy' })).status).toBe(200);
-  // With the completion confirmed only the unpaid balance holds the sign-off, which is refused again.
+  // With the completion confirmed it no longer blocks; the unpaid balance still does, and sign-off is refused again.
   const money = await withBusiness(t.db, f.business, (scope) => deskJobMoney(scope, f.jobId));
   expect(money.blockers).toContain('balance_unpaid');
   expect(money.blockers).not.toContain('completion_not_validated');

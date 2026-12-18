@@ -111,10 +111,11 @@ async function price(token: string, body: unknown): Promise<QuoteChoicePrice> {
   expect(response.status).toBe(200);
   return QuoteChoicePrice.parse(await response.json());
 }
-async function pay(payUrl: string) {
+/** The provider settles the payment and its signed news reaches the webhook, both at `at`. */
+async function deliver(payUrl: string, at = NOW) {
   const reference = payUrl.split('/').at(-1)!;
-  payments.settlePayment(reference, NOW);
-  const delivery = payments.webhookFor(reference, SECRET, NOW);
+  payments.settlePayment(reference, at);
+  const delivery = payments.webhookFor(reference, SECRET, at);
   const response = await routes(
     new Request(`${API}/webhooks/payments/${business.businessId}`, {
       method: 'POST',
@@ -123,7 +124,9 @@ async function pay(payUrl: string) {
     }),
   );
   expect(response.status).toBe(200);
+  return (await response.json()) as { ok: boolean; outcome: string };
 }
+const pay = (payUrl: string) => deliver(payUrl);
 const currentOf = (fixture: QuoteFixture) =>
   withBusiness(t.db, business, async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!);
 /** Pick a Day begins after the dates reserved for Priority. */
@@ -387,21 +390,28 @@ describe('the priced service options', () => {
     // Her payment window passes before the provider's news of the first payment arrives; she opens another
     // checkout, which adds the option to the same version.
     clock = new Date(NOW.getTime() + 25 * 60_000);
-    await started({ ...choice, options: ['alarm_check'] });
+    const competing = await started({ ...choice, options: ['alarm_check'] });
     clock = NOW;
     await pay(plain);
 
-    const version = await currentOf(fixture);
-    const card = payRateCardOf(version.pricing)!;
-    const accepted = version.lines.filter((line) => line.status === 'accepted');
-    const withoutOption = accepted.filter((line) => !line.lineKey.startsWith('service_option:'));
-    const agreed = await t.admin(
-      `select labour_pence::int as labour, route_band_pence::int as route from agreed_pay where job_id = $1 order by revision desc limit 1`,
-      [fixture.jobId],
-    );
-    // The lead held the job on the full quote before she paid; the payment settles on its own checkout's work.
-    expect(agreed).toEqual([{ labour: payAtRateCard(withoutOption, card), route: 0 }]);
-    expect(payAtRateCard(withoutOption, card)).toBeLessThan(payAtRateCard(accepted, card));
+    const agreedRows = () =>
+      t.admin(
+        `select revision, labour_pence::int as labour, route_band_pence::int as route, gift_pence::int as gift from agreed_pay where job_id = $1 order by revision`,
+        [fixture.jobId],
+      );
+    // The lead held the job on the full quote (3,300p) before she paid; the payment settles on the work its
+    // own checkout charged, 2,500p, which has no option and no route band or gift.
+    const afterFirst = await agreedRows();
+    expect(afterFirst.at(-1)).toMatchObject({ labour: 2_500, route: 0, gift: 0 });
+
+    // The competing checkout's payment arrives next: the job is already booked, so it is held, not agreed.
+    clock = new Date(NOW.getTime() + 27 * 60_000);
+    expect(await deliver(competing, new Date(NOW.getTime() + 26 * 60_000))).toEqual({
+      ok: true,
+      outcome: 'unallocated',
+    });
+    clock = NOW;
+    expect(await agreedRows()).toEqual(afterFirst);
   });
 
   // Intent: the captain's "the paid two-hour window becomes real": she picks the two hours inside
