@@ -165,7 +165,6 @@ describe('the founder’s share of paid jobs nobody touched', () => {
         conversationId: taken.conversationId,
         by: operator(),
         at: startPlus(60),
-        idempotencyKey: randomUUID(),
       }),
     );
     // A person's own reply as the desk sends it, and the agent's, which is no touch.
@@ -225,7 +224,6 @@ describe('the founder’s untouched share, job by job', () => {
         conversationId: earlier.conversationId,
         by: operator(),
         at: startPlus(60),
-        idempotencyKey: randomUUID(),
       }),
     );
     const later = await job('Fit a bolt', { chat: earlier, linkedAt: 120 });
