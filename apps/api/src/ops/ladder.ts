@@ -14,9 +14,11 @@ import {
   demoteAction,
   promoteAction,
   readLadder,
+  readReviewByAction,
   readReviewSample,
   readReviewThread,
   recordReview,
+  REVIEW_MORE,
   REVIEW_SAMPLE,
   ReviewRefusedError,
 } from '@handy-os/desk';
@@ -55,6 +57,11 @@ export function mountLadder(ctx: OpsContext): void {
   opsRead(ctx, 'opsReview', async ({ scope }) => ({
     sample: REVIEW_SAMPLE,
     threads: await readReviewSample(scope),
+  }));
+
+  opsRead(ctx, 'opsReviewAction', async ({ scope, params }) => ({
+    sample: REVIEW_MORE,
+    threads: await readReviewByAction(scope, params.action!),
   }));
 
   opsRead(ctx, 'opsReviewCase', async ({ scope, params }) => {

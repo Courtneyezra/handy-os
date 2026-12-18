@@ -40,7 +40,7 @@ export const BUILDER_TOOLS: readonly NavItem[] = [
   { href: '/desk/config', label: 'Config', route: 'opsConfig', founder: true },
   { href: '/desk/evals', label: 'Evals', route: 'opsEvals', founder: true },
   { href: '/desk/ladder', label: 'Autonomy', route: 'opsLadder', founder: true },
-  { href: '/desk/review', label: 'Review', route: 'opsReview', founder: true },
+  { href: '/desk/review', label: 'Review', route: 'opsReview' },
   { href: '/desk/metrics', label: 'Metrics', route: 'opsMetrics', founder: true },
   { href: '/desk/queue', label: 'Stuck work', route: 'deskDeadLetters', founder: true },
 ];
