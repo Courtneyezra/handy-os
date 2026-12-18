@@ -524,6 +524,13 @@ export {
   tagJobWithOffer,
 } from './offers';
 export {
+  approvedReminders,
+  decideReminder,
+  readReminders,
+  RemindersSettingError,
+  setReminders,
+} from './reminders';
+export {
   grantWelcomeGift,
   hadWelcomeOrPaidJob,
   welcomeGiftOffer,

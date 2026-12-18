@@ -231,6 +231,17 @@ export const SENDER_REGISTRY = {
     purpose: 'marketing',
     kind: 'operational',
   },
+  /**
+   * The seasonal maintenance reminder (./../../../apps/worker/src/maintenance-reminders.ts): marketing, in
+   * the founder's approved words, to an account holder with live consent to offers and news. Marketing
+   * withdrawal or an all-contact stop bars it; the worker checks consent before it asks.
+   */
+  'system.maintenance_reminder': {
+    what: 'a seasonal maintenance reminder, in words the founder approved, to an account holder who said yes to offers and news',
+    actor: { is: 'system', name: 'maintenance_reminder' },
+    purpose: 'marketing',
+    kind: 'operational',
+  },
   'system.call_bridge': {
     what: 'missed-call texts and the approved acknowledgement after a completed Ben call fits',
     actor: { is: 'system', name: 'call_bridge' },

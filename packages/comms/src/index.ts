@@ -214,6 +214,7 @@ export {
   type InboundOutcome,
   type InboundRefusal,
 } from './inbound';
+export { startBookAgain, type BookAgainResult } from './book-again';
 export {
   escalateInboundReceiptInScope,
   keepInboundForRetry,

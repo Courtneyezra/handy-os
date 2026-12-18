@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as analytics from '../analytics/analytics';
 import { QuoteFailure, type QuoteClient } from './api';
 import { useQuoteView } from './express/useQuoteView';
-import { GettingIn, KeepJob } from './Keep';
+import { BookAgainTap, GettingIn, KeepJob } from './Keep';
 
 afterEach(() => {
   cleanup();
@@ -169,5 +169,40 @@ describe('getting in and parking', () => {
   it('is not shown where the office wrote the home’s words', () => {
     const { container } = render(<GettingIn view={booked()} client={asClient({ access: vi.fn() })} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+// Intent: the approved perks answer, "Book again in one tap from the job's link".
+describe('booking a finished job again', () => {
+  const offered = booked({ portal: { state: 'kept', bookAgain: true } });
+
+  it('sends the note, says it is started, and counts it', async () => {
+    const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
+    const bookAgain = vi
+      .fn()
+      .mockResolvedValue(booked({ portal: { state: 'kept', bookAgain: true, bookedAgain: true } }));
+    render(<BookAgainTap view={offered} client={asClient({ bookAgain })} />);
+    expect(screen.getByText(/We ask Sam first/)).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: /Anything different/ }), 'Also the gate');
+    await userEvent.click(screen.getByRole('button', { name: 'Book again' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('We have it');
+    expect(bookAgain).toHaveBeenCalledWith({ note: 'Also the gate' });
+    expect(counted.mock.calls).toEqual([['portal_book_again']]);
+  });
+
+  it('shows nothing where the page does not offer it', () => {
+    const { container } = render(
+      <BookAgainTap view={booked({ portal: { state: 'kept' } })} client={asClient({ bookAgain: vi.fn() })} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('says it could not be done here when the API refuses it, and counts nothing', async () => {
+    const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
+    const bookAgain = vi.fn().mockRejectedValue(new QuoteFailure(409, 'not_available'));
+    render(<BookAgainTap view={offered} client={asClient({ bookAgain })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Book again' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not save that here');
+    expect(counted).not.toHaveBeenCalled();
   });
 });

@@ -3,6 +3,7 @@
  * write how to get in to a home of theirs, and close the account. The customer is whoever is signed
  * in; no route takes one from its address.
  */
+import { startBookAgain } from '@handy-os/comms';
 import { API_ROUTES, isUuid, partyActor, type ApiRoute } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import {
@@ -81,6 +82,34 @@ export function mountPortal<E extends Env & { Variables: { principal: Principal 
     if (view === 'not_found' || view === null) return answer(404, { error: 'not_found' });
     if (view === 'not_available') return answer(409, { error: 'not_available' });
     return answer(200, access.response.parse(view));
+  });
+
+  const again = API_ROUTES.myPortalBookAgain;
+  app.post(again.path, async (c) => {
+    const principal = c.get('principal');
+    if (!allowed(principal, again)) return answer(403, { error: 'forbidden' });
+    const jobId = c.req.param('jobId');
+    if (!isUuid(jobId)) return answer(404, { error: 'not_found' });
+    // The tap carries no words of its own: an empty body is the tap, and anything else must fit the route.
+    const text = (await c.req.text()).trim();
+    let sent: unknown = {};
+    try {
+      if (text) sent = JSON.parse(text);
+    } catch {
+      return answer(400, { error: 'invalid' });
+    }
+    const parsed = again.body.safeParse(sent);
+    if (!parsed.success) return answer(400, { error: 'invalid' });
+    const made = await withBusiness(db, principal, (scope) =>
+      startBookAgain(scope, {
+        partyId: principal.partyId,
+        fromJobId: jobId,
+        ...(parsed.data.note ? { note: parsed.data.note } : {}),
+        now: deps.now?.() ?? new Date(),
+      }),
+    );
+    if (made.outcome === 'refused') return answer(404, { error: 'not_found' });
+    return answer(200, again.response.parse({ jobId: made.jobId, created: made.created }));
   });
 
   const leave = API_ROUTES.myPortalLeave;

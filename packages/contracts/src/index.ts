@@ -57,6 +57,7 @@ export * from './quote-express';
 export * from './measuring-agent';
 export * from './customer-price';
 export * from './quote-refusals';
+export * from './reminders';
 export * from './roles';
 export * from './router';
 export * from './send-lines';

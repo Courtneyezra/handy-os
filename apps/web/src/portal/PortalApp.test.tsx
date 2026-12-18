@@ -34,6 +34,7 @@ const view: MyPortalView = {
       quotePath: '/quote/abc',
       invoice: null,
       photoCount: 0,
+      bookAgain: null,
       createdAt: '2026-10-01T09:00:00.000Z',
     },
   ],
@@ -47,7 +48,19 @@ const view: MyPortalView = {
       fromBooking: null,
     },
   ],
+  perks: { reminders: 'off' },
 };
+const FINISHED: MyPortalView['jobs'][number] = {
+  ...view.jobs[0]!,
+  state: 'done',
+  bookAgain: {
+    handyman: 'Sam',
+    started: false,
+    accessNotes: 'Side gate is open',
+    parkingNotes: null,
+  },
+};
+const again = `${API_ROUTES.myPortalBookAgain.path.replace(':jobId', JOB)}`;
 const refusedPortal = (): Answers => ({ [API_ROUTES.myPortal.path]: refusal(403, 'forbidden') });
 const linked = (): Answers => ({
   [`POST ${HANDY_HOME_SESSION_API_PATH}`]: { ok: true },
@@ -267,5 +280,41 @@ describe('a homeowner’s private link', () => {
     open(`/handy-home/${TOKEN}`);
     expect(await screen.findByRole('heading', { name: 'Hello Marguerite' })).toBeInTheDocument();
     expect(counted.mock.calls).toEqual([['portal_visit']]);
+  });
+
+  // Intent: the approved perks answer, "Book again in one tap from Your homes, address and access notes
+  // filled in, the last handyman offered first".
+  it('books a finished job again in one tap, naming the address, the getting-in words and the handyman, and counts it', async () => {
+    const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
+    const { calls } = open(
+      '/my-homes/jobs',
+      {
+        ...answer('myPortal', { ...view, jobs: [FINISHED] }),
+        [`POST ${again}`]: { jobId: '00000000-0000-4000-8000-000000000960', created: true },
+      },
+      { ...view, jobs: [FINISHED] },
+    );
+    const card = await screen.findByRole('region', { name: /Book .* again/ });
+    expect(card).toHaveTextContent('3 Test Street, Nottingham, NG1 1AA');
+    expect(card).toHaveTextContent('Getting in: Side gate is open');
+    expect(card).toHaveTextContent('Sam is asked first');
+    await userEvent.type(within(card).getByLabelText(/Anything different/), 'Now the bathroom tap too');
+    await userEvent.click(within(card).getByRole('button', { name: 'Book again' }));
+    await waitFor(() => expect(within(card).getByRole('status')).toHaveTextContent('We have it'));
+    expect(calls.filter((call) => call.method === 'POST' && call.path === again)).toEqual([
+      expect.objectContaining({ body: { note: 'Now the bathroom tap too' } }),
+    ]);
+    expect(counted).toHaveBeenCalledWith('portal_book_again');
+  });
+
+  it('offers no Book again on a job that is not finished, and no second tap on one already started', async () => {
+    open('/my-homes/jobs');
+    await screen.findByRole('link', { name: 'Open this job' });
+    expect(screen.queryByRole('button', { name: 'Book again' })).not.toBeInTheDocument();
+    cleanup();
+    const started = { ...FINISHED, bookAgain: { ...FINISHED.bookAgain!, started: true } };
+    open('/my-homes/jobs', answer('myPortal', { ...view, jobs: [started] }), { ...view, jobs: [started] });
+    expect(await screen.findByText(/We have it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Book again' })).not.toBeInTheDocument();
   });
 });

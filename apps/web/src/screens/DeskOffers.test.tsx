@@ -2,7 +2,12 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { CHRISTMAS_OFFER, type DeskOffersView, type OfferRowView } from '@handy-os/contracts';
+import {
+  CHRISTMAS_OFFER,
+  type DeskOffersView,
+  type DeskRemindersView,
+  type OfferRowView,
+} from '@handy-os/contracts';
 import { meAs } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
@@ -129,5 +134,33 @@ describe('the Offers page', () => {
       at(role);
       expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
     }
+  });
+
+  // Intent: the approved perks answer, seasonal reminders "drafted for the founder's yes as other offers are".
+  it('lists the drafted seasonal reminders, approves one on the founder’s press and pauses it again', async () => {
+    const draft = {
+      key: 'autumn-draughts' as const,
+      name: 'Autumn draughts',
+      month: 10,
+      words: 'Autumn is a good time to check doors and windows for draughts.',
+      status: 'draft' as const,
+      approvedAt: null,
+    };
+    const drafted: DeskRemindersView = { reminders: [draft] };
+    const approved: DeskRemindersView = {
+      reminders: [{ ...draft, status: 'approved', approvedAt: '2026-12-08T09:00:00.000Z' }],
+    };
+    const path = '/v1/desk/reminders/autumn-draughts';
+    const { calls } = at('operator', {
+      ...answer('deskReminders', drafted),
+      [`POST ${path}`]: approved,
+    });
+    const card = await screen.findByRole('listitem', { name: 'Autumn draughts' });
+    expect(card).toHaveTextContent('Draft: sends to no one');
+    expect(card).toHaveTextContent('Goes out in October');
+    await userEvent.click(within(card).getByRole('button', { name: 'Approve' }));
+    expect(calls.filter((call) => call.method === 'POST' && call.path === path)).toEqual([
+      expect.objectContaining({ body: { decision: 'approve' } }),
+    ]);
   });
 });

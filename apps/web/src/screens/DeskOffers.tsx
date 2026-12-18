@@ -5,7 +5,13 @@
  * The API refuses what the page offers wrongly (`offers.manage`, overlaps, a started offer's dates);
  * the page words each refusal.
  */
-import type { DeskOffersView, OfferRowView, OfferSaveRequest, OfferStatus } from '@handy-os/contracts';
+import type {
+  DeskOffersView,
+  OfferRowView,
+  OfferSaveRequest,
+  OfferStatus,
+  ReminderRowView,
+} from '@handy-os/contracts';
 import { Button, Chip } from '@handy-os/ui';
 import { useState } from 'react';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
@@ -393,6 +399,62 @@ function OfferCard({ offer }: { offer: OfferRowView }) {
   );
 }
 
+const REMINDER_WORDS: Record<ReminderRowView['status'], string> = {
+  draft: 'Draft: sends to no one',
+  approved: 'Approved',
+  paused: 'Paused',
+};
+
+/**
+ * A seasonal maintenance reminder: drafted here, sent only after the founder's yes, and only to
+ * Your homes account holders who agreed to offers. Pausing stops the next send.
+ */
+function ReminderCard({ reminder }: { reminder: ReminderRowView }) {
+  const decide = usePost('deskReminderDecide', { key: reminder.key }, ['deskReminders']);
+  const [refused, setRefused] = useState<string | null>(null);
+  const approved = reminder.status === 'approved';
+  return (
+    <li className="hs-card hs-stack" aria-label={reminder.name}>
+      <p>
+        <strong>{reminder.name}</strong>{' '}
+        <Chip tone={approved ? 'g' : 's'}>{REMINDER_WORDS[reminder.status]}</Chip>
+      </p>
+      <p>{reminder.words}</p>
+      <Muted>Goes out in {MONTHS[reminder.month - 1]}, once a year to each person.</Muted>
+      <div className="hs-row">
+        <Button
+          size="sm"
+          block={false}
+          variant={approved ? 'ghost' : undefined}
+          disabled={decide.isPending}
+          onClick={() =>
+            decide.mutate(
+              { decision: approved ? 'pause' : 'approve' },
+              { onError: (error) => setRefused(refusalOf(error) ?? 'failed') },
+            )
+          }
+        >
+          {approved ? 'Pause' : 'Approve'}
+        </Button>
+      </div>
+      {refused ? <p role="alert">That did not go through. Reload the page and try again.</p> : null}
+    </li>
+  );
+}
+
+function Reminders() {
+  const reminders = useRoute('deskReminders');
+  if (reminders.isPending) return <Loading label="Loading the reminders" />;
+  if (reminders.isError) return <Failed what="the reminders" onRetry={() => void reminders.refetch()} />;
+  return (
+    <ul className="hs-stack">
+      {reminders.data.reminders.map((reminder) => (
+        <ReminderCard key={reminder.key} reminder={reminder} />
+      ))}
+    </ul>
+  );
+}
+
 export function DeskOffers() {
   const offers = useRoute('deskOffers');
   const [adding, setAdding] = useState(false);
@@ -419,6 +481,9 @@ export function DeskOffers() {
         ) : (
           <Empty title="No offers yet" />
         )}
+      </Section>
+      <Section title="Seasonal reminders">
+        <Reminders />
       </Section>
       <Section title="Add an offer">
         {adding ? (

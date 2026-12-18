@@ -6,7 +6,12 @@
  * API answers (the page as it then stands) replaces what the card was given: the card does not
  * depend on its parent reading the quote again.
  */
-import { HANDY_HOME_PATH, QUOTE_ACCESS_NOTE_MAX, type QuotePageView } from '@handy-os/contracts';
+import {
+  BOOK_AGAIN_NOTE_MAX,
+  HANDY_HOME_PATH,
+  QUOTE_ACCESS_NOTE_MAX,
+  type QuotePageView,
+} from '@handy-os/contracts';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { trackPortal } from '../analytics/analytics';
 import { QuoteFailure, type QuoteClient } from './api';
@@ -242,5 +247,77 @@ export function GettingIn({
         {busy ? 'Saving…' : 'Save'}
       </button>
     </form>
+  );
+}
+
+/**
+ * Book a finished job again in one tap, for the holder of an open Your homes account. The API decides
+ * whether the link offers it (`portal.bookAgain`); a link without it keeps the WhatsApp ask beside it.
+ * The new job is at this home with its getting-in words, and the day is offered to the same handyman first.
+ */
+export function BookAgainTap({
+  view,
+  client,
+  onSaved,
+}: {
+  view: QuotePageView;
+  client: QuoteClient;
+  onSaved?: () => void;
+}) {
+  const ids = useId();
+  const [words, setWords] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  if (!client.bookAgain || !view.portal?.bookAgain) return null;
+
+  const book = async () => {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await client.bookAgain!(words.trim() ? { note: words.trim() } : {});
+      trackPortal('portal_book_again');
+      setDone(true);
+      onSaved?.();
+    } catch (error) {
+      setProblem(error instanceof QuoteFailure && error.code === 'not_available' ? NOT_HERE : COULD_NOT_KEEP);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="kp" aria-labelledby={`${ids}-title`}>
+      <h2 id={`${ids}-title`}>Book this again</h2>
+      {done || view.portal.bookedAgain ? (
+        <p role="status">We have it. Your new price comes to your Your homes page and by message.</p>
+      ) : (
+        <>
+          <p>
+            One tap, same home and same getting-in words. We ask{' '}
+            {view.handymanName ?? 'the handyman who did it'} first.
+          </p>
+          <label htmlFor={`${ids}-note`}>
+            Anything different this time<span> (optional)</span>
+          </label>
+          <textarea
+            id={`${ids}-note`}
+            rows={2}
+            maxLength={BOOK_AGAIN_NOTE_MAX}
+            value={words}
+            onChange={(event) => setWords(event.target.value)}
+          />
+          <button type="button" className="kp-go" disabled={busy} onClick={() => void book()}>
+            {busy ? 'Booking…' : 'Book again'}
+          </button>
+        </>
+      )}
+      {problem && (
+        <p className="kp-alert" role="alert">
+          {problem}
+        </p>
+      )}
+    </section>
   );
 }

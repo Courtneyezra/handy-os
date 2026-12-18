@@ -32,7 +32,7 @@ import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, Lines, QuoteCard } from './QuoteCard';
 import { LandlordApproval } from './LandlordApproval';
 import { Reels } from './Reels';
-import { GettingIn, KeepJob } from './Keep';
+import { BookAgainTap, GettingIn, KeepJob } from './Keep';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
 import {
   BuyCheap,
@@ -1129,6 +1129,7 @@ function JobDone({
           {COULD_NOT_TELL}
         </p>
       )}
+      <BookAgainTap view={view} client={client} onSaved={onChanged} />
       {view.bookAgainPath && (
         <a href={view.bookAgainPath} className="hs-btn hs-btn-line hs-grow">
           Book again · ask for the same handyman

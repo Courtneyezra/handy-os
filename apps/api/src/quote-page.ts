@@ -81,6 +81,8 @@ import {
   QuoteServiceAddressRequest,
   QUOTE_ACCESS_NOTE_MAX,
   QuoteAccessRequest,
+  PortalBookAgainRequest,
+  type QuoteBookAgainRefusal,
   quoteLinkPath,
   quotePagePath,
   QuotePageView,
@@ -131,6 +133,7 @@ import {
   handyHomeUrl,
   sendLandlordLink,
   sendMessage,
+  startBookAgain,
 } from '@handy-os/comms';
 import { pageImageCache } from './page-image-cache';
 import {
@@ -316,6 +319,7 @@ import {
 import {
   jobDoorNotes,
   keepJobInPortal,
+  portalAccountOfParty,
   restorePortalLink,
   PortalRefusedError,
   portalStandingOfJob,
@@ -1388,10 +1392,13 @@ async function pageOf(
   const paid = body.state === 'accepted' && !(await onStandardArm(scope, standing.customerPartyId));
   const doorNotes = paid && !body.serviceAddress?.needed ? await doorNotesOf(scope, standing) : null;
   const portal = paid ? await portalStandingOfJob(scope, standing.jobId, now) : null;
+  // Book again is the account's: offered on a finished job whose customer has Your homes open.
+  const account = portal ? await portalAccountOfParty(scope, standing.customerPartyId) : null;
+  const bookAgain = !!account && !account.leftAt && ['done', 'closed'].includes(standing.stage);
   return {
     ...body,
     ...(doorNotes ? { access: doorNotes } : {}),
-    ...(portal ? { portal: { state: portal } } : {}),
+    ...(portal ? { portal: { state: portal, ...(bookAgain ? { bookAgain: true as const } : {}) } } : {}),
     ...(body.serviceAddress && express.addressSearch
       ? { serviceAddress: { ...body.serviceAddress, search: true as const } }
       : {}),
@@ -2328,6 +2335,7 @@ const ROUTES = {
   serviceAddress: pattern(QUOTE_PAGE_ROUTES.serviceAddress),
   access: pattern(QUOTE_PAGE_ROUTES.access),
   portal: pattern(QUOTE_PAGE_ROUTES.portal),
+  bookAgain: pattern(QUOTE_PAGE_ROUTES.bookAgain),
   extras: pattern(QUOTE_PAGE_ROUTES.extras),
   addressSearch: pattern(QUOTE_PAGE_ROUTES.addressSearch),
   addressPick: pattern(QUOTE_PAGE_ROUTES.addressPick),
@@ -4110,6 +4118,41 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     );
   }
 
+  /**
+   * The customer of a finished job who keeps it in Your homes books it again in one tap, as Your homes
+   * does: a new enquiry at the same home, the desk prices it as it prices any. The answer is the page,
+   * saying the new job is open. Only the job's own link asks: it is the same one that keeps the job.
+   */
+  async function bookAgain(token: string, request: Request): Promise<Response> {
+    let note: string | undefined;
+    const raw = (await rawBody(request, MAX_ACCESS_BYTES)) ?? null;
+    if (raw === null) return json(413, { error: 'too_large' }, cors);
+    try {
+      const parsed = PortalBookAgainRequest.safeParse(raw.trim() ? JSON.parse(raw) : {});
+      if (!parsed.success) return json(422, { error: 'invalid' satisfies QuoteBookAgainRefusal }, cors);
+      note = parsed.data.note;
+    } catch {
+      return json(400, { error: 'invalid' satisfies QuoteBookAgainRefusal }, cors);
+    }
+    const now = clock();
+    const made = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      if (!standing) return null;
+      return startBookAgain(scope, {
+        partyId: standing.customerPartyId,
+        fromJobId: standing.jobId,
+        ...(note ? { note } : {}),
+        now,
+      });
+    });
+    if (!made) return json(404, NOT_FOUND, cors);
+    if (made.outcome === 'refused') return json(409, { error: made.reason }, cors);
+    const page = await view(token, false);
+    if (!page.ok) return page;
+    const body = (await page.json()) as { portal?: { state: string } };
+    return json(200, { ...body, portal: { ...(body.portal ?? { state: 'kept' }), bookedAgain: true } }, cors);
+  }
+
   async function refresh(token: string): Promise<Response> {
     const now = clock();
     const businessId = businessOfQuoteLinkToken(token);
@@ -4652,6 +4695,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.serviceAddress)) ||
         (token = tokenOf(ROUTES.access)) ||
         (token = tokenOf(ROUTES.portal)) ||
+        (token = tokenOf(ROUTES.bookAgain)) ||
         (token = tokenOf(ROUTES.extras)) ||
         (token = tokenOf(ROUTES.addressSearch)) ||
         (token = tokenOf(ROUTES.addressPick)) ||
@@ -4721,6 +4765,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.portal.test(pathname)) {
           name = 'quotes/portal';
           return await keepInPortal(token);
+        }
+        if (ROUTES.bookAgain.test(pathname)) {
+          name = 'quotes/book-again';
+          return await bookAgain(token, request);
         }
         if (ROUTES.extras.test(pathname)) {
           name = 'quotes/extras';

@@ -350,6 +350,13 @@ export interface TemplateUrlButton {
 export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
 
 /**
+ * The proposed marketing copy of a seasonal maintenance reminder to an account holder who said yes to
+ * offers and news (`PROPOSED_TEMPLATES`), sent by `system.maintenance_reminder`: {{1}} their first name,
+ * {{2}} the founder-approved line of the reminder (`MaintenanceReminder.words`).
+ */
+export const MAINTENANCE_REMINDER_TEMPLATE = 'maintenance_reminder_v1';
+
+/**
  * Copy proposed for approval, utility unless its entry says marketing: what the call-first flow needs (WORK-PACKAGES.md WP2), and the
  * handyman's ask for photos. Like the handyman notice, each sends only once the business configures
  * its approved ContentSid in `comms.approved_templates` as `{ "approved": true, "id": "HX..." }`;
@@ -583,6 +590,16 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: "Hi {{1}}, if you still need your job doing, your quote is on this link: {{2}} Any questions, just reply here. Reply STOP and we won't message you again.",
     category: 'marketing',
     variables: { '1': 'name', '2': 'link' },
+  },
+  /**
+   * A seasonal maintenance reminder to an account holder with live consent to offers and news. Marketing,
+   * so it carries the way to stop; it names no price and no offer. Sends only once the business
+   * configures its approved ContentSid in `comms.approved_templates`.
+   */
+  [MAINTENANCE_REMINDER_TEMPLATE]: {
+    body: "Hi {{1}}, {{2}} If you would like a hand, reply here. Reply STOP and we won't message you again.",
+    category: 'marketing',
+    variables: { '1': 'name', '2': 'job' },
   },
   /**
    * The customer did not answer Ben's call, or a call they asked for could not be connected, for a

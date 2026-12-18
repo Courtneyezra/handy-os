@@ -5,7 +5,7 @@
  * on the landlord's page, and it wears the same customer look.
  */
 import type { MyPortalView, PortalHome, PortalJob } from '@handy-os/contracts';
-import { HANDY_HOME_PATH, QUOTE_ACCESS_NOTE_MAX } from '@handy-os/contracts';
+import { BOOK_AGAIN_NOTE_MAX, HANDY_HOME_PATH, QUOTE_ACCESS_NOTE_MAX } from '@handy-os/contracts';
 import { Button, Card, Chip, CustomerPage, OutlineIcon } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
@@ -83,6 +83,71 @@ function JobPhotos({ jobId }: { jobId: string }) {
   );
 }
 
+/**
+ * Book again, in one tap, on a finished job. The tap needs no typing: the new job is at the same home,
+ * with the words about getting in already on file, and its day is offered to the handyman who did this
+ * one first, where he fits. The note is only for what is different this time.
+ */
+function BookAgain({
+  job,
+  again,
+  whatsapp,
+}: {
+  job: PortalJob;
+  again: NonNullable<PortalJob['bookAgain']>;
+  whatsapp: string | null;
+}) {
+  const note = useId();
+  const [words, setWords] = useState('');
+  const book = usePost('myPortalBookAgain', { jobId: job.jobId }, ['myPortal']);
+  const started = again.started || book.isSuccess;
+  return (
+    <section className="hs-stack hs-mine-again" aria-label={`Book ${job.title} again`}>
+      <h3>Book this again</h3>
+      <p className="hs-mine-sub">
+        {job.address ? `${job.address}. ` : ''}
+        {again.accessNotes ? `Getting in: ${again.accessNotes}. ` : ''}
+        {again.parkingNotes ? `Parking: ${again.parkingNotes}. ` : ''}
+        {again.handyman ? `${again.handyman} is asked first.` : 'The handyman who did it is asked first.'}
+      </p>
+      {started ? (
+        <p role="status">
+          We have it. Your price comes here and by message shortly.
+          {whatsapp && (
+            <>
+              {' '}
+              <a href={whatsappLink(whatsapp, `About booking again: ${job.title}. `)}>Anything different?</a>
+            </>
+          )}
+        </p>
+      ) : (
+        <>
+          <label htmlFor={note}>Anything different this time? (optional)</label>
+          <textarea
+            id={note}
+            rows={2}
+            maxLength={BOOK_AGAIN_NOTE_MAX}
+            value={words}
+            onChange={(event) => setWords(event.target.value)}
+          />
+          <Button
+            variant="hy"
+            busy={book.isPending}
+            onClick={() =>
+              book.mutate(words.trim() ? { note: words.trim() } : {}, {
+                onSuccess: () => trackPortal('portal_book_again'),
+              })
+            }
+          >
+            Book again
+          </Button>
+          {book.isError && <p role="alert">That did not go through. Please try again.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
 function JobCard({ job, whatsapp }: { job: PortalJob; whatsapp: string | null }) {
   return (
     <Card className="hs-stack">
@@ -110,6 +175,7 @@ function JobCard({ job, whatsapp }: { job: PortalJob; whatsapp: string | null })
         </p>
       )}
       {job.photoCount > 0 && <JobPhotos jobId={job.jobId} />}
+      {job.bookAgain && <BookAgain job={job} again={job.bookAgain} whatsapp={whatsapp} />}
       <div className="hs-mine-ask">
         {job.quotePath && (
           <a className="hs-btn hs-btn-line hs-mine-action" href={job.quotePath}>
@@ -155,10 +221,33 @@ function HomeTab({ view }: { view: MyPortalView }) {
           <p>When you book a job, its day and who is coming appear here.</p>
         </Card>
       )}
+      <Perks view={view} />
       <Link className="hs-btn hs-btn-line" href={`${HOME_PATH}/jobs`}>
         All your jobs ({view.jobs.length})
       </Link>
     </div>
+  );
+}
+
+/** What having Your homes gives, in the words the account's holder reads on Home. */
+function Perks({ view }: { view: MyPortalView }) {
+  const finished = view.jobs.filter((job) => job.bookAgain).length;
+  return (
+    <Card className="hs-stack">
+      <h2>What your account gives you</h2>
+      <h3>Book again in one tap</h3>
+      <p>
+        {finished
+          ? 'Open Jobs and tap Book again on a finished job. We use the same address and the words you left about getting in, and ask the handyman who did it first.'
+          : 'Once a job is finished, you can book it again here in one tap, with the same address and getting-in words, asking the same handyman first.'}
+      </p>
+      <h3>Seasonal reminders</h3>
+      <p>
+        {view.perks.reminders === 'on'
+          ? 'You get an occasional seasonal maintenance reminder on WhatsApp. Reply STOP any time and they end.'
+          : 'Say yes to offers and news when you book and we will send an occasional seasonal maintenance reminder. You can stop them any time.'}
+      </p>
+    </Card>
   );
 }
 

@@ -280,6 +280,20 @@ export async function leadOf(scope: BusinessScope, jobId: string): Promise<strin
   return lead?.partyId ?? null;
 }
 
+/**
+ * The handyman who did the finished job this one repeats (`jobs.scope.repeatJobId`, set by a Book
+ * again), or null. His day is offered first where he fits: `holdClaimDay` puts him first among those
+ * who may take it, and the page tells the customer when he could not.
+ */
+export async function repeatHandymanOf(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [job] = await scope.tx
+    .select({ scope: jobs.scope })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  const source = (job?.scope as { repeatJobId?: unknown } | null)?.repeatJobId;
+  return typeof source === 'string' && isUuid(source) ? leadOf(scope, source) : null;
+}
+
 export async function liveClaimOf(scope: BusinessScope, jobId: string) {
   const [claim] = await scope.tx
     .select()
@@ -740,6 +754,8 @@ export async function holdClaimDay(
   const own = await loadJobBooking(scope, jobId);
   if (own?.status === 'confirmed') return null;
   const first = (h: PicksHandyman) => Number(h.partyId === own?.contractorPartyId);
+  const repeat = await repeatHandymanOf(scope, jobId);
+  const before = (h: PicksHandyman) => Number(h.partyId === repeat);
   const eligible = (await eligibleHandymen(scope, jobId, now)).filter(
     (h) => only === undefined || h.partyId === only,
   );
@@ -751,6 +767,7 @@ export async function holdClaimDay(
     (a, b) =>
       barred(a) - barred(b) ||
       first(b) - first(a) ||
+      before(b) - before(a) ||
       (a.miles ?? Infinity) - (b.miles ?? Infinity) ||
       a.partyId.localeCompare(b.partyId),
   );

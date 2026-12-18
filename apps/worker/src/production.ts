@@ -90,6 +90,7 @@ import { createWorker } from './queue';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { startDeskLoop } from './desk-loop';
 import { runHomeVisitClock } from './home-visit-clock';
+import { sendMaintenanceReminders } from './maintenance-reminders';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { scheduleMeasuringAgent } from './measuring-agent-run';
 import { scheduleMaterialsImport } from './materials-import';
@@ -102,6 +103,7 @@ const TENANT_WELCOME_INTERVAL_MS = 60_000;
 const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
 const HOME_VISIT_INTERVAL_MS = 60_000;
 const HOME_PAPER_INTERVAL_MS = 6 * 60 * 60_000;
+const MAINTENANCE_REMINDER_INTERVAL_MS = 60 * 60_000;
 const SUPPLIER_ORDER_INTERVAL_MS = 5 * 60_000;
 const LANDLORD_PLAN_INTERVAL_MS = 5 * 60_000;
 const STRICT_HANDOFFS_INTERVAL_MS = 15 * 60_000;
@@ -384,6 +386,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     HOME_VISIT_INTERVAL_MS,
   );
+  // Seasonal reminders the founder approved, to account holders who said yes to offers and news.
+  const maintenanceReminders = startDeskLoop(
+    () =>
+      sendMaintenanceReminders(handle.db, context, new Date(), { gate: { providers } }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'maintenance reminders' }, error),
+      ),
+    MAINTENANCE_REMINDER_INTERVAL_MS,
+  );
   // Landlords' plans: each month raised and taken from the saved card, retries, leaving and reminders.
   const landlordPlans = startDeskLoop(
     () =>
@@ -535,6 +546,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const retentionStopped = retention.stop();
     const tenantWelcomesStopped = tenantWelcomes.stop();
     const homeVisitsStopped = homeVisits.stop();
+    const maintenanceRemindersStopped = maintenanceReminders.stop();
     const landlordPlansStopped = landlordPlans.stop();
     const homePapersStopped = homePapers.stop();
     const gasCardsStopped = gasCards.stop();
@@ -559,6 +571,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         gasCardsStopped,
         supplierOrdersStopped,
         homeVisitsStopped,
+        maintenanceRemindersStopped,
         stallWatchStopped,
         strictHandoffsStopped,
         waitingNoticesStopped,

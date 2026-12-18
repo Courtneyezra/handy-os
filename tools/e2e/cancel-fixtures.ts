@@ -23,7 +23,10 @@ const HIS_PHONE = '+447700900741';
 export interface CancelFixtures {
   handyman: string;
   /** Each a quote the customer books and pays on its page, for Ben to cancel one way or another. */
-  quotes: Record<'deposit' | 'inFull' | 'refused' | 'started' | 'kept', { jobId: string; token: string }>;
+  quotes: Record<
+    'deposit' | 'inFull' | 'refused' | 'started' | 'kept' | 'againHome' | 'againLink',
+    { jobId: string; token: string }
+  >;
 }
 
 /**
@@ -69,6 +72,9 @@ export async function seedCancelFixtures(
       started: await quote('Hang the synthetic blinds'),
       // The customer keeps this one in Handy Home (portal.spec.ts); nobody cancels it.
       kept: await quote('Hang the synthetic shelf'),
+      // The customer books these again (perks.spec.ts): one from Your homes, one from the job's own link.
+      againHome: await quote('Mend the synthetic gate latch'),
+      againLink: await quote('Paint the synthetic fence post'),
     },
   };
 }
@@ -127,9 +133,10 @@ export function cancelDoors(deps: {
     database.admin<T>(query, [business.businessId, jobId]);
 
   return async (request: Request, url: URL): Promise<Response | null> => {
-    const match = /^\/__e2e\/cancel\/(refunds|set-off|notify|state|texts|heard)\/([0-9a-f-]{36})$/.exec(
-      url.pathname,
-    );
+    const match =
+      /^\/__e2e\/cancel\/(refunds|set-off|notify|state|texts|heard|finish)\/([0-9a-f-]{36})$/.exec(
+        url.pathname,
+      );
     if (!match) return null;
     const [, door, jobId] = match as unknown as [string, string, string];
 
@@ -222,6 +229,28 @@ export function cancelDoors(deps: {
             jobId,
           },
           idempotencyKey: `e2e-heard:${id}`,
+        });
+      });
+      return Response.json({ ok: true });
+    }
+    // The visit is done and signed off: the stage a customer can book the job again from.
+    if (door === 'finish' && request.method === 'POST') {
+      await withBusiness(database.db, business, async (scope) => {
+        const [job] = await scope.tx
+          .select({ stage: schema.jobs.stage })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await scope.tx
+          .update(schema.jobs)
+          .set({ stage: 'done' })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: systemActor('e2e-cancel'),
+          subjectId: jobId,
+          payload: { from: job!.stage, to: 'done' },
+          idempotencyKey: `e2e-finish:${jobId}`,
+          jobId,
         });
       });
       return Response.json({ ok: true });

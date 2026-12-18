@@ -14,11 +14,24 @@ import {
   type PortalPhotos,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { addressLine, customerDoorNotes } from '@handy-os/identity';
+import { addressLine, customerDoorNotes, hasMarketingConsent } from '@handy-os/identity';
 import { businessOfInvoicePdfToken } from '@handy-os/money';
 import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { ukDay } from '@handy-os/scheduling';
-import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, notInArray, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { customerVisit } from '../quote-page';
 
@@ -42,6 +55,8 @@ const BEFORE_PAYING: Stage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
 const PHOTOS_PER_JOB = 12;
 /** Jobs that never became work: kept in history only when something was paid for them. */
 const CANCELLED: Stage[] = ['cancelled', 'not_serviceable'];
+/** A job that has ended: a repeat of it that is still open is `started`, and one that ended is not. */
+const ENDED: Stage[] = ['done', 'closed', 'cancelled', 'not_serviceable'];
 
 /**
  * The homes a customer may read and change the getting-in words of: those of jobs they are the
@@ -342,6 +357,27 @@ export async function myPortal(
   const invoiceOf = new Map<string, (typeof invoiceRows)[number]>();
   for (const row of invoiceRows) if (!invoiceOf.has(row.jobId)) invoiceOf.set(row.jobId, row);
 
+  const homes: MyPortalView['homes'] = [];
+  for (const propertyId of await portalHomeIds(scope, partyId)) {
+    const home = await homeOf(scope, partyId, propertyId);
+    if (home) homes.push(home);
+  }
+  const homeById = new Map(homes.map((home) => [home.propertyId, home]));
+
+  // Which finished jobs already have a repeat open: one read for every job.
+  const repeatRows = await scope.tx
+    .select({ from: sql<string>`${jobs.scope} ->> 'repeatJobId'` })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.customerPartyId, partyId),
+        notInArray(jobs.stage, ENDED),
+        sql`${jobs.scope} ? 'repeatJobId'`,
+      ),
+    );
+  const repeatOpen = new Set(repeatRows.map((row) => row.from));
+
   const list: PortalJob[] = [];
   for (const { job, title } of rows) {
     const done = isDone(job);
@@ -368,6 +404,16 @@ export async function myPortal(
           }
         : null,
       photoCount: done ? (photoCountOf.get(job.id) ?? 0) : 0,
+      // The same finished jobs `startBookAgain` accepts: closed or done at a home, with something paid.
+      bookAgain:
+        ['done', 'closed'].includes(job.stage) && job.propertyId && (paidOf.get(job.id) ?? 0) > 0
+          ? {
+              handyman: booked?.handyman.split(' ')[0] ?? null,
+              started: repeatOpen.has(job.id),
+              accessNotes: homeById.get(job.propertyId)?.accessNotes ?? null,
+              parkingNotes: homeById.get(job.propertyId)?.parkingNotes ?? null,
+            }
+          : null,
       createdAt: job.createdAt.toISOString(),
     });
   }
@@ -378,12 +424,6 @@ export async function myPortal(
     .filter((job) => job.state === 'booked' && (job.day === null ? job.paidPence > 0 : job.day >= today))
     .sort((a, b) => (a.day ?? '9999').localeCompare(b.day ?? '9999'))[0];
 
-  const homes: MyPortalView['homes'] = [];
-  for (const propertyId of await portalHomeIds(scope, partyId)) {
-    const home = await homeOf(scope, partyId, propertyId);
-    if (home) homes.push(home);
-  }
-
   return {
     name: me.name,
     whatsapp: whatsapp?.address ?? null,
@@ -392,5 +432,6 @@ export async function myPortal(
       : null,
     jobs: list,
     homes,
+    perks: { reminders: (await hasMarketingConsent(scope, partyId)) ? 'on' : 'off' },
   };
 }

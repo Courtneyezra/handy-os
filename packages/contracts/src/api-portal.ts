@@ -64,6 +64,18 @@ export const PortalJob = z.object({
   invoice: z.object({ number: z.number().int(), totalPence: pence, url: z.string().nullable() }).nullable(),
   /** How many finished-work photos there are; each job's own read serves them (`myPortalPhotos`). */
   photoCount: z.number().int().nonnegative(),
+  /**
+   * Book again, on a finished paid job: what the tap fills in. `handyman` is who the new job offers its
+   * day to first where he fits, and `started` says a new job from this one is already open.
+   */
+  bookAgain: z
+    .object({
+      handyman: z.string().nullable(),
+      started: z.boolean(),
+      accessNotes: z.string().nullable(),
+      parkingNotes: z.string().nullable(),
+    })
+    .nullable(),
   createdAt: at,
 });
 export type PortalJob = z.infer<typeof PortalJob>;
@@ -95,6 +107,14 @@ export const MyPortalView = z.object({
     .nullable(),
   jobs: z.array(PortalJob),
   homes: z.array(PortalHome),
+  /** What the account gives, as shown on Home. */
+  perks: z.object({
+    /**
+     * Seasonal maintenance reminders: `on` only while they have said yes to offers and news, which a STOP
+     * withdraws. They are never turned on from here.
+     */
+    reminders: z.enum(['on', 'off']),
+  }),
 });
 export type MyPortalView = z.infer<typeof MyPortalView>;
 
@@ -102,6 +122,19 @@ export const PortalPhotos = z.object({ photos: z.array(z.object({ url: z.string(
 export type PortalPhotos = z.infer<typeof PortalPhotos>;
 
 export const PortalDoneView = z.object({ ok: z.literal(true) });
+
+/** The most characters a note on a Book again may hold. */
+export const BOOK_AGAIN_NOTE_MAX = 500;
+
+/** Book again in one tap: nothing to type, and a note only when this time differs. */
+export const PortalBookAgainRequest = z.strictObject({
+  note: z.string().trim().max(BOOK_AGAIN_NOTE_MAX).optional(),
+});
+export type PortalBookAgainRequest = z.infer<typeof PortalBookAgainRequest>;
+
+/** The new job the tap opened, or the one a first tap already opened. */
+export const PortalBookedAgain = z.object({ jobId: id, created: z.boolean() });
+export type PortalBookedAgain = z.infer<typeof PortalBookedAgain>;
 
 /** The most characters a customer's own getting-in or parking note may hold. */
 export const QUOTE_ACCESS_NOTE_MAX = 500;
@@ -126,6 +159,13 @@ export const PORTAL_ROUTES = {
     anyOf: ['portal.use_own'],
     body: QuoteAccessRequest,
     response: PortalHome,
+  },
+  myPortalBookAgain: {
+    path: '/v1/landlord/portal/jobs/:jobId/book-again',
+    method: 'POST',
+    anyOf: ['portal.use_own'],
+    body: PortalBookAgainRequest,
+    response: PortalBookedAgain,
   },
   myPortalLeave: {
     path: '/v1/handy-home/portal/leave',

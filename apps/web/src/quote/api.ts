@@ -20,6 +20,7 @@ import {
   QuotePageView,
   QuoteWalletCheckoutStarted,
   type CustomerCompletionRequest,
+  type PortalBookAgainRequest,
   type QuoteAddressPickRequest,
   type QuoteApproveRequest,
   type QuoteAddressSearchRequest,
@@ -84,6 +85,8 @@ export interface QuoteClient {
   access?(request: QuoteAccessRequest): Promise<QuotePageView>;
   /** Keep a paid job in Handy Home: a private link goes to the number it was booked with. */
   keepInPortal?(): Promise<QuotePageView>;
+  /** Book a finished job again in one tap, for a holder of an open Your homes account. Answers the page as it then stands. */
+  bookAgain?(request: PortalBookAgainRequest): Promise<QuotePageView>;
   /** Add extras to a booked job, until the day before the visit. Answers the page as it then stands. */
   addExtras?(request: QuoteExtrasRequest): Promise<QuotePageView>;
   /** Addresses near the job matching what is being typed. Records nothing. */
@@ -210,6 +213,7 @@ export function createQuoteClient({
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     access: (body) => ask('access', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     keepInPortal: () => ask('portal', QuotePageView, { method: 'POST' }),
+    bookAgain: (body) => ask('bookAgain', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     addExtras: (body) => ask('extras', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     addressSearch: (body) =>
       ask('addressSearch', QuoteAddressSuggestions, { method: 'POST', body: JSON.stringify(body) }),

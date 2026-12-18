@@ -67,6 +67,7 @@ import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { OFFERS_ROUTES } from './api-offers';
+import { REMINDERS_ROUTES } from './reminders';
 import { DESK_HOME_ROUTES } from './api-desk-home';
 import { DESK_TEAM_ROUTES } from './api-desk-team';
 import { FEED_ROUTES } from './api-feed';
@@ -3078,6 +3079,10 @@ export const QuotePageView = z.object({
       delivery: z.enum(['sent', 'unconfirmed', 'failed', 'no_number']).optional(),
       /** Only on the answer to the tap that opened the account: counted once, whatever became of the text. */
       joined: z.boolean().optional(),
+      /** Book again in one tap (`QUOTE_PAGE_ROUTES.bookAgain`): on a finished job of an open account. */
+      bookAgain: z.boolean().optional(),
+      /** Only on the answer to that tap: the new job is open, and the page says so. */
+      bookedAgain: z.boolean().optional(),
     })
     .optional(),
   serviceAddress: z
@@ -3474,6 +3479,11 @@ export const QUOTE_PAGE_ROUTES = {
    * the number the job was booked with. Answers the view; refused with a `QuotePortalRefusal`.
    */
   portal: '/public/v1/quotes/:token/portal',
+  /**
+   * POST a `PortalBookAgainRequest`: the customer of a finished job who keeps it in Your homes books
+   * it again in one tap, as Your homes does. Answers the view; refused with a `QuoteBookAgainRefusal`.
+   */
+  bookAgain: '/public/v1/quotes/:token/book-again',
   /**
    * POST a `QuoteExtrasRequest`: the customer adds extras to the job they have booked, until the day
    * before the visit. Nothing is charged then: they join what is paid after the job. Answers the
@@ -5411,6 +5421,7 @@ export const API_ROUTES = {
   // Ben's knowledge base (rulings 11, 182, 267).
   ...KNOWLEDGE_ROUTES,
   ...OFFERS_ROUTES,
+  ...REMINDERS_ROUTES,
   // Ben's home: the report, then the team board.
   ...DESK_HOME_ROUTES,
   ...DESK_TEAM_ROUTES,

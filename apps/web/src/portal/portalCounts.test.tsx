@@ -19,6 +19,7 @@ const view: MyPortalView = {
   next: null,
   jobs: [],
   homes: [],
+  perks: { reminders: 'off' },
 };
 
 type Config = { key: string; doNotTrack: boolean };

@@ -1974,6 +1974,45 @@ describe('a paid instant job keeps its day', () => {
     expect(places[0]!.who).not.toBe('Joel');
   }, 300_000);
 
+  // Intent: the approved perks answer, "Book again ... the last handyman is offered first where he fits".
+  // Joel is the nearest diary; Dev did the job being repeated.
+  async function repeatOf(job: Awaited<ReturnType<typeof herJob>>, first: string) {
+    const source = await seedQuoteFixture(t.db, business, { handyman: job.handymanId(first) });
+    await scoped(async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ scope: { repeatJobId: source.jobId, startedAtDesk: true } })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: job.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `picks-journey:repeat:${job.jobId}`,
+        jobId: job.jobId,
+      });
+    });
+  }
+
+  it('books a repeat job’s day to the handyman who did the first one, though another diary is nearer', async () => {
+    const job = await herJob();
+    await repeatOf(job, 'Dev');
+    await job.pay(await job.book());
+    const places = await placesOf(job.jobId);
+    expect(places).toEqual([expect.objectContaining({ who: 'Dev', status: 'confirmed' })]);
+  }, 300_000);
+
+  it('books it the usual way when the handyman who did the first one is no longer on customer picks', async () => {
+    const job = await herJob();
+    await repeatOf(job, 'Dev');
+    wait(1);
+    await job.unvet('Dev');
+    await job.pay(await job.book());
+    expect(await placesOf(job.jobId)).toEqual([
+      expect.objectContaining({ who: 'Joel', status: 'confirmed' }),
+    ]);
+  }, 300_000);
+
   it('puts the paid job up to claim where the only diary with room is a barred man’s', async () => {
     const job = await paidWithABarredHolder();
     await job.runQueue();

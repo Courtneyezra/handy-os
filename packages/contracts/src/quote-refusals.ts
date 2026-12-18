@@ -82,6 +82,15 @@ export const QUOTE_PORTAL_REFUSALS = ['not_available'] as const;
 export type QuotePortalRefusal = (typeof QUOTE_PORTAL_REFUSALS)[number];
 
 /**
+ * Why the quote page did not book the job again.
+ *
+ *   invalid        not the note the route takes
+ *   not_available  not a finished job of an open Your homes account, or no number to carry it on
+ */
+export const QUOTE_BOOK_AGAIN_REFUSALS = ['invalid', 'not_available'] as const;
+export type QuoteBookAgainRefusal = (typeof QUOTE_BOOK_AGAIN_REFUSALS)[number];
+
+/**
  * Why the quote page did not add extras to a booked job.
  *
  *   invalid            not a list of extras the route takes

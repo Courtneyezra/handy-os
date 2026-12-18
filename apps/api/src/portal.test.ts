@@ -15,6 +15,7 @@ import {
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePageView,
+  partyActor,
   systemActor,
   type ApiResponse,
   type QuoteCheckoutRequest,
@@ -994,5 +995,161 @@ describe('a homeowner with more than one job', () => {
     expect(history.jobs.map((job) => job.jobId).sort()).toEqual(
       [first.jobId, second.jobId, third.jobId].sort(),
     );
+  });
+});
+
+// Intent: the approved perks answer, "Book again in one tap from Your homes, address and access notes
+// filled in", where "the desk prices each new job through the one price writer as now": the tap writes
+// no payment, quote, price or card of its own.
+describe('booking a finished job again from Your homes', () => {
+  const finish = (jobId: string) =>
+    withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: OFFICE,
+        subjectId: jobId,
+        payload: { from: 'accepted', to: 'done' },
+        idempotencyKey: `job.stage_changed:${jobId}:done`,
+        jobId,
+      });
+    });
+  const tap = (jobId: string, cookie: string, body?: unknown) =>
+    post(API_ROUTES.myPortalBookAgain.path.replace(':jobId', jobId), body, { cookie });
+  const counts = async () =>
+    (
+      await t.admin<{ table: string; n: string }>(
+        `select 'payments' as "table", count(*) n from payments where business_id = $1
+         union all select 'quotes', count(*) from quotes where business_id = $1
+         union all select 'quote_lines', count(*) from quote_lines where business_id = $1
+         union all select 'postings', count(*) from ledger_postings where business_id = $1`,
+        [seeded.first.businessId],
+      )
+    ).map((row) => `${row.table}:${row.n}`);
+
+  it('opens one repeat job at the same home with the words on the desk, writes nothing about money, and answers a second tap with the same job', async () => {
+    const { jobId, cookie, handyman } = await keptAndOpened();
+    expect((await myPage(cookie)).jobs[0]!.bookAgain).toBeNull();
+    await finish(jobId);
+    const propertyId = (await myPage(cookie)).homes[0]!.propertyId;
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setAccessNotes(scope, { propertyId, by: partyActor(seeded.first.parties.customer), ...HER_WORDS }),
+    );
+    const before = await myPage(cookie);
+    expect(before.jobs[0]!.bookAgain).toEqual({
+      handyman: 'Sam',
+      started: false,
+      accessNotes: HER_WORDS.accessNotes,
+      parkingNotes: HER_WORDS.parkingNotes,
+    });
+    expect(handyman).toBeDefined();
+    const money = await counts();
+
+    const first = await tap(jobId, cookie, { note: 'Now the bathroom tap too' });
+    expect(first.status).toBe(200);
+    const started = (await first.json()) as ApiResponse<'myPortalBookAgain'>;
+    expect(started.created).toBe(true);
+    expect(started.jobId).not.toBe(jobId);
+
+    const [row] = await t.admin<{ scope: Record<string, unknown>; property_id: string; stage: string }>(
+      `select scope, property_id, stage from jobs where business_id = $1 and id = $2`,
+      [seeded.first.businessId, started.jobId],
+    );
+    expect(row!.scope).toMatchObject({ repeatJobId: jobId, startedAtDesk: true });
+    expect(row!.property_id).toBe((await myPage(cookie)).homes[0]!.propertyId);
+    const turns = await t.admin<{ body: string; channel: string }>(
+      `select body, channel from turns where business_id = $1 and delivery_id = $2`,
+      [seeded.first.businessId, `book-again:${started.jobId}`],
+    );
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.channel).toBe('form');
+    expect(turns[0]!.body).toContain('Now the bathroom tap too');
+    expect(turns[0]!.body).toContain(HER_WORDS.accessNotes);
+    expect(await counts()).toEqual(money);
+
+    const second = await tap(jobId, cookie, {});
+    expect(second.status).toBe(200);
+    expect(await second.json()).toEqual({ jobId: started.jobId, created: false });
+    expect((await myPage(cookie)).jobs.find((job) => job.jobId === jobId)!.bookAgain?.started).toBe(true);
+    expect(
+      await t.admin(
+        `select id from jobs where business_id = $1 and scope @> '{"repeatJobId":"${jobId}"}'::jsonb`,
+        [seeded.first.businessId],
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('starts nothing for a job that is not finished, another customer’s job, or a closed account', async () => {
+    const { jobId, cookie } = await keptAndOpened();
+    const unfinished = await tap(jobId, cookie);
+    expect(unfinished.status).toBe(404);
+    const theirs = await jobAtAnotherHome('done', false, seeded.first.parties.operator);
+    expect((await tap(theirs.jobId, cookie)).status).toBe(404);
+    expect((await tap('not-a-job', cookie)).status).toBe(404);
+    expect((await tap(jobId, cookie, { note: 5 })).status).toBe(400);
+
+    await finish(jobId);
+    expect((await post(API_ROUTES.myPortalLeave.path, {}, { cookie })).status).toBe(200);
+    expect((await tap(jobId, cookie)).status).toBe(401);
+    expect(
+      await t.admin(`select id from jobs where business_id = $1 and scope ? 'repeatJobId'`, [
+        seeded.first.businessId,
+      ]),
+    ).toHaveLength(0);
+  });
+});
+
+// Intent: the approved perks answer, "Book again from the job's link": the same one tap, offered only to
+// an open account on a finished job, and a link without it keeps today's page.
+describe('booking again from the job’s own link', () => {
+  const finish = (jobId: string) =>
+    withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: OFFICE,
+        subjectId: jobId,
+        payload: { from: 'accepted', to: 'done' },
+        idempotencyKey: `job.stage_changed:${jobId}:done`,
+        jobId,
+      });
+    });
+  const repeats = () =>
+    t.admin(`select id from jobs where business_id = $1 and scope ? 'repeatJobId'`, [
+      seeded.first.businessId,
+    ]);
+
+  it('offers the tap to an account holder on a finished job only, and starts one repeat job however often it is tapped', async () => {
+    const { jobId, token } = await keptAndOpened();
+    expect((await page(token)).portal).not.toHaveProperty('bookAgain');
+    expect((await post(quotePath('bookAgain', token), {})).status).toBe(409);
+    expect(await repeats()).toHaveLength(0);
+
+    await finish(jobId);
+    expect((await page(token)).portal).toMatchObject({ state: 'kept', bookAgain: true });
+    const tapped = await post(quotePath('bookAgain', token), { note: 'The gate too' });
+    expect(tapped.status).toBe(200);
+    expect(QuotePageView.parse(await tapped.json()).portal).toMatchObject({ bookedAgain: true });
+    const again = await post(quotePath('bookAgain', token), {});
+    expect(again.status).toBe(200);
+    expect(await repeats()).toHaveLength(1);
+    expect((await post(quotePath('bookAgain', token), { note: 7 })).status).toBe(422);
+  });
+
+  it('keeps today’s page for a finished job whose customer never opened Your homes', async () => {
+    const { jobId, token } = await quoted();
+    await pay(token);
+    await finish(jobId);
+    expect(await page(token)).not.toHaveProperty('portal.bookAgain');
+    const refused = await post(quotePath('bookAgain', token), {});
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'not_available' });
+    expect(await repeats()).toHaveLength(0);
   });
 });
