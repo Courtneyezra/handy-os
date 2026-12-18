@@ -1220,7 +1220,7 @@ describe('accepted extra work on a paid job (HAO-1274: the paid checkout binds i
       };
     };
     // Paid for by the checkout: B and C each add one 30-minute job, and the option stays in the pay (17,100p),
-    // sold again on C or not; the second sale changes nothing.
+    // and nothing is sold later.
     expect(await run(true, false)).toEqual({ changeB: 2_300, changeC: 2_300, purchase: null, total: 17_100 });
     // Only copied into B from an abandoned checkout: B is without it (2,200p), and only a real purchase on C
     // brings it in, as its own 3,800p change.
