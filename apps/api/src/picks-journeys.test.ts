@@ -2644,6 +2644,37 @@ describe('a paid instant job keeps its day', () => {
       return days;
     };
 
+    // Intent: the approved perks answer, "the same handyman first", for Let us pick, whose day is held by
+    // `holdFlexiblePlace` and not by the fixed-day hold the repeat test above covers; the captain chose to
+    // have the flexible path proven on its own.
+    it('holds a flexible day, with no repeat, in a diary other than Dev’s', async () => {
+      const job = await paidFlexibly();
+      const [place] = await placesOf(job.jobId);
+      expect(place!.who).not.toBe('Dev');
+    }, 300_000);
+
+    it('holds a repeat job’s flexible day for the handyman who did the first, though another diary ranks first by route cost', async () => {
+      const job = await herJob({ drafted: true });
+      await repeatOf(job, 'Dev');
+      // Dev is free from the next working day on, but his first day is shut: the diary that ranks first by
+      // route cost is another man's, and Dev's place is a different, later day.
+      await takesOff(job, 'Dev', ['2026-11-27']);
+      await job.pay(await job.book(FLEXIBLE));
+      await job.runQueue();
+      expect(await placesOf(job.jobId)).toEqual([expect.objectContaining({ who: 'Dev', status: 'held' })]);
+    }, 300_000);
+
+    it('holds a repeat job’s flexible day in another diary when the handyman who did the first has no day left', async () => {
+      const job = await herJob({ drafted: true });
+      await repeatOf(job, 'Dev');
+      await takesOff(job, 'Dev', everyDay('2026-11-24', DONE_BY));
+      await job.pay(await job.book(FLEXIBLE));
+      await job.runQueue();
+      const places = await placesOf(job.jobId);
+      expect(places).toEqual([expect.objectContaining({ status: 'held' })]);
+      expect(places[0]!.who).not.toBe('Dev');
+    }, 300_000);
+
     // Intent: HAO-611 piece 7, the who-books screen counts a paid flexible booking under Let us pick.
     it('shows on the who-books screen as one Let us pick booking, paid', async () => {
       const job = await paidFlexibly();
