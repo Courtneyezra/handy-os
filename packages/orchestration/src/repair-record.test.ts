@@ -674,6 +674,26 @@ describe('the delayed finished-work notice to a former manager', () => {
         );
     }
   });
+
+  // Intent: HAO-1260 on every channel: a text that fails for good, with no fallback to make, still
+  // leaves the sign-off with the desk once its recipient lost the right. Catches: checking ownership
+  // only on a failed WhatsApp.
+  it('leaves the sign-off to the desk when the notice goes by text and fails for good', async () => {
+    const repair = await aRepair(a);
+    await finished(repair);
+    expect(await sendLandlordFinishedNotice(t.db, a, repair.jobId, options())).toBe('sent');
+    const [turn] = await t.admin<{ id: string; channel: string }>(
+      'select delivery_id as id, channel from turns where business_id = $1 and job_id = $2 and delivery_id is not null',
+      [a.businessId, repair.jobId],
+    );
+    expect(turn!.channel).toBe('sms');
+    await as(a, (scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+    await deliveryReported(t.db, a, { deliveryId: turn!.id, status: 'failed', code: 30003 }, options());
+    expect(await as(a, (scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
+      finishedNotice: 'blocked',
+      signOffOwner: 'desk',
+    });
+  });
 });
 
 describe('a finished-work notice prepared before a hand-off', () => {

@@ -212,18 +212,35 @@ function rulesOut(said: string, home: LetHome): boolean {
   });
 }
 
+/** Words that lead into an address without being part of its name ("sorry, it is Main Road"). */
+const LEAD_IN = new Set([
+  'it',
+  'its',
+  'is',
+  'was',
+  'be',
+  'thats',
+  'that',
+  'here',
+  'there',
+  'i',
+  'we',
+  'they',
+]);
+
 /**
- * The streets the words give as an address, each as the whole name written, type word included: a
- * name of one or two words, said right after a number or pointing word ("at 17 Old Main Road",
- * "Correction: Main Road"). "The front drive" is a part of the job and is not one.
+ * The streets the words give as an address, each as the whole name written, type word included: up to
+ * four name words said right after a number or pointing word ("at 17 Old Main Road", "at 4 New Mill
+ * Farm Road", "Correction: Main Road"). "The front drive" is a part of the job and is not one.
  */
 function addressStreetsIn(words: readonly string[]): string[][] {
   const cued = (before: string | undefined) => !!before && (NUMBER.test(before) || ADDRESS_CUES.has(before));
   return words.flatMap((word, at) => {
     if (!STREET_TYPES.has(word) || at < 2) return [];
-    for (const length of [1, 2]) {
+    for (const length of [1, 2, 3, 4]) {
       if (!cued(words[at - length - 1])) continue;
       const name = words.slice(at - length, at);
+      while (name.length > 1 && LEAD_IN.has(name[0]!)) name.shift();
       if (name.some((part) => DETERMINERS.has(part) || NUMBER.test(part) || ADDRESS_CUES.has(part)))
         return [];
       return [[...name, word]];

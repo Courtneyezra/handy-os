@@ -2425,7 +2425,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const action = repairActionInRequest.getStore();
     return withQuoteEconomics(deps.db, { businessId }, async (scope) => {
       if (action) {
-        const link = await findQuoteLink(scope, token, 'share');
+        const link = await findQuoteLink(scope, token, 'update');
         if (link && !(await repairLinkMayActForSend(scope, link.jobId, action))) return null;
       }
       return work(scope);
@@ -2479,7 +2479,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const action = repairActionInRequest.getStore();
     if (!action) return true;
     await scope.tx.execute(sql`set local lock_timeout = '5s'`);
-    const link = await findQuoteLink(scope, token, 'share');
+    const link = await findQuoteLink(scope, token, 'update');
     return Boolean(link && (await repairLinkMayActForSend(scope, link.jobId, action)));
   };
 

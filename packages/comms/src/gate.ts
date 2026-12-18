@@ -2875,6 +2875,25 @@ async function noteReport(
     turn.deliveryId === report.deliveryId
       ? await fallbackPlan(scope, turn, whatsappFailure, recorded, now)
       : null;
+  // A terminal failure, whatever its channel and whether or not a fallback could go, leaves a
+  // finished-work notice's sign-off with the desk once its recipient has lost the right to the evidence.
+  if (!plan && turn.jobId && turn.partyIdentifierId) {
+    const [recipient] = await scope.tx
+      .select({ partyId: partyIdentifiers.partyId })
+      .from(partyIdentifiers)
+      .where(
+        and(
+          eq(partyIdentifiers.businessId, scope.businessId),
+          eq(partyIdentifiers.id, turn.partyIdentifierId),
+        ),
+      );
+    if (recipient)
+      await finishedNoticeAllowed(
+        scope,
+        { jobId: turn.jobId, partyId: recipient.partyId } as Plan,
+        recorded.idempotencyKey ?? undefined,
+      );
+  }
   await scope.tx
     .update(turns)
     .set({

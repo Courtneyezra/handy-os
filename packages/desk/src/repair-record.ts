@@ -237,7 +237,9 @@ export function linkMayActForSend(
  * hands or an ordinary quote at another's home, and guessing either way is wrong, so it is held,
  * however often the quote is sent, until `reissueHeldLink` checks it on the desk's word and renews its
  * token. A repair record does not lift the hold, nor does the payer regaining the home once the hold is
- * recorded; a job that has left that home is outside it.
+ * recorded. The guess from the current home applies only while the job is at that home: a job that has
+ * left it is outside the guess, but a hold already recorded as a `quote.link_held` event stays whichever
+ * home the job is at, and only the desk's verification clears it.
  */
 export async function linkNeedsReview(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx

@@ -324,7 +324,7 @@ export async function rotateJobQuoteLinks(
 export async function findQuoteLink(
   scope: BusinessScope,
   token: string,
-  lock?: 'share',
+  lock?: 'share' | 'update',
 ): Promise<QuoteLink | null> {
   if (businessOfQuoteLinkToken(token) !== scope.businessId) return null;
   const query = scope.tx
@@ -342,8 +342,11 @@ export async function findQuoteLink(
   // repair's record is locked before the link row, the order a hand-off takes them in.
   const [seen] = await query;
   if (!seen) return null;
-  await repairRecordOf(scope, seen.jobId, 'share');
-  const [row] = await query.for('share', { of: quoteLinks });
+  // A request that goes on to write takes the write locks at once: two that each held a share lock
+  // and then waited to upgrade it would deadlock on each other.
+  if (lock === 'update') await lockJobQuoteLinks(scope, seen.jobId);
+  else await repairRecordOf(scope, seen.jobId, 'share');
+  const [row] = await query.for(lock, { of: quoteLinks });
   return row ?? null;
 }
 
