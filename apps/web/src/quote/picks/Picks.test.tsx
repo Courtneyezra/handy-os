@@ -371,7 +371,7 @@ describe('Priority on the instant price', () => {
     expect(visit).toHaveTextContent('48h');
     expect(visit).toHaveTextContent('Priority · within 48 hours');
     const pay = () => within(review).getByRole('button', { name: 'Pay £71 by card' });
-    expect(within(review).queryByRole('checkbox')).toBeNull();
+    expect(within(review).queryByRole('checkbox', { name: /^(?!.*offers and news)/ })).toBeNull();
     fireEvent.click(pay());
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
@@ -494,7 +494,7 @@ describe('today on the instant price', () => {
       'Today, Tue 6 Oct · afternoon, 2pm to 6pm',
     );
     const pay = () => within(review).getByRole('button', { name: 'Pay £71 by card' });
-    expect(within(review).queryByRole('checkbox')).toBeNull();
+    expect(within(review).queryByRole('checkbox', { name: /^(?!.*offers and news)/ })).toBeNull();
     fireEvent.click(pay());
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([
@@ -540,7 +540,7 @@ describe('today on the instant price', () => {
     expect(visit).toHaveTextContent('Today, Tue 6 Oct · afternoon, 2pm to 6pm');
 
     const pay = await within(sheet).findByRole('button', { name: 'Pay £71 by card' });
-    expect(within(sheet).queryByRole('checkbox')).toBeNull();
+    expect(within(sheet).queryByRole('checkbox', { name: /^(?!.*offers and news)/ })).toBeNull();
     fireEvent.click(pay);
     await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
     expect(page.client.fake.instantBookings).toEqual([

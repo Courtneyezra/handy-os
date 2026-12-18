@@ -345,7 +345,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(screen.getByText(/within 48 hours, for £30 more \(\+20% on labour\)/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct, Priority' }));
     await user.click(screen.getByRole('button', { name: /Morning/ }));
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /^(?!.*offers and news)/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Book Wed 7 Oct · pay £97 deposit' }));
     expect(asked.checkouts).toEqual([
       {

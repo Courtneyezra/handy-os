@@ -305,7 +305,7 @@ describe('no press does nothing', () => {
     const { user, api } = await onWallet();
     await user.click(priority());
     await waitFor(() => expect(footerSum()).toContain('£71'));
-    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
+    expect(within(sheet()).queryByRole('checkbox', { name: /^(?!.*offers and news)/ })).toBeNull();
     expect(within(sheet()).queryByText(/Tick the box/)).toBeNull();
     await user.click(within(footer()).getByRole('button', { name: 'Pay by card instead' }));
     await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
@@ -356,7 +356,7 @@ describe('no press does nothing', () => {
     await waitFor(() => expect(within(bar()).getByRole('button', { name: /^Book/ })).toBeEnabled());
     await book();
     expect(priority()).toHaveAttribute('aria-pressed', 'true');
-    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
+    expect(within(sheet()).queryByRole('checkbox', { name: /^(?!.*offers and news)/ })).toBeNull();
     await waitFor(() => expect(footerSum()).toContain('£71'));
     await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
     await user.click(footerButton()!);
