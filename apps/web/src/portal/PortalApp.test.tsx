@@ -94,6 +94,19 @@ describe('a homeowner’s private link', () => {
     expect(screen.queryByText('Plan')).not.toBeInTheDocument();
   });
 
+  // Intent: the approved homeowner-portal plan, "Message Handy ... no WhatsApp number: no link".
+  it('shows no Message Handy link on any tab when no WhatsApp number is on record', async () => {
+    open(`/landlord/${TOKEN}`, answer('myPortal', { ...view, whatsapp: null }));
+    expect(await screen.findByRole('heading', { name: 'Hello Marguerite' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('link', { name: 'Message Handy' })).toHaveLength(0);
+    await userEvent.click(screen.getByRole('link', { name: 'Jobs' }));
+    expect(await screen.findByText('Fix the dripping kitchen tap')).toBeInTheDocument();
+    expect(screen.queryAllByRole('link', { name: 'Message Handy' })).toHaveLength(0);
+    await userEvent.click(screen.getByRole('link', { name: 'Account' }));
+    expect(await screen.findByRole('heading', { name: 'Leave Your homes' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('link', { name: 'Message Handy' })).toHaveLength(0);
+  });
+
   it('opens each job on its own link', async () => {
     const { calls } = open('/my-homes/jobs');
     const job = await screen.findByRole('link', { name: 'Open this job' });

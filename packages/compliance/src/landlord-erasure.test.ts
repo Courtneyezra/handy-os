@@ -19,6 +19,7 @@ import {
   addLandlord,
   addNote,
   issueLandlordLink,
+  customerDoorNotes,
   keepJobInPortal,
   loadPrincipal,
   portalLinkPrincipal,
@@ -29,6 +30,8 @@ import {
   notesAbout,
   NoteSubjectNotFoundError,
   partyForTypedPhone,
+  setAccessNotes,
+  setCustomerDoorNotes,
   setPayerName,
 } from '@handy-os/identity';
 import { createFakePaymentProvider, runLandlordPlanClock } from '@handy-os/money';
@@ -552,5 +555,139 @@ describe('erasing a homeowner who kept a job in Your homes', () => {
     expect(account!.link_token_hash).toBeNull();
     const principal = await withBusiness(t.db, business, (scope) => loadPrincipal(scope, owner));
     expect(principal?.roles ?? []).not.toContain('customer');
+  });
+
+  // Intent: the approved homeowner-portal answers, "erasure clears what the customer wrote; office words stay".
+  it('takes the door notes the homeowner wrote off a home another customer also books, and leaves the office’s notes and words', async () => {
+    const jobAt = async (
+      scope: Parameters<typeof partyForTypedPhone>[0],
+      phone: string,
+      propertyId: string,
+    ) => {
+      const { partyId } = await partyForTypedPhone(scope, {
+        phone,
+        name: 'Ingrid Falconer',
+        createdFrom: 'staff',
+        by: writing.by,
+      });
+      const objectiveId = randomUUID();
+      const jobId = randomUUID();
+      await scope.tx.insert(schema.objectives).values({
+        id: objectiveId,
+        businessId: scope.businessId,
+        title: 'Hang a shelf',
+        requestedByPartyId: partyId,
+        propertyId,
+      });
+      await appendEvent(scope, {
+        type: 'objective.created',
+        actor: writing.by,
+        subjectId: objectiveId,
+        payload: {},
+        idempotencyKey: `objective.created:${objectiveId}`,
+      });
+      await scope.tx.insert(schema.jobs).values({
+        id: jobId,
+        businessId: scope.businessId,
+        objectiveId,
+        propertyId,
+        customerPartyId: partyId,
+        stage: 'closed',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: writing.by,
+        subjectId: jobId,
+        payload: { objectiveId, stage: 'closed' },
+        idempotencyKey: `job.created:${jobId}`,
+        jobId,
+      });
+      return partyId;
+    };
+    const made = await withBusiness(t.db, business, async (scope) => {
+      const { partyId: owner } = await partyForTypedPhone(scope, {
+        phone: '+447700900782',
+        name: 'Marguerite Holloway',
+        createdFrom: 'staff',
+        by: writing.by,
+      });
+      const homes: string[] = [];
+      for (const n of [1, 2]) {
+        const propertyId = randomUUID();
+        await scope.tx.insert(schema.properties).values({
+          id: propertyId,
+          businessId: scope.businessId,
+          address: { line1: `${n} Shared Street`, town: 'Nottingham' },
+          postcode: 'NG1 1AB',
+          dedupeKey: `portal-erase-shared-${propertyId}`,
+          ownerPartyId: owner,
+        });
+        await appendEvent(scope, {
+          type: 'property.created',
+          actor: writing.by,
+          subjectId: propertyId,
+          payload: {},
+          idempotencyKey: `property.created:${propertyId}`,
+        });
+        await jobAt(scope, `+44770090079${n}`, propertyId);
+        homes.push(propertyId);
+      }
+      const [writtenHome, officeHome] = homes as [string, string];
+      const customer = partyActor(owner);
+      await setCustomerDoorNotes(scope, {
+        propertyId: writtenHome,
+        accessNotes: 'Key under the blue pot',
+        parkingNotes: '',
+        customer,
+      });
+      await setCustomerDoorNotes(scope, {
+        propertyId: officeHome,
+        accessNotes: 'Key under the green pot',
+        parkingNotes: '',
+        customer,
+      });
+      await setAccessNotes(scope, {
+        propertyId: officeHome,
+        accessNotes: 'Alarm code with the office',
+        parkingNotes: '',
+        by: writing.by,
+      });
+      await addNote(scope, {
+        about: { propertyId: writtenHome },
+        text: 'Ben: dog in the garden',
+        by: writing.by,
+      });
+      return { owner, writtenHome, officeHome };
+    });
+
+    expect(await erase(made.owner)).toMatchObject({ outcome: 'erased' });
+
+    const door = async (propertyId: string) =>
+      (
+        await t.admin<{
+          access_notes: string | null;
+          address: { line1: string } | null;
+          redacted_at: Date | null;
+        }>(`select access_notes, address, redacted_at from properties where business_id = $1 and id = $2`, [
+          business.businessId,
+          propertyId,
+        ])
+      )[0]!;
+    const written = await door(made.writtenHome);
+    expect(written.access_notes).toBeNull();
+    expect(written.redacted_at).toBeNull();
+    expect(written.address?.line1).toBe('1 Shared Street');
+    expect((await door(made.officeHome)).access_notes).toBe('Alarm code with the office');
+    const officeNote = await t.admin<{ redacted_at: Date | null }>(
+      `select redacted_at from notes where business_id = $1 and property_id = $2`,
+      [business.businessId, made.writtenHome],
+    );
+    expect(officeNote).toHaveLength(1);
+    expect(officeNote[0]!.redacted_at).toBeNull();
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        customerDoorNotes(scope, { propertyId: made.officeHome, customer: partyActor(made.owner) }),
+      ),
+    ).toBeNull();
   });
 });
