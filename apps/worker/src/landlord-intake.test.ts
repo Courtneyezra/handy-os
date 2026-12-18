@@ -1074,6 +1074,17 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: home!.propertyId })]);
   });
 
+  // Intent: the dot of "St." belongs to the street, so the whole written street still contradicts a saved one.
+  // Catches: reading the dot as a clause end, which leaves the saved "John's Road" matching as a suffix.
+  it('is not placed at 17 Johns Road when the words give 17 St. Johns Road', async () => {
+    const phone = '+447700900651';
+    await aLandlord(first, phone, '17 Johns Road, Beeston, NG9 2AB', 'Sam');
+
+    const said = await writesIn(phone, "The fence is down at 17 St. John's Road", working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
   // Intent: a clear numbered street of three name words contradicts a saved home's postcode.
   // Catches: reading at most two name words, which ignores the street and trusts the postcode.
   it('is not placed at the home whose postcode is given with a three-word street that is none of theirs', async () => {
