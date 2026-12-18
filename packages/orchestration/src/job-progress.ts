@@ -311,6 +311,7 @@ export async function reportProgress(
     words: string;
     preparedThrough: Awaited<ReturnType<typeof customerInputSequence>>;
     toPartyId: string;
+    assignmentId: string;
     held?: HeldAtDoor;
   }>(db, context, async (scope) => {
     // The job before its booking, the order a date change takes them in: the other way round deadlocks.
@@ -343,6 +344,7 @@ export async function reportProgress(
           words: held.words,
           preparedThrough: await customerInputSequence(scope, job.customerPartyId),
           toPartyId: job.customerPartyId,
+          assignmentId: job.assignmentId,
         };
       }
       await resolveException(scope, {
