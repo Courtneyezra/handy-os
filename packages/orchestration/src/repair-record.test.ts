@@ -15,7 +15,7 @@ import {
   systemActor,
   type RepairFacts,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -31,7 +31,7 @@ import {
   repairAuthority,
   revokeRole,
 } from '@handy-os/identity';
-import { quoteLinkPath } from '@handy-os/contracts';
+import { APPROVED_TEMPLATE_SETTING, QUOTE_READY_TEMPLATE, quoteLinkPath } from '@handy-os/contracts';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -1073,6 +1073,52 @@ describe('which jobs are repairs', () => {
     expect(await as(a, (scope) => isRepairJob(scope, repair.jobId))).toBe(true);
   });
 
+  // Intent: the captain's choice to hold an older landlord job's first link when its home lost its
+  // last holder (no tenant, no repair row), unlike an enquiry at a home nobody ever held.
+  it('holds the first link of an older job whose home has lost its last holder', async () => {
+    const repair = await aRepair(a);
+    await unset(repair.jobId, { tenantPartyId: null });
+    await as(a, async (scope) => {
+      const drafted = await draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      await scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: null, ownerPartyId: null })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.landlord_recorded',
+        actor: BY,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:released`,
+      });
+      // A link as one made before the check existed: no classification event.
+      const linkId = randomUUID();
+      await scope.tx.insert(schema.quoteLinks).values({
+        id: linkId,
+        businessId: scope.businessId,
+        quoteId: drafted.quoteId,
+        token: newQuoteLinkToken(scope.businessId),
+        createdBy: BY,
+      });
+      await appendEvent(scope, {
+        type: 'quote.link_created',
+        actor: BY,
+        subjectId: linkId,
+        payload: { quoteId: drafted.quoteId },
+        idempotencyKey: `quote.link_created:${drafted.quoteId}`,
+        jobId: repair.jobId,
+      });
+    });
+    expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(true);
+  });
+
   it('refuses a repair record written with no event', async () => {
     const repair = await aRepair(a);
     await expect(
@@ -1184,6 +1230,62 @@ describe('what a retained link may carry and what a record covers', () => {
     await as(a, (scope) => rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'g1', by: BY }));
     const sent = providers.messaging.sent.length;
     expect(await reply(first.token)).toMatchObject({ outcome: 'failed' });
+    expect(providers.messaging.sent.length).toBe(sent);
+  });
+
+  // Intent: the captain's choice to check the exact link and recipient at the gate for a message
+  // whose link sits only in a template's button, which the words never show.
+  it('stops a replaced link carried only in a quote template button', async () => {
+    const repair = await aRepair(a);
+    await as(a, (scope) =>
+      writeSetting(scope, {
+        key: APPROVED_TEMPLATE_SETTING,
+        value: { [QUOTE_READY_TEMPLATE]: { approved: true, id: `HX${'3'.repeat(32)}` } },
+        by: BY,
+      }),
+    );
+    const quoteId = await as(a, async (scope) => {
+      const drafted = await draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      return drafted.quoteId;
+    });
+    const first = await as(a, (scope) => createQuoteLink(scope, { quoteId, by: BY }));
+    await receiveMessage(
+      t.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    const send = async (token: string) =>
+      sendMessage(
+        t.db,
+        a,
+        {
+          preparedThrough: await as(a, (scope) => customerInputSequence(scope, repair.managerId)),
+          sender: 'system.quote',
+          approver: systemActor('quote'),
+          toPartyId: repair.managerId,
+          jobId: repair.jobId,
+          body: 'Your quote is ready.',
+          template: {
+            id: QUOTE_READY_TEMPLATE,
+            variables: { '1': 'Sam', '2': 'the sink', '3': token },
+          },
+          idempotencyKey: `test:${randomUUID()}`,
+        },
+        { providers, now: () => new Date('2026-12-18T10:00:00Z') },
+      );
+    expect(await send(first.token)).toMatchObject({ outcome: 'sent' });
+    await as(a, (scope) => rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'g1', by: BY }));
+    const sent = providers.messaging.sent.length;
+    expect(await send(first.token)).toMatchObject({ outcome: 'failed' });
     expect(providers.messaging.sent.length).toBe(sent);
   });
 

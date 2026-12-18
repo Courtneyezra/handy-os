@@ -934,6 +934,30 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
   });
 
+  // Intent: scope wording that holds a street word is the work, not an address, so a placed job stays.
+  it('stays at their only let home when later words only say what part of it needs work', async () => {
+    const phone = '+447700900690';
+    await aLandlord(first, phone, '222 Test Road, Beeston, NG9 2AB', 'Sam');
+    const placed = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    const home = (await jobRows(placed.partyId))[0]!.propertyId;
+    expect(home).not.toBeNull();
+
+    const said = await writesIn(phone, 'The front drive needs repaving too', working());
+
+    expect(said.stored.jobId).toBe(placed.stored.jobId);
+    expect((await jobRows(said.partyId))[0]!.propertyId).toBe(home);
+  });
+
+  // Intent: a postcode alone does not confirm a home when the words give another door on its street.
+  it('is not placed at the home whose postcode is given with another door number on its street', async () => {
+    const phone = '+447700900691';
+    await aLandlord(first, phone, '226 Test Road, Beeston, NG9 2AB', 'Sam');
+
+    const said = await writesIn(phone, 'The fence is down at 17 Test Road, NG9 2AB', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
   // Intent: a correction to another let home leaves no postcode of the home the job left on the case,
   // since the case's location is written back to the enquiry.
   it('moved to the other let home by name has that home as its location, not the postcode it was typed with', async () => {

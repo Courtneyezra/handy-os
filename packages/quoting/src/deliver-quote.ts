@@ -865,8 +865,9 @@ async function tryQuoteLink(
   if (already === 'sent') return 'sent';
   const prepared = await withBusiness(db, context, async (scope) => {
     // The repair record, then the links, before any read here takes the job: checkout and the desk
-    // take them in that order, so a recovery send overlapping either cannot hold the job and wait.
-    if (input.recovery) await lockJobQuoteLinks(scope, input.jobId);
+    // take them in that order, so a send overlapping either cannot hold the job and wait. Every send
+    // reads the link's holder below, so the order is not only a recovery's.
+    await lockJobQuoteLinks(scope, input.jobId);
     const [job] = await scope.tx
       .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
       .from(jobs)
@@ -1110,6 +1111,9 @@ async function tryQuoteLink(
     providers: input.providers,
     ...(input.now ? { now: () => input.now as Date } : {}),
     assertCurrent: async (scope: BusinessScope) => {
+      // The gate reads the repair record and links of the message's job; they come before the job
+      // row this check takes, the one order every writer of them uses.
+      await lockJobQuoteLinks(scope, input.jobId);
       const version = await loadQuoteVersion(scope, input.versionId);
       if (!version || version.status !== 'approved') throw new StaleQuoteScopeError(input.versionId);
       // A link replaced since it was prepared is not the one this send is keyed to.

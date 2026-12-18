@@ -353,7 +353,6 @@ describe('GET /v1/me', () => {
       'customers.see_contact',
       'feed.manage',
       'offers.manage',
-      // The repair capabilities: an operator may approve, change, cancel, see evidence and sign off.
       'repairs.approve',
       'repairs.change',
       'repairs.cancel',

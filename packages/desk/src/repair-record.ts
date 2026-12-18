@@ -258,7 +258,33 @@ export async function linkNeedsReview(scope: BusinessScope, jobId: string): Prom
   // A record does not clear the hold: the desk opens one for an unresolved job to own its sign-off.
   // Only a home someone else holds is unclear: a job with no home, or at one nobody on their record
   // holds, is an ordinary enquiry outside their portfolio, with no holder whose change could matter.
-  const unclear = !!job && !job.tenant && !!job.landlord && !!holder && holder !== job.customer;
+  let unclear = !!job && !job.tenant && !!job.landlord && !!holder && holder !== job.customer;
+  if (job && !unclear && !holder && !job.tenant && !!job.landlord) {
+    // A home with no holder now may have lost its last one: an older job whose home once had a
+    // landlord recorded, or that already has a repair row, is that unresolved case, not an enquiry.
+    const [recorded] = await scope.tx
+      .select({ id: schema.events.id })
+      .from(jobs)
+      .innerJoin(
+        schema.events,
+        and(eq(schema.events.businessId, jobs.businessId), eq(schema.events.subjectId, jobs.propertyId)),
+      )
+      .where(
+        and(
+          eq(jobs.businessId, scope.businessId),
+          eq(jobs.id, jobId),
+          eq(schema.events.type, 'property.landlord_recorded'),
+        ),
+      )
+      .limit(1);
+    const [row] = await scope.tx
+      .select({ id: schema.repairs.id })
+      .from(schema.repairs)
+      .where(and(eq(schema.repairs.businessId, scope.businessId), eq(schema.repairs.jobId, jobId)))
+      .limit(1);
+    const past = recorded ?? row;
+    unclear = !!past;
+  }
   // A hold the system has recorded outlives the guess: the payer holding the home again does not
   // revive the unchecked token, only the desk's check and renewal does.
   if (!job) return false;

@@ -88,6 +88,7 @@ import {
   type TurnStatus,
   type WhatsAppFailure,
   quoteLinkSendKeys,
+  APPROVED_TEMPLATE_SETTING,
   PROPOSED_TEMPLATES,
   quoteLinkPath,
   quotePagePath,
@@ -190,6 +191,41 @@ const templateLinksToAQuote = (template: TemplateRef | undefined): boolean =>
   !!PROPOSED_TEMPLATES[template.id]?.buttons?.some(
     (button) => 'url' in button && button.url.includes(quoteLinkPath('')),
   );
+
+/**
+ * The variable slots a template's quote-route button is filled from, found by the template's purpose
+ * before resolution replaces it with a provider id. A quote link in a button is not in the words.
+ */
+function quoteButtonSlots(purpose: string | undefined): string[] {
+  const buttons =
+    (purpose && Object.hasOwn(PROPOSED_TEMPLATES, purpose)
+      ? PROPOSED_TEMPLATES[purpose]!.buttons
+      : undefined) ?? [];
+  return buttons.flatMap((button) => {
+    if (!('url' in button) || !button.url.includes(quoteLinkPath(''))) return [];
+    return [...button.url.matchAll(/\{\{(\d+)\}\}/g)].map((found) => found[1]!);
+  });
+}
+
+/** Whether a recorded template id (a provider id once resolved) is a configured quote-button template. */
+async function configuredTemplateLinksToAQuote(scope: BusinessScope, id: string): Promise<boolean> {
+  if (quoteButtonSlots(id).length) return true;
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(
+        eq(schema.settings.businessId, scope.businessId),
+        eq(schema.settings.key, APPROVED_TEMPLATE_SETTING),
+      ),
+    );
+  const configured = row?.value;
+  if (!configured || typeof configured !== 'object' || Array.isArray(configured)) return false;
+  return Object.entries(configured as Record<string, unknown>).some(([purpose, entry]) => {
+    const sid = typeof entry === 'string' ? entry : (entry as { id?: unknown } | null)?.id;
+    return sid === id && quoteButtonSlots(purpose).length > 0;
+  });
+}
 
 const carriesPriceOrQuoteLink = (message: OutboundMessage): boolean => {
   const templates = [message.template, message.closedWindowTemplate];
@@ -432,6 +468,8 @@ interface Plan {
   bursts?: string[];
   subject: string | null;
   template: TemplateRef | null;
+  /** The template variables that fill a quote-route button, from its purpose; never a secret. */
+  quoteSlots?: string[];
   postCallFollowup: boolean;
   smsFallbackAllowed: boolean;
   /** The sender's registry row: what decides whether a failed WhatsApp goes by SMS. */
@@ -504,7 +542,7 @@ async function landlordNoticeOnWhatsApp(
   phone: PartyIdentifier,
   body: string,
   now: Date,
-): Promise<{ template?: TemplateRef } | null> {
+): Promise<{ template?: TemplateRef; purpose?: string } | null> {
   if (phone.provenOn !== 'whatsapp' || isUkNonMobile(phone.value)) return null;
   const words = body.trim();
   if (!isLandlordNotice(words) || message.sender === 'agent.desk') return null;
@@ -514,7 +552,7 @@ async function landlordNoticeOnWhatsApp(
   if (!notice) return null;
   try {
     const approved = await resolveApprovedTemplate(scope, notice, message.toPartyId);
-    return approved ? { template: approved.template } : null;
+    return approved ? { template: approved.template, purpose: notice.id } : null;
   } catch (error) {
     // A slot the words left empty cannot fill the template: the notice goes as its sender chose.
     if (error instanceof TypeError) return null;
@@ -723,6 +761,8 @@ async function decide(
     ? await resolveApprovedTemplate(scope, message.template, message.toPartyId)
     : null;
   let template = approved?.template ?? null;
+  // What the template was before it became a provider id: its quote button is found by this.
+  let templatePurpose = approved ? message.template?.id : undefined;
   const postCallFollowup =
     (message.sender === 'system.call_bridge' && message.postCallFollowup === true) ||
     message.template?.id === 'post_call_followup_v1' ||
@@ -971,10 +1011,12 @@ async function decide(
             : null;
         if (fallback) {
           template = fallback.template;
+          templatePurpose = message.closedWindowTemplate?.id;
           body = fallback.body ?? body;
         } else if (upgrade?.template) {
           // The record keeps the fixed words, which a text can carry word for word if WhatsApp fails.
           template = upgrade.template;
+          templatePurpose = upgrade.purpose;
         } else
           return refuse(
             'window_shut',
@@ -1132,6 +1174,7 @@ async function decide(
       ...(bursts ? { bursts } : {}),
       subject,
       template,
+      ...(quoteButtonSlots(templatePurpose).length ? { quoteSlots: quoteButtonSlots(templatePurpose) } : {}),
       postCallFollowup,
       smsFallbackAllowed:
         !message.mediaReplyRequired &&
@@ -1557,8 +1600,7 @@ async function maskedLineAllowed(
 function planCarriesQuoteLink(plan: Plan): boolean {
   const words = [plan.body, ...Object.values(plan.template?.variables ?? {})].join('\n');
   return (
-    [quoteLinkPath(''), quotePagePath('')].some((path) => words.includes(path)) ||
-    templateLinksToAQuote(plan.template ?? undefined)
+    [quoteLinkPath(''), quotePagePath('')].some((path) => words.includes(path)) || !!plan.quoteSlots?.length
   );
 }
 
@@ -1708,8 +1750,10 @@ function quoteTokensIn(plan: Plan, businessId: string): string[] {
   const values = Object.values(plan.template?.variables ?? {});
   const found = new Set<string>();
   for (const match of [plan.body, ...values].join('\n').matchAll(QUOTE_ROUTE_TOKEN)) found.add(match[1]!);
-  if (templateLinksToAQuote(plan.template ?? undefined))
-    for (const value of values) if (QUOTE_TOKEN.test(value)) found.add(value);
+  for (const slot of plan.quoteSlots ?? []) {
+    const value = plan.template?.variables?.[slot];
+    if (value !== undefined && QUOTE_TOKEN.test(value)) found.add(value);
+  }
   return [...found].filter((token) => {
     const hex = Buffer.from(token.slice(0, 22), 'base64url').toString('hex');
     const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
@@ -3008,8 +3052,7 @@ async function fallbackPlan(
   if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
   // A quote link template carries its credential in a button the stored body does not hold, so a
   // fallback cannot prove which link it would send: it is not sent.
-  if (turn.templateId && templateLinksToAQuote({ id: turn.templateId, variables: {} } as TemplateRef))
-    return null;
+  if (turn.templateId && (await configuredTemplateLinksToAQuote(scope, turn.templateId))) return null;
   const [to] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
     .from(partyIdentifiers)

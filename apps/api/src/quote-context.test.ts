@@ -209,7 +209,7 @@ describe('the customer’s own words and local proof on the quote page', () => {
         jobId,
       });
     });
-    // The fixture's own home is nobody's, so the link it made was held: the desk's check renews it.
+    // The fixture's original property has a different seeded holder, so the link it made was held before verification: the desk's check renews it.
     const token = await withBusiness(t.db, seeded.first, (scope) =>
       reissueHeldLink(scope, { jobId, repair: true, by: BY }),
     );
