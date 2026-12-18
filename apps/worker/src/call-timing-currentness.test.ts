@@ -25,6 +25,7 @@ import {
 } from '@handy-os/db/testing';
 import { listOpenExceptions, takeThread } from '@handy-os/desk';
 import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
+import { createFakePaymentProvider } from '@handy-os/money';
 import { benMissed, ringCallback } from './call-first';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
@@ -303,7 +304,7 @@ describe('what the call.ring clock records as a rule action', () => {
     );
     return createWorker({
       db: t.db,
-      handlers: queueHandlers({ db: t.db, bridge: deps() }),
+      handlers: queueHandlers({ db: t.db, payments: createFakePaymentProvider(), bridge: deps() }),
       clock: () => at,
     }).runDue();
   };
