@@ -225,6 +225,9 @@ export {
   QuoteNotLapsedError,
   QuoteVersionNotFoundError,
   recordImportedQuote,
+  importedLinesToRefile,
+  refileImportedLine,
+  type LineToRefile,
   reissueQuote,
   ReissueSpentError,
   StaleQuoteVersionError,
@@ -256,6 +259,7 @@ export {
 export { previewManualQuote, sendManualQuote, sentAndUnopenedIn } from './manual-quote';
 export { handymanPayOf, type PayLine } from './pay';
 export { APPROVED_CLAIMS, BANNED_PHRASES, MODEL_FALLBACK_MULTIPLIER } from './pricing-model';
+export { namesAnotherGuaranteePeriod } from './guarantee';
 export {
   getCategoriesByModel,
   getPricingConfig,

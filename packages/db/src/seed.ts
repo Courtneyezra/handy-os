@@ -1952,6 +1952,23 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     });
     await record('email_log.kept', emailLogId, { source: 'webhook', unverified: false });
     await record('email_log.read', emailLogId, {});
+    // One answer, from the VAT-registered handyman, who holds no profile: the seeded handyman
+    // with his ticks stays unanswered, so tests that quote to him still match him on those.
+    const abilityId = randomUUID();
+    await tx.insert(s.handymanAbilities).values({
+      id: abilityId,
+      businessId,
+      partyId: parties.vatContractor,
+      subcategory: 'hang_pictures',
+      answer: 'yes',
+      answeredBy: 'handyman',
+    });
+    await record(
+      'handyman.ability_answered',
+      abilityId,
+      { partyId: parties.vatContractor, subcategory: 'hang_pictures', answer: 'yes', by: 'handyman' },
+      { partyId: parties.vatContractor },
+    );
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({

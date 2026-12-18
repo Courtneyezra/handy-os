@@ -18,7 +18,7 @@ setup:
   handyman_claimed: false
 turns:
 # Ruling 274: between the quote link and the booking the desk answers about the sent quote itself.
-- customer: ['Hi, I''ve still got your quote for the doors. Could you also put a new handle on the back door while you''re here?']
+- customer: ['Hi, I''ve still got your quote for the doors. Would it be much to also put a new handle on the back door while you''re here?']
   media: []
   expect:
     sample: ['Course, we can add that to the same visit.', 'The doors and a new back door handle then, shall we update your quote?']

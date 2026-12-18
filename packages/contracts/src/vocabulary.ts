@@ -609,6 +609,10 @@ export const JOB_CATEGORIES = [
   'shelving',
   'furniture_repair',
   'waste_removal',
+  'windows',
+  'appliances',
+  'paving_decking',
+  'garden_buildings',
   'other',
 ] as const;
 export type JobCategory = (typeof JOB_CATEGORIES)[number];
@@ -623,6 +627,18 @@ export const isJobCategory = (value: unknown): value is JobCategory =>
 export const HANDYMAN_SKILLS: readonly string[] = [
   ...new Set(JOB_CATEGORIES.map((category) => category.replace(/_minor$/, ''))),
 ];
+
+/** The trades added after the first list: until a handyman answers for one, his old Other tick stands for it. */
+export const ADDED_TRADES: readonly string[] = [
+  'windows',
+  'appliances',
+  'paving_decking',
+  'garden_buildings',
+];
+
+/** Whether a handyman's ticked trades cover a trade a job needs: the tick itself, or for an added trade, the old Other tick. */
+export const holdsTrade = (held: readonly string[], needed: string): boolean =>
+  held.includes(needed) || (ADDED_TRADES.includes(needed) && held.includes('other'));
 
 /** What a SKU is: a piece of work with a list price, or a material on the price list at its cost. */
 export const SKU_KINDS = ['service', 'material'] as const;
@@ -1056,6 +1072,13 @@ export const INSURANCE_WARNING_DAYS = 30;
  *   dropped           he gave it back; a new `open` claim follows, urgent unless handed back in time
  *   cancelled         the payment never came, Ben placed it himself, or the desk cancelled the job
  */
+/**
+ * How a customer's yes to an early start came to us: in a message, at the door, by booking a day
+ * inside the 14, or as the tick of a quote page opened before checkout stopped asking.
+ */
+export const EARLY_START_HOWS = ['message', 'door', 'booked_day', 'older_page'] as const;
+export type EarlyStartHow = (typeof EARLY_START_HOWS)[number];
+
 export const JOB_CLAIM_STATUSES = ['awaiting_payment', 'open', 'claimed', 'dropped', 'cancelled'] as const;
 export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];
 

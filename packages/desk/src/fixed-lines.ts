@@ -89,23 +89,23 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   late_media_ack: 'Thanks for what you sent earlier, sorry for the slow reply.',
   lead_time: "We're usually able to get to you within a few days, depending on the job and where you are.",
   // The missed-call text's own stem (channels/missed-call.ts fills the name and the job), until an
-  // admin has reviewed the `MISSED_CALL_LINE_ID` row. It is the one line that does promise to come
-  // back, because the page requires it and a reminder on Ben's list keeps it (`§missed`, X39,
-  // answer 162); it carries no timing word, and it is the any-admin class, so it never waits on Ben.
+  // admin has reviewed the `MISSED_CALL_LINE_ID` row. It speaks as "we" and promises no call back and
+  // no time (rulebook X7, C8); Ben's call-back item after 2 working hours is what keeps the follow-up.
+  // It is the any-admin class, so it never waits on Ben.
   missed_call:
-    "Ben here from Handy Services. Sorry I missed your call just now. Reply here with what needs doing and I'll ring you back.",
+    "Handy Services here. Sorry we missed your call just now. Reply here with what needs doing and we'll take it from there.",
   // The two lines after a bridged call that did not connect (bridge/bridge-follow-up.ts; the
   // captain's answer 250, 28 Sep 2026): Ben missed the ring and the one retry, so the customer is
   // told he is on a job and picks a time; Ben answered and the customer did not, so they are asked
   // when suits, or to send photos. His ruling says "Ben is on a job"; the desk speaks as "we" (the
   // rule above, answer 269: no line names him in the third person), so the default says it as
-  // "we're on a job", which tells the customer the same thing. No timing word, by his ruling: never
-  // "within the hour" or "shortly". Any-admin class, the default going until a row is reviewed
+  // "we're on a job", which tells the customer the same thing. No promise to ring and no timing
+  // word (rulebook X7): never "within the hour" or "shortly". Any-admin class, the default going until a row is reviewed
   // (`BRIDGE_BEN_MISSED_LINE_ID`, `BRIDGE_CUSTOMER_MISSED_LINE_ID`).
   bridge_ben_missed:
-    "Ben here from Handy Services. Sorry, I'm on a job at the moment and couldn't pick up. Reply here with what needs doing, or send me a few photos, and I'll ring you back.",
+    "Handy Services here. Sorry, we're on a job at the moment and couldn't pick up. Reply here with what needs doing, or send us a few photos, and we'll take it from there.",
   bridge_customer_missed:
-    "Ben here from Handy Services. I tried to give you a ring just now. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.",
+    "Handy Services here. We tried to give you a ring just now. Reply here with what needs doing, or send us a few photos or a quick video of the job and we'll get it priced up.",
   // The one reply a message the case router sent to Ben first gets (PRD requirement 2; WP1): an
   // acknowledgement and nothing beyond it. No timing word, no promise of a visit, and no promise to
   // come back (the captain's ruling, 18 Sep 2026): Ben's card is what keeps it.

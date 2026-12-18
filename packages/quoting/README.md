@@ -22,7 +22,7 @@ writer.
   contribution floor: `steppedCharge` in `src/choice-charge.ts` applies it once over the final lines, and
   `shownPrice` gives the same figure to the preview, the desk and the £300 call offer.
 - **One SKU table, one vocabulary.** `skus` holds services (a list price) and materials (a list
-  cost). Every line, SKU and reference rate is in one of the 24 `JOB_CATEGORIES`.
+  cost). Every line, SKU and reference rate is in one of the `JOB_CATEGORIES`: the 23 trades the old app priced, the four added with the sub-categories (27 in all), and `other`.
 - **Materials come from the price list, or from photo-backed costs.** A price-list material is a row
   of `skus`; the engine adds its margin. Off-list materials follow
   [the proof rules below](#the-handymans-envelope).
@@ -653,7 +653,9 @@ go and when they do not.
 
 Since 26 Nov 2026 the desk confirms a change to a quote she has before it re-prices: it answers her,
 asks once whether to update her quote, and re-prices only on her yes
-([the agents guide](../agents/README.md)). A change that moves nothing is told as standing and never
+([the agents guide](../agents/README.md)), except that a message asking its price is re-priced at once (HAO-846), and so is one asking outright for added
+work (the captain, 17 Dec 2026) when the price standing is Handy's own, not one a handyman approved; both go on the
+same link. A what-if, or a message mixing a what-if with an outright ask, is asked about once for the combined change. A change that moves nothing is told as standing and never
 frozen. A price that has not reached her is re-priced on the turn without asking, so the send waiting on
 that message never takes the old one out. A call that asks for a change is still asked about, and an
 unsent price approved before that call waits while the question is open (`quoteUpdateAsked`); one

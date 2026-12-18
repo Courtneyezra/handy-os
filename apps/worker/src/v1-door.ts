@@ -110,6 +110,7 @@ import {
   attachClaimCheckout,
   claimJob,
   instantBookingPaid,
+  instantDays,
   PicksRefusal,
   quotePicksView,
   readFeed,
@@ -136,6 +137,7 @@ import {
   holdDateChange,
   confirmDateChange,
   loadJobBooking,
+  outOfCallHours,
 } from '@handy-os/scheduling';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 import type { LeadNudges } from './dbos/lead-nudges';
@@ -1592,7 +1594,12 @@ export function createV1Door(
         now: at,
       });
       await withBusiness(db, business, async (scope) => {
-        await vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: FIXTURE }, at);
+        // A year from the day the play starts: a fixed date lapses once the real clock passes it.
+        await vetHandyman(
+          scope,
+          { partyId, approved: true, insuredUntil: addDays(ukDay(at), 365), by: FIXTURE },
+          at,
+        );
         // Ben gave him his masked number when he joined, as every handyman has.
         await setMaskedNumber(scope, { partyId, maskedNumber: PICKS_LINE, by: FIXTURE }, at);
         await addIdentifier(scope, {
@@ -1994,9 +2001,14 @@ export function createV1Door(
         .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
       const by = partyActor(job!.customerPartyId);
       await recordQuoteOpened(scope, version, now());
+      // She picks from the days her page offers, as the API's doors do: the day exactly `daysAhead`
+      // out can be a bank holiday or a day the business closed, and then no diary offers it.
+      const earliest = addDays(ukDay(now()), daysAhead);
+      const choice = (await instantDays(scope, jobId, now())).find((date) => date.day >= earliest);
+      if (!choice) throw new Error(`the price page offers no day from ${earliest}`);
       const { claimId } = await startInstantBooking(
         scope,
-        { jobId, day: addDays(ukDay(now()), daysAhead), slot: 'am', by, holdMinutes: 30 },
+        { jobId, day: choice.day, slot: choice.slots[0]!, by, holdMinutes: 30 },
         now(),
       );
       const { checkout } = await openCheckout(
@@ -3045,13 +3057,14 @@ export function createV1Door(
       if (journey.id === 'complaint') await prepareFinished(journey);
       if (journey.start?.seed?.optOut === 'marketing') await prepareMarketingStop(journey);
       if (PICKS_JOURNEYS.includes(journey.id)) await preparePicks();
-      // The call reaches Ben only inside working hours: play it at 10:00 on the next weekday, whatever
-      // the time the test runs (10:00 UTC is 10:00 or 11:00 in the UK, both inside the day).
+      // The call reaches Ben only while his line is open, a weekday that is no bank holiday: play it
+      // at 10:00 on the next such day, whatever the time the test runs (10:00 UTC is 10:00 or 11:00
+      // in the UK, both inside the day).
       if (journey.id === 'e2e-call-answered-by-ben-to-diary') {
         const day = new Date(Math.max(clock.ms, Date.now()));
         day.setUTCHours(10, 0, 0, 0);
         if (day.getTime() <= Math.max(clock.ms, Date.now())) day.setUTCDate(day.getUTCDate() + 1);
-        while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() + 1);
+        while (outOfCallHours(day)) day.setUTCDate(day.getUTCDate() + 1);
         clock.ms = day.getTime();
       }
       // Ben has vetted a general fixer near the job, so the one quote for both jobs has someone to go to.

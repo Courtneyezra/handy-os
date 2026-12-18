@@ -8,7 +8,7 @@
  * quote drafter again for the work as it now stands, through the one price writer, before it
  * replies (`Desk.repriceScopeChange` in @handy-os/agents). Since 26 Nov 2026 the desk first answers
  * her and asks once whether to update her quote, and re-prices only on her yes (`./requote.ts` in
- * @handy-os/agents), except where she asked its price: since HAO-846 that is priced onto the open
+ * @handy-os/agents), except where she asked its price or outright for added work (HAO-846, 17 Dec 2026): that is priced onto the open
  * quote at once and Ben is told. A pending ask waits for her yes or no. A change that moves nothing
  * is told as standing and never frozen. A price that
  * has not reached her yet is re-priced on the turn without asking. This file is the host's side of it:
@@ -150,6 +150,11 @@ export async function repricesItself(scope: BusinessScope, jobId: string): Promi
   return (await repriceableVersion(scope, jobId)) !== null;
 }
 
+/** Whether the standing price is Handy's own, not one a handyman approved while handymen still priced. */
+export async function standingPriceIsHandys(scope: BusinessScope, jobId: string): Promise<boolean> {
+  return (await repriceableVersion(scope, jobId))?.handyPriced === true;
+}
+
 /** The host's side of the desk's re-price (`DeskDeps.reprice` in @handy-os/agents). */
 export function scopeReprice(
   db: Database,
@@ -169,6 +174,11 @@ export function scopeReprice(
         const stored = await loadCaseFile(scope, file.id);
         if (!stored?.jobId || !(await deps.amendable(scope, stored.jobId))) return false;
         return repricesItself(scope, stored.jobId);
+      }),
+    handyPriced: (file: CaseFile) =>
+      withBusiness(db, context, async (scope) => {
+        const stored = await loadCaseFile(scope, file.id);
+        return !!stored?.jobId && (await standingPriceIsHandys(scope, stored.jobId));
       }),
     unsent: (file: CaseFile) =>
       withBusiness(db, context, async (scope) => {

@@ -52,6 +52,8 @@ export const routerOutputSchema = z.object({
       added: z.array(z.string().min(1)).max(6).optional(),
       /** The turn itself asks what the added work would cost ("a quote for two of these"): it is priced at once, with no "shall we update?" first (the captain, HAO-846). */
       askedPrice: z.boolean().optional(),
+      /** The turn itself outright asks for the added work to be done ("could you also fit a mirror?"), not a what-if: it is priced at once on the same link (the captain, 17 Dec 2026, rules A5, A6). */
+      asksOutright: z.boolean().optional(),
     })
     .nullable()
     .optional(),

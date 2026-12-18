@@ -11,6 +11,7 @@ import {
 import { recordFact } from './case-file';
 import { openEnquiryJob } from './database-store';
 import {
+  projectedWork,
   projectEnquiry,
   recordServiceAddress,
   serviceAddressNeed,
@@ -238,4 +239,18 @@ it('records the address the customer gives on the quote page once, through the s
       }),
     ),
   ).toEqual({ refused: 'not_open' });
+});
+
+it('writes the sub-categories the intake filed a line to onto the job scope, and nothing for a line with none', () => {
+  const { lines } = projectedWork([
+    {
+      lineId: 'a',
+      title: 'Replace one ceiling light fitting',
+      category: 'electrical_minor',
+      subcategories: ['light_fittings'],
+    },
+    { lineId: 'b', title: 'Fit a shelf', category: 'shelving' },
+  ]);
+  expect(lines[0]).toMatchObject({ subcategories: ['light_fittings'] });
+  expect(lines[1]).not.toHaveProperty('subcategories');
 });

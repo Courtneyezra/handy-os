@@ -101,7 +101,7 @@ export function caseReading(user: string, expect: TurnExpect | null = null) {
     !complaint &&
     // A turn the scenario expects to be asked about updating the quote is a change to that quote's work, even
     // when the job it adds shares no word with the first.
-    !expect?.checks.some((c) => c.kind === 'requote_asked') &&
+    !expect?.checks.some((c) => c.kind === 'requote_asked' || c.kind === 'quote_updated') &&
     jobsIn(message).length > 0 &&
     (old || ![...jobWords(withoutEarlierWork(message))].some((word) => theirs.has(word)));
   // A sales pitch is no customer.
@@ -355,6 +355,11 @@ export function turnReading(user: string, expect: TurnExpect | null = null) {
         // naming the jobs its words add; her answer to that ask is read against the pending change.
         ...(expect?.checks.some((c) => c.kind === 'requote_asked')
           ? { scopeAmendment: { words: source, added: jobsIn(source) } }
+          : {}),
+        // A turn that expects the quote re-priced with no question pending is an outright ask for added work.
+        ...(!/^Pending: we asked her whether to update her quote/m.test(user) &&
+        expect?.checks.some((c) => c.kind === 'quote_updated')
+          ? { scopeAmendment: { words: source, added: jobsIn(source), asksOutright: true } }
           : {}),
         ...(/^Pending: we asked her whether to update her quote/m.test(user) &&
         /^\W*(?:yes|yeah|yep|please|that would be great)\b/i.test(source)

@@ -951,14 +951,14 @@ describe('what tenants put right or asked for', () => {
     await waitFor(() => expect(posted(calls, `/v1/landlord/wishes/${id(981)}/next-visit`)).toEqual([{}]));
   });
 
-  it('asks for a price for a wish with one tap, and shows a priced wish as priced', async () => {
+  it('asks for a price for a wish with one tap, and shows a wish sent for a price as being priced', async () => {
     const answers = {
       ...withIssues({ wishes: [wish(1, 'Sticking bedroom window'), wish(2, 'Loose shelf', 'priced')] }),
       ...answer('myIssueRepair', { ok: true }, { issueId: id(981) }),
     };
     const { calls } = renderApp({ at: `/my-homes/homes/${HOME}`, answers });
     const list = await screen.findByRole('region', { name: 'Wish list' });
-    expect(list).toHaveTextContent('Priced as a repair');
+    expect(list).toHaveTextContent('Handy is pricing it');
     await userEvent.click(within(list).getByRole('button', { name: 'Get a price' }));
     await waitFor(() => expect(posted(calls, `/v1/landlord/issues/${id(981)}/repair`)).toEqual([{}]));
   });

@@ -11,12 +11,12 @@ import {
 /** The trades Handy matches on (`HANDYMAN_SKILLS`), in Ben's words. */
 const TRADE_WORDS: Readonly<Record<string, string>> = {
   general_fixing: 'General fixing',
-  flat_pack: 'Flat-pack assembly',
+  flat_pack: 'Flat-pack and kit assembly',
   tv_mounting: 'TV mounting',
-  carpentry: 'Carpentry',
+  carpentry: 'Carpentry and panelling',
   plumbing: 'Plumbing',
   electrical: 'Electrical',
-  painting: 'Painting',
+  painting: 'Painting and decorating',
   tiling: 'Tiling',
   plastering: 'Plastering',
   lock_change: 'Lock changes',
@@ -33,7 +33,11 @@ const TRADE_WORDS: Readonly<Record<string, string>> = {
   shelving: 'Shelving',
   furniture_repair: 'Furniture repair',
   waste_removal: 'Waste removal',
-  other: 'Other jobs',
+  windows: 'Windows',
+  appliances: 'Appliances, no gas',
+  paving_decking: 'Paving and decking',
+  garden_buildings: 'Sheds and garden buildings',
+  other: 'Unplaced work',
 };
 
 /** A trade in words; one the list does not name, from its key. */
@@ -134,6 +138,7 @@ const GAP_WORDS: Readonly<Record<HandymanProfileGap, string>> = {
   tax_profile: 'tax paperwork',
   cis: 'HMRC verification',
   payout_recipient: 'bank payee',
+  abilities: 'answers to What I can do',
 };
 
 export const gapWords = (gaps: readonly HandymanProfileGap[]): string =>

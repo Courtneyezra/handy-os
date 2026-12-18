@@ -66,6 +66,8 @@ import {
   RETIRED_CARDS_ACTOR,
   isJobCategory,
   isUuid,
+  subcategoriesAcross,
+  subcategoriesFor,
   exceptionKey,
   partyActor,
   quoteLinkSendKeys,
@@ -94,6 +96,7 @@ import { sendStatusesByKey, whichJobHolds, customerInputSequence } from '@handy-
 import {
   titleUntitledJob,
   hasPendingQuoteInput,
+  namesGasWork,
   quoteHeldForPerson,
   raiseException,
   raiseOutsideGuardrails,
@@ -132,12 +135,13 @@ import {
 } from '@handy-os/identity';
 import {
   closeCheckoutsOfVersion,
+  IMPORTED_FLAG,
   noteReplacedPaidVersion,
   pricedLinesOfQuote,
   type PaymentTerms,
 } from '@handy-os/money';
 import { dayCapacity, dayFits, eligibleForJob, SLOT_CAPACITY_MIN, diaryMinutes } from '@handy-os/scheduling';
-import { and, eq, inArray, isNull, max } from 'drizzle-orm';
+import { and, eq, inArray, isNull, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
 import { findMoneyInText, type QuoteEstimate } from './estimator';
@@ -1066,6 +1070,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       materialsPence: priced.materialsWithMarginPence,
       adjustmentPence: priced.adjustmentPence,
       materials: priced.materials,
+      flags: facts.flags,
       vatRateBps:
         v.preservedLines?.find((line) => line.lineKey === facts.lineKey)?.vatRateBps ?? v.vatRateBps,
     }))
@@ -1247,6 +1252,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       assumptions: facts.assumptions,
       notIncluded: facts.notIncluded,
       scopeSteps: facts.scopeSteps ?? [],
+      subcategories: facts.subcategories ?? [],
       unresolved: facts.unresolved,
       requiresMaterialCollection: priced.requiresMaterialCollection,
       referencePence: priced.referencePricePence,
@@ -1545,7 +1551,8 @@ function draftLines(priced: PricedEstimate, estimate: QuoteEstimate): LineToWrit
           ]
             .filter((part): part is string => !!part)
             .join('; ') || null,
-        flags: measured?.flags ?? [],
+        flags: (measured?.flags ?? []).filter((flag) => flag !== IMPORTED_FLAG),
+        subcategories: measured?.subcategories ?? [],
         assumptions: measured?.assumptions ?? [],
         notIncluded: measured?.notIncluded ?? [],
         unresolved: measured?.unresolved ?? null,
@@ -1603,6 +1610,36 @@ export async function draftQuote(
       priced,
       before.settings,
     );
+  });
+}
+
+/**
+ * Install words a draft kept under earlier approved claims over the version's own, for fixtures of a
+ * stored version.
+ */
+export async function setTestQuoteMessaging(
+  scope: BusinessScope,
+  versionId: string,
+  words: Partial<QuoteMessaging>,
+): Promise<void> {
+  refuseProductionHost('setting synthetic quote words');
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version) throw new QuoteVersionNotFoundError(versionId);
+  await scope.tx
+    .update(quoteVersions)
+    .set({ messaging: { ...(version.messaging as Partial<QuoteMessaging> | null), ...words } })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await appendEvent(scope, {
+    type: 'quote.version_drafted',
+    actor: 'system:test',
+    subjectId: version.id,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      totalPence: version.totalPence,
+      depositPence: version.depositPence,
+    },
+    idempotencyKey: `test-messaging:${version.id}`,
   });
 }
 
@@ -1817,6 +1854,8 @@ export interface AgentDraftLine {
   notIncluded?: string[];
   /** What the work is, in three to five short steps for the customer. */
   scopeSteps?: string[];
+  /** The skills inside the category the work needs, from the closed list; empty is the whole category. */
+  subcategories?: string[];
   /**
    * The line key of the draft's line this one is the other option of: the customer keeps one of the
    * two. This one is priced as it would be in that line's place and counted in no total until kept.
@@ -1943,6 +1982,7 @@ const agentLineFacts = (line: AgentDraftLine): Omit<LineFacts, 'aiLabourPence'> 
   assumptions: line.assumptions,
   notIncluded: line.notIncluded ?? [],
   scopeSteps: line.scopeSteps ?? [],
+  subcategories: line.subcategories ?? [],
   unresolved: line.unresolved?.trim().slice(0, 300) || null,
 });
 
@@ -2601,6 +2641,13 @@ function readManualRequest(body: unknown): ManualQuoteRequest {
     notIncluded,
     parts: materials.map((part) => ('name' in part ? part.name : '')),
   }));
+  // Handy does not price gas work, and a typed job is no way round that: it is refused by name so Ben
+  // takes it out, rather than priced as the placeholder the card showed while Handy read it.
+  const gas = entries.filter((entry) => namesGasWork(entry.title));
+  if (gas.length)
+    throw new QuoteEditRejectedError(
+      gas.map((entry) => `"${entry.title}" is gas work, which Handy does not price.`),
+    );
   if (findMoneyInText([words, parsed.data.words ?? []]).length)
     throw new QuoteEditRejectedError([
       'Leave amounts of money out of the words: a price goes in its own field.',
@@ -2691,6 +2738,7 @@ function manualJobOf(line: QuoteLineView, basis: PriceFactorBasis | undefined): 
     lineKey: line.lineKey,
     title: line.description.slice(0, MAX_TITLE_LENGTH),
     category: line.category as JobCategory,
+    ...(line.subcategories.length ? { subcategories: [...line.subcategories] } : {}),
     minutes: Math.max(1, line.minutes),
     materials: line.materials.map(manualPartOf),
     steps: wordList(line.scopeSteps, 120, 6),
@@ -2761,6 +2809,7 @@ export async function manualDraftOf(
       lineKey: line.lineKey,
       title: line.description.slice(0, MAX_TITLE_LENGTH),
       category: line.category,
+      ...(line.subcategories?.length ? { subcategories: [...line.subcategories] } : {}),
       minutes,
       materials: materials.slice(0, MAX_MATERIALS_PER_LINE).map(manualPartOf),
       steps: wordList(line.scopeSteps, 120, 6),
@@ -2805,10 +2854,29 @@ function manualLine(
   const extra =
     entry.extraMinutes ?? basisLineOf(factorBasisOf(standing), entry.lineKey, entry.category)?.extraMinutes;
   const pair = insteadOf ?? entry.insteadOf;
+  // The skills stay with the same work: the standing line of that key and category, still under the same
+  // words. There a moved-over line may keep skills of two trades, but only those the standing line holds.
+  // Other work takes only skills of its own category, and the standing list sent back unchanged under
+  // new words is the form's stale copy of what the work was.
+  const sameWork = !!was && was.description.slice(0, MAX_TITLE_LENGTH).trim() === entry.title.trim();
+  const echoed =
+    !!was &&
+    !sameWork &&
+    !!entry.subcategories &&
+    entry.subcategories.length === was.subcategories.length &&
+    entry.subcategories.every((key) => was.subcategories.includes(key));
+  const pool = echoed ? [] : (entry.subcategories ?? (sameWork ? was.subcategories : []));
+  const skills = [
+    ...new Set([
+      ...subcategoriesFor(entry.category, pool),
+      ...(sameWork ? subcategoriesAcross(pool).filter((key) => was.subcategories.includes(key)) : []),
+    ]),
+  ];
   return {
     lineKey: entry.lineKey,
     description: entry.title,
     category: entry.category,
+    subcategories: skills,
     minutes: entry.minutes,
     unitCount: entry.unitCount ?? was?.unitCount ?? null,
     ...(extra ? { extraMinutes: Math.min(extra, entry.minutes) } : {}),
@@ -3673,6 +3741,7 @@ const baseLinesOf = (version: QuoteVersionView): BaseLine[] =>
     assumptions: l.assumptions as string[],
     notIncluded: l.notIncluded as string[],
     scopeSteps: Array.isArray(l.scopeSteps) ? (l.scopeSteps as string[]) : [],
+    subcategories: l.subcategories,
     unresolved: l.unresolved,
     aiLabourPence: l.aiLabourPence,
     labourPence: l.labourPence,
@@ -4207,6 +4276,7 @@ async function priceEdit(
       materialsPence: line.materialsWithMarginPence,
       adjustmentPence: line.adjustmentPence,
       materials: line.materials,
+      flags: plan.lines.find((p) => p.facts.lineKey === line.lineId)?.facts.flags,
       vatRateBps: preservedLines.find((old) => old.lineKey === line.lineId)?.vatRateBps ?? economicsVatRate,
     }));
   const grandfathered =
@@ -4873,7 +4943,7 @@ export async function reviseHeldPrice(
 export async function repriceableVersion(
   scope: BusinessScope,
   jobId: string,
-): Promise<{ versionId: string; supersedesVersionId: string | null } | null> {
+): Promise<{ versionId: string; supersedesVersionId: string | null; handyPriced: boolean } | null> {
   if (!isUuid(jobId)) return null;
   const [row] = await scope.tx
     .select({
@@ -4904,7 +4974,12 @@ export async function repriceableVersion(
     (row.approvedBy !== PICKS_APPROVER && !(await approvedByLead(scope, jobId, row.approvedBy)))
   )
     return null;
-  return { versionId: row.versionId, supersedesVersionId: row.supersedesVersionId };
+  // `handyPriced`: the system approved it, not a handyman from when handymen priced.
+  return {
+    versionId: row.versionId,
+    supersedesVersionId: row.supersedesVersionId,
+    handyPriced: row.approvedBy === PICKS_APPROVER,
+  };
 }
 
 /** Whether the approval standing on a job is its live lead's own, from when handymen priced. */
@@ -6816,7 +6891,7 @@ export async function recordImportedQuote(
       confidence: null,
       checkThis: true,
       checkReason: 'imported from the current app; the price stood there',
-      flags: ['imported'],
+      flags: [IMPORTED_FLAG],
       assumptions: [],
       notIncluded: [],
       unresolved: null,
@@ -6874,6 +6949,137 @@ export async function recordImportedQuote(
     unposted: true,
   });
   return { quoteId, versionId, versionNo: 1, created: true };
+}
+
+/** A moved-over line not yet filed: the lines the re-file reads, with the words the model files by. */
+export interface LineToRefile {
+  lineId: string;
+  lineKey: string;
+  description: string;
+  category: JobCategory;
+  subcategories: string[];
+}
+
+/**
+ * The moved-over lines the re-file has not yet processed: lines of a version the cutover wrote
+ * (`pricing.imported`, version 1), still filed `other`, with no sub-category and no re-file event. A line the
+ * model left as `other` gets its event too, so a repeat run never reads it again.
+ */
+export async function importedLinesToRefile(scope: BusinessScope): Promise<LineToRefile[]> {
+  return scope.tx
+    .select({
+      lineId: quoteLines.id,
+      lineKey: quoteLines.lineKey,
+      description: quoteLines.description,
+      category: quoteLines.category,
+      subcategories: quoteLines.subcategories,
+    })
+    .from(quoteLines)
+    .innerJoin(
+      quoteVersions,
+      and(
+        eq(quoteVersions.businessId, quoteLines.businessId),
+        eq(quoteVersions.id, quoteLines.quoteVersionId),
+      ),
+    )
+    .where(
+      and(
+        eq(quoteLines.businessId, scope.businessId),
+        eq(quoteLines.category, 'other'),
+        sql`${quoteLines.flags} @> array['imported']::text[]`,
+        sql`cardinality(${quoteLines.subcategories}) = 0`,
+        eq(quoteVersions.versionNo, 1),
+        sql`${quoteVersions.pricing} @> '{"imported": true}'::jsonb`,
+        sql`not exists (select 1 from ${events} e where e.business_id = ${quoteLines.businessId} and e.subject_id = ${quoteLines.id} and e.type = 'quote.line_refiled')`,
+      ),
+    )
+    .orderBy(quoteLines.createdAt, quoteLines.id);
+}
+
+/**
+ * Set a moved-over line's category and skills from its words. Only those two columns move: the
+ * price, the time and the materials stay exactly as the old app charged them, so no pound changes.
+ * It keeps one category (which prices) and every skill the words name, across trades. The line is
+ * checked again under its lock, and each line is processed once: its one event is the record, so a
+ * different answer on a repeat run cannot move it. A line that is not an unprocessed cutover line
+ * is `skipped`; gas work is `gas` and left alone; one the model left as `other` is `unchanged`, with its event.
+ */
+export async function refileImportedLine(
+  scope: BusinessScope,
+  input: { lineId: string; category: JobCategory; subcategories: readonly string[]; by: Actor },
+): Promise<'refiled' | 'unchanged' | 'skipped' | 'gas'> {
+  const subcategories = subcategoriesAcross(input.subcategories);
+  const [line] = await scope.tx
+    .select({
+      category: quoteLines.category,
+      subcategories: quoteLines.subcategories,
+      flags: quoteLines.flags,
+      lineKey: quoteLines.lineKey,
+      description: quoteLines.description,
+      quoteVersionId: quoteLines.quoteVersionId,
+      pricing: quoteVersions.pricing,
+      versionNo: quoteVersions.versionNo,
+      jobId: quotes.jobId,
+    })
+    .from(quoteLines)
+    .innerJoin(
+      quoteVersions,
+      and(
+        eq(quoteVersions.businessId, quoteLines.businessId),
+        eq(quoteVersions.id, quoteLines.quoteVersionId),
+      ),
+    )
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, input.lineId)))
+    .for('update');
+  if (!line) throw new TypeError(`this business has no quote line ${input.lineId}`);
+  // An edit or a reissue copies the pricing record and the flag, so only version 1 is the cutover's own.
+  const cutover = line.versionNo === 1 && (line.pricing as { imported?: unknown } | null)?.imported === true;
+  if (
+    !cutover ||
+    line.category !== 'other' ||
+    !line.flags.includes(IMPORTED_FLAG) ||
+    line.subcategories.length > 0
+  )
+    return 'skipped';
+  // Gas work is never moved, whatever a reviewed file or a model said of it.
+  if (namesGasWork(line.description)) return 'gas';
+  const [done] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, input.lineId),
+        eq(events.type, 'quote.line_refiled'),
+      ),
+    )
+    .limit(1);
+  if (done) return 'skipped';
+  const moves = input.category !== 'other' || subcategories.length > 0;
+  if (moves)
+    await scope.tx
+      .update(quoteLines)
+      .set({ category: input.category, subcategories })
+      .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, input.lineId)));
+  await appendEvent(scope, {
+    type: 'quote.line_refiled',
+    actor: input.by,
+    subjectId: input.lineId,
+    payload: {
+      quoteVersionId: line.quoteVersionId,
+      lineKey: line.lineKey,
+      fromCategory: line.category,
+      category: input.category,
+      subcategories,
+    },
+    idempotencyKey: `quote.line_refiled:${input.lineId}`,
+    jobId: line.jobId,
+  });
+  return moves ? 'refiled' : 'unchanged';
 }
 
 /** Historical versions remain readable; new consequential decisions require the current scope. */

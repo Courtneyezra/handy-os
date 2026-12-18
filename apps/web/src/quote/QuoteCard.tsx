@@ -26,7 +26,6 @@ import type {
   ServiceOption,
   TenantAtHome,
 } from '@handy-os/contracts';
-import { EARLY_START_REQUEST } from '@handy-os/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -83,8 +82,6 @@ export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = 
     'That changes the one-visit bundle. Message us for an updated quote for the jobs you want.',
   lines_fixed: 'Your answers to the jobs on this quote are already recorded. Message us to change them.',
   gift_unavailable: 'Your welcome gift is no longer on offer. Your quote is unchanged.',
-  early_start_required:
-    'Priority starts within your cancellation period. Please tick the box to ask us to start.',
   option_unavailable: 'One of the extras you added is no longer on offer. Please check your choice again.',
   window_unavailable:
     'Pick two hours inside the morning, afternoon or day you chose, or take the window off.',
@@ -167,7 +164,6 @@ export function QuoteCard({
   const [slot, setSlot] = useState<DiarySlot | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [flexDays, setFlexDays] = useState<string[]>([]);
-  const [earlyStart, setEarlyStart] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [showAllDates, setShowAllDates] = useState(false);
   const dateSectionRef = useRef<HTMLDivElement>(null);
@@ -348,7 +344,6 @@ export function QuoteCard({
     tenantGiven &&
     !(repriced && (choicePrice.isPending || choicePrice.isPlaceholderData || choicePrice.isError)) &&
     !(banded && (dayPrice.isPending || dayPrice.isError)) &&
-    (!priority || earlyStart) &&
     (chooser === 'exact_date'
       ? Boolean(day && slot)
       : chooser === 'up_to_dates'
@@ -407,7 +402,6 @@ export function QuoteCard({
       ...(chooser === 'exact_date' ? { day: day!, slot: slot! } : {}),
       ...(chooser === 'up_to_dates' ? { days: flexDays } : {}),
       ...(activeGift ? { gift: activeGift } : {}),
-      ...(priority ? { startWithinCancellationPeriod: true as const } : {}),
       ...(options.length ? { options } : {}),
       ...(tenantWanted && tenant
         ? { tenant: { firstName: tenant.firstName.trim(), mobile: tenant.mobile.trim() } }
@@ -676,20 +670,6 @@ export function QuoteCard({
                       Show more dates...
                     </button>
                   )}
-                  {priority && (
-                    <label className="mt-3 flex items-start gap-2 rounded-xl p-3 text-left text-[12px] leading-snug bg-amber-500/10 border border-amber-500/40 text-amber-100">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 h-4 w-4 shrink-0 accent-[#7DB00E]"
-                        checked={earlyStart}
-                        onChange={(e) => {
-                          setEarlyStart(e.target.checked);
-                          setProblem(null);
-                        }}
-                      />
-                      <span>{EARLY_START_REQUEST.wording}</span>
-                    </label>
-                  )}
                 </div>
 
                 <fieldset className="space-y-2 text-white">
@@ -782,11 +762,9 @@ export function QuoteCard({
                     <p className="text-[11px] text-center leading-relaxed text-slate-400">
                       {!tenantGiven
                         ? 'Give your tenant’s first name and mobile number to carry on.'
-                        : priority && day && slot && !earlyStart
-                          ? 'Tick the box to ask us to start within your cancellation period.'
-                          : chooser === 'up_to_dates'
-                            ? 'Pick your dates to hold and pay. There is no pay-later option.'
-                            : 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'}
+                        : chooser === 'up_to_dates'
+                          ? 'Pick your dates to hold and pay. There is no pay-later option.'
+                          : 'Pick a date to book and pay the deposit in one step. There is no pay-later option.'}
                     </p>
                   )}
                   <Protection businessName={view.business.name} trust={view.trust} />

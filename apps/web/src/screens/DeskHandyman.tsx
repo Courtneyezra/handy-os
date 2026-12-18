@@ -10,6 +10,7 @@
 import {
   HANDYMAN_SCENE_SLOTS,
   HANDYMAN_SKILLS,
+  subcategoryEntry,
   type HandymanSceneSlot,
   type AddHandymanRequest,
   type DeskHandyman,
@@ -445,6 +446,10 @@ function HandymanForm({
             {tradeWords(skill)}
           </label>
         ))}
+        <Muted>
+          Until he answers for each, a quote for windows, appliances, paving and decking, or garden buildings
+          is also offered to a handyman who has Unplaced work ticked, even with that trade unticked.
+        </Muted>
       </fieldset>
       <label className="hs-stack">
         Base postcode
@@ -682,6 +687,29 @@ export function InvitationForm({ person }: { person: DeskHandyman }) {
       </Button>
       {said && <p role="status">{said}</p>}
     </form>
+  );
+}
+
+/** The sub-categories he said yes to. A yes is his word, and Ben can take one away. */
+export function AbilitiesForm({ person }: { person: DeskHandyman }) {
+  const remove = usePost('deskHandymanAbilityRemove', { partyId: person.partyId }, CHANGES);
+  if (!person.abilityYes.length) return <Muted>He has not said yes to any work yet.</Muted>;
+  return (
+    <ul className="hs-stack" aria-label="His yes answers">
+      {person.abilityYes.map((key) => (
+        <li key={key} className="hs-row">
+          <span>{subcategoryEntry(key)?.label ?? key}</span>
+          <Button
+            variant="dark"
+            type="button"
+            disabled={remove.isPending}
+            onClick={() => remove.mutate({ subcategory: key })}
+          >
+            Take his yes away
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -2,7 +2,7 @@
 /**
  * The ready-to-pay sheet, by what the approved checkout plan says is done: Book and Change open one
  * sheet already chosen, the footer pays by wallet or card fields, the day choices open in place,
- * Priority waits for its tick, nothing dearer arrives chosen, and no press does nothing. The client
+ * Priority has no tick, nothing dearer arrives chosen unless it is the only visit, and no press does nothing. The client
  * is the fixture's, which prices as the API does; the wallet and the card fields are stand-ins.
  */
 import '@testing-library/jest-dom/vitest';
@@ -92,7 +92,6 @@ const footerButton = () => footer().querySelector<HTMLElement>('.ex-book');
 const footerSum = () => footer().querySelector('.ex-foot-sum')!.textContent;
 const visit = () => within(sheet()).getByRole('region', { name: 'Your visit' });
 const priority = () => within(sheet()).getByRole('button', { name: /^Priority/ });
-const tick = () => within(sheet()).getByRole('checkbox');
 /** The screen a payment lands on, confirming until the API has the booking. */
 const PAID = 'Confirming your payment';
 const paidScreen = () => screen.findByRole('dialog', { name: PAID });
@@ -105,7 +104,7 @@ async function ready(today = PRESET_TODAY) {
   await waitFor(() => expect(bar().querySelector('.ex-bar-now')!.textContent).toContain(today));
 }
 async function book() {
-  fireEvent.click(within(bar()).getByRole('button', { name: 'Book' }));
+  fireEvent.click(within(bar()).getByRole('button', { name: /^Book/ }));
   await screen.findByRole('dialog', { name: 'Book your visit' });
 }
 /** On a phone with no wallet, once the card fields are there. */
@@ -276,42 +275,49 @@ describe('no press does nothing', () => {
     expect(reported(api, 'book_blocked')).toEqual([expect.objectContaining({ reason: 'card' })]);
   });
 
-  it('moves to the missing Priority tick and marks it, from the wallet and from the card', async () => {
-    const { user, api, wallet } = await onWallet();
+  // Intent: HAO-1285, the pay sheet asks no early-start tick; Priority is chosen as it is, then paid.
+  it('books Priority with no tick, by card', async () => {
+    const { user, api } = await onWallet();
     await user.click(priority());
     await waitFor(() => expect(footerSum()).toContain('£71'));
-    expect(tick()).not.toBeChecked();
-    let opened: unknown = 'not asked';
-    act(() => void (opened = wallet.handlers!.onClick('apple')));
-    expect(opened).toBeNull();
-    expect(await within(sheet()).findByText('Tick the box to book Priority.')).toHaveAttribute(
-      'role',
-      'alert',
-    );
-    await waitFor(() => expect(tick()).toHaveFocus());
+    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
+    expect(within(sheet()).queryByText(/Tick the box/)).toBeNull();
     await user.click(within(footer()).getByRole('button', { name: 'Pay by card instead' }));
     await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
-    priority().focus();
-    await user.click(footerButton()!);
-    await waitFor(() => expect(tick()).toHaveFocus());
-    expect(api.walletCheckouts).toEqual([]);
-    expect(reported(api, 'book_blocked')).toEqual([expect.objectContaining({ reason: 'early_start' })]);
-    // Ticked, the same button pays for Priority.
-    await user.click(tick());
-    expect(within(sheet()).queryByText('Tick the box to book Priority.')).toBeNull();
     await user.click(footerButton()!);
     await paidScreen();
     expect(api.walletCheckouts).toEqual([
-      expect.objectContaining({
-        tier: 'priority',
-        day: '2026-10-07',
-        slot: 'am',
-        startWithinCancellationPeriod: true,
-      }),
+      expect.objectContaining({ tier: 'priority', day: '2026-10-07', slot: 'am' }),
     ]);
+    expect(api.walletCheckouts[0]).not.toHaveProperty('startWithinCancellationPeriod');
+    expect(reported(api, 'book_blocked')).toEqual([]);
   });
 
-  it('where only Priority is free, chooses nothing, shows the tick and quotes Priority’s amount', async () => {
+  // Intent: HAO-1285, a wallet payment for Priority is sent with no early-start flag.
+  it('books Priority by wallet with no tick and no early-start flag', async () => {
+    const { user, api, wallet } = await onWallet();
+    await user.click(priority());
+    await waitFor(() => expect(footerSum()).toContain('£71'));
+    act(() => {
+      wallet.handlers!.onClick('apple');
+    });
+    let approval: unknown;
+    await act(async () => {
+      approval = await wallet.handlers!.onApprove(undefined);
+    });
+    expect(approval).toMatchObject({ kind: 'started' });
+    act(() => wallet.handlers!.onPaid(null));
+    await paidScreen();
+    expect(api.cancels).toBe(0);
+    expect(api.walletCheckouts).toEqual([
+      expect.objectContaining({ tier: 'priority', day: '2026-10-07', slot: 'am' }),
+    ]);
+    expect(api.walletCheckouts[0]).not.toHaveProperty('startWithinCancellationPeriod');
+    expect(reported(api, 'book_blocked')).toEqual([]);
+  });
+
+  // Intent: HAO-1285, Book takes Priority where it is the only visit free: no second tap to choose it.
+  it('where only Priority is free, Book chooses it at its price and paying needs no other tap', async () => {
     const only = sheetView({
       dates: [],
       quote: {
@@ -322,24 +328,52 @@ describe('no press does nothing', () => {
     const card = fakeCard();
     const { user, api } = show(only, { wallet: fakeWallet(null), card });
     await screen.findByRole('heading', { name: 'Hi Priya,' });
-    await waitFor(() => expect(within(bar()).getByRole('button', { name: 'Book' })).toBeEnabled());
+    await waitFor(() => expect(within(bar()).getByRole('button', { name: /^Book/ })).toBeEnabled());
     await book();
-    expect(visit()).toHaveTextContent('Priority is the only visit free just now');
-    expect(priority()).toHaveAttribute('aria-pressed', 'false');
-    expect(tick()).not.toBeChecked();
-    expect(footerSum()).toBe('Reserve today£71+£166 after the job');
-    await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
-    await user.click(footerButton()!);
-    expect(await within(sheet()).findByText('Tick the box to book Priority.')).toBeVisible();
-    await waitFor(() => expect(tick()).toHaveFocus());
-    expect(api.walletCheckouts).toEqual([]);
-    await user.click(tick());
     expect(priority()).toHaveAttribute('aria-pressed', 'true');
-    expect(tick()).toBeChecked();
+    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
     await waitFor(() => expect(footerSum()).toContain('£71'));
+    await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
     await user.click(footerButton()!);
     await paidScreen();
     expect(api.walletCheckouts).toEqual([expect.objectContaining({ tier: 'priority' })]);
+    expect(reported(api, 'book_blocked')).toEqual([]);
+  });
+
+  // Intent: HAO-1285, the wallet pays the priced sole Priority visit straight from Book, with no row tap.
+  it('pays a sole Priority visit by wallet straight from Book, named and priced on the bar', async () => {
+    const only = sheetView({
+      dates: [],
+      quote: {
+        ...EXPRESS_VIEW.quote!,
+        dateTiers: EXPRESS_VIEW.quote!.dateTiers.filter((t) => t.tier === 'priority'),
+      },
+    });
+    const wallet = fakeWallet('apple');
+    const { api } = show(only, { wallet, card: fakeCard() });
+    await screen.findByRole('heading', { name: 'Hi Priya,' });
+    const book = await within(bar()).findByRole('button', { name: 'Book Priority' });
+    expect(bar().querySelector('.ex-bar-now')!.textContent).toContain('£71');
+    fireEvent.click(book);
+    await screen.findByRole('dialog', { name: 'Book your visit' });
+    await waitFor(() => expect(footerSum()).toContain('£71'));
+    // The wallet is the footer's own button, not parked offscreen, before its handlers are used.
+    await waitFor(() =>
+      expect(within(footer()).getByRole('button', { name: 'Pay by card instead' })).toBeVisible(),
+    );
+    expect(footerButton()).toBeNull();
+    act(() => {
+      wallet.handlers!.onClick('apple');
+    });
+    let approval: unknown;
+    await act(async () => {
+      approval = await wallet.handlers!.onApprove(undefined);
+    });
+    expect(approval).toMatchObject({ kind: 'started' });
+    act(() => wallet.handlers!.onPaid(null));
+    await paidScreen();
+    expect(api.walletCheckouts).toEqual([expect.objectContaining({ tier: 'priority' })]);
+    expect(api.walletCheckouts[0]).not.toHaveProperty('startWithinCancellationPeriod');
   });
 
   it('opens the days and moves to them where no day is chosen yet', async () => {
@@ -349,7 +383,7 @@ describe('no press does nothing', () => {
       card,
     });
     await screen.findByRole('heading', { name: 'Hi Priya,' });
-    await waitFor(() => expect(within(bar()).getByRole('button', { name: 'Book' })).toBeEnabled());
+    await waitFor(() => expect(within(bar()).getByRole('button', { name: /^Book/ })).toBeEnabled());
     await book();
     expect(visit()).toHaveTextContent('Pick a day');
     await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
@@ -393,15 +427,18 @@ describe('a window with no day on the calendar and later dates free', () => {
       return shown.api.page;
     };
     await screen.findByRole('heading', { name: 'Hi Priya,' });
-    await waitFor(() => expect(within(bar()).getByRole('button', { name: 'Book' })).toBeEnabled());
+    await waitFor(() => expect(within(bar()).getByRole('button', { name: /^Book/ })).toBeEnabled());
     await book();
     return shown;
   }
 
   it('offers them under the visit where only Priority is free', async () => {
     const { user } = await narrow(['priority']);
+    // Book took Priority; the later dates are still one press away, beside it.
+    expect(visit()).toHaveTextContent('Priority');
     await user.click(within(visit()).getByRole('button', { name: 'Later dates are free. Show them' }));
-    await waitFor(() => expect(visit()).toHaveTextContent('Wed 14 Oct'));
+    // One press shows the widened dates, with no second tap on Change.
+    await waitFor(() => expect(sheet()).toHaveTextContent('14£180Nearby'));
   });
 
   it('makes the footer the way to them where no visit is free at all', async () => {

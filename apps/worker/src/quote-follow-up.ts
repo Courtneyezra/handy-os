@@ -12,6 +12,7 @@ import {
   type GateDeps,
   type OutboundMessage,
   type PreparedThrough,
+  type SendResult,
 } from '@handy-os/comms';
 import {
   greetingFirstName,
@@ -38,6 +39,7 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
 import {
+  BEFORE_BOOKING,
   customerWroteAfter,
   dayThreeFollowUpDue,
   findQuoteLinkForJob,
@@ -107,7 +109,7 @@ const sendKey = ({ versionId, step, anchorTurnId }: QueueWork<'quote.follow_up'>
 /**
  * One follow-up to a customer who has a quote link and has not booked. The desk writes the words
  * for the customer (`writeQuoteFollowUp`); words that fail its checks, or no writer, send the approved
- * fixed ones, a text always gets the approved words, and the day-3 reminder is always its approved template. Every check is made as the job runs. It goes on the channel the message it is timed from went on. It
+ * fixed ones, a text always gets the approved words, and the day-3 reminder is always its approved template. Every check is made as the job runs, and whether they have paid or booked is read again as it is sent. It goes on the channel the message it is timed from went on. It
  * queues itself again when its time has moved, and sends nothing once the customer has written,
  * booked or said stop, a person holds the thread, the quote no longer stands or waits to be revised,
  * WhatsApp has refused the number it would go to, or the customer has had a follow-up that UK day.
@@ -147,23 +149,63 @@ export async function sendQuoteFollowUp(
     }
   }
   const from = senderOf(work.payload.step);
-  const result = await sendMessage(
-    db,
-    context,
-    {
-      ...due.message,
-      ...from,
-      toPartyId: due.partyId,
-      channel: due.channel,
-      jobId: work.payload.jobId,
-      idempotencyKey: key,
-    },
-    { ...deps.gate, now: () => now, assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) },
-  );
+  let result: SendResult;
+  try {
+    result = await sendMessage(
+      db,
+      context,
+      {
+        ...due.message,
+        ...from,
+        toPartyId: due.partyId,
+        channel: due.channel,
+        jobId: work.payload.jobId,
+        idempotencyKey: key,
+      },
+      {
+        ...deps.gate,
+        now: () => now,
+        // The payment can land while the words are written: the send reads it again before it goes.
+        assertCurrent: async (scope: BusinessScope) => {
+          await claim.assertCurrent(scope);
+          if (await paidOrBooked(scope, work.payload.jobId, work.payload.versionId))
+            throw new PaidOrBookedError();
+        },
+      },
+    );
+  } catch (error) {
+    if (error instanceof PaidOrBookedError) return;
+    throw error;
+  }
   if (result.outcome === 'sent')
     await withBusiness(db, context, (scope) =>
       recordFollowUp(scope, work.payload, result, now, due.line, variant),
     );
+}
+
+class PaidOrBookedError extends Error {
+  constructor() {
+    super('the customer paid or booked before the follow-up went');
+    this.name = 'PaidOrBookedError';
+  }
+}
+
+/**
+ * Whether the job has been paid for, booked or closed since the follow-up was found due. The gate
+ * runs this in the transaction that records the send, and again in the one that hands the words to
+ * the provider. A payment moves the job's stage before the page's paid step is kept, in a
+ * transaction of its own, so the stage is read too. The job row is read locked, and the second
+ * transaction holds it until the provider has the words: a payment that moves the job either did so
+ * before this read, or waits until the follow-up has gone.
+ */
+async function paidOrBooked(scope: BusinessScope, jobId: string, versionId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage, closedAt: jobs.closedAt })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
+    .for('no key update');
+  if (!job || job.closedAt || !BEFORE_BOOKING.includes(job.stage)) return true;
+  return (await quotePageStepsOf(scope, versionId)).names.has('paid');
 }
 
 async function recordFollowUp(

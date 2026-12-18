@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import { COPY_NAMES, type CopyName } from './image-variants';
+import { JOB_SUBCATEGORIES } from './job-subcategories';
 import { TouchPayload } from './touch';
 import {
   AGENT_TOOLS,
@@ -10,6 +11,7 @@ import {
   REVIEW_TAGS,
 } from './agent-tools';
 import {
+  EARLY_START_HOWS,
   HOME_CHECK_KINDS,
   HOME_PAPER_KINDS,
   HOME_PLACE_KINDS,
@@ -230,6 +232,7 @@ export const DOMAIN_TABLES = [
   'merchant_branches',
   'supplier_orders',
   'supplier_order_lines',
+  'handyman_abilities',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -882,6 +885,20 @@ export const EVENT_REGISTRY = {
       reason: z.enum(['no_first_name', 'handyman_erased', 'template_not_approved']),
     }),
   },
+  /**
+   * A handyman's answer to one sub-category changed: his own yes or no, or Ben taking his yes away
+   * (`by` is `desk`, the answer `no`). One event per change; the same answer again records none.
+   */
+  'handyman.ability_answered': {
+    subject: 'handyman_abilities',
+    version: 1,
+    payload: z.strictObject({
+      partyId: id,
+      subcategory: z.enum(JOB_SUBCATEGORIES),
+      answer: z.enum(['yes', 'no']),
+      by: z.enum(['handyman', 'desk']),
+    }),
+  },
   'contractor.profile_set': {
     subject: 'contractor_profiles',
     version: 1,
@@ -1361,6 +1378,20 @@ export const EVENT_REGISTRY = {
     subject: 'gap_offers',
     version: 1,
     payload: z.strictObject({ jobId: id, status: z.enum(GAP_OFFER_STATUSES).exclude(['pending']) }),
+  },
+  /**
+   * The customer's yes to starting inside the 14-day cancellation period (CCR 2013, reg 36) was
+   * recorded on the claim, with the version of the words and how it came. The words and the time are
+   * on the row.
+   */
+  'job_claim.early_start_requested': {
+    subject: 'job_claims',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      requestVersion: z.number().int().positive(),
+      how: z.enum(EARLY_START_HOWS),
+    }),
   },
   'job_claim.changed': {
     subject: 'job_claims',
@@ -2382,6 +2413,22 @@ export const EVENT_REGISTRY = {
       }),
     ]),
   },
+  /**
+   * A line's category and sub-categories set again, by the re-file of the moved-over lines. Its
+   * price is never touched: only who the line is offered to, and which category's rate a later
+   * reprice reads.
+   */
+  'quote.line_refiled': {
+    subject: 'quote_lines',
+    version: 1,
+    payload: z.strictObject({
+      quoteVersionId: id,
+      lineKey: z.string().min(1).max(80),
+      fromCategory: z.enum(JOB_CATEGORIES),
+      category: z.enum(JOB_CATEGORIES),
+      subcategories: z.array(z.enum(JOB_SUBCATEGORIES)).max(JOB_SUBCATEGORIES.length),
+    }),
+  },
   'quote.estimate_adjusted': {
     subject: 'estimate_adjustments',
     version: 1,
@@ -2540,6 +2587,15 @@ export const EVENT_REGISTRY = {
       slot: z.enum(DIARY_SLOTS),
       days: z.number().int().min(1),
       minutes: z.number().int().min(1),
+    }),
+  },
+  /** The same yes, recorded on the booking. */
+  'booking.early_start_requested': {
+    subject: 'bookings',
+    version: 1,
+    payload: z.strictObject({
+      requestVersion: z.number().int().positive(),
+      how: z.enum(EARLY_START_HOWS),
     }),
   },
   'booking.released': {

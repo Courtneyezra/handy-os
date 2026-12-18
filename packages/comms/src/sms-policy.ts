@@ -248,7 +248,9 @@ export const APPROVED_SMS_TEMPLATES = {
    */
   missed_call_utility: {
     sender: 'system.call_bridge',
-    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.missed_call_utility_v2!.body, body),
+    matches: (body: string) =>
+      renderedFrom(PROPOSED_TEMPLATES.missed_call_utility_v3!.body, body) ||
+      renderedFrom(PROPOSED_TEMPLATES.missed_call_utility_v2!.body, body),
   },
   /** Her call did not reach her handyman: the same rendered copy, when her number is not on WhatsApp. */
   handyman_missed_call: {

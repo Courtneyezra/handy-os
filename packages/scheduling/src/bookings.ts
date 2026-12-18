@@ -18,6 +18,7 @@ import {
   type BookingMoveOutcome,
   type BookingMoveReason,
   type BookingReleaseReason,
+  type EarlyStartHow,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
@@ -217,7 +218,7 @@ export interface HoldRequest {
    * the version and the words they were shown. Kept on the booking with when it was made: `requestedAt`,
    * or now when the request is made with this hold.
    */
-  earlyStartRequest?: { version: number; wording: string; requestedAt?: string };
+  earlyStartRequest?: { version: number; wording: string; requestedAt?: string; how?: EarlyStartHow };
 }
 
 export interface HeldSlot {
@@ -331,6 +332,7 @@ export async function holdSlot(
           version: input.earlyStartRequest.version,
           wording: input.earlyStartRequest.wording,
           requestedAt: input.earlyStartRequest.requestedAt ?? now.toISOString(),
+          ...(input.earlyStartRequest.how ? { how: input.earlyStartRequest.how } : {}),
         }
       : null,
   });

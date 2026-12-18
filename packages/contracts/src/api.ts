@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { JOB_SUBCATEGORIES } from './job-subcategories';
 import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
 import { TouchClaim } from './touch';
@@ -82,7 +83,10 @@ import { GAS_CARD_ROUTES } from './api-gas-card';
 import { DeskSupplierOrders, MerchantBranchesView, MerchantBranchSave, PartsByMerchant } from './api-parts';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES, TenantAtHome } from './api-picks';
 import {
+  AbilityRemoveRequest,
   AddHandymanRequest,
+  HandymanAbilitiesView,
+  HandymanAbilityRequest,
   HANDYMAN_LOGIN_STATES,
   HANDYMAN_PROFILE_GAPS,
   HandymanActiveRequest,
@@ -1549,6 +1553,8 @@ export const DeskHandyman = z.object({
    * until Ben gives him one, and then none of his jobs is masked.
    */
   maskedNumber: z.string().nullable(),
+  /** The sub-categories he has answered yes to: what Ben can take away. */
+  abilityYes: z.array(z.enum(JOB_SUBCATEGORIES)),
   /** A signed URL for his quote-page photo; null when he has none. */
   photoUrl: z.string().nullable(),
   /** A signed URL for each quote-page scene he has (`HANDYMAN_SCENE_SLOTS`); a slot is absent while unset. */
@@ -3152,16 +3158,34 @@ export const QuoteConcernRequest = z.strictObject({
 export type QuoteConcernRequest = z.infer<typeof QuoteConcernRequest>;
 
 /**
- * The customer's express request to start inside the 14-day cancellation period (Consumer
- * Contracts Regulations 2013, reg 36), as the page shows it beside the Priority tier. Booking
- * Priority asks for it (`startWithinCancellationPeriod`), and the booking keeps the version and the
- * words shown. Change the words only with a new version.
+ * The 14-day words the quote page's guarantee list and the booking confirmation give a homeowner
+ * (Consumer Contracts Regulations 2013, regs 29 and 36): before they pay, and once they have.
+ * Not next to the pay button, which carries no cancellation words.
+ */
+export const CANCELLATION_PERIOD_TITLE = 'You have 14 days from booking to cancel.';
+export const CANCELLATION_PERIOD_DETAIL =
+  "If you ask us to start sooner and then cancel, you pay for the work done. Once it's finished, you can't cancel.";
+export const CANCELLATION_PERIOD_WORDS = `${CANCELLATION_PERIOD_TITLE} ${CANCELLATION_PERIOD_DETAIL}`;
+
+/**
+ * The words the customer's yes to an early start is recorded with, and the version they are kept
+ * under. Change the words only with a new version.
+ *
+ * Version 1 is what a quote page opened before checkout stopped asking sent as a ticked box
+ * (`startWithinCancellationPeriod`); it is kept as that, with its own words. Version 3 is the yes
+ * given on the booking confirmation, at the door, or by booking a day inside the 14 (`EARLY_START_YES_VERSION`).
  */
 export const EARLY_START_REQUEST = {
   version: 1,
   wording:
     'I ask for the work to start within the 14-day cancellation period. I understand that if I cancel after the work has started I will pay for the work done up to then, and that once the work is finished I can no longer cancel.',
 } as const;
+
+/**
+ * The version a yes given after paying is kept under. Its words are whatever the message or the
+ * handyman's prompt showed, passed to the writer by that caller: the writer holds no copy of them.
+ */
+export const EARLY_START_YES_VERSION = 3;
 
 /**
  * Book and pay in one step: the date and the part of the day, and the deposit or all of it.
@@ -3181,7 +3205,10 @@ export const QuoteCheckoutRequest = z
     declined: z.array(lineKey).max(50).optional(),
     /** The welcome gift the customer picked: one of `welcomeGift.options`, by id. */
     gift: z.uuid().optional(),
-    /** The customer ticked `EARLY_START_REQUEST`: Priority is booked only with it. */
+    /**
+     * A quote page opened before checkout stopped asking for a tick sends this for Priority. It is
+     * optional and kept as version 1 of the request; no page sends it now, and nothing needs it.
+     */
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The service options the customer adds: each one of `serviceOptions`. */
     options: ServiceOptionSet.optional(),
@@ -4030,6 +4057,8 @@ export const ManualQuoteJob = z.strictObject({
   lineKey: z.string().trim().min(1).max(80),
   title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
   category: z.enum(JOB_CATEGORIES),
+  /** The skills the job needs, from Handy's filing; empty or absent is the whole category. A change of category drops them. */
+  subcategories: z.array(z.enum(JOB_SUBCATEGORIES)).max(JOB_SUBCATEGORIES.length).optional(),
   minutes: editMinutes,
   materials: z.array(ManualQuoteMaterial).max(MAX_MATERIALS_PER_LINE),
   steps: editWords(120, 6),
@@ -5275,6 +5304,28 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: MaskedNumberRequest,
     response: MaskedNumberView,
+  },
+  /** "What I can do": his yes or no to each sub-category. */
+  handymanAbilities: {
+    path: '/v1/handyman/abilities',
+    anyOf: ['offers.respond'],
+    response: HandymanAbilitiesView,
+  },
+  /** He answers yes or no to one sub-category. */
+  handymanAbilityAnswer: {
+    path: '/v1/handyman/abilities',
+    method: 'POST',
+    anyOf: ['offers.respond'],
+    body: HandymanAbilityRequest,
+    response: HandymanAbilitiesView,
+  },
+  /** Ben takes a yes away from a handyman. */
+  deskHandymanAbilityRemove: {
+    path: '/v1/desk/handymen/:partyId/abilities/remove',
+    method: 'POST',
+    anyOf: ['handymen.manage'],
+    body: AbilityRemoveRequest,
+    response: HandymanAbilitiesView,
   },
   jobComplete: {
     path: '/v1/jobs/:jobId/complete',

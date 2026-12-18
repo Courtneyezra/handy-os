@@ -5,8 +5,8 @@
  * provider's card page. The day choices open downward in place; Priority, one suggested extra and
  * deposit or all of it are beneath.
  *
- * Nothing costing more arrives chosen. Where Priority is the only visit free, it still arrives
- * unchosen: its request to start early is shown at once, and ticking it chooses it.
+ * Nothing costing more arrives chosen. Where Priority is the only visit free, it arrives unchosen on
+ * Change (its row chooses it), and Book on the bar chooses it, so paying takes no extra tap.
  *
  * No press on the footer does nothing: a press that cannot pay yet is reported to the page
  * (`onBlocked`), which hands it back as `blocked`, and the sheet moves to what is missing and says
@@ -88,9 +88,9 @@ export function onlyPriority(state: ExpressChoice, handyPrice: HandyPrice | null
 
 /**
  * What the sheet quotes while Priority is all there is and is not yet chosen: the Priority tier's
- * own amounts, so the figure by the button is the one ticking leads to.
+ * own amounts, so the figure by the button is the one choosing it leads to.
  */
-function priorityAmounts(state: ExpressChoice) {
+export function priorityAmounts(state: ExpressChoice) {
   const tier = tierNamed(state.tiers, 'priority');
   if (!tier) return null;
   const deposit = {
@@ -226,7 +226,7 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   const [moreExtras, setMoreExtras] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const daysToggle = useRef<HTMLButtonElement>(null);
-  const tick = useRef<HTMLInputElement>(null);
+  const priorityBare = useRef<HTMLDivElement>(null);
   const cardSection = useRef<HTMLElement>(null);
   const fold = useRef<HTMLDivElement>(null);
   const refusal = useRef<HTMLDivElement>(null);
@@ -266,31 +266,29 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   const stillMissing =
     blocked &&
     (blocked.reason === 'day'
-      ? state.blocker === 'day' && !awaitingPriority
-      : blocked.reason === 'early_start'
-        ? state.blocker === 'early_start' || awaitingPriority
-        : blocked.reason === 'window'
-          ? state.blocker === 'window'
-          : blocked.reason === 'pricing'
-            ? state.blocker === 'pricing'
-            : blocked.reason === 'card');
+      ? state.blocker === 'day'
+      : blocked.reason === 'window'
+        ? state.blocker === 'window'
+        : blocked.reason === 'pricing'
+          ? state.blocker === 'pricing'
+          : blocked.reason === 'card');
   const missing = stillMissing ? blocked.reason : null;
   useEffect(() => {
     if (!blocked) return;
-    const opens = blocked.reason === 'day' || (blocked.reason === 'early_start' && !priorityOutside);
-    if (opens) setDaysOpen(true);
+    // With only Priority free the press points at its row: the days are not what is missing.
+    if (blocked.reason === 'day' && !awaitingPriority) setDaysOpen(true);
     // After the fold has opened, so that what it holds is there to move to.
     const moving = setTimeout(() => {
       const target =
         blocked.reason === 'day'
-          ? (fold.current?.querySelector<HTMLElement>(
-              '.ex-cal-day:not(:disabled), .ex-row, .ex-window-btn',
-            ) ?? daysToggle.current)
-          : blocked.reason === 'early_start'
-            ? tick.current
-            : blocked.reason === 'card'
-              ? cardSection.current
-              : null;
+          ? awaitingPriority
+            ? priorityBare.current?.querySelector<HTMLElement>('.ex-row')
+            : (fold.current?.querySelector<HTMLElement>(
+                '.ex-cal-day:not(:disabled), .ex-row, .ex-window-btn',
+              ) ?? daysToggle.current)
+          : blocked.reason === 'card'
+            ? cardSection.current
+            : null;
       target?.scrollIntoView?.({ block: 'center' });
       // The card fields take their own focus from the page: the provider owns what is inside them.
       if (blocked.reason !== 'card') target?.focus();
@@ -432,23 +430,8 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
 
   const priorityRows = (
     <>
-      <TodayChoice
-        state={state}
-        handyPrice={handyPrice}
-        onChoose={props.onChoose}
-        off={state.standard}
-        tickRef={tick}
-      />
-      <PriorityChoice
-        state={state}
-        handyPrice={handyPrice}
-        onChoose={props.onChoose}
-        off={state.standard}
-        // Today chosen shows its own tick: one request to start early on the sheet at a time.
-        askFirst={allPriority && choice.kind !== 'today'}
-        tickRef={tick}
-      />
-      {hint('early_start', `Tick the box to book ${choice.kind === 'today' ? 'today' : 'Priority'}.`)}
+      <TodayChoice state={state} handyPrice={handyPrice} onChoose={props.onChoose} off={state.standard} />
+      <PriorityChoice state={state} handyPrice={handyPrice} onChoose={props.onChoose} off={state.standard} />
     </>
   );
 
@@ -533,13 +516,20 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
                 {longDay(swap)} is {pounds(lessPence)} less
               </button>
             )}
-            {hint('day', 'Pick a day to book.')}
+            {hint('day', awaitingPriority ? 'Choose Priority to book.' : 'Pick a day to book.')}
             {/* With only Priority free, the way to later dates is not left behind Change. */}
             {allPriority && laterToShow && !daysOpen && !view.checkout && (
               <SharedWindowNote
                 window={view.window}
                 datesEmpty={view.dates.length === 0}
-                widening={widening}
+                // The first press shows the dates: the visit already chosen would not change to show them.
+                widening={{
+                  ...widening,
+                  go: () => {
+                    widening.go();
+                    setDaysOpen(true);
+                  },
+                }}
               />
             )}
             <div
@@ -591,7 +581,11 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
           </section>
 
           {priorityOutside && !view.checkout && (
-            <div className="ex-sec-bare" data-nudge={missing === 'early_start' || undefined}>
+            <div
+              ref={priorityBare}
+              className="ex-sec-bare"
+              data-nudge={(awaitingPriority && missing === 'day') || undefined}
+            >
               {priorityRows}
             </div>
           )}

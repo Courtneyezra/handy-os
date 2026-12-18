@@ -99,6 +99,35 @@ describe('a named product is costed at the price a search found', () => {
     expect(note.impact).toBe('low');
   });
 
+  // Intent: Handy does not price gas work, so no search is spent on a part listed for a gas line, which
+  // would use up the allowance a retained job's own branded part needs.
+  it('searches for the branded part of the job kept, never for one listed for a gas line named by its key', async () => {
+    const answer = answerFor({ material: LIGHTS, cost: 12000 });
+    answer.lines[0]!.line_key = 'line-1';
+    answer.lines.push({
+      ...answer.lines[0]!,
+      line_key: 'line-2',
+      description: 'Service the gas boiler',
+      category: null,
+    });
+    answer.no_catalogue_match.unshift({
+      line: 'line-2',
+      material: 'Govee permanent outdoor lights 10m',
+      quantity: 1,
+      estimated_unit_cost_pence: 90000,
+    });
+    const { client, searches } = clientAnswering(answer, () => ({
+      answer: SHOP_ANSWER,
+      sources: [{ title: 'Brightwire', url: SHOP_PAGE }],
+    }));
+    const draft = await draftOf(client as unknown as FakeModelClient);
+    expect(searches.map((call) => call.query)).toEqual([
+      'Govee permanent outdoor lights 30m price uk in stock lowest',
+    ]);
+    expect(draft.lines).toHaveLength(1);
+    expect(draft.lines[0]!.allowances).toEqual([{ name: LIGHTS, quantity: 1, unitCostPence: 25900 }]);
+  });
+
   it('shows the customer nothing of the shop, the link or the search', async () => {
     const { client } = clientAnswering(answerFor({ material: LIGHTS, cost: 12000 }), () => ({
       answer: SHOP_ANSWER,

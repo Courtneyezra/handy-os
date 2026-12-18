@@ -33,6 +33,8 @@ export * from './router';
 export * from './estimator-runner';
 export * from './job-coverage';
 export * from './quoting-specialist';
+export * from './quoting/filing';
+export * from './quoting/filing-cases';
 export * from './quoting/quote-agent';
 export * from './quote-message';
 export * from './quote-follow-up-writer';

@@ -86,6 +86,7 @@ import {
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
   JOB_CATEGORIES,
+  JOB_SUBCATEGORIES,
   GAP_OFFER_STATUSES,
   JOB_CLAIM_STATUSES,
   PICKS_ALERT_KINDS,
@@ -158,6 +159,7 @@ import {
   type RoomDraft,
   type WelcomeGiftGrant,
   type ArrivalTold,
+  type EarlyStartHow,
   type SendLine,
   LANDLORD_CHARGE_STATUSES,
   LANDLORD_PLAN_END_REASONS,
@@ -1659,6 +1661,33 @@ export const emailLog = pgTable(
 );
 
 /**
+ * A handyman's answer to one sub-category: his own yes or no to "can I do this work". One row per
+ * handyman and sub-category, present once he has answered; no row is unanswered. Ben may turn a yes
+ * to no, which `answeredBy` records. Matching offers a job only where every line's sub-categories
+ * are yes (`eligibleForJob` in @handy-os/scheduling).
+ */
+export const handymanAbilities = pgTable(
+  'handyman_abilities',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    subcategory: text('subcategory', { enum: JOB_SUBCATEGORIES }).notNull(),
+    answer: text('answer', { enum: ['yes', 'no'] }).notNull(),
+    answeredBy: text('answered_by', { enum: ['handyman', 'desk'] }).notNull(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('handyman_abilities_key').on(t.businessId, t.partyId, t.subcategory),
+    within('handyman_abilities_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    oneOf('handyman_abilities_subcategory_check', t.subcategory, JOB_SUBCATEGORIES),
+    oneOf('handyman_abilities_answer_check', t.answer, ['yes', 'no']),
+    oneOf('handyman_abilities_by_check', t.answeredBy, ['handyman', 'desk']),
+  ],
+);
+
+/**
  * The desk's record of one conversation about one job (@handy-os/desk, `CaseFile`): the turns as the
  * desk read them, the facts with their sources, the ask ledger, the held items, every run and every
  * send. One is open per person at a time; a booked or finished job closes it and the person's next
@@ -2528,6 +2557,14 @@ export const quoteLines = pgTable(
     status: text('status', { enum: QUOTE_LINE_STATUSES }).notNull().default('proposed'),
     description: text('description').notNull(),
     category: text('category', { enum: JOB_CATEGORIES }).notNull(),
+    /**
+     * The skills inside the category the work needs, from the closed list in contracts. Empty means
+     * the whole category. A moved-over line may carry several. Price never reads it.
+     */
+    subcategories: text('subcategories')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     priceBasis: text('price_basis', { enum: PRICE_BASES }).notNull(),
     /** The service SKU the line was priced from, with the units or the tier chosen. */
     skuId: uuid('sku_id'),
@@ -2604,6 +2641,10 @@ export const quoteLines = pgTable(
       .where(sql`${t.eitherOr} is not null and not ${t.spare}`),
     check('quote_lines_spare_check', sql`not ${t.spare} or ${t.eitherOr} is not null`),
     oneOf('quote_lines_category_check', t.category, JOB_CATEGORIES),
+    check(
+      'quote_lines_subcategories_check',
+      sql`${t.subcategories} <@ array[${sql.raw(quoted(JOB_SUBCATEGORIES))}]::text[]`,
+    ),
     oneOf('quote_lines_price_basis_check', t.priceBasis, PRICE_BASES),
     oneOf('quote_lines_status_check', t.status, QUOTE_LINE_STATUSES),
     oneOf('quote_lines_time_source_check', t.timeSource, TIME_SOURCES),
@@ -2771,12 +2812,14 @@ export const quotePriceLocks = pgTable(
 
 /**
  * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
- * Priority books it: the version and the words shown, and when she made it.
+ * Priority books it: the version and the words shown, and when she made it. `how` says how it came;
+ * a request kept before that was recorded has none.
  */
 export interface EarlyStartRequest {
   version: number;
   wording: string;
   requestedAt: string;
+  how?: EarlyStartHow;
 }
 
 /**
@@ -2817,7 +2860,8 @@ export const bookings = pgTable(
     releasedReason: text('released_reason', { enum: BOOKING_RELEASE_REASONS }),
     /**
      * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
-     * a Priority booking records it: the version and the words shown, and when. Null for any other.
+     * the customer's yes (or an older page's tick) records it: the version, the words, when and how it
+     * came. Null until she says it.
      */
     earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
     /**
@@ -4028,8 +4072,8 @@ export const jobClaims = pgTable(
     /** The checkout that pays for it; null on a repost after a drop. */
     checkoutId: uuid('checkout_id'),
     /**
-     * Her express request to start inside the cancellation period, made with Priority at checkout and
-     * kept on every place the claim holds or books. Null for any other.
+     * Her express request to start inside the cancellation period, kept on the claim once she says it
+     * (an older page's tick at checkout, else her yes after paying). Null until then.
      */
     earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
     /**

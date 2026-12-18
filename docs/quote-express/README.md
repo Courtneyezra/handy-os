@@ -81,25 +81,25 @@ These are not in the handover. They are kept for whichever page the link is show
 that ends without a payment leaves its cause. Each kind is kept the first time for a quote version:
 the record says what has happened on a quote, not how many times.
 
-| Event                   | When                                                                                                             | Detail                                                       |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `book_blocked`          | Book, the sheet's footer or the wallet button could not go on                                                    | `reason`: `no_days`, `day`, `early_start`, `pricing`, `card` |
-| `review_shown`          | The sheet, or Review and pay, opens                                                                              | `handyman` when it is a named handyman’s offer               |
-| `review_left`           | It is closed, or Change is tapped on Review and pay                                                              | `via`: `close` or `change`; `handyman` for a named offer     |
-| `address_asked`         | The service address is asked for                                                                                 |                                                              |
-| `address_invalid`       | The page sends a field of it back                                                                                | `field`, never what was typed                                |
-| `address_saved`         | It is saved                                                                                                      |                                                              |
-| `pay_tapped`            | Pay by card, or the wallet button                                                                                | `method`: `card` or `wallet`; `handyman` for a named offer   |
-| `wallet_cancelled`      | The wallet sheet is closed without paying                                                                        |                                                              |
-| `payment_waiting`       | The page shows a payment already in progress                                                                     |                                                              |
-| `payment_resumed`       | Finish paying                                                                                                    |                                                              |
-| `payment_cancel_tapped` | Cancel on that payment                                                                                           |                                                              |
-| `payment_returned`      | The customer is back from the card page by the address it sends a payer to; not proof that the money landed      |                                                              |
-| `payment_left`          | The customer is back from the card page by its back link, without paying                                         |                                                              |
-| `payment_unconfirmed`   | The page stops waiting for the payment to be confirmed                                                           |                                                              |
-| `page_error`            | A failure only the page can see: no answer, one not the API’s, a price that moved, or the wallet or card failing | `at`: the step; `reason`: a closed word                      |
-| `refused`               | A route on the way to paying answers no, or fails. Written by the API                                            | `at`: the step; `reason`: the refusal’s code or the failure  |
-| `card_declined`         | The provider says a card attempt was declined. Written by the webhook                                            | `reason`: a closed word                                      |
+| Event                   | When                                                                                                             | Detail                                                                                                                         |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `book_blocked`          | Book, the sheet's footer or the wallet button could not go on                                                    | `reason`: `no_days`, `day`, `window`, `pricing`, `card` (`early_start` only from a page opened before checkout stopped asking) |
+| `review_shown`          | The sheet, or Review and pay, opens                                                                              | `handyman` when it is a named handyman’s offer                                                                                 |
+| `review_left`           | It is closed, or Change is tapped on Review and pay                                                              | `via`: `close` or `change`; `handyman` for a named offer                                                                       |
+| `address_asked`         | The service address is asked for                                                                                 |                                                                                                                                |
+| `address_invalid`       | The page sends a field of it back                                                                                | `field`, never what was typed                                                                                                  |
+| `address_saved`         | It is saved                                                                                                      |                                                                                                                                |
+| `pay_tapped`            | Pay by card, or the wallet button                                                                                | `method`: `card` or `wallet`; `handyman` for a named offer                                                                     |
+| `wallet_cancelled`      | The wallet sheet is closed without paying                                                                        |                                                                                                                                |
+| `payment_waiting`       | The page shows a payment already in progress                                                                     |                                                                                                                                |
+| `payment_resumed`       | Finish paying                                                                                                    |                                                                                                                                |
+| `payment_cancel_tapped` | Cancel on that payment                                                                                           |                                                                                                                                |
+| `payment_returned`      | The customer is back from the card page by the address it sends a payer to; not proof that the money landed      |                                                                                                                                |
+| `payment_left`          | The customer is back from the card page by its back link, without paying                                         |                                                                                                                                |
+| `payment_unconfirmed`   | The page stops waiting for the payment to be confirmed                                                           |                                                                                                                                |
+| `page_error`            | A failure only the page can see: no answer, one not the API’s, a price that moved, or the wallet or card failing | `at`: the step; `reason`: a closed word                                                                                        |
+| `refused`               | A route on the way to paying answers no, or fails. Written by the API                                            | `at`: the step; `reason`: the refusal’s code or the failure                                                                    |
+| `card_declined`         | The provider says a card attempt was declined. Written by the webhook                                            | `reason`: a closed word                                                                                                        |
 
 Not recorded: a report from a page that is offline, which is dropped, and a return from the card
 page by the browser’s own back button, which comes back to the quote without either address.
@@ -174,6 +174,10 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   comparing prices (Let us pick): that way is then marked and chosen on arrival, while it can be
   booked. The extras on offer sit above Book, so the sheet no longer offers them. The
   card no longer lists the steps after booking (founder, 9 Dec 2026).
+  A Pick a day tier with no day in the window is no way to tap, so the card leaves it out (the
+  later dates stay one press away on Change, in the sheet); with no way selected, Book says plain
+  Book. Where Priority is the only visit free, Book names it and shows its own deposit before the
+  press, and the sheet opens with it chosen; a bookable Today row stays its own choice.
   The way booked is recorded by the API on `way_chosen`. No price is worked out on the page.
 - **Review and pay for everyone (founder, 16 Nov 2026).** A repair is not an impulse buy, so
   sections 3.3 to 3.6 change: the sticky bar always shows the yellow Book button, wallet or not; the

@@ -2,7 +2,7 @@
  * For tests only: invented handymen and jobs to match. Nobody here is real.
  */
 import { randomUUID } from 'node:crypto';
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type JobCategory } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { assignRole } from '@handy-os/identity';
@@ -86,7 +86,8 @@ export interface TestJob {
   id?: string;
   customerPartyId: string;
   postcode?: string;
-  priced?: boolean;
+  /** Priced with one quote line, in the category given (general fixing for true). */
+  priced?: boolean | JobCategory | { category: JobCategory; subcategories: string[] };
   skills: readonly string[];
   accreditations?: readonly string[];
   /** What the job is called; "Test job" unless given. */
@@ -173,7 +174,17 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
       idempotencyKey: `test:task.created:${taskId}`,
       jobId,
     });
-    if (job.priced) await priceTestJob(scope, jobId, job.minutes ?? 60);
+    if (job.priced) {
+      const priced = job.priced;
+      const category = typeof priced === 'object' ? priced.category : priced === true ? undefined : priced;
+      await priceTestJob(
+        scope,
+        jobId,
+        job.minutes ?? 60,
+        category,
+        typeof priced === 'object' ? priced.subcategories : [],
+      );
+    }
     return jobId;
   });
 }

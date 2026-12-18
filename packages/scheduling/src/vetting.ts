@@ -8,6 +8,7 @@ import { ROLES, roleGrants, type GasWorkKind } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { distanceMiles } from './distance';
+import { coversNeeds, loadAbilities } from './abilities';
 import { accreditationsOf, currentGasCards, gasWorkOn } from './gas-card';
 import { jobNeeds, normaliseSkill } from './job-needs';
 import { ukDay } from './uk-time';
@@ -94,9 +95,10 @@ export async function eligibleForJob(
 ): Promise<EligibleHandyman[]> {
   const needs = await jobNeeds(scope, jobId);
   const out: EligibleHandyman[] = [];
+  const answers = await loadAbilities(scope);
   for (const handyman of await vettedHandymen(scope, now)) {
     const has = new Set(handyman.skills.map(normaliseSkill));
-    if (!needs.skills.every((skill) => has.has(skill))) continue;
+    if (!coversNeeds(needs, [...has], answers.get(handyman.partyId))) continue;
     const accredited = new Set(handyman.accreditations.map(normaliseSkill));
     if (!needs.accreditations.every((a) => accredited.has(a))) continue;
     let miles: number | null = null;
