@@ -36,6 +36,18 @@ export const LadderRungView = z.object({
   segmentLabel: z.string().optional(),
   level: z.enum(AUTONOMY_LEVELS),
   launchLevel: z.enum(AUTONOMY_LEVELS),
+  /**
+   * Where the effective level comes from, and the reviewed cases counted toward promotion. Both
+   * are optional so a newer web build still reads an older API's response during a rollout.
+   */
+  levelSource: z.enum(['category', 'pooled', 'business_wide', 'launch']).optional(),
+  toward: z
+    .object({
+      reviewed: count,
+      of: z.number().int().positive(),
+      scope: z.enum(['category', 'pooled', 'catalogue_item']),
+    })
+    .optional(),
   decisions: count,
   reviewed: count,
   agreementRate: rate,
@@ -138,6 +150,11 @@ export const OPS_LADDER_ROUTES = {
     response: LadderChangeResult,
   },
   opsReview: { path: '/v1/ops/review', anyOf: ['approvals.decide'], response: ReviewSampleView },
+  opsReviewAction: {
+    path: '/v1/ops/review/action/:action',
+    anyOf: ['approvals.decide'],
+    response: ReviewSampleView,
+  },
   opsReviewCase: {
     path: '/v1/ops/review/:caseFileId',
     anyOf: ['approvals.decide'],
