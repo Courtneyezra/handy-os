@@ -27,10 +27,6 @@ const origin = (process.env.APP_ORIGIN ?? 'https://app.example.invalid').replace
 
 function content(name: string) {
   const copy = PROPOSED_TEMPLATES[name]!;
-// With no name given, the landlord notices and the post-call ask only: any other proposed template is submitted when named.
-const names = only.length ? only : [...Object.keys(LANDLORD_NOTICE_COPY), POST_CALL_BENS_ASK_TEMPLATE];
-for (const name of names) {
-  if (!PROPOSED_TEMPLATES[name]) throw new Error(`${name} is not a proposed template`);
   const variables = Object.fromEntries(
     Object.entries(copy.variables).map(([slot, kind]) => [slot, SAMPLES[kind]!]),
   );
