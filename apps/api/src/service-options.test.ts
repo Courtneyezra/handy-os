@@ -364,6 +364,46 @@ describe('the priced service options', () => {
     expect(paid!.approvedPayPence).toBeGreaterThan(payAtRateCard(kept.slice(0, 2), card));
   });
 
+  // Intent: HAO-1274 (the captain chose "use paid checkout work"): his agreed pay is for the work the customer
+  // paid for, so an option a competing checkout added to the same version before the first payment landed
+  // does not enter the pay of the checkout that was settled.
+  it('agrees pay on the checkout that was paid, not on the option a competing checkout added', async () => {
+    const fixture = await quoted();
+    const view = await page(fixture.token);
+    const door = doorOf(view);
+    const day = pickADayOf(view);
+    const choice = {
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+      declined: [door],
+    };
+    const started = async (body: unknown) => {
+      const response = await post(path('checkout', fixture.token), body);
+      expect(response.status).toBe(200);
+      return QuoteCheckoutStarted.parse(await response.json()).payUrl;
+    };
+    const plain = await started(choice);
+    // Her payment window passes before the provider's news of the first payment arrives; she opens another
+    // checkout, which adds the option to the same version.
+    clock = new Date(NOW.getTime() + 25 * 60_000);
+    await started({ ...choice, options: ['alarm_check'] });
+    clock = NOW;
+    await pay(plain);
+
+    const version = await currentOf(fixture);
+    const card = payRateCardOf(version.pricing)!;
+    const accepted = version.lines.filter((line) => line.status === 'accepted');
+    const withoutOption = accepted.filter((line) => !line.lineKey.startsWith('service_option:'));
+    const agreed = await t.admin(
+      `select labour_pence::int as labour, route_band_pence::int as route from agreed_pay where job_id = $1 order by revision desc limit 1`,
+      [fixture.jobId],
+    );
+    // The lead held the job on the full quote before she paid; the payment settles on its own checkout's work.
+    expect(agreed).toEqual([{ labour: payAtRateCard(withoutOption, card), route: 0 }]);
+    expect(payAtRateCard(withoutOption, card)).toBeLessThan(payAtRateCard(accepted, card));
+  });
+
   // Intent: the captain's "the paid two-hour window becomes real": she picks the two hours inside
   // the part of the day she picked, and what she was told is kept with the payment.
   it('keeps the two hours she picked on her payment, and refuses a window with no valid hours', async () => {

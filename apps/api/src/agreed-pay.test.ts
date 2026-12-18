@@ -1576,6 +1576,42 @@ describe('a lead with no row who held the job through two accepted changes (HAO-
     expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
     expect(await changeOfB()).toBe(2_300);
   });
+
+  it('does not tell him a change the customer accepted before his assignment began', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await withOptionLine(versionId, 'key_collection', 90);
+    await paidCheckout(jobId, versionId, { opening: { abandonedFirst: false } });
+    // An earlier holder (an older build wrote no row for him) offers B, and is gone when the customer accepts it.
+    await legacyLead(jobId, joel());
+    const b = await approveOrEditQuote(db, seeded.first, {
+      versionId,
+      byPartyId: joel(),
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          { lineKey: 'extra-b', add: { title: 'Work extra-b', category: 'general_fixing', minutes: 30 } },
+        ],
+      },
+    });
+    await setLeadReleased(jobId, '2026-10-12T10:00:30Z');
+    await acceptOfferedQuote(db, seeded.first, {
+      versionId: b.versionId,
+      byPartyId: seeded.first.parties.customer,
+    });
+    // He is placed after B was accepted: B belongs to an earlier tenure.
+    await legacyLead(jobId, joel());
+    await first((scope) =>
+      reviseAgreedPay(scope, { jobId, quoteVersionId: versionId, firstOnly: true, by: BY, at: NOW }),
+    );
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toMatchObject({
+      quoteVersionId: b.versionId,
+    });
+    expect(
+      await first((scope) =>
+        recordedPayChange(scope, { jobId, contractorPartyId: joel(), subjectId: b.versionId }),
+      ),
+    ).toBeNull();
+  });
 });
 
 describe('an older acceptance after a newer row already stands (HAO-1274: recover the earlier change)', () => {

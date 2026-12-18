@@ -927,7 +927,7 @@ it('pays the agreed labour on the statement of a job the customer disputed and t
       by: partyActor(f.handyman),
     });
   });
-  // While the completion is rejected no payout is signed off, even with his papers in order and the balance paid.
+  // While the completion is rejected no payout is signed off, even with his papers in order; the balance is still unpaid at this point.
   const refused = await f.post(API_ROUTES.signOffJob.path.replace(':jobId', f.jobId), {}, 'operator');
   expect(refused.status).toBe(422);
   expect(await withBusiness(t.db, f.business, (scope) => deskJobMoney(scope, f.jobId))).toMatchObject({
