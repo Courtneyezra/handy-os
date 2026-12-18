@@ -50,6 +50,10 @@ export interface ProviderPayment {
   payUrl: string;
   /** When the money arrived, once it has. */
   succeededAt: Date | null;
+  /** What the provider kept as its fee for taking the payment, in pence, once it says so. */
+  feePence?: number;
+  /** When the provider booked that fee: the one date every path books it on. */
+  feeAt?: Date;
   /** After this it cannot be paid. Null when it has no end. */
   expiresAt: Date | null;
   /**
@@ -203,6 +207,8 @@ export interface PaymentEvent {
     | 'payment.expired'
     | 'payment.refunded'
     | 'payment.declined'
+    /** The provider has the fee it kept on a payment: it can arrive after the payment's success. */
+    | 'payment.fee_ready'
     /** A card page was completed: `reference` is the page's, for `SavedCards.readPage`. */
     | 'card.page_completed';
   businessId?: string;
@@ -249,6 +255,13 @@ export interface PaymentProvider {
    */
   readWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | null;
   /**
+   * The fee the provider kept on the payment a `payment.fee_ready` event is about, with the reference
+   * that payment is recorded under here, without a fee while the provider has none for it yet. Null for a
+   * payment this provider does not record under a reference here. A provider
+   * without this reads the fee from `getPayment` under the event's own reference.
+   */
+  chargeFee?(reference: string): Promise<{ reference: string; feePence?: number; feeAt?: Date } | null>;
+  /**
    * Give a customer money back from what the job's payments brought in. Nothing has gone back until
    * its status is `succeeded`; only then is it posted to the ledger.
    */
@@ -271,6 +284,10 @@ export interface FakePaymentProvider extends PaymentProvider {
   cardCharges(): { reference: string; about: SavedCardAbout; amountPence: number }[];
   /** The customer pays. Refused after the payment's expiry, as a real provider refuses it. */
   settlePayment(reference: string, at: Date): ProviderPayment;
+  /** The provider reports the fee it kept on a payment, as Stripe does with the charge. */
+  setFee(reference: string, feePence: number, at?: Date): ProviderPayment;
+  /** The webhook a real provider posts when the fee on a payment becomes known, after its success. */
+  feeWebhookFor(reference: string, secret: string, at?: Date): { rawBody: string; signature: string };
   /** The customer's payment fails. */
   failPayment(reference: string): ProviderPayment;
   /**
@@ -335,6 +352,7 @@ function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | 
       type !== 'payment.failed' &&
       type !== 'payment.expired' &&
       type !== 'payment.declined' &&
+      type !== 'payment.fee_ready' &&
       type !== 'card.page_completed') ||
     typeof reference !== 'string' ||
     !reference ||
@@ -656,6 +674,27 @@ export function createFakePaymentProvider(
       return update(reference, { status: 'succeeded', succeededAt: at });
     },
     failPayment: (reference) => update(reference, { status: 'failed' }),
+    feeWebhookFor(reference, secret, at = now()) {
+      const payment = known(reference);
+      const rawBody = JSON.stringify({
+        id: `fake_evt_${reference}_fee_ready`,
+        type: 'payment.fee_ready',
+        reference,
+        amountPence: payment.amountPence,
+        occurredAt: at.toISOString(),
+      });
+      return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
+    },
+    setFee: (reference, feePence, at) => {
+      const current = known(reference);
+      const next = {
+        ...current,
+        feePence,
+        ...((at ?? current.succeededAt) ? { feeAt: at ?? current.succeededAt! } : {}),
+      };
+      payments.set(reference, next);
+      return { ...next };
+    },
     startBankCheck(reference) {
       const payment = known(reference);
       if (!isWallet(reference) || payment.status !== 'pending')
