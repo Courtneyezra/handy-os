@@ -15,7 +15,7 @@ import { DEFAULT_PAY_TIERS } from '@handy-os/domain';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses, type SeededBusinesses } from '@handy-os/db/testing';
 import { payChangeState, payChangeWords, recordedPayChange } from '@handy-os/comms';
-import { holdingExceptions } from '@handy-os/desk';
+import { holdingExceptions, resolveException } from '@handy-os/desk';
 import { loadPrincipal } from '@handy-os/identity';
 import {
   agreePay,
@@ -1122,7 +1122,7 @@ describe('accepted extra work on a paid job (HAO-1274: the paid checkout binds i
   });
 
   it('replays extra work without an option that was only bought later, on another version', async () => {
-    const totalAfterCatchUp = async (laterPurchase: boolean) => {
+    const totalAfterCatchUp = async (laterPurchase: boolean, paidOwnsOption = false) => {
       const { jobId, versionId } = await unheldJob();
       await withOptionLine(versionId, 'key_collection', 90);
       await take(jobId, joel());
@@ -1155,8 +1155,9 @@ describe('accepted extra work on a paid job (HAO-1274: the paid checkout binds i
         byPartyId: seeded.first.parties.customer,
       });
       await lead(null);
-      await opened(await paidCheckout(jobId, versionId), jobId, versionId);
-      await opened(randomUUID(), jobId, versionId);
+      const paidId = await paidCheckout(jobId, versionId);
+      await opened(paidId, jobId, versionId);
+      if (!paidOwnsOption) await opened(randomUUID(), jobId, versionId);
       await optionsChosen(versionId, jobId);
       if (laterPurchase) {
         // The customer later buys the option the extra work copied, on a version after it.
@@ -1185,6 +1186,11 @@ describe('accepted extra work on a paid job (HAO-1274: the paid checkout binds i
     };
     const without = await totalAfterCatchUp(false);
     expect(await totalAfterCatchUp(true)).toEqual(without);
+    const abandoned = await totalAfterCatchUp(false);
+    const paidFor = await totalAfterCatchUp(false, true);
+    // What the checkout was paid for stays in the agreement when the same option is sold again later.
+    expect(paidFor.total).toBeGreaterThan(abandoned.total);
+    expect(await totalAfterCatchUp(true, true)).toEqual(paidFor);
   });
 
   it('keeps the checkout’s own route band when the extra work is agreed', async () => {
@@ -1309,9 +1315,7 @@ describe('a band the record cannot prove', () => {
     const checkoutId = await paidCheckout(jobId, versionId, { noOwnEvent: true });
     await opened(checkoutId, jobId, versionId);
     await chosen(versionId, jobId, `quote.date_route_chosen:${versionId}:later`);
-    const written = await first((scope) =>
-      reviseAgreedPay(scope, { jobId, checkoutId, causeId: checkoutId, by: BY, at: NOW }),
-    );
+    const written = await first((scope) => reviseAgreedPay(scope, { jobId, checkoutId, by: BY, at: NOW }));
     expect(written).toMatchObject({ written: false, changePence: 0 });
     expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toMatchObject({
       revision: before!.revision,
@@ -1322,6 +1326,19 @@ describe('a band the record cannot prove', () => {
       ]),
     ).toEqual([{ reason: 'agreed_band_unproven' }]);
     expect(await first((scope) => holdingExceptions(scope, jobId))).toBe(0);
+    // Ben clears it; the same checkout replayed by a later pass or sign-off does not raise it again.
+    const [card] = await rows<{ public_key: string }>(
+      `select public_key from exceptions where job_id = $1 and kind = 'anomaly' and resolved_at is null`,
+      [jobId],
+    );
+    await first((scope) => resolveException(scope, { key: card!.public_key, resolution: 'cleared', by: BY }));
+    await first((scope) => backfillAgreedPay(scope, NOW));
+    await first((scope) => reviseAgreedPay(scope, { jobId, checkoutId, by: BY, at: NOW }));
+    expect(
+      await rows(`select 1 from exceptions where job_id = $1 and kind = 'anomaly' and resolved_at is null`, [
+        jobId,
+      ]),
+    ).toEqual([]);
   });
 
   it('uses the version’s band and tells Ben when no event ever recorded one', async () => {
