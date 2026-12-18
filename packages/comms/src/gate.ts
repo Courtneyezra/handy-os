@@ -2505,14 +2505,20 @@ export async function deliveryReported(
   const { plan, whatsappFailure, recorded } = step;
   const delivery = await guardedDelivery(db, context, plan, deps.providers, deps.now ?? (() => new Date()));
   const whatsapp: SendAttempt = { channel: 'whatsapp', ok: false, code: report.code ?? null };
-  const result = await withBusiness(db, context, (scope) =>
-    settle(
+  const result = await withBusiness(db, context, async (scope) => {
+    const settled = await settle(
       scope,
       plan,
       { ...delivery, attempts: [whatsapp, ...delivery.attempts], whatsappFailure },
       deps.now?.(),
-    ),
-  );
+    );
+    // A fallback that ends known-failed without reaching its transport guard (the line lookup failed,
+    // the number is no mobile) leaves the notice undelivered: the recipient's access is read again
+    // here, since it can have ended while the attempt waited, so the sign-off is not left with them.
+    if (settled.outcome !== 'sent' && settled.outcome !== 'unknown' && settled.outcome !== 'pending')
+      await finishedNoticeAllowed(scope, plan, recorded.idempotencyKey ?? undefined);
+    return settled;
+  });
   if (result.outcome === 'unknown' || result.outcome === 'pending')
     return { outcome: 'uncertain', turnId: plan.turnId };
   return result.outcome === 'sent'

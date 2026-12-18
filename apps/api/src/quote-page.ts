@@ -2417,7 +2417,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
    * route is a repair action (`repairActionOf`) its holder may not take now: the right is read here, in
    * the transaction that reads or writes, so each protected read and command is checked where it
    * happens and not only at the door. A provider call made after this transaction commits is not
-   * covered by it.
+   * covered by it. An action that changes something (approve, change, cancel, sign off) takes the
+   * repair record and its links exclusively, in the order every writer uses, so two same-job requests
+   * never each hold a share and wait to upgrade; `see_evidence` only reads and takes them as a share.
    */
   const inBusinessOf = async <T>(token: string, work: (scope: BusinessScope) => Promise<T | null>) => {
     const businessId = businessOfQuoteLinkToken(token);
@@ -2425,7 +2427,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const action = repairActionInRequest.getStore();
     return withQuoteEconomics(deps.db, { businessId }, async (scope) => {
       if (action) {
-        const link = await findQuoteLink(scope, token, 'update');
+        const link = await findQuoteLink(scope, token, action === 'see_evidence' ? 'share' : 'update');
         if (link && !(await repairLinkMayActForSend(scope, link.jobId, action))) return null;
       }
       return work(scope);
@@ -2471,15 +2473,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
 
   /**
    * Whether the request's holder may act now, read in `scope`'s transaction with the presented link,
-   * the repair's record (the transfer) and the holder's role and home rows share-locked together, so
-   * a hand-off, a link renewal or a revocation waits for the transaction. A token that opens no link
-   * is denied. A request that is no repair action is allowed.
+   * the repair's record (the transfer) and the holder's role and home rows locked together, so a
+   * hand-off, a link renewal or a revocation waits for the transaction. `update` (the default, for a
+   * transaction that goes on to write the repair or its links) takes the record and links exclusively;
+   * `share` (a held provider call, which writes neither) lets other requests and reads proceed
+   * beside it while a writer still waits. A token that opens no link is denied. A request that is no
+   * repair action is allowed.
    */
-  const repairRightIn = async (scope: BusinessScope, token: string): Promise<boolean> => {
+  const repairRightIn = async (
+    scope: BusinessScope,
+    token: string,
+    lock: 'share' | 'update' = 'update',
+  ): Promise<boolean> => {
     const action = repairActionInRequest.getStore();
     if (!action) return true;
     await scope.tx.execute(sql`set local lock_timeout = '5s'`);
-    const link = await findQuoteLink(scope, token, 'update');
+    const link = await findQuoteLink(scope, token, lock);
     return Boolean(link && (await repairLinkMayActForSend(scope, link.jobId, action)));
   };
 
@@ -2521,14 +2530,16 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // The embedded test database has one connection, which a held transaction would take from every
     // other request; there the right is read once, just before.
     if (sharesOneConnection(deps.db)) {
-      if (!(await withQuoteEconomics(deps.db, { businessId }, (scope) => repairRightIn(scope, token))))
+      if (
+        !(await withQuoteEconomics(deps.db, { businessId }, (scope) => repairRightIn(scope, token, 'share')))
+      )
         return REPAIR_DENIED;
       return work();
     }
     if (!(await takePlace())) return REPAIR_BUSY;
     try {
       return await withQuoteEconomics(deps.db, { businessId }, async (scope) =>
-        (await repairRightIn(scope, token)) ? work() : REPAIR_DENIED,
+        (await repairRightIn(scope, token, 'share')) ? work() : REPAIR_DENIED,
       );
     } finally {
       givePlace();

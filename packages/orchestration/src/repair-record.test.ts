@@ -694,6 +694,47 @@ describe('the delayed finished-work notice to a former manager', () => {
       signOffOwner: 'desk',
     });
   });
+
+  // Intent: HAO-1260 for a fallback that was planned while the manager still held the role and then
+  // ended known-failed before any text went: the right is read again when it settles. Catches: checking
+  // ownership only when a fallback is planned, which leaves the sign-off with a manager revoked in between.
+  it('leaves the sign-off to the desk when the role ends while a planned text fallback fails before sending', async () => {
+    const repair = await aRepair(a);
+    await finished(repair);
+    await receiveMessage(
+      t.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    expect(await sendLandlordFinishedNotice(t.db, a, repair.jobId, options())).toBe('sent');
+    const [turn] = await t.admin<{ id: string }>(
+      'select delivery_id as id from turns where business_id = $1 and job_id = $2 and delivery_id is not null',
+      [a.businessId, repair.jobId],
+    );
+    const lookup = providers.messaging.lineType;
+    providers.messaging.lineType = async (phone) => {
+      await as(a, (scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+      return 'landline';
+    };
+    const before = providers.messaging.sent.length;
+    try {
+      await deliveryReported(t.db, a, { deliveryId: turn!.id, status: 'failed', code: 63024 }, options());
+    } finally {
+      providers.messaging.lineType = lookup;
+    }
+    expect(providers.messaging.sent.length).toBe(before);
+    expect(await as(a, (scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
+      finishedNotice: 'blocked',
+      signOffOwner: 'desk',
+    });
+  });
 });
 
 describe('a finished-work notice prepared before a hand-off', () => {

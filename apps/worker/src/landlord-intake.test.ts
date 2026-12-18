@@ -1001,6 +1001,17 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: home!.propertyId })]);
   });
 
+  // Intent: a saved street is not the end of a longer street written whole, even with no postcode said.
+  // Catches: matching the saved "Park Road" as the suffix of the written "North Park Road".
+  it('is not placed at Park Road when the words give North Park Road', async () => {
+    const phone = '+447700900684';
+    await aLandlord(first, phone, '236 Park Road, Beeston, NG9 2AB', 'Sam');
+
+    const said = await writesIn(phone, 'The fence is down at 17 North Park Road', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
   // Intent: a clear numbered street of three name words contradicts a saved home's postcode.
   // Catches: reading at most two name words, which ignores the street and trusts the postcode.
   it('is not placed at the home whose postcode is given with a three-word street that is none of theirs', async () => {

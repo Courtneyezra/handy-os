@@ -94,8 +94,20 @@ function namesStreet(said: readonly string[], home: LetHome): boolean {
   if (!street.length) return false;
   // "The Green" is also a green fence: a name with no street word in it counts only with its number.
   const plain = STREET_TYPES.has(street.at(-1)!);
+  const written = addressStreetsIn(said);
   return said.some((_, at) => {
     if (street.some((word, i) => said[at + i] !== word)) return false;
+    // A saved "Park Road" is not the end of an address written whole as "North Park Road".
+    const end = at + street.length;
+    if (
+      written.some(
+        (name) =>
+          name.length > street.length &&
+          end >= name.length &&
+          name.every((part, i) => said[end - name.length + i] === part),
+      )
+    )
+      return false;
     const before = said[at - 1] ?? '';
     if (NUMBER.test(before)) return numbers.includes(before);
     return plain;
