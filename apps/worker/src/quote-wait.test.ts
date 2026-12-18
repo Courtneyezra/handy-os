@@ -1119,7 +1119,7 @@ describe('the update outside the 24-hour WhatsApp window', () => {
       if (template) pass(25 * 60 * MINUTE);
       else pass(46 * MINUTE);
       let checks = 0;
-      let delivered = false;
+      let delivering: Promise<boolean> | undefined;
       const result = await sendQuoteWaitUpdate(
         t.db,
         business,
@@ -1134,7 +1134,8 @@ describe('the update outside the 24-hour WhatsApp window', () => {
           assertCurrent: async () => {
             checks++;
             if (checks === (template ? 4 : 3)) {
-              delivered = await deliverApprovedQuote(t.db, business, {
+              // Not awaited: the send holds the customer's lock, so the quote goes out once it is done.
+              delivering = deliverApprovedQuote(t.db, business, {
                 providers,
                 publicSiteOrigin: 'https://handy.example.invalid',
                 now: now(),
@@ -1146,8 +1147,8 @@ describe('the update outside the 24-hour WhatsApp window', () => {
           },
         },
       );
-      expect(delivered).toBe(true);
       expect(result).toMatchObject({ outcome: 'sent' });
+      expect(await delivering).toBe(true);
       const updates = sentTo(job.phone).filter(
         (body) => body === QUOTE_WAIT_UPDATE_LINE || body === TEMPLATE_WORDS,
       );
