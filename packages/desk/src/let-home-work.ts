@@ -102,14 +102,18 @@ function namesStreet(said: readonly string[], home: LetHome): boolean {
   const written = addressStreetsIn(said);
   return said.some((_, at) => {
     if (street.some((word, i) => said[at + i] !== word)) return false;
-    // A saved "Park Road" is not the end of an address written whole as "North Park Road".
+    // A saved street is the whole address written or none of it: "Park Road" is not the end of "North Park
+    // Road" and "Avenue" is not the start of "Avenue Road".
     const end = at + street.length;
     if (
-      written.some(
-        (name) =>
-          name.length > street.length &&
-          end >= name.length &&
-          name.every((part, i) => said[end - name.length + i] === part),
+      written.some((name) =>
+        said.some(
+          (_, from) =>
+            from <= at &&
+            from + name.length >= end &&
+            (from !== at || from + name.length !== end) &&
+            name.every((part, k) => said[from + k] === part),
+        ),
       )
     )
       return false;
@@ -230,6 +234,9 @@ function rulesOut(said: string, home: LetHome): boolean {
   });
 }
 
+/** Words that end one address and start another ("Test Road, not Sample Close"), so never sit inside a name. */
+const REJECTION_WORDS = new Set(['not', 'isnt', 'instead', 'than', 'but', 'and']);
+
 /** Words that lead into an address without being part of its name ("sorry, it is Main Road"). */
 const LEAD_IN = new Set([
   'it',
@@ -261,7 +268,12 @@ function addressStreetsIn(words: readonly string[]): string[][] {
       while (name.length > 1 && LEAD_IN.has(name[0]!)) name.shift();
       // "17 The Old London Road" is a numbered street; "at the front drive" is a part of the job.
       if (name.length > 1 && DETERMINERS.has(name[0]!) && NUMBER.test(words[at - length - 1]!)) name.shift();
-      if (name.some((part) => DETERMINERS.has(part) || NUMBER.test(part) || ADDRESS_CUES.has(part)))
+      if (
+        name.some(
+          (part) =>
+            DETERMINERS.has(part) || NUMBER.test(part) || ADDRESS_CUES.has(part) || REJECTION_WORDS.has(part),
+        )
+      )
         return [];
       return [[...name, word]];
     }

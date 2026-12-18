@@ -1026,12 +1026,27 @@ describe('work a landlord asks for', () => {
   // Intent: the written door number stays with the street when "the" sits between them, so another door is another home.
   // Catches: reading the word before the street name as the door, which is "the" and verifies 17 for 18.
   it.each([
-    ['+447700900686', 'The fence is down at 18 The Old London Road'],
-    ['+447700900687', 'The fence is down at 18 The Old London Road, NG9 2AB'],
-  ])('is not placed at 17 Old London Road when the words give door 18 (%s)', async (phone, words) => {
-    await aLandlord(first, phone, '17 Old London Road, Beeston, NG9 2AB', 'Sam');
+    ['+447700900686', '17 Old London Road, Beeston, NG9 2AB', 'The fence is down at 18 The Old London Road'],
+    [
+      '+447700900687',
+      '19 Old London Road, Beeston, NG9 2AB',
+      'The fence is down at 18 The Old London Road, NG9 2AB',
+    ],
+  ])('is not placed at another door of Old London Road (%s)', async (phone, saved, words) => {
+    await aLandlord(first, phone, saved, 'Sam');
 
     const said = await writesIn(phone, words, working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
+  // Intent: the whole written street decides, so a saved street is not the start of a longer one.
+  // Catches: matching the saved "Avenue" as the beginning of the written "Avenue Road" at the same door.
+  it('is not placed at 17 The Avenue when the words give 17 Avenue Road', async () => {
+    const phone = '+447700900688';
+    await aLandlord(first, phone, '17 The Avenue, Beeston, NG9 2AB', 'Sam');
+
+    const said = await writesIn(phone, 'The fence is down at 17 Avenue Road', working());
 
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
   });
