@@ -3,7 +3,7 @@ import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
-import { setPayerName } from '@handy-os/identity';
+import { claimLogin, inviteStaff, setPayerName } from '@handy-os/identity';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -1036,5 +1036,49 @@ describe("the customer's words on the job's own records", () => {
         completionId,
       ]),
     ).toEqual([]);
+  });
+});
+
+describe('erasing a person with a staff invitation not yet accepted', () => {
+  // Review finding: the invitation's copy of the exact contact must go with the person, and the
+  // invitation can no longer be claimed.
+  it('removes the contact the invitation holds and refuses its claim', async () => {
+    const by = partyActor(seeded.first.parties.operator);
+    const invited = await withBusiness(t.db, seeded.first, (scope) =>
+      inviteStaff(scope, { name: 'Wren Example', email: 'wren@example.invalid', role: 'admin', by }, at),
+    );
+    const held = () =>
+      t.admin<{ invite_contact: string | null; revoked_at: Date | null }>(
+        'select invite_contact, revoked_at from login_identities where id = $1',
+        [invited.loginId],
+      );
+    const [before] = await held();
+    expect(before!.revoked_at).toBeNull();
+    // The login history holds a digest, never the address.
+    expect(before!.invite_contact).toMatch(/^[0-9a-f]{64}$/);
+
+    await eraseParty(
+      t.db,
+      { businessId: seeded.first.businessId },
+      { partyId: invited.partyId, verifiedBy: 'call_back', by, now },
+      { files: new Files() },
+    );
+    const [row] = await held();
+    expect(row!.invite_contact).toBeNull();
+    expect(row!.revoked_at).not.toBeNull();
+    const outcome = await withBusiness(t.db, seeded.first, (scope) =>
+      claimLogin(
+        scope,
+        {
+          loginId: invited.loginId,
+          provider: 'clerk',
+          subject: 'user_wren',
+          by,
+          verifiedContacts: ['wren@example.invalid'],
+        },
+        now,
+      ),
+    );
+    expect(outcome).toBe('refused');
   });
 });

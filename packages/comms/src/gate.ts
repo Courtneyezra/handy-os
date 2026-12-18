@@ -226,6 +226,10 @@ interface MessageContent {
   /** Who stands behind it. Must be who the registry row allows. */
   approver: Actor;
   toPartyId: string;
+  /** The one address of the party to send to, in stored form; with it, no other address is used. */
+  toAddress?: string;
+  /** With `toAddress`: the address was typed for this send, so it may be one the person has not saved. */
+  addressTyped?: boolean;
   /** Obeyed when given. Otherwise WhatsApp for a person with a phone number, else email. */
   channel?: MessageChannel;
   /** The words. For a template, its rendered text: what the record keeps and what an SMS would carry. */
@@ -285,6 +289,7 @@ export type OutboundMessage = MessageContent &
           | 'contractor.message'
           | 'system.handyman_notice'
           | 'system.handyman_invitation'
+          | 'system.staff_invitation'
           | 'system.staff_notice'
           | 'system.credit_alarm'
           | 'system.service_balance_alarm'
@@ -669,6 +674,7 @@ async function decide(
     entry.kind !== 'person' &&
     message.sender !== 'system.handyman_notice' &&
     message.sender !== 'system.handyman_invitation' &&
+    message.sender !== 'system.staff_invitation' &&
     message.sender !== 'system.staff_notice' &&
     message.sender !== 'system.credit_alarm' &&
     message.sender !== 'system.service_balance_alarm' &&
@@ -838,10 +844,36 @@ async function decide(
     });
 
   const addresses = await addressesOfParty(scope, message.toPartyId);
-  const phone = addresses.find((a) => a.kind === 'phone_e164');
-  const email = addresses.find((a) => a.kind === 'email');
+  const registeredPhone = addresses.find(
+    (a) => a.kind === 'phone_e164' && (!message.toAddress || a.value === message.toAddress),
+  );
+  const registeredEmail = addresses.find(
+    (a) => a.kind === 'email' && (!message.toAddress || a.value === message.toAddress),
+  );
+  // A staff invitation may go to an address typed for it that is not on the person's record, so it
+  // never becomes a way to reach them or a match for what arrives. It has no identifier: its turn
+  // names none, and no check that reads an identifier's history runs for this sender (SMS and email
+  // only, from a system sender, see `systemSms`).
+  const invitationOnly =
+    message.sender === 'system.staff_invitation' &&
+    !!message.toAddress &&
+    message.addressTyped === true &&
+    !registeredPhone &&
+    !registeredEmail &&
+    (message.channel === 'sms' || message.channel === 'email');
+  const typed = invitationOnly
+    ? ({
+        kind: message.channel === 'email' ? 'email' : 'phone_e164',
+        value: message.toAddress!,
+        identifierId: null as unknown as string,
+        provenOn: null,
+        partyId: message.toPartyId,
+      } as PartyIdentifier)
+    : null;
+  const phone = registeredPhone ?? (typed?.kind === 'phone_e164' ? typed : undefined);
+  const email = registeredEmail ?? (typed?.kind === 'email' ? typed : undefined);
   const upgrade =
-    phone && message.channel !== 'email' && !message.template
+    phone && !typed && message.channel !== 'email' && !message.template
       ? await landlordNoticeOnWhatsApp(scope, message, phone, body, now)
       : null;
   const asked: MessageChannel | null = upgrade
@@ -1069,7 +1101,7 @@ async function decide(
     conversationId: opened.conversationId,
     direction: 'outbound',
     channel,
-    partyIdentifierId: target.identifierId,
+    partyIdentifierId: invitationOnly ? null : target.identifierId,
     status: 'pending',
     sendPendingAt: now,
     deliveryReceipts: bursts?.map((_, bubble) => ({
@@ -1134,7 +1166,8 @@ async function decide(
       entry,
       sender: message.sender,
       from,
-      emailThread: opened.emailThread,
+      // An invitation to an unsaved address is a standalone letter: the customer thread's headers stay out.
+      emailThread: invitationOnly ? null : opened.emailThread,
       jobId,
       conversationId: opened.conversationId,
       runId: message.runId ?? null,

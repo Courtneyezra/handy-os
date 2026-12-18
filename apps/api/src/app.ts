@@ -25,6 +25,7 @@ import {
   readHandymanThread,
   routeHeldTurn,
   sendHandymanMessage,
+  sendStaffInvitation,
   setMaskedNumber,
   type CallTranscriber,
   type GateDeps,
@@ -61,6 +62,7 @@ import {
   type QuoteShowcaseView,
   type RefundReason,
   type StagingAllowlist,
+  joinPath,
   reportFailure,
   DESK_INVOICE_PDF_PATH,
 } from '@handy-os/contracts';
@@ -75,6 +77,9 @@ import {
   businessOfInvitationToken,
   can,
   claimInvitation,
+  inviteStaff,
+  revokeStaff,
+  StaffRefusedError,
   PermissionDeniedError,
   type Principal,
   addNote,
@@ -265,6 +270,7 @@ import {
   StalePreviewError,
 } from './founder-setting-edits';
 import { deskHandymen } from './views/handymen';
+import { staffView } from './views/staff';
 import { AvailabilityRefused, changeHandymanAvailability, handymanAvailability } from './availability';
 import { mountObjectRoutes } from './object-routes';
 import {
@@ -597,6 +603,7 @@ export function createApp(options: AppOptions): Hono<Env> {
           provider: identity.provider,
           subject: identity.subject,
           by: systemActor('invitation-link'),
+          ...(identity.verifiedContacts ? { verifiedContacts: identity.verifiedContacts } : {}),
         },
         now,
       ),
@@ -1463,6 +1470,78 @@ export function createApp(options: AppOptions): Hono<Env> {
       } catch (error) {
         if (error instanceof AvailabilityRefused)
           return refuse(error.code === 'not_found' ? 404 : error.code === 'invalid' ? 400 : 422, error.code);
+        throw error;
+      }
+    });
+  }
+  // The founder's staff screen: who holds a staff role, inviting one, taking a role or logins away.
+  serve('founderStaff', ({ scope, now }) => staffView(scope, now));
+  {
+    const staffRefusal = (error: unknown): Response | null =>
+      error instanceof StaffRefusedError
+        ? refuse(error.refusal === 'last_owner' ? 409 : 422, error.refusal)
+        : null;
+    const invite = API_ROUTES.founderStaffInvite;
+    app.post(invite.path, async (c) => {
+      const principal = c.get('principal');
+      if (!invite.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const parsed = invite.body.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return refuse(400, 'invalid');
+      try {
+        const now = auth.now?.() ?? new Date();
+        const request = parsed.data;
+        const made = await withBusiness(auth.db, principal, (scope) =>
+          inviteStaff(
+            scope,
+            {
+              ...request,
+              by: partyActor(principal.partyId),
+              allow: stagingAllowlist,
+            },
+            now,
+          ),
+        );
+        const staffProviders = delivery?.providers ?? providers;
+        const sent = staffProviders
+          ? await sendStaffInvitation(auth.db, principal, made, {
+              providers: staffProviders,
+              ...(delivery?.publicSiteOrigin ? { publicSiteOrigin: delivery.publicSiteOrigin } : {}),
+              ...(auth.now ? { now: auth.now } : {}),
+            })
+          : false;
+        return c.json(
+          invite.response.parse({
+            partyId: made.partyId,
+            role: request.role,
+            sent,
+            joinPath: sent ? null : joinPath(made.token),
+            expiresAt: made.expiresAt.toISOString(),
+          }),
+        );
+      } catch (error) {
+        const refused = staffRefusal(error);
+        if (refused) return refused;
+        throw error;
+      }
+    });
+    const revoke = API_ROUTES.founderStaffRevoke;
+    app.post(revoke.path, async (c) => {
+      const principal = c.get('principal');
+      if (!revoke.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const partyId = c.req.param('partyId') ?? '';
+      if (!isUuid(partyId)) return refuse(404, 'not_found');
+      const parsed = revoke.body.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return refuse(400, 'invalid');
+      try {
+        const now = auth.now?.() ?? new Date();
+        const view = await withBusiness(auth.db, principal, async (scope) => {
+          await revokeStaff(scope, { ...parsed.data, partyId, by: partyActor(principal.partyId) }, now);
+          return { partyId };
+        });
+        return c.json(revoke.response.parse(view));
+      } catch (error) {
+        const refused = staffRefusal(error);
+        if (refused) return refused;
         throw error;
       }
     });

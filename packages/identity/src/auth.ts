@@ -10,6 +10,8 @@ export interface AuthIdentity {
   /** The provider's id for the login (a Clerk user id). */
   subject: string;
   expiresAt: Date;
+  /** The email addresses and phone numbers the provider has verified for this login. */
+  verifiedContacts?: readonly string[];
 }
 
 /**

@@ -54,10 +54,12 @@ export {
   INVITE_LIFETIME_DAYS,
   inviteLogin,
   linkLogin,
+  lockStaff,
   loginStates,
   newInvitationToken,
   resolveLogin,
   revokeLogin,
+  discardExpiredInvitationProofs,
   revokeLoginsOf,
   type ClaimOutcome,
   type InvitationClaim,
@@ -66,6 +68,15 @@ export {
   type LoginLink,
 } from './logins';
 export { can, PermissionDeniedError, requireCapability, type Principal } from './permissions';
+export {
+  inviteStaff,
+  listStaff,
+  revokeStaff,
+  StaffRefusedError,
+  type StaffInvitation,
+  type StaffMember,
+  type StaffRevocation,
+} from './staff';
 export { assignRole, loadPrincipal, revokeRole, type RoleChange } from './roles';
 export {
   hasMarketingConsent,

@@ -74,7 +74,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { endTenancy, revokeLandlordLink } from '@handy-os/identity';
+import { endTenancy, revokeLandlordLink, revokeLoginsOf } from '@handy-os/identity';
 import { endPlansForErasure } from '@handy-os/money';
 import { clearVisitUpkeep, revokeVisitReportLink, unbookHomeVisit } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNotNull, isNull, like, notInArray, or, sql } from 'drizzle-orm';
@@ -875,6 +875,9 @@ async function completeRequest(
 
   // A payer they named on a quote is a name they gave, held on a party of its own.
   const payers = jobRows.flatMap((job) => (job.payerPartyId ? [job.payerPartyId] : []));
+  // An invitation not yet accepted holds the contact it was sent to; it ends here, and with it that copy.
+  for (const partyId of partyIds)
+    await revokeLoginsOf(scope, { partyId, by: ask.by, linked: false }, ask.now);
   await count('party_identifiers', identifierIds, (id) => eraseIdentifier(scope, id, how));
   const tags = await tx
     .select({ id: spamTags.id })

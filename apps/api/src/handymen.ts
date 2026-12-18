@@ -36,6 +36,7 @@ import {
   findPartyByAddress,
   inviteLogin,
   loadPrincipal,
+  lockStaff,
   parseEmail,
   parsePhone,
   replaceIdentifier,
@@ -217,7 +218,7 @@ async function freshInvitation(
   now: Date,
 ): Promise<MadeInvitation> {
   const actor = partyActor(by.partyId);
-  await revokeLoginsOf(scope, { partyId, by: actor, linked: false }, now);
+  await revokeLoginsOf(scope, { partyId, by: actor, linked: false, purpose: 'ordinary' }, now);
   const { loginId, token, expiresAt } = await inviteLogin(
     scope,
     { partyId, provider: 'clerk', by: actor },
@@ -365,7 +366,11 @@ export async function editHandyman(
         })
       : null;
     if (phone.changed || email?.changed)
-      await revokeLoginsOf(scope, { partyId, by, linked: false }, deps.now?.() ?? new Date());
+      await revokeLoginsOf(
+        scope,
+        { partyId, by, linked: false, purpose: 'ordinary' },
+        deps.now?.() ?? new Date(),
+      );
     await writeProfile(scope, partyId, checked, by);
   });
   return { partyId, invitation: null };
@@ -424,12 +429,15 @@ export async function setHandymanActive(
   const now = deps.now?.() ?? new Date();
   const by = partyActor(principal.partyId);
   return withBusiness(db, principal, async (scope) => {
+    // Whether he is still someone's last way in is read and acted on under the staff lock.
+    await lockStaff(scope);
     if (!(await handymanStanding(scope, partyId))) throw new HandymanNotFoundError();
     if (active) await assignRole(scope, { partyId, role: HANDYMAN, by });
     else {
       await revokeRole(scope, { partyId, role: HANDYMAN, by });
       const left = await loadPrincipal(scope, partyId);
-      if (!left?.roles.length) await revokeLoginsOf(scope, { partyId, by, linked: true }, now);
+      if (!left?.roles.length)
+        await revokeLoginsOf(scope, { partyId, by, linked: true, purpose: 'keep-staff-invitations' }, now);
     }
     return { partyId, active, liveJobs: await liveJobsOf(scope, partyId) };
   });

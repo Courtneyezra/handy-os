@@ -23,6 +23,10 @@
 export const ROLES = ['owner', 'admin', 'operator', 'contractor', 'customer', 'landlord', 'tenant'] as const;
 export type Role = (typeof ROLES)[number];
 
+/** The roles the founder's staff screen may give: the people who run the business. Handymen, landlords and tenants come in by their own flows. */
+export const STAFF_ROLES = ['owner', 'admin', 'operator'] as const satisfies readonly Role[];
+export type StaffRole = (typeof STAFF_ROLES)[number];
+
 export const CAPABILITIES = [
   /** Change the business record itself: legal entity, VAT status, sender identities. */
   'business.manage',

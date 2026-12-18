@@ -5,6 +5,7 @@ import {
   BOOKING_CONFIRMATION_TEMPLATE,
   BOOKING_REMINDER_TEMPLATE,
   HANDYMAN_INVITATION_TEMPLATE,
+  STAFF_INVITATION_WORDS,
   HOME_VISIT_BOOKED_WORDS,
   HOME_VISIT_LATE_NO_FIT_WORDS,
   HOME_VISIT_LATE_WORDS,
@@ -261,6 +262,10 @@ export const APPROVED_SMS_TEMPLATES = {
   handyman_invitation: {
     sender: 'system.handyman_invitation',
     matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[HANDYMAN_INVITATION_TEMPLATE]!.body, body),
+  },
+  staff_invitation: {
+    sender: 'system.staff_invitation',
+    matches: (body: string) => renderedFrom(STAFF_INVITATION_WORDS, body),
   },
   landlord_invitation: {
     sender: 'system.landlord_invitation',

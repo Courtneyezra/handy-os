@@ -125,6 +125,9 @@ export function FounderSettings() {
           about="What the business runs on today. A change shows what it would do before it goes live."
         />
       </div>
+      <p>
+        <Link href="/founder/staff">Staff and roles</Link>
+      </p>
       {view.data.groups.map((group) => (
         <section key={group.id} aria-label={group.title} className="fp-group">
           <h2>{group.title}</h2>

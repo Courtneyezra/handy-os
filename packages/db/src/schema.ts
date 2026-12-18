@@ -106,6 +106,7 @@ import {
   NIGHT_VISIT_STATUSES,
   LANDLORD_KINDS,
   LOGIN_PROVIDERS,
+  STAFF_ROLES,
   MASKED_SESSION_CLOSE_REASONS,
   MASKED_SESSION_STATES,
   MATERIAL_SOURCES,
@@ -345,8 +346,9 @@ export const roleAssignments = pgTable(
  *
  * A row exists only because someone with the authority invited or linked that person; signing up at
  * the provider creates nothing. An invitation is a row with no subject yet, and it is claimed once,
- * by the login the provider says accepted it. The row carries no role: a linked login with no role
- * assignment may do nothing.
+ * by the login the provider says accepted it. A role is never the row's own: a linked login with no
+ * role assignment may do nothing. An invitation to staff names the role it will assign when it is
+ * claimed (`invite_role`); nothing is held before then.
  */
 export const loginIdentities = pgTable(
   'login_identities',
@@ -367,6 +369,10 @@ export const loginIdentities = pgTable(
      * linked directly, and for an invitation claimed only through the provider's own invitation.
      */
     inviteTokenHash: text('invite_token_hash'),
+    /** The staff role claiming this invitation gives the person; null for an invitation that gives none. */
+    inviteRole: text('invite_role', { enum: STAFF_ROLES }),
+    /** With a staff role issued to someone with no login: a digest of the one email address or phone number it was sent to, never the address. The first login must have verified it. Cleared when the invitation is claimed or withdrawn. */
+    inviteContact: text('invite_contact'),
     linkedAt: at('linked_at'),
     revokedBy: text('revoked_by'),
     revokedAt: at('revoked_at'),
@@ -380,6 +386,10 @@ export const loginIdentities = pgTable(
       .where(sql`${t.revokedAt} is null`),
     uniqueIndex('login_identities_invite_token_key').on(t.businessId, t.inviteTokenHash),
     oneOf('login_identities_provider_check', t.provider, LOGIN_PROVIDERS),
+    check(
+      'login_identities_invite_role_check',
+      sql`${t.inviteRole} is null or ${t.inviteRole} in ('owner', 'admin', 'operator')`,
+    ),
     isActor('login_identities_invited_by_check', t.invitedBy),
     isActor('login_identities_revoked_by_check', t.revokedBy),
     check('login_identities_linked_check', sql`(${t.subject} is null) = (${t.linkedAt} is null)`),

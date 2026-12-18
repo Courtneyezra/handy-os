@@ -170,6 +170,13 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'transactional',
   },
+  /** A staff member's sign-in invitation, sent when the founder or an admin invites them. */
+  'system.staff_invitation': {
+    what: "a staff member's link to sign in and hold their role, sent when an owner or admin invites them",
+    actor: { is: 'system', name: 'staff_invitation' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
   /** A landlord's sign-in invitation to their own page, sent when Ben invites them. */
   'system.landlord_invitation': {
     what: "a landlord's link to sign in to their homes page, sent when Ben invites them",

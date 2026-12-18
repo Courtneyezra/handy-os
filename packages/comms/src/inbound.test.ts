@@ -21,6 +21,7 @@ import {
 } from '@handy-os/db/testing';
 import { deskEmailFor } from './conversations';
 import { sendMessage } from './gate';
+import { sendStaffInvitation } from './staff-invitation';
 import { inboundDocumentIds, inboundUnopened, MAX_CUSTOMER_MEDIA_BYTES } from './inbound-media';
 import { recordClassifiedOptOut } from './classified-opt-out';
 import { parseMailbox } from './prefilter';
@@ -1200,6 +1201,57 @@ describe('an inbound email', () => {
       inReplyTo: received.messageId,
       references: ['<earlier@mail.example.invalid>', received.messageId],
     });
+  });
+
+  it('a staff invitation to an address typed for it is a standalone letter, off the customer thread', async () => {
+    const received = email({
+      from: 'Karen Doyle <karen.doyle@example.invalid>',
+      messageId: '<kd-thread@mail.example.invalid>',
+    });
+    const result = await take(received);
+    if (result.outcome !== 'recorded') throw new Error('expected the customer mail to be recorded');
+    const invitation = {
+      partyId: result.partyId,
+      loginId: randomUUID(),
+      token: 'T'.repeat(44),
+    };
+    const deps = { providers, now, publicSiteOrigin: 'https://app.handy-os.example.invalid' };
+    const typed = 'karen.new@example.invalid';
+    expect(
+      await sendStaffInvitation(
+        t.db,
+        seeded.first,
+        { ...invitation, to: { kind: 'email', value: typed } },
+        deps,
+      ),
+    ).toBe(true);
+    expect(providers.email.sent.at(-1)).toMatchObject({ to: typed, inReplyTo: null, references: [] });
+    expect(
+      await t.admin(`select value from party_identifiers where party_id = $1 order by value`, [
+        result.partyId,
+      ]),
+    ).toEqual([{ value: 'karen.doyle@example.invalid' }]);
+
+    // An address not on the record and not marked as typed for the invitation (a saved fallback that has
+    // gone) is refused, not sent.
+    const before = providers.email.sent.length;
+    const gone = await sendMessage(
+      t.db,
+      seeded.first,
+      {
+        sender: 'system.staff_invitation',
+        approver: systemActor('staff_invitation'),
+        toPartyId: result.partyId,
+        toAddress: 'gone.contact@example.invalid',
+        channel: 'email',
+        subject: 'Your invitation',
+        body: 'x',
+        idempotencyKey: `test:${randomUUID()}`,
+      },
+      deps,
+    );
+    expect(gone.outcome).not.toBe('sent');
+    expect(providers.email.sent.length).toBe(before);
   });
 
   it('is taken in once: a replay, or the provider retrying, records nothing more', async () => {

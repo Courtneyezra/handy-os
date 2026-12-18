@@ -6,11 +6,13 @@ import {
   type Actor,
   type HandymanLoginState,
   type LoginProvider,
+  type StaffRole,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lte, ne, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { assignRole } from './roles';
 
-const { loginIdentities, parties } = schema;
+const { loginIdentities, parties, roleAssignments } = schema;
 
 /** How long an invitation can be claimed for, unless the inviter says otherwise. */
 export const INVITE_LIFETIME_DAYS = 7;
@@ -39,6 +41,13 @@ export function businessOfInvitationToken(token: unknown): string | null {
   const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   return isUuid(id) ? id : null;
 }
+
+/**
+ * What an invitation keeps of the contact it was sent to: a digest bound to the business and the
+ * invitation, so the address itself is not held in login history and a claim can still be checked.
+ */
+export const contactDigest = (businessId: string, loginId: string, contact: string): string =>
+  createHash('sha256').update(`${businessId}:${loginId}:${contact.trim().toLowerCase()}`).digest('hex');
 
 /** What is kept of a link's token: its hash, never the token. */
 export const hashLinkToken = (token: string): string => createHash('sha256').update(token).digest('hex');
@@ -82,6 +91,10 @@ export interface LoginInvitation {
   by: Actor;
   /** When the invitation stops being claimable; seven days from now when not given. */
   expiresAt?: Date;
+  /** The staff role claiming the invitation gives the person. Nothing is given before it is claimed. */
+  role?: StaffRole;
+  /** With a role: the one email address or phone number (stored form) the invitation was sent to. */
+  contact?: string;
 }
 
 /**
@@ -91,7 +104,8 @@ export interface LoginInvitation {
  * invited person signs up (`claimLogin`), or the token it returns goes out as a link to their phone
  * and is presented when they sign in with it (`claimInvitation`).
  *
- * It grants nothing by itself: what the person may do once signed in is their role assignments.
+ * It grants nothing by itself: what the person may do once signed in is their role assignments. A
+ * staff invitation (`role`) assigns that role when it is claimed, and only then.
  */
 export async function inviteLogin(
   scope: BusinessScope,
@@ -114,6 +128,10 @@ export async function inviteLogin(
     invitedAt: now,
     inviteExpiresAt: expiresAt,
     inviteTokenHash: hashLinkToken(token),
+    ...(invitation.role ? { inviteRole: invitation.role } : {}),
+    ...(invitation.contact
+      ? { inviteContact: contactDigest(scope.businessId, loginId, invitation.contact) }
+      : {}),
   });
   await appendEvent(scope, {
     type: 'login.invited',
@@ -126,6 +144,65 @@ export async function inviteLogin(
   return { loginId, expiresAt, token };
 }
 
+/**
+ * Take the business's staff lock for the rest of the transaction. Issuing, claiming and revoking a
+ * staff grant, and the last-owner rule, all read and write what another could change at once.
+ */
+export async function lockStaff(scope: BusinessScope): Promise<void> {
+  await scope.tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'staff:' + scope.businessId}))`);
+}
+
+const STAFF_ROLE_VALUES: StaffRole[] = ['owner', 'admin', 'operator'];
+
+/**
+ * Whether a login may take an invitation. A staff invitation is taken by the login the person
+ * already signs in with, or, when they have none, by one whose provider verified the contact the
+ * invitation was sent to. An ordinary invitation (a handyman's, a landlord's) never restores
+ * sign-in to someone who holds a staff role: that takes a staff invitation.
+ */
+async function mayClaim(
+  scope: BusinessScope,
+  invitation: { id: string; partyId: string; role: string | null; contact: string | null },
+  claim: { provider: LoginProvider; subject: string; verifiedContacts?: readonly string[] | undefined },
+): Promise<boolean> {
+  if (invitation.role) {
+    // What proves the claimant was fixed when the invitation was issued: no contact means it went to
+    // someone who already signed in, so only that login takes it; a contact means it went to someone
+    // who had no login, so only a login that verified that contact does, however they sign in since.
+    if (invitation.contact === null) {
+      const linked = await scope.tx
+        .select({ provider: loginIdentities.provider, subject: loginIdentities.subject })
+        .from(loginIdentities)
+        .where(
+          and(
+            eq(loginIdentities.businessId, scope.businessId),
+            eq(loginIdentities.partyId, invitation.partyId),
+            isNull(loginIdentities.revokedAt),
+            isNotNull(loginIdentities.linkedAt),
+          ),
+        );
+      return linked.some((login) => login.provider === claim.provider && login.subject === claim.subject);
+    }
+    const verified = new Set((claim.verifiedContacts ?? []).map((c) => c.trim().toLowerCase()));
+    return [...verified].some(
+      (contact) => contactDigest(scope.businessId, invitation.id, contact) === invitation.contact,
+    );
+  }
+  const holds = await scope.tx
+    .select({ id: roleAssignments.id })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.businessId, scope.businessId),
+        eq(roleAssignments.partyId, invitation.partyId),
+        isNull(roleAssignments.revokedAt),
+        inArray(roleAssignments.role, STAFF_ROLE_VALUES),
+      ),
+    );
+  // Staff access comes back only through a staff invitation, never through a handyman's or landlord's link.
+  return holds.length === 0;
+}
+
 export interface LoginClaim {
   loginId: string;
   provider: LoginProvider;
@@ -133,6 +210,12 @@ export interface LoginClaim {
   subject: string;
   /** Who is recording the claim (the provider's webhook). */
   by: Actor;
+  /**
+   * The email addresses and phone numbers the provider has verified for this login. A staff
+   * invitation to a person with no login yet is claimed only by a login that verified the contact
+   * it was sent to.
+   */
+  verifiedContacts?: readonly string[];
 }
 
 /**
@@ -155,6 +238,27 @@ export async function claimLogin(
   checkSubject(claim.subject);
   if (!isUuid(claim.loginId)) return 'refused';
 
+  // Staff grants are issued, claimed and revoked one at a time per business.
+  await lockStaff(scope);
+  const [pending] = await scope.tx
+    .select({
+      id: loginIdentities.id,
+      partyId: loginIdentities.partyId,
+      role: loginIdentities.inviteRole,
+      contact: loginIdentities.inviteContact,
+      subject: loginIdentities.subject,
+    })
+    .from(loginIdentities)
+    .where(
+      and(
+        eq(loginIdentities.businessId, scope.businessId),
+        eq(loginIdentities.id, claim.loginId),
+        isNull(loginIdentities.revokedAt),
+      ),
+    );
+  if (pending && pending.subject !== claim.subject && !(await mayClaim(scope, pending, claim)))
+    return 'refused';
+
   const [held] = await scope.tx
     .select({ id: loginIdentities.id, partyId: loginIdentities.partyId })
     .from(loginIdentities)
@@ -162,7 +266,7 @@ export async function claimLogin(
   if (held) {
     if (held.id === claim.loginId) return 'already_linked';
     const [invitation] = await scope.tx
-      .select({ id: loginIdentities.id })
+      .select({ id: loginIdentities.id, role: loginIdentities.inviteRole })
       .from(loginIdentities)
       .where(
         and(
@@ -176,13 +280,17 @@ export async function claimLogin(
         ),
       );
     if (!invitation) return 'refused';
-    await revokeLogin(scope, { loginId: invitation.id, by: claim.by }, now);
+    // The role follows only an invitation this claim has just spent: a withdrawn one gives nothing.
+    const spent = await revokeLogin(scope, { loginId: invitation.id, by: claim.by }, now);
+    if (!spent.revoked) return 'refused';
+    if (invitation.role)
+      await assignRole(scope, { partyId: held.partyId, role: invitation.role, by: claim.by });
     return 'already_linked';
   }
 
   const [row] = await scope.tx
     .update(loginIdentities)
-    .set({ subject: claim.subject, linkedAt: now })
+    .set({ subject: claim.subject, linkedAt: now, inviteContact: null })
     .where(
       and(
         eq(loginIdentities.businessId, scope.businessId),
@@ -193,7 +301,7 @@ export async function claimLogin(
         gt(loginIdentities.inviteExpiresAt, now),
       ),
     )
-    .returning({ partyId: loginIdentities.partyId });
+    .returning({ partyId: loginIdentities.partyId, role: loginIdentities.inviteRole });
   if (!row) return 'refused';
   await appendEvent(scope, {
     type: 'login.linked',
@@ -203,6 +311,7 @@ export async function claimLogin(
     idempotencyKey: `login.linked:${claim.loginId}`,
     partyId: row.partyId,
   });
+  if (row.role) await assignRole(scope, { partyId: row.partyId, role: row.role, by: claim.by });
   return 'linked';
 }
 
@@ -213,6 +322,8 @@ export interface InvitationClaim {
   /** The provider's id for the login that signed in with the link. */
   subject: string;
   by: Actor;
+  /** As `LoginClaim.verifiedContacts`. */
+  verifiedContacts?: readonly string[];
 }
 
 /**
@@ -240,7 +351,13 @@ export async function claimInvitation(
   if (!row) return 'refused';
   return claimLogin(
     scope,
-    { loginId: row.id, provider: claim.provider, subject: claim.subject, by: claim.by },
+    {
+      loginId: row.id,
+      provider: claim.provider,
+      subject: claim.subject,
+      by: claim.by,
+      ...(claim.verifiedContacts ? { verifiedContacts: claim.verifiedContacts } : {}),
+    },
     now,
   );
 }
@@ -311,7 +428,7 @@ export async function revokeLogin(
   if (!isUuid(change.loginId)) return { revoked: false };
   const [row] = await scope.tx
     .update(loginIdentities)
-    .set({ revokedAt: now, revokedBy: change.by })
+    .set({ revokedAt: now, revokedBy: change.by, inviteContact: null })
     .where(
       and(
         eq(loginIdentities.businessId, scope.businessId),
@@ -333,12 +450,91 @@ export async function revokeLogin(
 }
 
 /**
+ * What `inviteContact` holds once an expired invitation's verifier is dropped. It matches no digest,
+ * so a claim that still arrives (on a clock read before the lock) is refused, never read as an
+ * invitation that asked for no proof.
+ */
+export const PROOF_DISCARDED = 'discarded';
+
+/** How long past its end an invitation waits before its proof goes, so a claim on a slightly slow clock still meets it. */
+const PROOF_GRACE_MS = 60 * 60 * 1000;
+
+/**
+ * Drop the contact verifier (leaving a marker that fails every claim) of every unclaimed invitation whose window ended: nothing can claim it
+ * any more. The invitation stays as it was (not withdrawn, so it still reads as expired), and each
+ * row is changed only while it is still unclaimed, under the staff lock a claim also takes.
+ * Answers how many.
+ */
+export async function discardExpiredInvitationProofs(
+  scope: BusinessScope,
+  by: Actor,
+  now: Date,
+  limit = 200,
+): Promise<number> {
+  await lockStaff(scope);
+  const cutoff = new Date(now.getTime() - PROOF_GRACE_MS);
+  const stale = await scope.tx
+    .select({ id: loginIdentities.id })
+    .from(loginIdentities)
+    .where(
+      and(
+        eq(loginIdentities.businessId, scope.businessId),
+        isNotNull(loginIdentities.inviteContact),
+        ne(loginIdentities.inviteContact, PROOF_DISCARDED),
+        isNull(loginIdentities.subject),
+        isNull(loginIdentities.revokedAt),
+        lte(loginIdentities.inviteExpiresAt, cutoff),
+      ),
+    )
+    .orderBy(loginIdentities.id)
+    .limit(limit);
+  let cleared = 0;
+  for (const { id } of stale) {
+    const [row] = await scope.tx
+      .update(loginIdentities)
+      .set({ inviteContact: PROOF_DISCARDED })
+      .where(
+        and(
+          eq(loginIdentities.businessId, scope.businessId),
+          eq(loginIdentities.id, id),
+          isNotNull(loginIdentities.inviteContact),
+          ne(loginIdentities.inviteContact, PROOF_DISCARDED),
+          isNull(loginIdentities.subject),
+          isNull(loginIdentities.revokedAt),
+          lte(loginIdentities.inviteExpiresAt, cutoff),
+        ),
+      )
+      .returning({ partyId: loginIdentities.partyId, provider: loginIdentities.provider });
+    if (!row) continue;
+    await appendEvent(scope, {
+      type: 'login.proof_discarded',
+      actor: by,
+      subjectId: id,
+      payload: { partyId: row.partyId, provider: row.provider },
+      idempotencyKey: `login.proof_discarded:${id}`,
+      partyId: row.partyId,
+    });
+    cleared += 1;
+  }
+  return cleared;
+}
+
+/**
  * Withdraw a person's logins: every invitation not yet accepted, and with `linked` every login they
  * sign in with too. Each is `revokeLogin`, so each is its own event. Answers how many went.
  */
 export async function revokeLoginsOf(
   scope: BusinessScope,
-  change: { partyId: string; by: Actor; linked: boolean },
+  change: {
+    partyId: string;
+    by: Actor;
+    linked: boolean;
+    /**
+     * Which unclaimed invitations go: `staff` ones (they carry a role), `ordinary` ones (a
+     * handyman's, a landlord's), `keep-staff-invitations` (everything but those), or all when absent. A resend withdraws only its own kind.
+     */
+    purpose?: 'staff' | 'ordinary' | 'keep-staff-invitations';
+  },
   now: Date = new Date(),
 ): Promise<number> {
   if (!isUuid(change.partyId)) return 0;
@@ -351,6 +547,11 @@ export async function revokeLoginsOf(
         eq(loginIdentities.partyId, change.partyId),
         isNull(loginIdentities.revokedAt),
         ...(change.linked ? [] : [isNull(loginIdentities.subject)]),
+        ...(change.purpose === 'staff' ? [isNotNull(loginIdentities.inviteRole)] : []),
+        ...(change.purpose === 'ordinary' ? [isNull(loginIdentities.inviteRole)] : []),
+        ...(change.purpose === 'keep-staff-invitations'
+          ? [or(isNotNull(loginIdentities.subject), isNull(loginIdentities.inviteRole))!]
+          : []),
       ),
     )
     .orderBy(loginIdentities.id);
