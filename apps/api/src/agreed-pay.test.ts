@@ -727,9 +727,23 @@ const paidCheckout = async (
     legacyEvent?: boolean;
     /** The checkout kept no route choice of its own (opened before each did). */
     noOwnEvent?: boolean;
+    /** Opened and given its key_collection choice before it was paid, as checkout does, with a real invoice behind the payment. */
+    opening?: { abandonedFirst: boolean };
   } = {},
 ) => {
   const id = randomUUID();
+  let invoiceId = randomUUID();
+  if (options.opening) {
+    invoiceId = (
+      await first((scope) =>
+        issueInvoice(scope, { jobId, lines: REPAIR_LINES, paymentOption: 'deposit_then_balance', by: BY }),
+      )
+    ).invoiceId;
+    await opened(id, jobId, versionId);
+    // A checkout the customer left opened after this one chose the option; the paid one never did.
+    if (options.opening.abandonedFirst) await opened(randomUUID(), jobId, versionId);
+    await optionsChosen(versionId, jobId, 'key_collection');
+  }
   // The payment and invoice are not what is under test: the checkout row says what was paid for.
   await client.exec(`SET session_replication_role = replica`);
   await client.query(
@@ -740,7 +754,7 @@ const paidCheckout = async (
       seeded.first.businessId,
       jobId,
       versionId,
-      randomUUID(),
+      invoiceId,
       randomUUID(),
       NOW,
       options.gift
@@ -966,13 +980,13 @@ const opened = (checkoutId: string, jobId: string, versionId: string) =>
     }),
   );
 
-const optionsChosen = (versionId: string, jobId: string) =>
+const optionsChosen = (versionId: string, jobId: string, option: ServiceOption = 'photo_report') =>
   first((scope) =>
     appendEvent(scope, {
       type: 'quote.service_options_chosen',
       actor: BY,
       subjectId: versionId,
-      payload: { quoteId: randomUUID(), versionNo: 1, options: ['photo_report'], optionsPence: 1_000 },
+      payload: { quoteId: randomUUID(), versionNo: 1, options: [option], optionsPence: 1_000 },
       idempotencyKey: `quote.service_options_chosen:${versionId}`,
       jobId,
     }),
@@ -1121,13 +1135,14 @@ describe('accepted extra work on a paid job (HAO-1274: the paid checkout binds i
     await first((scope) => backfillAgreedPay(scope, NOW));
   });
 
-  it('replays extra work without an option that was only bought later, on another version', async () => {
-    const totalAfterCatchUp = async (laterPurchase: boolean, paidOwnsOption = false) => {
+  it('replays accepted extra work with the option the checkout paid for, and without one it never bought', async () => {
+    const run = async (paidByCheckout: boolean, boughtLater: boolean) => {
       const { jobId, versionId } = await unheldJob();
       await withOptionLine(versionId, 'key_collection', 90);
+      // Paid before the lead is placed: the opening, its option choice and the payment come first.
+      await paidCheckout(jobId, versionId, { opening: { abandonedFirst: !paidByCheckout } });
       await take(jobId, joel());
-      // An older build accepts the extra work while he holds the job and writes no row for it.
-      const lead = async (releasedAt: string | null) => {
+      const heldAgain = async (releasedAt: string | null) => {
         await client.exec('ALTER TABLE assignments DISABLE TRIGGER require_event');
         await client.query(
           `update assignments set released_at = $2::timestamptz, released_reason = case when $2::timestamptz is null then null else 'reassigned' end where job_id = $1 and role = 'lead'`,
@@ -1135,62 +1150,70 @@ describe('accepted extra work on a paid job (HAO-1274: the paid checkout binds i
         );
         await client.exec('ALTER TABLE assignments ENABLE TRIGGER require_event');
       };
-      const offered = await approveOrEditQuote(db, seeded.first, {
-        versionId,
-        byPartyId: joel(),
-        kind: 'extra_work',
-        edit: {
-          lines: [
-            {
-              lineKey: 'extra-1',
-              add: { title: 'Board over the hole', category: 'general_fixing', minutes: 30 },
-            },
-          ],
-        },
-      });
-      const extra = offered.versionId;
-      await lead('2026-10-12T10:00:30Z');
-      await acceptOfferedQuote(db, seeded.first, {
-        versionId: extra,
-        byPartyId: seeded.first.parties.customer,
-      });
-      await lead(null);
-      const paidId = await paidCheckout(jobId, versionId);
-      await opened(paidId, jobId, versionId);
-      if (!paidOwnsOption) await opened(randomUUID(), jobId, versionId);
-      await optionsChosen(versionId, jobId);
-      if (laterPurchase) {
-        // The customer later buys the option the extra work copied, on a version after it.
-        const elsewhere = randomUUID();
+      // An older build accepts each piece of extra work and writes no row for it.
+      const extra = async (baseVersionId: string, lineKey: string) => {
+        const offered = await approveOrEditQuote(db, seeded.first, {
+          versionId: baseVersionId,
+          byPartyId: joel(),
+          kind: 'extra_work',
+          edit: {
+            lines: [{ lineKey, add: { title: `Work ${lineKey}`, category: 'general_fixing', minutes: 30 } }],
+          },
+        });
+        await heldAgain('2026-10-12T10:00:30Z');
+        await acceptOfferedQuote(db, seeded.first, {
+          versionId: offered.versionId,
+          byPartyId: seeded.first.parties.customer,
+        });
+        await heldAgain(null);
+        return offered.versionId;
+      };
+      const b = await extra(versionId, 'extra-b');
+      const c = await extra(b, 'extra-c');
+      if (boughtLater)
         await first((scope) =>
           appendEvent(scope, {
             type: 'quote.service_options_chosen',
             actor: BY,
-            subjectId: elsewhere,
+            subjectId: c,
             payload: {
               quoteId: randomUUID(),
               versionNo: 3,
               options: ['key_collection'],
               optionsPence: 1_000,
             },
-            idempotencyKey: `quote.service_options_chosen:${elsewhere}:key_collection`,
+            idempotencyKey: `quote.service_options_chosen:${c}:key_collection`,
             jobId,
           }),
         );
-      }
       await first((scope) => backfillAgreedPay(scope, NOW));
-      const change = await first((scope) =>
-        recordedPayChange(scope, { jobId, contractorPartyId: joel(), subjectId: extra }),
-      );
-      return { change, total: (await first((scope) => liveAgreedPayOf(scope, jobId)))!.totalPence };
+      const changeOf = (subjectId: string) =>
+        first((scope) => recordedPayChange(scope, { jobId, contractorPartyId: joel(), subjectId }));
+      return {
+        changeB: await changeOf(b),
+        changeC: await changeOf(c),
+        purchase: await changeOf(optionPurchaseCause(c, ['key_collection'])),
+        total: (await first((scope) => liveAgreedPayOf(scope, jobId)))!.totalPence,
+      };
     };
-    const without = await totalAfterCatchUp(false);
-    expect(await totalAfterCatchUp(true)).toEqual(without);
-    const abandoned = await totalAfterCatchUp(false);
-    const paidFor = await totalAfterCatchUp(false, true);
-    // What the checkout was paid for stays in the agreement when the same option is sold again later.
-    expect(paidFor.total).toBeGreaterThan(abandoned.total);
-    expect(await totalAfterCatchUp(true, true)).toEqual(paidFor);
+    // Paid for by the checkout: B and C each add one 30-minute job, and the option stays in the pay (17,100p),
+    // sold again on C or not; the second sale changes nothing.
+    expect(await run(true, false)).toEqual({ changeB: 2_300, changeC: 2_300, purchase: null, total: 17_100 });
+    expect(await run(true, true)).toEqual({ changeB: 2_300, changeC: 2_300, purchase: 0, total: 17_100 });
+    // Only copied into B from an abandoned checkout: B is without it (2,200p), and only a real purchase on C
+    // brings it in, as its own 3,800p change.
+    expect(await run(false, false)).toEqual({
+      changeB: 2_200,
+      changeC: 2_300,
+      purchase: null,
+      total: 13_300,
+    });
+    expect(await run(false, true)).toEqual({
+      changeB: 2_200,
+      changeC: 2_300,
+      purchase: 3_800,
+      total: 17_100,
+    });
   });
 
   it('keeps the checkout’s own route band when the extra work is agreed', async () => {
