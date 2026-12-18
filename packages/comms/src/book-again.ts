@@ -94,6 +94,19 @@ export async function bookAgainSource(
 }
 
 /**
+ * The one number a repeat's replies and quote link go to: the verified one it was started from. Any
+ * other address of the customer, an email typed on a form included, is never sent a repeat's private
+ * link. Null for a job that is not a repeat.
+ */
+export async function repeatContactOf(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [job] = await scope.tx
+    .select({ pinned: sql<string | null>`${jobs.scope} ->> 'repeatContact'` })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return job?.pinned ?? null;
+}
+
+/**
  * Open a repeat of `fromJobId` for `partyId`. One at a time for a customer: the party's row is locked
  * before the open repeat is looked for, so two taps at once make one job.
  */
@@ -131,7 +144,7 @@ export async function startBookAgain(
   const { jobId } = await openEnquiryJob(scope, { customerPartyId: input.partyId, by, repeatJobId: from.id });
   const [started] = await scope.tx
     .update(jobs)
-    .set({ scope: { repeatJobId: from.id, [STARTED_AT_DESK]: true } })
+    .set({ scope: { repeatJobId: from.id, repeatContact: contact.value, [STARTED_AT_DESK]: true } })
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .returning({ scopeVersion: jobs.scopeVersion });
   await appendEvent(scope, {

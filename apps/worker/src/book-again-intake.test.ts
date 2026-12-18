@@ -11,7 +11,7 @@ import {
   routerReading,
   scopingReading,
 } from '@handy-os/agents/testing';
-import { startBookAgain } from '@handy-os/comms';
+import { customerInputSequence, sendMessage, startBookAgain } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -21,10 +21,10 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openCaseFilesOf } from '@handy-os/desk';
-import { keepJobInPortal } from '@handy-os/identity';
+import { openCaseFilesOf, openEnquiryJob } from '@handy-os/desk';
+import { addIdentifier, keepJobInPortal } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
-import { workDeskQueue } from './desk-worker';
+import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
 
 const NOW = new Date('2026-10-06T12:00:00Z');
 let t: TestDatabase;
@@ -35,38 +35,67 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
-it('puts the tap’s words on the repeat job it opened even when the router would call them a new enquiry, and opens no second job', async () => {
+async function endJob(jobId: string, from: string) {
+  await withBusiness(t.db, business, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'cancelled' })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: systemActor('test'),
+      subjectId: jobId,
+      payload: { from: from as never, to: 'cancelled' },
+      idempotencyKey: `test:job.stage_changed:${jobId}:cancelled`,
+      jobId,
+    });
+  });
+}
+
+async function tapOnFinishedJob(note: string) {
+  // An earlier case's repeat is over, so this tap opens its own.
+  const open = await t.admin(
+    "select id, stage from jobs where scope ? 'repeatJobId' and stage not in ('cancelled','closed','done') and customer_party_id = $1",
+    [business.parties.customer],
+  );
+  for (const job of open) await endJob(job.id as string, job.stage as string);
   // The seed's job is paid; finishing it makes it one a homeowner can book again.
   const source = { id: business.jobId, customer_party_id: business.parties.customer };
   const started = await withBusiness(t.db, business, async (scope) => {
     const by = systemActor('test');
-    await scope.tx
-      .update(schema.jobs)
-      .set({ stage: 'done' })
+    const [job] = await scope.tx
+      .select({ stage: schema.jobs.stage })
+      .from(schema.jobs)
       .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, source.id)));
-    await appendEvent(scope, {
-      type: 'job.stage_changed',
-      actor: by,
-      subjectId: source.id,
-      payload: { from: 'scoping', to: 'done' },
-      idempotencyKey: `test:job.stage_changed:${source.id}:done`,
-      jobId: source.id,
-    });
+    if (job!.stage !== 'done') {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, source.id)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: by,
+        subjectId: source.id,
+        payload: { from: 'scoping', to: 'done' },
+        idempotencyKey: `test:job.stage_changed:${source.id}:done`,
+        jobId: source.id,
+      });
+    }
     await keepJobInPortal(scope, { jobId: source.id, by, now: NOW, issueLink: false });
     const again = await startBookAgain(scope, {
       partyId: source.customer_party_id,
       fromJobId: source.id,
-      note: 'The same again please',
+      note,
       now: NOW,
     });
     if (again.outcome !== 'started') throw new Error(again.outcome);
     return again;
   });
-  const jobsBefore = await t.admin('select id from jobs where customer_party_id = $1', [
-    source!.customer_party_id,
-  ]);
+  return { source, started };
+}
 
-  const client = new FakeModelClient({
+const routerSaysNewEnquiry = () =>
+  new FakeModelClient({
     // A router that never recognises the case: the words are attributed to the repeat job all the same.
     router: callRepliesRead({}, (call) =>
       call.system !== CASE_ROUTER_SYSTEM
@@ -82,20 +111,100 @@ it('puts the tap’s words on the repeat job it opened even when the router woul
     specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
     composer: () => composerWrites('Thanks.'),
   });
+
+it('puts the tap’s words on the repeat job it opened even when the router would call them a new enquiry, and opens no second job', async () => {
+  const { source, started } = await tapOnFinishedJob('The same again please');
+  const jobsBefore = await t.admin('select id from jobs where customer_party_id = $1', [
+    source.customer_party_id,
+  ]);
+  const client = routerSaysNewEnquiry();
   await workDeskQueue(t.db, business, {
     providers: createFakeProviders(),
     now: () => NOW,
     quietMs: 0,
     desk: { client },
-    caseRouter: true,
+    ...PRODUCTION_DESK_FLAGS,
   });
 
   expect(
-    await t.admin('select id from jobs where customer_party_id = $1', [source!.customer_party_id]),
+    await t.admin('select id from jobs where customer_party_id = $1', [source.customer_party_id]),
   ).toEqual(jobsBefore);
   const files = await withBusiness(t.db, business, (scope) =>
-    openCaseFilesOf(scope, source!.customer_party_id),
+    openCaseFilesOf(scope, source.customer_party_id),
   );
   const repeat = files.find((file) => file.jobId === started.jobId);
   expect(repeat?.file.turns.some((turn) => turn.body.includes('The same again please'))).toBe(true);
+});
+
+it('consumes a tap whose repeat job ended before it was read: no new job, and its words reach no other open case', async () => {
+  const { source, started } = await tapOnFinishedJob('The same again, please, with the side gate');
+  // Another job of theirs is still open: it is the case a stray form turn could attach to.
+  const other = await withBusiness(t.db, business, (scope) =>
+    openEnquiryJob(scope, { customerPartyId: source.customer_party_id, by: systemActor('test') }),
+  );
+  await endJob(started.jobId, 'scoping');
+  const jobsBefore = await t.admin('select id from jobs where customer_party_id = $1', [
+    source.customer_party_id,
+  ]);
+
+  await workDeskQueue(t.db, business, {
+    providers: createFakeProviders(),
+    now: () => NOW,
+    quietMs: 0,
+    desk: { client: routerSaysNewEnquiry() },
+    ...PRODUCTION_DESK_FLAGS,
+  });
+
+  expect(
+    await t.admin('select id from jobs where customer_party_id = $1', [source.customer_party_id]),
+  ).toEqual(jobsBefore);
+  const files = await withBusiness(t.db, business, (scope) =>
+    openCaseFilesOf(scope, source.customer_party_id),
+  );
+  expect(files.flatMap((file) => file.file.turns).some((turn) => turn.body.includes('side gate'))).toBe(
+    false,
+  );
+  expect(files.find((file) => file.jobId === other.jobId)).toBeUndefined();
+});
+
+it('answers a repeat only at the number it was started from, never a typed email or another number', async () => {
+  const { source, started } = await tapOnFinishedJob('Again, please');
+  const by = systemActor('test');
+  await withBusiness(t.db, business, async (scope) => {
+    await addIdentifier(scope, {
+      partyId: source.customer_party_id,
+      address: { kind: 'email', value: 'typed-on-a-form@example.invalid' },
+      source: 'form',
+      by,
+    });
+  });
+  const providers = createFakeProviders();
+  const send = async (channel: 'whatsapp' | 'email' | undefined, key: string) =>
+    sendMessage(
+      t.db,
+      business,
+      {
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, source.customer_party_id),
+        ),
+        sender: 'agent.desk',
+        approver: 'agent:desk',
+        toPartyId: source.customer_party_id,
+        jobId: started.jobId,
+        ...(channel ? { channel } : {}),
+        body: 'Your new price is ready.',
+        idempotencyKey: `test:repeat-reach:${key}`,
+        runId: `test:repeat-reach:${key}`,
+      },
+      { providers, now: () => NOW },
+    );
+  const email = await send('email', 'email');
+  expect(email.outcome).toBe('refused');
+  expect(providers.email.sent).toEqual([]);
+  const text = await send(undefined, 'default');
+  expect(text.outcome).toBe('sent');
+  const [pinned] = await t.admin("select scope->>'repeatContact' as phone from jobs where id = $1", [
+    started.jobId,
+  ]);
+  expect(providers.messaging.sent.map((m) => m.to)).toEqual([pinned!.phone]);
 });

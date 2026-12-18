@@ -123,6 +123,7 @@ import {
 } from '@handy-os/desk';
 import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
+import { repeatContactOf } from './book-again';
 import { cardIfNotOnWhatsApp, noticeReachedHandyman, recipientOf } from './handyman-whatsapp-card';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
@@ -838,10 +839,11 @@ async function decide(
     });
 
   const addresses = await addressesOfParty(scope, message.toPartyId);
-  const phone = addresses.find(
-    (a) => a.kind === 'phone_e164' && (!message.toPhone || a.value === message.toPhone),
-  );
-  const email = addresses.find((a) => a.kind === 'email');
+  // A Book again's job is spoken of only to the number it was started from, never a typed email or another number.
+  const pinned = addressedJobId ? await repeatContactOf(scope, addressedJobId) : null;
+  const toPhone = pinned ?? message.toPhone;
+  const phone = addresses.find((a) => a.kind === 'phone_e164' && (!toPhone || a.value === toPhone));
+  const email = pinned ? undefined : addresses.find((a) => a.kind === 'email');
   const upgrade =
     phone && message.channel !== 'email' && !message.template
       ? await landlordNoticeOnWhatsApp(scope, message, phone, body, now)

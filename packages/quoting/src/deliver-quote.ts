@@ -85,6 +85,7 @@ import {
   resolveApprovedTemplate,
   type Providers,
   type SendResult,
+  repeatContactOf,
 } from '@handy-os/comms';
 import {
   approvedKnowledge,
@@ -432,8 +433,11 @@ const linkKeys = (versionId: string, slot: number) => {
 };
 
 /** The channel her link starts on, and whether an email address or a possible mobile stands behind it. */
-export async function quoteSendReach(scope: BusinessScope, customerPartyId: string) {
-  const addresses = await addressesOfParty(scope, customerPartyId);
+export async function quoteSendReach(scope: BusinessScope, customerPartyId: string, jobId?: string) {
+  const pinned = jobId ? await repeatContactOf(scope, jobId) : null;
+  const addresses = (await addressesOfParty(scope, customerPartyId)).filter(
+    (a) => !pinned || (a.kind === 'phone_e164' && a.value === pinned),
+  );
   const phone = addresses.find((a) => a.kind === 'phone_e164');
   const email = addresses.some((a) => a.kind === 'email');
   const [wrote] = addresses.length
@@ -952,7 +956,7 @@ async function tryQuoteLink(
       chat: conversation
         ? await recentChat(scope, conversation.conversationId, input.now ?? new Date())
         : { chat: [], greeted: false },
-      reach: await quoteSendReach(scope, job.customerPartyId),
+      reach: await quoteSendReach(scope, job.customerPartyId, input.jobId),
     };
   });
   if (!prepared) return 'not_sendable';

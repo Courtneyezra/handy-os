@@ -638,7 +638,7 @@ export async function sendAvailabilityNotice(
     return {
       customerPartyId,
       body,
-      reach: await quoteSendReach(scope, customerPartyId),
+      reach: await quoteSendReach(scope, customerPartyId, jobId),
       preparedThrough: await customerInputSequence(scope, customerPartyId),
     };
   });

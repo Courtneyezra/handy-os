@@ -62,6 +62,7 @@ import {
   openFileOfUnendedJob,
   deskStartedJobsOf,
   repeatJobIdOf,
+  repeatContactOf,
   turnWords,
   unendedJob,
   liveAssigneeOf,
@@ -986,7 +987,10 @@ async function prepare(
   // What the person had open before this burst lands: what the case router attaches it against.
   const picked = (await scopeReadPending(scope, row.id)) ? await readHeldTurn(scope, row.id) : null;
   // A turn the Book again tap recorded is about the repeat enquiry it opened, whatever else is open.
-  const ownerRead = picked?.attributedJobId ?? (await repeatEnquiryOf(scope, row, from.partyId));
+  const repeat = picked?.attributedJobId ? null : await repeatEnquiryOf(scope, row, from.partyId);
+  // A tap whose job ended before it was read is consumed: it opens nothing and joins no other job.
+  if (repeat?.ended) return skipped('already_handled');
+  const ownerRead = picked?.attributedJobId ?? repeat?.jobId ?? null;
   const ownerHeld = picked?.attributedJobId ? picked.messages.map((m) => m.id) : [];
   const files =
     router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
@@ -1347,12 +1351,12 @@ async function prepare(
     const known = knownName(named?.displayName);
     if (heldParty && known && heldParty.name !== known) heldParty.name = known;
     // The channel is on the party before its turn lands, so the turn opens that channel's window.
-    await reachOf(scope, partyOf(file, from.partyId)!, row.channel, from.value);
+    await reachOf(scope, partyOf(file, from.partyId)!, row.channel, from.value, row.jobId);
     for (const t of burst)
       if (!file.turns.some((x) => x.id === t.id)) land(file, from.partyId, t, media.get(t.id) ?? []);
   } else {
     file = await openFor(scope, { partyId: from.partyId, address: from.value, role, first, media, now });
-    await reachOf(scope, partyOf(file, from.partyId)!, row.channel, from.value);
+    await reachOf(scope, partyOf(file, from.partyId)!, row.channel, from.value, row.jobId);
     for (const t of rest) land(file, from.partyId, t, media.get(t.id) ?? []);
   }
   await syncControl(scope, file, from.partyId, row.conversationId, now);
@@ -1715,8 +1719,8 @@ async function repeatEnquiryOf(
   scope: BusinessScope,
   row: { jobId: string | null; channel: Channel },
   partyId: string,
-): Promise<string | null> {
-  if (!row.jobId || row.channel !== 'form' || !(await unendedJob(scope, row.jobId))) return null;
+): Promise<{ jobId: string; ended: boolean } | null> {
+  if (!row.jobId || row.channel !== 'form') return null;
   const [job] = await scope.tx
     .select({ id: jobs.id })
     .from(jobs)
@@ -1729,7 +1733,7 @@ async function repeatEnquiryOf(
         sql`${jobs.scope} @> ${JSON.stringify({ [STARTED_AT_DESK]: true })}::jsonb`,
       ),
     );
-  return job?.id ?? null;
+  return job ? { jobId: job.id, ended: !(await unendedJob(scope, job.id)) } : null;
 }
 
 /**
@@ -1782,7 +1786,9 @@ async function routeOrHold(
   const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
   // Repeat work belongs to the desk rather than an unrelated live visit: it opens its own enquiry,
   // where ownership is checked. While her desk file is open on a job still going, it is held for Ben.
-  if (await repeatEnquiryOf(scope, row, from.partyId)) return null;
+  const repeat = await repeatEnquiryOf(scope, row, from.partyId);
+  if (repeat?.ended) return { outcome: 'skipped', reason: 'already_handled' };
+  if (repeat) return null;
   if (repeatJobIdOf(row)) {
     if (!standing?.jobId) return null;
     if (await heldForJob(scope, row.id)) return { outcome: 'skipped', reason: 'already_handled' };
@@ -2090,9 +2096,16 @@ function carries(party: Party, kind: Channel, address: string, lastInboundAt: st
  * (ruling 34), so the turn is held for a person. SMS must pass the approved-copy and availability policy at the gate.
  * A number WhatsApp has refused is marked, so the reply is planned by email where they left one.
  */
-async function reachOf(scope: BusinessScope, party: Party, channel: Channel, address: string): Promise<void> {
+async function reachOf(
+  scope: BusinessScope,
+  party: Party,
+  channel: Channel,
+  address: string,
+  jobId: string | null,
+): Promise<void> {
   carries(party, channel, address);
-  if (channel !== 'form') return;
+  // A repeat is answered at the number it was started from alone.
+  if (channel !== 'form' || (jobId && (await repeatContactOf(scope, jobId)))) return;
   for (const held of await addressesOfParty(scope, party.personId)) {
     if (held.kind === 'email') carries(party, 'email', held.value);
     if (held.kind !== 'phone_e164') continue;
