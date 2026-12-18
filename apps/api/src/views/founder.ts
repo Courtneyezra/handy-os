@@ -405,13 +405,12 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
     // A turn whose link was removed before the touch leaves it with no job; only a touch that came
     // before every recorded link falls back to the earliest one.
     if (latestPerTurn.size) return standing?.jobId ?? null;
-    // Evidence made once the job was fully paid is no part of its touches: a chat first tied to it then
-    // takes no earlier card or take-over with it.
-    const beforePayment = (row: { jobId: string | null; at: Date }) => {
-      const settled = row.jobId ? cutoff.get(row.jobId) : undefined;
-      return !!settled && row.at.getTime() < settled.getTime();
-    };
-    return turned.find(beforePayment)?.jobId ?? history?.find(beforePayment)?.jobId ?? null;
+    // The job the chat's earliest evidence points to, whether or not it was paid this week; that job
+    // keeps the touch only if the evidence predates its own final payment. A chat first tied to a job once
+    // it was paid takes no earlier card with it, and no other job is searched for instead.
+    const first = turned.find((row) => row.jobId) ?? history?.[0];
+    const settled = first ? cutoff.get(first.jobId!) : undefined;
+    return first && settled && first.at.getTime() < settled.getTime() ? first.jobId : null;
   };
 
   const record = await scope.tx

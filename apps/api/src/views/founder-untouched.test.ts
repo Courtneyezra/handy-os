@@ -94,7 +94,12 @@ async function job(
   // The desk attributes a turn after it arrives, and the test may say how long after.
   if (options.attributedAt !== undefined) vi.setSystemTime(startPlus(options.attributedAt));
   await withBusiness(t.db, seeded.first, async (scope) => {
-    await attributeTurnToJob(scope, { turnId: arrived.turnId, jobId: quote.jobId, by: TEST });
+    await attributeTurnToJob(scope, {
+      turnId: arrived.turnId,
+      jobId: quote.jobId,
+      by: TEST,
+      selected: !!options.chat,
+    });
     if (options.link === false) return;
     // The desk's link of the chat to the job, at the moment the test says the job began.
     await appendEvent(scope, {
@@ -363,6 +368,37 @@ describe('the founder’s untouched share, job by job', () => {
       [{ by: 'card', why: 'complaint', reason: 'complaint' }],
     ]);
     expect(titles(after.untouched.jobs)).toContain('Fix a lock');
+    expect(after.untouched.denominator - before.untouched.denominator).toBe(2);
+  });
+
+  // The chat's earliest evidence names the job, paid or not: a later paid job on the same chat does not
+  // inherit an older job's complaint, and a link made after payment, inside the week, takes none.
+  it('leaves a later paid job untouched by an earlier unpaid job’s complaint, and by a link made after its payment', async () => {
+    const before = await figures();
+    vi.setSystemTime(startPlus(10));
+    const unpaid = await job('Fix a drain', { link: false });
+    vi.setSystemTime(startPlus(100));
+    const shared = await job('Fix a pipe', { chat: unpaid, link: false });
+    vi.setSystemTime(startPlus(10));
+    const linkedLate = await job('Fix a vent', { link: false, attributedAt: 280 });
+    vi.setSystemTime(startPlus(250));
+    await withBusiness(t.db, seeded.first, (scope) =>
+      linkConversationJob(scope, {
+        conversationId: linkedLate.conversationId,
+        jobId: linkedLate.jobId,
+        by: TEST,
+      }),
+    );
+    vi.setSystemTime(startPlus(300));
+    // Before any evidence about the chat, so only the earliest one decides whose it was.
+    await complaintOnChat(unpaid.conversationId, startPlus(5));
+    await complaintOnChat(linkedLate.conversationId, startPlus(5));
+    await invoiceAndPay(shared.jobId, startPlus(180));
+    await invoiceAndPay(linkedLate.jobId, startPlus(180));
+    const after = await figures();
+    expect(titles(after.untouched.jobs)).toEqual(expect.arrayContaining(['Fix a pipe', 'Fix a vent']));
+    expect(titles(after.touched)).not.toContain('Fix a pipe');
+    expect(titles(after.touched)).not.toContain('Fix a vent');
     expect(after.untouched.denominator - before.untouched.denominator).toBe(2);
   });
 
