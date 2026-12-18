@@ -1132,7 +1132,7 @@ function JobDone({
         </p>
       )}
       <BookAgainTap client={client} onOffered={setTapOffered} />
-      {view.bookAgainPath && tapOffered === false && (
+      {view.bookAgainPath && tapOffered !== true && (
         <a href={view.bookAgainPath} className="hs-btn hs-btn-line hs-grow">
           Book again · ask for the same handyman
         </a>

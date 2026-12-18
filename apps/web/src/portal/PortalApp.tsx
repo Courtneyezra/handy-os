@@ -5,7 +5,12 @@
  * on the landlord's page, and it wears the same customer look.
  */
 import type { MyPortalView, PortalHome, PortalJob } from '@handy-os/contracts';
-import { BOOK_AGAIN_NOTE_MAX, HANDY_HOME_PATH, QUOTE_ACCESS_NOTE_MAX } from '@handy-os/contracts';
+import {
+  BOOK_AGAIN_NOTE_MAX,
+  bookAgainWho,
+  HANDY_HOME_PATH,
+  QUOTE_ACCESS_NOTE_MAX,
+} from '@handy-os/contracts';
 import { Button, Card, Chip, CustomerPage, OutlineIcon } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
@@ -113,7 +118,7 @@ function BookAgain({
         {job.address ? `${job.address}. ` : ''}
         {accessNotes ? `Getting in: ${accessNotes}. ` : ''}
         {parkingNotes ? `Parking: ${parkingNotes}. ` : ''}
-        {again.handyman ? `${again.handyman} is asked first.` : 'The handyman who did it is asked first.'}
+        {bookAgainWho(again.handyman)}
       </p>
       {started ? (
         <p role="status">

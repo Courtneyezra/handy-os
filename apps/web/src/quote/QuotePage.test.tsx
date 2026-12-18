@@ -1313,6 +1313,47 @@ describe('the customer’s quote', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('keeps the ordinary ask while the account lookup is out, and takes it back when the tap is refused', async () => {
+    const paid = {
+      days: ['2026-10-07'],
+      slot: 'am' as const,
+      paidPence: 6900,
+      balancePence: 0,
+      invoiceUrl: 'https://api.example.invalid/public/v1/invoices/token.pdf',
+      balancePayUrl: null,
+    };
+    const page = booked({
+      visit: 'done',
+      photos: [{ label: 'Finished work' }],
+      booking: paid,
+      bookAgainPath: '/enquire/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
+    });
+    const jobId = '5b1f0c2e-4a6d-4e0b-9d7a-1c2b3a4d5e6f';
+    let answer: (offer: { jobId: string; handyman: string; started: boolean } | null) => void = () => {};
+    render(
+      <Holder>
+        <QuotePage
+          client={{
+            ...answering(page),
+            bookAgainOffer: () => new Promise((resolve) => (answer = resolve)),
+            bookAgain: async () => {
+              throw new QuoteFailure(401, 'unauthorized');
+            },
+          }}
+        />
+      </Holder>,
+    );
+    const ordinary = () => screen.queryByRole('link', { name: 'Book again · ask for the same handyman' });
+    expect(await screen.findByRole('link', { name: 'Book again · ask for the same handyman' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Book again' })).not.toBeInTheDocument();
+    answer({ jobId, handyman: 'Sam', started: false });
+    const tap = await screen.findByRole('button', { name: 'Book again' });
+    expect(ordinary()).not.toBeInTheDocument();
+    await userEvent.click(tap);
+    await waitFor(() => expect(ordinary()).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Book again' })).not.toBeInTheDocument();
+  });
+
   it('shows the finished work, takes the balance only once the photos are here, and hears how it went', async () => {
     const user = userEvent.setup();
     const paid = {

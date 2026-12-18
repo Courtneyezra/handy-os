@@ -2477,6 +2477,15 @@ export type ServiceOptionOffer = z.infer<typeof ServiceOptionOffer>;
 export const bookAgainMessage = (jobId: string, handymanFirstName: string | null) =>
   `Book again with ${handymanFirstName ?? 'the same handyman'} (job ${jobId}) - what I need doing: `;
 
+/**
+ * What a Book again page says of who comes. The earlier handyman is asked first only where they fit
+ * and are free; where no earlier handyman is known, the usual vetted handyman does it.
+ */
+export const bookAgainWho = (handyman: string | null) =>
+  handyman
+    ? `${handyman} is asked first, if they are free; otherwise another vetted handyman does it.`
+    : 'One of our vetted handymen does it.';
+
 /** The words "Add another job" starts the customer's chat with: the new work follows them. */
 export const ANOTHER_JOB_MESSAGE = 'Hi, I have another job I would like a price for: ';
 

@@ -176,6 +176,20 @@ export function createQuoteClient({
     sent?: Promise<Response>,
   ): Promise<T> => {
     const path = QUOTE_PAGE_ROUTES[route].replace(':token', encodeURIComponent(token)) + query;
+    const body = await exchange(path, init, sent);
+    if ((route === 'price' || route === 'checkout') && QuoteNeedsConfirmation.safeParse(body).success)
+      throw new QuoteFailure(200, 'needs_confirmation');
+    const parsed = answer.safeParse(body);
+    if (!parsed.success) throw new QuoteFailure(0, 'unexpected_answer');
+    return parsed.data;
+  };
+  /** The Handy Home account's own routes, asked as that session, answered and refused the same way. */
+  const asAccount = async <T>(path: string, answer: Shape<T>, init: RequestInit = {}): Promise<T> => {
+    const parsed = answer.safeParse(await exchange(path, { ...init, credentials: 'include' }));
+    if (!parsed.success) throw new QuoteFailure(0, 'unexpected_answer');
+    return parsed.data;
+  };
+  async function exchange(path: string, init: RequestInit, sent?: Promise<Response>): Promise<unknown> {
     let response: Response;
     try {
       response = await (sent ??
@@ -194,12 +208,8 @@ export function createQuoteClient({
       const refusal = ApiError.safeParse(body);
       throw new QuoteFailure(response.status, refusal.success ? refusal.data.error : 'error');
     }
-    if ((route === 'price' || route === 'checkout') && QuoteNeedsConfirmation.safeParse(body).success)
-      throw new QuoteFailure(200, 'needs_confirmation');
-    const parsed = answer.safeParse(body);
-    if (!parsed.success) throw new QuoteFailure(0, 'unexpected_answer');
-    return parsed.data;
-  };
+    return body;
+  }
 
   return {
     confirmCompletion: (body) =>
@@ -233,47 +243,23 @@ export function createQuoteClient({
     // The Handy Home session cookie is scoped to the account's own routes, so these two go there, never
     // to the link's routes: a link holder who is not that account is refused by the account.
     bookAgainOffer: async () => {
-      let response: Response;
+      let view: MyPortalView;
       try {
-        response = await request(`${baseUrl}${API_ROUTES.myPortal.path}`, {
-          credentials: 'include',
-          headers: { accept: 'application/json' },
-        });
+        view = await asAccount(API_ROUTES.myPortal.path, MyPortalView);
       } catch {
         return null;
       }
-      if (!response.ok) return null;
-      const view = MyPortalView.safeParse(await response.json().catch(() => null));
-      if (!view.success) return null;
-      const job = view.data.jobs.find((candidate) => candidate.quotePath === quotePagePath(token));
+      const job = view.jobs.find((candidate) => candidate.quotePath === quotePagePath(token));
       return job?.bookAgain
         ? { jobId: job.jobId, handyman: job.bookAgain.handyman, started: job.bookAgain.started }
         : null;
     },
-    bookAgain: async (jobId, body) => {
-      let response: Response;
-      try {
-        response = await request(
-          `${baseUrl}${API_ROUTES.myPortalBookAgain.path.replace(':jobId', encodeURIComponent(jobId))}`,
-          {
-            method: 'POST',
-            credentials: 'include',
-            headers: { accept: 'application/json', 'content-type': 'application/json' },
-            body: JSON.stringify(body),
-          },
-        );
-      } catch {
-        throw new QuoteFailure(0, 'unreachable');
-      }
-      const answer: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        const refusal = ApiError.safeParse(answer);
-        throw new QuoteFailure(response.status, refusal.success ? refusal.data.error : 'error');
-      }
-      const parsed = PortalBookedAgain.safeParse(answer);
-      if (!parsed.success) throw new QuoteFailure(0, 'unexpected_answer');
-      return parsed.data;
-    },
+    bookAgain: (jobId, body) =>
+      asAccount(
+        API_ROUTES.myPortalBookAgain.path.replace(':jobId', encodeURIComponent(jobId)),
+        PortalBookedAgain,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
     addExtras: (body) => ask('extras', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     addressSearch: (body) =>
       ask('addressSearch', QuoteAddressSuggestions, { method: 'POST', body: JSON.stringify(body) }),

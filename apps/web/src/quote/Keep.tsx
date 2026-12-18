@@ -8,6 +8,7 @@
  */
 import {
   BOOK_AGAIN_NOTE_MAX,
+  bookAgainWho,
   HANDY_HOME_PATH,
   QUOTE_ACCESS_NOTE_MAX,
   type QuotePageView,
@@ -296,7 +297,14 @@ export function BookAgainTap({
       setDone(true);
       onSaved?.();
     } catch (error) {
-      setProblem(error instanceof QuoteFailure && error.status === 404 ? NOT_HERE : COULD_NOT_KEEP);
+      // The account no longer offers it (signed out, another account, no longer eligible): the page's
+      // ordinary way to ask comes back, and this action goes.
+      if (error instanceof QuoteFailure && [401, 403, 404].includes(error.status)) {
+        setOffer(null);
+        onOffered?.(false);
+        return;
+      }
+      setProblem(COULD_NOT_KEEP);
     } finally {
       setBusy(false);
     }
@@ -309,10 +317,7 @@ export function BookAgainTap({
         <p role="status">We have it. Your new price comes to your Handy Home page and by message.</p>
       ) : (
         <>
-          <p>
-            One tap, same home and same getting-in words. We ask {offer.handyman ?? 'the handyman who did it'}{' '}
-            first.
-          </p>
+          <p>One tap, same home and same getting-in words. {bookAgainWho(offer.handyman)}</p>
           <label htmlFor={`${ids}-note`}>
             Anything different this time<span> (optional)</span>
           </label>

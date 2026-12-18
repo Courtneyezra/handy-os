@@ -189,7 +189,7 @@ describe('booking a finished job again', () => {
         onOffered={offered}
       />,
     );
-    expect(await screen.findByText(/We ask Sam first/)).toBeInTheDocument();
+    expect(await screen.findByText(/Sam is asked first, if they are free/)).toBeInTheDocument();
     expect(offered).toHaveBeenCalledWith(true);
     await userEvent.type(screen.getByRole('textbox', { name: /Anything different/ }), 'Also the gate');
     await userEvent.click(screen.getByRole('button', { name: 'Book again' }));
@@ -221,14 +221,31 @@ describe('booking a finished job again', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('says it could not be done here when Handy Home refuses it, and counts nothing', async () => {
+  it('goes, and gives the page its ordinary ask back, when Handy Home refuses the tap, counting nothing', async () => {
     const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
-    const bookAgain = vi.fn().mockRejectedValue(new QuoteFailure(404, 'not_found'));
-    render(
-      <BookAgainTap client={asClient({ bookAgainOffer: vi.fn().mockResolvedValue(offer), bookAgain })} />,
+    const bookAgain = vi.fn().mockRejectedValue(new QuoteFailure(401, 'unauthorized'));
+    const offered = vi.fn();
+    const { container } = render(
+      <BookAgainTap
+        client={asClient({ bookAgainOffer: vi.fn().mockResolvedValue(offer), bookAgain })}
+        onOffered={offered}
+      />,
     );
     await userEvent.click(await screen.findByRole('button', { name: 'Book again' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not save that here');
+    await vi.waitFor(() => expect(offered).toHaveBeenLastCalledWith(false));
+    expect(container).toBeEmptyDOMElement();
     expect(counted).not.toHaveBeenCalled();
+  });
+
+  it('names no handyman when none is known, and the usual vetted wording stands', async () => {
+    render(
+      <BookAgainTap
+        client={asClient({
+          bookAgainOffer: vi.fn().mockResolvedValue({ ...offer, handyman: null }),
+          bookAgain: vi.fn(),
+        })}
+      />,
+    );
+    expect(await screen.findByText(/One of our vetted handymen does it/)).toBeInTheDocument();
   });
 });
