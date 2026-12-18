@@ -151,6 +151,85 @@ describe('Stripe provider (no network)', () => {
       type: 'payment.succeeded',
     });
   });
+  // Intent: the captain chose to record the provider's fees; Stripe reports one on the charge's balance transaction.
+  it('reads the fee Stripe kept from the paid charge, in pounds only, and asks for it expanded', async () => {
+    const { provider, retrieve } = setup();
+    const paid = (balanceTransaction: unknown) => ({
+      ...session,
+      status: 'complete',
+      payment_status: 'paid',
+      payment_intent: {
+        latest_charge: { created: now.getTime() / 1000, balance_transaction: balanceTransaction },
+      },
+    });
+    retrieve.mockResolvedValueOnce(paid({ fee: 191, currency: 'gbp' }));
+    expect(await provider.getPayment(session.id)).toMatchObject({ status: 'succeeded', feePence: 191 });
+    expect(retrieve).toHaveBeenCalledWith(session.id, {
+      expand: ['payment_intent.latest_charge.balance_transaction'],
+    });
+    retrieve.mockResolvedValueOnce(paid({ fee: 191, currency: 'eur' }));
+    expect((await provider.getPayment(session.id))?.feePence).toBeUndefined();
+    retrieve.mockResolvedValueOnce(paid('txn_not_expanded'));
+    expect((await provider.getPayment(session.id))?.feePence).toBeUndefined();
+  });
+
+  // Intent: the captain chose Stripe notifications so a fee captured after the payment succeeded is booked as soon as Stripe has it.
+  it('reads a charge.updated that carries a fee as the fee being ready, and finds the hosted payment it belongs to', async () => {
+    const { provider, sdk } = setup();
+    const secret = 'invented-offline-secret';
+    const charge = {
+      id: 'ch_invented',
+      status: 'succeeded',
+      currency: 'gbp',
+      amount: 12000,
+      payment_intent: 'pi_hosted',
+      balance_transaction: 'txn_invented',
+      metadata: { businessId: request.businessId },
+    };
+    const deliver = (object: unknown) => {
+      const rawBody = JSON.stringify({
+        id: 'evt_charge',
+        type: 'charge.updated',
+        created: now.getTime() / 1000,
+        data: { object },
+      });
+      const signature = sdk.webhooks.generateTestHeaderString({
+        payload: rawBody,
+        secret,
+        timestamp: now.getTime() / 1000,
+      });
+      return provider.readWebhook({ rawBody, signature, secret, now });
+    };
+    expect(deliver(charge)).toEqual({
+      id: 'evt_charge',
+      type: 'payment.fee_ready',
+      reference: 'pi_hosted',
+      amountPence: 12000,
+      businessId: request.businessId,
+      occurredAt: now,
+    });
+    // No balance transaction yet, or no business to book it to, says nothing.
+    expect(deliver({ ...charge, balance_transaction: null })).toBe('ignored');
+    expect(deliver({ ...charge, metadata: {} })).toBe('ignored');
+    sdk.paymentIntents.retrieve = vi.fn().mockResolvedValue({
+      id: 'pi_hosted',
+      metadata: { businessId: request.businessId },
+      latest_charge: {
+        created: now.getTime() / 1000,
+        balance_transaction: { fee: 191, currency: 'gbp', created: now.getTime() / 1000 },
+      },
+    });
+    sdk.checkout.sessions.list = vi.fn().mockResolvedValue({ data: [{ ...session, payment_link: null }] });
+    expect(await provider.chargeFee!('pi_hosted')).toEqual({
+      reference: session.id,
+      feePence: 191,
+      feeAt: now,
+    });
+    expect(sdk.paymentIntents.retrieve).toHaveBeenCalledWith('pi_hosted', {
+      expand: ['latest_charge.balance_transaction'],
+    });
+  });
+
   it('expires unpaid sessions and leaves paid sessions alone', async () => {
     const { provider, retrieve, expire } = setup();
     expect((await provider.cancelPayment(session.id))?.status).toBe('cancelled');
