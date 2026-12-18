@@ -82,6 +82,8 @@ import {
   barredUntil,
   choosePicksAlerts,
   closeInstantCheckout,
+  PicksRefusal,
+  claimJob,
   dropClaim,
   feedMine,
   lapseGap,
@@ -1188,6 +1190,62 @@ describe('the offer’s gift under customer picks', () => {
     }>;
     const postId = post?.id;
     expect(mine.items.find((item) => item.postId === postId)?.picks.handyPayPence).toBe(agreed!.totalPence);
+
+    // He hands it back inside the hour, and another cleared handyman claims the reopened job. The first
+    // handyman's row stays as history; the second gets his own row of the same pay, and sees it on every screen.
+    const [hold] = await t.admin<{ id: string }>(
+      `select id from job_claims where job_id = $1 and status = 'claimed'`,
+      [jobId],
+    );
+    expect(hold).toBeTruthy();
+    await scoped((scope) => dropClaim(scope, { jobId, contractorPartyId: handyman }, new Date()));
+    expect(await scoped((scope) => liveAgreedPayOf(scope, jobId))).toBeNull();
+    const history = await t.admin<{ contractor: string; total: string }>(
+      `select contractor_party_id as contractor, (labour_pence + route_band_pence + gift_pence)::text as total from agreed_pay where job_id = $1 order by revision`,
+      [jobId],
+    );
+    expect(history).toEqual([{ contractor: handyman, total: '11500' }]);
+    // The first of the other cleared handymen whose diary has the day takes it up.
+    const reclaimedAt = new Date();
+    let other: string | null = null;
+    for (const candidate of profiles.filter((profile) => profile.party_id !== handyman)) {
+      try {
+        await scoped((scope) =>
+          claimJob(scope, { jobId, contractorPartyId: candidate.party_id }, reclaimedAt),
+        );
+        other = candidate.party_id;
+        break;
+      } catch (refusal) {
+        if (!(refusal instanceof PicksRefusal)) throw refusal;
+      }
+    }
+    expect(other).not.toBeNull();
+    await runQueue();
+    const second = await scoped((scope) => liveAgreedPayOf(scope, jobId));
+    expect(second).toMatchObject({ contractorPartyId: other, totalPence: 11_500 });
+    expect(
+      await t.admin(
+        `select contractor_party_id as contractor from agreed_pay where job_id = $1 order by revision`,
+        [jobId],
+      ),
+    ).toEqual([{ contractor: handyman }, { contractor: other }]);
+    const seen = async (who: string) => {
+      const work = await scoped((scope) => handymanWork(scope, who));
+      const card = [...(work.booked ?? []), ...work.quoted, ...(work.verifying ?? [])].find(
+        (c) => c.jobId === jobId,
+      );
+      const stop = (await scoped((scope) => suggestedDay(scope, who, reclaimedAt))).stops.find(
+        (s) => s.jobId === jobId,
+      );
+      const feed = (await scoped((scope) => feedMine(scope, who, reclaimedAt))).items.find(
+        (item) => item.postId === postId,
+      );
+      return { work: card?.pay?.approvedPayPence, day: stop?.payPence, feed: feed?.picks.handyPayPence };
+    };
+    expect(await seen(other!)).toEqual({ work: 11_500, day: 11_500, feed: 11_500 });
+    // The handyman who handed it back keeps no pay on his Work or Day, and his Feed shows the job's quote
+    // figure (the labour alone, before the gift), never the next handyman's 11,500p.
+    expect(await seen(handyman)).toEqual({ work: undefined, day: undefined, feed: agreed!.labourPence });
   }, 300_000);
 });
 

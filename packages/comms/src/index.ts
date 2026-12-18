@@ -297,6 +297,7 @@ export {
   isSafeHandymanNotice,
   notifyHandyman,
   payChangeWords,
+  noticeWaitedOnPay,
   payNoticeAwaitsRecord,
   payChangeState,
   recordedPayChange,

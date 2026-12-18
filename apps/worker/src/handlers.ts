@@ -19,6 +19,7 @@ import {
   relayMaskedTurn,
   sendCallAlert,
   checkReady,
+  noticeWaitedOnPay,
   payNoticeAwaitsRecord,
   lineCheck,
   ringWaitingCall,
@@ -914,8 +915,10 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
       const { kind, subjectId } = work.payload;
       if (kind !== 'work_changed' && kind !== 'extra_visit_booked') return;
       const key = `handyman.${kind}:${subjectId}`;
-      // Ben's card for it stands, or no card was raised yet (its tries ran out first, as when a worker lost its
-      // lease on each) and its own acceptance's pay is still not recorded: the resumed try raises the card.
+      // Ben's card for it stands, or no card was raised yet and its tries ran out waiting for pay (or a worker lost
+      // its lease on each): the resumed try sends it with its amount once recorded, whether that landed before
+      // or after this callback, and raises the card when still unrecorded. A closed card, an unmatched older
+      // notice and a notice that failed for another reason are not resumed.
       const held =
         (await holdsMessageUnsent(scope, { key, refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved` })) ||
         (await payNoticeAwaitsRecord(
@@ -927,6 +930,7 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
             idempotencyKey: key,
           },
           at,
+          noticeWaitedOnPay(work.lastError),
         ));
       if (!held) return;
       await enqueueJob(

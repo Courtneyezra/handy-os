@@ -706,12 +706,15 @@ export async function reviseAgreedPay(
   if (held && input.firstOnly) return null;
   // An acceptance an older build took before this one and wrote no row for is written first, so this
   // one's change is measured from it and never counts it again.
-  if (held && input.causeId) {
+  // A lead with no row has his earlier proven changes recorded first: this write makes his first row, and
+  // the acceptances before it would otherwise fall behind the cutoff that row sets.
+  if (input.causeId) {
     await reconcileAgreedPay(scope, {
       jobId: input.jobId,
       by: input.by,
       at: input.at,
       before: input.causeId,
+      ...(held ? {} : { recoverOnly: true }),
     });
   }
   return agreePay(scope, {
@@ -867,6 +870,8 @@ export async function reconcileAgreedPay(
     at: Date;
     /** The cause of an acceptance being written live: only the acceptances before it are caught up. */
     before?: string;
+    /** A lead with no row is not given one: only his earlier proven changes are recorded, because the live write that follows makes the first row. */
+    recoverOnly?: boolean;
   },
 ): Promise<AgreedPayWritten | null> {
   const [lead] = await scope.tx
@@ -925,8 +930,7 @@ export async function reconcileAgreedPay(
   // job are each told as their own change when the records prove what stood before them (the acceptance
   // before it, worked out the same way); the first acceptance of the job has no such predecessor and an
   // earlier row is never inserted: his current pay is not touched.
-  const recoverTenureChanges = async (written: AgreedPayWritten | null) => {
-    if (!written) return;
+  const recoverTenureChanges = async () => {
     const [made] = await scope.tx
       .select({ seq: events.seq })
       .from(events)
@@ -953,8 +957,12 @@ export async function reconcileAgreedPay(
     }
   };
   if (!held) {
+    if (input.recoverOnly) {
+      await recoverTenureChanges();
+      return null;
+    }
     const first = await agreePay(scope, base);
-    await recoverTenureChanges(first);
+    if (first) await recoverTenureChanges();
     return first;
   }
   // Acceptances are counted from his first row: a later row written by a newer build for a different

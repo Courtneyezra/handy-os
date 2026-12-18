@@ -54,6 +54,8 @@ export interface QueueWork<T extends QueueJobType = QueueJobType> {
   /** Which try this is, from 1. */
   attempt: number;
   claim?: ClaimGuard;
+  /** Only given to a dead handler: the error the job's last try ended with. */
+  lastError?: string;
 }
 
 /** Runs one kind of queued work. It may be run more than once for the same job. */
@@ -235,7 +237,9 @@ export function createWorker(options: WorkerOptions): Worker {
             .set({ status: 'dead', finishedAt: at, lockedUntil: null, lastError })
             .where(eq(queueJobs.id, row.id));
           if (dead && work)
-            await withBusiness(tx, { businessId: row.businessId }, (scope) => dead(work, scope, at));
+            await withBusiness(tx, { businessId: row.businessId }, (scope) =>
+              dead({ ...work, lastError }, scope, at),
+            );
         });
       } catch (failure) {
         summary.retried++;

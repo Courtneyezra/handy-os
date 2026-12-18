@@ -418,8 +418,12 @@ invoice collection and its stricter opt-out rules are owned by
   changes no figure records `pay.acceptance_settled` (`no_change`), and an older acceptance found behind a newer row
   records its own change the same way (`recovered`), never as a row ahead of that row; a notice reads these, so a row on
   the same version never stands for an acceptance's result. An option notice queued before purchases had a stable
-  id cannot be matched and is held for Ben. A changed-work notice that runs out of tries is queued again, unchanged and under the same message key, every hour
-  while Ben's held message for it stands, and goes out with its amount once recorded; the held message then closes.
+  id cannot be matched and is held for Ben, not retried. A changed-work notice that runs out of tries waiting for pay (or
+  because no worker survived its try) is queued again, unchanged and under the same message key, every hour, whether or not Ben's
+  held message was raised yet and whether its amount landed before or after the queue gave up; it goes out once with its amount,
+  and the held message then closes. A notice Ben closed, one that failed for another reason, an unmatched older one and one already
+  sent are not resumed. A lead with no row keeps the changes the records prove for his tenure (each against the acceptance before it;
+  the job's first acceptance has none), recorded as `recovered` results whichever path writes his first row, without altering his current pay.
 
 - The agreed pay is worked out from the approved quote through
   [`payOf`](../quoting/README.md#the-quote-agents-draft-wp5). Legacy versions preserve their approved
