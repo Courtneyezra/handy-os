@@ -10,6 +10,8 @@ import {
 } from '@handy-os/db/testing';
 import { randomUUID } from 'node:crypto';
 import { withBusiness } from '@handy-os/db';
+import { HANDYMAN_NOTICE_REFUSAL, systemActor } from '@handy-os/contracts';
+import { raiseMessageUnsent } from '@handy-os/desk';
 import { deadQueueHandlers } from './handlers';
 import { runAgreedPayBackfill, startAgreedPayBackfill } from './agreed-pay-backfill';
 
@@ -64,7 +66,7 @@ describe('the agreed pay backfill at the worker’s start', () => {
 
 describe('a changed-work notice that ran out of tries before its pay change was recorded', () => {
   // HAO-1274, the captain's choice: resume the original notice once its amount is recorded.
-  it('is queued again, under the same message key, a limited number of times', async () => {
+  it('is queued again unchanged while Ben\u2019s card for it stands, and not once the card is gone', async () => {
     const dead = deadQueueHandlers({ db: t.db })['handyman.notify']!;
     const payload = {
       jobId: randomUUID(),
@@ -73,49 +75,49 @@ describe('a changed-work notice that ran out of tries before its pay change was 
       subjectId: randomUUID(),
     };
     const at = new Date('2026-12-02T09:00:00Z');
-    const run = (resumes?: number) =>
+    const key = `handyman.work_changed:${payload.subjectId}`;
+    const run = (over: Partial<typeof payload> = {}, id = randomUUID()) =>
       withBusiness(t.db, seeded.first, (scope) =>
         dead(
           {
+            id,
             type: 'handyman.notify',
             businessId: seeded.first.businessId,
-            payload: { ...payload, ...(resumes === undefined ? {} : { resumes }) },
+            payload: { ...payload, ...over },
             attempt: 8,
           } as never,
           scope,
           at,
         ),
       );
+    const queued = () =>
+      t.admin(`select dedupe_key, run_at, payload from queue.jobs where dedupe_key like $1`, [
+        `handyman.%:${payload.subjectId}:resume:%`,
+      ]);
+    // No card of Ben's: nothing is queued again.
     await run();
-    const queued = await t.admin(
-      `select dedupe_key, run_at, payload from queue.jobs where dedupe_key like $1`,
-      [`handyman.work_changed:${payload.subjectId}:resume:%`],
+    expect(await queued()).toEqual([]);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseMessageUnsent(scope, {
+        jobId: seeded.first.jobId,
+        key,
+        refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved`,
+        by: systemActor('handyman_notice'),
+        at,
+      }),
     );
-    expect(queued).toEqual([
+    const id = randomUUID();
+    await run({}, id);
+    // The same payload (an older worker's strict schema accepts it), a new message of the queue, the same key at the gate.
+    expect(await queued()).toEqual([
       expect.objectContaining({
-        dedupe_key: `handyman.work_changed:${payload.subjectId}:resume:1`,
-        run_at: new Date('2026-12-02T11:00:00Z'),
-        payload: expect.objectContaining({ resumes: 1, subjectId: payload.subjectId }),
+        dedupe_key: `${key}:resume:${id}`,
+        run_at: new Date('2026-12-02T10:00:00Z'),
+        payload,
       }),
     ]);
-    // The last allowed resume is not followed by another, and a notice of another kind is never resumed.
-    await run(12);
-    await withBusiness(t.db, seeded.first, (scope) =>
-      dead(
-        {
-          type: 'handyman.notify',
-          businessId: seeded.first.businessId,
-          payload: { ...payload, kind: 'job_change' },
-          attempt: 8,
-        } as never,
-        scope,
-        at,
-      ),
-    );
-    expect(
-      await t.admin(`select 1 from queue.jobs where dedupe_key like $1`, [
-        `handyman.%:${payload.subjectId}:resume:%`,
-      ]),
-    ).toHaveLength(1);
+    // A notice of another kind is never resumed.
+    await run({ kind: 'job_change' });
+    expect(await queued()).toHaveLength(1);
   });
 });

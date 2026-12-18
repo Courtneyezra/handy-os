@@ -391,8 +391,6 @@ export const QUEUE_REGISTRY = {
       answerWithinMinutes: z.number().int().positive().optional(),
       /** A night visit's repeat of the same ask: which one, so each is its own message at the gate. */
       round: z.number().int().nonnegative().optional(),
-      /** A notice of changed work whose pay change was not recorded in time: how many times it has been queued again since. */
-      resumes: z.number().int().nonnegative().optional(),
     }),
   },
   /**
