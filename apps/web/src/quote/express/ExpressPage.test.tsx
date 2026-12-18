@@ -3890,7 +3890,6 @@ describe('three ways to book', () => {
     await waitFor(() => expect(way(/Priority/)).toHaveTextContent('£257'));
     expect(total()).toBe('£257');
     expect(way(/Priority/)).not.toHaveTextContent('evening only');
-    await user.click(screen.getByRole('checkbox', { name: /start|early/i }));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(bookButton());
     await user.click(screen.getByRole('button', { name: /by card/ }));
