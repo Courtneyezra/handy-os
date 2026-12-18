@@ -8,6 +8,9 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { randomUUID } from 'node:crypto';
+import { withBusiness } from '@handy-os/db';
+import { deadQueueHandlers } from './handlers';
 import { runAgreedPayBackfill, startAgreedPayBackfill } from './agreed-pay-backfill';
 
 let t: TestDatabase;
@@ -56,5 +59,63 @@ describe('the agreed pay backfill at the worker’s start', () => {
     } finally {
       stop();
     }
+  });
+});
+
+describe('a changed-work notice that ran out of tries before its pay change was recorded', () => {
+  // HAO-1274, the captain's choice: resume the original notice once its amount is recorded.
+  it('is queued again, under the same message key, a limited number of times', async () => {
+    const dead = deadQueueHandlers({ db: t.db })['handyman.notify']!;
+    const payload = {
+      jobId: randomUUID(),
+      contractorPartyId: randomUUID(),
+      kind: 'work_changed' as const,
+      subjectId: randomUUID(),
+    };
+    const at = new Date('2026-12-02T09:00:00Z');
+    const run = (resumes?: number) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        dead(
+          {
+            type: 'handyman.notify',
+            businessId: seeded.first.businessId,
+            payload: { ...payload, ...(resumes === undefined ? {} : { resumes }) },
+            attempt: 8,
+          } as never,
+          scope,
+          at,
+        ),
+      );
+    await run();
+    const queued = await t.admin(
+      `select dedupe_key, run_at, payload from queue.jobs where dedupe_key like $1`,
+      [`handyman.work_changed:${payload.subjectId}:resume:%`],
+    );
+    expect(queued).toEqual([
+      expect.objectContaining({
+        dedupe_key: `handyman.work_changed:${payload.subjectId}:resume:1`,
+        run_at: new Date('2026-12-02T11:00:00Z'),
+        payload: expect.objectContaining({ resumes: 1, subjectId: payload.subjectId }),
+      }),
+    ]);
+    // The last allowed resume is not followed by another, and a notice of another kind is never resumed.
+    await run(12);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      dead(
+        {
+          type: 'handyman.notify',
+          businessId: seeded.first.businessId,
+          payload: { ...payload, kind: 'job_change' },
+          attempt: 8,
+        } as never,
+        scope,
+        at,
+      ),
+    );
+    expect(
+      await t.admin(`select 1 from queue.jobs where dedupe_key like $1`, [
+        `handyman.%:${payload.subjectId}:resume:%`,
+      ]),
+    ).toHaveLength(1);
   });
 });

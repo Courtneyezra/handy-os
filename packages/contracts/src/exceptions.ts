@@ -289,11 +289,14 @@ export type PayoutReversalReason = (typeof PAYOUT_REVERSAL_REASONS)[number];
  *   payout_exceeds_receipts  a handyman was paid more for a job than the customer has paid for it, net of refunds
  *   pay_differs_from_agreed  the current quote version works his pay out differently from the figure he agreed;
  *                            the payout is still made at the agreed figure
+ *   agreed_band_unproven     a paid checkout's route band is not on the record (it was opened before each kept
+ *                            its own), so his pay was agreed on the band the quote holds now: Ben checks it
  */
 export const ANOMALY_CHECKS = [
   'refund_after_payout',
   'payout_exceeds_receipts',
   'pay_differs_from_agreed',
+  'agreed_band_unproven',
 ] as const;
 export type AnomalyCheck = (typeof ANOMALY_CHECKS)[number];
 

@@ -19,7 +19,14 @@
  * link is the path alone.
  */
 import { HANDYMAN_NOTICE_REFUSAL, systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  schema,
+  uuidOfKey,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
@@ -293,8 +300,8 @@ export function payChangeWords(changePence: number): string | null {
 
 /**
  * The change the pay record made for the one acceptance this notice is about: the extra work's own
- * version, or an option addition, as the `pay.agreed` events that named it as their cause recorded
- * it. Another transition of the same job (a later extra, a checkout) never counts, and a notice sent
+ * version, or an option purchase, as the `pay.agreed` events that named it as their cause recorded
+ * it, or as its own `pay.acceptance_settled` event (no change, or a change worked out later). Another transition of the same job (a later extra, a checkout) never counts, and a notice sent
  * again says the same words. Null when no recorded result matches this acceptance: that is not proof the figure stayed the same.
  */
 export async function recordedPayChange(
@@ -313,7 +320,7 @@ export async function recordedPayChange(
     .where(
       and(
         eq(schema.events.businessId, scope.businessId),
-        eq(schema.events.type, 'pay.agreed'),
+        inArray(schema.events.type, ['pay.agreed', 'pay.acceptance_settled']),
         eq(schema.events.jobId, notice.jobId),
         sql`${schema.events.payload}->>'causeId' = ${cause}`,
         sql`${schema.events.payload}->>'contractorPartyId' = ${notice.contractorPartyId}`,
@@ -325,57 +332,69 @@ export async function recordedPayChange(
 const PAY_CHANGE_WAIT_MS = 30 * 60 * 1000;
 
 /**
- * Where the pay change of the notice's extra work stands. `settled`: it is recorded, or his live agreement
- * already stands on the extra's version with no change recorded (taken as no change, a fallback: a row on that
- * version does not prove this acceptance's own result), or the notice is not of extra work. `pending`: accepted a short while ago and not reached yet. `unresolved`: still not reached
- * after the wait; the notice is held for Ben rather than sent with no figure or a made-up zero.
+ * Where the pay change of the notice's acceptance stands. `settled`: the acceptance's own result is
+ * recorded (a change, or that it changed none), or the notice is not of an accepted change at all.
+ * `pending`: accepted a short while ago and not recorded yet. `unresolved`: still not recorded after
+ * the wait; the notice is held for Ben and tried again, never sent with no figure. `legacy`: an option
+ * notice queued before purchases had a stable identity: its acceptance cannot be established, so Ben
+ * is told and the notice is not retried. A row on the same version proves none of these.
  */
 export async function payChangeState(
   scope: BusinessScope,
   notice: Pick<HandymanNotice, 'jobId' | 'contractorPartyId' | 'subjectId'>,
   now: Date,
-): Promise<'settled' | 'pending' | 'unresolved'> {
+): Promise<'settled' | 'pending' | 'unresolved' | 'legacy'> {
   if (!notice.subjectId) return 'settled';
   const [extra] = await scope.tx
     .select({ versionId: schema.extraWork.quoteVersionId })
     .from(schema.extraWork)
     .where(and(eq(schema.extraWork.businessId, scope.businessId), eq(schema.extraWork.id, notice.subjectId)));
-  if (!extra) return 'settled';
-  const [accepted] = await scope.tx
-    .select({ at: schema.events.recordedAt })
+  const cause = extra?.versionId ?? notice.subjectId;
+  const [recorded] = await scope.tx
+    .select({ seq: schema.events.seq })
     .from(schema.events)
     .where(
       and(
         eq(schema.events.businessId, scope.businessId),
-        eq(schema.events.type, 'quote.version_approved'),
-        eq(schema.events.idempotencyKey, `quote.version_accepted:${extra.versionId}`),
-      ),
-    );
-  if (!accepted) return 'settled';
-  // His live agreement already stands on that version. That does not prove this acceptance changed no figure; it is the fallback that lets a notice with no recorded change go out.
-  const [reconciled] = await scope.tx
-    .select({ id: schema.agreedPay.id })
-    .from(schema.agreedPay)
-    .innerJoin(
-      schema.assignments,
-      and(
-        eq(schema.assignments.businessId, schema.agreedPay.businessId),
-        eq(schema.assignments.id, schema.agreedPay.assignmentId),
-      ),
-    )
-    .where(
-      and(
-        eq(schema.agreedPay.businessId, scope.businessId),
-        eq(schema.agreedPay.jobId, notice.jobId),
-        eq(schema.agreedPay.contractorPartyId, notice.contractorPartyId),
-        eq(schema.agreedPay.quoteVersionId, extra.versionId),
-        eq(schema.assignments.role, 'lead'),
-        isNull(schema.assignments.releasedAt),
+        inArray(schema.events.type, ['pay.agreed', 'pay.acceptance_settled']),
+        eq(schema.events.jobId, notice.jobId),
+        sql`${schema.events.payload}->>'causeId' = ${cause}`,
+        sql`${schema.events.payload}->>'contractorPartyId' = ${notice.contractorPartyId}`,
       ),
     )
     .limit(1);
-  if (reconciled) return 'settled';
-  return now.getTime() - accepted.at.getTime() < PAY_CHANGE_WAIT_MS ? 'pending' : 'unresolved';
+  if (recorded) return 'settled';
+  let acceptedAt: Date | undefined;
+  if (extra) {
+    const [accepted] = await scope.tx
+      .select({ at: schema.events.recordedAt })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.type, 'quote.version_approved'),
+          eq(schema.events.idempotencyKey, `quote.version_accepted:${extra.versionId}`),
+        ),
+      );
+    // Extra work the customer has not accepted changes no pay.
+    if (!accepted) return 'settled';
+    acceptedAt = accepted.at;
+  } else {
+    const purchases = await scope.tx
+      .select({ key: schema.events.idempotencyKey, at: schema.events.recordedAt })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.type, 'quote.service_options_chosen'),
+          eq(schema.events.jobId, notice.jobId),
+          sql`${schema.events.idempotencyKey} like 'quote.service_options_chosen:%:%'`,
+        ),
+      );
+    acceptedAt = purchases.find((purchase) => uuidOfKey(purchase.key) === notice.subjectId)?.at;
+    if (!acceptedAt) return 'legacy';
+  }
+  return now.getTime() - acceptedAt.getTime() < PAY_CHANGE_WAIT_MS ? 'pending' : 'unresolved';
 }
 
 /** Whether the notice's handyman leads its job. */
@@ -580,14 +599,14 @@ export async function notifyHandyman(
     if (!isSafeHandymanNotice(`${lead} ${rest}`)) return { skip: 'unsafe_notice' as const };
     if (notice.kind === 'work_changed' || notice.kind === 'extra_visit_booked') {
       // The acceptance's state is read before its change: catch-up that commits between the two reads is
-      // seen by the second, never missed. A missing result is not proof of zero: an acceptance an older build
-      // took and no row reaches is tried again (the queue retries a handler that throws), and one still
-      // unreached after the wait is held for Ben and tried again by the queue. The one exception is a live
-      // agreement already on the extra's version (see payChangeState): if no change is recorded for that
-      // acceptance, the notice goes out with none; a recorded change is always added.
+      // seen by the second, never missed. Only the acceptance's own recorded result settles it (a change, or
+      // that it changed none); an acceptance not recorded yet is tried again (the queue retries a handler that
+      // throws), one still unrecorded after the wait is held for Ben and tried again, and an option notice no
+      // acceptance can be matched to is held for Ben and not retried.
       const state = await payChangeState(scope, notice, (deps.now ?? (() => new Date()))());
       if (state === 'pending') throw new Error(`the pay change of ${notice.subjectId} is not recorded yet`);
       const change = await recordedPayChange(scope, notice);
+      if (state === 'legacy') return { skip: 'pay_legacy' as const };
       if (change === null && state === 'unresolved') return { skip: 'pay_unresolved' as const };
       const words = payChangeWords(change ?? 0);
       if (words) lead = `${lead} ${words}`;
@@ -615,6 +634,12 @@ export async function notifyHandyman(
   if ('skip' in prepared && prepared.skip) {
     if (prepared.skip === 'unsafe_notice' || prepared.skip === 'pay_unresolved')
       await holdHandymanNotice(db, context, notice, prepared.skip, deps.now);
+    // An option notice queued before purchases had an identity cannot be matched to its acceptance: Ben
+    // is told, and nothing is sent or retried on a guess.
+    if (prepared.skip === 'pay_legacy') {
+      await holdHandymanNotice(db, context, notice, 'pay_unresolved', deps.now);
+      return { outcome: 'skipped', reason: 'pay_unresolved' };
+    }
     // An unresolved pay change keeps the original notice recoverable: the job fails and the queue tries it again.
     if (prepared.skip === 'pay_unresolved')
       throw new Error(`the pay change of ${notice.subjectId} is still not recorded`);

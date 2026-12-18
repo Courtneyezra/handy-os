@@ -1838,6 +1838,23 @@ export const EVENT_REGISTRY = {
       causeId: id.optional(),
     }),
   },
+  /**
+   * What an accepted change did to a handyman's pay when it wrote no row of its own: it changed no
+   * figure (`no_change`), or its change was worked out later from its own version, ahead of a newer row
+   * that already stood (`recovered`). The notice of that acceptance reads it. Pence and ids only.
+   */
+  'pay.acceptance_settled': {
+    subject: 'assignments',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      assignmentId: id,
+      contractorPartyId: id,
+      causeId: id,
+      outcome: z.enum(['no_change', 'recovered']),
+      changePence: z.number().int(),
+    }),
+  },
   'payout.approved': {
     subject: 'payouts',
     version: 1,

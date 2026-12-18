@@ -410,6 +410,17 @@ invoice collection and its stricter opt-out rules are owned by
   deploy overlap, never as a queue job or a migration, and tries a failed pass again (a minute apart, up to 20 attempts): a lead with no row
   gets a `backfilled` one, and one whose job an older build changed after his newest row gets a new `backfilled` row for each customer acceptance after it (a paid checkout, extra work accepted, options added after booking), never for a desk approval. Sign-off
   does the same for its own job.
+
+  A checkout is agreed on what it was paid for: its version without an option a later checkout added
+  to it, and without what was bought after booking (each such purchase is agreed on its own). Its route band is the
+  one it recorded, else the choice the version held when it opened, and a band no event ever recorded is
+  taken from the quote as it stands with an `agreed_band_unproven` card for Ben. An acceptance that
+  changes no figure records `pay.acceptance_settled` (`no_change`), and an older acceptance found behind a newer row
+  records its own change the same way (`recovered`), never as a row ahead of that row; a notice reads these, so a row on
+  the same version never stands for an acceptance's result. An option notice queued before purchases had a stable
+  id cannot be matched and is held for Ben. A changed-work notice that runs out of tries is queued again every two hours,
+  twelve times, under the same message key.
+
 - The agreed pay is worked out from the approved quote through
   [`payOf`](../quoting/README.md#the-quote-agents-draft-wp5). Legacy versions preserve their approved
   labour share rather than applying a later pricing setting. Revisions with answered lines retain

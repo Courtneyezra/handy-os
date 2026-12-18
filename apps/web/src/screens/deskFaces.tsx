@@ -670,18 +670,22 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             label:
               item.check === 'refund_after_payout'
                 ? 'Allowed back'
-                : item.check === 'pay_differs_from_agreed'
-                  ? 'Agreed pay'
-                  : 'Came in',
+                : item.check === 'agreed_band_unproven'
+                  ? 'Band proven'
+                  : item.check === 'pay_differs_from_agreed'
+                    ? 'Agreed pay'
+                    : 'Came in',
             value: poundsLabel(item.expectedPence),
           },
           {
             label:
               item.check === 'refund_after_payout'
                 ? 'Refunded'
-                : item.check === 'pay_differs_from_agreed'
-                  ? 'Quote works out'
-                  : 'Paid out',
+                : item.check === 'agreed_band_unproven'
+                  ? 'Band used'
+                  : item.check === 'pay_differs_from_agreed'
+                    ? 'Quote works out'
+                    : 'Paid out',
             value: poundsLabel(item.actualPence),
           },
           { label: 'Gap', value: poundsLabel(Math.abs(item.actualPence - item.expectedPence)) },

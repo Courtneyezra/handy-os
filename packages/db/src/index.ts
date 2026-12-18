@@ -17,6 +17,7 @@ export {
   type Schema,
   type Transaction,
 } from './client';
+export { uuidOfKey } from './key-uuid';
 export { appendEvent, DuplicateEventError, InvalidEventError, type RecordedEvent } from './events';
 export { EVENT_CHANNEL, parseNotice, type LiveNotice } from './live-notice';
 export {
