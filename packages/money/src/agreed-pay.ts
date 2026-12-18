@@ -368,6 +368,8 @@ async function workOutAgreement(
     exactCheckout?: boolean;
     /** Options bought later than the acceptance being worked out: its figure is without them. */
     exceptOptions?: ReadonlySet<string>;
+    /** Those of them sold on the accepted version itself after it: a line its work did not hold, whatever paid for the name earlier. */
+    soldOnVersion?: ReadonlySet<string>;
   },
 ) {
   // A job that was paid for is agreed on what was paid for, whoever places the lead (Ben's placements
@@ -429,12 +431,13 @@ async function workOutAgreement(
     }
   }
   // Options bought after the acceptance being worked out are left out, but never one the settled checkout
-  // itself was paid for: a later purchase of the same name (after the work dropped it) is a different sale.
+  // itself was paid for and the accepted version carried on: one sold on that version afterwards (the work
+  // having dropped it) is a different sale, whoever paid for the name before.
   const paidFor = new Set<string>();
   if (settledOn && original && input.exceptOptions?.size)
     for (const line of (await paidSelection(scope, settledOn.id, input.jobId, original, true)).lines) {
       const option = serviceOptionOfLine(line);
-      if (option) paidFor.add(option);
+      if (option && !input.soldOnVersion?.has(option)) paidFor.add(option);
     }
   const version =
     selected && input.exceptOptions?.size
@@ -568,6 +571,8 @@ export async function agreePay(
     exactCheckout?: boolean;
     /** Options bought later than the acceptance this write follows: it is agreed without them (catch-up of an older acceptance). */
     exceptOptions?: ReadonlySet<string>;
+    /** Those of them sold on the accepted version itself: not exempted by an earlier version's payment for the name. */
+    soldOnVersion?: ReadonlySet<string>;
     /** The acceptance this write follows (extra work's version, an option addition; a checkout's own id by default): his notice of it reads this write's change. */
     causeId?: string;
     /** What he held before the change when he has no row yet: the standing figure, so a first write is not counted as a raise from nothing. */
@@ -941,11 +946,14 @@ export async function reconcileAgreedPay(
     const later = await optionsBoughtAfter(scope, input.jobId, null, event.seq);
     for (const option of await optionsBoughtAfter(scope, input.jobId, null, 0, event.seq))
       later.delete(option);
+    const soldOnVersion = await optionsBoughtAfter(scope, input.jobId, event.subjectId, event.seq);
+    for (const option of soldOnVersion) later.add(option);
     return {
       jobId: input.jobId,
       quoteVersionId: event.subjectId,
       versionAsAccepted: true,
       exceptOptions: later,
+      soldOnVersion,
     };
   };
   const figureOf = async (event: Accepted) => {
