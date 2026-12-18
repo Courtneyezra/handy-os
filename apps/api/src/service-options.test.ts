@@ -111,7 +111,10 @@ async function price(token: string, body: unknown): Promise<QuoteChoicePrice> {
   expect(response.status).toBe(200);
   return QuoteChoicePrice.parse(await response.json());
 }
-/** The provider settles the payment and its signed news reaches the webhook, both at `at`. */
+/**
+ * The provider settles the payment and signs its news at `at`; the endpoint receives it when the
+ * page's `clock` reads, which the signature tolerance requires to be close to `at`.
+ */
 async function deliver(payUrl: string, at = NOW) {
   const reference = payUrl.split('/').at(-1)!;
   payments.settlePayment(reference, at);
