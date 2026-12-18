@@ -6,8 +6,12 @@
  * before the page sees it (`QuotePageView`, `QuoteCheckoutStarted` in @handy-os/contracts).
  */
 import {
+  API_ROUTES,
   DateChangeHold,
   ApiError,
+  MyPortalView,
+  PortalBookedAgain,
+  quotePagePath,
   QUOTE_PAGE_ROUTES,
   QuoteAddressPicked,
   QuoteAddressSuggestions,
@@ -85,8 +89,14 @@ export interface QuoteClient {
   access?(request: QuoteAccessRequest): Promise<QuotePageView>;
   /** Keep a paid job in Handy Home: a private link goes to the number it was booked with. */
   keepInPortal?(): Promise<QuotePageView>;
-  /** Book a finished job again in one tap, for a holder of an open Your homes account. Answers the page as it then stands. */
-  bookAgain?(request: PortalBookAgainRequest): Promise<QuotePageView>;
+  /**
+   * What Your homes would book again for this link's job, asked as the signed-in account: null unless
+   * the browser holds a Your homes session whose job this link is and which may be booked again. The
+   * link alone never offers it.
+   */
+  bookAgainOffer?(): Promise<BookAgainOffer | null>;
+  /** Book that job again in one tap, as the same session. */
+  bookAgain?(jobId: string, request: PortalBookAgainRequest): Promise<PortalBookedAgain>;
   /** Add extras to a booked job, until the day before the visit. Answers the page as it then stands. */
   addExtras?(request: QuoteExtrasRequest): Promise<QuotePageView>;
   /** Addresses near the job matching what is being typed. Records nothing. */
@@ -105,6 +115,13 @@ export interface QuoteClient {
   approveSavedCard?(request: QuoteApproveRequest): Promise<QuotePageView>;
   /** Yes or no to an earlier time asked about. Answers the picks view as it then stands. */
   answerEarlier?(request: QuoteEarlierAnswer): Promise<QuotePicksView>;
+}
+
+/** The tap Your homes offers for the job a quote link names. */
+export interface BookAgainOffer {
+  jobId: string;
+  handyman: string | null;
+  started: boolean;
 }
 
 export interface QuoteClientOptions {
@@ -213,7 +230,50 @@ export function createQuoteClient({
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     access: (body) => ask('access', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     keepInPortal: () => ask('portal', QuotePageView, { method: 'POST' }),
-    bookAgain: (body) => ask('bookAgain', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    // The Your homes session cookie is scoped to the account's own routes, so these two go there, never
+    // to the link's routes: a link holder who is not that account is refused by the account.
+    bookAgainOffer: async () => {
+      let response: Response;
+      try {
+        response = await request(`${baseUrl}${API_ROUTES.myPortal.path}`, {
+          credentials: 'include',
+          headers: { accept: 'application/json' },
+        });
+      } catch {
+        return null;
+      }
+      if (!response.ok) return null;
+      const view = MyPortalView.safeParse(await response.json().catch(() => null));
+      if (!view.success) return null;
+      const job = view.data.jobs.find((candidate) => candidate.quotePath === quotePagePath(token));
+      return job?.bookAgain
+        ? { jobId: job.jobId, handyman: job.bookAgain.handyman, started: job.bookAgain.started }
+        : null;
+    },
+    bookAgain: async (jobId, body) => {
+      let response: Response;
+      try {
+        response = await request(
+          `${baseUrl}${API_ROUTES.myPortalBookAgain.path.replace(':jobId', encodeURIComponent(jobId))}`,
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers: { accept: 'application/json', 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          },
+        );
+      } catch {
+        throw new QuoteFailure(0, 'unreachable');
+      }
+      const answer: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        const refusal = ApiError.safeParse(answer);
+        throw new QuoteFailure(response.status, refusal.success ? refusal.data.error : 'error');
+      }
+      const parsed = PortalBookedAgain.safeParse(answer);
+      if (!parsed.success) throw new QuoteFailure(0, 'unexpected_answer');
+      return parsed.data;
+    },
     addExtras: (body) => ask('extras', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     addressSearch: (body) =>
       ask('addressSearch', QuoteAddressSuggestions, { method: 'POST', body: JSON.stringify(body) }),

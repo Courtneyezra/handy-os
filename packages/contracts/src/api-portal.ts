@@ -70,6 +70,8 @@ export const PortalJob = z.object({
    */
   bookAgain: z
     .object({
+      /** The home it is at: its getting-in words are read from the homes list, so a save there shows here. */
+      propertyId: id,
       handyman: z.string().nullable(),
       started: z.boolean(),
       accessNotes: z.string().nullable(),
@@ -110,10 +112,11 @@ export const MyPortalView = z.object({
   /** What the account gives, as shown on Home. */
   perks: z.object({
     /**
-     * Seasonal maintenance reminders: `on` only while they have said yes to offers and news, which a STOP
-     * withdraws. They are never turned on from here.
+     * Seasonal maintenance reminders: `off` without their yes to offers and news (a STOP withdraws it);
+     * `waiting` with it while no approved reminder can go yet (none approved by the founder, or the
+     * message template not yet set up); `on` when they can. They are never turned on from here.
      */
-    reminders: z.enum(['on', 'off']),
+    reminders: z.enum(['on', 'waiting', 'off']),
   }),
 });
 export type MyPortalView = z.infer<typeof MyPortalView>;

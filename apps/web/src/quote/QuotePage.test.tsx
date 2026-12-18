@@ -1275,6 +1275,44 @@ describe('the customer’s quote', () => {
     expect(passed).not.toHaveTextContent('has set off');
   });
 
+  // Intent: the perks answer's "Book again in one tap" with one visible action: Your homes' tap, where
+  // this browser's account is offered it, in place of the ordinary ask, and the ordinary ask otherwise.
+  it('shows the one-tap booking in place of the ordinary ask when Your homes offers it', async () => {
+    const paid = {
+      days: ['2026-10-07'],
+      slot: 'am' as const,
+      paidPence: 6900,
+      balancePence: 0,
+      invoiceUrl: 'https://api.example.invalid/public/v1/invoices/token.pdf',
+      balancePayUrl: null,
+    };
+    const page = booked({
+      visit: 'done',
+      photos: [{ label: 'Finished work' }],
+      booking: paid,
+      bookAgainPath: '/enquire/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
+    });
+    render(
+      <Holder>
+        <QuotePage
+          client={{
+            ...answering(page),
+            bookAgainOffer: async () => ({
+              jobId: '5b1f0c2e-4a6d-4e0b-9d7a-1c2b3a4d5e6f',
+              handyman: 'Sam',
+              started: false,
+            }),
+            bookAgain: async () => ({ jobId: '5b1f0c2e-4a6d-4e0b-9d7a-1c2b3a4d5e6f', created: true }),
+          }}
+        />
+      </Holder>,
+    );
+    expect(await screen.findByRole('button', { name: 'Book again' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Book again · ask for the same handyman' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('shows the finished work, takes the balance only once the photos are here, and hears how it went', async () => {
     const user = userEvent.setup();
     const paid = {
@@ -1351,10 +1389,9 @@ describe('the customer’s quote', () => {
     expect(screen.getByRole('img', { name: 'Finished work 2' })).toBeInTheDocument();
     expect(screen.getByText('Nothing left to pay.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Pay the £/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Book again · ask for the same handyman' })).toHaveAttribute(
-      'href',
-      '/enquire/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
-    );
+    expect(
+      await screen.findByRole('link', { name: 'Book again · ask for the same handyman' }),
+    ).toHaveAttribute('href', '/enquire/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b');
     hideSettled();
 
     const harness = renderQuote([

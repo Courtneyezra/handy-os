@@ -1,7 +1,7 @@
 /**
  * The seasonal maintenance reminders (`marketing.reminders`): the words a business may send an account
  * holder in the month each one is for. Each starts as a draft the business wrote for itself; it goes to
- * nobody until the founder or Ben approves it, and stops the moment it is paused. Who it goes to is not
+ * nobody until the founder approves it, and stops the moment it is paused. Who it goes to is not
  * decided here: only someone with an open Your homes account and live consent to offers and news, through
  * the one outbound gate (`apps/worker/src/maintenance-reminders.ts`).
  *
@@ -90,7 +90,14 @@ export const ReminderRowView = z.object({
 });
 export type ReminderRowView = z.infer<typeof ReminderRowView>;
 
-export const DeskRemindersView = z.object({ reminders: z.array(ReminderRowView) });
+export const DeskRemindersView = z.object({
+  reminders: z.array(ReminderRowView),
+  /**
+   * Whether the WhatsApp template reminders go out on is approved and configured for this business.
+   * Until it is, an approved reminder reaches no one, and the page says so.
+   */
+  templateConfigured: z.boolean(),
+});
 export type DeskRemindersView = z.infer<typeof DeskRemindersView>;
 
 export const ReminderDecisionRequest = z.strictObject({ decision: z.enum(['approve', 'pause']) });
@@ -101,10 +108,11 @@ export type ReminderRefusal = (typeof REMINDER_REFUSALS)[number];
 
 export const REMINDERS_ROUTES = {
   deskReminders: { path: '/v1/desk/reminders', anyOf: ['offers.manage'], response: DeskRemindersView },
+  // Reading is for the office; a yes or a pause is the founder's alone, as the reminders are the business's promise.
   deskReminderDecide: {
     path: '/v1/desk/reminders/:key',
     method: 'POST',
-    anyOf: ['offers.manage'],
+    anyOf: ['business.manage'],
     body: ReminderDecisionRequest,
     response: DeskRemindersView,
   },

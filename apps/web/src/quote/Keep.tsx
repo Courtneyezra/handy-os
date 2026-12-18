@@ -14,7 +14,7 @@ import {
 } from '@handy-os/contracts';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { trackPortal } from '../analytics/analytics';
-import { QuoteFailure, type QuoteClient } from './api';
+import { QuoteFailure, type BookAgainOffer, type QuoteClient } from './api';
 import './keep.css';
 
 const COULD_NOT_KEEP = 'We could not do that just now. Please try again.';
@@ -251,37 +251,52 @@ export function GettingIn({
 }
 
 /**
- * Book a finished job again in one tap, for the holder of an open Your homes account. The API decides
- * whether the link offers it (`portal.bookAgain`); a link without it keeps the WhatsApp ask beside it.
- * The new job is at this home with its getting-in words, and the day is offered to the same handyman first.
+ * Book a finished job again in one tap, for the holder of an open Your homes account. The offer is
+ * Your homes' own, read as the signed-in account (`client.bookAgainOffer`): a link opened without that
+ * session, or by another account, is offered nothing, and `onOffered(false)` lets the page keep its
+ * ordinary ask. The new job is at this home with its getting-in words, and the day is offered to the
+ * same handyman first where he fits.
  */
 export function BookAgainTap({
-  view,
   client,
+  onOffered,
   onSaved,
 }: {
-  view: QuotePageView;
   client: QuoteClient;
+  onOffered?: (offered: boolean) => void;
   onSaved?: () => void;
 }) {
   const ids = useId();
+  const [offer, setOffer] = useState<BookAgainOffer | null>(null);
   const [words, setWords] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  if (!client.bookAgain || !view.portal?.bookAgain) return null;
+  useEffect(() => {
+    let live = true;
+    void (client.bookAgainOffer ? client.bookAgainOffer() : Promise.resolve(null)).then((found) => {
+      if (!live) return;
+      setOffer(found);
+      onOffered?.(!!found);
+    });
+    return () => {
+      live = false;
+    };
+    // The offer is read once per page: the answer to a tap is shown here, not read again.
+  }, [client]);
+  if (!offer || !client.bookAgain) return null;
 
   const book = async () => {
     if (busy) return;
     setBusy(true);
     setProblem(null);
     try {
-      await client.bookAgain!(words.trim() ? { note: words.trim() } : {});
-      trackPortal('portal_book_again');
+      const made = await client.bookAgain!(offer.jobId, words.trim() ? { note: words.trim() } : {});
+      if (made.created) trackPortal('portal_book_again');
       setDone(true);
       onSaved?.();
     } catch (error) {
-      setProblem(error instanceof QuoteFailure && error.code === 'not_available' ? NOT_HERE : COULD_NOT_KEEP);
+      setProblem(error instanceof QuoteFailure && error.status === 404 ? NOT_HERE : COULD_NOT_KEEP);
     } finally {
       setBusy(false);
     }
@@ -290,13 +305,13 @@ export function BookAgainTap({
   return (
     <section className="kp" aria-labelledby={`${ids}-title`}>
       <h2 id={`${ids}-title`}>Book this again</h2>
-      {done || view.portal.bookedAgain ? (
+      {done || offer.started ? (
         <p role="status">We have it. Your new price comes to your Your homes page and by message.</p>
       ) : (
         <>
           <p>
-            One tap, same home and same getting-in words. We ask{' '}
-            {view.handymanName ?? 'the handyman who did it'} first.
+            One tap, same home and same getting-in words. We ask {offer.handyman ?? 'the handyman who did it'}{' '}
+            first.
           </p>
           <label htmlFor={`${ids}-note`}>
             Anything different this time<span> (optional)</span>

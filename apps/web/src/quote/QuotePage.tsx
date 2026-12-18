@@ -1016,6 +1016,8 @@ function JobDone({
 }) {
   const photos = view.photos ?? [];
   const [thanks, setThanks] = useState<string | null>(null);
+  // The one-tap booking is Your homes' to offer; until it has answered, the ordinary ask waits so only one shows.
+  const [tapOffered, setTapOffered] = useState<boolean | null>(null);
   const tell = useMutation({
     mutationFn: (request: QuoteConcernRequest) => client.concern(request),
     onSuccess: () => setThanks('We have told the office, and someone will be in touch.'),
@@ -1129,8 +1131,8 @@ function JobDone({
           {COULD_NOT_TELL}
         </p>
       )}
-      <BookAgainTap view={view} client={client} onSaved={onChanged} />
-      {view.bookAgainPath && (
+      <BookAgainTap client={client} onOffered={setTapOffered} />
+      {view.bookAgainPath && tapOffered === false && (
         <a href={view.bookAgainPath} className="hs-btn hs-btn-line hs-grow">
           Book again · ask for the same handyman
         </a>

@@ -14,9 +14,11 @@ import {
   type PortalPhotos,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { bookAgainSource, reminderTemplateConfigured } from '@handy-os/comms';
 import { addressLine, customerDoorNotes, hasMarketingConsent } from '@handy-os/identity';
 import { businessOfInvoicePdfToken } from '@handy-os/money';
-import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { approvedReminders } from '@handy-os/quoting';
+import { leadOf, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { ukDay } from '@handy-os/scheduling';
 import {
   and,
@@ -185,6 +187,46 @@ export async function myPortalPhotos(
     if (signed) photos.push({ url: absoluteObjectUrl(requestUrl, signed) });
   }
   return { photos };
+}
+
+/**
+ * What the Book again card says of a finished job, or null where the tap would be refused. He who is
+ * asked first is the lead of the job being repeated, the one the day's hold also starts from.
+ */
+async function bookAgainOf(
+  scope: BusinessScope,
+  partyId: string,
+  job: { id: string; propertyId: string | null },
+  repeatOpen: ReadonlySet<string>,
+  homeById: ReadonlyMap<string, MyPortalView['homes'][number]>,
+): Promise<PortalJob['bookAgain']> {
+  if (!job.propertyId) return null;
+  const source = await bookAgainSource(scope, { partyId, fromJobId: job.id });
+  if (!source) return null;
+  const leadId = await leadOf(scope, job.id);
+  const [lead] = leadId
+    ? await scope.tx
+        .select({ name: schema.parties.displayName })
+        .from(schema.parties)
+        .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, leadId)))
+    : [];
+  return {
+    propertyId: job.propertyId,
+    handyman: lead ? (lead.name.split(' ')[0] ?? null) : null,
+    started: repeatOpen.has(job.id),
+    accessNotes: homeById.get(job.propertyId)?.accessNotes ?? null,
+    parkingNotes: homeById.get(job.propertyId)?.parkingNotes ?? null,
+  };
+}
+
+/** What the reminders perk is to this account right now, as the send clock would read it. */
+async function remindersOf(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<MyPortalView['perks']['reminders']> {
+  if (!(await hasMarketingConsent(scope, partyId))) return 'off';
+  const live = (await approvedReminders(scope)).length > 0 && (await reminderTemplateConfigured(scope));
+  return live ? 'on' : 'waiting';
 }
 
 export async function myPortal(
@@ -404,16 +446,8 @@ export async function myPortal(
           }
         : null,
       photoCount: done ? (photoCountOf.get(job.id) ?? 0) : 0,
-      // The same finished jobs `startBookAgain` accepts: closed or done at a home, with something paid.
-      bookAgain:
-        ['done', 'closed'].includes(job.stage) && job.propertyId && (paidOf.get(job.id) ?? 0) > 0
-          ? {
-              handyman: booked?.handyman.split(' ')[0] ?? null,
-              started: repeatOpen.has(job.id),
-              accessNotes: homeById.get(job.propertyId)?.accessNotes ?? null,
-              parkingNotes: homeById.get(job.propertyId)?.parkingNotes ?? null,
-            }
-          : null,
+      // The same finished jobs `startBookAgain` accepts, asked of the same function.
+      bookAgain: await bookAgainOf(scope, partyId, job, repeatOpen, homeById),
       createdAt: job.createdAt.toISOString(),
     });
   }
@@ -432,6 +466,6 @@ export async function myPortal(
       : null,
     jobs: list,
     homes,
-    perks: { reminders: (await hasMarketingConsent(scope, partyId)) ? 'on' : 'off' },
+    perks: { reminders: await remindersOf(scope, partyId) },
   };
 }

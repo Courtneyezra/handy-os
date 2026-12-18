@@ -26,7 +26,7 @@ import {
 import { decideReminder, readReminders } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { sendMaintenanceReminders } from './maintenance-reminders';
+import { dueReminders, sendDueReminders, sendMaintenanceReminders } from './maintenance-reminders';
 
 const BY = systemActor('reminder-test');
 /** Tuesday 6 October 2026, 13:00 in the UK: October's reminder is due and it is waking hours. */
@@ -143,6 +143,47 @@ describe('the seasonal reminder clock', () => {
     });
     expect(await run()).toEqual({ sent: 0 });
     expect(heard()).toHaveLength(0);
+  });
+
+  // Intent: the review's finding that a reminder is rechecked per person at send time, not read from a
+  // list made earlier: a pause, a STOP or a closed account after the list stands before the send.
+  describe('a list made before the send', () => {
+    const listed = () => dueReminders(t.db, business, NOW);
+    const send = (list: Awaited<ReturnType<typeof listed>>) =>
+      sendDueReminders(t.db, business, NOW, list, { gate: { providers, now: () => NOW } });
+
+    it('lists the one holder, and sends to them while nothing has changed', async () => {
+      const list = await listed();
+      expect(list).toEqual([{ reminderKey: 'autumn-draughts', partyId: business.parties.customer }]);
+      expect(await send(list)).toEqual({ sent: 1 });
+    });
+
+    it('sends nothing once the reminder is paused after the list was made', async () => {
+      const list = await listed();
+      await withBusiness(t.db, business, (scope) =>
+        decideReminder(scope, { key: 'autumn-draughts', decision: 'pause', by: BY, now: NOW }),
+      );
+      expect(await send(list)).toEqual({ sent: 0 });
+      expect(heard()).toHaveLength(0);
+    });
+
+    it('sends nothing once their consent is withdrawn after the list was made', async () => {
+      const list = await listed();
+      await withBusiness(t.db, business, (scope) =>
+        withdrawMarketingConsent(scope, { partyId: business.parties.customer, by: BY }),
+      );
+      expect(await send(list)).toEqual({ sent: 0 });
+      expect(heard()).toHaveLength(0);
+    });
+
+    it('sends nothing once they have left Your homes after the list was made', async () => {
+      const list = await listed();
+      await withBusiness(t.db, business, (scope) =>
+        leavePortal(scope, { partyId: business.parties.customer, by: BY }),
+      );
+      expect(await send(list)).toEqual({ sent: 0 });
+      expect(heard()).toHaveLength(0);
+    });
   });
 
   it('keeps the four drafts unapproved until the founder says yes', async () => {

@@ -9,6 +9,7 @@ import {
   type DeskRemindersView,
   type ReminderDecisionRequest,
 } from '@handy-os/contracts';
+import { reminderTemplateConfigured } from '@handy-os/comms';
 import type { BusinessScope } from '@handy-os/db';
 import { decideReminder, readReminders } from '@handy-os/quoting';
 import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
@@ -16,6 +17,7 @@ import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
 async function viewOf(scope: BusinessScope): Promise<DeskRemindersView> {
   const { reminders } = await readReminders(scope);
   return {
+    templateConfigured: await reminderTemplateConfigured(scope),
     reminders: [...reminders]
       .sort((a, b) => a.month - b.month)
       .map((reminder) => ({

@@ -12,6 +12,7 @@ import {
   HANDY_HOME_SEND_LINK_API_PATH,
   HANDY_HOME_SESSION_API_PATH,
   LANDLORD_SESSION_API_PATH,
+  MAINTENANCE_REMINDER_TEMPLATE,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePageView,
@@ -20,7 +21,9 @@ import {
   type ApiResponse,
   type QuoteCheckoutRequest,
 } from '@handy-os/contracts';
+import { setApprovedTemplates } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { decideReminder } from '@handy-os/quoting';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -34,7 +37,9 @@ import {
   addLandlord,
   createStubAuthProvider,
   issueLandlordLink,
+  liftOptOut,
   loadPrincipal,
+  recordMarketingConsent,
   setAccessNotes,
 } from '@handy-os/identity';
 import {
@@ -1040,6 +1045,7 @@ describe('booking a finished job again from Your homes', () => {
     );
     const before = await myPage(cookie);
     expect(before.jobs[0]!.bookAgain).toEqual({
+      propertyId,
       handyman: 'Sam',
       started: false,
       accessNotes: HER_WORDS.accessNotes,
@@ -1102,8 +1108,9 @@ describe('booking a finished job again from Your homes', () => {
   });
 });
 
-// Intent: the approved perks answer, "Book again from the job's link": the same one tap, offered only to
-// an open account on a finished job, and a link without it keeps today's page.
+// Intent: the approved perks answer, "Book again from the job's link", with the review's finding that
+// the link alone proves no account: the job link carries no book-again route or field of its own, and
+// the tap it offers is the account's own, which refuses anyone else's session.
 describe('booking again from the job’s own link', () => {
   const finish = (jobId: string) =>
     withBusiness(t.db, seeded.first, async (scope) => {
@@ -1125,31 +1132,67 @@ describe('booking again from the job’s own link', () => {
       seeded.first.businessId,
     ]);
 
-  it('offers the tap to an account holder on a finished job only, and starts one repeat job however often it is tapped', async () => {
+  it('answers a finished job’s link with no book-again of its own, and a bare link starts nothing', async () => {
     const { jobId, token } = await keptAndOpened();
-    expect((await page(token)).portal).not.toHaveProperty('bookAgain');
-    expect((await post(quotePath('bookAgain', token), {})).status).toBe(409);
-    expect(await repeats()).toHaveLength(0);
-
-    await finish(jobId);
-    expect((await page(token)).portal).toMatchObject({ state: 'kept', bookAgain: true });
-    const tapped = await post(quotePath('bookAgain', token), { note: 'The gate too' });
-    expect(tapped.status).toBe(200);
-    expect(QuotePageView.parse(await tapped.json()).portal).toMatchObject({ bookedAgain: true });
-    const again = await post(quotePath('bookAgain', token), {});
-    expect(again.status).toBe(200);
-    expect(await repeats()).toHaveLength(1);
-    expect((await post(quotePath('bookAgain', token), { note: 7 })).status).toBe(422);
-  });
-
-  it('keeps today’s page for a finished job whose customer never opened Your homes', async () => {
-    const { jobId, token } = await quoted();
-    await pay(token);
     await finish(jobId);
     expect(await page(token)).not.toHaveProperty('portal.bookAgain');
-    const refused = await post(quotePath('bookAgain', token), {});
-    expect(refused.status).toBe(409);
-    expect(await refused.json()).toEqual({ error: 'not_available' });
+    const bare = await post(`/public/v1/quotes/${token}/book-again`, {});
+    expect(bare.status).toBe(404);
     expect(await repeats()).toHaveLength(0);
+  });
+
+  it('finds the link’s job in the account’s own list, with the tap offered, and refuses another account’s session', async () => {
+    const { jobId, token, cookie } = await keptAndOpened();
+    await finish(jobId);
+    const mine = (await myPage(cookie)).jobs.find((job) => job.jobId === jobId)!;
+    expect(mine.quotePath).toBe(`/quote/${token}`);
+    expect(mine.bookAgain).not.toBeNull();
+    const stranger = await jobAtAnotherHome('done', false, seeded.first.parties.operator);
+    expect(
+      (await post(API_ROUTES.myPortalBookAgain.path.replace(':jobId', stranger.jobId), {}, { cookie }))
+        .status,
+    ).toBe(404);
+    expect(await repeats()).toHaveLength(0);
+  });
+});
+
+// Intent: the approved perks answer, seasonal reminders "only to people whose offers consent is
+// recorded", and the review's finding that an account must not read as live while nothing can go.
+describe('the seasonal reminders perk on Home', () => {
+  const reminders = async (cookie: string) => (await myPage(cookie)).perks.reminders;
+
+  it('is off without their yes to offers, waiting with it until a reminder is approved and the template set up, then on', async () => {
+    const { cookie } = await keptAndOpened();
+    expect(await reminders(cookie)).toBe('off');
+
+    const identifier = (
+      await t.admin<{ id: string }>(
+        `select id from party_identifiers where business_id = $1 and party_id = $2 and kind = 'phone_e164'`,
+        [seeded.first.businessId, seeded.first.parties.customer],
+      )
+    )[0]!.id;
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await liftOptOut(scope, { consentId: seeded.first.consentId, by: OFFICE });
+      await recordMarketingConsent(scope, {
+        identifierId: identifier,
+        partyId: seeded.first.parties.customer,
+        by: OFFICE,
+      });
+    });
+    expect(await reminders(cookie)).toBe('waiting');
+
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await decideReminder(scope, { key: 'autumn-draughts', decision: 'approve', by: OFFICE, now: NOW });
+    });
+    expect(await reminders(cookie)).toBe('waiting');
+
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setApprovedTemplates(
+        scope,
+        { [MAINTENANCE_REMINDER_TEMPLATE]: { id: `HX${'0123456789abcdef'.repeat(2)}`, approved: true } },
+        OFFICE,
+      ),
+    );
+    expect(await reminders(cookie)).toBe('on');
   });
 });

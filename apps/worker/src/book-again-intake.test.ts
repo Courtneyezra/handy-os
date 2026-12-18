@@ -35,7 +35,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
-it('puts the tap’s words on the repeat job it opened, shown to the router as their case, and opens no second job', async () => {
+it('puts the tap’s words on the repeat job it opened even when the router would call them a new enquiry, and opens no second job', async () => {
   // The seed's job is paid; finishing it makes it one a homeowner can book again.
   const source = { id: business.jobId, customer_party_id: business.parties.customer };
   const started = await withBusiness(t.db, business, async (scope) => {
@@ -66,20 +66,19 @@ it('puts the tap’s words on the repeat job it opened, shown to the router as t
     source!.customer_party_id,
   ]);
 
-  const shown: string[] = [];
   const client = new FakeModelClient({
-    router: callRepliesRead({}, (call) => {
-      if (call.system !== CASE_ROUTER_SYSTEM) return routerReading();
-      shown.push(call.user);
-      const ref = new RegExp(`^- (case:${started.jobId}):`, 'm').exec(call.user)?.[1] ?? null;
-      return {
-        intent: ref ? 'quote_followup' : 'new_enquiry',
-        case_id: ref,
-        urgency: 'none',
-        confidence: 0.9,
-        entities: { job: null, location: null, when: null },
-      };
-    }),
+    // A router that never recognises the case: the words are attributed to the repeat job all the same.
+    router: callRepliesRead({}, (call) =>
+      call.system !== CASE_ROUTER_SYSTEM
+        ? routerReading()
+        : {
+            intent: 'new_enquiry',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.9,
+            entities: { job: null, location: null, when: null },
+          },
+    ),
     specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
     composer: () => composerWrites('Thanks.'),
   });
@@ -91,7 +90,6 @@ it('puts the tap’s words on the repeat job it opened, shown to the router as t
     caseRouter: true,
   });
 
-  expect(shown[0]).toContain(`case:${started.jobId}`);
   expect(
     await t.admin('select id from jobs where customer_party_id = $1', [source!.customer_party_id]),
   ).toEqual(jobsBefore);

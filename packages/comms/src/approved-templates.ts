@@ -1,4 +1,4 @@
-import { knownName } from '@handy-os/contracts';
+import { knownName, MAINTENANCE_REMINDER_TEMPLATE } from '@handy-os/contracts';
 import {
   APPROVED_TEMPLATES,
   APPROVED_TEMPLATE_SETTING,
@@ -16,6 +16,14 @@ import type { TemplateRef } from './providers/types';
  * approved copy and slot mapping. Missing name/job/time slots use grammatical neutral values;
  * a link or a handyman's name must be supplied. Marketing classification comes from the registry, not the sender.
  */
+/** Whether the seasonal reminder template is approved and configured, read as a send reads it. */
+export async function reminderTemplateConfigured(scope: BusinessScope): Promise<boolean> {
+  return !!(await resolveApprovedTemplate(scope, {
+    id: MAINTENANCE_REMINDER_TEMPLATE,
+    variables: { '1': 'x', '2': 'x' },
+  }));
+}
+
 export async function resolveApprovedTemplate(scope: BusinessScope, ref: TemplateRef, toPartyId?: string) {
   const rows = await scope.tx
     .select({ key: schema.settings.key, value: schema.settings.value })

@@ -146,21 +146,45 @@ describe('the Offers page', () => {
       status: 'draft' as const,
       approvedAt: null,
     };
-    const drafted: DeskRemindersView = { reminders: [draft] };
+    const drafted: DeskRemindersView = { reminders: [draft], templateConfigured: false };
     const approved: DeskRemindersView = {
       reminders: [{ ...draft, status: 'approved', approvedAt: '2026-12-08T09:00:00.000Z' }],
+      templateConfigured: false,
     };
     const path = '/v1/desk/reminders/autumn-draughts';
-    const { calls } = at('operator', {
+    const { calls } = at('owner', {
       ...answer('deskReminders', drafted),
       [`POST ${path}`]: approved,
     });
     const card = await screen.findByRole('listitem', { name: 'Autumn draughts' });
     expect(card).toHaveTextContent('Draft: sends to no one');
     expect(card).toHaveTextContent('Goes out in October');
+    expect(screen.getByRole('status')).toHaveTextContent('not set up yet');
     await userEvent.click(within(card).getByRole('button', { name: 'Approve' }));
     expect(calls.filter((call) => call.method === 'POST' && call.path === path)).toEqual([
       expect.objectContaining({ body: { decision: 'approve' } }),
     ]);
+  });
+
+  // Intent: a reminder is the founder's yes alone; Ben reads them and presses nothing.
+  it('shows the reminders to the office without an approve button', async () => {
+    at('operator', {
+      ...answer('deskReminders', {
+        reminders: [
+          {
+            key: 'autumn-draughts',
+            name: 'Autumn draughts',
+            month: 10,
+            words: 'Autumn is a good time to check doors and windows for draughts.',
+            status: 'draft',
+            approvedAt: null,
+          },
+        ],
+        templateConfigured: true,
+      } satisfies DeskRemindersView),
+    });
+    const card = await screen.findByRole('listitem', { name: 'Autumn draughts' });
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+    expect(card).toHaveTextContent('Only the founder approves or pauses');
   });
 });

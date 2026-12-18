@@ -33,72 +33,99 @@ const SENDER = {
 export const reminderKey = (reminderKey: string, year: string, partyId: string) =>
   `maintenance_reminder:${reminderKey}:${year}:${partyId}`;
 
+/** Who the clock may send to this hour: a list to look at again before each send, never a promise. */
+export interface DueReminder {
+  reminderKey: string;
+  partyId: string;
+}
+
+export async function dueReminders(
+  db: Database,
+  context: BusinessContext,
+  now: Date,
+): Promise<DueReminder[]> {
+  // Marketing goes in waking hours only, as the quiet-quote follow-ups do.
+  if (nextSociable(now).getTime() !== now.getTime()) return [];
+  const month = ukParts(now).month;
+  return withBusiness(db, context, async (scope) => {
+    const reminders = (await approvedReminders(scope)).filter((reminder) => reminder.month === month);
+    if (!reminders.length) return [];
+    const holders = await scope.tx
+      .select({ partyId: portalAccounts.partyId })
+      .from(portalAccounts)
+      .where(and(eq(portalAccounts.businessId, scope.businessId), isNull(portalAccounts.leftAt)));
+    return reminders.flatMap((reminder) =>
+      holders.map((holder) => ({ reminderKey: reminder.key, partyId: holder.partyId })),
+    );
+  });
+}
+
 export async function sendMaintenanceReminders(
   db: Database,
   context: BusinessContext,
   now: Date,
   deps: { gate: GateDeps },
 ): Promise<{ sent: number }> {
-  // Marketing goes in waking hours only, as the quiet-quote follow-ups do.
-  if (nextSociable(now).getTime() !== now.getTime()) return { sent: 0 };
+  return sendDueReminders(db, context, now, await dueReminders(db, context, now), deps);
+}
+
+export async function sendDueReminders(
+  db: Database,
+  context: BusinessContext,
+  now: Date,
+  candidates: readonly DueReminder[],
+  deps: { gate: GateDeps },
+): Promise<{ sent: number }> {
   const month = ukParts(now).month;
   const year = ukDay(now).slice(0, 4);
-  const due = await withBusiness(db, context, async (scope) => {
-    const reminders = (await approvedReminders(scope)).filter((reminder) => reminder.month === month);
-    if (!reminders.length) return [];
-    const holders = await scope.tx
-      .select({ partyId: portalAccounts.partyId, name: parties.displayName })
-      .from(portalAccounts)
-      .innerJoin(
-        parties,
-        and(eq(parties.businessId, portalAccounts.businessId), eq(parties.id, portalAccounts.partyId)),
-      )
-      .where(
-        and(
-          eq(portalAccounts.businessId, scope.businessId),
-          isNull(portalAccounts.leftAt),
-          isNull(parties.erasedAt),
-        ),
-      );
-    const out: {
-      key: string;
-      partyId: string;
-      template: { id: string; variables: Record<string, string> };
-      body: string;
-      preparedThrough: Awaited<ReturnType<typeof customerInputSequence>>;
-    }[] = [];
-    for (const reminder of reminders) {
-      for (const holder of holders) {
-        const key = reminderKey(reminder.key, year, holder.partyId);
-        if (await sendResultOf(scope, key)) continue;
-        // The consent is checked here as well as at the gate: the gate asks only where the business
-        // requires consent for all marketing, and this reminder always does.
-        if (!(await hasMarketingConsent(scope, holder.partyId))) continue;
-        const template = {
-          id: MAINTENANCE_REMINDER_TEMPLATE,
-          variables: { '1': greetingFirstName(holder.name) ?? '', '2': reminder.words },
-        };
-        const resolved = await resolveApprovedTemplate(scope, template, holder.partyId);
-        if (!resolved) continue;
-        out.push({
-          key,
-          partyId: holder.partyId,
-          template,
-          body: resolved.body ?? '',
-          preparedThrough: await customerInputSequence(scope, holder.partyId),
-        });
-      }
-    }
-    return out;
-  });
   let sent = 0;
-  for (const send of due) {
+  for (const candidate of candidates) {
+    // Everything that decides whether this person hears this reminder is read again just before it goes:
+    // a pause, a changed word, a closed account, an erasure or a STOP since the list was made all stand.
+    const send = await withBusiness(db, context, async (scope) => {
+      const reminder = (await approvedReminders(scope)).find((r) => r.key === candidate.reminderKey);
+      if (!reminder || reminder.month !== month) return null;
+      const key = reminderKey(reminder.key, year, candidate.partyId);
+      if (await sendResultOf(scope, key)) return null;
+      const [holder] = await scope.tx
+        .select({ name: parties.displayName })
+        .from(portalAccounts)
+        .innerJoin(
+          parties,
+          and(eq(parties.businessId, portalAccounts.businessId), eq(parties.id, portalAccounts.partyId)),
+        )
+        .where(
+          and(
+            eq(portalAccounts.businessId, scope.businessId),
+            eq(portalAccounts.partyId, candidate.partyId),
+            isNull(portalAccounts.leftAt),
+            isNull(parties.erasedAt),
+          ),
+        );
+      if (!holder) return null;
+      // The consent is checked here as well as at the gate: the gate asks only where the business
+      // requires consent for all marketing, and this reminder always does.
+      if (!(await hasMarketingConsent(scope, candidate.partyId))) return null;
+      const template = {
+        id: MAINTENANCE_REMINDER_TEMPLATE,
+        variables: { '1': greetingFirstName(holder.name) ?? '', '2': reminder.words },
+      };
+      const resolved = await resolveApprovedTemplate(scope, template, candidate.partyId);
+      if (!resolved) return null;
+      return {
+        key,
+        template,
+        body: resolved.body ?? '',
+        preparedThrough: await customerInputSequence(scope, candidate.partyId),
+      };
+    });
+    if (!send) continue;
     const result = await sendMessage(
       db,
       context,
       {
         ...SENDER,
-        toPartyId: send.partyId,
+        toPartyId: candidate.partyId,
         channel: 'whatsapp',
         body: send.body,
         template: send.template,

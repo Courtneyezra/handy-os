@@ -64,6 +64,7 @@ describe('trackPortal', () => {
     analytics.initAnalytics();
     analytics.trackPortal('portal_joined');
     analytics.trackPortal('portal_visit');
+    analytics.trackPortal('portal_book_again');
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 
@@ -79,7 +80,7 @@ describe('trackPortal', () => {
       'phc_live_test_only',
       expect.objectContaining({ respect_dnt: true, autocapture: false }),
     );
-    expect(fake.capture.mock.calls).toEqual([['portal_joined'], ['portal_visit']]);
+    expect(fake.capture.mock.calls).toEqual([['portal_joined'], ['portal_visit'], ['portal_book_again']]);
   });
 
   it('names a homeowner’s private link without its token', () => {

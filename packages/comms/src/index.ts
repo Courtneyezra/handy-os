@@ -6,7 +6,7 @@
  * ./gate) and nowhere else. Providers sit behind the adapters in ./providers; the in-memory fakes
  * and the webhook signers are under `@handy-os/comms/testing`.
  */
-export { resolveApprovedTemplate } from './approved-templates';
+export { reminderTemplateConfigured, resolveApprovedTemplate } from './approved-templates';
 export {
   beginInboundCall,
   bridgeUrls,
@@ -214,7 +214,7 @@ export {
   type InboundOutcome,
   type InboundRefusal,
 } from './inbound';
-export { startBookAgain, type BookAgainResult } from './book-again';
+export { bookAgainSource, startBookAgain, type BookAgainResult } from './book-again';
 export {
   escalateInboundReceiptInScope,
   keepInboundForRetry,

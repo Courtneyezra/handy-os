@@ -871,7 +871,13 @@ async function holdFlexiblePlace(
   const bars = new Map<string, Date | null>();
   for (const { partyId } of handymen) bars.set(partyId, await barredUntil(scope, partyId, now));
   const places = await flexiblePlaces(scope, terms, handymen, now, paid);
-  places.sort((a, b) => Number(!!bars.get(a.partyId)) - Number(!!bars.get(b.partyId)));
+  // A repeat of a finished job is offered to the handyman who did it first, where he can take it.
+  const repeat = await repeatHandymanOf(scope, terms.jobId);
+  places.sort(
+    (a, b) =>
+      Number(!!bars.get(a.partyId)) - Number(!!bars.get(b.partyId)) ||
+      Number(b.partyId === repeat) - Number(a.partyId === repeat),
+  );
   for (const { partyId, day, slot } of places) {
     const place = {
       jobId: terms.jobId,

@@ -409,7 +409,7 @@ const REMINDER_WORDS: Record<ReminderRowView['status'], string> = {
  * A seasonal maintenance reminder: drafted here, sent only after the founder's yes, and only to
  * Your homes account holders who agreed to offers. Pausing stops the next send.
  */
-function ReminderCard({ reminder }: { reminder: ReminderRowView }) {
+function ReminderCard({ reminder, canDecide }: { reminder: ReminderRowView; canDecide: boolean }) {
   const decide = usePost('deskReminderDecide', { key: reminder.key }, ['deskReminders']);
   const [refused, setRefused] = useState<string | null>(null);
   const approved = reminder.status === 'approved';
@@ -421,22 +421,26 @@ function ReminderCard({ reminder }: { reminder: ReminderRowView }) {
       </p>
       <p>{reminder.words}</p>
       <Muted>Goes out in {MONTHS[reminder.month - 1]}, once a year to each person.</Muted>
-      <div className="hs-row">
-        <Button
-          size="sm"
-          block={false}
-          variant={approved ? 'ghost' : undefined}
-          disabled={decide.isPending}
-          onClick={() =>
-            decide.mutate(
-              { decision: approved ? 'pause' : 'approve' },
-              { onError: (error) => setRefused(refusalOf(error) ?? 'failed') },
-            )
-          }
-        >
-          {approved ? 'Pause' : 'Approve'}
-        </Button>
-      </div>
+      {canDecide ? (
+        <div className="hs-row">
+          <Button
+            size="sm"
+            block={false}
+            variant={approved ? 'ghost' : undefined}
+            disabled={decide.isPending}
+            onClick={() =>
+              decide.mutate(
+                { decision: approved ? 'pause' : 'approve' },
+                { onError: (error) => setRefused(refusalOf(error) ?? 'failed') },
+              )
+            }
+          >
+            {approved ? 'Pause' : 'Approve'}
+          </Button>
+        </div>
+      ) : (
+        <Muted>Only the founder approves or pauses a reminder.</Muted>
+      )}
       {refused ? <p role="alert">That did not go through. Reload the page and try again.</p> : null}
     </li>
   );
@@ -444,14 +448,24 @@ function ReminderCard({ reminder }: { reminder: ReminderRowView }) {
 
 function Reminders() {
   const reminders = useRoute('deskReminders');
+  const me = useRoute('me');
+  const canDecide = me.data?.capabilities.includes('business.manage') ?? false;
   if (reminders.isPending) return <Loading label="Loading the reminders" />;
   if (reminders.isError) return <Failed what="the reminders" onRetry={() => void reminders.refetch()} />;
   return (
-    <ul className="hs-stack">
-      {reminders.data.reminders.map((reminder) => (
-        <ReminderCard key={reminder.key} reminder={reminder} />
-      ))}
-    </ul>
+    <div className="hs-stack">
+      {!reminders.data.templateConfigured && (
+        <p role="status">
+          The WhatsApp message these go out on is not set up yet, so an approved reminder sends to no one
+          until it is.
+        </p>
+      )}
+      <ul className="hs-stack">
+        {reminders.data.reminders.map((reminder) => (
+          <ReminderCard key={reminder.key} reminder={reminder} canDecide={canDecide} />
+        ))}
+      </ul>
+    </div>
   );
 }
 

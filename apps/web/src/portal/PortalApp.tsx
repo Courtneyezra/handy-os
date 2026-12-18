@@ -91,12 +91,17 @@ function JobPhotos({ jobId }: { jobId: string }) {
 function BookAgain({
   job,
   again,
+  home,
   whatsapp,
 }: {
   job: PortalJob;
   again: NonNullable<PortalJob['bookAgain']>;
+  home: PortalHome | undefined;
   whatsapp: string | null;
 }) {
+  // The home's own words, as last saved on this page, over those the job was read with.
+  const accessNotes = home ? home.accessNotes : again.accessNotes;
+  const parkingNotes = home ? home.parkingNotes : again.parkingNotes;
   const note = useId();
   const [words, setWords] = useState('');
   const book = usePost('myPortalBookAgain', { jobId: job.jobId }, ['myPortal']);
@@ -106,8 +111,8 @@ function BookAgain({
       <h3>Book this again</h3>
       <p className="hs-mine-sub">
         {job.address ? `${job.address}. ` : ''}
-        {again.accessNotes ? `Getting in: ${again.accessNotes}. ` : ''}
-        {again.parkingNotes ? `Parking: ${again.parkingNotes}. ` : ''}
+        {accessNotes ? `Getting in: ${accessNotes}. ` : ''}
+        {parkingNotes ? `Parking: ${parkingNotes}. ` : ''}
         {again.handyman ? `${again.handyman} is asked first.` : 'The handyman who did it is asked first.'}
       </p>
       {started ? (
@@ -135,7 +140,9 @@ function BookAgain({
             busy={book.isPending}
             onClick={() =>
               book.mutate(words.trim() ? { note: words.trim() } : {}, {
-                onSuccess: () => trackPortal('portal_book_again'),
+                onSuccess: (made) => {
+                  if (made.created) trackPortal('portal_book_again');
+                },
               })
             }
           >
@@ -148,7 +155,7 @@ function BookAgain({
   );
 }
 
-function JobCard({ job, whatsapp }: { job: PortalJob; whatsapp: string | null }) {
+function JobCard({ job, homes, whatsapp }: { job: PortalJob; homes: PortalHome[]; whatsapp: string | null }) {
   return (
     <Card className="hs-stack">
       <p>
@@ -175,7 +182,14 @@ function JobCard({ job, whatsapp }: { job: PortalJob; whatsapp: string | null })
         </p>
       )}
       {job.photoCount > 0 && <JobPhotos jobId={job.jobId} />}
-      {job.bookAgain && <BookAgain job={job} again={job.bookAgain} whatsapp={whatsapp} />}
+      {job.bookAgain && (
+        <BookAgain
+          job={job}
+          again={job.bookAgain}
+          home={homes.find((home) => home.propertyId === job.bookAgain!.propertyId)}
+          whatsapp={whatsapp}
+        />
+      )}
       <div className="hs-mine-ask">
         {job.quotePath && (
           <a className="hs-btn hs-btn-line hs-mine-action" href={job.quotePath}>
@@ -245,7 +259,9 @@ function Perks({ view }: { view: MyPortalView }) {
       <p>
         {view.perks.reminders === 'on'
           ? 'You get an occasional seasonal maintenance reminder on WhatsApp. Reply STOP any time and they end.'
-          : 'Say yes to offers and news when you book and we will send an occasional seasonal maintenance reminder. You can stop them any time.'}
+          : view.perks.reminders === 'waiting'
+            ? 'You have said yes to offers and news. We have not started sending seasonal maintenance reminders yet; when we do, they come on WhatsApp and you can reply STOP any time.'
+            : 'Say yes to offers and news when you book and we will send an occasional seasonal maintenance reminder. You can stop them any time.'}
       </p>
     </Card>
   );
@@ -261,7 +277,7 @@ function JobsTab({ view }: { view: MyPortalView }) {
   return (
     <div className="hs-stack">
       {view.jobs.map((job) => (
-        <JobCard key={job.jobId} job={job} whatsapp={view.whatsapp} />
+        <JobCard key={job.jobId} job={job} homes={view.homes} whatsapp={view.whatsapp} />
       ))}
     </div>
   );

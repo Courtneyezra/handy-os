@@ -11,7 +11,7 @@ import {
   type MaintenanceReminder,
 } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 const KEY = 'marketing.reminders';
 
@@ -37,7 +37,7 @@ export async function approvedReminders(scope: BusinessScope): Promise<Maintenan
   return (await readReminders(scope)).reminders.filter(reminderIsApproved);
 }
 
-export async function setReminders(
+async function setReminders(
   scope: BusinessScope,
   value: unknown,
   by: Actor,
@@ -73,6 +73,11 @@ export async function decideReminder(
   scope: BusinessScope,
   input: { key: string; decision: 'approve' | 'pause'; by: Actor; now: Date },
 ): Promise<'done' | 'not_found'> {
+  // The setting is one row read whole and written whole: two decisions at once would each write from
+  // the row they read and the second would undo the first, so they take turns.
+  await scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`marketing.reminders:${scope.businessId}`}, 0))`,
+  );
   const current = await readReminders(scope);
   const found = current.reminders.find((r) => r.key === input.key);
   if (!found) return 'not_found';

@@ -54,6 +54,7 @@ const FINISHED: MyPortalView['jobs'][number] = {
   ...view.jobs[0]!,
   state: 'done',
   bookAgain: {
+    propertyId: '00000000-0000-4000-8000-000000000952',
     handyman: 'Sam',
     started: false,
     accessNotes: 'Side gate is open',
@@ -316,5 +317,37 @@ describe('a homeowner’s private link', () => {
     open('/my-homes/jobs', answer('myPortal', { ...view, jobs: [started] }), { ...view, jobs: [started] });
     expect(await screen.findByText(/We have it/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Book again' })).not.toBeInTheDocument();
+  });
+
+  // Intent: the review's finding that Home must not say reminders are coming while nothing can be sent.
+  it('says the reminders have not started where the account said yes but none can go yet', async () => {
+    const waiting = { ...view, perks: { reminders: 'waiting' as const } };
+    open('/my-homes', answer('myPortal', waiting), waiting);
+    expect(
+      await screen.findByText(/not started sending seasonal maintenance reminders yet/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/You get an occasional seasonal/)).not.toBeInTheDocument();
+  });
+
+  // Intent: the words saved on Your home are the ones the Book again card names, without a second read.
+  it('names the getting-in words just saved on the home on the finished job’s card', async () => {
+    const stale = { ...FINISHED, bookAgain: { ...FINISHED.bookAgain!, accessNotes: null } };
+    const staleView = { ...view, jobs: [stale], homes: [{ ...view.homes[0]!, accessNotes: null }] };
+    const saved = { ...view.homes[0]!, accessNotes: 'Key under the blue pot' };
+    open(
+      '/my-homes/home',
+      {
+        ...answer('myPortal', staleView),
+        [`POST /v1/landlord/portal/homes/${saved.propertyId}/access`]: saved,
+      },
+      staleView,
+    );
+    await userEvent.type(await screen.findByLabelText('Getting in'), 'Key under the blue pot');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(/Saved for every visit/);
+    await userEvent.click(screen.getByRole('link', { name: 'Jobs' }));
+    expect(await screen.findByRole('region', { name: /again$/ })).toHaveTextContent(
+      'Getting in: Key under the blue pot',
+    );
   });
 });

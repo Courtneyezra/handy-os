@@ -172,36 +172,62 @@ describe('getting in and parking', () => {
   });
 });
 
-// Intent: the approved perks answer, "Book again in one tap from the job's link".
+// Intent: the approved perks answer, "Book again in one tap from the job's link", and the review's
+// finding that the link alone is no proof of the account: the offer is Your homes' own, read as its session.
 describe('booking a finished job again', () => {
-  const offered = booked({ portal: { state: 'kept', bookAgain: true } });
+  const offer = { jobId: '5b1f0c2e-4a6d-4e0b-9d7a-1c2b3a4d5e6f', handyman: 'Sam', started: false };
 
-  it('sends the note, says it is started, and counts it', async () => {
+  it('sends the note as the account, says it is started, and counts it once', async () => {
     const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
     const bookAgain = vi
       .fn()
-      .mockResolvedValue(booked({ portal: { state: 'kept', bookAgain: true, bookedAgain: true } }));
-    render(<BookAgainTap view={offered} client={asClient({ bookAgain })} />);
-    expect(screen.getByText(/We ask Sam first/)).toBeInTheDocument();
+      .mockResolvedValue({ jobId: 'f'.repeat(8) + '-0000-4000-8000-000000000000', created: true });
+    const offered = vi.fn();
+    render(
+      <BookAgainTap
+        client={asClient({ bookAgainOffer: vi.fn().mockResolvedValue(offer), bookAgain })}
+        onOffered={offered}
+      />,
+    );
+    expect(await screen.findByText(/We ask Sam first/)).toBeInTheDocument();
+    expect(offered).toHaveBeenCalledWith(true);
     await userEvent.type(screen.getByRole('textbox', { name: /Anything different/ }), 'Also the gate');
     await userEvent.click(screen.getByRole('button', { name: 'Book again' }));
     expect(await screen.findByRole('status')).toHaveTextContent('We have it');
-    expect(bookAgain).toHaveBeenCalledWith({ note: 'Also the gate' });
+    expect(bookAgain).toHaveBeenCalledWith(offer.jobId, { note: 'Also the gate' });
     expect(counted.mock.calls).toEqual([['portal_book_again']]);
   });
 
-  it('shows nothing where the page does not offer it', () => {
-    const { container } = render(
-      <BookAgainTap view={booked({ portal: { state: 'kept' } })} client={asClient({ bookAgain: vi.fn() })} />,
+  it('counts nothing when the tap found the job already open', async () => {
+    const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
+    const bookAgain = vi.fn().mockResolvedValue({ jobId: offer.jobId, created: false });
+    render(
+      <BookAgainTap client={asClient({ bookAgainOffer: vi.fn().mockResolvedValue(offer), bookAgain })} />,
     );
+    await userEvent.click(await screen.findByRole('button', { name: 'Book again' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('We have it');
+    expect(counted).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing, and says so, to a link opened without a matching Your homes session', async () => {
+    const offered = vi.fn();
+    const { container } = render(
+      <BookAgainTap
+        client={asClient({ bookAgainOffer: vi.fn().mockResolvedValue(null), bookAgain: vi.fn() })}
+        onOffered={offered}
+      />,
+    );
+    await vi.waitFor(() => expect(offered).toHaveBeenCalledWith(false));
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('says it could not be done here when the API refuses it, and counts nothing', async () => {
+  it('says it could not be done here when Your homes refuses it, and counts nothing', async () => {
     const counted = vi.spyOn(analytics, 'trackPortal').mockImplementation(() => {});
-    const bookAgain = vi.fn().mockRejectedValue(new QuoteFailure(409, 'not_available'));
-    render(<BookAgainTap view={offered} client={asClient({ bookAgain })} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Book again' }));
+    const bookAgain = vi.fn().mockRejectedValue(new QuoteFailure(404, 'not_found'));
+    render(
+      <BookAgainTap client={asClient({ bookAgainOffer: vi.fn().mockResolvedValue(offer), bookAgain })} />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Book again' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('could not save that here');
     expect(counted).not.toHaveBeenCalled();
   });

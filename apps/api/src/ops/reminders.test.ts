@@ -42,6 +42,7 @@ beforeAll(async () => {
     for (const [partyId, subject] of [
       [seeded.first.parties.owner, 'user_owner'],
       [seeded.first.parties.admin, 'user_admin'],
+      [seeded.first.parties.operator, 'user_operator'],
       [seeded.first.parties.contractor, 'user_handy'],
     ] as const)
       await linkLogin(scope, { partyId, provider: 'clerk', subject, by: systemActor('test') });
@@ -51,6 +52,7 @@ beforeAll(async () => {
     provider: createStubAuthProvider({
       owner: identity('user_owner'),
       admin: identity('user_admin'),
+      operator: identity('user_operator'),
       handyman: identity('user_handy'),
     }),
     clerkWebhookSigningSecret: null,
@@ -112,6 +114,25 @@ describe('the seasonal reminders', () => {
     );
     expect(autumn((await paused.json()) as DeskRemindersView).status).toBe('paused');
     expect(await withBusiness(t.db, seeded.first, (scope) => approvedReminders(scope))).toEqual([]);
+  });
+
+  // Intent: the review's finding that Ben holds offers.manage but a reminder is the founder's yes alone.
+  it('lets the office read the reminders but never approve or pause one: that is the founder’s', async () => {
+    expect((await ask('deskReminders', 'operator')).status).toBe(200);
+    const refused = await ask(
+      'deskReminderDecide',
+      'operator',
+      { key: 'winter-pipes' },
+      { decision: 'approve' },
+    );
+    expect(refused.status).toBe(403);
+    const listed = (await (await ask('deskReminders', 'owner')).json()) as DeskRemindersView;
+    expect(listed.reminders.find((r) => r.key === 'winter-pipes')!.status).toBe('draft');
+  });
+
+  it('says whether the message template is set up, so an approved reminder is not mistaken for a live one', async () => {
+    const listed = (await (await ask('deskReminders', 'owner')).json()) as DeskRemindersView;
+    expect(listed.templateConfigured).toBe(false);
   });
 
   it('refuses an unknown reminder, a bad decision, and anyone without the offers capability', async () => {

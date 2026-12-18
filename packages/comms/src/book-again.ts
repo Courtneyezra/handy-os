@@ -16,7 +16,7 @@ import { and, asc, eq, exists, inArray, isNull, notInArray, sql } from 'drizzle-
 import { recordInboundTurn } from './inbound';
 import { ENDED_JOB_STAGES } from './live-jobs';
 
-const { assignments, jobs, objectives, parties, payments, properties } = schema;
+const { assignments, jobs, landlords, objectives, parties, payments, properties, turns } = schema;
 
 export type BookAgainResult =
   { outcome: 'started'; jobId: string; created: boolean } | { outcome: 'refused'; reason: 'not_available' };
@@ -24,17 +24,32 @@ export type BookAgainResult =
 /** The most a new job's title may borrow from the one it repeats. */
 const TITLE_MAX = 80;
 
+/** What a repeat is made from: the finished job, and the number its replies go to. */
+export interface BookAgainSource {
+  id: string;
+  title: string;
+  propertyId: string;
+  contact: Awaited<ReturnType<typeof addressesOfParty>>[number];
+}
+
 /**
- * Open a repeat of `fromJobId` for `partyId`. Only a finished, paid job of theirs at a home, never a
- * tenant's repair, and only while their Your homes account is open.
+ * The one test of whether a job may be booked again, read by the pages that offer the tap and by the
+ * tap itself so they cannot disagree. Only a homeowner's own finished, paid job at a home, never a
+ * landlord's or a tenant's repair, and only while their Your homes account is open. Replies go to a
+ * number a message of theirs has shown is theirs: the one they wrote about this job from, else one
+ * proven on another message. A number only typed on a form is never one.
  */
-export async function startBookAgain(
+export async function bookAgainSource(
   scope: BusinessScope,
-  input: { partyId: string; fromJobId: string; note?: string; now: Date },
-): Promise<BookAgainResult> {
-  const refused: BookAgainResult = { outcome: 'refused', reason: 'not_available' };
+  input: { partyId: string; fromJobId: string },
+): Promise<BookAgainSource | null> {
   const account = await portalAccountOfParty(scope, input.partyId);
-  if (!account || account.leftAt) return refused;
+  if (!account || account.leftAt) return null;
+  const [landlord] = await scope.tx
+    .select({ id: landlords.id })
+    .from(landlords)
+    .where(and(eq(landlords.businessId, scope.businessId), eq(landlords.partyId, input.partyId)));
+  if (landlord) return null;
   const [from] = await scope.tx
     .select({ id: jobs.id, title: objectives.title, propertyId: jobs.propertyId })
     .from(jobs)
@@ -58,7 +73,42 @@ export async function startBookAgain(
         ),
       ),
     );
-  if (!from?.propertyId) return refused;
+  if (!from?.propertyId) return null;
+  const numbers = (await addressesOfParty(scope, input.partyId)).filter((a) => a.kind === 'phone_e164');
+  const wroteFrom = await scope.tx
+    .select({ identifierId: turns.partyIdentifierId })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.jobId, from.id),
+        eq(turns.direction, 'inbound'),
+        inArray(turns.channel, ['whatsapp', 'sms']),
+      ),
+    );
+  const contact =
+    numbers.find((a) => wroteFrom.some((turn) => turn.identifierId === a.identifierId)) ??
+    numbers.find((a) => a.provenOn !== null);
+  if (!contact) return null;
+  return { id: from.id, title: from.title, propertyId: from.propertyId, contact };
+}
+
+/**
+ * Open a repeat of `fromJobId` for `partyId`. One at a time for a customer: the party's row is locked
+ * before the open repeat is looked for, so two taps at once make one job.
+ */
+export async function startBookAgain(
+  scope: BusinessScope,
+  input: { partyId: string; fromJobId: string; note?: string; now: Date },
+): Promise<BookAgainResult> {
+  const refused: BookAgainResult = { outcome: 'refused', reason: 'not_available' };
+  await scope.tx
+    .select({ id: parties.id })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, input.partyId)))
+    .for('update');
+  const from = await bookAgainSource(scope, input);
+  if (!from) return refused;
 
   // A first tap already opened one that has not ended: a second tap is the same booking, not another.
   const [open] = await scope.tx
@@ -75,12 +125,7 @@ export async function startBookAgain(
     .orderBy(asc(jobs.createdAt))
     .limit(1);
   if (open) return { outcome: 'started', jobId: open.id, created: false };
-
-  // The turn goes from a number of theirs, one a message proved before one somebody only typed: the
-  // account's private link already vouches for who is tapping, and the desk replies on this number.
-  const numbers = (await addressesOfParty(scope, input.partyId)).filter((a) => a.kind === 'phone_e164');
-  const contact = numbers.find((a) => a.provenOn !== null) ?? numbers[0];
-  if (!contact) return refused;
+  const contact = from.contact;
 
   const by: Actor = partyActor(input.partyId);
   const { jobId } = await openEnquiryJob(scope, { customerPartyId: input.partyId, by, repeatJobId: from.id });
@@ -137,6 +182,8 @@ export async function startBookAgain(
   await recordInboundTurn(scope, {
     from: contact,
     channel: 'form',
+    // The turn is about this job and no other: the desk reads it on that job, whatever else is open.
+    jobId,
     body,
     deliveryId: `book-again:${jobId}`,
     at: input.now,

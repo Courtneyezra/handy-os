@@ -90,6 +90,7 @@ import {
   SAFETY_LINES,
   recordScopeAmendment,
   requiresScopeReview,
+  STARTED_AT_DESK,
   scopeReadPending,
   anyScopeReadPending,
   CUSTOMER_TURN_QUIET_MS,
@@ -984,7 +985,8 @@ async function prepare(
   const fromDesk = await deskStartedJobsOf(scope, from.partyId);
   // What the person had open before this burst lands: what the case router attaches it against.
   const picked = (await scopeReadPending(scope, row.id)) ? await readHeldTurn(scope, row.id) : null;
-  const ownerRead = picked?.attributedJobId;
+  // A turn the Book again tap recorded is about the repeat enquiry it opened, whatever else is open.
+  const ownerRead = picked?.attributedJobId ?? (await repeatEnquiryOf(scope, row, from.partyId));
   const ownerHeld = picked?.attributedJobId ? picked.messages.map((m) => m.id) : [];
   const files =
     router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
@@ -1705,6 +1707,32 @@ export async function routeOf(
 }
 
 /**
+ * The repeat enquiry a Book again tap opened, when this turn was recorded on it: the sender's own job,
+ * opened at the desk as a repeat and not yet ended. Such a turn is read on that job and no other, so
+ * a second open case never takes it.
+ */
+async function repeatEnquiryOf(
+  scope: BusinessScope,
+  row: { jobId: string | null; channel: Channel },
+  partyId: string,
+): Promise<string | null> {
+  if (!row.jobId || row.channel !== 'form' || !(await unendedJob(scope, row.jobId))) return null;
+  const [job] = await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.id, row.jobId),
+        eq(jobs.customerPartyId, partyId),
+        sql`${jobs.scope} ? 'repeatJobId'`,
+        sql`${jobs.scope} @> ${JSON.stringify({ [STARTED_AT_DESK]: true })}::jsonb`,
+      ),
+    );
+  return job?.id ?? null;
+}
+
+/**
  * Where her message belongs, before a desk file is opened for it. The rules are in
  * `@handy-os/comms` live-jobs. A finished job's file is closed first. A turn on a live job is
  * routed to that handyman, unless it is her one live job and her open file is that same job, in
@@ -1754,6 +1782,7 @@ async function routeOrHold(
   const standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
   // Repeat work belongs to the desk rather than an unrelated live visit: it opens its own enquiry,
   // where ownership is checked. While her desk file is open on a job still going, it is held for Ben.
+  if (await repeatEnquiryOf(scope, row, from.partyId)) return null;
   if (repeatJobIdOf(row)) {
     if (!standing?.jobId) return null;
     if (await heldForJob(scope, row.id)) return { outcome: 'skipped', reason: 'already_handled' };

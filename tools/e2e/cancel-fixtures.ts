@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { notifyHandyman, receiveMessage } from '@handy-os/comms';
 import type { FakeProviders } from '@handy-os/comms/testing';
-import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
+import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import type { SeededBusiness, TestDatabase } from '@handy-os/db/testing';
@@ -61,8 +61,42 @@ export async function seedCancelFixtures(
     { now },
   );
   if (wrote.outcome !== 'recorded') throw new Error(`cancel fixture: ${wrote.outcome}`);
-  const quote = (title: string, tapMinutes?: number) =>
-    seedQuoteFixture(database.db, business, { handyman, title, ...(tapMinutes ? { tapMinutes } : {}) });
+  const quote = (title: string, tapMinutes?: number, customer?: string) =>
+    seedQuoteFixture(database.db, business, {
+      handyman,
+      title,
+      ...(tapMinutes ? { tapMinutes } : {}),
+      ...(customer ? { customer } : {}),
+    });
+  // A customer of their own, with a number they have written from: a journey that keeps a job in Your
+  // homes opens an account for its customer, so none shares one with another journey.
+  const ownCustomer = async (name: string, phone: string) => {
+    const partyId = await seedFixtureCustomer(database.db, business, name);
+    await withBusiness(database.db, business, (scope) =>
+      addIdentifier(scope, {
+        partyId,
+        address: { kind: 'phone_e164', value: phone },
+        source: 'test',
+        by: systemActor('e2e-cancel'),
+      }),
+    );
+    const said = await receiveMessage(
+      database.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body: 'Hello, I would like a quote.',
+        providerMessageId: randomUUID(),
+      },
+      { now },
+    );
+    if (said.outcome !== 'recorded') throw new Error(`cancel fixture: ${said.outcome}`);
+    return partyId;
+  };
+  const homeCustomer = await ownCustomer('Hettie Homeowner', '+447700900751');
+  const linkCustomer = await ownCustomer('Lennox Linkowner', '+447700900752');
   return {
     handyman,
     quotes: {
@@ -73,8 +107,8 @@ export async function seedCancelFixtures(
       // The customer keeps this one in Handy Home (portal.spec.ts); nobody cancels it.
       kept: await quote('Hang the synthetic shelf'),
       // The customer books these again (perks.spec.ts): one from Your homes, one from the job's own link.
-      againHome: await quote('Mend the synthetic gate latch'),
-      againLink: await quote('Paint the synthetic fence post'),
+      againHome: await quote('Mend the synthetic gate latch', undefined, homeCustomer),
+      againLink: await quote('Paint the synthetic fence post', undefined, linkCustomer),
     },
   };
 }
@@ -134,7 +168,7 @@ export function cancelDoors(deps: {
 
   return async (request: Request, url: URL): Promise<Response | null> => {
     const match =
-      /^\/__e2e\/cancel\/(refunds|set-off|notify|state|texts|heard|finish)\/([0-9a-f-]{36})$/.exec(
+      /^\/__e2e\/cancel\/(refunds|set-off|notify|state|texts|heard|finish|repeat)\/([0-9a-f-]{36})$/.exec(
         url.pathname,
       );
     if (!match) return null;
@@ -185,13 +219,18 @@ export function cancelDoors(deps: {
     // version would make checkout refuse the quote as changed.
     if (door === 'heard' && request.method === 'POST') {
       await withBusiness(database.db, business, async (scope) => {
+        // The job's own customer, from the number they wrote from, so each journey hears only itself.
+        const [job] = await scope.tx
+          .select({ partyId: schema.jobs.customerPartyId })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
         const [conversation] = await scope.tx
           .select({ conversationId: schema.conversations.id })
           .from(schema.conversations)
           .where(
             and(
               eq(schema.conversations.businessId, scope.businessId),
-              eq(schema.conversations.partyId, business.parties.customer),
+              eq(schema.conversations.partyId, job!.partyId),
             ),
           )
           .limit(1);
@@ -201,7 +240,8 @@ export function cancelDoors(deps: {
           .where(
             and(
               eq(schema.partyIdentifiers.businessId, scope.businessId),
-              eq(schema.partyIdentifiers.value, business.customerPhone),
+              eq(schema.partyIdentifiers.partyId, job!.partyId),
+              eq(schema.partyIdentifiers.kind, 'phone_e164'),
             ),
           );
         const id = randomUUID();
@@ -233,6 +273,34 @@ export function cancelDoors(deps: {
       });
       return Response.json({ ok: true });
     }
+    // What a Book again of this job made: the repeat jobs, the words that reached the desk, and what each
+    // cost the customer (nothing: no payment, quote or ledger line is written by the tap).
+    if (door === 'repeat' && request.method === 'GET') {
+      const repeats = await rows<{ id: string; stage: string; property_id: string | null }>(
+        `select id, stage, property_id from jobs
+          where business_id = $1 and scope @> jsonb_build_object('repeatJobId', $2::text)`,
+        jobId,
+      );
+      const bodies: string[] = [];
+      let money = 0;
+      for (const repeat of repeats) {
+        const turn = await rows<{ body: string }>(
+          `select body from turns where business_id = $1 and delivery_id = $2`,
+          `book-again:${repeat.id}`,
+        );
+        bodies.push(...turn.map((row) => row.body));
+        const [counts] = await rows<{ n: string }>(
+          `select (
+             (select count(*) from payments where business_id = $1 and job_id = $2) +
+             (select count(*) from quotes where business_id = $1 and job_id = $2) +
+             (select count(*) from ledger_postings where business_id = $1 and job_id = $2)
+           )::text as n`,
+          repeat.id,
+        );
+        money += Number(counts!.n);
+      }
+      return Response.json({ repeats: repeats.length, bodies, money });
+    }
     // The visit is done and signed off: the stage a customer can book the job again from.
     if (door === 'finish' && request.method === 'POST') {
       await withBusiness(database.db, business, async (scope) => {
@@ -255,13 +323,20 @@ export function cancelDoors(deps: {
       });
       return Response.json({ ok: true });
     }
-    // Every text the fake provider took for the customer's number, whatever it says: the homeowner's link text names no job.
-    if (door === 'texts' && request.method === 'GET')
+    // Every text the fake provider took for this job's customer, whatever it says: the homeowner's link text names no job.
+    if (door === 'texts' && request.method === 'GET') {
+      const [number] = await rows<{ value: string }>(
+        `select i.value from party_identifiers i join jobs j
+           on j.business_id = i.business_id and j.customer_party_id = i.party_id
+          where j.business_id = $1 and j.id = $2 and i.kind = 'phone_e164'`,
+        jobId,
+      );
       return Response.json({
         texts: providers.messaging.sent
-          .filter((message) => message.to.endsWith(business.customerPhone))
+          .filter((message) => !!number && message.to.endsWith(number.value))
           .map((message) => message.body),
       });
+    }
     if (door === 'state' && request.method === 'GET') {
       const [job] = await rows<{ title: string; stage: string; closed: boolean }>(
         `select o.title, j.stage, j.closed_at is not null as closed from jobs j
