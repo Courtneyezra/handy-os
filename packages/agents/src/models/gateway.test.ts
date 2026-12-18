@@ -303,6 +303,14 @@ describe('a structured call through the gateway', () => {
     const plain = await new GatewayModelClient({ fetch: notJson.f, apiKey: 'test-key' }).structured(call());
     expect(plain.failure).toBe('output');
     expect(plain.raw).toBe('I am not JSON');
+    // An answer cut off at the token cap is its own failure, not a malformed one (HAO-1434).
+    const cut = answering({
+      ...ANSWER,
+      choices: [{ finish_reason: 'length', message: { content: '{"lines":[{"title":"Fit a ta' } }],
+    });
+    const cutOut = await new GatewayModelClient({ fetch: cut.f, apiKey: 'test-key' }).structured(call());
+    expect(cutOut.failure).toBe('output');
+    expect(cutOut.error).toContain('cut off at its token limit');
     // An answer that never came back has no text to keep.
     const empty = answering({ ...ANSWER, choices: [{ finish_reason: 'length', message: { content: '' } }] });
     expect(

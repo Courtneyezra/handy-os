@@ -2323,7 +2323,9 @@ export async function raiseConversationHolds(
           jobId: input.jobId,
           conversationId: input.conversationId,
           sourceId: item.id,
-          failureKind: modelFailure || item.modelFailure ? 'model_failure' : 'unresolved_hold',
+          // The turn having failed at the model once says nothing of this hold: a retry the gate stopped
+          // is the gate's, and only a draft the model itself failed is a model failure.
+          failureKind: item.modelFailure ? 'model_failure' : 'unresolved_hold',
           turnId: item.turnId,
           caseFileId: input.caseFileId,
           itemId: item.id,

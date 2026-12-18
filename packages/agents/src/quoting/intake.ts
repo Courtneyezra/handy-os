@@ -380,6 +380,9 @@ function quotingConnection(
   });
 }
 
+/** Room for the intake's answer, first reading or re-price alike. */
+export const INTAKE_MAX_TOKENS = 4000;
+
 /** The one intake question about a thread: the words put to the model, and room for its answer. */
 interface IntakeAsk {
   user: string;
@@ -402,10 +405,10 @@ function intakeAsk(file: CaseFile, turn: Turn, party: Party, standing: readonly 
       'Thread, oldest first (the newest turn is marked >>):',
       threadFor(file, turn),
     ].join('\n'),
-    // A re-price writes every job on the standing quote again, and an answer cut off at the cap is
-    // unreadable. The cap holds the model's thinking too: over the gateway, medium effort gives
-    // Claude half of it to think in.
-    maxTokens: standing ? 4000 : 1500,
+    // Every job on the thread is a line, so a long list (Zaid's eleven jobs used all of 1,500) needs the
+    // room a re-price has, and an answer cut off at the cap is unreadable. The cap holds the model's
+    // thinking too: over the gateway, medium effort gives Claude half of it to think in.
+    maxTokens: INTAKE_MAX_TOKENS,
   };
 }
 

@@ -172,7 +172,12 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
         : fact.key;
     const rule = rules.find((field) => field.key === key);
     value = listedValue(rule, value);
-    const target = allowed.has(key) && rule?.values?.includes(String(value)) !== false ? fields : notes;
+    // "Not known" is no listed value but is an answer to every listed field, as `update_brief` takes it;
+    // filing it as a note reopens the gate on a field the customer could not answer.
+    const target =
+      allowed.has(key) && (value === NOT_KNOWN || rule?.values?.includes(String(value)) !== false)
+        ? fields
+        : notes;
     target[key] = {
       value,
       confidence: fact.confidence ?? RECORDED_CONFIDENCE,

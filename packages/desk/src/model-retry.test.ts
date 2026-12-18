@@ -300,8 +300,8 @@ it('queues no retry for a turn refused for want of credit, cards it once and rai
 // A bug fix: a draft the model could not write was never run again. It is, until something overtakes it.
 
 /** A ready case held because its draft did not start, as the turn loop holds it. */
-async function draftHeld(modelFailure?: { status: number | null }) {
-  const { caseFileId } = await failedTurn(0);
+async function draftHeld(modelFailure?: { status: number | null }, failedRuns = 0) {
+  const { caseFileId } = await failedTurn(failedRuns);
   const itemId = await inBusiness(async (scope) => {
     const stored = (await loadCaseFile(scope, caseFileId))!;
     stored.file.held = [];
@@ -366,6 +366,14 @@ it('cards a draft that failed for a reason of its own at once, with no run queue
   expect(await draftJobs(itemId)).toEqual([]);
   expect((await cardFor(itemId))?.context.recovery?.failureKind).toBe('unresolved_hold');
   expect(await alert()).toBeUndefined();
+});
+
+// HAO-1434: Zaid's draft was cut off at the model, then its retry stopped at the gate. The turn had a
+// failed run, but this hold is the gate's and Ben's card must not read as a model failure.
+it("labels a draft hold with no model failure of its own as unresolved even when the turn's model failed earlier", async () => {
+  await settle();
+  const { itemId } = await draftHeld(undefined, 1);
+  expect((await cardFor(itemId))?.context.recovery?.failureKind).toBe('unresolved_hold');
 });
 
 // The eight conversations of 24 Nov 2026: hundreds of the rule's releases of one turn already on the
