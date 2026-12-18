@@ -260,13 +260,21 @@ describe('the seasonal reminder clock', () => {
         }),
       );
 
+    // The gate asks twice: once as it decides, once inside delivery. The change lands on the second.
+    const atDelivery = (change: (scope: BusinessScope) => Promise<unknown>) => {
+      let asked = 0;
+      return async (scope: BusinessScope) => {
+        if ((asked += 1) > 1) await change(scope);
+      };
+    };
+
     it('sends nothing when the approved words change after the send was prepared', async () => {
       const list = await dueReminders(t.db, business, NOW);
       const result = await sendDueReminders(t.db, business, NOW, list, {
         gate: {
           providers,
           now: () => NOW,
-          assertCurrent: async (scope) => void (await change(scope, 'Some other words entirely.')),
+          assertCurrent: atDelivery((scope) => change(scope, 'Some other words entirely.')),
         },
       });
       expect(result).toEqual({ sent: 0 });
@@ -289,6 +297,8 @@ describe('the seasonal reminder clock', () => {
         },
       });
       expect(withdrawn).toEqual({ sent: 0 });
+      // Withdrawn on purpose: a refusal, not an undelivered message for Ben to chase.
+      expect(await t.admin("select id from exceptions where public_key like 'message_unsent:%'")).toEqual([]);
       await withBusiness(t.db, business, (scope) =>
         decideReminder(scope, { key: 'autumn-draughts', decision: 'approve', by: BY, now: NOW }),
       );
