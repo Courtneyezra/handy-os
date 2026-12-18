@@ -755,6 +755,12 @@ const paidCheckout = async (
     [{ lines: charged }] = await rows<{ lines: unknown[] }>(`select lines from invoices where id = $1`, [
       invoiceId,
     ]);
+    // The paid checkout charged the option it opened with: its line is among the charged lines.
+    if (!options.opening.abandonedFirst)
+      charged = [
+        ...charged,
+        { ...(charged[0] as object), category: 'key_collection', kind: 'fee', grossPence: 1_000 },
+      ];
     await opened(id, jobId, versionId);
     // A checkout the customer left opened after this one chose the option; the paid one never did.
     if (options.opening.abandonedFirst) await opened(randomUUID(), jobId, versionId);
@@ -1560,8 +1566,15 @@ describe('a lead with no row who held the job through two accepted changes (HAO-
       quoteVersionId: b.versionId,
       totalPence: 14_800,
     });
-    // Said again: nothing new.
+    // B's notice reads its own 2,300p (£148 less the £125 before it), not the opening figure and the change added.
+    const changeOfB = () =>
+      first((scope) =>
+        recordedPayChange(scope, { jobId, contractorPartyId: joel(), subjectId: b.versionId }),
+      );
+    expect(await changeOfB()).toBe(2_300);
+    // Said again: nothing new, and the notice reads the same.
     expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
+    expect(await changeOfB()).toBe(2_300);
   });
 });
 

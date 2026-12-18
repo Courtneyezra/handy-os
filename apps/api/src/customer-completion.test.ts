@@ -906,6 +906,8 @@ it('pays the agreed labour on the statement of a job the customer disputed and t
       [f.jobId],
     ),
   ).toEqual([{ to: f.handyman, about: 'completion' }]);
+  // His own job sheet carries the customer's words for him to put right.
+  expect((await sheetFor(f)).putRight).toEqual({ words: unhappy.reason });
   // His papers, as Ben holds them before any payout: a verified tax standing and the signed agreement.
   await withBusiness(t.db, f.business, async (scope) => {
     await setContractorTaxProfile(scope, {
@@ -933,6 +935,14 @@ it('pays the agreed labour on the statement of a job the customer disputed and t
   });
   expect(await t.admin('select id from payouts where job_id = $1', [f.jobId])).toEqual([]);
   expect((await f.publicPost('completion', { verdict: 'happy' })).status).toBe(200);
+  // With the completion confirmed only the unpaid balance holds the sign-off, which is refused again.
+  const money = await withBusiness(t.db, f.business, (scope) => deskJobMoney(scope, f.jobId));
+  expect(money.blockers).toContain('balance_unpaid');
+  expect(money.blockers).not.toContain('completion_not_validated');
+  expect((await f.post(API_ROUTES.signOffJob.path.replace(':jobId', f.jobId), {}, 'operator')).status).toBe(
+    422,
+  );
+  expect(await t.admin('select id from payouts where job_id = $1', [f.jobId])).toEqual([]);
   const page = QuotePageView.parse(await (await f.publicPost('completion', { verdict: 'happy' })).json());
   const balanceRef = page.booking!.balancePayUrl!.split('/').at(-1)!;
   f.payments.settlePayment(balanceRef, NOW);

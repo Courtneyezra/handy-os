@@ -29,7 +29,7 @@ import {
 } from '@handy-os/db';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { clearMessageUnsent, closedMessageUnsent, raiseMessageUnsent } from '@handy-os/desk';
-import { sendMessage, type GateDeps, type SendResult } from './gate';
+import { sendMessage, sendResultOf, type GateDeps, type SendResult } from './gate';
 
 export const HANDYMAN_NOTICE_TEMPLATE = 'handy_handyman_notice';
 
@@ -467,7 +467,7 @@ export function noticeFailureOf(lastError: string | undefined): NoticeFailure {
 /**
  * Whether a notice of changed work that ran out of tries is still to be sent: its tries ended waiting on
  * pay (or a lost lease), it is identifiable (never an older option notice no acceptance can be matched to,
- * nor a notice of no accepted change), and Ben has not closed its card. It is when its own acceptance's
+ * nor a notice of no accepted change), the gate has no answer yet for its message key, and Ben has not closed its card. It is when its own acceptance's
  * result is still unrecorded, or was recorded since: the resumed try sends it through the gate under its own
  * message key, which repeats nothing already sent. Any other failure, such as a provider's, is no business of pay.
  */
@@ -485,6 +485,9 @@ export async function payNoticeAwaitsRecord(
     })
   )
     return false;
+  // The gate already answered this message key (sent, pending, refused, failed): a lost lease or a later failure
+  // changes nothing about it, and the gate would only repeat that answer.
+  if (await sendResultOf(scope, notice.idempotencyKey)) return false;
   const state = await payChangeState(scope, notice, now);
   if (state === 'pending' || state === 'unresolved') return true;
   // Settled covers a notice of no accepted change too: only its own recorded result is a pay wait that ended.

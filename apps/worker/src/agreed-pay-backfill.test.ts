@@ -277,6 +277,7 @@ describe('a notice that waited on pay until its tries ran out, through the real 
     expect(providers.messaging.sent).toHaveLength(sentBefore + 1);
     expect(providers.messaging.sent[sentBefore]).toMatchObject({
       to: seeded.first.contractorPhone,
+      channel: 'whatsapp',
       body: expect.stringContaining(`£${(changePence / 100).toFixed(2)}`),
     });
     expect(await open()).toEqual([]);
@@ -291,6 +292,53 @@ describe('a notice that waited on pay until its tries ran out, through the real 
     expect(replay).toMatchObject(held ? { outcome: 'skipped', reason: 'pay_handled' } : { duplicate: true });
     expect(providers.messaging.sent).toHaveLength(sentBefore + 1);
   }
+
+  it('does not queue a notice the gate already sent when a worker then lost its lease', async () => {
+    const jobId = seeded.first.jobId;
+    const contractorPartyId = seeded.first.parties.contractor;
+    const subjectId = await purchase(jobId);
+    const key = `handyman.work_changed:${subjectId}`;
+    await recordResult(jobId, contractorPartyId, subjectId, 1_300);
+    await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${seeded.first.contractorPhone}`,
+        to: `whatsapp:${seeded.first.businessPhone}`,
+        body: 'Ready for job updates.',
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now: () => at },
+    );
+    const sentBefore = providers.messaging.sent.length;
+    const sent = await notifyHandyman(
+      t.db,
+      seeded.first,
+      { jobId, contractorPartyId, kind: 'work_changed', subjectId, idempotencyKey: key },
+      { providers, now: () => at },
+    );
+    expect(sent).toMatchObject({ outcome: 'sent' });
+    expect(providers.messaging.sent).toHaveLength(sentBefore + 1);
+    // The worker that ran it lost its lease after the send: the dead callback finds the gate's answer.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      deadQueueHandlers({ db: t.db })['handyman.notify']!(
+        {
+          id: randomUUID(),
+          type: 'handyman.notify',
+          businessId: seeded.first.businessId,
+          payload: { jobId, contractorPartyId, kind: 'work_changed', subjectId },
+          attempt: 8,
+          lastError: 'Error: no worker survived an attempt at this job',
+        } as never,
+        scope,
+        at,
+      ),
+    );
+    expect(await t.admin(`select 1 from queue.jobs where dedupe_key like $1`, [`${key}:resume:%`])).toEqual(
+      [],
+    );
+  });
 
   it('sends it once with its amount when the result landed after the callback', () =>
     expire(false, false, 1_500));

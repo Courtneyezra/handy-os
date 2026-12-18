@@ -916,7 +916,7 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
       const key = `handyman.${kind}:${subjectId}`;
       // Its tries ran out waiting for pay, or a worker lost its lease on each: the resumed try sends it with
       // its amount once recorded (before or after this callback) and holds it for Ben when still unrecorded.
-      // A closed card, an unmatched older notice, a notice of no accepted change and a notice that failed
+      // A closed card, an answer the gate already holds for the key, an unmatched older notice, a notice of no accepted change and a notice that failed
       // for another reason are not resumed.
       const held = await payNoticeAwaitsRecord(
         scope,

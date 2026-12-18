@@ -954,6 +954,7 @@ export async function reconcileAgreedPay(
     const chain = upToOf(await acceptancesOf(scope, input.jobId, 0));
     for (const [i, event] of chain.entries()) {
       if (i === 0 || event.seq < made.seq) continue;
+      if (await acceptanceAnswered(scope, lead.id, causeOf(event))) continue;
       const own = await figureOf(event);
       const before = await figureOf(chain[i - 1]!);
       if (own === null || before === null) continue;
@@ -970,11 +971,18 @@ export async function reconcileAgreedPay(
       await recoverTenureChanges();
       return null;
     }
-    const newest = input.onAccepted ? (await acceptancesOf(scope, input.jobId, 0)).at(-1) : undefined;
+    const chain = input.onAccepted ? await acceptancesOf(scope, input.jobId, 0) : [];
+    const newest = chain.at(-1);
+    // The first row answers the newest acceptance once, with its own change over the acceptance before it;
+    // when that predecessor is not provable the row names no acceptance, and its notice is held, never read
+    // as the whole figure.
+    const previous = chain.length > 1 ? await figureOf(chain.at(-2)!) : null;
     const first = await agreePay(scope, {
       ...base,
       ...(newest ? await inputOf(newest) : {}),
-      ...(newest && newest.type !== 'checkout.paid' ? { causeId: causeOf(newest) } : {}),
+      ...(newest && newest.type !== 'checkout.paid' && previous !== null
+        ? { causeId: causeOf(newest), baselinePence: previous }
+        : {}),
     });
     if (first) await recoverTenureChanges();
     return first;
