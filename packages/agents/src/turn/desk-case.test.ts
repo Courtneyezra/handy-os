@@ -12,6 +12,7 @@ import {
 } from '@handy-os/desk';
 import { customerSays, openConversation } from '@handy-os/desk/testing';
 import { questionAfterPostcode, runLeadTool } from '../tools/lead';
+import { NOT_KNOWN } from '../tools/lead/tools';
 import { leadCase, toolContext } from '../tools/lead/test-case';
 import {
   assumedFieldAssumptions,
@@ -667,4 +668,21 @@ it('reads back the stored writing style on every later turn, neutral before one 
   expect(file.context?.writingStyle).toEqual({ style: 'formal', turnId: turn.id, at: now.toISOString() });
   const later = customerSays(file, 'Yes please', { at: new Date(now.getTime() + 60_000).toISOString() });
   expect(leadCaseOf(file, later, party, opts).writingStyle).toBe('formal');
+});
+
+// HAO-1434: a retry rebuilt Zaid's brief from the record and filed "not known" for a listed field as a
+// note, so the gate asked for tap_type again. `update_brief` takes "not known" for any listed field.
+it('keeps "not known" on a listed field when the brief is rebuilt from the record', () => {
+  const { file, turn } = openConversation({ text: 'A tap to replace, NG5 6FT' });
+  const { messages, byTurn } = leadThreadOf(file);
+  const fields = {
+    tap_type: { value: NOT_KNOWN, confidence: 0.9, evidence: 1 },
+    postcode: { value: 'NG5 6FT', confidence: 0.95, evidence: 1 },
+  };
+  expect(recordLeadBrief(file, { category: 'tap_replacement', fields }, messages, () => turn.id, {})).toEqual(
+    [],
+  );
+  const brief = leadBriefOf(file, byTurn);
+  expect(brief.fields.tap_type).toEqual(fields.tap_type);
+  expect(brief.notes.tap_type).toBeUndefined();
 });
