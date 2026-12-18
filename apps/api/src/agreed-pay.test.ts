@@ -743,7 +743,7 @@ const paidCheckout = async (
   } = {},
 ) => {
   const id = randomUUID();
-  let invoiceId = randomUUID();
+  let invoiceId: string = randomUUID();
   if (options.opening) {
     invoiceId = (
       await first((scope) =>
@@ -1483,6 +1483,43 @@ describe('a lead with no row who held the job through two accepted changes (HAO-
     await first((scope) => backfillAgreedPay(scope, NOW));
     expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toMatchObject({ revision: 1 });
     expect(await changeOf(versionId)).toBeNull();
+  });
+
+  it('keeps B’s change when the live write of C is what makes his first row', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await withOptionLine(versionId, 'key_collection', 90);
+    await paidCheckout(jobId, versionId, { opening: { abandonedFirst: false } });
+    await legacyLead(jobId, joel());
+    const offer = (baseVersionId: string, lineKey: string) =>
+      approveOrEditQuote(db, seeded.first, {
+        versionId: baseVersionId,
+        byPartyId: joel(),
+        kind: 'extra_work',
+        edit: {
+          lines: [{ lineKey, add: { title: `Work ${lineKey}`, category: 'general_fixing', minutes: 30 } }],
+        },
+      });
+    const accept = (offeredId: string) =>
+      acceptOfferedQuote(db, seeded.first, {
+        versionId: offeredId,
+        byPartyId: seeded.first.parties.customer,
+      });
+    // B: accepted by the older build (no row written). C: accepted on the live path, which writes his first row.
+    const b = await offer(versionId, 'extra-b');
+    await setLeadReleased(jobId, '2026-10-12T10:00:30Z');
+    await accept(b.versionId);
+    await setLeadReleased(jobId, null);
+    const c = await offer(b.versionId, 'extra-c');
+    await accept(c.versionId);
+
+    const current = await first((scope) => liveAgreedPayOf(scope, jobId));
+    expect(current).toMatchObject({ revision: 1, quoteVersionId: c.versionId, totalPence: 17_100 });
+    const changeOf = (subjectId: string) =>
+      first((scope) => recordedPayChange(scope, { jobId, contractorPartyId: joel(), subjectId }));
+    expect([await changeOf(b.versionId), await changeOf(c.versionId)]).toEqual([2_300, 2_300]);
+    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
+    expect([await changeOf(b.versionId), await changeOf(c.versionId)]).toEqual([2_300, 2_300]);
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toEqual(current);
   });
 });
 

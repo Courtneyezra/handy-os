@@ -56,6 +56,8 @@ export interface QueueWork<T extends QueueJobType = QueueJobType> {
   /** Which try this is, from 1. */
   attempt: number;
   claim?: ClaimGuard;
+  /** Only given to a dead handler: the error the job's last try ended with. */
+  lastError?: string;
 }
 
 /** Runs one kind of queued work. It may be run more than once for the same job. */
@@ -244,7 +246,7 @@ export function createWorker(options: WorkerOptions): Worker {
             .where(eq(queueJobs.id, row.id));
           if (dead && work) {
             const recovered = await withBusiness(tx, { businessId: row.businessId }, (scope) =>
-              dead(work, scope, at),
+              dead({ ...work, lastError }, scope, at),
             );
             // What recovery did is a rule's action too; it commits or rolls back with the recovery.
             if (ruleActed(recovered ?? false))

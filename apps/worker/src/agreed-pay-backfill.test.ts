@@ -9,11 +9,15 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { randomUUID } from 'node:crypto';
-import { appendEvent, withBusiness } from '@handy-os/db';
+import { appendEvent, enqueueJob, withBusiness } from '@handy-os/db';
 import { optionPurchaseCause } from '@handy-os/money';
 import { HANDYMAN_NOTICE_REFUSAL, systemActor } from '@handy-os/contracts';
 import { clearMessageUnsent, raiseMessageUnsent } from '@handy-os/desk';
-import { deadQueueHandlers } from './handlers';
+import { receiveMessage } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { createFakePaymentProvider } from '@handy-os/money';
+import { deadQueueHandlers, queueHandlers } from './handlers';
+import { createWorker } from './queue';
 import { runAgreedPayBackfill, startAgreedPayBackfill } from './agreed-pay-backfill';
 
 let t: TestDatabase;
@@ -198,5 +202,113 @@ describe('an identifiable notice that ran out of tries before any card was raise
     const closed = randomUUID();
     await run({}, closed);
     expect(await queued(closed)).toEqual([]);
+  });
+});
+
+describe('a notice that waited on pay until its tries ran out, through the real queue', () => {
+  // HAO-1274: the original notice reaches the handyman once, with its recorded amount, whether the amount
+  // was recorded before or after the terminal callback.
+  const at = new Date('2026-12-04T09:00:00Z');
+  const later = new Date('2026-12-04T10:30:00Z');
+
+  async function expire(recordBeforeCallback: boolean) {
+    const jobId = seeded.first.jobId;
+    const contractorPartyId = seeded.first.parties.contractor;
+    const versionId = randomUUID();
+    const subjectId = optionPurchaseCause(versionId, ['key_collection']);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      appendEvent(scope, {
+        type: 'quote.service_options_chosen',
+        actor: systemActor('test'),
+        subjectId: versionId,
+        payload: { quoteId: randomUUID(), versionNo: 2, options: ['key_collection'], optionsPence: 1_000 },
+        idempotencyKey: `quote.service_options_chosen:${versionId}:key_collection`,
+        jobId,
+      }),
+    );
+    const record = () =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const assignmentId = randomUUID();
+        await appendEvent(scope, {
+          type: 'pay.acceptance_settled',
+          actor: systemActor('test'),
+          subjectId: assignmentId,
+          payload: {
+            jobId,
+            assignmentId,
+            contractorPartyId,
+            causeId: subjectId,
+            outcome: 'recovered',
+            changePence: 1_500,
+          },
+          idempotencyKey: `pay.acceptance_settled:${assignmentId}:${subjectId}`,
+          jobId,
+        });
+      });
+    const providers = createFakeProviders();
+    // His WhatsApp window is open: he wrote to the business a little before.
+    await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${seeded.first.contractorPhone}`,
+        to: `whatsapp:${seeded.first.businessPhone}`,
+        body: 'Ready for job updates.',
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now: () => at },
+    );
+    let now = at;
+    const handlers = queueHandlers({ db: t.db, payments: createFakePaymentProvider(), providers });
+    const real = handlers['handyman.notify'];
+    handlers['handyman.notify'] = async (work, when) => {
+      try {
+        return await real(work, when);
+      } catch (error) {
+        if (recordBeforeCallback) await record();
+        throw error;
+      }
+    };
+    const worker = createWorker({
+      db: t.db,
+      handlers,
+      deadHandlers: deadQueueHandlers({ db: t.db }),
+      clock: () => now,
+      retryDelayMs: () => 0,
+    });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      enqueueJob(
+        scope,
+        {
+          type: 'handyman.notify',
+          payload: { jobId, contractorPartyId, kind: 'work_changed', subjectId },
+          dedupeKey: `handyman.work_changed:${subjectId}`,
+          maxAttempts: 1,
+        },
+        at,
+      ),
+    );
+    expect(await worker.runDue()).toMatchObject({ dead: 1 });
+    expect(providers.messaging.sent).toEqual([]);
+    if (!recordBeforeCallback) await record();
+    now = later;
+    await worker.runDue();
+    const toHim = providers.messaging.sent;
+    expect(toHim).toHaveLength(1);
+    expect(toHim[0]!.body).toContain('£15');
+    // Run again: the gate's own key keeps it to one send.
+    now = new Date(later.getTime() + 2 * 3_600_000);
+    await worker.runDue();
+    expect(providers.messaging.sent).toHaveLength(1);
+    return { providers, contractorPartyId };
+  }
+
+  it('sends it once with its amount when the result landed after the callback', async () => {
+    await expire(false);
+  });
+
+  it('sends it once with its amount when the result landed before the callback', async () => {
+    await expire(true);
   });
 });
