@@ -465,8 +465,8 @@ export function noticeFailureOf(lastError: string | undefined): NoticeFailure {
 }
 
 /**
- * Whether a notice of changed work that ran out of tries is still to be sent: its tries ended waiting on
- * pay (or a lost lease), it is identifiable (never an older option notice no acceptance can be matched to,
+ * Whether a notice of changed work that ran out of tries is still to be sent: its final failure (the error the
+ * last try ended with) was a wait on pay or a lost lease, it is identifiable (never an older option notice no acceptance can be matched to,
  * nor a notice of no accepted change), the gate has no answer yet for its message key, and Ben has not closed its card. It is when its own acceptance's
  * result is still unrecorded, or was recorded since: the resumed try sends it through the gate under its own
  * message key, which repeats nothing already sent. Any other failure, such as a provider's, is no business of pay.
