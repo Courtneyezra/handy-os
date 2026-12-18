@@ -227,7 +227,8 @@ async function checkoutSteps(scope: BusinessScope, jobIds: readonly string[], en
  * A touch is a card raised, a person taking the conversation, or a person's own reply, each read from
  * the event record as it was made. One naming a job belongs to it. One naming only a conversation
  * belongs to the job that conversation was linked to at the time (`conversation.job_linked`), or, before
- * its first link, the job its turns and files name. A customer's one chat then never lends an earlier job's take-over
+ * its first link, the job its turns were attributed to, so long as that was done before the job's final
+ * payment. A customer's one chat then never lends an earlier job's take-over
  * to a later job, whichever paid first. A job with no touch was nobody's but the system's.
  */
 async function paidTouches(scope: BusinessScope, window: DateWindow) {
@@ -359,6 +360,8 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
   for (const row of attributed) {
     const chat = chatOfTurn.get(row.turnId);
     if (!chat) continue;
+    // A turn arrives recorded with no job, which says nothing; only an explicit removal unlinks it.
+    if (row.type === 'turn.recorded' && !row.jobId) continue;
     const jobId = row.type === 'turn.job_unattributed' ? null : row.jobId;
     attributions.set(chat, [...(attributions.get(chat) ?? []), { turnId: row.turnId, jobId, at: row.at }]);
   }
@@ -402,7 +405,13 @@ async function paidTouches(scope: BusinessScope, window: DateWindow) {
     // A turn whose link was removed before the touch leaves it with no job; only a touch that came
     // before every recorded link falls back to the earliest one.
     if (latestPerTurn.size) return standing?.jobId ?? null;
-    return turned.find((row) => row.jobId)?.jobId ?? history?.[0]?.jobId ?? null;
+    // Evidence made once the job was fully paid is no part of its touches: a chat first tied to it then
+    // takes no earlier card or take-over with it.
+    const beforePayment = (row: { jobId: string | null; at: Date }) => {
+      const settled = row.jobId ? cutoff.get(row.jobId) : undefined;
+      return !!settled && row.at.getTime() < settled.getTime();
+    };
+    return turned.find(beforePayment)?.jobId ?? history?.find(beforePayment)?.jobId ?? null;
   };
 
   const record = await scope.tx

@@ -425,7 +425,8 @@ turn, exception, bridge call, document, quote version or home check it names, so
 actions by job. The founder's week counts a job when its invoice was finally paid in the week, and a
 card, a person taking the thread or a person's own reply counts only when it came before that payment,
 against the job the conversation was linked to at that moment (`conversation.job_linked`, and before
-its first link the job its turns and files name), so a link made later never changes a closed week.
+its first link the job its turns were attributed to, if that was made before the job's final payment),
+so a link made later never changes a closed week.
 
 ## The house rules
 

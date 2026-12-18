@@ -68,7 +68,7 @@ let sam: string;
 /** A job whose customer wrote in. `chat` puts it on a customer's existing conversation, as a returning one's is. */
 async function job(
   title: string,
-  options: { chat?: { phone: string }; linkedAt?: number; link?: boolean } = {},
+  options: { chat?: { phone: string }; linkedAt?: number; link?: boolean; attributedAt?: number } = {},
 ) {
   sam ??= await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', startPlus(1));
   sequence += 1;
@@ -91,6 +91,8 @@ async function job(
     title,
     customer: arrived.partyId,
   });
+  // The desk attributes a turn after it arrives, and the test may say how long after.
+  if (options.attributedAt !== undefined) vi.setSystemTime(startPlus(options.attributedAt));
   await withBusiness(t.db, seeded.first, async (scope) => {
     await attributeTurnToJob(scope, { turnId: arrived.turnId, jobId: quote.jobId, by: TEST });
     if (options.link === false) return;
@@ -286,7 +288,9 @@ describe('the founder’s untouched share, job by job', () => {
   // second job's first link must not move the first job's earlier take-over to it.
   it('keeps a touch on the earlier job when the chat’s first recorded link and a move of its turn come after the week', async () => {
     const before = await figures();
+    vi.setSystemTime(startPlus(10));
     const first = await job('Replace a latch', { link: false });
+    vi.setSystemTime(startPlus(300));
     await complaintOnChat(first.conversationId, startPlus(60));
     await invoiceAndPay(first.jobId, startPlus(180));
     vi.setSystemTime(new Date(week.end.getTime() + 60 * MINUTE));
@@ -338,6 +342,27 @@ describe('the founder’s untouched share, job by job', () => {
       [{ by: 'card', why: 'complaint', reason: 'complaint' }],
     ]);
     expect(titles(after.untouched.jobs)).toContain('Fix a door');
+    expect(after.untouched.denominator - before.untouched.denominator).toBe(2);
+  });
+
+  // A chat tied to the job only after its final payment, though inside the week, lends it no earlier card;
+  // and a turn that arrived with no job is not the same as one explicitly taken off its job.
+  it('counts a touch by an attribution made before the final payment, never one made after it', async () => {
+    const before = await figures();
+    vi.setSystemTime(startPlus(10));
+    const early = await job('Fix a hinge', { link: false, attributedAt: 100 });
+    vi.setSystemTime(startPlus(10));
+    const late = await job('Fix a lock', { link: false, attributedAt: 250 });
+    vi.setSystemTime(startPlus(300));
+    for (const each of [early, late]) {
+      await complaintOnChat(each.conversationId, startPlus(60));
+      await invoiceAndPay(each.jobId, startPlus(180));
+    }
+    const after = await figures();
+    expect(touchesOf(after.touched, 'Fix a hinge')).toEqual([
+      [{ by: 'card', why: 'complaint', reason: 'complaint' }],
+    ]);
+    expect(titles(after.untouched.jobs)).toContain('Fix a lock');
     expect(after.untouched.denominator - before.untouched.denominator).toBe(2);
   });
 

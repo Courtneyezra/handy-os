@@ -15,7 +15,7 @@ import {
   ringWaitingCall,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceProvider, setTestSetting } from '@handy-os/comms/testing';
-import { partyActor } from '@handy-os/contracts';
+import { partyActor, RULE_SKILL } from '@handy-os/contracts';
 import { enqueueJob, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -302,11 +302,16 @@ describe('what the call.ring clock records as a rule action', () => {
         at,
       ),
     );
-    return createWorker({
+    await createWorker({
       db: t.db,
       handlers: queueHandlers({ db: t.db, payments: createFakePaymentProvider(), bridge: deps() }),
       clock: () => at,
     }).runDue();
+    // The row this ring was queued as, so a job that never ran or died cannot pass for one that did nothing.
+    const [row] = await t.admin<{ status: string }>('select status from queue.jobs where dedupe_key = $1', [
+      `call.ring:${bridgeId}`,
+    ]);
+    return row?.status;
   };
 
   it('records the ending of a call a takeover superseded, and nothing for a call that is gone', async () => {
@@ -318,11 +323,12 @@ describe('what the call.ring clock records as a rule action', () => {
     );
     if (!placed.ok) throw new Error(placed.reason);
     await interruptions['a takeover']();
-    expect(await ring(placed.bridgeId)).toMatchObject({ retried: 0, dead: 0 });
+    expect(await ring(placed.bridgeId)).toBe('done');
     expect(await status(placed.bridgeId)).toEqual({ status: 'refused', error: 'superseded' });
-    expect(await ringRecords()).toEqual([{ payload: { rule: 'call.ring', skill: expect.any(String) } }]);
+    expect(await ringRecords()).toEqual([{ payload: { rule: 'call.ring', skill: RULE_SKILL['call.ring'] } }]);
 
-    expect(await ring(randomUUID())).toMatchObject({ retried: 0, dead: 0 });
+    // A call that is gone: its ring row finished, and nothing was done, so nothing is recorded.
+    expect(await ring(randomUUID())).toBe('done');
     expect(await ringRecords()).toHaveLength(1);
   });
 });
