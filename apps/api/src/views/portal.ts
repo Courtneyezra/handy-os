@@ -14,11 +14,11 @@ import {
   type PortalPhotos,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { bookAgainSource, reminderTemplateConfigured } from '@handy-os/comms';
+import { bookAgainSources, reminderTemplateConfigured } from '@handy-os/comms';
 import { addressLine, customerDoorNotes, hasMarketingConsent } from '@handy-os/identity';
 import { businessOfInvoicePdfToken } from '@handy-os/money';
 import { approvedReminders } from '@handy-os/quoting';
-import { leadOf, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { ukDay } from '@handy-os/scheduling';
 import {
   and,
@@ -190,33 +190,47 @@ export async function myPortalPhotos(
 }
 
 /**
- * What the Book again card says of a finished job, or null where the tap would be refused. He who is
- * asked first is the lead of the job being repeated, the one the day's hold also starts from.
+ * What the Book again card says of a finished job: the same sources `startBookAgain` accepts, read for
+ * every finished job at once, and the lead of each job being repeated, the one the day's hold starts from.
  */
-async function bookAgainOf(
+async function bookAgainOffers(
   scope: BusinessScope,
   partyId: string,
-  job: { id: string; propertyId: string | null },
+  doneJobIds: readonly string[],
   repeatOpen: ReadonlySet<string>,
   homeById: ReadonlyMap<string, MyPortalView['homes'][number]>,
-): Promise<PortalJob['bookAgain']> {
-  if (!job.propertyId) return null;
-  const source = await bookAgainSource(scope, { partyId, fromJobId: job.id });
-  if (!source) return null;
-  const leadId = await leadOf(scope, job.id);
-  const [lead] = leadId
-    ? await scope.tx
-        .select({ name: schema.parties.displayName })
-        .from(schema.parties)
-        .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, leadId)))
-    : [];
-  return {
-    propertyId: job.propertyId,
-    handyman: lead ? (lead.name.split(' ')[0] ?? null) : null,
-    started: repeatOpen.has(job.id),
-    accessNotes: homeById.get(job.propertyId)?.accessNotes ?? null,
-    parkingNotes: homeById.get(job.propertyId)?.parkingNotes ?? null,
-  };
+): Promise<Map<string, NonNullable<PortalJob['bookAgain']>>> {
+  const sources = await bookAgainSources(scope, partyId, doneJobIds);
+  const out = new Map<string, NonNullable<PortalJob['bookAgain']>>();
+  if (!sources.size) return out;
+  const leads = await scope.tx
+    .select({ jobId: schema.assignments.jobId, name: schema.parties.displayName })
+    .from(schema.assignments)
+    .innerJoin(
+      schema.parties,
+      and(
+        eq(schema.parties.businessId, schema.assignments.businessId),
+        eq(schema.parties.id, schema.assignments.contractorPartyId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.assignments.businessId, scope.businessId),
+        inArray(schema.assignments.jobId, [...sources.keys()]),
+        eq(schema.assignments.role, 'lead'),
+        isNull(schema.assignments.releasedAt),
+      ),
+    );
+  const leadName = new Map(leads.map((lead) => [lead.jobId, lead.name]));
+  for (const [jobId, source] of sources)
+    out.set(jobId, {
+      propertyId: source.propertyId,
+      handyman: leadName.get(jobId)?.split(' ')[0] ?? null,
+      started: repeatOpen.has(jobId),
+      accessNotes: homeById.get(source.propertyId)?.accessNotes ?? null,
+      parkingNotes: homeById.get(source.propertyId)?.parkingNotes ?? null,
+    });
+  return out;
 }
 
 /** What the reminders perk is to this account right now, as the send clock would read it. */
@@ -420,6 +434,7 @@ export async function myPortal(
     );
   const repeatOpen = new Set(repeatRows.map((row) => row.from));
 
+  const againOf = await bookAgainOffers(scope, partyId, doneIds, repeatOpen, homeById);
   const list: PortalJob[] = [];
   for (const { job, title } of rows) {
     const done = isDone(job);
@@ -447,7 +462,7 @@ export async function myPortal(
         : null,
       photoCount: done ? (photoCountOf.get(job.id) ?? 0) : 0,
       // The same finished jobs `startBookAgain` accepts, asked of the same function.
-      bookAgain: await bookAgainOf(scope, partyId, job, repeatOpen, homeById),
+      bookAgain: againOf.get(job.id) ?? null,
       createdAt: job.createdAt.toISOString(),
     });
   }

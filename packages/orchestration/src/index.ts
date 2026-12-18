@@ -365,7 +365,6 @@ export {
   picksToday,
   jobOfPost,
   lapseOffer,
-  leadOf,
   PicksBookRefusal,
   PicksRefusal,
   quotePicksView,

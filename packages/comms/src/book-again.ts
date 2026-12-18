@@ -43,14 +43,25 @@ export async function bookAgainSource(
   scope: BusinessScope,
   input: { partyId: string; fromJobId: string },
 ): Promise<BookAgainSource | null> {
-  const account = await portalAccountOfParty(scope, input.partyId);
-  if (!account || account.leftAt) return null;
+  return (await bookAgainSources(scope, input.partyId, [input.fromJobId])).get(input.fromJobId) ?? null;
+}
+
+/** `bookAgainSource` for several of one customer's jobs in a handful of reads: the page's list uses it. */
+export async function bookAgainSources(
+  scope: BusinessScope,
+  partyId: string,
+  fromJobIds: readonly string[],
+): Promise<Map<string, BookAgainSource>> {
+  const out = new Map<string, BookAgainSource>();
+  if (!fromJobIds.length) return out;
+  const account = await portalAccountOfParty(scope, partyId);
+  if (!account || account.leftAt) return out;
   const [landlord] = await scope.tx
     .select({ id: landlords.id })
     .from(landlords)
-    .where(and(eq(landlords.businessId, scope.businessId), eq(landlords.partyId, input.partyId)));
-  if (landlord) return null;
-  const [from] = await scope.tx
+    .where(and(eq(landlords.businessId, scope.businessId), eq(landlords.partyId, partyId)));
+  if (landlord) return out;
+  const found = await scope.tx
     .select({ id: jobs.id, title: objectives.title, propertyId: jobs.propertyId })
     .from(jobs)
     .innerJoin(
@@ -60,8 +71,8 @@ export async function bookAgainSource(
     .where(
       and(
         eq(jobs.businessId, scope.businessId),
-        eq(jobs.id, input.fromJobId),
-        eq(jobs.customerPartyId, input.partyId),
+        inArray(jobs.id, [...fromJobIds]),
+        eq(jobs.customerPartyId, partyId),
         isNull(jobs.tenantPartyId),
         inArray(jobs.stage, ['done', 'closed']),
         // Paid is a recorded payment, as Handy Home counts a home.
@@ -73,24 +84,31 @@ export async function bookAgainSource(
         ),
       ),
     );
-  if (!from?.propertyId) return null;
-  const numbers = (await addressesOfParty(scope, input.partyId)).filter((a) => a.kind === 'phone_e164');
-  const wroteFrom = await scope.tx
-    .select({ identifierId: turns.partyIdentifierId })
+  const candidates = found.filter((job) => job.propertyId);
+  if (!candidates.length) return out;
+  const numbers = (await addressesOfParty(scope, partyId)).filter((a) => a.kind === 'phone_e164');
+  const wrote = await scope.tx
+    .select({ jobId: turns.jobId, identifierId: turns.partyIdentifierId })
     .from(turns)
     .where(
       and(
         eq(turns.businessId, scope.businessId),
-        eq(turns.jobId, from.id),
+        inArray(
+          turns.jobId,
+          candidates.map((job) => job.id),
+        ),
         eq(turns.direction, 'inbound'),
         inArray(turns.channel, ['whatsapp', 'sms']),
       ),
     );
-  const contact =
-    numbers.find((a) => wroteFrom.some((turn) => turn.identifierId === a.identifierId)) ??
-    numbers.find((a) => a.provenOn !== null);
-  if (!contact) return null;
-  return { id: from.id, title: from.title, propertyId: from.propertyId, contact };
+  for (const job of candidates) {
+    const from = wrote.filter((turn) => turn.jobId === job.id);
+    const contact =
+      numbers.find((a) => from.some((turn) => turn.identifierId === a.identifierId)) ??
+      numbers.find((a) => a.provenOn !== null);
+    if (contact) out.set(job.id, { id: job.id, title: job.title, propertyId: job.propertyId!, contact });
+  }
+  return out;
 }
 
 /**
