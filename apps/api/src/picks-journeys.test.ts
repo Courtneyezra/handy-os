@@ -1877,8 +1877,17 @@ describe('a paid instant job keeps its day', () => {
   async function givenBackAfterArriving(job: Awaited<ReturnType<typeof herJob>>) {
     await job.pay(await job.book());
     await job.runQueue();
+    await scoped((scope) =>
+      recordEarlyStartRequest(
+        scope,
+        { jobId: job.jobId, how: 'message', wording: 'Yes, start as booked', by: BY },
+        new Date(),
+      ),
+    );
     expect((await job.tap('Joel', 'on_my_way')).status).toBe(200);
-    expect((await job.tap('Joel', 'arrived')).status).toBe(200);
+    const arrival = await job.tap('Joel', 'arrived');
+    expect(arrival.status).toBe(200);
+    expect(await arrival.json()).toMatchObject({ step: 'arrived' });
     expect(await stageOf(job.jobId)).toBe('in_progress');
     wait(PAST_HIS_HOUR);
     const dropped = await job.drop('Joel');
