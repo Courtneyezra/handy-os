@@ -6,7 +6,7 @@
  * and leaving. Who may read what is the API's, proved there.
  * Everyone here is invented, on Ofcom's drama numbers.
  */
-import type { MyHome, MyLandlordView, MyPlan, MyRepair, MyVisit } from '@handy-os/contracts';
+import type { MyHome, MyLandlordView, MyPlan, MyRepair, MyRepairDetail, MyVisit } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -41,6 +41,9 @@ const priced: MyRepair = {
   invoicePence: null,
   finishedAt: null,
   confirmed: false,
+  signOff: 'none',
+  owedPence: 0,
+  payUrl: null,
 };
 const booked: MyRepair = {
   ...priced,
@@ -225,6 +228,91 @@ describe('a signed-in landlord’s repairs', () => {
     expect(rows[1]).toHaveTextContent('A phone call');
     expect(rows[2]).toHaveTextContent('A message Handy keeps to itself');
     expect(screen.queryByRole('link', { name: 'Ask Handy' })).toBeNull();
+  });
+});
+
+describe('where a landlord’s confirmed repair stands', () => {
+  const finished: MyRepair = {
+    ...booked,
+    title: 'Extractor fan is noisy',
+    quotePath: QUOTE,
+    finishedAt: '2026-12-10T12:00:00.000Z',
+    confirmed: true,
+    invoicePence: 15500,
+  };
+  async function open(repair: MyRepair, invoice: MyRepairDetail['invoice'] = null) {
+    renderApp({
+      at: `/my-homes/repairs/${repair.jobId}`,
+      answers: {
+        ...base,
+        ...answer(
+          'myRepair',
+          { repair, whatsapp: null, messages: [], messagesHeld: null, photos: [], invoice },
+          { jobId: repair.jobId },
+        ),
+      },
+    });
+    return screen.findByRole('heading', { name: repair.title });
+  }
+
+  it('says a confirm Handy is still checking is not done, with nothing to confirm again', async () => {
+    await open({ ...finished, signOff: 'checking', invoicePence: null, finishedAt: null });
+    expect(screen.getByText('You confirmed it. Handy is checking it.')).toBeVisible();
+    expect(screen.getByText('Handy is checking it')).toBeVisible();
+    expect(screen.queryByText('Done and paid')).toBeNull();
+    expect(screen.queryByRole('link', { name: /Confirm the work|Approve/ })).toBeNull();
+    expect(screen.queryByText(/invoice are kept/)).toBeNull();
+  });
+
+  it('does not list a held repair as booked for its day', async () => {
+    renderApp({
+      at: '/my-homes/repairs',
+      answers: {
+        ...base,
+        ...answer('myLandlord', {
+          ...view,
+          repairs: [{ ...finished, signOff: 'checking', invoicePence: null, finishedAt: null }],
+        }),
+      },
+    });
+    const row = (await screen.findByRole('list', { name: 'Repairs' })).querySelector('li')!;
+    expect(row).toHaveTextContent('You confirmed it, Handy is checking it');
+    expect(row).not.toHaveTextContent('Booked for');
+  });
+
+  it('says a dispute asked Handy to look at it, never that the landlord confirmed', async () => {
+    await open({ ...finished, signOff: 'asked', confirmed: false, invoicePence: null, finishedAt: null });
+    expect(screen.getByText('You asked Handy to look at it.')).toBeVisible();
+    expect(screen.queryByText(/You confirmed it/)).toBeNull();
+  });
+
+  it('shows what is still owed on a done repair with a Pay button to its balance link', async () => {
+    await open({
+      ...finished,
+      state: 'done',
+      step: 'done',
+      owedPence: 8600,
+      payUrl: 'https://pay.example.invalid/balance/larch',
+    });
+    expect(screen.getByText('£86 to pay')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Pay £86' })).toHaveAttribute(
+      'href',
+      'https://pay.example.invalid/balance/larch',
+    );
+  });
+
+  it('shows a done repair that is paid as Paid, with no Pay button', async () => {
+    await open(
+      { ...finished, state: 'done', step: 'done' },
+      { number: 12, totalPence: 15500, url: 'https://files.example.invalid/invoice-12.pdf' },
+    );
+    expect(screen.getByText('Paid')).toBeVisible();
+    expect(screen.getByText('Invoice 12, £155')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Download the invoice' })).toHaveAttribute(
+      'href',
+      'https://files.example.invalid/invoice-12.pdf',
+    );
+    expect(screen.queryByRole('link', { name: /^Pay / })).toBeNull();
   });
 });
 

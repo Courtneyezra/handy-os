@@ -18,6 +18,15 @@ export const STATE_CHIP: Readonly<Record<MyRepair['state'], { tone: 'a' | 'g' | 
   done: { tone: 'g', words: 'Done' },
 };
 
+/** The chip a repair wears: a confirm or dispute still being looked at is not yet Done or Booked. */
+export function chipOf(repair: MyRepair): { tone: 'a' | 'g' | 's'; words: string } {
+  if (repair.signOff === 'checking') return { tone: 's', words: 'Handy is checking it' };
+  if (repair.signOff === 'asked') return { tone: 's', words: 'Handy is looking at it' };
+  if (repair.state === 'done' && repair.invoicePence !== null)
+    return repair.owedPence > 0 ? { tone: 'a', words: 'Payment due' } : { tone: 'g', words: 'Done and paid' };
+  return STATE_CHIP[repair.state];
+}
+
 export const STEP_WORDS: Readonly<Record<MyRepair['step'], string>> = {
   reported: 'Reported',
   priced: 'Priced',

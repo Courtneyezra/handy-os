@@ -169,16 +169,20 @@ export async function landlordSummary(
         stands:
           repair.state === 'done'
             ? 'done'
-            : repair.price
-              ? 'price waiting for your yes'
-              : repair.toConfirm
-                ? 'work done, waiting for you to confirm it'
-                : repair.state === 'with_handy'
-                  ? 'with us, being priced'
-                  : repair.booking?.day
-                    ? 'booked'
-                    : 'agreed, day to be booked',
-        day: repair.state === 'done' ? null : (repair.booking?.day ?? null),
+            : repair.signOff === 'checking'
+              ? 'confirmed by you, Handy is checking it'
+              : repair.signOff === 'asked'
+                ? 'you asked Handy to look at it'
+                : repair.price
+                  ? 'price waiting for your yes'
+                  : repair.toConfirm
+                    ? 'work done, waiting for you to confirm it'
+                    : repair.state === 'with_handy'
+                      ? 'with us, being priced'
+                      : repair.booking?.day
+                        ? 'booked'
+                        : 'agreed, day to be booked',
+        day: repair.state === 'done' || repair.signOff !== 'none' ? null : (repair.booking?.day ?? null),
       })),
       papers,
       // A home with a tenant is let: it needs a gas record unless it has no gas, and the other two.
