@@ -16,7 +16,8 @@ import { and, asc, eq, exists, inArray, isNull, notInArray, sql } from 'drizzle-
 import { recordInboundTurn } from './inbound';
 import { ENDED_JOB_STAGES } from './live-jobs';
 
-const { assignments, jobs, landlords, objectives, parties, payments, properties, turns } = schema;
+const { assignments, jobs, landlords, objectives, parties, partyIdentifiers, payments, properties, turns } =
+  schema;
 
 export type BookAgainResult =
   { outcome: 'started'; jobId: string; created: boolean } | { outcome: 'refused'; reason: 'not_available' };
@@ -112,16 +113,43 @@ export async function bookAgainSources(
 }
 
 /**
- * The one number a repeat's replies and quote link go to: the verified one it was started from. Any
- * other address of the customer, an email typed on a form included, is never sent a repeat's private
- * link. Null for a job that is not a repeat.
+ * Where a repeat's replies and quote link may go while it is spoken to its customer: the verified
+ * number its tap was recorded from, read from that tap's own turn so no second copy of the number is
+ * kept on the job. `phone` is null when the number no longer resolves for the customer (erased, or
+ * no longer theirs): nothing is then sent, never a guess. Null for a job that is not a repeat, and for
+ * anyone but the repeat's customer: a handyman's notice about the job goes to his own number.
  */
-export async function repeatContactOf(scope: BusinessScope, jobId: string): Promise<string | null> {
+export async function repeatContactOf(
+  scope: BusinessScope,
+  jobId: string,
+  partyId: string,
+): Promise<{ phone: string | null } | null> {
   const [job] = await scope.tx
-    .select({ pinned: sql<string | null>`${jobs.scope} ->> 'repeatContact'` })
+    .select({ repeat: sql<boolean>`${jobs.scope} ? 'repeatJobId'` })
     .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  return job?.pinned ?? null;
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId), eq(jobs.customerPartyId, partyId)));
+  if (!job?.repeat) return null;
+  const [tap] = await scope.tx
+    .select({ value: partyIdentifiers.value })
+    .from(turns)
+    .innerJoin(
+      partyIdentifiers,
+      and(
+        eq(partyIdentifiers.businessId, turns.businessId),
+        eq(partyIdentifiers.id, turns.partyIdentifierId),
+      ),
+    )
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.jobId, jobId),
+        eq(turns.deliveryId, `book-again:${jobId}`),
+        eq(partyIdentifiers.partyId, partyId),
+        eq(partyIdentifiers.kind, 'phone_e164'),
+        isNull(partyIdentifiers.erasedAt),
+      ),
+    );
+  return { phone: tap?.value ?? null };
 }
 
 /**
@@ -162,7 +190,7 @@ export async function startBookAgain(
   const { jobId } = await openEnquiryJob(scope, { customerPartyId: input.partyId, by, repeatJobId: from.id });
   const [started] = await scope.tx
     .update(jobs)
-    .set({ scope: { repeatJobId: from.id, repeatContact: contact.value, [STARTED_AT_DESK]: true } })
+    .set({ scope: { repeatJobId: from.id, [STARTED_AT_DESK]: true } })
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .returning({ scopeVersion: jobs.scopeVersion });
   await appendEvent(scope, {

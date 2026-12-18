@@ -434,9 +434,9 @@ const linkKeys = (versionId: string, slot: number) => {
 
 /** The channel her link starts on, and whether an email address or a possible mobile stands behind it. */
 export async function quoteSendReach(scope: BusinessScope, customerPartyId: string, jobId?: string) {
-  const pinned = jobId ? await repeatContactOf(scope, jobId) : null;
+  const pinned = jobId ? await repeatContactOf(scope, jobId, customerPartyId) : null;
   const addresses = (await addressesOfParty(scope, customerPartyId)).filter(
-    (a) => !pinned || (a.kind === 'phone_e164' && a.value === pinned),
+    (a) => !pinned || (a.kind === 'phone_e164' && a.value === pinned.phone),
   );
   const phone = addresses.find((a) => a.kind === 'phone_e164');
   const email = addresses.some((a) => a.kind === 'email');

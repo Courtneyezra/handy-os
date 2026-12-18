@@ -2105,7 +2105,7 @@ async function reachOf(
 ): Promise<void> {
   carries(party, channel, address);
   // A repeat is answered at the number it was started from alone.
-  if (channel !== 'form' || (jobId && (await repeatContactOf(scope, jobId)))) return;
+  if (channel !== 'form' || (jobId && (await repeatContactOf(scope, jobId, party.personId)))) return;
   for (const held of await addressesOfParty(scope, party.personId)) {
     if (held.kind === 'email') carries(party, 'email', held.value);
     if (held.kind !== 'phone_e164') continue;

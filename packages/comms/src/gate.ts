@@ -840,9 +840,11 @@ async function decide(
 
   const addresses = await addressesOfParty(scope, message.toPartyId);
   // A Book again's job is spoken of only to the number it was started from, never a typed email or another number.
-  const pinned = addressedJobId ? await repeatContactOf(scope, addressedJobId) : null;
-  const toPhone = pinned ?? message.toPhone;
-  const phone = addresses.find((a) => a.kind === 'phone_e164' && (!toPhone || a.value === toPhone));
+  const pinned = addressedJobId ? await repeatContactOf(scope, addressedJobId, message.toPartyId) : null;
+  const toPhone = pinned ? pinned.phone : message.toPhone;
+  const phone = addresses.find(
+    (a) => a.kind === 'phone_e164' && (pinned ? a.value === toPhone : !toPhone || a.value === toPhone),
+  );
   const email = pinned ? undefined : addresses.find((a) => a.kind === 'email');
   const upgrade =
     phone && message.channel !== 'email' && !message.template
@@ -1053,7 +1055,7 @@ async function decide(
     await clearCallCardsOnPersonReply(scope, { conversationId: opened.conversationId, by: who, at: now });
   const emailInstead =
     channel === 'whatsapp' && !refusedNumber
-      ? await emailStandIn(scope, message.sender, message.toPartyId, opened.emailThread)
+      ? await emailStandIn(scope, message.sender, message.toPartyId, opened.emailThread, addressedJobId)
       : null;
   const turnId = randomUUID();
   // With more than one live job, or once the conversation's job has ended, that job is not hers to
@@ -1174,7 +1176,9 @@ async function insteadOfWhatsApp(
     )
       return 'sms';
   }
-  return (await emailStandIn(scope, message.sender, message.toPartyId, null)) ? 'email' : 'whatsapp';
+  return (await emailStandIn(scope, message.sender, message.toPartyId, null, message.jobId))
+    ? 'email'
+    : 'whatsapp';
 }
 
 /** The email that may carry the desk's own words to this party in WhatsApp's place, or null. */
@@ -1183,8 +1187,11 @@ async function emailStandIn(
   sender: string,
   partyId: string,
   thread: EmailThread | null,
+  jobId: string | null | undefined,
 ): Promise<EmailStandIn | null> {
   if (!SMS_ANSWERERS.has(sender)) return null;
+  // A repeat's private words go to the number it was started from, never to an email typed on a form.
+  if (jobId && (await repeatContactOf(scope, jobId, partyId))) return null;
   const to = (await addressesOfParty(scope, partyId)).find((a) => a.kind === 'email');
   const own = to && (await senderIdentityFor(scope, 'email'));
   if (!to || !own) return null;
@@ -2853,6 +2860,7 @@ async function fallbackPlan(
           sender ?? '',
           to.partyId,
           (await conversationOf(scope, to.partyId))?.emailThread ?? null,
+          turn.jobId,
         )
       : null;
   if (!text && !letter) return null;

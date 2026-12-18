@@ -11,7 +11,7 @@ import {
   routerReading,
   scopingReading,
 } from '@handy-os/agents/testing';
-import { customerInputSequence, sendMessage, startBookAgain } from '@handy-os/comms';
+import { customerInputSequence, repeatContactOf, sendMessage, startBookAgain } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -203,8 +203,46 @@ it('answers a repeat only at the number it was started from, never a typed email
   expect(providers.email.sent).toEqual([]);
   const text = await send(undefined, 'default');
   expect(text.outcome).toBe('sent');
-  const [pinned] = await t.admin("select scope->>'repeatContact' as phone from jobs where id = $1", [
-    started.jobId,
-  ]);
-  expect(providers.messaging.sent.map((m) => m.to)).toEqual([pinned!.phone]);
+  const [tap] = await t.admin(
+    `select i.value as phone from turns t join party_identifiers i on i.id = t.party_identifier_id
+     where t.job_id = $1 and t.delivery_id = $2`,
+    [started.jobId, `book-again:${started.jobId}`],
+  );
+  expect(providers.messaging.sent.map((m) => m.to)).toEqual([tap!.phone]);
+});
+
+it('keeps no copy of the number on the job, speaks it only to the customer, and fails closed once it is erased', async () => {
+  const { source, started } = await tapOnFinishedJob('Again, with the side gate');
+  const [job] = await t.admin('select scope from jobs where id = $1', [started.jobId]);
+  expect(JSON.stringify(job!.scope)).not.toMatch(/\+44\d{9,}/);
+  const pin = (partyId: string) =>
+    withBusiness(t.db, business, (scope) => repeatContactOf(scope, started.jobId, partyId));
+  const [tap] = await t.admin(
+    `select i.value as phone from turns t join party_identifiers i on i.id = t.party_identifier_id
+     where t.job_id = $1 and t.delivery_id = $2`,
+    [started.jobId, `book-again:${started.jobId}`],
+  );
+  expect(await pin(source.customer_party_id)).toEqual({ phone: tap!.phone });
+  // A handyman's own notice about the repeat goes to his own number: no pin applies to him.
+  expect(await pin(business.parties.contractor)).toBeNull();
+  await withBusiness(t.db, business, async (scope) => {
+    const [row] = await scope.tx
+      .update(schema.partyIdentifiers)
+      .set({ value: 'erased:test', erasedAt: NOW })
+      .where(
+        and(
+          eq(schema.partyIdentifiers.businessId, scope.businessId),
+          eq(schema.partyIdentifiers.value, tap!.phone as string),
+        ),
+      )
+      .returning({ id: schema.partyIdentifiers.id });
+    await appendEvent(scope, {
+      type: 'party.identifier_erased',
+      actor: systemActor('test'),
+      subjectId: row!.id,
+      payload: { reason: 'erasure' },
+      idempotencyKey: `test:identifier_erased:${row!.id}`,
+    });
+  });
+  expect(await pin(source.customer_party_id)).toEqual({ phone: null });
 });
