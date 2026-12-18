@@ -4,7 +4,7 @@
  * over each handyman's diary, so a day near his other work comes first. `./picks` holds, books and
  * records; this only reads.
  */
-import { FLEXIBLE_DAY_NOTICE_HOURS, FLEXIBLE_PICK_DAYS, type DiarySlot } from '@handy-os/contracts';
+import { FLEXIBLE_DAY_NOTICE_HOURS, FLEXIBLE_PICK_DAYS } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { customerWindow } from '@handy-os/domain';
 import { DEFAULT_FLEX_CONFIG, loadFlexConfig } from '@handy-os/quoting';
@@ -128,7 +128,7 @@ export async function flexibleDays(
       found.push({
         partyId,
         day: day.date,
-        slot: day.slot as DiarySlot,
+        slot: day.slot,
         jobsThatDay: day.jobsThatDay,
         near: day.jobsThatDay > 0 && day.addedDriveMinutes <= nearbyBands.nearbyMaxAddedMinutes,
         closed: closed.has(day.date),

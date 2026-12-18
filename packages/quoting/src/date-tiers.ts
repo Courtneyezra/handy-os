@@ -40,7 +40,8 @@ export function priorityReachEnds(
  * Priority sold with no day picked, as a faster Handy's price: every open place in its reach, soonest
  * first, and the last day it promises. Null where the quote offers no Priority, or no day in the reach
  * is open. `dates` and `nextWorkingDay` are the diary kept to the customer's window, and `windowEnds`
- * its last day: the promise never runs past it.
+ * its last day: the promise never runs past it. Only daytime places are offered: a Priority evening
+ * needs a named handyman, so first-available Priority never carries one.
  */
 export function priorityPlaces(
   rules: readonly Pick<FlexTierRule, 'premium' | 'horizonDays'>[],
@@ -54,7 +55,7 @@ export function priorityPlaces(
   const through = windowEnds && windowEnds < reach ? windowEnds : reach;
   const places = dates
     .filter((date) => date.day >= firstDay && date.day <= through)
-    .flatMap(({ day, slots }) => slots.map((slot) => ({ day, slot })));
+    .flatMap(({ day, slots }) => slots.filter((slot) => slot !== 'evening').map((slot) => ({ day, slot })));
   return places.length ? { through, places } : null;
 }
 
@@ -63,6 +64,10 @@ export type TierDaysRule = Pick<FlexTierRule, 'premium' | 'horizonDays' | 'choos
   /** The days the route suggests, best first; on a tier with route bands, each day's band and how it reads. */
   days: ReadonlyArray<{ date: string; routeReason: string; band?: RouteBand & { label: string } }>;
 };
+
+/** A tier's parts of a day: Priority keeps the evening; Flex and Relax never hold one. */
+export const daytimeOnly = (rule: Pick<TierDaysRule, 'premium'>, slots: DiarySlot[]): DiarySlot[] =>
+  rule.premium ? slots : slots.filter((slot) => slot !== 'evening');
 
 /**
  * The days a tier offers on the page: the diary's days within the tier's reach, each with the
@@ -91,9 +96,10 @@ export function tierDays(
   }
   if (rule.chooser === 'exact_date')
     return inReach.map((date) => ({ ...date, reason: reasons.get(date.day) ?? null }));
-  const diary = new Map(inReach.map((date) => [date.day, date.slots]));
+  // Flex and Relax name no time of day, so a day open only in the evening is not theirs to offer.
+  const diary = new Map(inReach.map((date) => [date.day, daytimeOnly(rule, date.slots)]));
   return rule.days.flatMap((suggested) => {
     const slots = diary.get(suggested.date);
-    return slots ? [{ day: suggested.date, slots, reason: suggested.routeReason }] : [];
+    return slots?.length ? [{ day: suggested.date, slots, reason: suggested.routeReason }] : [];
   });
 }

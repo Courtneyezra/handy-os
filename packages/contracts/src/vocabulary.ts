@@ -903,8 +903,8 @@ export type TimeChangeReason = (typeof TIME_CHANGE_REASONS)[number];
 export const QUOTE_REISSUE_KINDS = ['uplift', 'held', 'renewal'] as const;
 export type QuoteReissueKind = (typeof QUOTE_REISSUE_KINDS)[number];
 
-/** The part of a working day a booking takes: a morning, an afternoon, or all of it. */
-export const DIARY_SLOTS = ['am', 'pm', 'full_day'] as const;
+/** The part of a working day a booking takes: a morning, an afternoon, an evening (6pm to 9pm), or all of the daytime. */
+export const DIARY_SLOTS = ['am', 'pm', 'full_day', 'evening'] as const;
 export type DiarySlot = (typeof DIARY_SLOTS)[number];
 
 /**

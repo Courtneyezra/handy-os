@@ -8,7 +8,7 @@
  * The bar decides nothing. Each price on it is the API's for that choice, and it reports what was
  * tapped; the page holds the choice and starts the payment.
  */
-import type { QuotePageView, ServiceOption, ServiceOptionOffer } from '@handy-os/contracts';
+import { type QuotePageView, type ServiceOption, type ServiceOptionOffer } from '@handy-os/contracts';
 import { ChevronRight, Clock, Gift } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { pounds } from '../format';
@@ -25,7 +25,7 @@ import {
   TodayChoice,
   type HandyPrice,
 } from './Choosing';
-import { choiceShort, NO_DAY_WORDS, noDayOnOffer, type VisitChoice } from './choice';
+import { choiceShort, eveningVisitChosen, NO_DAY_WORDS, noDayOnOffer, type VisitChoice } from './choice';
 import type { ExpressChoice } from './useExpressChoice';
 
 export interface ExpressBarProps {
@@ -255,6 +255,8 @@ function Panel({
           <ul className="ex-addons" aria-label="Add to this visit">
             {offered.map((offer) => {
               const on = state.adding.includes(offer.option);
+              // The window is two hours inside a daytime part, so an evening has none to offer.
+              const eveningChosen = offer.option === 'arrival_window' && eveningVisitChosen(state.choice);
               const price = state.optionPrices?.find((p) => p.option === offer.option)?.pricePence;
               return (
                 <li key={offer.option}>
@@ -266,9 +268,10 @@ function Panel({
                     className="ex-add"
                     aria-pressed={on}
                     aria-label={`${on ? 'Remove' : 'Add'} ${offer.label}`}
+                    disabled={eveningChosen && !on}
                     onClick={() => onToggleOption(offer.option)}
                   >
-                    {on ? 'Added' : '+ Add'}
+                    {on ? 'Added' : eveningChosen ? 'Not for evenings' : '+ Add'}
                   </button>
                   {on && offer.option === 'arrival_window' && <ArrivalWindowPicker state={state} />}
                 </li>

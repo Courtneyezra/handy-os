@@ -38,6 +38,7 @@ import {
   Compare,
   Footer,
   HandyGuarantee,
+  type DaysOnOffer,
   MeetHandyman,
   PaidHero,
   SocialProof,
@@ -46,7 +47,16 @@ import {
 } from './Sections';
 import { EarlierTime } from './picks/EarlierTime';
 import './tailwind.css';
-import { bookingLabel, dayLabel, durationLabel, pounds, ukDayOf, whatsappLink } from './format';
+import {
+  bookingLabel,
+  dayLabel,
+  durationLabel,
+  firstSlot,
+  pounds,
+  SLOT_LABELS,
+  ukDayOf,
+  whatsappLink,
+} from './format';
 
 type Quote = NonNullable<QuotePageView['quote']>;
 
@@ -102,6 +112,7 @@ export function QuotePage({
   instantDays = null,
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
+  const [offers, setOffers] = useState<DaysOnOffer | null>(null);
   const [tenant, setTenant] = useState<TenantAtHome>({ firstName: '', mobile: '' });
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const cameBackAt = useRef(Date.now());
@@ -203,11 +214,12 @@ export function QuotePage({
               onGiftChange={onGiftChange}
               calm={returning}
               track={track}
+              onOffers={setOffers}
             />
           }
           below={
             <>
-              <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} />
+              <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} offers={offers} />
               <MeetHandyman view={view} minutes={visitMinutes} />
               <Reels view={view} />
               <InsuranceProof insurance={view.trust?.insurance} />
@@ -245,10 +257,11 @@ export function QuotePage({
               onGiftChange={onGiftChange}
               calm={returning}
               track={track}
+              onOffers={setOffers}
             />
           </div>
         </div>
-        <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} />
+        <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} offers={offers} />
         <MeetHandyman view={view} minutes={visitMinutes} />
         <BuyCheap />
         <SocialProof view={view} />
@@ -633,7 +646,12 @@ function ChangeDate({
   const queries = useQueryClient();
   const [day, setDay] = useState('');
   const [slot, setSlot] = useState<DiarySlot>('am');
-  const [held, setHeld] = useState<{ changeId: string; feePence: number } | null>(null);
+  const [held, setHeld] = useState<{
+    changeId: string;
+    feePence: number;
+    eveningPence?: number;
+    windowPence?: number;
+  } | null>(null);
   const choose = useMutation({
     mutationFn: async () => {
       if (!client.holdDateChange) throw new Error('unavailable');
@@ -645,7 +663,12 @@ function ChangeDate({
   const confirm = useMutation({
     mutationFn: async () => {
       if (!held || !client.confirmDateChange) throw new Error('unavailable');
-      return client.confirmDateChange({ changeId: held.changeId, acceptedFeePence: held.feePence });
+      return client.confirmDateChange({
+        changeId: held.changeId,
+        acceptedFeePence: held.feePence,
+        ...(held.eveningPence ? { acceptedEveningPence: held.eveningPence } : {}),
+        ...(held.windowPence ? { acceptedWindowPence: held.windowPence } : {}),
+      });
     },
     onSuccess: (next) => {
       queries.setQueryData(['quote'], next);
@@ -672,7 +695,16 @@ function ChangeDate({
         <>
           <p>
             Confirm {bookingLabel([day], slot)}
-            {held.feePence ? ' and add £15 to your invoice' : ' with no fee'}?
+            {held.feePence ? ' and add £15 to your invoice' : ' with no fee'}
+            {held.eveningPence
+              ? held.eveningPence > 0
+                ? `, plus ${pounds(held.eveningPence)} for the evening visit`
+                : `, and the ${pounds(-held.eveningPence)} evening fee comes off`
+              : ''}
+            {held.windowPence
+              ? `. The two-hour arrival window is for daytime, so it ends and its ${pounds(held.windowPence)} comes off your invoice; your visit is between 6pm and 9pm`
+              : ''}
+            ?
           </p>
           <Button variant="hy" busy={confirm.isPending} onClick={() => confirm.mutate()}>
             Confirm new date
@@ -738,7 +770,7 @@ function DayFields({
           onChange={(e) => {
             const next = dates.find((d) => d.day === e.target.value);
             onDay(e.target.value);
-            onSlot(next?.slots[0] ?? 'am');
+            onSlot(next ? firstSlot(next.slots) : 'am');
           }}
         >
           <option value="">Choose a date</option>
@@ -755,7 +787,7 @@ function DayFields({
           <select aria-label={labels.slot} value={slot} onChange={(e) => onSlot(e.target.value as DiarySlot)}>
             {chosen.slots.map((s) => (
               <option key={s} value={s}>
-                {s === 'am' ? 'Morning' : s === 'pm' ? 'Afternoon' : 'Full day'}
+                {s === 'full_day' ? 'Full day' : SLOT_LABELS[s].name}
               </option>
             ))}
           </select>
@@ -779,10 +811,20 @@ function PickDay({
   const [day, setDay] = useState('');
   const [slot, setSlot] = useState<DiarySlot>('am');
   const [confirming, setConfirming] = useState(false);
+  // An evening she did not pay for adds its fee; a daytime day gives back an evening she did pay for.
+  const eveningPence =
+    slot === 'evening' ? (view.pickDayEvening?.chargePence ?? 0) : -(view.pickDayEvening?.refundPence ?? 0);
+  // A paid two-hour window is daytime-only: an evening day ends it, with her agreement.
+  const windowPence = slot === 'evening' ? (view.pickDayEvening?.windowPence ?? 0) : 0;
   const book = useMutation({
     mutationFn: async () => {
       if (!client.pickDay) throw new Error('unavailable');
-      return client.pickDay({ day, slot });
+      return client.pickDay({
+        day,
+        slot,
+        ...(eveningPence ? { acceptedEveningPence: eveningPence } : {}),
+        ...(windowPence ? { acceptedWindowPence: windowPence } : {}),
+      });
     },
     onSuccess: (next) => queries.setQueryData(['quote'], next),
     onError: () => {
@@ -798,7 +840,18 @@ function PickDay({
         <p>No days are free just now. We will message you when one opens.</p>
       ) : confirming ? (
         <>
-          <p>Book {bookingLabel([day], slot)}?</p>
+          <p>
+            Book {bookingLabel([day], slot)}
+            {eveningPence > 0
+              ? ` for ${pounds(eveningPence)} more, added to your invoice`
+              : eveningPence < 0
+                ? `, and the ${pounds(-eveningPence)} evening fee comes off`
+                : ''}
+            {windowPence
+              ? `. The two-hour arrival window is for daytime, so it ends and its ${pounds(windowPence)} comes off your invoice; your visit is between 6pm and 9pm`
+              : ''}
+            ?
+          </p>
           <Button variant="hy" busy={book.isPending} onClick={() => book.mutate()}>
             Book this day
           </Button>

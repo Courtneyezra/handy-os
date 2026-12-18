@@ -38,6 +38,8 @@ export const CIS_TREATMENT = {
   reschedule_fee: 'outside',
   fast_track_fee: 'outside',
   fixed_price_cover_fee: 'outside',
+  evening_fee: 'outside',
+  window_refund: 'outside',
 } as const satisfies Record<LineCategory, 'construction' | 'outside'>;
 
 /**

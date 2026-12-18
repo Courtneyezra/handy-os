@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { JOB_CATEGORIES } from './vocabulary';
+import { JOB_CATEGORIES, SERVICE_OPTIONS } from './vocabulary';
 
 /**
  * The money vocabulary: what a priced line is, how VAT and the Construction Industry Scheme describe
@@ -59,6 +59,10 @@ export const LINE_CATEGORIES = [
    * Dec 2026): no longer written, kept so a quote paid with it still reads back as it was charged.
    */
   'fixed_price_cover_fee',
+  /** The evening visit's fee on a business quote: the handyman's pay net of its VAT, never a labour line. */
+  'evening_fee',
+  /** What of a paid arrival window a move into an evening gave back: kept apart from the evening fee, so neither reads as the other. */
+  'window_refund',
 ] as const;
 export type LineCategory = (typeof LINE_CATEGORIES)[number];
 
@@ -76,6 +80,8 @@ export const PricedLine = z
     vatRate: z.enum(VAT_RATES),
     /** The rate in force when the line was priced: recorded, so a later change of rate cannot rewrite it. */
     vatRateBps: BasisPoints,
+    /** The service option the line sells: which line an option is, once discounts have changed its price. */
+    option: z.enum(SERVICE_OPTIONS).optional(),
   })
   .refine((line) => line.vatRate !== 'zero' || line.vatRateBps === 0, {
     message: 'a zero-rated line carries a rate of 0',

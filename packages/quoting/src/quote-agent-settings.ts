@@ -31,6 +31,10 @@
  *                        links it set for each running page test and its last weekly report
  *   quoting.customer_price  prices that follow the customer (`customer-price.ts`): off, the centre of each
  *                        customer cell's factor on labour, its reach and the agent's last report
+ *   quoting.evening_fee_pence  what an evening visit costs a customer over a daytime one, all of it paid to
+ *                        the handyman. Frozen on each version when it is written. £65 when unset
+ *   quoting.evening_priority_fee_pence  what an evening visit costs over a daytime one when it is booked as
+ *                        Priority, on top of Priority's premium. Frozen on each version. £120 when unset
  *   quoting.work_gallery the quote page's gallery of example work (`work_example` documents), in
  *                        order, with captions. Empty when unset
  *   quoting.team         the people the price card shows (`team_photo` documents), in order, each a
@@ -708,6 +712,10 @@ const QUOTING_SETTINGS = {
   'quoting.price_band_percent': z.number().int().min(0).max(50),
   // Fast-track (22 Nov 2026): Handy's instant price sold with a premium for booking now.
   'quoting.fast_track': FastTrackConfigSchema,
+  // An evening visit's own charge, in pence, paid on to the handyman net of VAT.
+  'quoting.evening_fee_pence': z.number().int().min(0).max(10_000),
+  // The same for an evening booked as Priority, the late-night rush.
+  'quoting.evening_priority_fee_pence': z.number().int().min(0).max(20_000),
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 export const QUOTING_SETTING_KEYS = Object.keys(QUOTING_SETTINGS) as QuotingSettingKey[];
@@ -809,6 +817,17 @@ export const loadServiceOptionsConfig = async (scope: BusinessScope): Promise<Se
 export const DEFAULT_PRICE_BAND_PERCENT = 10;
 export const loadPriceBandPercent = async (scope: BusinessScope): Promise<number> =>
   (await read(scope, 'quoting.price_band_percent')) ?? DEFAULT_PRICE_BAND_PERCENT;
+
+/** What an evening visit adds to the price. £65 when unset (the captain, 17 Dec 2026); a version freezes it when it is written,
+ * so a change reaches new quotes only. */
+export const DEFAULT_EVENING_FEE_PENCE = 6500;
+export const loadEveningFeePence = async (scope: BusinessScope): Promise<number> =>
+  (await read(scope, 'quoting.evening_fee_pence')) ?? DEFAULT_EVENING_FEE_PENCE;
+
+/** What an evening booked as Priority adds, before Priority's own premium: £120 when unset (the captain, 17 Dec 2026). */
+export const DEFAULT_EVENING_PRIORITY_FEE_PENCE = 12_000;
+export const loadEveningPriorityFeePence = async (scope: BusinessScope): Promise<number> =>
+  (await read(scope, 'quoting.evening_priority_fee_pence')) ?? DEFAULT_EVENING_PRIORITY_FEE_PENCE;
 
 /** Fast-track as it stands: `DEFAULT_FAST_TRACK_CONFIG` (off) when unset or invalid. */
 export const loadFastTrackConfig = async (scope: BusinessScope): Promise<FastTrackConfig> =>

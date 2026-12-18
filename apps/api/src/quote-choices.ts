@@ -104,7 +104,12 @@ export interface QuoteChoices {
   charge(
     scope: BusinessScope,
     version: QuoteVersionView,
-    choice: { accepted: readonly string[]; tier: FlexTier | null; day?: string | null },
+    choice: {
+      accepted: readonly string[];
+      tier: FlexTier | null;
+      day?: string | null;
+      slot?: DiarySlot | null;
+    },
   ): Promise<ChargedChoice>;
 }
 

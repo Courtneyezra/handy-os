@@ -393,7 +393,7 @@ async function bookedDays(
         const clock = ukParts(row.startsAt);
         start = clock.hour * 60 + clock.minute;
       } else if (row.slot === 'full_day' || index > 0) start = opens;
-      else start = halves[row.slot]?.start ?? opens;
+      else start = row.slot === 'evening' ? minuteOf('18:00') : (halves[row.slot]?.start ?? opens);
       const minutes = row.slot === 'full_day' ? Math.min(left, Math.max(60, closes - start)) : left;
       left -= minutes;
       if (minutes < 1 || day < monday || day > last) return;
@@ -466,7 +466,8 @@ async function halvesClosedUnder(
 ): Promise<WorkOnClosingDay[]> {
   const closed: WorkOnClosingDay[] = [];
   for (const { bookingId, jobId, days, slot } of holds) {
-    const needed = slot === 'full_day' ? HALF_DAYS : [slot];
+    // An evening is not a half of the daytime: switching one off is `assertNoEveningBooked`'s.
+    const needed = slot === 'full_day' ? HALF_DAYS : slot === 'evening' ? [] : [slot];
     for (const day of [...days].sort()) {
       const typed = change.days?.find((row) => row.day === day);
       const usual = change.week?.find(
@@ -528,6 +529,52 @@ async function titled(
     status: unclaimed.get(item.bookingId)?.status ?? item.status,
     ...(unclaimed.get(item.bookingId)?.movable ? { movable: true as const } : {}),
   }));
+}
+
+/**
+ * An evening holding Handy work never closes by a tap: switching it off over a booked or held
+ * evening is refused, and Ben moves the job first. A whole day shut is `clashesOf`'s.
+ */
+async function assertNoEveningBooked(
+  scope: BusinessScope,
+  partyId: string,
+  change: AvailabilityChangeRequest,
+  today: string,
+  now: Date,
+): Promise<void> {
+  const weekdays = new Set(
+    (change.week ?? []).filter((row) => row.isActive && row.evening === false).map((row) => row.dayOfWeek),
+  );
+  const days = new Set(
+    (change.days ?? [])
+      .filter((row) => row.evening === false && row.isAvailable !== false)
+      .map((row) => row.day),
+  );
+  if (!weekdays.size && !days.size) return;
+  const held = await scope.tx
+    .select({ days: schema.bookings.days })
+    .from(schema.bookings)
+    .where(
+      and(
+        eq(schema.bookings.businessId, scope.businessId),
+        eq(schema.bookings.contractorPartyId, partyId),
+        eq(schema.bookings.slot, 'evening'),
+        gte(schema.bookings.lastDay, today),
+        or(
+          eq(schema.bookings.status, 'confirmed'),
+          and(eq(schema.bookings.status, 'held'), gt(schema.bookings.holdExpiresAt, now)),
+        ),
+      ),
+    );
+  const typedOn = new Set((change.days ?? []).filter((row) => row.evening === true).map((row) => row.day));
+  if (
+    held.some((row) =>
+      row.days.some(
+        (day) => day >= today && !typedOn.has(day) && (days.has(day) || weekdays.has(weekdayOf(day))),
+      ),
+    )
+  )
+    throw new AvailabilityRefused('invalid', 'an evening is booked then: ask Ben to move the job first');
 }
 
 /**
@@ -645,6 +692,7 @@ export async function changeHandymanAvailability(
   const holds = await unclaimedHolds(scope, partyId, today, now);
   const unclaimed = new Map<string, Unclaimed>(holds.map((hold) => [hold.bookingId, hold]));
   const shut = await clashesOf(scope, partyId, change, today, now);
+  await assertNoEveningBooked(scope, partyId, change, today, now);
   const decides = can(principal, 'diaries.manage');
   const halved = decides
     ? []

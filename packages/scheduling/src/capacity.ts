@@ -19,7 +19,8 @@
  *   9. the evening is open only where the winning path (the typed day, else the standing week) has
  *      it switched on. What shuts the day above shuts it too, and today's goes at the afternoon's
  *      cut-off. With it on, the day's own hours count only up to where it starts (`daytimeHours`).
- *      It is counted apart from the daytime, so it opens no day to a customer and is no demand.
+ *      It is counted apart from the daytime and is no demand. A customer is offered it only where a
+ *      caller asks for evenings (`openDays`), which makes a day with only an evening an open day.
  */
 import { daytimeHours } from '@handy-os/domain';
 import { isEnglandBankHoliday } from './bank-holidays';
@@ -141,6 +142,11 @@ export function resolveDay(facts: DayFacts, now: Date): DayCapacity {
   };
 }
 
+/** What a part of one day can still take: the evening is counted apart from the two halves. */
+export function freeIn(capacity: DayCapacity, part: Exclude<SlotType, 'full_day'>): number {
+  return part === 'evening' ? capacity.eveningMinutes : capacity.freeMinutes[part];
+}
+
 /** How many working days a piece of work of this length takes. */
 export function daysNeeded(minutes: number): number {
   return Math.max(1, Math.ceil(minutes / SLOT_CAPACITY_MIN.full_day));
@@ -192,16 +198,23 @@ export interface OpenDay {
 /**
  * What a customer can pick for a piece of work, from a run of consecutive days' capacities: up to a
  * half day is offered the morning or the afternoon, whichever has the room; anything longer is
- * offered whole days to start on.
+ * offered whole days to start on. With `evenings`, work that fits the evening's length is offered
+ * the evening too, where a handyman has it open and clear. A day with only an evening is an open day.
  */
-export function openDays(capacities: readonly DayCapacity[], minutes: number): OpenDay[] {
+export function openDays(
+  capacities: readonly DayCapacity[],
+  minutes: number,
+  options: { evenings?: boolean } = {},
+): OpenDay[] {
   if (minutes > SLOT_CAPACITY_MIN.am)
     return startDays(capacities, minutes).map((day) => ({ day, slots: ['full_day'] }));
   return capacities
-    .map((c) => ({
-      day: c.day,
-      slots: HALF_DAYS.filter((half): half is HalfDay => c.freeMinutes[half] >= minutes),
-    }))
+    .map((c) => {
+      const slots: SlotType[] = HALF_DAYS.filter((half): half is HalfDay => c.freeMinutes[half] >= minutes);
+      if (options.evenings && minutes <= SLOT_CAPACITY_MIN.evening && c.eveningMinutes >= minutes)
+        slots.push('evening');
+      return { day: c.day, slots };
+    })
     .filter((d) => d.slots.length > 0);
 }
 

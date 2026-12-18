@@ -276,7 +276,10 @@ tracker and the web form:
   a flexible job's held place, moves where it can, or Ben has it as paid with no date.
   Under the calendar, **Usual evenings · 6pm to 9pm** has a switch for each weekday, and a date with
   its evening on says 6–9pm on its card. Switching one on where that weekday's daytime is waiting to
-  be confirmed asks first, as saving it confirms both. Customers are offered no evening yet.
+  be confirmed asks first, as saving it confirms both. A business premises' quote offers customers
+  Evening, 6pm to 9pm, as a time of day on Pick a Day, and on Priority where a handyman is named, for work of up to three hours, at
+  the version's frozen evening fee, shown as +£ on the choice and as its own row in the price. Let us
+  pick says it is daytime, and so does Priority on Handy's price.
   Beneath it, **On call for emergencies · 6pm to 8am** has a switch for each of the next 14 nights; a press
   saves at once, shuts nothing in the diary and is paid by call-out only (`onCall` in the diary change).
   When the usual days are closed to customers because their confirmation has lapsed, the panel shows
@@ -359,7 +362,8 @@ tracker and the web form:
   A live quote carries the Handy Guarantee: a badge under the hero's headline that jumps to one
   section straight after the price. Its promises, their order and the worried question above each are
   the quote's own set-out (`quote.presentation.guaranteeOrder` and `fears`): evenings or weekends are
-  offered only on a business premises' quote. The insured card is there only while the business has
+  offered only on a business premises' quote, and the promise shows only when a day on the page is an
+  evening or a weekend. The insured card is there only while the business has
   set its cover, and a DBS check is claimed only in the business's own vetting words.
   The parity checklist, the screenshot pairs and every unavoidable difference are in
   [the port record](../../docs/quote-page-port/README.md).

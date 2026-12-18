@@ -407,6 +407,19 @@ invoice collection and its stricter opt-out rules are owned by
   so it never increases the handyman's labour or materials. A later accepted extra-work quote keeps
   it. A paid invoice reopens for the fee; the existing balance-payment path collects it. Holding a
   proposed date charges nothing and leaves the original booking in place.
+- Moving into an evening charges the quote's frozen standard fee (£65 by default); moving out gives back the fee the booking was actually charged, which is the frozen Priority evening fee (£120 by default for a newly priced quote) when it was booked as Priority, and the frozen amount of an older or custom-priced booking otherwise.
+- A move into or out of an evening (a business quote's `evening_fee` line) adds or removes that
+  line through `moveEveningOnInvoice`, whoever moves it. Out of an evening, any of the fee already paid
+  stays on the invoice as a line of that size, so nothing is owed, and a refund of it goes to Ben's
+  queue (one card each move out). A move back into an evening withdraws only a card whose refund Ben
+  has not started; a refund already made, or still with the payment provider, stays on the invoice as a
+  line and the move back charges the fee again.
+- A move into an evening also ends a paid two-hour window (`arrival_window`), which is daytime-only:
+  the customer agrees to its price first (`acceptedWindowPence`, on a change of date and on picking a
+  day after losing one), the line named by that option comes off the invoice at the price actually
+  charged, discount included, and what was paid for it, less any evening fee now owed, goes to Ben's
+  queue as its own refund card, kept apart from the evening's: a move back into an evening never
+  withdraws it, and a later move out counts it, so the window is credited once.
 - The production desk derives the handyman's pay from his approved quote through
   [`payOf`](../quoting/README.md#the-quote-agents-draft-wp5). Legacy versions preserve their approved
   labour share rather than applying a later pricing setting. Revisions with answered lines retain

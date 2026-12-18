@@ -136,17 +136,23 @@ export function arrivalWords(slot: SlotType, lateMinutes = 0): string {
     : `between ${start} and ${clockWords(later(SLOT_TIMES[slot].end, lateMinutes))}`;
 }
 
-/**
- * When a visit tells the customer to expect him: the part of the day she picked, the two hours she
- * paid for, or no hour at all when she picked none (Priority, Let us pick), which is the day alone.
- * `lateMinutes` moves an hour that was told; a day with no hour told has none to move.
- */
 /** The two hours a customer paid for, as a handyman reads them: "10am to 12pm". */
 export const arrivalWindowWords = (start: string): string =>
   `${clockWords(start)} to ${clockWords(later(start, ARRIVAL_WINDOW_HOURS * 60))}`;
 
+/**
+ * When a visit tells the customer to expect him: the part of the day she picked, the two hours she
+ * paid for, or no hour at all when she picked none (Priority, Let us pick), which is the day alone.
+ * A visit in an evening that was told as a day or a part is told as 6pm to 9pm instead. A paid window
+ * is daytime-only, so a move into an evening ends it (`windowSettlement`) and its checkout is told as a
+ * part; one still reading `window` on an evening, from before that rule, keeps its two hours.
+ * `lateMinutes` moves an hour that was told; a day with no hour told has none to move.
+ */
 export function visitArrivalWords(visit: Pick<Visit, 'slot' | 'arrival'>, lateMinutes = 0): string {
   const { arrival } = visit;
+  // A day or a part told earlier would promise "sometime today" or a daytime part that an evening
+  // visit cannot keep, so it reads as the evening's hours. A paid window is left to its own branch.
+  if (visit.slot === 'evening' && arrival.kind !== 'window') return arrivalWords(visit.slot, lateMinutes);
   if (arrival.kind === 'day') return lateMinutes ? 'later today' : 'sometime during the day';
   if (arrival.kind === 'part') return arrivalWords(visit.slot, lateMinutes);
   const start = later(arrival.start, lateMinutes);

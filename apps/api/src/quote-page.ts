@@ -66,6 +66,7 @@ import {
   ANOTHER_JOB_MESSAGE,
   bookAgainMessage,
   DateChangeChoice,
+  PaidDayChoice,
   DateChangeConfirmation,
   exceptionKey,
   greetingFirstName,
@@ -148,6 +149,7 @@ import {
   serviceAddressNeed,
   takesServiceAddress,
   transitionJobStage,
+  versionOffersEvenings,
   widenJobCustomerTimeframe,
 } from '@handy-os/desk';
 import {
@@ -240,6 +242,7 @@ import {
   completeCardPage,
   addInvoiceLines,
   pricedLinesOfQuote,
+  invoicedWindowPence,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
@@ -277,6 +280,7 @@ import {
   withdrawRevision,
   grantWelcomeGift,
   flexOptionsOf,
+  eveningFeeOf,
   recordDateRouteChoice,
   routeBanded,
   addServiceOptionLinesAfterBooking,
@@ -289,6 +293,7 @@ import {
   QuoteLinesFixedError,
   ServiceOptionUnavailableError,
   serviceOptionsLeft,
+  serviceOptionOfLine,
   serviceOptionsOffered,
   TENANT_REPAIR_INCLUDED,
   welcomeGiftOffer,
@@ -370,6 +375,7 @@ import {
   sameCharge,
   stepWhole,
   tiersOnPage,
+  bookableDates,
   totalsOf,
   type DiaryDate,
 } from './quote-choice';
@@ -781,7 +787,13 @@ async function quoteOnPage(
   options: {
     charged?: PricedLine[];
     /** `today`: Handy's price can still book a part of today, at Priority's price. */
-    dates?: { dates: DiaryDate[]; firstDay: string; nextWorkingDay: string | null; today?: boolean };
+    dates?: {
+      dates: DiaryDate[];
+      firstDay: string;
+      nextWorkingDay: string | null;
+      today?: boolean;
+      unnamed?: boolean;
+    };
     /** The welcome gift booked with the visit: a £0 line, and its minutes on site. */
     gift?: WelcomeGiftGrant | null;
     paid?: boolean;
@@ -819,11 +831,18 @@ async function quoteOnPage(
   };
   const kept = version.lines.filter((line) => accepted.includes(line.lineKey));
   const passedOver = declinedOptions(version);
+  const presentation = await presentationOfVersion(scope, version);
   return {
     versionId: version.id,
     ...(passedOver.length ? { declinedOptions: passedOver } : {}),
     adjustments: adjustmentsOnPage(version, accepted),
-    presentation: await presentationOfVersion(scope, version),
+    presentation,
+    ...((await versionOffersEvenings(scope, version))
+      ? {
+          eveningFeePence: eveningFeeOf(version.pricing),
+          eveningPriorityFeePence: eveningFeeOf(version.pricing, 'priority'),
+        }
+      : {}),
     explanation: words(choices.explanationOf(version)),
     answerable: answerable && !options.charged,
     dateTiers: options.dates
@@ -838,6 +857,7 @@ async function quoteOnPage(
           options.dates.nextWorkingDay,
           [],
           options.dates.today ?? false,
+          { unnamed: options.dates.unnamed },
         )
       : [],
     headline: said(messaging?.contextualHeadline),
@@ -1479,7 +1499,18 @@ async function pageBody(
       standing: standing.version,
     });
     const { extended, balancePence } = money;
-    const agreed = extended ?? (await loadQuoteVersion(scope, paid.quoteVersionId));
+    const windowOnInvoice = (await invoicedWindowPence(scope, standing.jobId)) > 0;
+    const sold = extended ?? (await loadQuoteVersion(scope, paid.quoteVersionId));
+    // The window she gave up for an evening stays in the sale's history, not in the work listed as hers.
+    const agreed =
+      sold && paid.arrival?.kind !== 'window' && !windowOnInvoice
+        ? {
+            ...sold,
+            lines: sold.lines.filter(
+              (line) => line.status === 'declined' || serviceOptionOfLine(line) !== 'arrival_window',
+            ),
+          }
+        : sold;
     const kept = booking?.status === 'confirmed' ? booking : null;
     const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
     const visit = await visitOnPage(scope, standing.jobId, standing.stage);
@@ -1526,15 +1557,39 @@ async function pageBody(
           }),
       dates: picker?.dates ?? choosing?.dates ?? [],
       ...(choosing ? { pickDay: true as const } : {}),
+      ...(choosing && (choosing.eveningChargePence || choosing.eveningRefundPence || choosing.windowPence)
+        ? {
+            pickDayEvening: {
+              chargePence: choosing.eveningChargePence,
+              refundPence: choosing.eveningRefundPence,
+              ...(choosing.windowPence ? { windowPence: choosing.windowPence } : {}),
+            },
+          }
+        : {}),
       ...(picker ? { dateChangeFeePence: picker.feePence } : {}),
       ...(picker?.asked ? { dateChangeAsked: true as const } : {}),
       // What they were charged is the price: the lines they kept, at their tier. Extra work is the whole job as it now stands.
+      // The total she is shown is what the invoice comes to, as the balance below is worked from: the quote
+      // describes the work, and the invoice has the last word on every amount already agreed.
       quote: agreed
-        ? await quoteOnPage(scope, agreed, choices, {
-            paid: true,
-            ...(extended ? {} : { charged: [...(paid.lines as PricedLine[]), ...addedAfterBooking(agreed)] }),
-            gift: paid.welcomeGift,
-          })
+        ? {
+            ...(await quoteOnPage(scope, agreed, choices, {
+              paid: true,
+              ...(extended
+                ? {}
+                : {
+                    charged: [
+                      // A window a move into an evening ended is off the invoice: it is no longer part of what she bought.
+                      ...(paid.lines as PricedLine[]).filter(
+                        (line) => line.option !== 'arrival_window' || windowOnInvoice,
+                      ),
+                      ...addedAfterBooking(agreed),
+                    ],
+                  }),
+              gift: paid.welcomeGift,
+            })),
+            totalPence: money.totalPence,
+          }
         : null,
       booking: {
         days: kept?.days ?? [],
@@ -1582,6 +1637,9 @@ async function pageBody(
     const price = await checkoutPriceOf(scope, choices, version, {
       lines: open.lines as PricedLine[],
       day: booking.firstDay,
+      slot: booking.slot,
+      ...('tier' in open.terms ? { tier: open.terms.tier ?? null } : {}),
+      ...(open.terms.price ? { saved: open.terms.price } : {}),
     });
     return {
       ...base,
@@ -1611,6 +1669,8 @@ async function pageBody(
   const { accepted } = await answersOf(scope, choices, version);
   const keptLines = version.lines.filter((line) => accepted.includes(line.lineKey));
   const minutes = await diaryMinutes(scope, onSiteMinutes(keptLines), keptLines);
+  // A quote offers evenings exactly when it carries the out-of-hours promise.
+  const evenings = await versionOffersEvenings(scope, version);
   // Nobody holds the job yet (customer picks): its days are every eligible handyman's.
   const diary = !payable
     ? NO_DIARY
@@ -1618,18 +1678,38 @@ async function pageBody(
       ? await keptToTenantDays(
           scope,
           standing.jobId,
-          await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id),
+          await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id, evenings),
         )
-      : await picksDiary(scope, standing.jobId, minutes, now);
+      : await picksDiary(scope, standing.jobId, minutes, now, false, evenings);
   // The dates stay inside the customer's window; the page says which, and offers a wider one.
   const windowed = await windowOf(scope, standing.jobId, now);
-  const { dates, nextWorkingDay } = insideWindow(diary, windowed);
+  const { dates: diaryDates, nextWorkingDay } = insideWindow(diary, windowed);
   const today = payable && !standing.handyman && (await picksToday(scope, standing.jobId, minutes, now));
   const quote = await quoteOnPage(
     scope,
     version,
     choices,
-    payable ? { dates: { dates, firstDay, nextWorkingDay, today: Boolean(today) } } : {},
+    payable
+      ? {
+          dates: {
+            dates: diaryDates,
+            firstDay,
+            nextWorkingDay,
+            today: Boolean(today),
+            unnamed: !standing.handyman,
+          },
+        }
+      : {},
+  );
+  // The dates the page offers carry an Evening only where it can be booked, as the tiers do.
+  const dates = await bookableDates(
+    scope,
+    choices,
+    version,
+    accepted,
+    diaryDates,
+    quote.dateTiers,
+    await quotePaymentTerms(scope, version.pricing),
   );
   // With no handyman yet only a seasonal offer's gift is offered (`welcomeGiftPool`).
   const gift = payable ? await giftOnPage(scope, standing, version, now) : {};
@@ -1947,14 +2027,15 @@ async function startCheckout(
   );
   // The same dates the page offered: kept to the customer's window.
   const window = await windowOf(scope, standing.jobId, now);
+  const evenings = await versionOffersEvenings(scope, version);
   const { dates, nextWorkingDay } = insideWindow(
     handyman && !instant
       ? await keptToTenantDays(
           scope,
           standing.jobId,
-          await quoteDiary(scope, handyman.partyId, minutes, now, own),
+          await quoteDiary(scope, handyman.partyId, minutes, now, own, evenings),
         )
-      : await picksDiary(scope, standing.jobId, minutes, now),
+      : await picksDiary(scope, standing.jobId, minutes, now, false, evenings),
     window,
   );
   const choice = await resolveChoice(
@@ -2014,7 +2095,8 @@ async function startCheckout(
     {
       paymentOption: request.paymentOption,
       commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
-      routeBandPence: choice.charged.routeBandPence,
+      // The evening fee goes on to the handyman as a route band does, so the floor counts it as pay.
+      routeBandPence: choice.charged.routeBandPence + (choice.charged.eveningPence ?? 0),
       gift,
       extraLines: optionEconomicsLines(
         choice.options,
@@ -2066,6 +2148,7 @@ async function startCheckout(
                 holdMinutes: (windowEnds - now.getTime()) / 60_000,
                 ...(olderPageRequest ? { earlyStartRequest: earlyStartFor('older_page') } : {}),
                 priorityThrough: choice.priorityThrough,
+                evenings,
               },
               now,
             )
@@ -2109,15 +2192,26 @@ async function startCheckout(
         paymentOption: request.paymentOption,
         expiresAt: holdExpiresAt,
         by,
-        terms: checkedEconomics.terms,
+        terms: {
+          ...checkedEconomics.terms,
+          tier: choice.tier,
+          price: {
+            tier: choice.tier,
+            discountPence: choice.charged.discountPence,
+            ...(choice.charged.premiumPence ? { premiumPence: choice.charged.premiumPence } : {}),
+            ...(choice.charged.routeBandPence ? { routeBandPence: choice.charged.routeBandPence } : {}),
+            ...(choice.charged.eveningPence ? { eveningPence: choice.charged.eveningPence } : {}),
+            ...(choice.charged.stepPence ? { stepPence: choice.charged.stepPence } : {}),
+          },
+        },
         welcomeGift: gift,
         arrival,
       },
       now,
     );
     if (claimId) await attachClaimCheckout(scope, { claimId, checkoutId: opened.checkout.id, by }, now);
-    // The way it was opened with, for the founder's who-books screen: the checkout keeps no tier, and
-    // both paths (a handyman's price and Handy's instant price) open it here.
+    // The way it was opened with, for the founder's who-books screen. The checkout's own terms keep its
+    // tier and breakdown for a reopened payment; both paths (a handyman's price and Handy's instant price) open it here.
     await recordQuotePageInteraction(
       scope,
       {
@@ -2141,11 +2235,13 @@ async function startCheckout(
     await recordAnswers(scope, choices, { version, declined: choice.declined, by });
     await recordOptions(scope, version, choice.options, by);
     // Pick a Day's route band, as the version stored it for the day held and the checkout charged it,
-    // is recorded for his pay; any other choice, or a charge with no band, clears one recorded before.
+    // and an evening's fee likewise: each is recorded for his pay, and a choice or charge with neither
+    // clears one recorded before.
     await recordDateRouteChoice(scope, {
       versionId: version.id,
       day: choice.tier === 'pick_a_day' ? (choice.places[0]?.day ?? null) : null,
       chargedPence: choice.charged.routeBandPence,
+      eveningPence: choice.charged.eveningPence ?? 0,
       checkoutKey: opened.checkout.id,
       by,
     });
@@ -2396,7 +2492,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     } catch {
       return json(400, { error: 'invalid' }, cors);
     }
-    const choice = DateChangeChoice.safeParse(value);
+    const choice = PaidDayChoice.safeParse(value);
     if (!choice.success) return json(422, { error: 'invalid' }, cors);
     const now = clock();
     try {
@@ -2418,6 +2514,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     } catch (error) {
       if (error instanceof SlotUnavailableError) return json(409, { error: 'slot_unavailable' }, cors);
       if (error instanceof PaidDayUnavailableError) return json(409, { error: 'no_day_needed' }, cors);
+      if (error instanceof DateChangeFeeChangedError)
+        return json(409, { error: 'date_change_fee_changed' }, cors);
       throw error;
     }
   }
@@ -3632,7 +3730,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(400, { error: 'invalid' }, cors);
     }
     if (!parsed.success) return json(422, { error: 'invalid' }, cors);
-    const { tier, declined, gift: giftId, options, day } = parsed.data;
+    const { tier, declined, gift: giftId, options, day, slot } = parsed.data;
     try {
       const priced = await inBusinessOf(token, async (scope) => {
         const standing = await standingOf(scope, token);
@@ -3640,6 +3738,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!standing.version) throw new CheckoutRefused('quote_changed');
         const answers = await choices.lineAnswersOf(scope, standing.version);
         const { version, accepted } = await pickedFor(scope, standing.version, declined, answers);
+        // Priority's Evening needs a named handyman: Handy's price sells none, so none is priced.
+        if (tier === 'priority' && slot === 'evening' && !standing.handyman)
+          throw new CheckoutRefused('tier_unavailable');
         const charged = await chargeFor(
           scope,
           choices,
@@ -3647,6 +3748,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           accepted,
           tier ?? null,
           tier === 'pick_a_day' ? (day ?? null) : null,
+          slot === 'evening' ? 'evening' : null,
         );
         const adding = optionsToAdd(version, options);
         const added = await chargeOptions(scope, version, accepted, charged.lines, adding);
@@ -3667,7 +3769,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           version,
           accepted,
           options: added.priced,
-          routeBandPence: charged.routeBandPence,
+          routeBandPence: charged.routeBandPence + (charged.eveningPence ?? 0),
           gift,
           commitment,
         });
@@ -3679,14 +3781,28 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           onSiteMinutes(keptLines) + (gift?.minutes ?? 0) + (await optionMinutes(scope, version, adding)),
           keptLines,
         );
-        const { dates, nextWorkingDay } = insideWindow(
+        const { dates: diaryDates, nextWorkingDay } = insideWindow(
           standing.handyman
             ? await keptToTenantDays(
                 scope,
                 standing.jobId,
-                await quoteDiary(scope, standing.handyman.partyId, minutes, now, own),
+                await quoteDiary(
+                  scope,
+                  standing.handyman.partyId,
+                  minutes,
+                  now,
+                  own,
+                  await versionOffersEvenings(scope, version),
+                ),
               )
-            : await picksDiary(scope, standing.jobId, minutes, now),
+            : await picksDiary(
+                scope,
+                standing.jobId,
+                minutes,
+                now,
+                false,
+                await versionOffersEvenings(scope, version),
+              ),
           await windowOf(scope, standing.jobId, now),
         );
         const today = !standing.handyman && (await picksToday(scope, standing.jobId, minutes, now));
@@ -3710,12 +3826,24 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           choices,
           version,
           accepted,
-          dates,
+          diaryDates,
           addDays(ukDay(now), 1),
           await loadPaymentTerms(scope),
           nextWorkingDay,
           adding,
           Boolean(today),
+          { gift, commitment, unnamed: !standing.handyman },
+        );
+        const dates = await bookableDates(
+          scope,
+          choices,
+          version,
+          accepted,
+          diaryDates,
+          dateTiers,
+          await quotePaymentTerms(scope, version.pricing),
+          adding,
+          { gift, commitment },
         );
         return {
           ...totals,
@@ -3723,6 +3851,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           discountPence: charged.discountPence,
           ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
           ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
+          ...(charged.eveningPence ? { eveningPence: charged.eveningPence } : {}),
           ...(charged.fastTrackPence ? { fastTrackPence: charged.fastTrackPence } : {}),
           ...(whole.stepPence ? { stepPence: whole.stepPence } : {}),
           // The jobs kept at their own price for this choice, as the price writer prices them.

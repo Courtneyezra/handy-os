@@ -30,7 +30,7 @@ import { MotionConfig } from 'framer-motion';
 import { MessageCircle, ShieldCheck, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
-import { clockLabel, pounds, whatsappLink } from '../format';
+import { clockLabel, firstSlot, pounds, whatsappLink } from '../format';
 import { declinedKeys, keepOption, visitLines } from '../eitherOr';
 import {
   CHIPS,
@@ -55,6 +55,7 @@ import {
   Compare,
   Footer,
   HandyGuarantee,
+  type DaysOnOffer,
   MeetHandyman,
   SocialProof,
   StickyHeader,
@@ -67,6 +68,7 @@ import {
   checkoutRequestFor,
   choiceLong,
   dateOf,
+  eveningOnly,
   receiptRows,
   longDay,
   NO_DAY_MESSAGE,
@@ -506,6 +508,16 @@ export function ExpressPage({
   // One condition for the bar's name and price and for what Book takes: Priority with its own amount ready.
   const pricedSole = soleVisit && soleDue ? soleVisit : null;
   const barState = pricedSole && soleDue ? { ...state, choice: pricedSole, due: soleDue } : state;
+  // The promise counts what the picker can book: a quote whose choices could not be priced has no
+  // confirmed offer, and on Handy's price the Priority tier's days are not shown (Priority has no evening there).
+  const offersOnPage: DaysOnOffer | null = state.priceFailed
+    ? { tiers: [], dates: [] }
+    : state.availability && handyPrice
+      ? {
+          ...state.availability,
+          tiers: state.availability.tiers.map((t) => (t.tier === 'priority' ? { ...t, days: [] } : t)),
+        }
+      : state.availability;
   // The three ways to book on the price card, where the business has them on. With fewer than two
   // the quote can book there is no choice to show, and the page is the one-Book page.
   const ways =
@@ -519,6 +531,7 @@ export function ExpressPage({
           dateTiers: quote.dateTiers,
           tiers,
           priorityWithheld: Boolean(view.wayAdvice?.priorityWithheld),
+          eveningPriorityFeePence: state.eveningPriorityFeePence,
           duePence: barState.due?.totalPence ?? null,
           offers: instantOn
             ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
@@ -536,6 +549,8 @@ export function ExpressPage({
         : relaxTier
           ? { windowDays: relaxTier.windowDays }
           : null,
+      undefined,
+      state.eveningFeePence !== null,
     ),
     day: wayNote('day', null),
     priority: wayNote('priority', null),
@@ -888,7 +903,7 @@ export function ExpressPage({
                       'strip',
                       cell.nearby
                         ? { kind: 'nearby', days: [cell.day] }
-                        : { kind: 'day', day: cell.day, slot: cell.standard!.slots[0]! },
+                        : { kind: 'day', day: cell.day, slot: firstSlot(cell.standard!.slots) },
                     )
                   }
                 >
@@ -897,7 +912,9 @@ export function ExpressPage({
                   <span className="ex-strip-price">
                     {cell.pricePence === null ? '' : pounds(cell.pricePence)}
                   </span>
-                  <span className="ex-strip-tag">{on ? 'Your day' : cell.nearby ? 'Nearby' : ''}</span>
+                  <span className="ex-strip-tag">
+                    {on ? 'Your day' : cell.nearby ? 'Nearby' : eveningOnly(cell) ? 'Evening' : ''}
+                  </span>
                 </button>
               </li>
             );
@@ -998,7 +1015,12 @@ export function ExpressPage({
                               choice={barState.choice}
                               notes={wayNotes}
                               recommended={recommendedWayId(view.wayAdvice, ways)}
-                              onPick={(way) => chooseFrom('card', way.choice)}
+                              onPick={(way) =>
+                                // Priority on evenings alone has no day to select: its evenings are named in the panel.
+                                way.id === 'priority' && way.choice.kind === 'none' && !way.fullUntil
+                                  ? openPanel()
+                                  : chooseFrom('card', way.choice)
+                              }
                             />
                             {chosenWay === 'relax' && flexibleOffer && (
                               <FlexibleDetail offer={flexibleOffer} />
@@ -1177,7 +1199,7 @@ export function ExpressPage({
                   </QuoteTimer>
                 </div>
               </div>
-              <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} />
+              <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} offers={offersOnPage} />
               <MeetHandyman
                 view={shown}
                 minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}

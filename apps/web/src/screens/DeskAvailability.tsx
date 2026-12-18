@@ -65,6 +65,7 @@ const SLOT_WORDS: Record<AvailabilityClash['slot'], string> = {
   am: 'morning',
   pm: 'afternoon',
   full_day: 'full day',
+  evening: 'evening',
 };
 
 /**
@@ -379,7 +380,7 @@ function DiaryCalendar({
           const homes = visits.filter((visit) => visit.day === day);
           // Each half of the card: booked work shows over what he has open, and open over off.
           const half = (slot: 'am' | 'pm') =>
-            here.some((item) => item.slot === slot || (item.slot !== 'am' && item.slot !== 'pm')) ||
+            here.some((item) => item.slot === slot || item.slot === 'full_day') ||
             homes.some((visit) => visit.startTime < '12:00' === (slot === 'am'))
               ? 'booked'
               : kind === 'full' || kind === slot

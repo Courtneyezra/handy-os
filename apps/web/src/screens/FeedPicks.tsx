@@ -16,7 +16,12 @@ import { dayTimeLabel, dayWords } from '../lib/format';
 
 export const pounds = (pence: number) => `£${(pence / 100).toFixed(pence % 100 ? 2 : 0)}`;
 /** A day and the part of it: "Thu 3 Dec, morning". */
-export const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'all day' } as const;
+export const SLOT_WORDS = {
+  am: 'morning',
+  pm: 'afternoon',
+  full_day: 'all day',
+  evening: 'evening',
+} as const;
 export const dayOf = (date: string) => dayWords(new Date(`${date}T12:00:00Z`));
 
 /** He gives a claimed job back; the Feed and his own list are read again whatever the answer. */

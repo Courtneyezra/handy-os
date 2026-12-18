@@ -104,10 +104,66 @@ export function dateRouteChosenOf(pricing: unknown): DateRouteChosen | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** What the route band a booking charged adds to his pay: all of it, net of its VAT. */
+/** What an evening visit charged on a booking, as the version's price record keeps it for his pay. */
+export interface EveningChosen {
+  feePence: number;
+  /** The VAT inside the fee, at the work's own rate: Handy's as the seller, never his pay. */
+  vatPence: number;
+}
+
+const EveningChosenSchema = z
+  .object({ feePence: z.number().int().min(1), vatPence: z.number().int().min(0) })
+  .refine((c) => c.vatPence <= c.feePence);
+
+/** The evening fee a booking charged, from its price record; null when it was not an evening. */
+export function eveningChosenOf(pricing: unknown): EveningChosen | null {
+  const parsed = EveningChosenSchema.safeParse(
+    (pricing as { eveningChosen?: unknown } | null)?.eveningChosen,
+  );
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * What an evening visit costs over a daytime one, as the version froze it when it was written, so the
+ * customer reading it never moves a price. A version written before it was kept charges nothing.
+ */
+export function eveningFeeOf(pricing: unknown, tier?: string | null): number {
+  const frozen = pricing as { eveningFeePence?: unknown; eveningPriorityFeePence?: unknown } | null;
+  const whole = (value: unknown) =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+  // A Priority fee frozen at £0 stays £0; only a version written before it was kept (no number) charges its one fee.
+  const priority = tier === 'priority' ? whole(frozen?.eveningPriorityFeePence) : null;
+  return priority ?? whole(frozen?.eveningFeePence) ?? 0;
+}
+
+/**
+ * What moving a paid booking between daytime and evening costs or gives back (the captain, 6 Dec 2026:
+ * a moved booking may switch, and the evening fee is charged or refunded). Going to an evening
+ * charges the version's frozen fee; leaving one gives back what the booking was charged.
+ */
+export function eveningMoveOf(
+  pricing: unknown,
+  move: { toEvening: boolean },
+): { chargePence: number; refundPence: number } {
+  const chosen = eveningChosenOf(pricing);
+  if (move.toEvening)
+    return chosen
+      ? { chargePence: 0, refundPence: 0 }
+      : { chargePence: eveningFeeOf(pricing), refundPence: 0 };
+  return { chargePence: 0, refundPence: chosen?.feePence ?? 0 };
+}
+
+/**
+ * What the route band and the evening fee a booking charged add to his pay: all of each, net of its
+ * VAT (the captain, 6 Dec 2026: an evening costs more, paid to the handyman). The fee is the one the booking's
+ * version froze, so a quote priced at an older default keeps its own.
+ */
 export function dateRoutePayPence(pricing: unknown): number {
   const chosen = dateRouteChosenOf(pricing);
-  return chosen ? chosen.bandPence - chosen.vatPence : 0;
+  const evening = eveningChosenOf(pricing);
+  return (
+    (chosen ? chosen.bandPence - chosen.vatPence : 0) + (evening ? evening.feePence - evening.vatPence : 0)
+  );
 }
 
 /** The handyman's rate card a version pays him at; null when it pays a share of the labour. */

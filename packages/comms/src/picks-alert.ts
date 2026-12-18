@@ -42,7 +42,7 @@ export type PicksAlertResult =
 /** The alert's own line, as he reads it. */
 export function picksAlertLine(claim: {
   day: string;
-  slot: 'am' | 'pm' | 'full_day';
+  slot: 'am' | 'pm' | 'full_day' | 'evening';
   urgent: boolean;
   priority?: boolean;
   /** A flexible job: he picks its day, up to this one. */

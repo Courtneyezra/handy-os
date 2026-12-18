@@ -460,6 +460,15 @@ describe('the job card: a job up for grabs', () => {
     yourClaim: { day: '2026-12-03', slot: 'am', dropBars: true, handBackUntil: null },
   });
 
+  // Plan (HAO-454): the Feed says "evening" for an evening visit.
+  it('names an evening visit as the evening on page one', async () => {
+    const { card } = await open(full(feedPicksClaimable({ slot: 'evening' })));
+    const page = within(card).getByRole('group', { name: 'The job' });
+    expect(page).toHaveTextContent('Up for grabs');
+    expect(page).toHaveTextContent('Thu 3 Dec, evening');
+    expect(page).not.toHaveTextContent('Thu 3 Dec, morning');
+  });
+
   it('is claimed by sliding on its last slide, with his pay, her day and what to bring, and leaves the Feed', async () => {
     const { card, calls, feedNow } = await open(full(feedPicksClaimable({ urgent: true })), {
       [`POST ${claimUrl}`]: full(claimed),

@@ -59,7 +59,7 @@ import {
 import { loadJobBooking } from '@handy-os/scheduling';
 import { proposeExtraWork, recordEarlyStartRequest, reportProgress } from '@handy-os/orchestration';
 import { jobPay } from './job-money';
-import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage } from './quote-choice';
+import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage, totalsOf } from './quote-choice';
 import { recordedQuoteChoices } from './quote-choices';
 import {
   offerFlexDays,
@@ -1174,6 +1174,194 @@ describe('a payment in progress', () => {
       });
       expect(unstepped).toMatchObject({ tier: 'pick_a_day' });
       expect(unstepped!.stepPence).toBeUndefined();
+    });
+  });
+
+  // HAO-469: Evening is stepped exactly as the same visit by day, then the frozen fee is added, so its
+  // own pay never leaves it unstepped and £21 to £25 above the daytime price.
+  it('steps an evening as its daytime visit is stepped, then adds the fee', async () => {
+    const fixture = await quoted();
+    await withBusiness(t.db, business, async (scope) => {
+      const current = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+      const version = { ...current, pricing: { ...(current.pricing as object), eveningFeePence: 2000 } };
+      const accepted = version.lines.map((line) => line.lineKey);
+      const day = '2026-10-07';
+      const by = async (slot: 'am' | 'evening') =>
+        stepWhole(
+          scope,
+          version,
+          accepted,
+          await chargeFor(scope, recordedQuoteChoices, version, accepted, 'pick_a_day', day, slot),
+          {
+            priced: [],
+            lines: [],
+          },
+        );
+      const daytime = await by('am');
+      const evening = await by('evening');
+      const total = (lines: readonly { grossPence: number }[]) =>
+        lines.reduce((sum, l) => sum + l.grossPence, 0);
+      expect(daytime.stepPence).toBe(400);
+      expect(evening.stepPence).toBe(daytime.stepPence);
+      expect(total(evening.lines)).toBe(total(daytime.lines) + 2000);
+    });
+  });
+
+  // HAO-469 (the captain's near-floor ask): the step is judged on the daytime charge and costs, so the
+  // handyman's £20 never takes it away from Evening where the same visit by day keeps it. The cost at
+  // which the daytime step first fails the floor is found, then Evening is held to the daytime answer
+  // in the £15 below it, the band where counting the £20 as pay with no sale would have dropped it.
+  it('keeps the step on an evening wherever the daytime visit keeps it, up to the floor', async () => {
+    const fixture = await quoted();
+    const current = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
+      .current!;
+    const version = { ...current, pricing: { ...(current.pricing as object), eveningFeePence: 2000 } };
+    const accepted = version.lines.map((line) => line.lineKey);
+    const stepAt = async (providerFixedPence: number, slot: 'am' | 'evening') => {
+      await withBusiness(t.db, business, (scope) =>
+        setCostAssumptions(
+          scope,
+          { ...DEFAULT_COST_ASSUMPTIONS, version: 2, providerFixedPence },
+          systemActor('test'),
+        ),
+      );
+      return withBusiness(
+        t.db,
+        business,
+        async (scope) =>
+          (
+            await stepWhole(
+              scope,
+              version,
+              accepted,
+              await chargeFor(
+                scope,
+                recordedQuoteChoices,
+                version,
+                accepted,
+                'pick_a_day',
+                '2026-10-07',
+                slot,
+              ),
+              { priced: [], lines: [] },
+            )
+          ).stepPence,
+      );
+    };
+    try {
+      expect(await stepAt(0, 'am')).toBe(400);
+      // The fixed cost at which the daytime step is first refused by the floor.
+      let [kept, lost] = [0, 100_000];
+      while (lost - kept > 100) {
+        const mid = Math.floor((kept + lost) / 2);
+        if ((await stepAt(mid, 'am')) > 0) kept = mid;
+        else lost = mid;
+      }
+      for (let cost = kept - 1500; cost <= kept; cost += 100) {
+        expect([cost, await stepAt(cost, 'evening')]).toEqual([cost, 400]);
+      }
+    } finally {
+      await withBusiness(t.db, business, (scope) =>
+        setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, systemActor('test')),
+      );
+    }
+  });
+
+  // Review finding F65-filter-records-hypothetical (HAO-469): checkout records the below-floor price it
+  // honours; the page's question whether an evening would clear the floor is not a booking and must not.
+  it('records an honoured below-floor price at checkout but not when only asked', async () => {
+    const fixture = await quoted();
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(
+        scope,
+        { ...DEFAULT_COST_ASSUMPTIONS, version: 3, providerFixedPence: 500_000 },
+        systemActor('test'),
+      ),
+    );
+    try {
+      const recorded = async () =>
+        Number(
+          (
+            await t.admin<{ n: string }>(
+              `select count(*) as n from events where type = 'quote.below_floor_honoured' and subject_id = $1`,
+              [fixture.versionId],
+            )
+          )[0]!.n,
+        );
+      await withBusiness(t.db, business, async (scope) => {
+        const version = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+        const accepted = version.lines.map((line) => line.lineKey);
+        const work = await chargeFor(scope, recordedQuoteChoices, version, accepted, null);
+        const terms = paymentTermsOf(30, 3);
+        await totalsOf(scope, work.lines, terms, { version, accepted, probe: true });
+      });
+      expect(await recorded()).toBe(0);
+      await withBusiness(t.db, business, async (scope) => {
+        const version = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+        const accepted = version.lines.map((line) => line.lineKey);
+        const work = await chargeFor(scope, recordedQuoteChoices, version, accepted, null);
+        await totalsOf(scope, work.lines, paymentTermsOf(30, 3), { version, accepted });
+      });
+      expect(await recorded()).toBe(1);
+    } finally {
+      await withBusiness(t.db, business, (scope) =>
+        setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, systemActor('test')),
+      );
+    }
+  });
+
+  // HAO-469: the receipt's £20 row is read from the checkout's own fee line, and a tier is recognised
+  // whatever order a later fee or extra put the lines in.
+  it('reads an evening checkout back with its fee whatever the order of its lines', async () => {
+    const fixture = await quoted();
+    await withBusiness(t.db, business, async (scope) => {
+      const current = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+      const version = { ...current, pricing: { ...(current.pricing as object), eveningFeePence: 2000 } };
+      const accepted = version.lines.map((line) => line.lineKey);
+      const day = '2026-10-07';
+      const charged = await chargeFor(
+        scope,
+        recordedQuoteChoices,
+        version,
+        accepted,
+        'pick_a_day',
+        day,
+        'evening',
+      );
+      const reordered = [...charged.lines].reverse();
+      expect(
+        await checkoutPriceOf(scope, recordedQuoteChoices, version, {
+          lines: reordered,
+          day,
+          slot: 'evening',
+        }),
+      ).toMatchObject({ tier: 'pick_a_day', eveningPence: 2000 });
+      const extra = {
+        category: 'reschedule_fee',
+        kind: 'fee',
+        grossPence: 700,
+        vatRate: 'standard',
+        vatRateBps: charged.lines[0]!.vatRateBps,
+      } as const;
+      expect(
+        await checkoutPriceOf(scope, recordedQuoteChoices, version, {
+          lines: [extra, ...charged.lines],
+          day,
+          slot: 'evening',
+        }),
+      ).toMatchObject({ eveningPence: 2000 });
+      // A checkout opened before its tier was kept, and whose lines no tier charges, keeps the £20 it
+      // agreed and is not read as any way to book.
+      const unmatched = charged.lines.map((line) =>
+        line.category === 'evening_fee' ? line : { ...line, grossPence: line.grossPence + 300 },
+      );
+      expect(
+        await checkoutPriceOf(scope, recordedQuoteChoices, version, {
+          lines: unmatched,
+          day,
+          slot: 'evening',
+        }),
+      ).toMatchObject({ eveningPence: 2000, tierUnknown: true });
     });
   });
 
