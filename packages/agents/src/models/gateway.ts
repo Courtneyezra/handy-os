@@ -50,6 +50,7 @@ import {
   searchSources,
   SEARCH_PRICE_SYSTEM,
   SEARCH_SYSTEM,
+  effortFor,
   supportsEffort,
   withSearchFee,
   type SearchCall,
@@ -65,14 +66,14 @@ import {
   type ModelClient,
   type ModelRoute,
 } from './shape';
-import { cacheWriteTtlOf, webSearchRequestsOf } from './cost';
+import { cacheWriteTtlOf, takesCacheMarks, webSearchRequestsOf } from './cost';
 import { cleanProductQuery } from './search-query';
 import { GATEWAY_KEY_ENV } from './gateway-switch';
 import type { ProviderToolDefinition } from './provider-tools';
 import { tell, type BalanceSink } from './balance';
 import { noteModelCall, beforeProviderCall } from './spend-meter';
 import { type ModelCallRecord } from '@handy-os/desk';
-import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { strictSchemaOfZod } from './schema-render';
 
 export const GATEWAY_NAME = 'openrouter';
 export const GATEWAY_BASE_URL = 'https://openrouter.ai/api/v1';
@@ -92,6 +93,8 @@ export const GATEWAY_SLUGS: Record<string, string> = {
   'claude-opus-5': 'anthropic/claude-opus-5',
   'gemini-3.6-flash': 'google/gemini-3.6-flash',
   'gemini-3.1-pro-preview': 'google/gemini-3.1-pro-preview',
+  // Bench only: `loadProductionConfig` refuses it as a customer-facing model (ruling 198).
+  'gemini-4-hydrogen': 'google/gemini-4-hydrogen',
 };
 
 /** The gateway's spelling of one of our model ids, or null when it has none and the call must take its direct line. */
@@ -374,7 +377,7 @@ export function structuredBody<T>(call: StructuredCall<T>, slug: string): Record
   const fallbacks = fallbacksFor(call.role)
     .map(gatewaySlug)
     .filter((s): s is string => !!s && s !== slug);
-  const effort = supportsEffort(call.model) ? call.effort : null;
+  const effort = gatewayEffort(call.model, call.effort);
   return {
     model: slug,
     ...(fallbacks.length ? { models: [slug, ...fallbacks] } : {}),
@@ -384,17 +387,25 @@ export function structuredBody<T>(call: StructuredCall<T>, slug: string): Record
     messages: [
       {
         role: 'system',
-        content: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+        content: [{ type: 'text', text: call.system, ...cacheMark(call.model) }],
       },
       { role: 'user', content: call.user },
     ],
-    ...(call.tools?.length ? { tools: gatewayTools(call.tools), tool_choice: 'none' } : {}),
+    ...(call.tools?.length ? { tools: gatewayTools(call.tools, call.model), tool_choice: 'none' } : {}),
     response_format: responseFormat(call.schema),
   };
 }
 
+/** The cache mark of a request to `model` (any when none is named), empty for a company that caches by itself. */
+function cacheMark(model?: string): { cache_control?: { type: 'ephemeral'; ttl: '1h' } } {
+  return model === undefined || takesCacheMarks(model)
+    ? { cache_control: { type: 'ephemeral', ttl: '1h' } }
+    : {};
+}
+
 /** The tools in the gateway's function format, the last one closing the cached prefix (decision 8). */
-export function gatewayTools(tools: ProviderToolDefinition[]): Record<string, unknown>[] {
+export function gatewayTools(tools: ProviderToolDefinition[], model?: string): Record<string, unknown>[] {
+  const marks = model === undefined || takesCacheMarks(model);
   return tools.map((tool, i) => ({
     type: 'function',
     function: {
@@ -403,13 +414,13 @@ export function gatewayTools(tools: ProviderToolDefinition[]): Record<string, un
       parameters: tool.input_schema,
       strict: tool.strict,
     },
-    ...(i === tools.length - 1 ? { cache_control: { type: 'ephemeral', ttl: '1h' } } : {}),
+    ...(marks && i === tools.length - 1 ? cacheMark() : {}),
   }));
 }
 
-/** A schema as the gateway's response format, rendered by the SDK's helper the direct route uses (decision 7). */
+/** A schema as the gateway's response format, rendered by our own strict-schema pass (`schema-render.ts`), which gives the bytes the direct route's SDK helper gives (decision 7). */
 function responseFormat(schema: StructuredCall<unknown>['schema']): Record<string, unknown> {
-  const rendered = zodOutputFormat(schema as unknown as Parameters<typeof zodOutputFormat>[0]).schema;
+  const rendered = strictSchemaOfZod(schema);
   return { type: 'json_schema', json_schema: { name: 'answer', ...strictness(rendered), schema: rendered } };
 }
 
@@ -420,7 +431,7 @@ function responseFormat(schema: StructuredCall<unknown>['schema']): Record<strin
  * other model write them unannounced.
  */
 export function stepBody<T>(call: AgentStepCall<T>, slug: string): Record<string, unknown> {
-  const effort = supportsEffort(call.model) ? call.effort : null;
+  const effort = gatewayEffort(call.model, call.effort);
   return {
     model: slug,
     max_tokens: call.maxTokens ?? 4000,
@@ -429,14 +440,20 @@ export function stepBody<T>(call: AgentStepCall<T>, slug: string): Record<string
     messages: [
       {
         role: 'system',
-        content: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+        content: [{ type: 'text', text: call.system, ...cacheMark(call.model) }],
       },
       ...gatewayMessages(call.messages),
     ],
-    tools: gatewayTools(call.tools),
+    tools: gatewayTools(call.tools, call.model),
     tool_choice: call.toolChoice ?? 'auto',
     response_format: responseFormat(call.final),
   };
+}
+
+/** The gateway spells the level above `high` `xhigh`; a model without one gets its highest level. */
+function gatewayEffort(model: string, effort: Effort): string | null {
+  const level = effortFor(model, effort);
+  return level === 'extra-high' ? 'xhigh' : level;
 }
 
 /** One web search as the gateway takes it: the web plugin on its native engine, the search's own data policy, low effort. */

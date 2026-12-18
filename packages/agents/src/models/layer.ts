@@ -52,6 +52,7 @@ import {
   searchSources,
   SEARCH_PRICE_SYSTEM,
   SEARCH_SYSTEM,
+  claudeEffortFor,
   supportsEffort,
   withSearchFee,
   type SearchCall,
@@ -114,7 +115,7 @@ export class AnthropicModelClient implements ModelClient {
 
   async structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
     const t0 = Date.now();
-    const effort = supportsEffort(call.model) ? call.effort : null;
+    const effort = claudeEffortFor(call.model, call.effort);
     // What the model actually wrote (`StructuredResult.raw`), kept by `keepingRawText` below.
     let raw: string | null = null;
     // Why the answer did not fit the schema, kept by `neverThrowing` so the tokens it cost are still metered.
@@ -222,7 +223,7 @@ export class AnthropicModelClient implements ModelClient {
    */
   async step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
     const t0 = Date.now();
-    const effort = supportsEffort(call.model) ? call.effort : null;
+    const effort = claudeEffortFor(call.model, call.effort);
     let misfit: string | null = null;
     try {
       const { zodOutputFormat } = await import('@anthropic-ai/sdk/helpers/zod');
