@@ -27,7 +27,7 @@ import {
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { PermissionDeniedError, requireCapability, type Principal } from '@handy-os/identity';
 import { loadPaidCheckout } from '@handy-os/money';
-import { createQuoteLink, loadQuoteForJob } from '@handy-os/quoting';
+import { createQuoteLink, loadQuoteForJob, lockJobQuoteLinks } from '@handy-os/quoting';
 import {
   bookingStart,
   loadJobBooking,
@@ -127,6 +127,8 @@ async function dayMoveFor(
   now: Date,
 ): Promise<DayMoveAsked> {
   if (!isUuid(input.jobId)) throw new JobNotFoundError(input.jobId);
+  // The repair record and links come before the job row, the order the gate and checkout take them.
+  await lockJobQuoteLinks(scope, input.jobId);
   const [job] = await scope.tx
     .select({
       id: jobs.id,

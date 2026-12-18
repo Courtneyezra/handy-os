@@ -167,6 +167,7 @@ async function atLetHome(scope: BusinessScope, jobId: string): Promise<boolean> 
     .select({
       tenant: jobs.tenantPartyId,
       landlord: schema.landlords.partyId,
+      property: properties.id,
       managing: properties.managingPartyId,
       owner: properties.ownerPartyId,
     })
@@ -241,6 +242,7 @@ export async function linkNeedsReview(scope: BusinessScope, jobId: string): Prom
       tenant: jobs.tenantPartyId,
       customer: jobs.customerPartyId,
       landlord: schema.landlords.partyId,
+      property: properties.id,
       managing: properties.managingPartyId,
       owner: properties.ownerPartyId,
     })
@@ -256,12 +258,13 @@ export async function linkNeedsReview(scope: BusinessScope, jobId: string): Prom
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   const holder = job?.managing ?? job?.owner ?? null;
   // A record does not clear the hold: the desk opens one for an unresolved job to own its sign-off.
-  // Only a home someone else holds is unclear: a job with no home, or at one nobody on their record
-  // holds, is an ordinary enquiry outside their portfolio, with no holder whose change could matter.
+  // A home someone else holds is unclear, as is a held-once home with no holder now (below); a job
+  // with no home, or at one nobody ever held, is an ordinary enquiry outside their portfolio.
   let unclear = !!job && !job.tenant && !!job.landlord && !!holder && holder !== job.customer;
-  if (job && !unclear && !holder && !job.tenant && !!job.landlord) {
-    // A home with no holder now may have lost its last one: an older job whose home once had a
-    // landlord recorded, or that already has a repair row, is that unresolved case, not an enquiry.
+  if (job && !unclear && !!job.property && !holder && !job.tenant && !!job.landlord) {
+    // The job's current home has no holder now but may have lost its last one: an older job whose
+    // home once had a landlord recorded, or whose repair still stands at this home, is that unresolved
+    // case, not an enquiry. A job with no home, or one never held, stays ordinary.
     const [recorded] = await scope.tx
       .select({ id: schema.events.id })
       .from(jobs)
@@ -282,7 +285,8 @@ export async function linkNeedsReview(scope: BusinessScope, jobId: string): Prom
       .from(schema.repairs)
       .where(and(eq(schema.repairs.businessId, scope.businessId), eq(schema.repairs.jobId, jobId)))
       .limit(1);
-    const past = recorded ?? row;
+    // A repair row counts only while the job's current home is still the one it was opened for.
+    const past = recorded ?? (row && (await isRepairJob(scope, jobId)) ? row : undefined);
     unclear = !!past;
   }
   // A hold the system has recorded outlives the guess: the payer holding the home again does not

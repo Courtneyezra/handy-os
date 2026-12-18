@@ -1119,6 +1119,37 @@ describe('which jobs are repairs', () => {
     expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(true);
   });
 
+  // Intent: only the job's current address counts, so a repair row left after the job moved off the
+  // home leaves its first link ordinary.
+  it('leaves the first link ordinary when the job has since left the home its repair was opened for', async () => {
+    const repair = await aRepair(a);
+    await unset(repair.jobId, { tenantPartyId: null });
+    await as(a, (scope) => recordRepairAtIntake(scope, repair.jobId, BY));
+    await unset(repair.jobId, { propertyId: null });
+    await as(a, async (scope) => {
+      const drafted = await draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]);
+      const linkId = randomUUID();
+      await scope.tx.insert(schema.quoteLinks).values({
+        id: linkId,
+        businessId: scope.businessId,
+        quoteId: drafted.quoteId,
+        token: newQuoteLinkToken(scope.businessId),
+        createdBy: BY,
+      });
+      await appendEvent(scope, {
+        type: 'quote.link_created',
+        actor: BY,
+        subjectId: linkId,
+        payload: { quoteId: drafted.quoteId },
+        idempotencyKey: `quote.link_created:${drafted.quoteId}`,
+        jobId: repair.jobId,
+      });
+    });
+    expect(await as(a, (scope) => linkNeedsReview(scope, repair.jobId))).toBe(false);
+  });
+
   it('refuses a repair record written with no event', async () => {
     const repair = await aRepair(a);
     await expect(

@@ -2,7 +2,13 @@ import type { DeskDeps } from '@handy-os/agents';
 import { and, eq } from 'drizzle-orm';
 import { isTenantsRepair, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { loadPaidCheckout } from '@handy-os/money';
-import { createQuoteLink, findQuoteLinkForJob, loadQuoteForJob, quoteLink } from '@handy-os/quoting';
+import {
+  createQuoteLink,
+  findQuoteLinkForJob,
+  loadQuoteForJob,
+  lockJobQuoteLinks,
+  quoteLink,
+} from '@handy-os/quoting';
 import { BookingNotConfirmedError, dateChangePicker } from '@handy-os/scheduling';
 import { jobIdOf } from './quote-draft';
 
@@ -19,6 +25,7 @@ export function dateChangeLane(
     const jobId = suppliedJobId ?? (await jobIdOf(db, context, file.id));
     if (!jobId) return null;
     return withBusiness(db, context, async (scope) => {
+      await lockJobQuoteLinks(scope, jobId);
       if (!(await loadPaidCheckout(scope, jobId))) return null;
       // The picker is on the landlord's quote page: a tenant asking to move the visit is not sent it.
       const [owner] = await scope.tx

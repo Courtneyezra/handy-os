@@ -39,7 +39,7 @@ import { loadPaidCheckout } from '@handy-os/money';
 import { isJobOpen } from './assignments';
 import { askForAnotherDayAutomatically, JobMoveRefusedError } from './job-move';
 import { rehomeClaimHold } from './picks';
-import { createQuoteLink, loadQuoteForJob } from '@handy-os/quoting';
+import { createQuoteLink, loadQuoteForJob, lockJobQuoteLinks } from '@handy-os/quoting';
 import { BookingNotConfirmedError, dateChangePicker, loadJobBooking } from '@handy-os/scheduling';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
@@ -80,6 +80,8 @@ export async function runDayMove(
 ): Promise<DayMoveOutcome> {
   const { now } = deps;
   const prepared: Prepared = await withBusiness(db, context, async (scope) => {
+    // The repair record and links come before the job row, the order the gate and checkout take them.
+    await lockJobQuoteLinks(scope, work.jobId);
     // Locked as the desk's cancel locks it (`lockJobRow`), so a move is prepared either before the
     // cancel, which then clears it, or after it, when the job is over.
     const [job] = await scope.tx

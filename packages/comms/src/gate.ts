@@ -1716,6 +1716,17 @@ async function contactMayDeliver(
     const key = (await recordedSend(scope, plan.turnId)).idempotencyKey;
     if (key?.startsWith(FINISHED_NOTICE_KEY)) await repairRecordOf(scope, plan.jobId, 'update');
   }
+  // A message carrying a quote link takes the repair record and the job's links before anything
+  // takes the job row, the order checkout, recovery and the desk use.
+  if (!assertCurrent && plan.jobId && quoteTokensIn(plan, scope.businessId).length) {
+    await repairRecordOf(scope, plan.jobId, 'share');
+    await scope.tx
+      .select({ id: quoteLinks.id })
+      .from(quoteLinks)
+      .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
+      .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quotes.jobId, plan.jobId)))
+      .for('share', { of: quoteLinks });
+  }
   await assertCurrent?.(scope);
   const may = await contactMayDeliverLocked(scope, plan, now, channel);
   // A callback's fallback has no guard of its own: its notice check is made here, once the rest is read.
@@ -1739,6 +1750,7 @@ async function contactMayDeliver(
 
 /** A quote link's token as it stands in a message: 22 characters naming the business, then its secret. */
 const QUOTE_TOKEN = /^[A-Za-z0-9_-]{38}$/;
+const QUOTE_ROUTE_TOKEN_TEST = /\/(?:q|quote)\/[A-Za-z0-9_-]{38}(?![A-Za-z0-9_-])/;
 const QUOTE_ROUTE_TOKEN = /\/(?:q|quote)\/([A-Za-z0-9_-]{38})(?![A-Za-z0-9_-])/g;
 
 /**
@@ -3050,15 +3062,31 @@ async function fallbackPlan(
   )
     return null;
   if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
-  // A quote link template carries its credential in a button the stored body does not hold, so a
-  // fallback cannot prove which link it would send: it is not sent.
-  if (turn.templateId && (await configuredTemplateLinksToAQuote(scope, turn.templateId))) return null;
   const [to] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
     .from(partyIdentifiers)
     .where(
       and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, turn.partyIdentifierId)),
     );
+  if (!to) return null;
+  // A quote template's credential sits in a button the stored words do not hold: where the words
+  // carry no quote link either, the fallback cannot prove which link it would send, so it is not
+  // sent. A finished-work notice refused so still has its sign-off owned by the desk once the
+  // recipient has lost the right, as any other attempt of it would. Words that do carry the link
+  // are checked as the link itself, by the gate's exact-link check.
+  if (
+    turn.templateId &&
+    !QUOTE_ROUTE_TOKEN_TEST.test(turn.body) &&
+    (await configuredTemplateLinksToAQuote(scope, turn.templateId))
+  ) {
+    if (turn.jobId)
+      await finishedNoticeAllowed(
+        scope,
+        { jobId: turn.jobId, partyId: to.partyId } as Plan,
+        recorded.idempotencyKey ?? undefined,
+      );
+    return null;
+  }
   const masked =
     sender === 'contractor.message' && turn.jobId
       ? ((await maskedSessionForJob(scope, turn.jobId, now))?.poolNumber ?? null)

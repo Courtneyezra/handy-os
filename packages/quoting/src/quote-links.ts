@@ -176,7 +176,7 @@ export async function createQuoteLink(
   // Work placed at a let home has its record from intake, so a new link with none is an ordinary
   // quote. A job from before intake recorded repairs has no such record: its first link is held, like
   // an older one, while it is unclear (a landlord's job with no tenant at a home someone else now
-  // holds), and the desk verifies it.
+  // holds, or one whose home once had a landlord and now has none), and the desk verifies it.
   if ((await jobPredatesIntake(scope, quote.jobId)) && (await linkNeedsReview(scope, quote.jobId)))
     await holdLink(scope, { id: linkId, jobId: quote.jobId }, input.by);
   // An older job with no repair is left unchecked even while its payer holds the home: that holder

@@ -30,6 +30,7 @@ import {
   createQuoteLink,
   findQuoteLinkForJob,
   loadQuoteForJob,
+  lockJobQuoteLinks,
   requeueQuoteFollowUps,
 } from '@handy-os/quoting';
 import { and, desc, eq } from 'drizzle-orm';
@@ -63,6 +64,7 @@ async function quoteLinkToken(
   by: Actor,
   quoteLinkUrl: DeskWritingDeps['quoteLinkUrl'],
 ) {
+  await lockJobQuoteLinks(scope, jobId);
   const quote = quoteLinkUrl && (await loadQuoteForJob(scope, jobId));
   if (!quote) return null;
   await createQuoteLink(scope, { quoteId: quote.quoteId, by });

@@ -224,6 +224,20 @@ function rulesOut(said: string, home: LetHome): boolean {
   });
 }
 
+/** The positions of street words that read as an address said: a name, then a number or pointing word. */
+function addressStreetsIn(words: readonly string[]): number[] {
+  return words.flatMap((word, at) => {
+    if (!STREET_TYPES.has(word) || at < 2 || DETERMINERS.has(words[at - 1]!)) return [];
+    const cued = (before: string | undefined) =>
+      !!before && (NUMBER.test(before) || ADDRESS_CUES.has(before));
+    // "The front drive" is a part of the job; "Correction: Main Road" is a road, said right after its cue.
+    const ok = SCOPE_WORDS.has(words[at - 1]!)
+      ? cued(words[at - 2])
+      : cued(words[at - 2]) || cued(words[at - 3]);
+    return ok ? [at] : [];
+  });
+}
+
 /**
  * Whether the words give a street that is none of their let homes' ("Sorry, it is at 17 Other Lane",
  * "Correction: Other Lane"): an address said and not theirs, not an absent one. A street one of their
@@ -231,24 +245,23 @@ function rulesOut(said: string, home: LetHome): boolean {
  */
 function namesElsewhere(said: string, letHomes: readonly LetHome[]): boolean {
   const words = wordsOf(said);
-  // A street word is an address only with a name before it that is no part of the job ("the front
-  // drive needs repaving") and a number or a pointing word just ahead of it ("at 17 Other Lane").
-  const street = words.some((word, at) => {
-    if (!STREET_TYPES.has(word) || at < 2) return false;
-    if (DETERMINERS.has(words[at - 1]!) || SCOPE_WORDS.has(words[at - 1]!)) return false;
-    return [words[at - 2], words[at - 3]].some(
-      (before) => !!before && (NUMBER.test(before) || ADDRESS_CUES.has(before)),
-    );
-  });
-  if (!street) return false;
+  if (!addressStreetsIn(words).length) return false;
   return !letHomes.some((home) => namesStreet(words, home) || namesByPostcode(said, words, home));
 }
 
-/** The postcode names a home unless the words give a different door number on its street. */
+/**
+ * The postcode names a home unless the words give a different door number on its street or a
+ * different street altogether.
+ */
 function namesByPostcode(said: string, words: readonly string[], home: LetHome): boolean {
   if (!home.postcode || !squashed(said).includes(squashed(home.postcode))) return false;
   const { street, numbers } = partsOf(home);
-  if (!street.length || !numbers.length) return true;
+  if (!street.length) return true;
+  const otherStreet = addressStreetsIn(words).some(
+    (at) => words[at] !== street.at(-1) || words[at - 1] !== street.at(-2),
+  );
+  if (otherStreet && !namesStreet(words, home)) return false;
+  if (!numbers.length) return true;
   return !words.some(
     (word, at) =>
       NUMBER.test(word) && street.every((part, i) => words[at + 1 + i] === part) && !numbers.includes(word),

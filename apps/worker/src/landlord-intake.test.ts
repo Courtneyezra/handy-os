@@ -958,6 +958,28 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
   });
 
+  // Intent: a correction that names another road after its cue is an address said, whatever the road is called.
+  it('comes off their only let home when they correct to a road called Main Road', async () => {
+    const phone = '+447700900692';
+    await aLandlord(first, phone, '230 Test Road, Beeston, NG9 2AB', 'Sam');
+    const placed = await writesIn(phone, 'Can you fix a fence panel for me?', working());
+    expect((await jobRows(placed.partyId))[0]!.propertyId).not.toBeNull();
+
+    const said = await writesIn(phone, 'Correction: Main Road', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
+  // Intent: a postcode alone does not confirm a home when the words give a different street.
+  it('is not placed at the home whose postcode is given with a different street', async () => {
+    const phone = '+447700900693';
+    await aLandlord(first, phone, '234 Test Road, Beeston, NG9 2AB', 'Sam');
+
+    const said = await writesIn(phone, 'The fence is down at 17 Other Lane, NG9 2AB', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
   // Intent: a correction to another let home leaves no postcode of the home the job left on the case,
   // since the case's location is written back to the enquiry.
   it('moved to the other let home by name has that home as its location, not the postcode it was typed with', async () => {
