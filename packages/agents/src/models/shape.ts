@@ -26,7 +26,10 @@ import type { ZodType } from 'zod';
 import { computeCostUsd, USD_TO_GBP, WEB_SEARCH_USD_PER_1000, type CacheWriteTtl } from './cost';
 import { type ModelCallRecord } from '@handy-os/desk';
 
-export type Effort = 'low' | 'medium' | 'high';
+export type Effort = 'low' | 'medium' | 'high' | 'extra-high';
+
+/** The levels every model takes; a model with a level above them lists it in `HAS_EXTRA_HIGH`. */
+export type CommonEffort = Exclude<Effort, 'extra-high'>;
 
 /**
  * Which road a call took. `direct` is the provider itself, on a process that opted out of the
@@ -357,6 +360,24 @@ export interface ModelLayer extends ModelClient {
 export function supportsEffort(model: string): boolean {
   // Haiku 4.5 is the one model of the lineup with no effort control; Haiku 5.5 takes one.
   return !/haiku-4/i.test(model);
+}
+
+/** Models whose company defines a level above `high`; every other model's highest level is `high`. */
+const HAS_EXTRA_HIGH = /gemini-4/i;
+
+/**
+ * The effort a model is asked for: null where it has no control, `extra-high` only where its company
+ * defines one, and otherwise its highest level, so a call written for the top level still runs.
+ */
+export function effortFor(model: string, effort: Effort): Effort | null {
+  if (!supportsEffort(model)) return null;
+  return effort === 'extra-high' && !HAS_EXTRA_HIGH.test(model) ? 'high' : effort;
+}
+
+/** `effortFor` for the Claude models of the direct route, whose levels stop at `high`. */
+export function claudeEffortFor(model: string, effort: Effort): CommonEffort | null {
+  const level = effortFor(model, effort);
+  return level === 'extra-high' ? 'high' : level;
 }
 
 export function emptyRecord(

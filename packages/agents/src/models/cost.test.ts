@@ -13,6 +13,7 @@ import {
   WEB_SEARCH_USD_PER_1000,
   MODEL_PRICES_USD_PER_MTOK,
   CACHE_READ_MULTIPLIER,
+  takesCacheMarks,
   CACHE_WRITE_MULTIPLIER,
   CACHE_WRITE_HOUR_MULTIPLIER,
   type TokenUsage,
@@ -119,6 +120,7 @@ const PUBLISHED_USD_PER_MTOK: ReadonlyArray<
   ['anthropic/claude-haiku-4.5', { input: 1, output: 5, family: 'haiku-4-5' }],
   ['google/gemini-3.6-flash', { input: 0.75, output: 3.75, family: 'gemini-3.6-flash' }],
   ['google/gemini-3.1-pro-preview', { input: 2, output: 12, family: 'gemini-3.1-pro' }],
+  ['google/gemini-4-hydrogen', { input: 1.5, output: 7.5, family: 'gemini-4-hydrogen' }],
 ];
 
 describe("the price table matches the provider's published rates (0.4)", () => {
@@ -154,6 +156,37 @@ describe("the price table matches the provider's published rates (0.4)", () => {
     for (const row of MODEL_PRICES_USD_PER_MTOK) {
       expect(pinned, `price table row '${row.family}' has no published-rate fixture`).toContain(row.family);
     }
+  });
+});
+
+describe('cache rates per model', () => {
+  it("bills Gemini 4 Hydrogen's cache read at the gateway's listed $0.075 per million", () => {
+    expect(computeCostUsd({ ...zero, cacheReadTokens: 1_000_000 }, 'gemini-4-hydrogen')).toBeCloseTo(
+      0.075,
+      10,
+    );
+  });
+
+  it('bills Hydrogen cache writes at its listed storage rate, not at Anthropic 125% of input', () => {
+    expect(computeCostUsd({ ...zero, cacheWriteTokens: 1_000_000 }, 'google/gemini-4-hydrogen')).toBeCloseTo(
+      0.0833,
+      10,
+    );
+  });
+
+  it('bills a Claude one-hour write at twice the input rate', () => {
+    expect(computeCostUsd({ ...zero, cacheWriteTokens: 1_000_000 }, 'claude-sonnet-5-5', '1h')).toBeCloseTo(
+      4,
+      10,
+    );
+  });
+
+  it('sends cache marks to Claude and to no other company, and to no unpriced model', () => {
+    expect(takesCacheMarks('claude-opus-5-5')).toBe(true);
+    expect(takesCacheMarks('anthropic/claude-haiku-5.5')).toBe(true);
+    expect(takesCacheMarks('gemini-4-hydrogen')).toBe(false);
+    expect(takesCacheMarks('gemini-3.6-flash')).toBe(false);
+    expect(takesCacheMarks('gpt-4o')).toBe(false);
   });
 });
 

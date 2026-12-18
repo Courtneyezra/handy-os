@@ -381,7 +381,7 @@ provider is named until a call is made, so the suite runs with no credentials. T
 [on-demand V1 quality runner](../../tools/v1/README.md#on-demand-model-quality) uses the production
 model layer under the [shared spend guard](../evals/README.md#the-spend-cap-and-the-run-lock).
 
-The text-model boundary uses the SDK's `zodOutputFormat` on both direct and gateway routes.
+The text-model boundary renders schemas to the same strict form on both routes: the direct route with the SDK's `zodOutputFormat`, the gateway route with `schema-render.ts` (zod's own JSON Schema export plus the same strict pass), pinned equal in `request-bodies.test.ts`. Effort has an `extra-high` level only for models whose company defines one (`effortFor`); cache marks go only to models whose price row says `takesCacheMarks`.
 Strict tool definitions are rendered by `models/provider-tools.ts` using the SDK's supported-schema
 transformation: unsupported constraints move into descriptions, objects are closed, and optional
 properties become required nullable properties. Local Zod validation remains in place for outputs
