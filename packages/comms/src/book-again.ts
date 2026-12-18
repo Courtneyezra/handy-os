@@ -113,8 +113,8 @@ export async function bookAgainSources(
 }
 
 /**
- * Where a repeat's replies and quote link may go while it is spoken to its customer: the verified
- * number its tap was recorded from, read from that tap's own turn so no second copy of the number is
+ * Where a repeat's replies and quote link may go while it is spoken to its customer: the number
+ * the customer first spoke from on the job (its tap, or the message that opened it), read from that turn so no second copy of the number is
  * kept on the job. `phone` is null when the number no longer resolves for the customer (erased, or
  * no longer theirs): nothing is then sent, never a guess. Null for a job that is not a repeat, and for
  * anyone but the repeat's customer: a handyman's notice about the job goes to his own number.
@@ -129,8 +129,13 @@ export async function repeatContactOf(
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId), eq(jobs.customerPartyId, partyId)));
   if (!job?.repeat) return null;
-  const [tap] = await scope.tx
-    .select({ value: partyIdentifiers.value })
+  // The number the customer first spoke from on this job: the tap's, or the WhatsApp lead that opened it.
+  const [first] = await scope.tx
+    .select({
+      value: partyIdentifiers.value,
+      kind: partyIdentifiers.kind,
+      erasedAt: partyIdentifiers.erasedAt,
+    })
     .from(turns)
     .innerJoin(
       partyIdentifiers,
@@ -143,13 +148,13 @@ export async function repeatContactOf(
       and(
         eq(turns.businessId, scope.businessId),
         eq(turns.jobId, jobId),
-        eq(turns.deliveryId, `book-again:${jobId}`),
+        eq(turns.direction, 'inbound'),
         eq(partyIdentifiers.partyId, partyId),
-        eq(partyIdentifiers.kind, 'phone_e164'),
-        isNull(partyIdentifiers.erasedAt),
       ),
-    );
-  return { phone: tap?.value ?? null };
+    )
+    .orderBy(asc(turns.createdAt))
+    .limit(1);
+  return { phone: first && first.kind === 'phone_e164' && !first.erasedAt ? first.value : null };
 }
 
 /**
