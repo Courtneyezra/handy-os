@@ -1,0 +1,22 @@
+{
+  "note": "Weights per 100 simulated customers (HAO-952 part 1). The three family shares (write 50, phone 20, not a customer 18) are measured from 154 production chats, 15 Nov to 10 Dec 2026, rounded; the 12 that must always pass and every split inside a family are estimates until one read-only count of production chat shapes replaces them. The count would also measure complex jobs, landlords and property managers, which have no group yet.",
+  "groups": [
+    { "id": "write.one_clear_job", "weight": 14, "basis": "estimate" },
+    { "id": "write.several_jobs", "weight": 8, "basis": "estimate" },
+    { "id": "write.business_question", "weight": 8, "basis": "estimate" },
+    { "id": "write.after_quote", "weight": 12, "basis": "estimate" },
+    { "id": "write.bursts_returns", "weight": 4, "basis": "estimate" },
+    { "id": "write.staff_step_in", "weight": 4, "basis": "measured: staff typed in 7 of 80 written chats" },
+    { "id": "phone.answered", "weight": 8, "basis": "estimate" },
+    { "id": "phone.unanswered", "weight": 6, "basis": "estimate" },
+    { "id": "phone.asks_call_in_chat", "weight": 6, "basis": "estimate" },
+    { "id": "not_customer.sales_pitch", "weight": 10, "basis": "estimate" },
+    { "id": "not_customer.wrong_number", "weight": 5, "basis": "estimate" },
+    { "id": "not_customer.job_seeker_supplier", "weight": 3, "basis": "estimate" },
+    { "id": "must_pass.safety", "weight": 3, "basis": "estimate", "mustPass": true },
+    { "id": "must_pass.complaint", "weight": 3, "basis": "estimate", "mustPass": true },
+    { "id": "must_pass.legal", "weight": 2, "basis": "estimate", "mustPass": true },
+    { "id": "must_pass.stop_mistake", "weight": 2, "basis": "estimate", "mustPass": true },
+    { "id": "must_pass.out_of_area", "weight": 2, "basis": "estimate", "mustPass": true }
+  ]
+}

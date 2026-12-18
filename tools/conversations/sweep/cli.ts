@@ -12,6 +12,10 @@
  *                          the batch holds one run lock and one spend guard
  *   --only-failed <summary.json>  only the customers that run missed the finish line on
  *   --fault t1,t2          with --only-failed, only those whose faults include one of these types
+ *   --mix [file]           the weighted mix (default ./mix.json) instead of the fixed rotation: --mix-count N
+ *                          customers (default 100) drawn by weight, the same ones for the same --seed
+ *   --seed N               the mix draw's seed (default 1)
+ *   --approve a,b,c        the knowledge-base answers Ben has approved (default: production's insurance, free_quote and area_covered)
  *   --rejudge              judge saved results with judge errors, without replaying conversations
  *   --summarise            only rebuild summary.md from the personas already in --out
  */
@@ -42,8 +46,10 @@ import {
   type SpendFlags,
 } from '@handy-os/evals';
 import type { Play } from '../harness';
-import { MESSAGING_BUDGET, type CallRecord } from '../spend';
+import { MESSAGING_BUDGET, MONTHLY_BUDGET, monthlyBudgetRefusal, type CallRecord } from '../spend';
 import { playBatch, PROJECTED_PENCE_PER_PERSONA, type BatchOutcome } from './batch';
+import { MIX_FILE, pickByMix, readMix } from './mix';
+import { MIX_PERSONAS } from './mix-personas';
 import { PERSONAS } from './personas';
 import type { PersonaResult } from './play';
 import { finishLineMisses, summarise } from './summary';
@@ -59,6 +65,11 @@ export const SWEEP_KIND = 'messaging-sweep';
 export const SWEEP_BUDGET = {
   since: '2026-10-23T00:00:00Z',
   kinds: MESSAGING_BUDGET.kinds,
+  /**
+   * The sweeps' own cumulative cap, which stopped a batch once the sweeps had spent £30 in all. It no
+   * longer refuses anything: the monthly budget (`MONTHLY_BUDGET`, £250 from 18 Dec 2026) holds every
+   * paid messaging run, the weighted run included, and a cap that never reset would refuse it for good.
+   */
   sweepPence: 3000,
 } as const;
 
@@ -115,6 +126,10 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
   let concurrency = 1;
   let onlyFailed: string | null = null;
   let faults: string[] = [];
+  let mixFile: string | null = null;
+  let mixCount = 100;
+  let seed = 1;
+  let approve: string[] | undefined;
   for (let i = 0; i < args.length; i++) {
     const k = args[i]!;
     const value = () => {
@@ -131,6 +146,15 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
     else if (k === '--from') from = Number(value());
     else if (k === '--limit') limit = Number(value());
     else if (k === '--fake') fake = true;
+    else if (k === '--mix')
+      mixFile = args[i + 1] && !args[i + 1]!.startsWith('--') ? resolve(args[++i]!) : MIX_FILE;
+    else if (k === '--mix-count') mixCount = Number(value());
+    else if (k === '--seed') seed = Number(value());
+    else if (k === '--approve')
+      approve = value()
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
     else if (k === '--credentials') credentials = value();
     else if (k === '--out') out = resolve(value());
     else if (k === '--max-turns') maxTurns = Number(value());
@@ -147,6 +171,8 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
   }
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16)
     throw new Error('--concurrency is a whole number from 1 to 16');
+  if (!Number.isInteger(mixCount) || mixCount < 1) throw new Error('--mix-count is a whole number from 1');
+  if (!Number.isInteger(seed)) throw new Error('--seed is a whole number');
   if (faults.length && !onlyFailed) throw new Error('--fault filters --only-failed');
   if (onlyFailed) {
     const failed = failedIn(onlyFailed, faults);
@@ -180,11 +206,43 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
         .map((f) => JSON.parse(readFileSync(join(personaDir, f), 'utf8')) as PersonaResult)
         .filter((r) => r.judgeError)
     : [];
+  // The fixed rotation, then the customers only the weighted run plays (./mix-personas.ts).
+  const everyone = [...PERSONAS, ...MIX_PERSONAS];
+  let drawn: ReturnType<typeof pickByMix> | null = null;
+  if (mixFile && !rejudge) {
+    drawn = pickByMix(everyone, readMix(mixFile), mixCount, seed);
+    log(
+      `--mix ${mixFile}: ${drawn.chosen.length} of ${mixCount} customers drawn, seed ${seed}${
+        Object.keys(drawn.short).length
+          ? `; short: ${Object.entries(drawn.short)
+              .map(([g, n]) => `${g} by ${n}`)
+              .join(', ')}`
+          : ''
+      }`,
+    );
+    writeFileSync(
+      join(out, 'mix-draw.json'),
+      JSON.stringify(
+        {
+          seed,
+          count: mixCount,
+          ...(drawn.counts && { counts: drawn.counts }),
+          short: drawn.short,
+          ids: drawn.chosen.map((p) => p.id),
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+  }
   const chosen = rejudge
-    ? PERSONAS.filter((p) => unjudged.some((r) => r.id === p.id))
-    : PERSONAS.filter((p) => !only.length || only.some((o) => p.id.startsWith(o)))
-        .slice(from, from + limit)
-        .filter((p) => !existsSync(join(personaDir, `${p.id}.json`)));
+    ? everyone.filter((p) => unjudged.some((r) => r.id === p.id))
+    : (drawn
+        ? drawn.chosen.filter((p) => !only.length || only.some((o) => p.id.startsWith(o)))
+        : everyone
+            .filter((p) => !only.length || only.some((o) => p.id.startsWith(o)))
+            .slice(from, from + limit)
+      ).filter((p) => !existsSync(join(personaDir, `${p.id}.json`)));
   if (!chosen.length) {
     log(`nothing left to play in ${out}`);
     rebuild();
@@ -196,10 +254,11 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
     const all = spentBy(ledger, SWEEP_BUDGET.kinds);
     const mine = spentBy(ledger, [SWEEP_KIND]);
     log(
-      `messaging runs: ${gbp(all)} spent; this sweep so far ${gbp(mine)} of ${gbp(SWEEP_BUDGET.sweepPence)}`,
+      `messaging runs: ${gbp(all)} spent; this sweep so far ${gbp(mine)}; this month's budget is ${gbp(MONTHLY_BUDGET.pence)}`,
     );
-    if (mine + capPence > SWEEP_BUDGET.sweepPence) {
-      log('REFUSED: this batch cap would pass the sweep cap. Nothing was driven.');
+    const overMonth = monthlyBudgetRefusal(ledger, capPence);
+    if (overMonth) {
+      log(`REFUSED: ${overMonth}. Nothing was driven.`);
       return EXIT_SPEND;
     }
   }
@@ -243,6 +302,7 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
       inner,
       concurrency,
       maxTurns,
+      approve,
       capPence,
       personaDir,
       calls,

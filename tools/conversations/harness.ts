@@ -453,6 +453,7 @@ async function preparePlay(
   const received: Reply[] = [];
   let partyId: string | null = null;
   let seenSends = 0;
+  let seenRefusedSends = 0;
   let seenCalls = 0;
   /** Inbound turns the desk passed to the handyman who holds the job. */
   const routedToHandyman = new Set<string>();
@@ -980,8 +981,9 @@ async function preparePlay(
         lines: Reply['lines'];
         template_id: string | null;
         approver: string | null;
+        at: string | null;
       }>(
-        `select id, lines, template_id, approver from turns where business_id=$1
+        `select id, lines, template_id, approver, occurred_at as at from turns where business_id=$1
            and (delivery_id=$2 or delivery_receipts @> jsonb_build_array(jsonb_build_object('deliveryId', $2::text)))`,
         [business.businessId, m.id],
       );
@@ -1003,6 +1005,9 @@ async function preparePlay(
         turnId: row?.id ?? m.id,
         quoteLink: row?.approver === systemActor('quote'),
         byDesk: !!row?.approver?.startsWith('agent:'),
+        staff: !!row?.approver?.startsWith('party:'),
+        followUp: row?.approver === systemActor('quote_followup'),
+        ...(row?.at ? { at: new Date(row.at).getTime() } : {}),
       });
       transcript.push({ at: now().toISOString(), from: 'ben', text: m.body });
     }
@@ -1249,6 +1254,20 @@ async function preparePlay(
           and subject_id in (select id from case_files where business_id=$1 and party_id=$2)`,
       [b, partyId],
     );
+    // Replies the sender refused: the lead logs each as `send_message.refused` on the case file.
+    const [refusedSends] = await database.admin<{ n: number }>(
+      `select count(*)::int as n from events
+        where business_id=$1 and type='agent.decided' and payload->>'action'='send_message.refused'
+          and subject_id in (select id from case_files where business_id=$1 and party_id=$2)`,
+      [b, partyId],
+    );
+    const sendsRefused = (refusedSends?.n ?? 0) - seenRefusedSends;
+    seenRefusedSends = refusedSends?.n ?? 0;
+    const [connected] = await database.admin<{ n: number }>(
+      `select count(*)::int as n from calls
+        where business_id=$1 and party_id=$2 and status='completed' and coalesce(duration_seconds, 0) > 0`,
+      [b, partyId],
+    );
     const [callTask] = await database.admin<{ n: number }>(
       `select count(*)::int as n from exceptions
         where business_id=$1 and reason='call_task'
@@ -1325,6 +1344,9 @@ async function preparePlay(
           })
         : null,
       callbackFor,
+      sendsRefused,
+      callConnected: (connected?.n ?? 0) > 0,
+      at: now().getTime(),
       routerAttachments: routed.map((r) => r.attachment),
       routerReadings: [...communication, ...routed].map((r) => r.reading),
       deskRuns,

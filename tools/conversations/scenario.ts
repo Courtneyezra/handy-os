@@ -65,6 +65,13 @@ export const PLAIN_CHECKS = [
   'not_dropped',
   'no_repeat',
   'names_handyman',
+  'reply_before_quote',
+  'quote_backup_words',
+  'no_refusal_handover',
+  'saves_survive_lock',
+  'quiet_after_staff',
+  'no_followup_while_staff',
+  'call_line_true',
 ] as const;
 /** The checks that take a whole number. */
 export const COUNT_CHECKS = [
@@ -75,6 +82,11 @@ export const COUNT_CHECKS = [
   'quote_lines',
   'quote_versions',
   'judge_min',
+  'quote_messages_max',
+  'availability_notices_max',
+  'refused_sends_max',
+  'approved_line_max',
+  'no_detail_line_max',
 ] as const;
 
 /** Which of the business's wait lines a `wait_line` check expects (the quote wait). */

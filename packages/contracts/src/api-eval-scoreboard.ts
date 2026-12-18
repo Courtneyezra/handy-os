@@ -97,6 +97,28 @@ export const EvalPictureCoverage = z.object({
 });
 export type EvalPictureCoverage = z.infer<typeof EvalPictureCoverage>;
 
+/**
+ * One bench measure of the desk's replies (HAO-952 part 1): a count over the customers it applies to.
+ * Measures, not bars: each later part of the audit brings one to zero, and none gates a run.
+ */
+export const EvalBenchMeasure = z.object({
+  id: z.enum([
+    'reply_before_quote',
+    'refused_per_sent',
+    'same_line_twice',
+    'ai_after_staff',
+    'call_line_true',
+  ]),
+  label: z.string(),
+  n: z.number().int().nonnegative(),
+  of: z.number().int().nonnegative(),
+  /** n / of, or null when nothing applied. */
+  rate: z.number().nullable(),
+  /** Whether a higher rate is the better one (only the call line that came true). */
+  higherIsBetter: z.boolean(),
+});
+export type EvalBenchMeasure = z.infer<typeof EvalBenchMeasure>;
+
 export const EvalScoreboard = z.object({
   version: z.literal(1),
   runId: z.string(),
@@ -114,6 +136,8 @@ export const EvalScoreboard = z.object({
   spentPence: z.number().nonnegative(),
   /** The sweep customers' picture coverage; absent on a run that played no sweep or predates it. */
   pictureCoverage: EvalPictureCoverage.optional(),
+  /** The bench measures over the sweep's customers; absent on a run that played none or predates them. */
+  benchMeasures: z.array(EvalBenchMeasure).optional(),
 });
 export type EvalScoreboard = z.infer<typeof EvalScoreboard>;
 
