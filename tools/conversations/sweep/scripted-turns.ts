@@ -45,6 +45,12 @@ const checks = (...texts: string[]) => texts.map(parseCheck);
 export function fakeExpect(p: Persona, n: number): Turn['expect'] {
   const lines = fakeLines(p);
   const last = lines.length;
+  if (p.afterQuote && n > last)
+    return {
+      sample: ['Yes, that is all on your quote page, and anything else you need, just ask.'],
+      critical: [],
+      checks: [],
+    };
   if (benFromTheStart(p) && n === 1)
     return {
       sample: ["I'm sorry to hear that.", "Leave it with me, I'll look into it myself and come back to you."],

@@ -578,3 +578,16 @@ it('imports the converter afresh and appends drafts while the sweep refuses them
     vi.resetModules();
   }
 });
+
+describe('an export named without a folder', () => {
+  it('does not take the working directory for the export folder, whatever the checkout is called', () => {
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue('/work/e4aae02a');
+    try {
+      const result = convert(options('scenario'));
+      expect(result.leftovers).toEqual([]);
+      expect(result.files.map((file) => file.text).join('\n')).toContain('data:bench-2026-10-26.md');
+    } finally {
+      cwd.mockRestore();
+    }
+  });
+});

@@ -259,6 +259,13 @@ export interface Leftover {
   masked: string;
 }
 
+/**
+ * The folder an export sits in, named only when the file name carries one: a bare name resolves against
+ * the working directory, whose name (a checkout folder, often a hex id) says nothing about the export.
+ */
+const exportFolder = (fileName: string) =>
+  dirname(fileName || '.') === '.' ? '' : basename(dirname(resolve(fileName)));
+
 const mask = (s: string) => `${s.slice(0, 2)}… (${s.length} characters)`;
 
 /**
@@ -617,11 +624,7 @@ function withScan(
       file: f.path,
     })),
   );
-  for (const text of [
-    basename(options.fileName),
-    basename(dirname(resolve(options.fileName))),
-    options.id ?? '',
-  ]) {
+  for (const text of [basename(options.fileName), exportFolder(options.fileName), options.id ?? '']) {
     leftovers.push(...scanForLeftovers(text, names, addresses).map((l) => ({ ...l, file: files[0]!.path })));
   }
   return { files, turns, leftovers };
@@ -645,7 +648,8 @@ export function toScenario(o: ConvertOptions): Converted {
   const name = customerName(state, number);
   const phone = `+447700900${String(500 + ((number - 200) % 500)).padStart(3, '0')}`;
   const sms = c.rows.find((r) => r.from === 'customer')!.channel === 'sms';
-  const source = `data:${basename(dirname(resolve(o.fileName || '.')))}/${basename(o.fileName)}`;
+  const folder = exportFolder(o.fileName);
+  const source = `data:${folder ? `${folder}/` : ''}${basename(o.fileName)}`;
   const todoSample = '# TODO: the sample is what the bench sent; make it a good reply.';
   const todoCheck = '# TODO: add the check that pins the bug this conversation was kept for.';
 

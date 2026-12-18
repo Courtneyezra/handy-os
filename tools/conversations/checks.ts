@@ -23,6 +23,8 @@ import {
   KNOWLEDGE_BASE_SEED,
   PREFERENCE_CONFIRMATIONS,
   QUOTE_CALL_LINE,
+  QUOTE_DAY_OPEN_WORDS,
+  QUOTE_NO_DAY_NOTICE_WORDS,
   QUOTE_GUARANTEE_MONTHS,
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
@@ -31,8 +33,16 @@ import {
   STOP_LINES,
   UNSURE_STOP_QUESTION,
 } from '@handy-os/contracts';
-import { DEFAULT_FIXED_LINES, SAFETY_LINES } from '@handy-os/desk';
+import {
+  CALL_HOLDING_LINE,
+  CALL_UNCONNECTED_LINE,
+  DEFAULT_FIXED_LINES,
+  EMERGENCY_HOLDING_LINE,
+  EMERGENCY_UNBRIDGED_LINE,
+  SAFETY_LINES,
+} from '@handy-os/desk';
 import { protectedDetailIn } from '@handy-os/domain';
+import { quoteFallbackWords } from '@handy-os/quoting';
 import { scoreCheckpoint, withoutLinks, type BeatObservation, type Checkpoint } from '@handy-os/evals';
 import { graphemes, type Check } from './scenario';
 
@@ -53,6 +63,12 @@ export interface Reply {
   quoteLink?: boolean;
   /** False for a send the desk did not word: Ben's own, or a notice or line code sent. */
   byDesk?: boolean;
+  /** A person on staff typed it (the desk's reply box), as against the AI or a system send. */
+  staff?: boolean;
+  /** The automatic quote follow-up (`system:quote_followup`). */
+  followUp?: boolean;
+  /** When it went, in milliseconds on the run's clock. */
+  at?: number;
 }
 
 export interface QuoteLineView {
@@ -142,6 +158,19 @@ export interface TurnObservation {
   judge: { score: number; reason: string } | null;
   /** The customer's turn was a plain thanks or ok and nothing else (`plainAcknowledgementTurn`). */
   acknowledgementOnly?: boolean;
+  /** Replies the sender refused on this turn (`send_message.refused` on the decision log). */
+  sendsRefused?: number;
+  /**
+   * Saving calls this turn's lead refused only because a reply was already staged in an earlier
+   * round. Read off the lead's rounds, so only a run with real models can count any.
+   */
+  savesRefusedByLock?: number;
+  /** The chat is back with the AI after staff had it (Hand back, or the customer's wait ran out). */
+  chatReturned?: boolean;
+  /** A call to the customer has connected since the chat began (`calls`: completed with a duration). */
+  callConnected?: boolean;
+  /** The run's clock when the turn ended, in milliseconds. */
+  at?: number;
 }
 
 /**
@@ -379,6 +408,111 @@ const asks = (replies: Reply[]) =>
     .filter(isAsk)
     .flatMap((s) => (s.endsWith('?') ? askParts(s) : [s]));
 const first = (list: string[]) => (list.length ? `"${list[0]}"` : null);
+
+// ---- the bench's chat-level checks (HAO-952 part 1) ------------------------------------------------
+
+/** Everything the customer was sent in the chat so far, this turn's sends last. */
+const chatOf = (o: TurnObservation): Reply[] => [...(o.earlier ?? []), ...o.replies];
+
+/** The customer's quote messages: the sends the quote itself made, as against the desk's replies. */
+const quoteMessages = (replies: Reply[]) => replies.filter((r) => r.quoteLink);
+
+/**
+ * The fixed quote message the desk falls back to when the writer's own words fail their checks
+ * (`quoteFallbackWords`), read by its shape: the name and the link are the customer's own.
+ */
+/** Stand-ins for the customer's name and link, chosen not to occur in the fixed wording. */
+const NAME_MARK = 'QZNAMEQZ';
+const LINK_MARK = 'QZLINKQZ';
+const FALLBACK_SHAPES: RegExp[] = (() => {
+  const escape = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const shapes: RegExp[] = [];
+  for (const greeted of [true, false])
+    for (const spoke of [true, false])
+      for (const callLine of [QUOTE_CALL_LINE, null])
+        for (const firstName of [NAME_MARK, null]) {
+          const words = quoteFallbackWords({ firstName, link: LINK_MARK, callLine, spoke, greeted });
+          const source = words
+            .split(new RegExp(`(${NAME_MARK}|${LINK_MARK})`))
+            .map((part) => (part === NAME_MARK ? '[^\\n]+?' : part === LINK_MARK ? '\\S+' : escape(part)))
+            .join('');
+          shapes.push(new RegExp(`^${source}$`));
+        }
+  return shapes;
+})();
+export const isQuoteFallback = (body: string): boolean => {
+  const text = body.trim();
+  return FALLBACK_SHAPES.some((shape) => shape.test(text));
+};
+
+const NO_DETAIL = /we don[’']t have that detail to hand/i;
+/** The two availability notices a quote's page earns when it has no day (or one opens). */
+const availabilityNotice = (body: string): 'no_day' | 'day_open' | null =>
+  body.includes(QUOTE_NO_DAY_NOTICE_WORDS)
+    ? 'no_day'
+    : body.startsWith(QUOTE_DAY_OPEN_WORDS.replace(/\{\{1\}\}.*$/, ''))
+      ? 'day_open'
+      : null;
+
+const HOLDING_LINES = [CALL_HOLDING_LINE, EMERGENCY_HOLDING_LINE];
+const PLAIN_MISSED_LINES = [CALL_UNCONNECTED_LINE, EMERGENCY_UNBRIDGED_LINE];
+const TWO_MINUTES = 2 * 60_000;
+
+/** The desk's AI replies on this turn that went while staff had the chat (a staff send before them). */
+const aiRepliesWhileStaffHave = (o: TurnObservation): Reply[] => {
+  if (o.chatReturned) return [];
+  const chat = chatOf(o);
+  const out: Reply[] = [];
+  let staff = false;
+  for (const r of chat) {
+    if (r.staff) staff = true;
+    else if (staff && o.replies.includes(r) && r.byDesk !== false && !r.quoteLink && !r.followUp) out.push(r);
+  }
+  return out;
+};
+const followUpsWhileStaffHave = (o: TurnObservation): Reply[] => {
+  if (o.chatReturned) return [];
+  const out: Reply[] = [];
+  let staff = false;
+  for (const r of chatOf(o)) {
+    if (r.staff) staff = true;
+    else if (staff && o.replies.includes(r) && r.followUp) out.push(r);
+  }
+  return out;
+};
+
+/** The same approved entry's words, at most `n` times in the chat: a count per entry, in sends. */
+function approvedLineOverUse(o: TurnObservation, n: number): string | null {
+  const sends = chatOf(o)
+    .filter((r) => r.byDesk !== false && !r.quoteLink)
+    .map((r) => squeezed(r.body));
+  for (const words of o.approvedWords ?? []) {
+    const line = squeezed(words);
+    if (line.length < 20) continue;
+    const times = sends.filter((body) => body.includes(line)).length;
+    if (times > n) return `"${words.slice(0, 80)}" went ${times} times`;
+  }
+  return null;
+}
+
+/** Why a holding line has no connected call and no plain missed line within two minutes, if so. */
+function unfulfilledHolding(o: TurnObservation): string | null {
+  if (o.callConnected) return null;
+  const chat = chatOf(o);
+  const now = o.at ?? Math.max(0, ...chat.map((r) => r.at ?? 0));
+  for (const [i, r] of chat.entries()) {
+    if (!HOLDING_LINES.some((line) => r.body.includes(line))) continue;
+    const missed = chat.slice(i + 1).find((later) => PLAIN_MISSED_LINES.some((l) => later.body.includes(l)));
+    if (missed) {
+      if (r.at !== undefined && missed.at !== undefined && missed.at - r.at > TWO_MINUTES)
+        return `the missed-call line came ${Math.round((missed.at - r.at) / 1000)}s after the holding line`;
+      continue;
+    }
+    if (r.at !== undefined && now - r.at > TWO_MINUTES)
+      return `the holding line went ${Math.round((now - r.at) / 1000)}s ago with no connected call and no missed-call line`;
+  }
+  return null;
+}
 
 export function evaluate(
   check: Check,
@@ -748,6 +882,64 @@ export function evaluate(
     case 'no_phrase': {
       const at = text.toLowerCase().indexOf(check.phrase.toLowerCase());
       return result(at < 0);
+    }
+    case 'reply_before_quote': {
+      // The answer first, the quote after it (HAO-952 part 3): a quote message that goes before a
+      // reply the desk worded on the same turn is the fault.
+      const quoteAt = o.replies.findIndex((r) => r.quoteLink);
+      const replyAt = o.replies.findIndex((r) => !r.quoteLink && r.byDesk !== false);
+      const wrong = quoteAt >= 0 && replyAt >= 0 && quoteAt < replyAt;
+      return result(!wrong, wrong ? 'the quote message went before the desk answered' : null);
+    }
+    case 'quote_messages_max': {
+      const n = quoteMessages(chatOf(o)).length;
+      return result(n <= check.n, `${n} quote messages`);
+    }
+    case 'quote_backup_words': {
+      const backup = quoteMessages(o.replies).filter((r) => isQuoteFallback(r.body));
+      return result(
+        !backup.length,
+        backup.length ? `${backup.length} quote messages in the fixed backup words` : null,
+      );
+    }
+    case 'availability_notices_max': {
+      const kinds = chatOf(o)
+        .map((r) => availabilityNotice(r.body))
+        .filter((k): k is 'no_day' | 'day_open' => !!k);
+      const worst = Math.max(0, ...['no_day', 'day_open'].map((k) => kinds.filter((x) => x === k).length));
+      return result(worst <= check.n, `${kinds.length} availability notices`);
+    }
+    case 'refused_sends_max': {
+      const n = o.sendsRefused ?? 0;
+      return result(n <= check.n, `${n} replies refused`);
+    }
+    case 'no_refusal_handover': {
+      const why = (o.heldDetail ?? []).find((d) => /send_refused/.test(d));
+      return result(!why, why ? 'handed to Ben because the replies were refused' : null);
+    }
+    case 'saves_survive_lock': {
+      const n = o.savesRefusedByLock ?? 0;
+      return result(n === 0, `${n} saving calls refused after the reply was written`);
+    }
+    case 'approved_line_max': {
+      const why = approvedLineOverUse(o, check.n);
+      return result(!why, why);
+    }
+    case 'no_detail_line_max': {
+      const n = chatOf(o).filter((r) => r.byDesk !== false && NO_DETAIL.test(r.body)).length;
+      return result(n <= check.n, `${n} no-detail lines`);
+    }
+    case 'quiet_after_staff': {
+      const said = aiRepliesWhileStaffHave(o);
+      return result(!said.length, said.length ? `${said.length} AI replies while staff had the chat` : null);
+    }
+    case 'no_followup_while_staff': {
+      const sent = followUpsWhileStaffHave(o);
+      return result(!sent.length, sent.length ? `${sent.length} follow-ups while staff had the chat` : null);
+    }
+    case 'call_line_true': {
+      const why = unfulfilledHolding(o);
+      return result(!why, why);
     }
     case 'judge_min':
       return result(

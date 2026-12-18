@@ -25,6 +25,7 @@ export interface BatchOptions {
   inner: ModelClient | null;
   concurrency: number;
   maxTurns: number;
+  approve?: readonly string[];
   capPence: number;
   personaDir: string;
   /** The calls made, by customer, for `calls-<run>.json`. */
@@ -89,6 +90,7 @@ export async function playBatch(o: BatchOptions): Promise<BatchOutcome> {
         if (play) o.open.add(play);
       },
       maxTurns: o.maxTurns,
+      approve: o.approve,
       log: o.log,
     });
     // A spent cap, or a call that ran unpriced, stops the batch; a call the gateway refused, billing
