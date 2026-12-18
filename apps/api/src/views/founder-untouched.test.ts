@@ -68,7 +68,13 @@ let sam: string;
 /** A job whose customer wrote in. `chat` puts it on a customer's existing conversation, as a returning one's is. */
 async function job(
   title: string,
-  options: { chat?: { phone: string }; linkedAt?: number; link?: boolean; attributedAt?: number; attribute?: boolean } = {},
+  options: {
+    chat?: { phone: string };
+    linkedAt?: number;
+    link?: boolean;
+    attributedAt?: number;
+    attribute?: boolean;
+  } = {},
 ) {
   sam ??= await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', startPlus(1));
   sequence += 1;
