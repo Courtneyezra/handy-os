@@ -3,7 +3,7 @@
  * model call. A journey marked pending is reported and not played. Removing that mark from a
  * beat this door cannot play makes the beat throw.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -286,6 +286,38 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
         expect(report.failures).toEqual([]);
       } finally {
         await isolated.close();
+      }
+    },
+    120_000,
+  );
+
+  // The call journey plays on the real clock, and some days shut Ben's line or leave no day to book
+  // three days on (the failure of 18 Dec 2026). Each instant pins one such day as the run's clock.
+  it.each([
+    { at: '2026-12-18T11:00:00Z', why: 'three days after the call is a day the seeded business closed' },
+    {
+      at: '2026-12-24T11:00:00Z',
+      why: "bank holidays shut Ben's line until 29 December and three days on is New Year's Day",
+    },
+    {
+      at: '2030-06-11T09:00:00Z',
+      why: 'the handymen must be vetted and insured years after this was written',
+    },
+  ])(
+    'plays e2e-call-answered-by-ben-to-diary run at $at, when $why',
+    async ({ at }) => {
+      // Date alone: the door waits on real timers, and its clock keeps moving from the pinned instant.
+      vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+      vi.setSystemTime(new Date(at));
+      const isolated = await createTestDatabase();
+      try {
+        const seeded = (await seedTestBusinesses(isolated.db)).first;
+        const journey = loaded.journeys.find((item) => item.id === 'e2e-call-answered-by-ben-to-diary')!;
+        const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey);
+        expect(report.failures).toEqual([]);
+      } finally {
+        await isolated.close();
+        vi.useRealTimers();
       }
     },
     120_000,
