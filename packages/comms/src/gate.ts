@@ -2506,6 +2506,9 @@ export async function deliveryReported(
   const delivery = await guardedDelivery(db, context, plan, deps.providers, deps.now ?? (() => new Date()));
   const whatsapp: SendAttempt = { channel: 'whatsapp', ok: false, code: report.code ?? null };
   const result = await withBusiness(db, context, async (scope) => {
+    // Before settle writes the failure against the job, as customer sign-off orders them.
+    if (plan.jobId && recorded.idempotencyKey?.startsWith(FINISHED_NOTICE_KEY))
+      await repairRecordOf(scope, plan.jobId, 'update');
     const settled = await settle(
       scope,
       plan,
@@ -2706,6 +2709,12 @@ async function noteReport(
     )
     .for('update');
   if (!turn) return { outcome: 'unknown' };
+  // A failure of the finished-work notice may move the sign-off, so the repair's record is taken
+  // before anything below writes a row of the job: customer sign-off takes the record, then the job.
+  if (turn.jobId && report.status === 'failed') {
+    const key = (await recordedSend(scope, turn.id)).idempotencyKey;
+    if (key?.startsWith(FINISHED_NOTICE_KEY)) await repairRecordOf(scope, turn.jobId, 'update');
+  }
   let receipts = receiptsOf(turn);
   let prior = receipts.find((r) => r.deliveryId === report.deliveryId);
   const multipart =

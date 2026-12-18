@@ -2419,7 +2419,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
    * happens and not only at the door. A provider call made after this transaction commits is not
    * covered by it. An action that changes something (approve, change, cancel, sign off) takes the
    * repair record and its links exclusively, in the order every writer uses, so two same-job requests
-   * never each hold a share and wait to upgrade; `see_evidence` only reads and takes them as a share.
+   * never each hold a share and wait to upgrade; `see_evidence` routes (opening also records the price lock, which is not a repair or link row) take them as a share.
    */
   const inBusinessOf = async <T>(token: string, work: (scope: BusinessScope) => Promise<T | null>) => {
     const businessId = businessOfQuoteLinkToken(token);
@@ -2495,15 +2495,16 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   /**
    * The gate's deps with the right read again in the send's own transaction. A refusal there stops the
    * send only: a write an earlier transaction of the request committed (the extra-work answer, the
-   * booking) has already read the right itself and stands.
+   * booking) has already read the right itself and stands. A message that writes no repair row
+   * (`share`) reads the right as a share; the extra-work answer's send keeps the ordered write locks.
    */
-  const sendGuardedBy = (token: string): GateDeps | null =>
+  const sendGuardedBy = (token: string, lock: 'share' | 'update' = 'update'): GateDeps | null =>
     deps.notices
       ? {
           ...deps.notices,
           assertCurrent: async (scope) => {
             await deps.notices?.assertCurrent?.(scope);
-            if (!(await repairRightIn(scope, token))) throw new RepairRightGoneError();
+            if (!(await repairRightIn(scope, token, lock))) throw new RepairRightGoneError();
           },
         }
       : null;
@@ -4099,7 +4100,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             idempotencyKey: `quote.message_us:${standing.jobId}:${ukDay(now)}`,
             jobId: standing.jobId,
           },
-          sendGuardedBy(token) ?? notices,
+          sendGuardedBy(token, 'share') ?? notices,
         );
         sent = result.outcome === 'sent';
       } catch (error) {

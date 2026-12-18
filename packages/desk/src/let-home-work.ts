@@ -253,6 +253,8 @@ function addressStreetsIn(words: readonly string[]): string[][] {
       if (!cued(words[at - length - 1])) continue;
       const name = words.slice(at - length, at);
       while (name.length > 1 && LEAD_IN.has(name[0]!)) name.shift();
+      // "17 The Old London Road" is a numbered street; "at the front drive" is a part of the job.
+      if (name.length > 1 && DETERMINERS.has(name[0]!) && NUMBER.test(words[at - length - 1]!)) name.shift();
       if (name.some((part) => DETERMINERS.has(part) || NUMBER.test(part) || ADDRESS_CUES.has(part)))
         return [];
       return [[...name, word]];

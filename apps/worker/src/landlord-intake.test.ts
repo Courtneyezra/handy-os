@@ -1012,6 +1012,17 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
   });
 
+  // Intent: a numbered street written with a leading "The" is a full address, not scope wording.
+  // Catches: dropping the whole name for its determiner, so the saved "London Road" matches as its suffix.
+  it('is not placed at London Road when the words give 17 The Old London Road', async () => {
+    const phone = '+447700900685';
+    await aLandlord(first, phone, '237 London Road, Beeston, NG9 2AB', 'Sam');
+
+    const said = await writesIn(phone, 'The fence is down at 17 The Old London Road', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
   // Intent: a clear numbered street of three name words contradicts a saved home's postcode.
   // Catches: reading at most two name words, which ignores the street and trusts the postcode.
   it('is not placed at the home whose postcode is given with a three-word street that is none of theirs', async () => {
