@@ -1,8 +1,9 @@
 /**
- * The simulated customer: a cheap model (the router's, Haiku) playing one persona against the real
+ * The simulated customer: a model pinned apart from the trial (./pins.ts, Haiku 5.5 unless set) playing one persona against the real
  * desk, a turn at a time. It sees only what a customer would: its own brief and the messages so far.
  */
-import { ROUTER_MODEL, type ModelClient } from '@handy-os/agents';
+import { type ModelClient } from '@handy-os/agents';
+import { benchPin } from './pins';
 import { z } from 'zod';
 import type { TranscriptLine } from '../harness';
 import type { Persona } from './personas';
@@ -62,7 +63,7 @@ export async function nextCustomerTurn(
 ): Promise<CustomerTurn | null> {
   const result = await client.structured({
     role: 'router',
-    model: ROUTER_MODEL,
+    model: benchPin('customer'),
     effort: 'low',
     maxTokens: 600,
     system: CUSTOMER_SYSTEM,

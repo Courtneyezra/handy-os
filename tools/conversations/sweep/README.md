@@ -12,6 +12,7 @@ desk stops replying or the persona is one a good desk hands over), a call is pla
 raised, the case is closed as not serviceable, the customer has nothing more to say, the desk is
 silent to two customer turns running (a stall: no reply and nothing for Ben within the harness's
 five-minute settle horizon; a plain thanks or ok left unanswered is none), or 12 customer turns pass.
+The judge and the simulated customer run on pinned models (`pins.ts`: Haiku 5.5 unless `HANDY_BENCH_JUDGE_MODEL` or `HANDY_BENCH_CUSTOMER_MODEL` names another), not on the router's setting.
 A call the gateway refuses (an HTTP error, billing nothing) ends that conversation as an error, kept to
 play again; a spent cap or an unpriced call that ran stops the batch.
 
@@ -133,3 +134,37 @@ without replaying their conversations. A hand-off is read from the turns
 Each customer is a private PostgreSQL and a share of the runner: about 140 MB, measured with eight
 at once on the fake models (26 Oct 2026). Eight at once is safe beside the other lanes on a 15 GB
 machine.
+
+## Model trial
+
+`trial.ts` tries one change to which model a role runs on, against the as-built agent, on the same weighted
+customers (`--mix-count`, `--seed`):
+
+```sh
+npx tsx tools/conversations/sweep/trial.ts --setting HANDY_MODEL_LEAD=claude-opus-5-5 \
+  --credentials /path/to/openrouter.env --out eval-results/trial-lead-opus --weekly eval-results/sweep-w1,eval-results/sweep-w2
+npx tsx tools/conversations/sweep/trial.ts --fake --setting HANDY_MODEL_QUOTE=claude-opus-5-5 --out /tmp/trial-fake
+```
+
+- **One setting.** `--setting NAME=model` takes any name in `MODEL_SETTINGS` (`packages/contracts/src/model-route.ts`)
+  and a model the gateway serves and prices, so a setting added later needs no change here. Each side is its own
+  sweep process, because the agent reads its settings once when it loads: the as-built side with none set, the
+  changed side with only the one named. A model the product cannot reach is refused; a call log in which no call
+  ran on the trial model fails the trial, so a setting that did not take effect never passes as a result.
+- **No model marks itself.** The judge and the simulated customer are pinned (`pins.ts`) on both sides and keep
+  their model whatever role setting a trial changes. A trial whose model is the judge's or the customer's is
+  refused, naming the pin to move (`--judge-model`, `--customer-model`).
+- **Three runs for a reply model.** A setting that changes the model writing customer replies (`HANDY_MODEL_LEAD`,
+  `_COMPOSER`, `_SPECIALIST`, any `HANDY_MODEL_SKILL_*`) plays the changed side three times, and fewer is refused.
+  The report lists each run and the spread between runs beside the spread of the as-built runs given with
+  `--weekly`. Other settings play once.
+- **The as-built half.** `--as-built <dir>` reuses a saved run only when its `run-meta.json` shows the same
+  commit with no edits, customers, seed and pins; otherwise it is played again. Every sweep writes that file.
+- **Budget.** Each run is its own guarded sweep under `--max-run-gbp` (default: its projected cost); the trial
+  refuses before playing when its runs would pass the month's £250 (`MONTHLY_BUDGET`). Two trials may run side by
+  side with `--allow-parallel` and separate `--out` folders; the 24-hour cap counts both.
+- **The report** (`report.md`, from `compare.ts`) gives, for the whole chat and for each skill the bench plays
+  (scoping up to the quote link, quoted after it): the twelve checks, refused sends per sent, lead rounds per turn,
+  quotes reached, chats first held for Ben, tone and wrong-fact faults, the always-100% cases, pence per finished
+  chat with every rewrite round counted, and reply time as the median and the start of the slowest tenth of
+  whole-turn model time. `compare.ts <as-built> <changed> [--also dirs] [--weekly dirs] [--trial NAME=model]` prints it for any two runs.

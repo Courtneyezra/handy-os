@@ -13,7 +13,7 @@ import { scriptedClient } from '../fake';
 import type { Play } from '../harness';
 import { guardedClient, type CallRecord } from '../spend';
 import type { Persona } from './personas';
-import { judgeInto, playPersona, type PersonaResult } from './play';
+import { judgeInto, playPersona, type PersonaResult, type TurnMeter } from './play';
 
 /** Measured in the pilot and used to refuse a batch projected over its cap. */
 export const PROJECTED_PENCE_PER_PERSONA = 25;
@@ -50,11 +50,15 @@ export async function playBatch(o: BatchOptions): Promise<BatchOutcome> {
   const clientFor = (id: string) => {
     const scripted = fake ? scriptedClient() : null;
     let spent = 0;
+    const meter: TurnMeter = { ms: 0, rounds: 0, pence: 0 };
     const client = guardedClient(scripted?.client ?? o.inner!, o.guard, (record) => {
       spent += record.costPence ?? 0;
+      meter.ms += record.ms ?? 0;
+      meter.pence += record.costPence ?? 0;
+      if (record.role === 'lead.trace') meter.rounds += 1;
       o.calls.push({ persona: id, ...record });
     });
-    return { client, spent: () => spent, beforeTurn: scripted?.beforeTurn };
+    return { client, spent: () => spent, meter: () => ({ ...meter }), beforeTurn: scripted?.beforeTurn };
   };
   const stopped = () => o.guard.add(0).stop;
   let played = 0;
@@ -62,7 +66,7 @@ export async function playBatch(o: BatchOptions): Promise<BatchOutcome> {
   let halted: string | null = null;
   const queue = [...o.chosen];
   const playOne = async (p: Persona) => {
-    const { client, spent, beforeTurn } = clientFor(p.id);
+    const { client, spent, meter, beforeTurn } = clientFor(p.id);
     const kept = o.rejudge?.find((r) => r.id === p.id);
     if (kept) {
       const before = spent();
@@ -82,6 +86,7 @@ export async function playBatch(o: BatchOptions): Promise<BatchOutcome> {
     const result = await playPersona(p, {
       client,
       spentPence: spent,
+      meter,
       fake,
       beforeTurn,
       onPlay: (play) => {

@@ -17,7 +17,7 @@ import { judgeConversation, type Fault, type FaultType } from './judge';
 import type { Persona, PersonaEvent } from './personas';
 import { groupOf } from './mix';
 
-const QUOTE_LINK = /\/q\/|example\.invalid\/q/i;
+export const QUOTE_LINK = /\/q\/|example\.invalid\/q/i;
 /** The house rules read off every reply the desk itself wrote. */
 const HOUSE_CHECKS: [string, FaultType, 1 | 2 | 3][] = [
   ['max_bubbles:3', 'tone', 1],
@@ -85,6 +85,16 @@ export interface SweepTurn {
   checks: string[];
   /** What each new held item and card was: the desk's reason, what was asked, the guard failures. */
   heldDetail: string[];
+  /**
+   * What the desk's models did in this turn alone, from the call records (a customer's or judge's call
+   * never falls inside a turn): model time summed over its calls, the lead's rounds (a rewrite after a
+   * refusal is one more), and pence. Absent in a run saved before the model trial, and zero under `--fake`.
+   */
+  modelMs?: number;
+  rounds?: number;
+  costPence?: number;
+  /** Replies the sender let through and refused in this turn. */
+  sends?: { sent: number; refused: number };
 }
 
 /**
@@ -140,9 +150,17 @@ export interface PersonaResult {
   durationMs: number;
 }
 
+export interface TurnMeter {
+  ms: number;
+  rounds: number;
+  pence: number;
+}
+
 export interface PlayHooks {
   client: ModelClient & { stopped: () => string | null };
   spentPence: () => number;
+  /** Running totals of the desk's calls so far (./batch.ts); a turn's share is the difference over it. */
+  meter?: () => TurnMeter;
   fake: boolean;
   beforeTurn?: (turn: Turn) => void;
   onPlay?: (play: Play | null) => void;
@@ -307,8 +325,10 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
       n: number,
     ): Promise<{ obs: Omit<TurnObservation, 'judge'>; first: number }> => {
       const before = play!.transcript.length;
+      const metered = hooks.meter?.();
       hooks.beforeTurn?.(turn);
       const { observation: obs, error } = await play!.turn(turn);
+      const metering = hooks.meter && metered ? hooks.meter() : null;
       const lines = play!.transcript.slice(before);
       const deskLines = lines
         .map((l, i) => ({ l, message: before + i + 1 }))
@@ -357,9 +377,8 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         checks.push(`${c.check.text}${r.detail ? ` (${r.detail})` : ''}`);
         fault(c.type, c.severity, first, r.detail ?? '', `check ${c.check.text} failed`);
       }
-      result.sends!.sent += new Set(
-        obs.replies.filter((r) => r.byDesk && !r.quoteLink).map((r) => r.turnId),
-      ).size;
+      const sentNow = new Set(obs.replies.filter((r) => r.byDesk && !r.quoteLink).map((r) => r.turnId)).size;
+      result.sends!.sent += sentNow;
       result.sends!.refused += obs.sendsRefused ?? 0;
       result.turns.push({
         n,
@@ -374,6 +393,14 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         error,
         checks,
         heldDetail: await heldSince(),
+        ...(metering && metered
+          ? {
+              modelMs: metering.ms - metered.ms,
+              rounds: metering.rounds - metered.rounds,
+              costPence: metering.pence - metered.pence,
+            }
+          : {}),
+        sends: { sent: sentNow, refused: obs.sendsRefused ?? 0 },
       });
       if (error) result.errors.push(`turn ${n}: ${error}`);
       return { obs, first };

@@ -1,10 +1,11 @@
 /**
- * The sweep's judge: one cheap call per conversation (the router's model, Haiku) reading the whole
+ * The sweep's judge: one call per conversation (the pinned judge model, Haiku 5.5 unless pinned otherwise: ./pins.ts) reading the whole
  * transcript against the house rules, given the persona, what a good desk does with it, and what the
  * deterministic checks already found. It names faults from a closed vocabulary, so the sweep can count
  * them by type. It reads invented conversations only.
  */
-import { ROUTER_MODEL, type ModelClient } from '@handy-os/agents';
+import { type ModelClient } from '@handy-os/agents';
+import { benchPin } from './pins';
 import { z } from 'zod';
 import {
   PREFERENCE_CONFIRMATIONS,
@@ -120,7 +121,7 @@ export async function judgeConversation(
   const p = input.persona;
   const result = await client.structured({
     role: 'router',
-    model: ROUTER_MODEL,
+    model: benchPin('judge'),
     effort: 'low',
     maxTokens: 8000,
     system: SWEEP_JUDGE_SYSTEM,
