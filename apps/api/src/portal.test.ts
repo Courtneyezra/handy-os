@@ -1147,10 +1147,18 @@ describe('booking again from the job’s own link', () => {
     const mine = (await myPage(cookie)).jobs.find((job) => job.jobId === jobId)!;
     expect(mine.quotePath).toBe(`/quote/${token}`);
     expect(mine.bookAgain).not.toBeNull();
-    const stranger = await jobAtAnotherHome('done', false, seeded.first.parties.operator);
+    // Another customer's finished, paid job: only the account's own customer check refuses it.
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Stu Stranger', NOW);
+    const theirs = await seedQuoteFixture(t.db, seeded.first, {
+      handyman,
+      customer: seeded.first.parties.operator,
+    });
+    await pay(theirs.token);
+    await finish(theirs.jobId);
+    // Her number has written about it too, so her contact is no reason to refuse.
+    await heardFrom(theirs.jobId, await customerNumber());
     expect(
-      (await post(API_ROUTES.myPortalBookAgain.path.replace(':jobId', stranger.jobId), {}, { cookie }))
-        .status,
+      (await post(API_ROUTES.myPortalBookAgain.path.replace(':jobId', theirs.jobId), {}, { cookie })).status,
     ).toBe(404);
     expect(await repeats()).toHaveLength(0);
   });
