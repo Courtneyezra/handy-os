@@ -708,14 +708,21 @@ export async function reviseAgreedPay(
   // one's change is measured from it and never counts it again.
   // A lead with no row has his earlier proven changes recorded first: this write makes his first row, and
   // the acceptances before it would otherwise fall behind the cutoff that row sets.
-  if (input.causeId) {
+  // A paid checkout names its own acceptance when the writer was given no cause: the same cutoff.
+  const before = input.causeId ?? input.checkoutId;
+  if (before) {
     await reconcileAgreedPay(scope, {
       jobId: input.jobId,
       by: input.by,
       at: input.at,
-      before: input.causeId,
+      before,
       ...(held ? {} : { recoverOnly: true }),
     });
+  } else if (!held && input.firstOnly && (await acceptancesOf(scope, input.jobId, 0)).length) {
+    // The desk or the system gives a lead his first row on a job the customer already paid work for, with
+    // no acceptance of its own: what stands is what she last accepted, never a quote a desk edit changed
+    // since, and the changes before it are recorded with it.
+    return reconcileAgreedPay(scope, { jobId: input.jobId, by: input.by, at: input.at, onAccepted: true });
   }
   return agreePay(scope, {
     assignmentId: lead.id,
@@ -872,6 +879,8 @@ export async function reconcileAgreedPay(
     before?: string;
     /** A lead with no row is not given one: only his earlier proven changes are recorded, because the live write that follows makes the first row. */
     recoverOnly?: boolean;
+    /** A lead with no row is agreed on the newest acceptance of the job rather than on the quote as it stands. */
+    onAccepted?: boolean;
   },
 ): Promise<AgreedPayWritten | null> {
   const [lead] = await scope.tx
@@ -961,7 +970,12 @@ export async function reconcileAgreedPay(
       await recoverTenureChanges();
       return null;
     }
-    const first = await agreePay(scope, base);
+    const newest = input.onAccepted ? (await acceptancesOf(scope, input.jobId, 0)).at(-1) : undefined;
+    const first = await agreePay(scope, {
+      ...base,
+      ...(newest ? await inputOf(newest) : {}),
+      ...(newest && newest.type !== 'checkout.paid' ? { causeId: causeOf(newest) } : {}),
+    });
     if (first) await recoverTenureChanges();
     return first;
   }

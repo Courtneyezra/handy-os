@@ -744,12 +744,17 @@ const paidCheckout = async (
 ) => {
   const id = randomUUID();
   let invoiceId: string = randomUUID();
+  // What the checkout charged: the lines of the invoice issued behind it.
+  let charged: unknown[] = [];
   if (options.opening) {
     invoiceId = (
       await first((scope) =>
         issueInvoice(scope, { jobId, lines: REPAIR_LINES, paymentOption: 'deposit_then_balance', by: BY }),
       )
     ).invoiceId;
+    [{ lines: charged }] = await rows<{ lines: unknown[] }>(`select lines from invoices where id = $1`, [
+      invoiceId,
+    ]);
     await opened(id, jobId, versionId);
     // A checkout the customer left opened after this one chose the option; the paid one never did.
     if (options.opening.abandonedFirst) await opened(randomUUID(), jobId, versionId);
@@ -759,7 +764,7 @@ const paidCheckout = async (
   await client.exec(`SET session_replication_role = replica`);
   await client.query(
     `insert into checkouts (id, business_id, job_id, quote_version_id, payment_option, lines, terms, amount_pence, status, invoice_id, payment_id, paid_at, expires_at, welcome_gift)
-     values ($1, $2, $3, $4, 'deposit_then_balance', '[]', '{}', 6700, 'paid', $5, $6, $7, $7, $8)`,
+     values ($1, $2, $3, $4, 'deposit_then_balance', $9::jsonb, '{}', 6700, 'paid', $5, $6, $7, $7, $8)`,
     [
       id,
       seeded.first.businessId,
@@ -779,6 +784,7 @@ const paidCheckout = async (
             handymanPayBps: 10_000,
           })
         : null,
+      JSON.stringify(charged),
     ],
   );
   await client.exec(`SET session_replication_role = origin`);
@@ -1520,6 +1526,42 @@ describe('a lead with no row who held the job through two accepted changes (HAO-
     expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
     expect([await changeOf(b.versionId), await changeOf(c.versionId)]).toEqual([2_300, 2_300]);
     expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toEqual(current);
+  });
+
+  it('agrees his first row on what she last accepted when the desk or system approves with no acceptance of its own', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await withOptionLine(versionId, 'key_collection', 90);
+    await paidCheckout(jobId, versionId, { opening: { abandonedFirst: false } });
+    await legacyLead(jobId, joel());
+    const b = await approveOrEditQuote(db, seeded.first, {
+      versionId,
+      byPartyId: joel(),
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          { lineKey: 'extra-b', add: { title: 'Work extra-b', category: 'general_fixing', minutes: 30 } },
+        ],
+      },
+    });
+    await setLeadReleased(jobId, '2026-10-12T10:00:30Z');
+    await acceptOfferedQuote(db, seeded.first, {
+      versionId: b.versionId,
+      byPartyId: seeded.first.parties.customer,
+    });
+    await setLeadReleased(jobId, null);
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toBeNull();
+
+    // A first approval with no cause (the desk's, or the system's) on a job she already paid work for.
+    const written = await first((scope) =>
+      reviseAgreedPay(scope, { jobId, quoteVersionId: versionId, firstOnly: true, by: BY, at: NOW }),
+    );
+    expect(written).toMatchObject({ written: true });
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toMatchObject({
+      quoteVersionId: b.versionId,
+      totalPence: 14_800,
+    });
+    // Said again: nothing new.
+    expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
   });
 });
 

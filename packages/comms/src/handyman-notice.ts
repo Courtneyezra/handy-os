@@ -454,32 +454,30 @@ async function hasCustomerMedia(scope: BusinessScope, jobId: string) {
   return found !== undefined;
 }
 
-/**
- * Whether the error a notice's last try ended with says it was waiting for pay (its result was not recorded
- * yet) or that no worker survived the try (a lease that expired before the notice could raise a hold): the
- * two ways it runs out of tries for a reason that is pay's, never a provider's.
- */
-export function noticeWaitedOnPay(lastError: string | undefined): boolean {
-  return (
-    lastError !== undefined &&
-    (/the pay change of \S+ (is not recorded yet|is still not recorded)/.test(lastError) ||
-      lastError.includes('no worker survived an attempt'))
-  );
+/** Why a notice's tries ran out, from the error its last try ended with: a pay result not recorded yet, a worker lost its lease, or anything else. */
+export type NoticeFailure = 'pay_wait' | 'lease_lost' | 'other';
+
+export function noticeFailureOf(lastError: string | undefined): NoticeFailure {
+  if (lastError === undefined) return 'other';
+  if (/the pay change of \S+ (is not recorded yet|is still not recorded)/.test(lastError)) return 'pay_wait';
+  if (lastError.includes('no worker survived an attempt')) return 'lease_lost';
+  return 'other';
 }
 
 /**
- * Whether a notice of changed work that ran out of tries is still to be sent: identifiable (never an older
- * option notice no acceptance can be matched to) and not one Ben already closed. While its own acceptance's
- * pay is unrecorded it is. Once that result landed it is too when `waitedOnPay`, because the tries ran out
- * waiting for it: the resumed try sends it through the gate under its own message key, which repeats nothing
- * already sent. A provider failure (`waitedOnPay` false) with pay settled is no business of pay.
+ * Whether a notice of changed work that ran out of tries is still to be sent: its tries ended waiting on
+ * pay (or a lost lease), it is identifiable (never an older option notice no acceptance can be matched to,
+ * nor a notice of no accepted change), and Ben has not closed its card. It is when its own acceptance's
+ * result is still unrecorded, or was recorded since: the resumed try sends it through the gate under its own
+ * message key, which repeats nothing already sent. Any other failure, such as a provider's, is no business of pay.
  */
 export async function payNoticeAwaitsRecord(
   scope: BusinessScope,
   notice: { jobId: string; contractorPartyId: string; subjectId: string; idempotencyKey: string },
   now: Date,
-  waitedOnPay = false,
+  failure: NoticeFailure,
 ): Promise<boolean> {
+  if (failure === 'other') return false;
   if (
     await closedMessageUnsent(scope, {
       key: notice.idempotencyKey,
@@ -488,7 +486,9 @@ export async function payNoticeAwaitsRecord(
   )
     return false;
   const state = await payChangeState(scope, notice, now);
-  return state === 'pending' || state === 'unresolved' || (waitedOnPay && state === 'settled');
+  if (state === 'pending' || state === 'unresolved') return true;
+  // Settled covers a notice of no accepted change too: only its own recorded result is a pay wait that ended.
+  return state === 'settled' && (await recordedPayChange(scope, notice)) !== null;
 }
 
 /**
@@ -639,8 +639,9 @@ export async function notifyHandyman(
       // The acceptance's state is read before its change: catch-up that commits between the two reads is
       // seen by the second, never missed. Only the acceptance's own recorded result settles it (a change, or
       // that it changed none); an acceptance not recorded yet is tried again (the queue retries a handler that
-      // throws), one still unrecorded after the wait is held for Ben and tried again (the worker queues it again once it runs out of tries waiting on pay, with or without his card), and an option notice no
-      // acceptance can be matched to is held for Ben and not retried.
+      // throws), one still unrecorded after the wait is held for Ben and tried again (the worker queues it again once
+      // its tries ran out waiting on pay, with or without his card), and an option notice no acceptance
+      // can be matched to is held for Ben and not retried.
       // Ben closed the card for this notice: he handled it, and a queued retry neither sends it nor raises another.
       if (
         await closedMessageUnsent(scope, {
