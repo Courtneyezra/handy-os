@@ -1,1 +1,0 @@
-ALTER TABLE "login_identities" ADD COLUMN "invite_contact" text;
