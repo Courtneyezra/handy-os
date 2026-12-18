@@ -25,3 +25,6 @@ eval-results/
 
 # Written by `pnpm design:md`.
 DESIGN.md
+
+# Captured pages kept byte-for-byte as saved: the build map copy and the generated gallery pages in mock-ups.
+mock-ups/stages/*/output/**/*.html
