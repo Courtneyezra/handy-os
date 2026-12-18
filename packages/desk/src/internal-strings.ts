@@ -216,6 +216,7 @@ export const CASE_FILE: Census<CaseFile> = {
     read: (kept) => kept.map((k) => k.turnId),
   },
   callAskedAt: { kind: 'value', why: 'a time' },
+  callbackOwedAt: { kind: 'value', why: 'a time' },
   callOffer: {
     kind: 'minted',
     why: "the call offer: its turn and bridge ids; state, menu visibility, slots and times are values, and its details are the desk's words, not read",
