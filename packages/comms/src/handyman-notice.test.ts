@@ -234,6 +234,33 @@ describe('notifyHandyman', () => {
     expect(providers.messaging.sent).toHaveLength(sent);
   });
 
+  // Plan (HAO-454): the handyman's notice says "evening" for an evening visit.
+  it('names an evening booking as the evening', async () => {
+    const [booking] = await t.admin<{ id: string; job_id: string; contractor_party_id: string }>(
+      `select id, job_id, contractor_party_id from bookings where business_id = $1 and status = 'confirmed' limit 1`,
+      [seeded.first.businessId],
+    );
+    await t.admin(`set session_replication_role = replica`);
+    await t.admin(`update bookings set slot = 'evening' where id = $1`, [booking!.id]);
+    await t.admin(`set session_replication_role = origin`);
+    try {
+      const notice = {
+        jobId: booking!.job_id,
+        contractorPartyId: booking!.contractor_party_id,
+        kind: 'date_change' as const,
+        idempotencyKey: 'test:evening-notice',
+      };
+      expect((await notifyHandyman(t.db, seeded.first, notice, { providers, now })).outcome).toBe('sent');
+      expect(providers.messaging.sent.at(-1)?.body).toContain(
+        'Your job is now booked for Wednesday 7 October, evening.',
+      );
+    } finally {
+      await t.admin(`set session_replication_role = replica`);
+      await t.admin(`update bookings set slot = 'am' where id = $1`, [booking!.id]);
+      await t.admin(`set session_replication_role = origin`);
+    }
+  });
+
   it('tells the assigned handyman once when a customer books and pays', async () => {
     const [booking] = await t.admin<{ job_id: string; contractor_party_id: string }>(
       `select job_id, contractor_party_id from bookings where business_id = $1 and status = 'confirmed' limit 1`,

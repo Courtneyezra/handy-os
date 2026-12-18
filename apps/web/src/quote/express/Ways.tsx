@@ -13,7 +13,7 @@ import {
 import { Check, Zap } from 'lucide-react';
 import { pounds } from '../format';
 import { optionPriceWords } from '../ServiceOptions';
-import { WAY_NAMES, wayNote, wayOfChoice, type VisitChoice, type Way } from './choice';
+import { eveningVisitChosen, WAY_NAMES, wayNote, wayOfChoice, type VisitChoice, type Way } from './choice';
 import type { ExpressChoice } from './useExpressChoice';
 
 export function WaysToBook({
@@ -62,6 +62,7 @@ export function WaysToBook({
           )}
           <span className="ex-way-note">
             {way.fullUntil ? wayNote(way.id, null, way.fullUntil) : notes[way.id]}
+            {way.eveningOnlyPence ? ` · evening only, +${pounds(way.eveningOnlyPence)}` : ''}
           </span>
         </button>
       ))}
@@ -92,6 +93,13 @@ export const windowLabel = (start: string) =>
  */
 export function ArrivalWindowPicker({ state }: { state: ExpressChoice }) {
   const { choice } = state;
+  if (eveningVisitChosen(choice))
+    return (
+      <p className="ex-window-note" role="status">
+        The two-hour window is for a morning, afternoon or all day. Remove it to keep the evening, or pick a
+        daytime part.
+      </p>
+    );
   if (choice.kind !== 'day')
     return (
       <p className="ex-window-note" role="status">
@@ -132,6 +140,8 @@ export function ExtrasList({
     <ul className="ex-extras" {...(label ? { 'aria-label': label } : {})}>
       {extras.map((offer) => {
         const on = state.adding.includes(offer.option);
+        // The window is two hours inside a daytime part, so an evening has none to offer.
+        const eveningChosen = offer.option === 'arrival_window' && eveningVisitChosen(state.choice);
         const price = state.optionPrices?.find((p) => p.option === offer.option)?.pricePence;
         return (
           <li key={offer.option} data-on={on || undefined}>
@@ -146,12 +156,15 @@ export function ExtrasList({
               className="ex-add"
               aria-pressed={on}
               aria-label={`${on ? 'Remove' : 'Add'} ${offer.label}`}
+              disabled={eveningChosen && !on}
               onClick={() => onToggle(offer.option)}
             >
               {on ? (
                 <>
                   <Check size={14} strokeWidth={3} aria-hidden="true" /> Added
                 </>
+              ) : eveningChosen ? (
+                'Not for evenings'
               ) : (
                 '+ Add'
               )}

@@ -1,5 +1,5 @@
 import { CommercialEnvelopeError } from '@handy-os/domain';
-import { CommercialScopeError, isInstantFeeLine } from '@handy-os/quoting';
+import { CommercialScopeError, isEveningFeeLine, isInstantFeeLine } from '@handy-os/quoting';
 /**
  * The customer's choice on the quote page, in order (PRD requirements 20 and 21):
  *
@@ -31,6 +31,7 @@ import {
   type FlexTier,
   type PricedLine,
   type QuoteCheckoutPrice,
+  type SavedCheckoutPrice,
   type QuoteCheckoutRefusal,
   type QuoteCheckoutRequest,
   type QuoteDateTier,
@@ -57,6 +58,7 @@ import {
   type EconomicsLine,
   isServiceOptionLine,
   priceServiceOptions,
+  daytimeOnly,
   priorityPlaces,
   priorityReachEnds,
   tierDays,
@@ -306,9 +308,10 @@ export async function chargeFor(
   accepted: readonly string[],
   tier: FlexTier | null,
   day: string | null = null,
+  slot: DiarySlot | null = null,
 ): Promise<ChargedChoice> {
   try {
-    return await choices.charge(scope, version, { accepted, tier, day });
+    return await choices.charge(scope, version, { accepted, tier, day, slot });
   } catch (error) {
     if (error instanceof CommercialScopeError || error instanceof CommercialEnvelopeError)
       throw new ChoiceRefused('scope_requote_needed');
@@ -320,8 +323,9 @@ export async function chargeFor(
 }
 
 /**
- * A choice's whole charge — the work, the extras and any fees — with the £50 step taken once on the
- * whole (`steppedCharge`), so the extras are in the total the step looks at.
+ * A choice's charge with the £50 step taken once (`steppedCharge`) on the work, the extras and the
+ * fees that belong to the visit by day, so the extras are in the total the step looks at. The evening
+ * fee is not: it is added after the step, so Evening is the daytime price plus the fee.
  */
 export async function stepWhole(
   scope: BusinessScope,
@@ -329,16 +333,30 @@ export async function stepWhole(
   accepted: readonly string[],
   work: ChargedChoice,
   added: ChargedOptions,
-  context: { gift?: EconomicsGift | null; commitment?: EconomicsCommitment | null } = {},
+  context: { gift?: EconomicsGift | null; commitment?: EconomicsCommitment | null; probe?: boolean } = {},
 ): Promise<{ lines: PricedLine[]; stepPence: number }> {
-  return steppedCharge(scope, version, accepted, [...work.lines, ...added.lines], work.workCount, {
-    routeBandPence: work.routeBandPence,
-    ...context,
-    extraLines: optionEconomicsLines(
-      added.priced,
-      serviceOptionVatRateBps(version.lines.filter((line) => accepted.includes(line.lineKey))),
-    ),
-  });
+  // The evening's fee is added after the step, so the step rounds the daytime price and is judged on
+  // the daytime charge and costs, exactly as the same visit by day: Evening is never left unstepped
+  // because of its own pay. The fee and the handyman's pay for it are checked on the final charge when the
+  // checkout judges the price it writes.
+  const evening = work.lines.filter(isEveningFeeLine);
+  const daytime = work.lines.filter((line) => !isEveningFeeLine(line));
+  const stepped = await steppedCharge(
+    scope,
+    version,
+    accepted,
+    [...daytime, ...added.lines],
+    work.workCount,
+    {
+      routeBandPence: work.routeBandPence,
+      ...context,
+      extraLines: optionEconomicsLines(
+        added.priced,
+        serviceOptionVatRateBps(version.lines.filter((line) => accepted.includes(line.lineKey))),
+      ),
+    },
+  );
+  return { lines: [...stepped.lines, ...evening], stepPence: stepped.stepPence };
 }
 
 export function optionEconomicsLines(
@@ -369,6 +387,8 @@ export async function totalsOf(
     gift?: EconomicsGift | null;
     historical?: boolean;
     commitment?: EconomicsCommitment | null;
+    /** Only asking whether the choice would pass: no record is made of a committed price honoured. */
+    probe?: boolean;
   },
 ) {
   terms = await quotePaymentTerms(scope, economics.version.pricing);
@@ -380,6 +400,7 @@ export async function totalsOf(
     await customerContribution(scope, economics.version, economics.accepted, lines, {
       paymentOption,
       commitment: economics.commitment,
+      probe: economics.probe,
       routeBandPence: economics.routeBandPence,
       gift: economics.gift,
       extraLines: optionEconomicsLines(
@@ -399,6 +420,131 @@ export async function totalsOf(
   };
 }
 
+/** What a gift or a payment in progress adds to a choice, as `/price` and checkout judge it. */
+type ChoiceContext = {
+  gift?: EconomicsGift | null;
+  commitment?: EconomicsCommitment | null;
+  /** No handyman is named on the job (Handy's price), so Priority offers no Evening: it needs a named one. */
+  unnamed?: boolean;
+};
+
+/**
+ * Whether the contribution floor takes an Evening at a tier (on an exact day for Pick a Day, whose
+ * route band is that day's), judged on the whole charge as checkout judges it: the fee and its pay are
+ * in it, which the daytime price passing does not show. A price already committed to the customer
+ * keeps its evening, as at checkout, and this question leaves no record of that.
+ */
+async function eveningFits(
+  scope: BusinessScope,
+  choices: QuoteChoices,
+  version: QuoteVersionView,
+  accepted: readonly string[],
+  tier: FlexTier | null,
+  day: string | null,
+  options: readonly ServiceOption[],
+  terms: PaymentTerms,
+  context: ChoiceContext,
+): Promise<boolean> {
+  try {
+    const work = await chargeFor(scope, choices, version, accepted, tier, day, 'evening');
+    const added = await chargeOptions(scope, version, accepted, work.lines, options);
+    const whole = await stepWhole(scope, version, accepted, work, added, { ...context, probe: true });
+    await totalsOf(scope, whole.lines, terms, {
+      version,
+      accepted,
+      options: added.priced,
+      routeBandPence: work.routeBandPence + (work.eveningPence ?? 0),
+      probe: true,
+      ...context,
+    });
+    return true;
+  } catch (error) {
+    if (!(error instanceof QuoteEconomicsError || error instanceof ChoiceRefused)) throw error;
+    return false;
+  }
+}
+
+/**
+ * Takes the Evening off each day of a tier whose evening charge the contribution floor would refuse, so
+ * the page never advertises an evening the price or checkout then turns down. A day left with no part
+ * is dropped. Days alike in their route band share one reading.
+ */
+async function bookableEvenings(
+  scope: BusinessScope,
+  choices: QuoteChoices,
+  version: QuoteVersionView,
+  accepted: readonly string[],
+  rule: { tier: FlexTier; chooser: string },
+  days: QuoteDateTier['days'],
+  options: readonly ServiceOption[],
+  terms: PaymentTerms,
+  context: ChoiceContext,
+): Promise<QuoteDateTier['days']> {
+  const known = new Map<string, boolean>();
+  const kept: QuoteDateTier['days'] = [];
+  for (const day of days) {
+    if (!day.slots.includes('evening')) {
+      kept.push(day);
+      continue;
+    }
+    // Pick a Day's banded days are priced on their own day; every other evening on the tier's one charge.
+    const banded = rule.tier === 'pick_a_day' && !!day.band?.pence;
+    const key = banded ? `${day.band!.kind}:${day.band!.pence}` : '';
+    let fits = known.get(key);
+    if (fits === undefined) {
+      fits = await eveningFits(
+        scope,
+        choices,
+        version,
+        accepted,
+        rule.tier,
+        banded ? day.day : null,
+        options,
+        terms,
+        context,
+      );
+      known.set(key, fits);
+    }
+    if (fits) {
+      kept.push(day);
+      continue;
+    }
+    const slots = day.slots.filter((slot) => slot !== 'evening');
+    if (slots.length) kept.push({ ...day, slots });
+  }
+  return kept;
+}
+
+/**
+ * The diary's dates as a customer can book them: an Evening stays only where the page offers it, so
+ * the dates, the tiers and the promise that needs an evening to keep it all agree. With tiers it is
+ * the evenings they sell; with none, the one untiered charge is judged.
+ */
+export async function bookableDates(
+  scope: BusinessScope,
+  choices: QuoteChoices,
+  version: QuoteVersionView,
+  accepted: readonly string[],
+  dates: readonly DiaryDate[],
+  tiers: readonly QuoteDateTier[],
+  terms: PaymentTerms,
+  options: readonly ServiceOption[] = [],
+  context: ChoiceContext = {},
+): Promise<DiaryDate[]> {
+  if (!dates.some((date) => date.slots.includes('evening'))) return [...dates];
+  const sold = new Set(
+    tiers.flatMap((tier) => tier.days.filter((d) => d.slots.includes('evening')).map((d) => d.day)),
+  );
+  const untiered = (await choices.tiersOf(scope, version)).length === 0;
+  const fits =
+    untiered && (await eveningFits(scope, choices, version, accepted, null, null, options, terms, context));
+  return dates.flatMap((date) => {
+    if (!date.slots.includes('evening') || (untiered ? fits : sold.has(date.day))) return [date];
+    const slots = date.slots.filter((slot) => slot !== 'evening');
+    return slots.length ? [{ ...date, slots }] : [];
+  });
+}
+
 /**
  * The tiers as the page offers them, each priced for every line (or the lines already kept).
  * Priority is left off while the diary has no day in its reach and `today` is false: on Handy's
@@ -416,6 +562,7 @@ export async function tiersOnPage(
   nextWorkingDay: string | null = null,
   options: readonly ServiceOption[] = [],
   today = false,
+  context: ChoiceContext = {},
 ): Promise<QuoteDateTier[]> {
   const rules = await choices.tiersOf(scope, version);
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
@@ -426,8 +573,26 @@ export async function tiersOnPage(
   );
   const tiers: QuoteDateTier[] = [];
   for (const rule of rules) {
-    const days = tierDays(rule, dates, firstDay, priorityEnds);
-    if (rule.premium && (withheld || (days.length === 0 && !today))) continue;
+    // Priority withheld is not priced at all.
+    if (rule.premium && withheld) continue;
+    const offered = tierDays(rule, dates, firstDay, priorityEnds);
+    const days = await bookableEvenings(
+      scope,
+      choices,
+      version,
+      accepted,
+      rule,
+      rule.premium && context.unnamed
+        ? offered.flatMap((d) => {
+            const slots = d.slots.filter((slot) => slot !== 'evening');
+            return slots.length ? [{ ...d, slots }] : [];
+          })
+        : offered,
+      options,
+      terms,
+      context,
+    );
+    if (rule.premium && days.length === 0 && !today) continue;
     const charged = await choices.charge(scope, version, { accepted, tier: rule.tier });
     const added = await chargeOptions(scope, version, accepted, charged.lines, options);
     const whole = await stepWhole(scope, version, accepted, charged, added);
@@ -551,7 +716,7 @@ export async function chargeChoice(
   scope: BusinessScope,
   choices: QuoteChoices,
   stored: QuoteVersionView,
-  request: Pick<QuoteCheckoutRequest, 'declined' | 'tier' | 'day' | 'options'>,
+  request: Pick<QuoteCheckoutRequest, 'declined' | 'tier' | 'day' | 'slot' | 'options'>,
   context: { gift?: EconomicsGift | null; commitment?: EconomicsCommitment | null } = {},
 ) {
   const answers = await choices.lineAnswersOf(scope, stored);
@@ -572,6 +737,9 @@ export async function chargeChoice(
   )
     throw new ChoiceRefused('tier_unavailable');
   const tier = rule?.tier ?? null;
+  // Flex and Relax name no time of day: an evening is Pick a Day's or Priority's.
+  if (request.slot === 'evening' && tier !== null && tier !== 'pick_a_day' && !rule?.premium)
+    throw new ChoiceRefused('tier_unavailable');
   const work = await chargeFor(
     scope,
     choices,
@@ -579,6 +747,8 @@ export async function chargeChoice(
     accepted,
     tier,
     tier === 'pick_a_day' ? (request.day ?? null) : null,
+    // The evening costs its own fee, and is sold on Pick a Day and Priority only.
+    request.slot === 'evening' ? 'evening' : null,
   );
   const added = await chargeOptions(
     scope,
@@ -603,9 +773,18 @@ export const sameCharge = (a: readonly PricedLine[], b: readonly PricedLine[]): 
       line.vatRateBps === b[i]!.vatRateBps,
   );
 
+/** The same lines whatever their order, at the same price and rate: a fee or extra added later sits elsewhere in the list. */
+const sameLines = (a: readonly PricedLine[], b: readonly PricedLine[]): boolean => {
+  const key = (line: PricedLine) => `${line.category}|${line.kind}|${line.grossPence}|${line.vatRateBps}`;
+  const left = a.map(key).sort();
+  const right = b.map(key).sort();
+  return left.length === right.length && left.every((k, i) => k === right[i]);
+};
+
 /**
  * What a payment in progress is for, as the page lists it: the choice whose charge is the
- * checkout's own lines, read back from them, since the checkout keeps only its lines. The checkout
+ * checkout's own lines, read back from the breakdown it saved when it opened (`saved`), or for one opened before that, from
+ * its lines, since it kept only those. The checkout
  * started records the customer's answers and options on the version, so the lines kept are those
  * answered; each tier the quote offers is charged on them, Pick a Day on the day held, and the one
  * charging exactly those lines is it. Null when none does: the tiers have changed since.
@@ -614,48 +793,90 @@ export async function checkoutPriceOf(
   scope: BusinessScope,
   choices: QuoteChoices,
   stored: QuoteVersionView,
-  checkout: { lines: readonly PricedLine[]; day: string },
+  checkout: {
+    lines: readonly PricedLine[];
+    day: string;
+    slot?: DiarySlot;
+    /** The tier the checkout was opened at; absent on one opened before it was kept. */
+    tier?: FlexTier | null;
+    /** The breakdown the checkout agreed, kept as charged: shown as it is, never recomputed. */
+    saved?: SavedCheckoutPrice;
+  },
 ): Promise<QuoteCheckoutPrice | null> {
+  if (checkout.saved) {
+    const label = (await choices.tiersOf(scope, stored)).find(
+      (rule) => rule.tier === checkout.saved!.tier,
+    )?.label;
+    return { ...checkout.saved, label: label ?? null };
+  }
   const answers = await choices.lineAnswersOf(scope, stored);
   let picked: Awaited<ReturnType<typeof pickedFor>>;
   try {
     picked = await pickedFor(scope, stored, [...declinedIn(answers), ...declinedOptions(stored)], answers);
   } catch (error) {
-    if (error instanceof ChoiceRefused) return null;
+    if (error instanceof ChoiceRefused) return savedFeeOnly(checkout.lines, checkout.tier);
     throw error;
   }
   const { version, accepted } = picked;
-  for (const rule of [...(await choices.tiersOf(scope, version)), null]) {
-    const tier = rule?.tier ?? null;
-    let charged: ChargedChoice;
+  const rules = [...(await choices.tiersOf(scope, version)), null];
+  const chargeAt = async (tier: FlexTier | null): Promise<ChargedChoice | null> => {
     try {
-      charged = await chargeFor(
+      return await chargeFor(
         scope,
         choices,
         version,
         accepted,
         tier,
         tier === 'pick_a_day' ? checkout.day : null,
+        // The held part of the day: an evening carries its own fee line the checkout kept.
+        checkout.slot === 'evening' ? 'evening' : null,
       );
     } catch (error) {
-      if (error instanceof ChoiceRefused) continue;
+      if (error instanceof ChoiceRefused) return null;
       throw error;
     }
+  };
+  // The extras a checkout carries are named on its lines: they are not what tells one tier from another.
+  const work = (lines: readonly PricedLine[]) => lines.filter((line) => !line.option);
+  for (const rule of rules) {
+    const tier = rule?.tier ?? null;
+    if (checkout.tier !== undefined && tier !== checkout.tier) continue;
+    const charged = await chargeAt(tier);
+    if (!charged) continue;
     // The checkout charged the lines with the £50 step taken, or exact where the step was refused for
     // its gift or open payment, which this read does not have: either way it is that tier.
     const stepped = await stepWhole(scope, version, accepted, charged, { priced: [], lines: [] });
-    const exact = sameCharge(charged.lines, checkout.lines);
-    if (!exact && !sameCharge(stepped.lines, checkout.lines)) continue;
+    const exact = sameLines(work(charged.lines), work(checkout.lines));
+    // Where neither candidate charges the saved lines, no amount is recovered: the saved fee alone is shown.
+    if (!exact && !sameLines(work(stepped.lines), work(checkout.lines))) continue;
     return {
       tier,
       label: rule?.label ?? null,
       discountPence: charged.discountPence,
       ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
       ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
+      ...(charged.eveningPence ? { eveningPence: charged.eveningPence } : {}),
       ...(!exact && stepped.stepPence ? { stepPence: stepped.stepPence } : {}),
     };
   }
-  return null;
+  // No tier charges these lines: the fee the checkout kept is still what the customer paid, read from
+  // its own line, and the tier it was opened at is still the one it was.
+  return savedFeeOnly(checkout.lines, checkout.tier);
+}
+
+/** The evening fee a checkout kept, alone, for a readback no tier could be recovered for. */
+function savedFeeOnly(lines: readonly PricedLine[], tier?: FlexTier | null): QuoteCheckoutPrice | null {
+  const fee = lines.find(isEveningFeeLine);
+  return fee
+    ? {
+        tier: tier ?? null,
+        label: null,
+        discountPence: 0,
+        eveningPence: fee.grossPence,
+        // A checkout opened before its tier was kept: not Pick a day, only unread.
+        ...(tier === undefined ? { tierUnknown: true as const } : {}),
+      }
+    : null;
 }
 
 /**
@@ -724,6 +945,8 @@ export async function resolveChoice(
         flexible: null,
       };
     }
+    // Handy's price names no handyman, so a Priority evening (which needs one's named evening) is not sold on it.
+    if (request.slot === 'evening') throw new ChoiceRefused('tier_unavailable');
     // Any other day sent is one the customer was shown as theirs, which this booking would not promise.
     if (request.day || request.days) throw new ChoiceRefused('tier_unavailable');
     const reach = priorityPlaces(rules, dates, firstDay, nextWorkingDay, instant.windowEnds);
@@ -778,9 +1001,15 @@ export async function resolveChoice(
     } else {
       // The business picks: the route's days first, then any other day the window has, soonest first.
       const lastDay = addDays(firstDay, rule.windowDays - 1);
-      const rest = dates.filter(
-        (d) => d.day >= firstDay && d.day <= lastDay && !offered.some((o) => o.day === d.day),
-      );
+      const rest = dates
+        .map((d) => ({ ...d, slots: daytimeOnly(rule, d.slots) }))
+        .filter(
+          (d) =>
+            d.slots.length > 0 &&
+            d.day >= firstDay &&
+            d.day <= lastDay &&
+            !offered.some((o) => o.day === d.day),
+        );
       places = [...offered, ...rest.map((d) => ({ ...d, reason: null }))].map((o) => ({
         day: o.day,
         slot: partOf(o.slots, suggested.get(o.day)),
@@ -825,7 +1054,8 @@ export async function recordAnswers(
  * What the customer is told of the time of the visit they are booking. Only Pick a Day names a part
  * of the day, so only it promises one; Priority, Let us pick and the others name the day alone and
  * the time comes with the message that the handyman has set off. The paid arrival window is two hours
- * the customer picks inside the part they chose, so it is sold only with Pick a Day.
+ * the customer picks inside the part they chose, so it is sold only with Pick a Day, and never with an
+ * evening. An evening is told as its hours on every way that sells it (`visitArrivalWords`).
  * Refused as `window_unavailable` for a window without that, or a window without the extra.
  */
 export function arrivalTold(
@@ -835,8 +1065,12 @@ export function arrivalTold(
 ): ArrivalTold {
   // The options as named, not `ResolvedChoice.options`: that is empty once they are lines of the version.
   const bought = named.includes('arrival_window');
+  // An evening on Priority is a part of the day the customer picked, so it reads 6pm to 9pm, never
+  // "sometime today", whichever of several eligible evenings is booked.
+  const eveningOnly = choice.places.length > 0 && choice.places.every((place) => place.slot === 'evening');
   const picksPart =
-    (choice.tier === null || choice.tier === 'pick_a_day') && !choice.flexible && choice.places.length === 1;
+    !choice.flexible &&
+    (eveningOnly || ((choice.tier === null || choice.tier === 'pick_a_day') && choice.places.length === 1));
   if (!bought) {
     if (requested) throw new ChoiceRefused('window_unavailable');
     return picksPart ? { kind: 'part' } : { kind: 'day' };

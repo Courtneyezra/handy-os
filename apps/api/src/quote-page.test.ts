@@ -1766,7 +1766,7 @@ describe('book and pay in one step', () => {
       return [response.status, await response.json()];
     };
     expect(await send({ ...DEPOSIT, pricePence: 100 })).toEqual([422, { error: 'invalid' }]);
-    expect(await send({ ...DEPOSIT, slot: 'evening' })).toEqual([422, { error: 'invalid' }]);
+    expect(await send({ ...DEPOSIT, slot: 'evening' })).toEqual([409, { error: 'slot_unavailable' }]);
     expect(await send({ ...DEPOSIT, day: '7 Oct' })).toEqual([422, { error: 'invalid' }]);
     expect(await send('{not json')).toEqual([400, { error: 'invalid' }]);
     expect(await send(DEPOSIT, { 'content-type': 'text/plain' })).toEqual([

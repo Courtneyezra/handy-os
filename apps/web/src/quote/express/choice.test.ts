@@ -10,6 +10,7 @@ import {
   defaultChoice,
   noDayOnOffer,
   impliedStepPence,
+  payingChoice,
   priceRows,
   priceTierOf,
   tapDay,
@@ -18,12 +19,14 @@ import {
   validChoice,
   waysToBook,
   advisedChoice,
+  firstDaytimeDay,
   recommendedWayId,
   wayNote,
   wayOfChoice,
   type Tier,
   type VisitChoice,
 } from './choice';
+import { firstSlot } from '../format';
 import { EXPRESS_VIEW } from './fixtures';
 
 const TIERS = EXPRESS_VIEW.quote!.dateTiers;
@@ -84,6 +87,20 @@ describe('the visit chosen on arrival', () => {
     expect(defaultChoice([], DATES)).toEqual({ kind: 'day', day: '2026-10-12', slot: 'am' });
     expect(defaultChoice([], [])).toEqual({ kind: 'none' });
     expect(defaultChoice(without('flex', 'pick_a_day'), [])).toEqual({ kind: 'none' });
+  });
+});
+
+// Intent (approved plan for evening booking, piece 2): the evening costs extra, so it is never what
+// a tap or the arrival choice books where the day has a daytime part.
+describe('a day that offers an evening', () => {
+  it('books the daytime part on arrival and on a tap, and skips a day with only an evening', () => {
+    const eveningFirst = [
+      { day: '2026-10-12', slots: ['evening' as const] },
+      { day: '2026-10-13', slots: ['evening' as const, 'pm' as const] },
+    ];
+    expect(defaultChoice([], eveningFirst)).toEqual({ kind: 'day', day: '2026-10-13', slot: 'pm' });
+    expect(firstSlot(['evening', 'am'])).toBe('am');
+    expect(firstSlot(['evening'])).toBe('evening');
   });
 });
 
@@ -397,6 +414,13 @@ describe('the three ways to book', () => {
       kind: 'priority_48h',
     });
     expect(advisedChoice(urgent, TIERS, { priorityPence: null, flexible: null })).toBeNull();
+    // The evening costs extra, so a Priority day with only an evening is not opened on.
+    const eveningOnlyPriority = TIERS.map((tier) =>
+      tier.tier === 'priority'
+        ? { ...tier, days: tier.days.map((day) => ({ ...day, slots: ['evening' as const] })) }
+        : tier,
+    );
+    expect(advisedChoice(urgent, eveningOnlyPriority, null)).toBeNull();
     const cheap = { recommend: 'let_us_pick' as const };
     expect(advisedChoice(cheap, TIERS, null)).toEqual({ kind: 'relax' });
     expect(advisedChoice(cheap, TIERS, { priorityPence: null, flexible: null })).toBeNull();
@@ -471,5 +495,33 @@ describe('the three ways to book', () => {
     );
     // Today is booked the same day: there is nothing to move.
     expect(steps({ kind: 'today', day: '2026-10-06', slot: 'pm' })).toHaveLength(2);
+  });
+});
+
+// Intent (the evening plan): nothing that costs extra is taken by a generic tap, and Let us pick says
+// it is daytime where evenings are offered.
+describe('evenings and the generic taps', () => {
+  it('takes the first day that has a daytime part, never an evening-only one', () => {
+    const days = [
+      { day: '2026-10-07', slots: ['evening' as const] },
+      { day: '2026-10-08', slots: ['am' as const, 'evening' as const] },
+    ];
+    expect(firstDaytimeDay(days)?.day).toBe('2026-10-08');
+    expect(firstDaytimeDay([days[0]!])).toBeUndefined();
+  });
+
+  it('says Let us pick is daytime only where evenings are offered', () => {
+    expect(wayNote('relax', { windowDays: 7 }, undefined, true)).toBe('We pick a day within 7 days, daytime');
+    expect(wayNote('relax', { windowDays: 7 })).toBe('We pick a day within 7 days');
+  });
+});
+
+// A payment whose tier the API could not read back reports the original payment: no way to book is named.
+describe('the visit a payment in progress is read back as', () => {
+  const held = { day: '2026-10-07', slot: 'evening' as const };
+
+  it('names no way to book for a tier that was not read, and the way for one that was', () => {
+    expect(payingChoice(null, held, true)).toEqual({ kind: 'none' });
+    expect(payingChoice('priority', held)).toEqual({ kind: 'priority', ...held });
   });
 });

@@ -408,11 +408,24 @@ export async function extendInvoice(
     };
   }
 
-  const priced = pricedLinesOfQuote(input.lines);
+  const [paidCheckout] = await scope.tx
+    .select({ arrival: schema.checkouts.arrival })
+    .from(schema.checkouts)
+    .where(
+      and(
+        eq(schema.checkouts.businessId, scope.businessId),
+        eq(schema.checkouts.jobId, input.jobId),
+        eq(schema.checkouts.status, 'paid'),
+      ),
+    );
+  // A window a move into an evening ended stays in the quote's history but is not charged again.
+  const windowEnded = !!paidCheckout && paidCheckout.arrival?.kind !== 'window';
+  const quoted = pricedLinesOfQuote(input.lines);
+  const priced = windowEnded ? quoted.filter((line) => line.option !== 'arrival_window') : quoted;
   if (priced.length === 0) {
     throw new InvalidLinesError('accepted extra work needs lines to charge, each with its VAT rate');
   }
-  const quotedTotal = sumPence(priced.map((line) => line.grossPence));
+  const quotedTotal = sumPence(quoted.map((line) => line.grossPence));
   if (quotedTotal !== pence(input.totalPence, 'the accepted total')) {
     throw new MoneyRuleError('the accepted lines do not add up to the accepted total');
   }
@@ -605,6 +618,114 @@ export async function addLateDateChangeFee(
   });
 }
 
+/**
+ * A paid booking moved to an evening adds its fee to the job invoice, once; moved out of one, the fee
+ * comes off it. Answers what is owed back: the part of the fee already paid, which only a refund
+ * returns.
+ */
+export async function moveEveningOnInvoice(
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    changeId: string;
+    chargePence: number;
+    refundPence: number;
+    /** What has gone back of earlier evenings' fees: refunded, or with the payment provider to confirm. */
+    refundedPence?: number;
+    /** What has gone back of a paid window earlier: kept on its own line, never counted as an evening fee. */
+    windowRefundedPence?: number;
+    /** A paid two-hour window the move into an evening ends: its line comes off the invoice, and what was paid for it goes back. */
+    windowPence?: number;
+    by: Actor;
+  },
+  now: Date = new Date(),
+): Promise<{ refundDuePence: number; windowRefundPence: number }> {
+  const nothing = { refundDuePence: 0, windowRefundPence: 0 };
+  if (!input.chargePence && !input.refundPence && !input.windowPence) return nothing;
+  const [invoice] = await scope.tx
+    .select()
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        eq(invoices.jobId, input.jobId),
+        ne(invoices.status, 'void'),
+      ),
+    )
+    .for('update');
+  if (!invoice) throw new NotFoundError('invoice for job', input.jobId);
+  const key = `invoice.evening_move:${input.changeId}`;
+  const [seen] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, key)));
+  if (seen) return nothing;
+  const paid = await paidSoFar(scope, invoice.id);
+  const top = invoice.lines.reduce((a, b) => (b.vatRateBps > a.vatRateBps ? b : a), invoice.lines[0]!);
+  const noEvening = invoice.lines.filter(
+    (line) => line.category !== 'evening_fee' && line.category !== 'window_refund',
+  );
+  // Found by the option marker the line was sold with; the caller refuses a window it cannot find that way.
+  const named = noEvening.findIndex((line) => line.option === 'arrival_window');
+  const windowAt = input.windowPence ? named : -1;
+  const without = noEvening.filter((_, i) => i !== windowAt);
+  const eveningLine = (grossPence: number) => ({
+    category: 'evening_fee' as const,
+    kind: 'fee' as const,
+    grossPence: pence(grossPence, 'the evening fee'),
+    vatRate: top.vatRate,
+    vatRateBps: top.vatRateBps,
+  });
+  const base = lineTotals(without, await loadVatAccounting(scope)).grossPence;
+  // A refund is a ledger entry, so what the payments table says was paid never falls. The invoice
+  // therefore keeps a line for each fee given back, which leaves the balance owed what the customer
+  // has really paid short of the job: a later evening charges the fee again on top of it, and a
+  // second move out refunds only what was paid and not yet given back.
+  const windowGivenBack = input.windowRefundedPence ?? 0;
+  const givenBack = (input.refundedPence ?? 0) + windowGivenBack;
+  const refundDuePence = Math.max(0, paid - givenBack - base - input.chargePence);
+  // What the window ending returns comes first, up to its price; the rest of what is due is the evening's.
+  const windowRefundPence = Math.min(refundDuePence, input.windowPence ?? 0);
+  const windowKept = windowGivenBack + windowRefundPence;
+  const eveningKept = (input.refundedPence ?? 0) + refundDuePence - windowRefundPence;
+  const lines = [
+    ...without,
+    ...(windowKept ? [{ ...eveningLine(windowKept), category: 'window_refund' as const }] : []),
+    ...(eveningKept ? [eveningLine(eveningKept)] : []),
+    ...(input.chargePence ? [eveningLine(input.chargePence)] : []),
+  ];
+  const totals = lineTotals(lines, await loadVatAccounting(scope));
+  await scope.tx
+    .update(invoices)
+    .set({
+      lines,
+      totalGrossPence: totals.grossPence,
+      vatPence: totals.vatPence,
+      status: input.chargePence ? 'open' : invoice.status,
+      ...(input.chargePence
+        ? { balancePayUrl: null, balanceProvider: null, balanceProviderReference: null }
+        : {}),
+    })
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
+  await appendEvent(scope, {
+    type: 'invoice.extended',
+    actor: input.by,
+    subjectId: invoice.id,
+    payload: {
+      jobId: input.jobId,
+      totalGrossPence: totals.grossPence,
+      vatPence: totals.vatPence,
+      balancePence: totals.grossPence - paid,
+      cisInScope: invoice.cisInScope,
+    },
+    idempotencyKey: key,
+    occurredAt: now,
+    jobId: input.jobId,
+    partyId: invoice.customerPartyId,
+  });
+  return { refundDuePence, windowRefundPence };
+}
+
 /** The fees already added to a job, kept when a later extra-work quote changes its labour. */
 export async function invoiceFeePence(scope: BusinessScope, jobId: string): Promise<number> {
   const [invoice] = await scope.tx
@@ -614,4 +735,15 @@ export async function invoiceFeePence(scope: BusinessScope, jobId: string): Prom
       and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId), ne(invoices.status, 'void')),
     );
   return sumPence(invoice?.lines.filter((line) => line.kind === 'fee').map((line) => line.grossPence) ?? []);
+}
+
+/** What a job's invoice charges for a paid arrival window, 0 when it holds none. */
+export async function invoicedWindowPence(scope: BusinessScope, jobId: string): Promise<number> {
+  const [invoice] = await scope.tx
+    .select({ lines: invoices.lines })
+    .from(invoices)
+    .where(
+      and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId), ne(invoices.status, 'void')),
+    );
+  return invoice?.lines.find((line) => line.option === 'arrival_window')?.grossPence ?? 0;
 }

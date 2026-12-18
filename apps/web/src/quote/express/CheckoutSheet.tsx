@@ -42,6 +42,7 @@ import {
 } from './Choosing';
 import {
   longDay,
+  firstDaytimeDay,
   NO_DAY_WORDS,
   noDayOnOffer,
   shortDay,
@@ -235,6 +236,9 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   const checkoutOpen = Boolean(view.checkout) && !paying;
   const allPriority = onlyPriority(state, handyPrice);
   const awaitingPriority = allPriority && choice.kind === 'none';
+  // Priority on evenings alone has no tick until an evening is chosen: the sheet asks for that first.
+  const awaitingEvening =
+    awaitingPriority && !handyPrice && !firstDaytimeDay(tierNamed(state.tiers, 'priority')?.days ?? []);
   const priority = awaitingPriority && !view.checkout ? priorityAmounts(state) : null;
   const due = priority?.due ?? state.due;
   const full = state.paymentOption === 'pay_in_full';
@@ -266,7 +270,7 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   const stillMissing =
     blocked &&
     (blocked.reason === 'day'
-      ? state.blocker === 'day' && !awaitingPriority
+      ? state.blocker === 'day' && (!awaitingPriority || awaitingEvening)
       : blocked.reason === 'early_start'
         ? state.blocker === 'early_start' || awaitingPriority
         : blocked.reason === 'window'
@@ -533,7 +537,14 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
                 {longDay(swap)} is {pounds(lessPence)} less
               </button>
             )}
-            {hint('day', 'Pick a day to book.')}
+            {hint(
+              'day',
+              awaitingEvening
+                ? 'Choose an evening to book Priority.'
+                : awaitingPriority
+                  ? 'Choose Priority to book.'
+                  : 'Pick a day to book.',
+            )}
             {/* With only Priority free, the way to later dates is not left behind Change. */}
             {allPriority && laterToShow && !daysOpen && !view.checkout && (
               <SharedWindowNote

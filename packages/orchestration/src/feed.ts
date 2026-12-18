@@ -924,6 +924,8 @@ async function extrasOf(
   return lines.flatMap((line) => {
     const option = line.status === 'declined' ? null : serviceOptionOfLine(line);
     if (!option) return [];
+    // A move into an evening ended the paid window: the checkout is now told as a part of the day.
+    if (option === 'arrival_window' && told?.arrival && told.arrival.kind !== 'window') return [];
     return [{ option, label: option === 'arrival_window' && hours ? `${line.label}: ${hours}` : line.label }];
   });
 }

@@ -341,7 +341,8 @@ export async function weeks(
     let bookedHalves = 0;
     let workingHalves = 0;
     const days = week.map((day, index): HomeDay => {
-      const here = mine.filter((row) => row.days.includes(day));
+      // The home screen counts halves of the daytime: an evening is neither.
+      const here = mine.filter((row) => row.days.includes(day) && row.slot !== 'evening');
       const am = here.some((row) => row.slot !== 'pm');
       const pm = here.some((row) => row.slot !== 'am');
       const basis = capacity[index]?.basis ?? 'nothing';

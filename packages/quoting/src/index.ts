@@ -348,6 +348,10 @@ export {
 export {
   dateRouteChosenOf,
   dateRoutePayPence,
+  eveningChosenOf,
+  eveningMoveOf,
+  eveningFeeOf,
+  type EveningChosen,
   payAtRateCard,
   payAtTiers,
   giftPayOf,
@@ -367,6 +371,7 @@ export {
   isFastTrackLine,
   isFixedPriceCoverLine,
   isInstantFeeLine,
+  isEveningFeeLine,
   instantFeeLinesOf,
   type FastTrack,
   type InstantFastTrackPrice,
@@ -409,6 +414,7 @@ export {
   addServiceOptionLines,
   addServiceOptionLinesAfterBooking,
   recordDateRouteChoice,
+  recordEveningMove,
   type ServiceOptionsChoice,
   setQuoteFlexDays,
   renewQuoteFlexDays,
@@ -457,7 +463,7 @@ export {
 } from './choice-charge';
 export { flexibleSaleAllowed } from './flexible-sale';
 export { cueKeysOfVersion } from './cue-lines';
-export { priorityPlaces, priorityReachEnds, tierDays, type TierDaysRule } from './date-tiers';
+export { daytimeOnly, priorityPlaces, priorityReachEnds, tierDays, type TierDaysRule } from './date-tiers';
 export {
   DEFAULT_FLEX_CONFIG,
   DEFAULT_PRICE_CARD,
@@ -475,6 +481,10 @@ export {
   PriceCardSchema,
   loadPriceBandPercent,
   loadFastTrackConfig,
+  loadEveningFeePence,
+  loadEveningPriorityFeePence,
+  DEFAULT_EVENING_FEE_PENCE,
+  DEFAULT_EVENING_PRIORITY_FEE_PENCE,
   DEFAULT_FAST_TRACK_CONFIG,
   FastTrackConfigSchema,
   type FastTrackConfig,

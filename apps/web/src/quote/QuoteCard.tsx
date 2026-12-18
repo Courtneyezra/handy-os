@@ -57,9 +57,10 @@ import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
 import { keepOption, leftOut, visitLines } from './eitherOr';
 import { WindowNote } from './WindowNote';
-import { bookingLabel, clockLabel, coverLabel, pounds, SLOT_LABELS } from './format';
+import { bookingLabel, clockLabel, coverLabel, firstSlot, pounds, SLOT_LABELS } from './format';
 import { optionPriceWords } from './ServiceOptions';
 import { Protection } from './Protection';
+import type { DaysOnOffer } from './Sections';
 
 export { Protection };
 
@@ -137,6 +138,8 @@ export interface QuoteCardProps {
   calm?: boolean;
   /** The page's record of what the customer does. */
   track?: Track | undefined;
+  /** Told the days on offer once priced for the customer's choices, and null while they stand as the quote has them. */
+  onOffers?: ((offers: DaysOnOffer | null) => void) | undefined;
 }
 
 export function QuoteCard({
@@ -156,6 +159,7 @@ export function QuoteCard({
   onGiftChange,
   calm = false,
   track,
+  onOffers,
 }: QuoteCardProps) {
   const tiers = quote.dateTiers;
   // The tier the page opens on: the one most customers choose, else the first.
@@ -226,6 +230,20 @@ export function QuoteCard({
     retry: false,
   });
 
+  const pricedTiers = repriced ? choicePrice.data?.dateTiers : undefined;
+  const pricedDates = repriced ? choicePrice.data?.dates : undefined;
+  // A choice that could not be priced leaves no confirmed offer, which is not the quote as opened.
+  const unpriced = repriced && choicePrice.isError;
+  useEffect(() => {
+    onOffers?.(
+      pricedTiers || pricedDates
+        ? { tiers: pricedTiers ?? [], dates: pricedDates ?? [] }
+        : unpriced
+          ? { tiers: [], dates: [] }
+          : null,
+    );
+  }, [onOffers, pricedTiers, pricedDates, unpriced]);
+
   const chooser = tier?.chooser ?? 'exact_date';
   const availableTier = repriced
     ? choicePrice.data
@@ -237,10 +255,17 @@ export function QuoteCard({
   // from the choice, so the days offered stay while it is.
   const dayBand =
     tierId === 'pick_a_day' ? (availableTier?.days.find((d) => d.day === day)?.band ?? null) : null;
-  const banded = Boolean(client.price) && (dayBand?.pence ?? 0) > 0;
+  // An evening visit adds the fee the quote froze, so the API totals it for the day and slot picked.
+  const evening = Boolean(client.price) && slot === 'evening' && day !== null;
+  const banded = (Boolean(client.price) && (dayBand?.pence ?? 0) > 0) || evening;
   const dayPrice = useQuery({
-    queryKey: [...choiceKey, banded ? day : null],
-    queryFn: () => client.price!({ ...choiceRequest, ...(day ? { day } : {}) }),
+    queryKey: [...choiceKey, banded ? day : null, evening ? 'evening' : null],
+    queryFn: () =>
+      client.price!({
+        ...choiceRequest,
+        ...(day ? { day } : {}),
+        ...(evening ? { slot: 'evening' as const } : {}),
+      }),
     enabled: banded,
     retry: false,
   });
@@ -320,6 +345,7 @@ export function QuoteCard({
   const priority = tier?.premiumPence !== undefined;
   const premium = exact ? (tier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
   const routeBand = banded ? (dayPrice.data?.routeBandPence ?? dayBand?.pence ?? 0) : 0;
+  const eveningFee = evening ? (dayPrice.data?.eveningPence ?? 0) : 0;
 
   const pay = useMutation({
     mutationFn: (request: QuoteCheckoutRequest) => client.checkout(request),
@@ -381,7 +407,7 @@ export function QuoteCard({
     }
     if (date.slots.length === 1) {
       setDay(date.day);
-      setSlot(date.slots[0]!);
+      setSlot(firstSlot(date.slots));
       setPending(null);
     } else {
       setDay(null);
@@ -540,8 +566,15 @@ export function QuoteCard({
         <p className="text-xs mt-1 font-semibold text-amber-400">
           {tier.label} adds {pounds(premium)}
         </p>
-      ) : routeBand > 0 ? (
-        <p className="text-xs mt-1 font-semibold text-amber-400">Your day adds {pounds(routeBand)}</p>
+      ) : routeBand > 0 || eveningFee > 0 ? (
+        <p className="text-xs mt-1 font-semibold text-amber-400">
+          {eveningFee === 0
+            ? 'Your day adds'
+            : routeBand > 0
+              ? 'Your day and the evening add'
+              : 'The evening adds'}{' '}
+          {pounds(routeBand + eveningFee)}
+        </p>
       ) : null}
       <CoverBadge trust={view.trust} />
       <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
@@ -616,6 +649,9 @@ export function QuoteCard({
                           pricesExact={exact}
                           on={option.tier === tierId}
                           handymanName={name}
+                          daytimeOnly={
+                            quote.eveningFeePence !== undefined && option.chooser === 'business_picks'
+                          }
                           onChoose={() => choose(option.tier)}
                         />
                       ))}
@@ -945,12 +981,15 @@ function FlexTile({
   pricesExact,
   on,
   handymanName,
+  daytimeOnly = false,
   onChoose,
 }: {
   tier: Tier;
   pricesExact: boolean;
   on: boolean;
   handymanName: string | null;
+  /** Where the quote offers evenings, Let us pick is still a daytime visit. */
+  daytimeOnly?: boolean;
   onChoose: () => void;
 }) {
   const premium = tier.premiumPence !== undefined;
@@ -992,6 +1031,7 @@ function FlexTile({
       </div>
       <p className="text-[10.5px] leading-snug mt-1 text-slate-400">
         {tierHelp(tier, handymanName)}
+        {daytimeOnly ? ' A daytime visit.' : ''}
         {pricesExact ? ` ${pounds(tier.totalPence)} in all.` : ''}
       </p>
       {on && tier.chooser !== 'exact_date' && (
@@ -1065,7 +1105,13 @@ function DateGrid({
                     className={`py-2 text-center transition-all bg-white/10 text-white hover:bg-[#7DB00E] hover:text-slate-900 ${index === d.slots.length - 1 ? 'rounded-b-xl' : 'rounded-none'}`}
                   >
                     <div className="font-bold text-xs">
-                      {part === 'am' ? 'AM' : part === 'pm' ? 'PM' : 'All day'}
+                      {part === 'am'
+                        ? 'AM'
+                        : part === 'pm'
+                          ? 'PM'
+                          : part === 'evening'
+                            ? 'Evening'
+                            : 'All day'}
                     </div>
                     <div className="text-[9px] opacity-60">{SLOT_LABELS[part].hours}</div>
                   </button>
@@ -1105,6 +1151,8 @@ function DateGrid({
                   <div className="text-[9px] font-bold mt-0.5 text-slate-900">{SLOT_LABELS[slot].name}</div>
                 ) : isPriority && premiumPence ? (
                   <div className="text-[10px] mt-0.5 text-amber-400">+{pounds(premiumPence)}</div>
+                ) : !isSelected && d.slots.length > 0 && d.slots.every((part) => part === 'evening') ? (
+                  <div className="text-[10px] mt-0.5 font-semibold leading-tight text-amber-400">Evening</div>
                 ) : d.band?.label && !isSelected ? (
                   <div
                     className={`text-[10px] mt-0.5 font-semibold leading-tight ${d.band.pence > 0 ? 'text-amber-400' : 'text-[#a3d65f]'}`}

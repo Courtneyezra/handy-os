@@ -154,6 +154,8 @@ import {
   type LeadNudge,
   type DocumentSubcontractor,
   type MonthlyCisStatementDocument,
+  type FlexTier,
+  type SavedCheckoutPrice,
   type PostalAddress,
   type PricedLine,
   type RoomDraft,
@@ -3885,6 +3887,10 @@ export interface CheckoutTerms {
   depositMaterialsBps: number;
   depositLabourBps: number;
   payInFullDiscountBps: number;
+  /** The tier the checkout was opened at (null: none), kept so a reopened payment reads back its own price. */
+  tier?: FlexTier | null;
+  /** What the checkout agreed beyond its lines, as charged: a reopened payment shows exactly this. */
+  price?: SavedCheckoutPrice;
 }
 
 /**

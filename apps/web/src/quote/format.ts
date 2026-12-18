@@ -17,10 +17,18 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
 /** A calendar day as a customer reads it: "Wed 7 Oct". The day is a date, not a moment, so no zone moves it. */
 export const dayLabel = (day: string): string => DAY.format(new Date(`${day}T12:00:00Z`)).replace(',', '');
 
+/**
+ * The part of a day a tap books: a daytime one where the day has it, since the evening costs extra and
+ * is chosen on purpose.
+ */
+export const firstSlot = (slots: readonly DiarySlot[]): DiarySlot =>
+  slots.find((slot) => slot !== 'evening') ?? slots[0]!;
+
 export const SLOT_LABELS: Record<DiarySlot, { name: string; hours: string }> = {
   am: { name: 'Morning', hours: '9am to 1pm' },
   pm: { name: 'Afternoon', hours: '2pm to 6pm' },
   full_day: { name: 'All day', hours: 'from 9am' },
+  evening: { name: 'Evening', hours: '6pm to 9pm' },
 };
 
 /** A booking as words: "Wed 7 Oct, morning", or its first and last day when it takes several. */

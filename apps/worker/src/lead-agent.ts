@@ -78,6 +78,7 @@ import {
   transitionJobStage,
   noteBookableDates,
   noteLetHomeWork,
+  versionOffersEvenings,
 } from '@handy-os/desk';
 import {
   instantPageFlexible,
@@ -120,6 +121,7 @@ import {
 } from '@handy-os/quoting';
 import {
   diaryMinutes,
+  openDays,
   quoteDiary,
   loadJobBooking,
   capacityOverDays,
@@ -287,6 +289,7 @@ async function readQuote(
           ),
           now,
           own,
+          await versionOffersEvenings(scope, version),
         )
       : { dates: [] };
     // The quote sweep re-reads the diaries for this version and tells them once a day opens.
@@ -383,7 +386,8 @@ async function quotePageFacts(
       dateOptions: [...(priority ? (['priority'] as const) : []), ...(flexible ? (['relax'] as const) : [])],
       payInFullPercent,
       guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
-      ...(today ? { today: today.slots } : {}),
+      // Today's offer is daytime: an evening is booked from a day, never as today's Priority.
+      ...(today ? { today: today.slots.filter((slot) => slot !== 'evening') } : {}),
     };
   }
   // The tiers the page offers (apps/api's `tiersOnPage`): Priority only with a day in its reach.
@@ -479,9 +483,35 @@ async function proposeSlots(
       },
       now,
     );
-    return days
-      .filter((d) => d.offered && d.freeMinutes.am + d.freeMinutes.pm > 0)
-      .map((d) => ({ date: d.day, reason: null }));
+    // The evening is offered as the quote page offers it: on a quote that promises it, for work that
+    // fits the free evening.
+    const current = (await loadQuoteForJob(scope, jobId))?.current;
+    const evenings = current ? await versionOffersEvenings(scope, current) : false;
+    const minutes = current
+      ? await diaryMinutes(
+          scope,
+          longestPickMinutes(
+            current.lines.filter((line) => line.status !== 'declined'),
+            current.alternatives,
+          ),
+          [...current.lines, ...current.alternatives],
+        )
+      : 0;
+    return days.flatMap((d) => {
+      const daytime = d.offered && d.freeMinutes.am + d.freeMinutes.pm > 0;
+      const evening =
+        evenings && openDays([d], minutes, { evenings: true }).some((o) => o.slots.includes('evening'));
+      return daytime || evening
+        ? [
+            {
+              date: d.day,
+              reason: null,
+              ...(evening ? { evening: true as const } : {}),
+              ...(daytime ? {} : { daytime: false as const }),
+            },
+          ]
+        : [];
+    });
   });
 }
 

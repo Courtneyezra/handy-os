@@ -22,7 +22,14 @@ import {
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
 import { and, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
-import { dayFits, daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
+import {
+  dayFits,
+  daysNeeded,
+  freeIn,
+  MULTI_DAY_SLACK_DAYS,
+  workingDaysFrom,
+  type DayCapacity,
+} from './capacity';
 import { capacityOverDays, heldExtraVisits, takenMinutes } from './resolver';
 import {
   dayHalves,
@@ -42,7 +49,7 @@ const { bookings, events, tasks } = schema;
 /** UK slot start as an instant, including summer time. Slot starts never land in a DST gap. */
 export function bookedStart(day: string, slot: SlotType, window?: DayWindow): Date {
   const halves = dayHalves(window);
-  const period = halves[slot === 'pm' ? 'pm' : 'am'];
+  const period = slot === 'evening' ? null : halves[slot === 'pm' ? 'pm' : 'am'];
   const start = period?.start;
   const time =
     start === undefined
@@ -177,7 +184,7 @@ export function daysFor(
   const first = capacities[0];
   if (!first) return null;
   if (slot === 'full_day') return workingDaysFrom(capacities, minutes);
-  return first.freeMinutes[slot] >= minutes ? [first.day] : null;
+  return freeIn(first, slot) >= minutes ? [first.day] : null;
 }
 
 const holdEndsAt = (input: HoldRequest, now: Date): Date =>
@@ -248,7 +255,13 @@ export async function holdSlot(
     throw new TypeError(`${JSON.stringify(slot)} is not a part of a day`);
   if (!Number.isInteger(minutes) || minutes < 1) throw new RangeError('work takes a whole number of minutes');
   // A job of more than a half day is given whole days; a shorter one a morning or an afternoon.
-  if (minutes > SLOT_CAPACITY_MIN.am !== (slot === 'full_day')) throw new SlotUnavailableError(day, slot);
+  // The evening holds up to its own length; any other part follows the half day.
+  if (
+    slot === 'evening'
+      ? minutes > SLOT_CAPACITY_MIN.evening
+      : minutes > SLOT_CAPACITY_MIN.am !== (slot === 'full_day')
+  )
+    throw new SlotUnavailableError(day, slot);
 
   await lockDiary(scope, contractorPartyId);
   const live = await loadJobBooking(scope, jobId);
@@ -529,7 +542,7 @@ export async function bookingFits(
       booking.slot === 'full_day'
         ? // A morning grown into a full day can be short, and still needs both halves.
           dayFits(capacity, Math.max(booking.minutes, SLOT_CAPACITY_MIN.am + 1))
-        : capacity.freeMinutes[booking.slot] >= booking.minutes,
+        : freeIn(capacity, booking.slot) >= booking.minutes,
     )
   )
     return null;
@@ -830,7 +843,7 @@ export async function confirmBooking(
       if (capacity && OPEN_BASES.has(capacity.basis))
         return booking.slot === 'full_day'
           ? capacity.freeMinutes.am < SLOT_CAPACITY_MIN.am || capacity.freeMinutes.pm < SLOT_CAPACITY_MIN.pm
-          : capacity.freeMinutes[booking.slot] < booking.minutes;
+          : freeIn(capacity, booking.slot) < booking.minutes;
       const on = taken.get(day);
       if (!on) return false;
       return booking.slot === 'full_day'
@@ -950,13 +963,15 @@ export async function stretchedSlot(
     const end =
       slot === 'full_day'
         ? minuteOfDay(window?.endTime || SLOT_TIMES.full_day.end)
-        : (dayHalves(window)[slot]?.end ?? minuteOfDay(SLOT_TIMES[slot].end));
+        : slot === 'evening'
+          ? minuteOfDay(SLOT_TIMES.evening.end)
+          : (dayHalves(window)[slot]?.end ?? minuteOfDay(SLOT_TIMES[slot].end));
     return end - from;
   };
   if (visit.slot !== 'full_day') {
     const day = ahead[0]!;
     const capacity = on.get(day)!;
-    if (capacity.freeMinutes[visit.slot] >= minutes && clockLeft(day, visit.slot) >= added) return visit.slot;
+    if (freeIn(capacity, visit.slot) >= minutes && clockLeft(day, visit.slot) >= added) return visit.slot;
     if (visit.slot !== 'am') return null;
     const room = halfCapacity(capacity.window);
     const { am, pm } = capacity.freeMinutes;
@@ -1029,6 +1044,8 @@ export function diaryOverlap(
 ): boolean {
   const sharesADay = days.some((day) => otherDays.includes(day));
   if (!sharesADay) return false;
+  // The evening is its own part of the day: a full day of daytime does not take it.
+  if (slot === 'evening' || otherSlot === 'evening') return slot === otherSlot;
   return slot === 'full_day' || otherSlot === 'full_day' || slot === otherSlot;
 }
 
@@ -1074,7 +1091,12 @@ export async function recordImportedBooking(
     return {
       bookingId: null,
       created: false,
-      reason: input.slot === 'am' ? 'a morning cannot span days' : 'an afternoon cannot span days',
+      reason:
+        input.slot === 'am'
+          ? 'a morning cannot span days'
+          : input.slot === 'pm'
+            ? 'an afternoon cannot span days'
+            : 'an evening cannot span days',
     };
   }
   if (!Number.isInteger(input.minutes) || input.minutes < 1)

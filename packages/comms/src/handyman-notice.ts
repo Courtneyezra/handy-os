@@ -123,7 +123,7 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'long',
 });
-const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day' } as const;
+const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day', evening: 'evening' } as const;
 
 /** A booked day as he reads it: "Wednesday 14 October". The day is a date, not a moment, so no zone moves it. */
 export const dayWords = (day: string): string => DAY.format(new Date(`${day}T12:00:00Z`)).replace(',', '');
