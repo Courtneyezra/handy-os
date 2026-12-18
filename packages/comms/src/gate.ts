@@ -2506,9 +2506,17 @@ export async function deliveryReported(
   const delivery = await guardedDelivery(db, context, plan, deps.providers, deps.now ?? (() => new Date()));
   const whatsapp: SendAttempt = { channel: 'whatsapp', ok: false, code: report.code ?? null };
   const result = await withBusiness(db, context, async (scope) => {
-    // Before settle writes the failure against the job, as customer sign-off orders them.
-    if (plan.jobId && recorded.idempotencyKey?.startsWith(FINISHED_NOTICE_KEY))
+    // The turn, then the repair record, then the job's rows: the order receipt processing takes them in
+    // (noteReport locks the turn first), and the record stays ahead of any write against the job, as
+    // customer sign-off orders it.
+    if (plan.jobId && recorded.idempotencyKey?.startsWith(FINISHED_NOTICE_KEY)) {
+      await scope.tx
+        .select({ id: turns.id })
+        .from(turns)
+        .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, plan.turnId)))
+        .for('update');
       await repairRecordOf(scope, plan.jobId, 'update');
+    }
     const settled = await settle(
       scope,
       plan,

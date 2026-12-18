@@ -1023,6 +1023,19 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
   });
 
+  // Intent: the written door number stays with the street when "the" sits between them, so another door is another home.
+  // Catches: reading the word before the street name as the door, which is "the" and verifies 17 for 18.
+  it.each([
+    ['+447700900686', 'The fence is down at 18 The Old London Road'],
+    ['+447700900687', 'The fence is down at 18 The Old London Road, NG9 2AB'],
+  ])('is not placed at 17 Old London Road when the words give door 18 (%s)', async (phone, words) => {
+    await aLandlord(first, phone, '17 Old London Road, Beeston, NG9 2AB', 'Sam');
+
+    const said = await writesIn(phone, words, working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
   // Intent: a clear numbered street of three name words contradicts a saved home's postcode.
   // Catches: reading at most two name words, which ignores the street and trusts the postcode.
   it('is not placed at the home whose postcode is given with a three-word street that is none of theirs', async () => {

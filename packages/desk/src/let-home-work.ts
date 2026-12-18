@@ -88,10 +88,15 @@ function partsOf(home: LetHome): { street: string[]; numbers: string[] } {
   return { street, numbers };
 }
 
+/** A street's words without a leading "the", which a written address may leave out or add. */
+const withoutDeterminer = (street: readonly string[]): string[] =>
+  DETERMINERS.has(street[0]!) && street.length > 1 ? street.slice(1) : [...street];
+
 /** Whether the words name this home's street, at its door or with no door said. */
 function namesStreet(said: readonly string[], home: LetHome): boolean {
-  const { street, numbers } = partsOf(home);
-  if (!street.length) return false;
+  const { street: saved, numbers } = partsOf(home);
+  if (!saved.length) return false;
+  const street = withoutDeterminer(saved);
   // "The Green" is also a green fence: a name with no street word in it counts only with its number.
   const plain = STREET_TYPES.has(street.at(-1)!);
   const written = addressStreetsIn(said);
@@ -108,7 +113,8 @@ function namesStreet(said: readonly string[], home: LetHome): boolean {
       )
     )
       return false;
-    const before = said[at - 1] ?? '';
+    // The door is the number before the name, whether or not "the" is written between them.
+    const before = said[at - (DETERMINERS.has(said[at - 1] ?? '') ? 2 : 1)] ?? '';
     if (NUMBER.test(before)) return numbers.includes(before);
     return plain;
   });
@@ -283,7 +289,7 @@ function namesByPostcode(said: string, words: readonly string[], home: LetHome):
   const { street, numbers } = partsOf(home);
   if (!street.length) return true;
   // The whole written name is the street, so "South Park Road" is not "North Park Road".
-  const homeName = DETERMINERS.has(street[0]!) && street.length > 1 ? street.slice(1) : street;
+  const homeName = withoutDeterminer(street);
   const otherStreet = addressStreetsIn(words).some(
     (written) => written.length !== homeName.length || written.some((part, i) => part !== homeName[i]),
   );
@@ -291,7 +297,13 @@ function namesByPostcode(said: string, words: readonly string[], home: LetHome):
   if (!numbers.length) return true;
   return !words.some(
     (word, at) =>
-      NUMBER.test(word) && street.every((part, i) => words[at + 1 + i] === part) && !numbers.includes(word),
+      NUMBER.test(word) &&
+      [1, 2].some(
+        (skip) =>
+          (skip === 1 || DETERMINERS.has(words[at + 1] ?? '')) &&
+          homeName.every((part, i) => words[at + skip + i] === part),
+      ) &&
+      !numbers.includes(word),
   );
 }
 
