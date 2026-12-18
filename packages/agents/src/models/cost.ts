@@ -42,8 +42,10 @@ export interface ModelPrice {
 export const MODEL_PRICES_USD_PER_MTOK: readonly ModelPrice[] = [
   // The lineup of TECHNICAL-DECISIONS.md decision 6, at Anthropic's published rates (Oct 2026).
   // Haiku 5.5 is a tenth of Haiku 4.5's price for prompts up to 100K tokens, which every desk call is.
+  // Sonnet 5.5 and Opus 5.5 read their cache at 5% of input, not the 10% default (pricing page, read
+  // 18 Dec 2026), so their rows carry their own cacheRead. Haiku 5.5 reads at the default 10%.
   { family: 'haiku-5-5', match: /haiku-5[-.]5/i, input: 0.1, output: 0.5 },
-  { family: 'sonnet-5-5', match: /sonnet-5[-.]5/i, input: 2, output: 10 },
+  { family: 'sonnet-5-5', match: /sonnet-5[-.]5/i, input: 2, output: 10, cacheRead: 0.1 },
   { family: 'opus-5-5', match: /opus-5[-.]5/i, input: 4, output: 20, cacheRead: 0.2 },
   { family: 'haiku-4-5', match: /haiku/i, input: 1, output: 5 },
   // 0.4 (8 Sep 2026): the one dated model still called anywhere — /api/pricing/parse-job

@@ -333,8 +333,8 @@ describe('the gateway runs one round of the tool loop', () => {
       inputTokens: 21,
       cacheReadTokens: 400,
     });
-    // Priced as Sonnet 5.5, the model the gateway served: 21 in at $2, 400 cached at $0.20, 9 out at $10.
-    expect(out.record.costPence).toBeCloseTo(((21 * 2 + 400 * 0.2 + 9 * 10) / 1e6) * 0.78 * 100, 10);
+    // Priced as Sonnet 5.5, the model the gateway served: 21 in at $2, 400 cached at $0.10, 9 out at $10.
+    expect(out.record.costPence).toBeCloseTo(((21 * 2 + 400 * 0.1 + 9 * 10) / 1e6) * 0.78 * 100, 10);
   });
 
   it('parses the closing answer against the closing schema, and reads a misfit as an unusable answer', async () => {

@@ -90,16 +90,19 @@ describe('computeCostPence', () => {
 //   Gemini 3.6 Flash $0.75 / $3.75 per million "through December 31, 2026", then $1.50 / $7.50
 //     — carried over from T14 (7 Sep 2026), which read Google's paid-tier pricing page; not
 //     re-read here. RAISE THE TABLE AND THIS FIXTURE ON 1 JANUARY 2027.
+//
+// Read 18 Dec 2026, Anthropic's pricing page and the gateway's public model list alike: cache reads
+//   on the current lineup are Haiku 5.5 $0.01, Sonnet 5.5 $0.10 and Opus 5.5 $0.20 per million.
 // ---------------------------------------------------------------------------------------------
 
 /** model id actually called in this repo → its published USD-per-million rate. */
 const PUBLISHED_USD_PER_MTOK: ReadonlyArray<
-  readonly [string, { input: number; output: number; family: string }]
+  readonly [string, { input: number; output: number; family: string; cacheRead?: number }]
 > = [
   // The spine and the agents (server/llm.ts FAST_MODEL / SCOPER_MODEL / VERIFIER_MODEL).
-  ['claude-haiku-5-5', { input: 0.1, output: 0.5, family: 'haiku-5-5' }],
-  ['claude-sonnet-5-5', { input: 2, output: 10, family: 'sonnet-5-5' }],
-  ['claude-opus-5-5', { input: 4, output: 20, family: 'opus-5-5' }],
+  ['claude-haiku-5-5', { input: 0.1, output: 0.5, family: 'haiku-5-5', cacheRead: 0.01 }],
+  ['claude-sonnet-5-5', { input: 2, output: 10, family: 'sonnet-5-5', cacheRead: 0.1 }],
+  ['claude-opus-5-5', { input: 4, output: 20, family: 'opus-5-5', cacheRead: 0.2 }],
   ['claude-haiku-4-5', { input: 1, output: 5, family: 'haiku-4-5' }],
   ['claude-haiku-4-5-20251001', { input: 1, output: 5, family: 'haiku-4-5' }],
   ['claude-sonnet-5', { input: 2, output: 10, family: 'sonnet-5' }],
@@ -113,9 +116,9 @@ const PUBLISHED_USD_PER_MTOK: ReadonlyArray<
   // The media model a deploy may name instead (HANDY_MODEL_MEDIA), at the gateway's rate read 22 Oct 2026.
   ['gemini-3.1-pro-preview', { input: 2, output: 12, family: 'gemini-3.1-pro' }],
   // The gateway's spelling of the same models, which is how it reports the model that served a call.
-  ['anthropic/claude-haiku-5.5', { input: 0.1, output: 0.5, family: 'haiku-5-5' }],
-  ['anthropic/claude-sonnet-5.5-20261001', { input: 2, output: 10, family: 'sonnet-5-5' }],
-  ['anthropic/claude-opus-5.5', { input: 4, output: 20, family: 'opus-5-5' }],
+  ['anthropic/claude-haiku-5.5', { input: 0.1, output: 0.5, family: 'haiku-5-5', cacheRead: 0.01 }],
+  ['anthropic/claude-sonnet-5.5-20261001', { input: 2, output: 10, family: 'sonnet-5-5', cacheRead: 0.1 }],
+  ['anthropic/claude-opus-5.5', { input: 4, output: 20, family: 'opus-5-5', cacheRead: 0.2 }],
   ['anthropic/claude-haiku-4.5', { input: 1, output: 5, family: 'haiku-4-5' }],
   ['google/gemini-3.6-flash', { input: 0.75, output: 3.75, family: 'gemini-3.6-flash' }],
   ['google/gemini-3.1-pro-preview', { input: 2, output: 12, family: 'gemini-3.1-pro' }],
@@ -129,6 +132,16 @@ describe("the price table matches the provider's published rates (0.4)", () => {
     expect(price!.input).toBe(published.input);
     expect(price!.output).toBe(published.output);
   });
+
+  it.each(PUBLISHED_USD_PER_MTOK.filter(([, p]) => p.cacheRead !== undefined))(
+    '%s bills a million cached input tokens read at the published cache-read rate',
+    (model, published) => {
+      expect(computeCostUsd({ ...zero, cacheReadTokens: 1_000_000 }, model)).toBeCloseTo(
+        published.cacheRead!,
+        10,
+      );
+    },
+  );
 
   it('the cache multipliers are the published prompt-caching terms', () => {
     expect(CACHE_READ_MULTIPLIER).toBe(0.1);
