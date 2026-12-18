@@ -5,7 +5,7 @@
  */
 import { startBookAgain } from '@handy-os/comms';
 import { API_ROUTES, isUuid, partyActor, type ApiRoute } from '@handy-os/contracts';
-import { withBusiness, type Database } from '@handy-os/db';
+import { schema, withBusiness, type Database } from '@handy-os/db';
 import {
   can,
   DoorNotesNotTheirsError,
@@ -16,7 +16,10 @@ import {
 } from '@handy-os/identity';
 import type { ObjectStore } from '@handy-os/orchestration';
 import type { Env, Hono } from 'hono';
-import { myPortal, myPortalPhotos, portalHome, portalHomeIds } from './views/portal';
+import { and, eq } from 'drizzle-orm';
+import { bookAgainOfferOfJob, myPortal, myPortalPhotos, portalHome, portalHomeIds } from './views/portal';
+
+const { quoteLinks, quotes } = schema;
 
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -82,6 +85,26 @@ export function mountPortal<E extends Env & { Variables: { principal: Principal 
     if (view === 'not_found' || view === null) return answer(404, { error: 'not_found' });
     if (view === 'not_available') return answer(409, { error: 'not_available' });
     return answer(200, access.response.parse(view));
+  });
+
+  const offer = API_ROUTES.myPortalBookAgainOffer;
+  app.get(offer.path, async (c) => {
+    const principal = c.get('principal');
+    if (!allowed(principal, offer)) return answer(403, { error: 'forbidden' });
+    const token = c.req.param('token');
+    const found = await withBusiness(db, principal, async (scope) => {
+      const [link] = await scope.tx
+        .select({ jobId: quotes.jobId })
+        .from(quoteLinks)
+        .innerJoin(
+          quotes,
+          and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)),
+        )
+        .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quoteLinks.token, token)));
+      // A link that is not this account's job offers nothing, whoever holds it.
+      return link?.jobId ? bookAgainOfferOfJob(scope, principal.partyId, link.jobId) : null;
+    });
+    return answer(200, offer.response.parse({ offer: found }));
   });
 
   const again = API_ROUTES.myPortalBookAgain;

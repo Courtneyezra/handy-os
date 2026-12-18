@@ -5,7 +5,7 @@ import { LANDLORD_NOTICE_COPY } from './landlord-notice-templates';
 /**
  * What a numbered variable holds. A missing name, job or time reads as a neutral word ("there",
  * "your job", "shortly"); a missing link, handyman, visit day, arrival window, list of working
- * days or amount refuses the send,
+ * days, amount or approved words refuses the send,
  * because there is no honest stand-in for any of them.
  */
 export type TemplateVariableKind =
@@ -19,7 +19,9 @@ export type TemplateVariableKind =
   | 'days'
   | 'landlord'
   | 'address'
-  | 'amount';
+  | 'amount'
+  /** The business's own approved sentence, sent as written and never swapped for a stand-in. */
+  | 'words';
 
 export interface ApprovedTemplate {
   id: string;
@@ -599,7 +601,7 @@ export const PROPOSED_TEMPLATES: Readonly<
   [MAINTENANCE_REMINDER_TEMPLATE]: {
     body: "Hi {{1}}, {{2}} If you would like a hand, reply here. Reply STOP and we won't message you again.",
     category: 'marketing',
-    variables: { '1': 'name', '2': 'job' },
+    variables: { '1': 'name', '2': 'words' },
   },
   /**
    * The customer did not answer Ben's call, or a call they asked for could not be connected, for a

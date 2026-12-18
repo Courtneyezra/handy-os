@@ -1016,7 +1016,10 @@ function JobDone({
 }) {
   const photos = view.photos ?? [];
   const [thanks, setThanks] = useState<string | null>(null);
-  // The one-tap booking is Handy Home' to offer; until it has answered, the ordinary ask waits so only one shows.
+  // The one-tap booking is Handy Home's to offer, and only on the page the tailoring test shows (the
+  // server sends `portal` for it alone). The ordinary ask stays until the account confirms the tap, so
+  // there is always a way to ask and never both at once.
+  const tapPage = !!view.portal;
   const [tapOffered, setTapOffered] = useState<boolean | null>(null);
   const tell = useMutation({
     mutationFn: (request: QuoteConcernRequest) => client.concern(request),
@@ -1131,7 +1134,7 @@ function JobDone({
           {COULD_NOT_TELL}
         </p>
       )}
-      <BookAgainTap client={client} onOffered={setTapOffered} />
+      {tapPage && <BookAgainTap client={client} onOffered={setTapOffered} />}
       {view.bookAgainPath && tapOffered !== true && (
         <a href={view.bookAgainPath} className="hs-btn hs-btn-line hs-grow">
           Book again · ask for the same handyman

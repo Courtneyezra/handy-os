@@ -69,15 +69,26 @@ async function setReminders(
 const omitKey = <T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> =>
   Object.fromEntries(Object.entries(value).filter(([name]) => name !== key)) as Omit<T, K>;
 
+const remindersLock = (scope: BusinessScope) => sql`${`marketing.reminders:${scope.businessId}`}`;
+
+/**
+ * Hold the reminders as they now stand until this transaction ends: a send in flight takes it shared, so
+ * many go at once, and a decision (approve or pause) takes it exclusively and so waits for them, or
+ * has already committed and is seen.
+ */
+export async function holdRemindersSteady(scope: BusinessScope): Promise<void> {
+  await scope.tx.execute(
+    sql`select pg_advisory_xact_lock_shared(hashtextextended(${remindersLock(scope)}, 0))`,
+  );
+}
+
 export async function decideReminder(
   scope: BusinessScope,
   input: { key: string; decision: 'approve' | 'pause'; by: Actor; now: Date },
 ): Promise<'done' | 'not_found'> {
   // The setting is one row read whole and written whole: two decisions at once would each write from
   // the row they read and the second would undo the first, so they take turns.
-  await scope.tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`marketing.reminders:${scope.businessId}`}, 0))`,
-  );
+  await scope.tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${remindersLock(scope)}, 0))`);
   const current = await readReminders(scope);
   const found = current.reminders.find((r) => r.key === input.key);
   if (!found) return 'not_found';

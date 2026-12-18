@@ -139,6 +139,12 @@ export type PortalBookAgainRequest = z.infer<typeof PortalBookAgainRequest>;
 export const PortalBookedAgain = z.object({ jobId: id, created: z.boolean() });
 export type PortalBookedAgain = z.infer<typeof PortalBookedAgain>;
 
+/** What the quote page of one job offers the signed-in account: the tap, or nothing. */
+export const PortalBookAgainOffer = z.object({
+  offer: z.object({ jobId: id, handyman: z.string().nullable(), started: z.boolean() }).nullable(),
+});
+export type PortalBookAgainOffer = z.infer<typeof PortalBookAgainOffer>;
+
 /** The most characters a customer's own getting-in or parking note may hold. */
 export const QUOTE_ACCESS_NOTE_MAX = 500;
 
@@ -162,6 +168,11 @@ export const PORTAL_ROUTES = {
     anyOf: ['portal.use_own'],
     body: QuoteAccessRequest,
     response: PortalHome,
+  },
+  myPortalBookAgainOffer: {
+    path: '/v1/handy-home/portal/quotes/:token/book-again',
+    anyOf: ['portal.use_own'],
+    response: PortalBookAgainOffer,
   },
   myPortalBookAgain: {
     path: '/v1/handy-home/portal/jobs/:jobId/book-again',

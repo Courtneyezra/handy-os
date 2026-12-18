@@ -15,7 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClockProvider } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { QuoteApp, quoteTokenOf } from './QuoteApp';
@@ -1290,6 +1290,7 @@ describe('the customer’s quote', () => {
       visit: 'done',
       photos: [{ label: 'Finished work' }],
       booking: paid,
+      portal: { state: 'kept' },
       bookAgainPath: '/enquire/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
     });
     render(
@@ -1313,6 +1314,32 @@ describe('the customer’s quote', () => {
     ).not.toBeInTheDocument();
   });
 
+  // Intent: the review's finding that the standard half of the tailoring test keeps today's page: the
+  // server sends no `portal` there, and the page then never looks for the one-tap booking.
+  it('never looks up the one-tap booking on the page the standard half of the test sees', async () => {
+    const page = booked({
+      visit: 'done',
+      photos: [{ label: 'Finished work' }],
+      booking: {
+        days: ['2026-10-07'],
+        slot: 'am' as const,
+        paidPence: 6900,
+        balancePence: 0,
+        invoiceUrl: 'https://api.example.invalid/public/v1/invoices/token.pdf',
+        balancePayUrl: null,
+      },
+      bookAgainPath: '/enquire/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
+    });
+    const lookedUp = vi.fn(async () => null);
+    render(
+      <Holder>
+        <QuotePage client={{ ...answering(page), bookAgainOffer: lookedUp }} />
+      </Holder>,
+    );
+    expect(await screen.findByRole('link', { name: /Book again/ })).toBeInTheDocument();
+    expect(lookedUp).not.toHaveBeenCalled();
+  });
+
   it('keeps the ordinary ask while the account lookup is out, and takes it back when the tap is refused', async () => {
     const paid = {
       days: ['2026-10-07'],
@@ -1326,6 +1353,7 @@ describe('the customer’s quote', () => {
       visit: 'done',
       photos: [{ label: 'Finished work' }],
       booking: paid,
+      portal: { state: 'kept' },
       bookAgainPath: '/enquire/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
     });
     const jobId = '5b1f0c2e-4a6d-4e0b-9d7a-1c2b3a4d5e6f';

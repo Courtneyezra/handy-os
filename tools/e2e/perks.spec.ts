@@ -20,7 +20,7 @@ const repeatsOf = async (request: APIRequestContext, jobId: string) =>
 const jobs = async (request: APIRequestContext) =>
   (
     (await (await request.get('/__e2e/fixture')).json()) as {
-      cancel: Record<'againHome' | 'againLink', Job>;
+      cancel: Record<'againHome' | 'againLink' | 'againOther', Job>;
     }
   ).cancel;
 
@@ -108,6 +108,18 @@ test('books a finished job again from its own link only for the account that hol
   await page.goto(`/quote/${job.token}`);
   await expect(page.getByRole('link', { name: /Book again . ask for the same handyman/ })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Book this again' })).toHaveCount(0);
+
+  // Another homeowner's Handy Home session on this link offers no tap and starts nothing: the ordinary ask stays.
+  const other = (await jobs(request)).againOther;
+  const otherLink = await paidAndKept(page, request, other);
+  await page.context().clearCookies();
+  await page.goto(`/handy-home/${otherLink}`);
+  await expect(page.getByRole('heading', { level: 2, name: 'What your account gives you' })).toBeVisible();
+  await page.goto(`/quote/${job.token}`);
+  await expect(page.getByRole('link', { name: /Book again . ask for the same handyman/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Book this again' })).toHaveCount(0);
+  expect((await repeatsOf(request, job.jobId)).repeats).toBe(0);
+  await page.context().clearCookies();
 
   // The session that holds the job is offered the tap in its place, and only the tap.
   await page.goto(`/handy-home/${link}`);

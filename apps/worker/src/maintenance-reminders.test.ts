@@ -6,7 +6,7 @@
  */
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { MAINTENANCE_REMINDER_TEMPLATE, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -242,6 +242,59 @@ describe('the seasonal reminder clock', () => {
       });
       expect(result).toEqual({ sent: 0 });
       expect(heard()).toHaveLength(0);
+      // A reminder withdrawn on purpose is a refusal, not an undelivered message for Ben to chase.
+      expect(await t.admin("select id from exceptions where public_key like 'message_unsent:%'")).toEqual([]);
+    });
+  });
+
+  // Intent: the review's finding that only the founder's approved words may go, and that a withdrawn
+  // send keeps a later approval eligible without repeating one a provider took.
+  describe('words and retries after the send was prepared', () => {
+    const change = (scope: BusinessScope, words: string) =>
+      readReminders(scope).then(({ reminders }) =>
+        writeSetting(scope, {
+          key: 'marketing.reminders',
+          value: { reminders: reminders.map((r) => ({ ...r, words })) },
+          by: BY,
+          reason: 'test: the words changed',
+        }),
+      );
+
+    it('sends nothing when the approved words change after the send was prepared', async () => {
+      const list = await dueReminders(t.db, business, NOW);
+      const result = await sendDueReminders(t.db, business, NOW, list, {
+        gate: {
+          providers,
+          now: () => NOW,
+          assertCurrent: async (scope) => void (await change(scope, 'Some other words entirely.')),
+        },
+      });
+      expect(result).toEqual({ sent: 0 });
+      expect(heard()).toHaveLength(0);
+    });
+
+    it('sends the reminder once it is approved again after a pause withdrew it, and never twice', async () => {
+      const list = await dueReminders(t.db, business, NOW);
+      const withdrawn = await sendDueReminders(t.db, business, NOW, list, {
+        gate: {
+          providers,
+          now: () => NOW,
+          assertCurrent: async (scope) =>
+            void (await decideReminder(scope, {
+              key: 'autumn-draughts',
+              decision: 'pause',
+              by: BY,
+              now: NOW,
+            })),
+        },
+      });
+      expect(withdrawn).toEqual({ sent: 0 });
+      await withBusiness(t.db, business, (scope) =>
+        decideReminder(scope, { key: 'autumn-draughts', decision: 'approve', by: BY, now: NOW }),
+      );
+      expect(await run()).toEqual({ sent: 1 });
+      expect(await run()).toEqual({ sent: 0 });
+      expect(heard()).toHaveLength(1);
     });
   });
 

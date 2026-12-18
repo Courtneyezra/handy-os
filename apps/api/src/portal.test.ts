@@ -1230,6 +1230,26 @@ describe('booking again from the job’s own link', () => {
     ).toBe(404);
     expect(await repeats()).toHaveLength(0);
   });
+
+  it('reads the offer of the link’s own job for the matching account alone, and for no other link or session', async () => {
+    const { jobId, token, cookie } = await keptAndOpened();
+    await finish(jobId);
+    const offerPath = (link: string) => API_ROUTES.myPortalBookAgainOffer.path.replace(':token', link);
+    const read = async (link: string, cookieOf?: string) => {
+      const response = await app.request(
+        `${API}${offerPath(link)}`,
+        cookieOf ? { headers: { cookie: cookieOf } } : {},
+      );
+      return { status: response.status, body: response.status === 200 ? await response.json() : null };
+    };
+    expect(await read(token, cookie)).toEqual({
+      status: 200,
+      body: { offer: { jobId, handyman: expect.anything(), started: false } },
+    });
+    // No session, and a link no job of theirs sits behind, offer nothing.
+    expect((await read(token)).status).toBe(401);
+    expect(await read('x'.repeat(40), cookie)).toEqual({ status: 200, body: { offer: null } });
+  });
 });
 
 // Intent: the approved perks answer, seasonal reminders "only to people whose offers consent is

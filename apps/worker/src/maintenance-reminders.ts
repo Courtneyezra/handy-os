@@ -19,7 +19,7 @@ import {
 import { greetingFirstName, MAINTENANCE_REMINDER_TEMPLATE, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { hasMarketingConsent } from '@handy-os/identity';
-import { approvedReminders, nextSociable } from '@handy-os/quoting';
+import { approvedReminders, holdRemindersSteady, nextSociable } from '@handy-os/quoting';
 import { ukDay, ukParts } from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
 
@@ -105,9 +105,17 @@ export async function sendDueReminders(
           now: () => now,
           assertCurrent: async (scope) => {
             await deps.gate.assertCurrent?.(scope);
-            if (!(await currentReminder(scope, candidate, month, year, { forSend: false })))
+            const now = await currentReminder(scope, candidate, month, year, { forSend: false });
+            // Exactly what was prepared: the approved words and the ContentSid, never a changed copy.
+            if (
+              !now ||
+              now.body !== send.body ||
+              now.approved.id !== send.approved.id ||
+              JSON.stringify(now.approved.variables) !== JSON.stringify(send.approved.variables)
+            )
               throw Object.assign(new Error('the reminder is no longer authorised'), {
                 code: 'stale_desk_input',
+                withdrawn: true,
               });
           },
         },
@@ -119,6 +127,21 @@ export async function sendDueReminders(
     }
   }
   return { sent };
+}
+
+/**
+ * The send key of this person's reminder this year that has not been settled, or null once it has.
+ * An attempt withdrawn before any provider took it (the reminder paused, the account closed) is settled as
+ * a refusal and does not use the year up: a later approval tries again under the next key. Any other
+ * outcome, a send that may have been accepted included, stands and is never repeated.
+ */
+async function untriedKey(scope: BusinessScope, base: string): Promise<string | null> {
+  for (let attempt = 0; ; attempt += 1) {
+    const key = attempt ? `${base}:retry${attempt}` : base;
+    const prior = await sendResultOf(scope, key);
+    if (!prior) return key;
+    if (!(prior.outcome === 'refused' && prior.reason === 'superseded')) return null;
+  }
 }
 
 /**
@@ -134,10 +157,15 @@ async function currentReminder(
   year: string,
   options: { forSend: boolean },
 ) {
+  // At delivery the gate holds the contact, and the reminders are held still too, so a pause, a leave
+  // or a STOP either committed before this read or waits for the send to finish.
+  if (!options.forSend) await holdRemindersSteady(scope);
   const reminder = (await approvedReminders(scope)).find((r) => r.key === candidate.reminderKey);
   if (!reminder || reminder.month !== month) return null;
-  const key = reminderKey(reminder.key, year, candidate.partyId);
-  if (options.forSend && (await sendResultOf(scope, key))) return null;
+  const key = options.forSend
+    ? await untriedKey(scope, reminderKey(reminder.key, year, candidate.partyId))
+    : '';
+  if (key === null) return null;
   const [holder] = await scope.tx
     .select({ name: parties.displayName })
     .from(portalAccounts)
@@ -152,7 +180,8 @@ async function currentReminder(
         isNull(portalAccounts.leftAt),
         isNull(parties.erasedAt),
       ),
-    );
+    )
+    .for('share', { of: portalAccounts });
   if (!holder) return null;
   // Consent is asked for here whatever the business's setting: this reminder always needs it.
   if (!(await hasMarketingConsent(scope, candidate.partyId))) return null;
@@ -161,10 +190,13 @@ async function currentReminder(
     variables: { '1': greetingFirstName(holder.name) ?? '', '2': reminder.words },
   };
   const resolved = await resolveApprovedTemplate(scope, template, candidate.partyId);
-  if (!resolved) return null;
+  // Only the founder's approved words may go: a slot that came out otherwise is refused, not mended.
+  if (!resolved || resolved.template.variables['2'] !== reminder.words.trim().replace(/\s+/g, ' '))
+    return null;
   return {
     key,
     template,
+    approved: resolved.template,
     body: resolved.body ?? '',
     preparedThrough: await customerInputSequence(scope, candidate.partyId),
   };

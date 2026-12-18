@@ -9,9 +9,8 @@ import {
   API_ROUTES,
   DateChangeHold,
   ApiError,
-  MyPortalView,
+  PortalBookAgainOffer,
   PortalBookedAgain,
-  quotePagePath,
   QUOTE_PAGE_ROUTES,
   QuoteAddressPicked,
   QuoteAddressSuggestions,
@@ -243,16 +242,15 @@ export function createQuoteClient({
     // The Handy Home session cookie is scoped to the account's own routes, so these two go there, never
     // to the link's routes: a link holder who is not that account is refused by the account.
     bookAgainOffer: async () => {
-      let view: MyPortalView;
       try {
-        view = await asAccount(API_ROUTES.myPortal.path, MyPortalView);
+        const read = await asAccount(
+          API_ROUTES.myPortalBookAgainOffer.path.replace(':token', encodeURIComponent(token)),
+          PortalBookAgainOffer,
+        );
+        return read.offer;
       } catch {
         return null;
       }
-      const job = view.jobs.find((candidate) => candidate.quotePath === quotePagePath(token));
-      return job?.bookAgain
-        ? { jobId: job.jobId, handyman: job.bookAgain.handyman, started: job.bookAgain.started }
-        : null;
     },
     bookAgain: (jobId, body) =>
       asAccount(

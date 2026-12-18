@@ -189,6 +189,64 @@ export async function myPortalPhotos(
   return { photos };
 }
 
+/** The lead handyman's name on each of these jobs, the one a repeat's day is first offered to. */
+async function leadNamesOf(scope: BusinessScope, jobIds: readonly string[]): Promise<Map<string, string>> {
+  const leads = await scope.tx
+    .select({ jobId: schema.assignments.jobId, name: schema.parties.displayName })
+    .from(schema.assignments)
+    .innerJoin(
+      schema.parties,
+      and(
+        eq(schema.parties.businessId, schema.assignments.businessId),
+        eq(schema.parties.id, schema.assignments.contractorPartyId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.assignments.businessId, scope.businessId),
+        inArray(schema.assignments.jobId, [...jobIds]),
+        eq(schema.assignments.role, 'lead'),
+        isNull(schema.assignments.releasedAt),
+      ),
+    );
+  return new Map(leads.map((lead) => [lead.jobId, lead.name]));
+}
+
+/** The finished jobs of this customer that already have a repeat open. */
+async function openRepeatsOf(scope: BusinessScope, partyId: string): Promise<Set<string>> {
+  const rows = await scope.tx
+    .select({ from: sql<string>`${jobs.scope} ->> 'repeatJobId'` })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.customerPartyId, partyId),
+        notInArray(jobs.stage, ENDED),
+        sql`${jobs.scope} ? 'repeatJobId'`,
+      ),
+    );
+  return new Set(rows.map((row) => row.from));
+}
+
+/**
+ * What the quote page of one job offers this signed-in account: the tap, or nothing when the job is not
+ * the account's to book again. Reads that job alone, not the whole of Handy Home.
+ */
+export async function bookAgainOfferOfJob(
+  scope: BusinessScope,
+  partyId: string,
+  jobId: string,
+): Promise<{ jobId: string; handyman: string | null; started: boolean } | null> {
+  const source = (await bookAgainSources(scope, partyId, [jobId])).get(jobId);
+  if (!source) return null;
+  const lead = (await leadNamesOf(scope, [jobId])).get(jobId);
+  return {
+    jobId,
+    handyman: lead?.split(' ')[0] ?? null,
+    started: (await openRepeatsOf(scope, partyId)).has(jobId),
+  };
+}
+
 /**
  * What the Book again card says of a finished job: the same sources `startBookAgain` accepts, read for
  * every finished job at once, and the lead of each job being repeated, the one the day's hold starts from.
@@ -203,25 +261,7 @@ async function bookAgainOffers(
   const sources = await bookAgainSources(scope, partyId, doneJobIds);
   const out = new Map<string, NonNullable<PortalJob['bookAgain']>>();
   if (!sources.size) return out;
-  const leads = await scope.tx
-    .select({ jobId: schema.assignments.jobId, name: schema.parties.displayName })
-    .from(schema.assignments)
-    .innerJoin(
-      schema.parties,
-      and(
-        eq(schema.parties.businessId, schema.assignments.businessId),
-        eq(schema.parties.id, schema.assignments.contractorPartyId),
-      ),
-    )
-    .where(
-      and(
-        eq(schema.assignments.businessId, scope.businessId),
-        inArray(schema.assignments.jobId, [...sources.keys()]),
-        eq(schema.assignments.role, 'lead'),
-        isNull(schema.assignments.releasedAt),
-      ),
-    );
-  const leadName = new Map(leads.map((lead) => [lead.jobId, lead.name]));
+  const leadName = await leadNamesOf(scope, [...sources.keys()]);
   for (const [jobId, source] of sources)
     out.set(jobId, {
       propertyId: source.propertyId,
@@ -421,18 +461,7 @@ export async function myPortal(
   const homeById = new Map(homes.map((home) => [home.propertyId, home]));
 
   // Which finished jobs already have a repeat open: one read for every job.
-  const repeatRows = await scope.tx
-    .select({ from: sql<string>`${jobs.scope} ->> 'repeatJobId'` })
-    .from(jobs)
-    .where(
-      and(
-        eq(jobs.businessId, scope.businessId),
-        eq(jobs.customerPartyId, partyId),
-        notInArray(jobs.stage, ENDED),
-        sql`${jobs.scope} ? 'repeatJobId'`,
-      ),
-    );
-  const repeatOpen = new Set(repeatRows.map((row) => row.from));
+  const repeatOpen = await openRepeatsOf(scope, partyId);
 
   const againOf = await bookAgainOffers(scope, partyId, doneIds, repeatOpen, homeById);
   const list: PortalJob[] = [];

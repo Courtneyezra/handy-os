@@ -24,13 +24,13 @@ export interface CancelFixtures {
   handyman: string;
   /** Each a quote the customer books and pays on its page, for Ben to cancel one way or another. */
   quotes: Record<
-    'deposit' | 'inFull' | 'refused' | 'started' | 'kept' | 'againHome' | 'againLink',
+    'deposit' | 'inFull' | 'refused' | 'started' | 'kept' | 'againHome' | 'againLink' | 'againOther',
     { jobId: string; token: string }
   >;
 }
 
 /**
- * Four quotes led by one handyman. `inFull` is the tap and shelves with a longer tap, so paying it
+ * Quotes led by one handyman. `inFull` is the tap and shelves with a longer tap, so paying it
  * in full is over the £250 a refund on Ben's list may be without the founder.
  */
 export async function seedCancelFixtures(
@@ -97,6 +97,7 @@ export async function seedCancelFixtures(
   };
   const homeCustomer = await ownCustomer('Hettie Homeowner', '+447700900751');
   const linkCustomer = await ownCustomer('Lennox Linkowner', '+447700900752');
+  const otherCustomer = await ownCustomer('Oriel Otherowner', '+447700900753');
   return {
     handyman,
     quotes: {
@@ -109,6 +110,8 @@ export async function seedCancelFixtures(
       // The customer books these again (perks.spec.ts): one from Your homes, one from the job's own link.
       againHome: await quote('Mend the synthetic gate latch', undefined, homeCustomer),
       againLink: await quote('Paint the synthetic fence post', undefined, linkCustomer),
+      // A second account that opens the first one's link and is refused the tap.
+      againOther: await quote('Oil the synthetic shed door', undefined, otherCustomer),
     },
   };
 }

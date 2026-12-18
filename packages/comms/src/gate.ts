@@ -562,15 +562,16 @@ export async function sendMessage(
     );
   } catch (error) {
     if (guardRejected) {
-      if (
-        error instanceof Error &&
-        'code' in error &&
-        error.code === 'stale_desk_input' &&
-        decision.plan.inboundSequence !== undefined
-      )
-        decision.plan.superseded = await withBusiness(db, context, (scope) =>
-          hasNewerInbound(scope, decision.plan.conversationId, decision.plan.inboundSequence!),
-        );
+      if (error instanceof Error && 'code' in error && error.code === 'stale_desk_input') {
+        if (decision.plan.inboundSequence !== undefined)
+          decision.plan.superseded = await withBusiness(db, context, (scope) =>
+            hasNewerInbound(scope, decision.plan.conversationId, decision.plan.inboundSequence!),
+          );
+        // A guard that says the send was withdrawn on purpose (a paused reminder, a closed account)
+        // settles as a refusal with no card for Ben, as long as nothing was taken by a provider.
+        if ('withdrawn' in error && error.withdrawn === true && !completed.some((attempt) => attempt.ok))
+          decision.plan.superseded = true;
+      }
       const whatsapp = completed.find((attempt) => attempt.channel === 'whatsapp' && !attempt.ok);
       const result = await withBusiness(db, context, (scope) =>
         settle(
@@ -1654,7 +1655,6 @@ async function contactMayDeliver(
   channel: MessageChannel,
   assertCurrent?: GateDeps['assertCurrent'],
 ): Promise<boolean> {
-  await assertCurrent?.(scope);
   if (plan.bursts && channel === 'whatsapp') {
     const [turn] = await scope.tx
       .select({ status: turns.status, channel: turns.channel })
@@ -1682,6 +1682,9 @@ async function contactMayDeliver(
   )
     return false;
   await lockContact(scope, plan.partyId, plan.jobId);
+  // Read only once the contact is locked: a STOP, an erasure or an account closing waits on the lock the
+  // send holds through the provider's answer, and one already committed is seen here.
+  await assertCurrent?.(scope);
   if (plan.sender === 'contractor.message' && channel === 'sms') {
     const session = plan.jobId ? await maskedSessionForJob(scope, plan.jobId, now()) : null;
     if (
