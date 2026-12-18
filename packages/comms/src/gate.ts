@@ -74,6 +74,7 @@ import {
   VIDEO_REQUEST_JOB_TEMPLATE,
   POST_CALL_QUOTE_TEMPLATE,
   POST_CALL_GENERAL_TEMPLATE,
+  POST_CALL_BENS_ASK_TEMPLATE,
   PICKS_JOB_ALERT_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
@@ -723,6 +724,7 @@ async function decide(
         VIDEO_REQUEST_JOB_TEMPLATE,
         POST_CALL_QUOTE_TEMPLATE,
         POST_CALL_GENERAL_TEMPLATE,
+        POST_CALL_BENS_ASK_TEMPLATE,
       ].includes(message.template?.id ?? ''));
   const purpose = approved?.category === 'marketing' ? 'marketing' : entry.purpose;
   if (!(await approverMaySend(scope, entry, who, message.toPartyId, message.jobId)))

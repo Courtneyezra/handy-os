@@ -542,6 +542,8 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     recovery: CommunicationRecovery.optional(),
+    /** The time the customer asked on a call to be rung, in their words: a note, never booked (`call_fit_uncertain`). */
+    ringNote: z.string().min(1).max(120).optional(),
     /**
      * The desk's models are refusing every call for a reason no retry cures (reason
      * `desk_model_unavailable`): the HTTP status of the refusal (402 out of credit, 401 or 403 a bad

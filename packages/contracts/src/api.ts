@@ -1418,6 +1418,11 @@ export const BenCallFacts = z.strictObject({
   postcode: z.string().trim().max(12),
   job: z.string().trim().min(1).max(500),
   fit: z.enum(['clear', 'uncertain', 'not_fit']),
+  /**
+   * The time the customer asked on the call to be rung, in their own words ("after 5"). A note for
+   * whoever rings next: no message carries it and no call is booked from it.
+   */
+  ringAt: z.string().trim().min(1).max(120).optional(),
 });
 export type BenCallFacts = z.infer<typeof BenCallFacts>;
 export const BenCallsView = z.object({
