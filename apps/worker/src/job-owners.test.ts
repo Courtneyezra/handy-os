@@ -111,8 +111,9 @@ describe('the job owner sweep', () => {
       [seeded.second.businessId, job!.id],
     );
     // Move the job to a stage with another owner, so the sweep will write one.
-    const [{ stage }] = await t.admin<{ stage: string }>(`select stage from jobs where id = $1`, [job!.id]);
-    const next = (['scoping', 'quoted', 'booked'] as const).find(
+    const [current] = await t.admin<{ stage: string }>(`select stage from jobs where id = $1`, [job!.id]);
+    const stage = current!.stage;
+    const next = (['scoping', 'quoted', 'accepted', 'scheduled'] as const).find(
       (candidate) => candidate !== stage && jobOwner({ stage: candidate, openCardKinds: [] }) !== last!.owner,
     )!;
     await withBusiness(t.db, seeded.second, async (scope) => {
@@ -154,10 +155,10 @@ describe('the job owner sweep', () => {
     }
     expect(told).toEqual([]);
     expect(changed).toBe(0);
-    const [{ n }] = await t.admin<{ n: number }>(
+    const [counted] = await t.admin<{ n: number }>(
       `select count(*)::int as n from events where type = 'job.owner_set' and business_id = $1 and job_id = $2`,
       [seeded.second.businessId, job!.id],
     );
-    expect(n).toBe(last!.n + 1);
+    expect(counted!.n).toBe(last!.n + 1);
   });
 });

@@ -209,7 +209,7 @@ describe('a checkout on the queue', () => {
     // Before the lock lapses, nothing is due.
     await worker(at).runDue();
     expect(await checkoutStatus(checkoutId)).toBe('open');
-    expect(await payments.getPayment(reference)).toMatchObject({
+    expect(await payments.getPayment(reference!)).toMatchObject({
       status: 'pending',
       expiresAt: LOCKED_UNTIL,
     });
@@ -217,7 +217,7 @@ describe('a checkout on the queue', () => {
     at.now = LOCKED_UNTIL;
     expect(await worker(at).runDue()).toMatchObject({ retried: 0, dead: 0 });
     expect(await checkoutStatus(checkoutId)).toBe('expired');
-    expect(await payments.getPayment(reference)).toMatchObject({ status: 'cancelled' });
+    expect(await payments.getPayment(reference!)).toMatchObject({ status: 'cancelled' });
   });
 
   it('has its payment withdrawn when its quote version is superseded', async () => {
@@ -229,7 +229,7 @@ describe('a checkout on the queue', () => {
 
     expect(await worker(at).runDue()).toMatchObject({ retried: 0, dead: 0 });
     expect(await checkoutStatus(checkoutId)).toBe('superseded');
-    expect(await payments.getPayment(reference)).toMatchObject({ status: 'cancelled' });
+    expect(await payments.getPayment(reference!)).toMatchObject({ status: 'cancelled' });
     // Its clock, run later, finds nothing left to close.
     at.now = LOCKED_UNTIL;
     expect(await worker(at).runDue()).toMatchObject({ retried: 0, dead: 0 });
