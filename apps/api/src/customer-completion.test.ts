@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { deskJobMoney } from './job-money.js';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
@@ -898,12 +899,13 @@ it('pays the agreed labour on the statement of a job the customer disputed and t
   expect(await t.admin('select id from payouts where job_id = $1', [f.jobId])).toEqual([]);
   expect(await withBusiness(t.db, f.business, (scope) => liveAgreedPayOf(scope, f.jobId))).toEqual(agreed);
   expect(await act(f, { action: 'ask_handyman' })).toEqual({ status: 200, body: { outcome: 'asked' } });
-  expect((await f.publicPost('completion', { verdict: 'happy' })).status).toBe(200);
-  const page = QuotePageView.parse(await (await f.publicPost('completion', { verdict: 'happy' })).json());
-  const balanceRef = page.booking!.balancePayUrl!.split('/').at(-1)!;
-  f.payments.settlePayment(balanceRef, NOW);
-  expect((await f.webhook(balanceRef)).status).toBe(200);
-
+  // The request reached the handyman who holds the job, about the completion.
+  expect(
+    await t.admin(
+      "select payload->>'contractorPartyId' as to, payload->>'about' as about from queue.jobs where type = 'handyman.notify' and payload->>'kind' = 'complaint' and payload->>'jobId' = $1",
+      [f.jobId],
+    ),
+  ).toEqual([{ to: f.handyman, about: 'completion' }]);
   // His papers, as Ben holds them before any payout: a verified tax standing and the signed agreement.
   await withBusiness(t.db, f.business, async (scope) => {
     await setContractorTaxProfile(scope, {
@@ -923,6 +925,19 @@ it('pays the agreed labour on the statement of a job the customer disputed and t
       by: partyActor(f.handyman),
     });
   });
+  // While the completion is rejected no payout is signed off, even with his papers in order and the balance paid.
+  const refused = await f.post(API_ROUTES.signOffJob.path.replace(':jobId', f.jobId), {}, 'operator');
+  expect(refused.status).toBe(422);
+  expect(await withBusiness(t.db, f.business, (scope) => deskJobMoney(scope, f.jobId))).toMatchObject({
+    blockers: expect.arrayContaining(['completion_not_validated']),
+  });
+  expect(await t.admin('select id from payouts where job_id = $1', [f.jobId])).toEqual([]);
+  expect((await f.publicPost('completion', { verdict: 'happy' })).status).toBe(200);
+  const page = QuotePageView.parse(await (await f.publicPost('completion', { verdict: 'happy' })).json());
+  const balanceRef = page.booking!.balancePayUrl!.split('/').at(-1)!;
+  f.payments.settlePayment(balanceRef, NOW);
+  expect((await f.webhook(balanceRef)).status).toBe(200);
+
   const signed = await f.post(API_ROUTES.signOffJob.path.replace(':jobId', f.jobId), {}, 'operator');
   expect(signed.status).toBe(200);
   const [payout] = await t.admin<{ id: string; labour: number; contractor: string }>(

@@ -19,7 +19,7 @@ import {
   relayMaskedTurn,
   sendCallAlert,
   checkReady,
-  noticeWaitedOnPay,
+  noticeFailureOf,
   payNoticeAwaitsRecord,
   lineCheck,
   ringWaitingCall,
@@ -32,7 +32,7 @@ import {
   type PushProvider,
 } from '@handy-os/comms';
 import type { ModelClient } from '@handy-os/agents';
-import { HANDYMAN_NOTICE_REFUSAL, queueMaxAttempts, quotePagePath, systemActor } from '@handy-os/contracts';
+import { queueMaxAttempts, quotePagePath, systemActor } from '@handy-os/contracts';
 import { enqueueJob, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   CHECKOUT_CLOCK,
@@ -97,7 +97,6 @@ import { startApprovedReplyNudges } from './lead-agent';
 import { sendLandlordEmergencyNotice, sendLandlordReminder } from './landlord-reminder';
 import { sendQuoteFollowUp } from './quote-follow-up';
 import {
-  holdsMessageUnsent,
   raiseDeadRetryRecovery,
   raiseLateVisit,
   releaseForDraftRetry,
@@ -908,30 +907,28 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
         attempts: work.attempt,
         at,
       }),
-    // A notice of changed work that ran out of tries while its pay was not recorded stays the same notice: it
-    // is queued again, unchanged and under the same message key, for as long as Ben's card for it stands, so
-    // the gate sends it once with the amount once recorded. Ben closing the card ends it.
+    // A notice of changed work that ran out of tries waiting for its pay stays the same notice: it is queued
+    // again, unchanged and under the same message key, so the gate sends it once with the amount once
+    // recorded. Ben closing its card ends it.
     'handyman.notify': async (work, scope, at) => {
       const { kind, subjectId } = work.payload;
       if (kind !== 'work_changed' && kind !== 'extra_visit_booked') return;
       const key = `handyman.${kind}:${subjectId}`;
-      // Ben's card for it stands, or no card was raised yet and its tries ran out waiting for pay (or a worker lost
-      // its lease on each): the resumed try sends it with its amount once recorded, whether that landed before
-      // or after this callback, and raises the card when still unrecorded. A closed card, an unmatched older
-      // notice and a notice that failed for another reason are not resumed.
-      const held =
-        (await holdsMessageUnsent(scope, { key, refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved` })) ||
-        (await payNoticeAwaitsRecord(
-          scope,
-          {
-            jobId: work.payload.jobId,
-            contractorPartyId: work.payload.contractorPartyId,
-            subjectId,
-            idempotencyKey: key,
-          },
-          at,
-          noticeWaitedOnPay(work.lastError),
-        ));
+      // Its tries ran out waiting for pay, or a worker lost its lease on each: the resumed try sends it with
+      // its amount once recorded (before or after this callback) and holds it for Ben when still unrecorded.
+      // A closed card, an unmatched older notice, a notice of no accepted change and a notice that failed
+      // for another reason are not resumed.
+      const held = await payNoticeAwaitsRecord(
+        scope,
+        {
+          jobId: work.payload.jobId,
+          contractorPartyId: work.payload.contractorPartyId,
+          subjectId,
+          idempotencyKey: key,
+        },
+        at,
+        noticeFailureOf(work.lastError),
+      );
       if (!held) return;
       await enqueueJob(
         scope,

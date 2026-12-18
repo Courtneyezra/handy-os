@@ -13,7 +13,7 @@
  * WhatsApp alerts to handymen). The door plays them in full and holds every checkpoint to green
  * except the ones named in `WAITING`, each with whose build it waits on.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   notifyCustomerOfHandyman,
@@ -24,6 +24,7 @@ import {
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
+  partyActor,
   APPROVED_TEMPLATE_SETTING,
   BUSINESS_HEADER,
   EARLY_START_REQUEST,
@@ -78,6 +79,8 @@ import {
 import {
   alertUnclaimed,
   assignByOperator,
+  confirmJobFile,
+  prepareJobFile,
   bookUnpickedFlexible,
   barredUntil,
   choosePicksAlerts,
@@ -118,7 +121,15 @@ import {
   QUOTE_LINK_RETRY_DELAY_MS,
   tagJobWithOffer,
 } from '@handy-os/quoting';
-import { liveAgreedPayOf, payoutLines, pricedLinesOfQuote } from '@handy-os/money';
+import {
+  acceptContractorAgreement,
+  jobStatementFor,
+  liveAgreedPayOf,
+  payoutLines,
+  pricedLinesOfQuote,
+  setContractorTaxProfile,
+  setMoneySetting,
+} from '@handy-os/money';
 import { handymanWork } from './views/handyman';
 import { quoteForHandyman } from './views/quotes';
 import {
@@ -230,6 +241,13 @@ type PicksDoor = JourneyDoor & {
     tap: (as: string, step: 'on_my_way' | 'arrived') => Promise<Response>;
     /** Ben, at the desk. */
     desk: (key: ApiRouteKey, params: Record<string, string>, body: unknown) => Promise<Response>;
+    /** A handyman's own command on this job, as his job sheet sends it. */
+    command: (as: string, key: ApiRouteKey, body: unknown) => Promise<Response>;
+    /** The first name a handyman logs in as. */
+    nameOf: (partyId: string) => string;
+    photos: ReturnType<typeof memoryObjectStore>;
+    /** She pays the balance at the provider, and its webhook arrives. */
+    settleBalance: (reference: string) => Promise<string>;
     handymanId: (first: string) => string;
     /** A handyman's own diary, as their screen reads it. */
     ownDiary: (first: string) => Promise<HandymanAvailabilityView>;
@@ -822,6 +840,13 @@ function picksDoor(
       drop: async (as) => call('feedDrop', as, { postId: await postId() }, {}),
       tap: async (as, step) => call('jobProgress', as, { jobId }, { step }),
       desk: async (key, params, body) => call(key, 'operator', params, body),
+      command: async (as, key, body) => call(key, as, { jobId }, body),
+      nameOf: (partyId) => [...handymen].find(([, id]) => id === partyId)![0],
+      photos: store,
+      settleBalance: async (reference) => {
+        payments.settlePayment(reference, new Date());
+        return deliver(reference);
+      },
       handymanId: (first) => handymen.get(first)!,
       ownDiary: async (first) => {
         const answer = await call('handymanAvailability', first, { partyId: handymen.get(first)! });
@@ -1053,7 +1078,8 @@ describe('the offer’s gift under customer picks', () => {
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
     const door = picksDoor();
     await door.prepare(journey);
-    const { app, jobId, quotePath, publicPost, pay, runQueue } = door.probe();
+    const { app, jobId, quotePath, publicPost, pay, runQueue, command, nameOf, photos, settleBalance, desk } =
+      door.probe();
     await runQueue();
     await publicPost(quotePath('open'));
     const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
@@ -1223,12 +1249,12 @@ describe('the offer’s gift under customer picks', () => {
     await runQueue();
     const second = await scoped((scope) => liveAgreedPayOf(scope, jobId));
     expect(second).toMatchObject({ contractorPartyId: other, totalPence: 11_500 });
-    expect(
-      await t.admin(
-        `select contractor_party_id as contractor from agreed_pay where job_id = $1 order by revision`,
-        [jobId],
-      ),
-    ).toEqual([{ contractor: handyman }, { contractor: other }]);
+    // Each assignment counts its own revisions from 1, so the two rows have no order to read: two distinct rows.
+    const rows = await t.admin<{ contractor: string }>(
+      `select contractor_party_id as contractor from agreed_pay where job_id = $1`,
+      [jobId],
+    );
+    expect(rows.map((r) => r.contractor).sort()).toEqual([handyman, other!].sort());
     const seen = async (who: string) => {
       const work = await scoped((scope) => handymanWork(scope, who));
       const card = [...(work.booked ?? []), ...work.quoted, ...(work.verifying ?? [])].find(
@@ -1246,6 +1272,91 @@ describe('the offer’s gift under customer picks', () => {
     // The handyman who handed it back keeps no pay on his Work or Day, and his Feed shows the job's quote
     // figure (the labour alone, before the gift), never the next handyman's 11,500p.
     expect(await seen(handyman)).toEqual({ work: undefined, day: undefined, feed: agreed!.labourPence });
+
+    // The job goes on to the end with the second handyman alone: his pay, with the gift's in it, is what
+    // is signed off, paid out and put on his statement; the one who handed it back is owed nothing.
+    const successor = nameOf(other!);
+    for (const step of ['on_my_way', 'arrived'] as const)
+      expect((await command(successor, 'jobProgress', { step })).status).toBe(200);
+    const png = Uint8Array.from(
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    );
+    const tasks = await t.admin<{ id: string }>(`select id from tasks where job_id = $1`, [jobId]);
+    for (const task of tasks)
+      for (const kind of ['before', 'after'] as const) {
+        const input = {
+          jobId,
+          byPartyId: other!,
+          taskId: task.id,
+          kind,
+          contentType: 'image/png',
+          byteLength: png.length,
+          sha256: createHash('sha256').update(png).digest('hex'),
+        };
+        const upload = await prepareJobFile(t.db, business, input, photos);
+        if (!('durability' in upload))
+          expect(await photos.receive(upload.url.slice('/object-uploads/'.length), png, 'image/png')).toBe(
+            true,
+          );
+        await confirmJobFile(t.db, business, { ...input, documentId: upload.documentId }, photos);
+      }
+    expect((await command(successor, 'jobComplete', { nothingToReport: true })).status).toBe(200);
+    const verdict = await publicPost(quotePath('completion'), { verdict: 'happy' });
+    expect(verdict.status).toBe(200);
+    const balanceRef = QuotePageView.parse(await verdict.json())
+      .booking!.balancePayUrl!.split('/')
+      .at(-1)!;
+    expect(await settleBalance(balanceRef)).toBeTruthy();
+    await scoped(async (scope) => {
+      await setContractorTaxProfile(scope, {
+        partyId: other!,
+        legalName: 'Picks Successor',
+        address: { line1: '3 Test Street', town: 'Nottingham', postcode: 'NG5 2BB' },
+        cisStatus: 'registered_net',
+        utr: '1234567890',
+        cisVerificationReference: 'V0000000001',
+        cisVerifiedAt: new Date(),
+        by: BY,
+      });
+      await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', BY);
+      await acceptContractorAgreement(scope, {
+        partyId: other!,
+        acceptedAt: new Date(),
+        by: partyActor(other!),
+      });
+    });
+    const signed = await desk('signOffJob', { jobId }, {});
+    expect(signed.status).toBe(200);
+    // The gift's pay is in his labour (11,500p), less the scheme's 20% (9,200p to transfer); nothing is owed to the first handyman.
+    const payouts = await t.admin<{ id: string; contractor: string; labour: number; net: number }>(
+      `select id, contractor_party_id as contractor, labour_pence as labour, net_pence as net from payouts where job_id = $1`,
+      [jobId],
+    );
+    expect(payouts).toEqual([
+      expect.objectContaining({ contractor: other, labour: agreed!.totalPence, net: 9_200 }),
+    ]);
+    const statement = await scoped((scope) => jobStatementFor(scope, payouts[0]!.id));
+    expect(statement.labourPence).toBe(payouts[0]!.labour);
+    const transfer = await desk(
+      'recordManualPayout',
+      { jobId },
+      {
+        reference: 'PICKS-TRANSFER-1',
+        paidOn: new Date().toISOString().slice(0, 10),
+        amountPence: payouts[0]!.net,
+        verified: true,
+      },
+    );
+    expect(transfer.status).toBe(200);
+    expect(await t.admin('select status from payouts where id = $1', [payouts[0]!.id])).toEqual([
+      { status: 'paid' },
+    ]);
+    expect((await scoped((scope) => jobStatementFor(scope, payouts[0]!.id))).labourPence).toBe(
+      payouts[0]!.labour,
+    );
   }, 300_000);
 });
 
