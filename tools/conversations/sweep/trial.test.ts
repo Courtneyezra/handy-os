@@ -22,7 +22,7 @@ import {
   skillComparison,
 } from './trial-measures';
 import { parseTrial, REPLY_MODEL_RUNS } from './trial-spec';
-import { parseTrialArgs, sideEnv, trialMain, type RunScript } from './trial';
+import { parseTrialArgs, sideEnv, trialMain } from './trial';
 
 const dirs: string[] = [];
 const tmp = () => {
