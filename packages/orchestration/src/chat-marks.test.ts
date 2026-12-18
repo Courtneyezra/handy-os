@@ -74,11 +74,11 @@ describe('the draw', () => {
   it('takes thirty of the chats the desk wrote to, once, and not the one only staff wrote to', async () => {
     expect(await withBusiness(t.db, first, (scope) => drawChatMarks(scope, NOW))).toBe(30);
     expect(await withBusiness(t.db, first, (scope) => drawChatMarks(scope, NOW))).toBe(0);
-    const [{ n }] = await t.admin<{ n: number }>(
+    const [counted] = await t.admin<{ n: number }>(
       `select count(*)::int as n from desk_chat_marks where business_id=$1 and month='2026-10'`,
       [first.businessId],
     );
-    expect(n).toBe(30);
+    expect(counted?.n).toBe(30);
   });
 });
 

@@ -134,6 +134,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'call.recording.store': note,
     'call.summarise': note,
     'payout.weekly_run': note,
+    'desk_score.nightly': note,
     'measuring_agent.weekly': note,
     'growth.draft_lapse': note,
     'materials.import': note,
