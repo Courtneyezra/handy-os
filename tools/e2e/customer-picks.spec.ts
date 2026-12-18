@@ -92,7 +92,7 @@ test('the instant price booked on a day she picks from the strip', async ({ page
 });
 
 // The founder's ruling: Priority on the instant price is done within 48 hours with no day picked,
-// and the sheet asks for the early start before taking payment. Nothing is booked here, so the
+// and the sheet asks for no tick before taking payment. Nothing is booked here, so the
 // test after this one has the same quote to itself.
 test('the sheet offers Priority within 48 hours with its price and no day', async ({
   page,
@@ -110,14 +110,10 @@ test('the sheet offers Priority within 48 hours with its price and no day', asyn
   await expect(sheet.getByRole('region', { name: 'Your visit' })).toContainText('Within 48 hours');
   await sooner.scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01f-priority-row');
-  // A press before the tick moves to it and says what is missing.
-  await sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
-  await expect(sheet.getByText('Tick the box to book Priority.')).toBeVisible();
-  await expect(sheet.getByRole('checkbox')).toBeFocused();
-  await expect(sheet.getByRole('checkbox')).toBeInViewport();
-  await shot(page, info, 'picks-01g-priority-tick');
-  await sheet.getByRole('checkbox').check();
-  await expect(sheet.getByText('Tick the box to book Priority.')).toHaveCount(0);
+  // Intent: HAO-1285, nothing to tick: the same press pays.
+  await expect(sheet.getByRole('checkbox')).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ })).toBeEnabled();
+  await shot(page, info, 'picks-01g-priority-no-tick');
 });
 
 // A bug fixed: on a quote nobody holds whose urgent window held only Priority days, the yellow
@@ -209,14 +205,10 @@ test('today is sold at Priority’s price while a handyman can still come, and p
     'aria-pressed',
     'true',
   );
-  // Paying waits for the request to start early, as Priority's does.
+  // Paying asks for no tick, as Priority's does not.
   const pay = sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
-  await pay.tap();
-  await expect(sheet.getByText('Tick the box to book today.')).toBeVisible();
-  await expect(sheet.getByRole('checkbox')).toBeFocused();
+  await expect(sheet.getByRole('checkbox')).toHaveCount(0);
   await shot(page, info, 'picks-01i-today-review');
-  await sheet.getByRole('checkbox').check();
-  await expect(sheet.getByText('Tick the box to book today.')).toHaveCount(0);
   const booking = page.waitForResponse(
     (r) => r.url().endsWith('/picks/instant') && r.request().method() === 'POST',
   );
@@ -226,8 +218,8 @@ test('today is sold at Priority’s price while a handyman can still come, and p
     tier: 'priority',
     day: '2026-10-07',
     slot: 'pm',
-    startWithinCancellationPeriod: true,
   });
+  expect(answer.request().postDataJSON()).not.toHaveProperty('startWithinCancellationPeriod');
   expect(answer.status()).toBe(200);
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const booked = page.getByRole('dialog', { name: /^You’re booked/ });

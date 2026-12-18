@@ -87,10 +87,16 @@ import {
   type VisitChoice,
   type Way,
 } from './choice';
-import { FlexibleDetail } from './Choosing';
+import { FlexibleDetail, soonestPriority } from './Choosing';
 import { ExtrasBeforeBook, extrasOnCard, WaysToBook } from './Ways';
 import { CardFields } from './CardFields';
-import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from './CheckoutSheet';
+import {
+  CheckoutSheet,
+  onlyPriority,
+  priorityAmounts,
+  type BlockedPress,
+  type CardPath,
+} from './CheckoutSheet';
 import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
@@ -499,12 +505,27 @@ export function ExpressPage({
           tiers: state.availability.tiers.map((t) => (t.tier === 'priority' ? { ...t, days: [] } : t)),
         }
       : state.availability;
+  // Where Priority is the only visit free (Today is its own row, so it is no sole visit), Book takes it:
+  // the bar and the headline already show Priority's own amounts, named, before the press.
+  const soleVisit =
+    sheetSettings &&
+    state.choice.kind === 'none' &&
+    !view.checkout &&
+    !handyPrice?.today &&
+    onlyPriority(state, handyPrice)
+      ? soonestPriority(state, handyPrice)
+      : null;
+  const soleDue = soleVisit ? (priorityAmounts(state)?.due ?? null) : null;
+  // One condition for the bar's name and price and for what Book takes: Priority with its own amount ready.
+  const pricedSole = soleVisit && soleDue ? soleVisit : null;
+  const barState = pricedSole && soleDue ? { ...state, choice: pricedSole, due: soleDue } : state;
   // The three ways to book on the price card, where the business has them on. With fewer than two
   // the quote can book there is no choice to show, and the page is the one-Book page.
   const ways =
     view.express?.ways === 'three_ways' && !rangeOnly && !view.checkout && !noDays
       ? waysToBook({
-          choice,
+          // The card shows the way Book takes: a priced sole Priority visit stands chosen before the press.
+          choice: barState.choice,
           // The Pick a day way's tap is the page's arrival rule: a day already chosen only where the
           // test variant presets one, else no day, which the customer must pick.
           standard: variation.defaultDay === 'preset' ? state.standard : { kind: 'none' },
@@ -512,14 +533,14 @@ export function ExpressPage({
           tiers,
           priorityWithheld: Boolean(view.wayAdvice?.priorityWithheld),
           eveningPriorityFeePence: state.eveningPriorityFeePence,
-          duePence: due?.totalPence ?? null,
+          duePence: barState.due?.totalPence ?? null,
           offers: instantOn
             ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
             : null,
         })
       : [];
   const threeWays = ways.length > 0;
-  const chosenWay = wayOfChoice(choice);
+  const chosenWay = wayOfChoice(barState.choice);
   const relaxTier = tierNamed(quote.dateTiers, 'relax');
   const wayNotes: Record<Way['id'], string> = {
     relax: wayNote(
@@ -541,15 +562,6 @@ export function ExpressPage({
   /** What stands between a tap and paying, when something does. */
   const blockedBy = (): QuoteBookBlock => {
     if (noDays) return 'no_days';
-    // With only Priority free, what a customer who has chosen nothing is missing is its tick, except
-    // where its days are all evenings: there an evening is missing first, and the tick cannot yet show.
-    if (
-      sheetSettings &&
-      choice.kind === 'none' &&
-      onlyPriority(state, handyPrice) &&
-      (handyPrice || priorityDaytimeDay(state.tiers))
-    )
-      return 'early_start';
     return state.blocker ?? 'pricing';
   };
   /** A press in the sheet that could not pay: on the record, and handed back to the sheet to show. */
@@ -569,11 +581,11 @@ export function ExpressPage({
     track({ name: 'book_tapped' });
     if (sheetSettings) {
       if (noDays) return track({ name: 'book_blocked', reason: 'no_days' });
+      // The sole Priority visit the bar names is the one Book takes; the sheet opens on its price.
+      if (pricedSole) state.choose(pricedSole);
       return openSheet('book');
     }
-    // Priority on Handy's price, and today, take the early start request on the sheet, which paying
-    // waits for.
-    const toSheet = state.ready || ((priorityChosen || todayChosen) && state.blocker === 'early_start');
+    const toSheet = state.ready;
     if (noDays || !toSheet) track({ name: 'book_blocked', reason: blockedBy() });
     // With no day on offer there is nothing to choose: the bar's button is the message instead.
     if (noDays) return;
@@ -799,13 +811,7 @@ export function ExpressPage({
     (kind: WalletKind) => track({ name: 'wallet_shown', wallet: kind }),
     [track],
   );
-  const walletOnReview =
-    !sheetSettings &&
-    review &&
-    !addressNeeded &&
-    walletOffered &&
-    Boolean(walletKind) &&
-    !((priorityChosen || todayChosen) && !state.earlyStart);
+  const walletOnReview = !sheetSettings && review && !addressNeeded && walletOffered && Boolean(walletKind);
   useEffect(() => {
     if (walletOnReview && walletKind) countWallet(walletKind);
   }, [walletOnReview, walletKind, countWallet]);
@@ -998,7 +1004,7 @@ export function ExpressPage({
                             className="text-5xl font-black tabular-nums text-white"
                             data-testid="quote-total"
                           >
-                            {due ? pounds(due.totalPence) : '…'}
+                            {barState.due ? pounds(barState.due.totalPence) : '…'}
                           </div>
                         )}
                         {/* The insurer's cover, straight under the price. */}
@@ -1007,7 +1013,7 @@ export function ExpressPage({
                           <>
                             <WaysToBook
                               ways={ways}
-                              choice={choice}
+                              choice={barState.choice}
                               notes={wayNotes}
                               recommended={recommendedWayId(view.wayAdvice, ways)}
                               onPick={(way) =>
@@ -1218,7 +1224,8 @@ export function ExpressPage({
                 open={open}
                 onOpen={sheetSettings ? () => openSheet('change') : openPanel}
                 onClose={() => setOpen(false)}
-                state={state}
+                state={barState}
+                priorityBook={Boolean(pricedSole)}
                 client={client}
                 datesEmpty={view.dates.length === 0}
                 {...(view.window ? { searched: view.window } : {})}
@@ -1241,7 +1248,7 @@ export function ExpressPage({
                 problem={shownProblem}
                 dayText={noDays ? 'No dates yet' : null}
                 noDays={noDays ? { href: noDaysLink } : null}
-                wayName={threeWays ? WAY_NAMES[chosenWay] : null}
+                wayName={threeWays && ways.some((w) => w.id === chosenWay) ? WAY_NAMES[chosenWay] : null}
               />
             )}
             {sheet && sheetSettings && (

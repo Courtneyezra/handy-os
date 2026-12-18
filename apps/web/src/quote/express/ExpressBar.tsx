@@ -52,6 +52,8 @@ export interface ExpressBarProps {
    * Pressed in the grown bar with nothing chosen, the bar itself then answers the press.
    */
   onBook: () => void;
+  /** Book takes the one Priority visit, which `state` already carries with its amounts. */
+  priorityBook?: boolean;
   busy: boolean;
   toast: string | null;
   nudge: string | null;
@@ -108,15 +110,12 @@ export function ExpressBar(props: ExpressBarProps) {
       ? showLater
         ? 'Later dates'
         : 'Pick a day'
-      : state.blocker === 'early_start' &&
-          (state.choice.kind === 'priority' ||
-            state.choice.kind === 'priority_48h' ||
-            state.choice.kind === 'today')
-        ? 'Tick to confirm'
-        : `Book · ${today}`
-    : props.wayName
-      ? `Book ${props.wayName}`
-      : 'Book';
+      : `Book · ${today}`
+    : props.priorityBook
+      ? 'Book Priority'
+      : props.wayName
+        ? `Book ${props.wayName}`
+        : 'Book';
   return (
     <div className="ex-bar-layer">
       {open && <button type="button" className="ex-scrim" aria-label="Close" onClick={props.onClose} />}

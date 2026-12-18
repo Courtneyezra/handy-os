@@ -67,6 +67,7 @@ import {
   systemActor,
   type Actor,
   type DiarySlot,
+  type EarlyStartHow,
   type FeedPicksView,
   type JobStage,
   type PicksAlertKind,
@@ -1129,7 +1130,7 @@ export async function startInstantBooking(
     by: Actor;
     minutes?: number;
     holdMinutes?: number;
-    earlyStartRequest?: { version: number; wording: string };
+    earlyStartRequest?: { version: number; wording: string; how?: EarlyStartHow };
     priorityThrough?: string | null;
     /** The quote version and way sold, so the day's priced handyman is the one that version recorded. */
     quoteVersionId?: string;
