@@ -21,7 +21,7 @@ import {
   type ApiResponse,
   type QuoteCheckoutRequest,
 } from '@handy-os/contracts';
-import { setApprovedTemplates } from '@handy-os/comms';
+import { setApprovedTemplates, startBookAgain } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { decideReminder } from '@handy-os/quoting';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -1105,6 +1105,74 @@ describe('booking a finished job again from Handy Home', () => {
         seeded.first.businessId,
       ]),
     ).toHaveLength(0);
+  });
+});
+
+// Intent: the approved perks answer's one-tap booking is a homeowner's own job: the command itself, not
+// only the offer or enrolment, refuses a tenant's repair and a landlord's account.
+describe('what the book-again command refuses', () => {
+  const ask = (fromJobId: string) =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      startBookAgain(scope, {
+        partyId: seeded.first.parties.customer,
+        fromJobId,
+        now: NOW,
+      }),
+    );
+  const repeats = () =>
+    t.admin(`select id from jobs where business_id = $1 and scope ? 'repeatJobId'`, [
+      seeded.first.businessId,
+    ]);
+
+  it('refuses a finished, paid job that is a tenant’s repair, though the account and number are theirs', async () => {
+    const { jobId, cookie } = await keptAndOpened();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done', tenantPartyId: seeded.first.parties.operator })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: OFFICE,
+        subjectId: jobId,
+        payload: { from: 'accepted', to: 'done' },
+        idempotencyKey: `job.stage_changed:${jobId}:tenant-done`,
+        jobId,
+      });
+    });
+    expect((await myPage(cookie)).jobs.find((job) => job.jobId === jobId)?.bookAgain ?? null).toBeNull();
+    expect(await ask(jobId)).toEqual({ outcome: 'refused', reason: 'not_available' });
+    expect(await repeats()).toHaveLength(0);
+  });
+
+  it('refuses a landlord’s account, though the job is finished and paid', async () => {
+    const { jobId } = await keptAndOpened();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: OFFICE,
+        subjectId: jobId,
+        payload: { from: 'accepted', to: 'done' },
+        idempotencyKey: `job.stage_changed:${jobId}:landlord-done`,
+        jobId,
+      });
+    });
+    const value = await customerNumber();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addLandlord(scope, {
+        name: 'Pat Landlord',
+        phone: value,
+        kind: 'landlord',
+        by: OFFICE,
+        createdFrom: 'staff',
+      }),
+    );
+    expect(await ask(jobId)).toEqual({ outcome: 'refused', reason: 'not_available' });
+    expect(await repeats()).toHaveLength(0);
   });
 });
 
