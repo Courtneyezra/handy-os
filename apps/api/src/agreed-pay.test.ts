@@ -10,7 +10,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type ServiceOption } from '@handy-os/contracts';
 import { DEFAULT_PAY_TIERS } from '@handy-os/domain';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses, type SeededBusinesses } from '@handy-os/db/testing';
@@ -930,7 +930,7 @@ describe('a lead Ben places after the customer accepted more work on a paid job'
 });
 
 /** A booked add-on or an option chosen with a checkout: a service option line of the version, accepted. */
-const withOptionLine = async (versionId: string, option = 'photo_report') => {
+const withOptionLine = async (versionId: string, option: ServiceOption = 'photo_report') => {
   await client.exec(`SET session_replication_role = replica`);
   await client.exec(`drop table if exists option_line`);
   await client.exec(
@@ -1068,6 +1068,121 @@ describe('two options bought after booking on one version, with an older build b
   });
 });
 
+describe('accepted extra work on a paid job (HAO-1274: the paid checkout binds its options and band)', () => {
+  /** Extra work on the version, accepted before the payment is recorded; the lead then agrees to it by name. */
+  const extraOn = async (versionId: string) => {
+    const offered = await approveOrEditQuote(db, seeded.first, {
+      versionId,
+      byPartyId: joel(),
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          {
+            lineKey: 'extra-1',
+            add: { title: 'Board over the hole', category: 'general_fixing', minutes: 30 },
+          },
+        ],
+      },
+    });
+    await acceptOfferedQuote(db, seeded.first, {
+      versionId: offered.versionId,
+      byPartyId: seeded.first.parties.customer,
+    });
+    return offered.versionId;
+  };
+  const agreeExtra = async (jobId: string, extraId: string) => {
+    await first((scope) =>
+      reviseAgreedPay(scope, { jobId, quoteVersionId: extraId, causeId: extraId, by: BY, at: NOW }),
+    );
+    return first((scope) => liveAgreedPayOf(scope, jobId));
+  };
+
+  it('does not count an option an abandoned checkout added to the paid version, copied into the extra work', async () => {
+    const control = await unheldJob();
+    await take(control.jobId, joel());
+    const controlExtra = await extraOn(control.versionId);
+    await opened(await paidCheckout(control.jobId, control.versionId), control.jobId, control.versionId);
+    const expected = (await agreeExtra(control.jobId, controlExtra))!.totalPence;
+
+    const { jobId, versionId } = await unheldJob();
+    await withOptionLine(versionId);
+    await take(jobId, joel());
+    const extra = await extraOn(versionId);
+    await opened(await paidCheckout(jobId, versionId), jobId, versionId);
+    await opened(randomUUID(), jobId, versionId);
+    await optionsChosen(versionId, jobId);
+    expect((await agreeExtra(jobId, extra))!.totalPence).toBe(expected);
+    // The payment recorded after the lead's rows is caught up here, so later tests start from a settled business.
+    await first((scope) => backfillAgreedPay(scope, NOW));
+  });
+
+  it('keeps the checkout’s own route band when the extra work is agreed', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await take(jobId, joel());
+    const extra = await extraOn(versionId);
+    await paidCheckout(jobId, versionId, { band: { bandPence: 2_000, vatPence: 333 } });
+    expect(await agreeExtra(jobId, extra)).toMatchObject({ routeBandPence: 1_667 });
+    await first((scope) => backfillAgreedPay(scope, NOW));
+  });
+});
+
+describe('a purchase the new build takes after an older build took another on the same version', () => {
+  it('tells him each purchase’s own change, never the earlier one again', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await opened(await paidCheckout(jobId, versionId), jobId, versionId);
+    await take(jobId, joel());
+    const buy = (option: ServiceOption) =>
+      first((scope) =>
+        appendEvent(scope, {
+          type: 'quote.service_options_chosen',
+          actor: BY,
+          subjectId: versionId,
+          payload: { quoteId: randomUUID(), versionNo: 1, options: [option], optionsPence: 1_000 },
+          idempotencyKey: `quote.service_options_chosen:${versionId}:${option}`,
+          jobId,
+        }),
+      );
+    const bought = async (added: ServiceOption, all: ServiceOption[]) => {
+      await withOptionLine(versionId, added);
+      await client.exec(`SET session_replication_role = replica`);
+      await client.query(
+        `update quote_versions set pricing = jsonb_set(pricing, '{optionsAddedAfterBooking}', $2::jsonb) where id = $1`,
+        [versionId, JSON.stringify(all)],
+      );
+      await client.exec(`SET session_replication_role = origin`);
+    };
+    // The older build bought photo_report and wrote no row; the new build then buys alarm_check, live.
+    await bought('photo_report', ['photo_report']);
+    await buy('photo_report');
+    const afterOlder = await first((scope) => liveAgreedPayOf(scope, jobId));
+    expect(afterOlder!.totalPence).toBe(AGREED);
+    await bought('alarm_check', ['photo_report', 'alarm_check']);
+    await buy('alarm_check');
+    await first((scope) =>
+      reviseAgreedPay(scope, {
+        jobId,
+        quoteVersionId: versionId,
+        causeId: optionPurchaseCause(versionId, ['alarm_check']),
+        by: BY,
+        at: NOW,
+      }),
+    );
+    const changeOf = (option: string) =>
+      first((scope) =>
+        recordedPayChange(scope, {
+          jobId,
+          contractorPartyId: joel(),
+          subjectId: optionPurchaseCause(versionId, [option]),
+        }),
+      );
+    const final = (await first((scope) => liveAgreedPayOf(scope, jobId)))!.totalPence;
+    const [one, two] = [await changeOf('photo_report'), await changeOf('alarm_check')];
+    expect(one).toBeGreaterThan(0);
+    expect(two).toBeGreaterThan(0);
+    expect(one! + two!).toBe(final - AGREED);
+  });
+});
+
 describe('a band the record cannot prove', () => {
   const chosen = (versionId: string, jobId: string, key: string) =>
     first((scope) =>
@@ -1100,13 +1215,20 @@ describe('a band the record cannot prove', () => {
     );
   });
 
-  it('holds a checkout opened with no band at none, whatever a later choice put on the version', async () => {
+  it('proves no band for a checkout opened with none recorded when only a later choice is on the record', async () => {
     const { jobId, versionId } = await unheldJob();
     const checkoutId = await paidCheckout(jobId, versionId, { noOwnEvent: true });
     await opened(checkoutId, jobId, versionId);
     await chosen(versionId, jobId, `quote.date_route_chosen:${versionId}:later`);
     await take(jobId, joel());
+    // Only a later choice is on the record: the earlier one may have gone unrecorded, so none is proved
+    // and Ben is told, with the paid version's own standing choice (none) used.
     expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toMatchObject({ routeBandPence: 0 });
+    expect(
+      await rows<{ reason: string }>(`select reason from exceptions where job_id = $1 and kind = 'anomaly'`, [
+        jobId,
+      ]),
+    ).toEqual([{ reason: 'agreed_band_unproven' }]);
   });
 
   it('uses the version’s band and tells Ben when no event ever recorded one', async () => {
@@ -1182,12 +1304,12 @@ describe('an older acceptance after a newer row already stands (HAO-1274: recove
       byPartyId: seeded.first.parties.customer,
     });
     const newer = await first((scope) => liveAgreedPayOf(scope, jobId));
-    expect(newer).toMatchObject({ quoteVersionId: c.versionId, revision: 2 });
+    // The new build's write of C first writes B, which an older build accepted before it, in its own place.
+    expect(newer).toMatchObject({ quoteVersionId: c.versionId, revision: 3 });
     const changeOfB = () =>
       first((scope) =>
         recordedPayChange(scope, { jobId, contractorPartyId: joel(), subjectId: b.versionId }),
       );
-    expect(await changeOfB()).toBeNull();
     expect(await first((scope) => backfillAgreedPay(scope, NOW))).toEqual({ written: 0 });
     const recovered = await changeOfB();
     expect(recovered).toBeGreaterThan(0);

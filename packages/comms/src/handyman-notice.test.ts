@@ -20,6 +20,7 @@ import {
   payChangeWords,
 } from './handyman-notice';
 import { receiveMessage } from './inbound';
+import { resolveException } from '@handy-os/desk';
 
 const now = () => new Date('2026-10-08T12:00:00Z');
 
@@ -166,6 +167,38 @@ describe('notifyHandyman', () => {
     await holdHandymanNotice(t.db, seeded.first, noticeOf(other), 'pending', now);
     await notifyHandyman(t.db, seeded.first, noticeOf(other), { providers, now });
     expect(await open(other)).toHaveLength(1);
+  });
+
+  it('neither sends nor holds again a pay-held notice Ben has closed', async () => {
+    const { jobId, parties } = seeded.first;
+    const notice = {
+      jobId,
+      contractorPartyId: parties.contractor,
+      kind: 'work_changed' as const,
+      subjectId: randomUUID(),
+      idempotencyKey: '',
+    };
+    notice.idempotencyKey = `handyman.work_changed:${notice.subjectId}`;
+    await holdHandymanNotice(t.db, seeded.first, notice, 'pay_unresolved', now);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      resolveException(scope, {
+        key: `message_unsent:${notice.idempotencyKey}`,
+        resolution: 'cleared',
+        by: TEST,
+      }),
+    );
+    const before = providers.messaging.sent.length;
+    expect(await notifyHandyman(t.db, seeded.first, notice, { providers, now })).toEqual({
+      outcome: 'skipped',
+      reason: 'pay_handled',
+    });
+    expect(providers.messaging.sent).toHaveLength(before);
+    expect(
+      await t.admin(
+        `select 1 from exceptions where business_id = $1 and public_key = $2 and resolved_at is null`,
+        [seeded.first.businessId, `message_unsent:${notice.idempotencyKey}`],
+      ),
+    ).toEqual([]);
   });
 
   it('says how long he has from the business’s own offer clock, not a fixed thirty minutes', async () => {

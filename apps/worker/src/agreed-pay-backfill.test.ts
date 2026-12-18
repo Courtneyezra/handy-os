@@ -76,7 +76,7 @@ describe('a changed-work notice that ran out of tries before its pay change was 
     };
     const at = new Date('2026-12-02T09:00:00Z');
     const key = `handyman.work_changed:${payload.subjectId}`;
-    const run = (over: Partial<typeof payload> = {}, id = randomUUID()) =>
+    const run = (over: { kind?: 'job_change' } = {}, id = randomUUID()) =>
       withBusiness(t.db, seeded.first, (scope) =>
         dead(
           {
