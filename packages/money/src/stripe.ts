@@ -15,6 +15,14 @@ function amount(value: number): number {
   if (!pence(value, 'Stripe amount')) throw new RangeError('a payment must be positive');
   return value;
 }
+/** The fee Stripe kept, from the charge's balance transaction when it was expanded; an account in pounds only. */
+function feeOf(charge: Stripe.Charge | null): { feePence: number; feeAt: Date } | Record<string, never> {
+  const taken = charge && typeof charge.balance_transaction === 'object' ? charge.balance_transaction : null;
+  // The fee is dated by its balance transaction, so every path that reads it books it in the same period.
+  return taken && taken.currency === 'gbp' && Number.isSafeInteger(taken.fee)
+    ? { feePence: taken.fee, feeAt: new Date(taken.created * 1000) }
+    : {};
+}
 function payment(session: Stripe.Checkout.Session): ProviderPayment {
   if (session.currency !== 'gbp' || !session.amount_total) throw new Error('invalid Stripe payment');
   const intent = typeof session.payment_intent === 'object' ? session.payment_intent : null;
@@ -30,6 +38,7 @@ function payment(session: Stripe.Checkout.Session): ProviderPayment {
     amountPence: amount(session.amount_total),
     payUrl: session.url ?? '',
     succeededAt: session.payment_status === 'paid' && charge ? new Date(charge.created * 1000) : null,
+    ...feeOf(charge),
     expiresAt: new Date(session.expires_at * 1000),
   };
 }
@@ -80,6 +89,7 @@ function intentPayment(intent: Stripe.PaymentIntent, payUrl = ''): ProviderPayme
     amountPence: amount(intent.amount),
     payUrl,
     succeededAt: paid ? new Date((charge?.created ?? intent.created) * 1000) : null,
+    ...feeOf(charge),
     expiresAt: null,
   };
 }
@@ -105,7 +115,9 @@ export function createStripePaymentProvider(options: {
   };
   /** A wallet or saved-card payment this adapter created, with its charge. No other intent is ours. */
   const retrieveIntent = async (reference: string) => {
-    const intent = await stripe.paymentIntents.retrieve(reference, { expand: ['latest_charge'] });
+    const intent = await stripe.paymentIntents.retrieve(reference, {
+      expand: ['latest_charge.balance_transaction'],
+    });
     if (intent.metadata?.flow !== WALLET_FLOW && intent.metadata?.flow !== SAVED_CARD_FLOW)
       throw new Error('not a wallet or saved-card payment');
     assertBusiness(intent.metadata.businessId);
@@ -113,7 +125,7 @@ export function createStripePaymentProvider(options: {
   };
   const retrieve = async (reference: string) => {
     const session = await stripe.checkout.sessions.retrieve(reference, {
-      expand: ['payment_intent.latest_charge'],
+      expand: ['payment_intent.latest_charge.balance_transaction'],
     });
     assertBusiness(session.metadata?.businessId);
     return session;
@@ -466,6 +478,25 @@ export function createStripePaymentProvider(options: {
         throw error;
       }
     },
+    async chargeFee(reference) {
+      if (!isIntent(reference)) return null;
+      const intent = await stripe.paymentIntents.retrieve(reference, {
+        expand: ['latest_charge.balance_transaction'],
+      });
+      assertBusiness(intent.metadata?.businessId);
+      const charge = typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
+      // A hosted Checkout payment is recorded under its session or link, a wallet or saved-card one under its intent.
+      const own = intent.metadata?.flow === WALLET_FLOW || intent.metadata?.flow === SAVED_CARD_FLOW;
+      const [session] = own
+        ? []
+        : (await stripe.checkout.sessions.list({ payment_intent: reference, limit: 1 })).data;
+      const recordedAs = session
+        ? typeof session.payment_link === 'string'
+          ? session.payment_link
+          : (session.payment_link?.id ?? session.id)
+        : reference;
+      return { reference: recordedAs, ...feeOf(charge) };
+    },
     async cancelPayment(reference) {
       try {
         if (isIntent(reference)) {
@@ -564,6 +595,28 @@ export function createStripePaymentProvider(options: {
         } catch {
           return 'ignored';
         }
+      }
+      if (event.type === 'charge.updated') {
+        // Stripe sets a late-captured charge's balance transaction, and so its fee, with this event.
+        const charge = event.data.object;
+        const intent = typeof charge.payment_intent === 'string' ? charge.payment_intent : null;
+        if (
+          !intent ||
+          !charge.balance_transaction ||
+          charge.status !== 'succeeded' ||
+          charge.currency !== 'gbp' ||
+          !charge.amount ||
+          !charge.metadata?.businessId
+        )
+          return 'ignored';
+        return {
+          id: event.id,
+          type: 'payment.fee_ready',
+          reference: intent,
+          amountPence: amount(charge.amount),
+          businessId: charge.metadata.businessId,
+          occurredAt: new Date(event.created * 1000),
+        };
       }
       if (
         event.type === 'payment_intent.succeeded' ||
