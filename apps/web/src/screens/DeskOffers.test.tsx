@@ -166,6 +166,33 @@ describe('the Offers page', () => {
     ]);
   });
 
+  it('pauses an approved reminder on the founder’s press', async () => {
+    const approved: DeskRemindersView = {
+      reminders: [
+        {
+          key: 'autumn-draughts',
+          name: 'Autumn draughts',
+          month: 10,
+          words: 'Autumn is a good time to check doors and windows for draughts.',
+          status: 'approved',
+          approvedAt: '2026-12-08T09:00:00.000Z',
+        },
+      ],
+      templateConfigured: true,
+    };
+    const path = '/v1/desk/reminders/autumn-draughts';
+    const paused: DeskRemindersView = {
+      reminders: [{ ...approved.reminders[0]!, status: 'paused' }],
+      templateConfigured: true,
+    };
+    const { calls } = at('owner', { ...answer('deskReminders', approved), [`POST ${path}`]: paused });
+    const card = await screen.findByRole('listitem', { name: 'Autumn draughts' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Pause' }));
+    expect(calls.filter((call) => call.method === 'POST' && call.path === path)).toEqual([
+      expect.objectContaining({ body: { decision: 'pause' } }),
+    ]);
+  });
+
   // Intent: a reminder is the founder's yes alone; Ben reads them and presses nothing.
   it('shows the reminders to the office without an approve button', async () => {
     at('operator', {
