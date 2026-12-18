@@ -1062,6 +1062,18 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
   });
 
+  // Intent: a clause boundary keeps an unrelated place out of the street's name, so the named home is still recognised.
+  // Catches: reading "work, and Sample Close" as one street, which rejects the saved Sample Close as a suffix.
+  it('is placed at Sample Close when the words say where they are, then a clause naming it', async () => {
+    const phone = '+447700900650';
+    const landlord = await aLandlord(first, phone, '238 Sample Close, Beeston, NG9 2AB', 'Sam');
+    const [home] = await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId));
+
+    const said = await writesIn(phone, "I'm at work, and Sample Close needs a new fence", working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: home!.propertyId })]);
+  });
+
   // Intent: a clear numbered street of three name words contradicts a saved home's postcode.
   // Catches: reading at most two name words, which ignores the street and trusts the postcode.
   it('is not placed at the home whose postcode is given with a three-word street that is none of theirs', async () => {

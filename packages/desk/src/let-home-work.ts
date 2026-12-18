@@ -56,13 +56,22 @@ const DETERMINERS: ReadonlySet<string> = new Set(['a', 'an', 'the', 'my', 'our',
 const ELSEWHERE =
   /\b(?:(?:my|our) (?:own\b|house\b|home\b)|where (?:i|we) live|(?:i|we) live\b|at mine\b|(?:my|our) (?:mum|mom|dad|parents|sister|brother|son|daughter|friend|neighbour)s?\b)/;
 
-const wordsOf = (text: string): string[] =>
-  text
+/** The words said, with the places a comma, full stop or similar ends a clause ('breaks' holds the index of each word it follows). */
+type Words = string[] & { breaks?: Set<number> };
+
+const wordsOf = (text: string): Words => {
+  const words: Words = [];
+  const breaks = new Set<number>();
+  for (const [, word, gap] of text
     .toLowerCase()
     .replace(/['’]/g, '')
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean)
-    .map((word) => SHORT_FORMS[word] ?? word);
+    .matchAll(/([a-z0-9]+)([^a-z0-9]*)/g)) {
+    if (/[,;.:!?()\n]/.test(gap!)) breaks.add(words.length);
+    words.push(SHORT_FORMS[word!] ?? word!);
+  }
+  words.breaks = breaks;
+  return words;
+};
 
 export interface LetHome {
   propertyId: string;
@@ -269,6 +278,9 @@ function addressStreetsIn(words: readonly string[]): string[][] {
     for (const length of [1, 2, 3, 4]) {
       if (!cued(words[at - length - 1])) continue;
       const name = words.slice(at - length, at);
+      // A clause boundary inside the span ends one place and starts another ("I am at work, and Sample Close ...").
+      const breaks = (words as Words).breaks;
+      if (breaks && [...breaks].some((i) => i >= at - length && i < at)) return [];
       while (name.length > 1 && LEAD_IN.has(name[0]!)) name.shift();
       // "17 The Old London Road" is a numbered street; "at the front drive" is a part of the job.
       if (name.length > 1 && DETERMINERS.has(name[0]!) && NUMBER.test(words[at - length - 1]!)) name.shift();
