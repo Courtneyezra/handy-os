@@ -85,8 +85,6 @@ import {
   barredUntil,
   choosePicksAlerts,
   closeInstantCheckout,
-  PicksRefusal,
-  claimJob,
   dropClaim,
   feedMine,
   lapseGap,
@@ -1078,8 +1076,21 @@ describe('the offer’s gift under customer picks', () => {
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
     const door = picksDoor();
     await door.prepare(journey);
-    const { app, jobId, quotePath, publicPost, pay, runQueue, command, nameOf, photos, settleBalance, desk } =
-      door.probe();
+    const {
+      app,
+      jobId,
+      quotePath,
+      publicPost,
+      pay,
+      runQueue,
+      command,
+      nameOf,
+      photos,
+      settleBalance,
+      desk,
+      claim,
+      drop,
+    } = door.probe();
     await runQueue();
     await publicPost(quotePath('open'));
     const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
@@ -1224,7 +1235,7 @@ describe('the offer’s gift under customer picks', () => {
       [jobId],
     );
     expect(hold).toBeTruthy();
-    await scoped((scope) => dropClaim(scope, { jobId, contractorPartyId: handyman }, new Date()));
+    expect((await drop(nameOf(handyman))).status).toBe(200);
     expect(await scoped((scope) => liveAgreedPayOf(scope, jobId))).toBeNull();
     const history = await t.admin<{ contractor: string; total: string }>(
       `select contractor_party_id as contractor, (labour_pence + route_band_pence + gift_pence)::text as total from agreed_pay where job_id = $1 order by revision`,
@@ -1235,14 +1246,9 @@ describe('the offer’s gift under customer picks', () => {
     const reclaimedAt = new Date();
     let other: string | null = null;
     for (const candidate of profiles.filter((profile) => profile.party_id !== handyman)) {
-      try {
-        await scoped((scope) =>
-          claimJob(scope, { jobId, contractorPartyId: candidate.party_id }, reclaimedAt),
-        );
+      if ((await claim(nameOf(candidate.party_id))).status === 200) {
         other = candidate.party_id;
         break;
-      } catch (refusal) {
-        if (!(refusal instanceof PicksRefusal)) throw refusal;
       }
     }
     expect(other).not.toBeNull();
