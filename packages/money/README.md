@@ -439,8 +439,9 @@ invoice collection and its stricter opt-out rules are owned by
   payout approved without closing it again. This is payout approval, separate from customer
   completion and invoice collection, which do not require Ben.
   His app retains finished work and shows owed, paid, materials, the recorded payment date,
-  and any tax withheld or VAT added. Before payout approval, owed is the approved pay including
-  reimbursable materials, with tax still to be calculated. After approval it is the net payable.
+  and any tax withheld or VAT added. A job's agreed pay and its reimbursable materials are shown
+  as separate figures. Nothing is owed on a job until payout approval makes a payout; after
+  approval, owed is the net payable.
   Recording requires the exact approved amount, a bank reference, a non-future date and Ben's
   confirmation that the transfer reached the handyman; current completion, photos, receipt and
   customer-balance blockers still apply. Statement facts use the approved payout's snapshot.
