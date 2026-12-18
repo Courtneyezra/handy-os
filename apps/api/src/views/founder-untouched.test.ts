@@ -68,7 +68,7 @@ let sam: string;
 /** A job whose customer wrote in. `chat` puts it on a customer's existing conversation, as a returning one's is. */
 async function job(
   title: string,
-  options: { chat?: { phone: string }; linkedAt?: number; link?: boolean; attributedAt?: number } = {},
+  options: { chat?: { phone: string }; linkedAt?: number; link?: boolean; attributedAt?: number; attribute?: boolean } = {},
 ) {
   sam ??= await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', startPlus(1));
   sequence += 1;
@@ -94,12 +94,14 @@ async function job(
   // The desk attributes a turn after it arrives, and the test may say how long after.
   if (options.attributedAt !== undefined) vi.setSystemTime(startPlus(options.attributedAt));
   await withBusiness(t.db, seeded.first, async (scope) => {
-    await attributeTurnToJob(scope, {
-      turnId: arrived.turnId,
-      jobId: quote.jobId,
-      by: TEST,
-      selected: !!options.chat,
-    });
+    // The call bridge links a chat to a job without attributing any turn, so a job may be link-only.
+    if (options.attribute !== false)
+      await attributeTurnToJob(scope, {
+        turnId: arrived.turnId,
+        jobId: quote.jobId,
+        by: TEST,
+        selected: !!options.chat,
+      });
     if (options.link === false) return;
     // The desk's link of the chat to the job, at the moment the test says the job began.
     await appendEvent(scope, {
@@ -400,6 +402,23 @@ describe('the founder’s untouched share, job by job', () => {
     expect(titles(after.touched)).not.toContain('Fix a pipe');
     expect(titles(after.touched)).not.toContain('Fix a vent');
     expect(after.untouched.denominator - before.untouched.denominator).toBe(2);
+  });
+
+  // The chat's first job-bearing evidence is a link to job A; the turn naming paid job B arrives later,
+  // so a complaint before both is A's, and B stays untouched.
+  it('keeps a pre-link complaint with the job the chat was first linked to, not a later job whose turn came after', async () => {
+    const before = await figures();
+    vi.setSystemTime(startPlus(0));
+    const first = await job('Fix a sink', { attribute: false, linkedAt: 8 });
+    vi.setSystemTime(startPlus(100));
+    const second = await job('Fix a shelf', { chat: first, link: false, attributedAt: 10 });
+    vi.setSystemTime(startPlus(300));
+    await complaintOnChat(first.conversationId, startPlus(5));
+    await invoiceAndPay(second.jobId, startPlus(180));
+    const after = await figures();
+    expect(titles(after.untouched.jobs)).toContain('Fix a shelf');
+    expect(titles(after.touched)).not.toContain('Fix a shelf');
+    expect(after.untouched.denominator - before.untouched.denominator).toBe(1);
   });
 
   // Nothing made after the closed week reaches into it: a chat first tied to the paid job once the week
