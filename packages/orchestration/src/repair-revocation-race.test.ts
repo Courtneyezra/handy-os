@@ -118,7 +118,7 @@ async function aRepair(signOffReady = false): Promise<Repair> {
       type: 'job.created',
       actor: BY,
       subjectId: jobId,
-      payload: { objectiveId, stage: 'in_progress' },
+      payload: { objectiveId, stage: signOffReady ? 'verifying' : 'in_progress' },
       idempotencyKey: `test:job.created:${jobId}`,
       jobId,
     });
@@ -399,9 +399,9 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     });
   });
 
-  // Intent: the customer's sign-off and the settlement of an eligible fallback both take the repair record before the job row,
-  // so overlapping on two sessions neither deadlocks nor sends the manager a second text, whichever settles first.
-  it('settles the customer sign-off and an eligible fallback together without a deadlock or a second text', async () => {
+  // Intent: a customer sign-off and an eligible fallback's settlement that overlap both complete, the sign-off is recorded and
+  // the manager is sent one text. Whether their database operations contend is not observed here.
+  it('records the customer sign-off and sends one text when a failed receipt arrives at the same time', async () => {
     const repair = await aRepair(true);
     const deliveryId = await noticeSentOnWhatsApp(repair);
     const [{ token }] = await pg.admin<{ token: string }>(
@@ -418,8 +418,13 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       ),
       deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
     ]);
-    expect(receipt.status).toBe('fulfilled');
+    expect(receipt).toMatchObject({ status: 'fulfilled', value: { outcome: 'fell_back' } });
     expect(signOff.status).toBe('fulfilled');
+    const [completion] = await pg.admin<{ signed: Date | null; verdict: string }>(
+      'select customer_signed_at as signed, verdict from job_completions where business_id = $1 and job_id = $2',
+      [a.businessId, repair.jobId],
+    );
+    expect(completion!.signed).not.toBeNull();
     expect(smsTo(repair.managerPhone)).toHaveLength(1);
     expect(providers.messaging.sent.length - before).toBe(1);
   });
