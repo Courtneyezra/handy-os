@@ -383,7 +383,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     ]);
     expect(receipt.status).toBe('fulfilled');
     if (handOff.status === 'rejected') {
-      // The receipt settled first and only then handed the sign-off to the desk, so the hand-off is made again.
+      // The hand-off checked before the receipt gave the sign-off to the desk, so it is refused and made again.
       expect(handOff.reason).toBeInstanceOf(SignOffHandOffRefusedError);
       await as((scope) =>
         handOffSignOff(scope, { jobId: repair.jobId, toPartyId: successor.partyId, by: BY }),
