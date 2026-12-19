@@ -14,12 +14,12 @@ import {
   type RealPostgres,
   type SeededBusiness,
 } from '@handy-os/db/testing';
-import { blockFinishedNotice, handOffSignOff, openRepair } from '@handy-os/desk';
+import { blockFinishedNotice, handOffSignOff, openRepair, SignOffHandOffRefusedError } from '@handy-os/desk';
 import { addHome, addLandlord, addTenant, revokeRole } from '@handy-os/identity';
 import { createQuoteLink } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sendLandlordFinishedNotice } from './landlord-notice';
 
@@ -339,6 +339,60 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     expect(await as((scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
       finishedNotice: 'blocked',
       signOffOwner: 'desk',
+    });
+  });
+
+  // Intent: the sign-off hand-off to the home's new holder and the failed receipt of the old holder's notice take the repair
+  // record in one order, so whichever wins neither deadlocks nor sends the old holder a fallback, and the sign-off ends with the
+  // new holder.
+  it('ends with the new holder owning the sign-off and no text to the old one when a hand-off and a failed receipt overlap', async () => {
+    const repair = await aRepair();
+    const deliveryId = await noticeSentOnWhatsApp(repair);
+    const successor = await as(async (scope) => {
+      await revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY });
+      const next = await addLandlord(scope, {
+        ...writing,
+        name: 'Alex Example',
+        phone: drama(),
+        kind: 'manager',
+      });
+      await scope.tx
+        .update(schema.properties)
+        .set({ managingPartyId: next.partyId })
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, repair.propertyId),
+          ),
+        );
+      await appendEvent(scope, {
+        type: 'property.landlord_recorded',
+        actor: BY,
+        subjectId: repair.propertyId,
+        payload: {},
+        idempotencyKey: `test:property.landlord_recorded:${repair.propertyId}:race`,
+      });
+      return next;
+    });
+    const toManager = () =>
+      providers.messaging.sent.filter((m) => m.to.endsWith(repair.managerPhone.slice(-9))).length;
+    const before = toManager();
+    const [handOff, receipt] = await Promise.allSettled([
+      as((scope) => handOffSignOff(scope, { jobId: repair.jobId, toPartyId: successor.partyId, by: BY })),
+      deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
+    ]);
+    expect(receipt.status).toBe('fulfilled');
+    if (handOff.status === 'rejected') {
+      // The receipt settled first and only then handed the sign-off to the desk, so the hand-off is made again.
+      expect(handOff.reason).toBeInstanceOf(SignOffHandOffRefusedError);
+      await as((scope) =>
+        handOffSignOff(scope, { jobId: repair.jobId, toPartyId: successor.partyId, by: BY }),
+      );
+    }
+    expect(toManager()).toBe(before);
+    expect(await as((scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
+      signOffOwner: 'payer',
+      signOffPartyId: successor.partyId,
     });
   });
 });
