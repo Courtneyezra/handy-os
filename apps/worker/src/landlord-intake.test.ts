@@ -1086,6 +1086,18 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: home!.propertyId })]);
   });
 
+  // Intent: a Unicode line separator after an abbreviation's dot is a line break like a newline, so the next line's home is recognised.
+  // Catches: treating U+2028 as horizontal space, which reads "Oak Road Sample Close" as one street.
+  it('is placed at Sample Close when it is named after a Unicode line separator that follows an abbreviation', async () => {
+    const phone = '+447700900654';
+    const landlord = await aLandlord(first, phone, '240 Sample Close, Beeston, NG9 2AB', 'Sam');
+    const [home] = await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId));
+
+    const said = await writesIn(phone, "I'm at 4 Oak Rd.\u2028Sample Close needs a new fence", working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: home!.propertyId })]);
+  });
+
   // Intent: a pasted non-breaking space after an abbreviation's dot is horizontal spacing, not a clause end.
   // Catches: limiting the abbreviation's gap to a plain space or tab, which splits "St.\u00a0John's Road".
   it('is not placed at 19 Johns Road when the words give 19 St.\u00a0John\u2019s Road', async () => {

@@ -59,6 +59,9 @@ const ELSEWHERE =
 /** The words said, with the places a comma, full stop or similar ends a clause ('breaks' holds the index of each word it follows). */
 type Words = string[] & { breaks?: Set<number> };
 
+/** Every kind of line or paragraph break a pasted text can hold, not only a newline. */
+const LINE_BREAK = /[\r\n\v\f\u0085\u2028\u2029]/;
+
 const wordsOf = (text: string): Words => {
   const words: Words = [];
   const breaks = new Set<number>();
@@ -67,8 +70,9 @@ const wordsOf = (text: string): Words => {
     .replace(/['’]/g, '')
     .matchAll(/([a-z0-9]+)([^a-z0-9]*)/g)) {
     // The dot of "St." or "Rd." belongs to the address, not to a clause end; a line break after it still is one.
-    const dotOfAbbreviation = /^\.[^\S\r\n]*$/.test(gap!) && word! in SHORT_FORMS;
-    if (!dotOfAbbreviation && /[,;.:!?()\n]/.test(gap!)) breaks.add(words.length);
+    const lineBreak = LINE_BREAK.test(gap!);
+    const dotOfAbbreviation = !lineBreak && /^\.\s*$/.test(gap!) && word! in SHORT_FORMS;
+    if (!dotOfAbbreviation && (lineBreak || /[,;.:!?()]/.test(gap!))) breaks.add(words.length);
     words.push(SHORT_FORMS[word!] ?? word!);
   }
   words.breaks = breaks;
