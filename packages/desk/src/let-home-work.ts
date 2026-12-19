@@ -66,8 +66,8 @@ const wordsOf = (text: string): Words => {
     .toLowerCase()
     .replace(/['’]/g, '')
     .matchAll(/([a-z0-9]+)([^a-z0-9]*)/g)) {
-    // The dot of "St." or "Rd." belongs to the address, not to a clause end.
-    const dotOfAbbreviation = gap!.trim() === '.' && word! in SHORT_FORMS;
+    // The dot of "St." or "Rd." belongs to the address, not to a clause end; a line break after it still is one.
+    const dotOfAbbreviation = /^\.[ \t]*$/.test(gap!) && word! in SHORT_FORMS;
     if (!dotOfAbbreviation && /[,;.:!?()\n]/.test(gap!)) breaks.add(words.length);
     words.push(SHORT_FORMS[word!] ?? word!);
   }

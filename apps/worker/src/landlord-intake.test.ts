@@ -1074,6 +1074,18 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: home!.propertyId })]);
   });
 
+  // Intent: a line break after an abbreviation's dot still ends the clause, so a home named on the next line is recognised.
+  // Catches: dropping the newline with the dot, which reads "Oak Road Sample Close" as one street.
+  it('is placed at Sample Close when it is named on the line after an abbreviated street', async () => {
+    const phone = '+447700900652';
+    const landlord = await aLandlord(first, phone, '239 Sample Close, Beeston, NG9 2AB', 'Sam');
+    const [home] = await withBusiness(t.db, first, (scope) => homesOf(scope, landlord.partyId));
+
+    const said = await writesIn(phone, "I'm at 4 Oak Rd.\nSample Close needs a new fence", working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: home!.propertyId })]);
+  });
+
   // Intent: the dot of "St." belongs to the street, so the whole written street still contradicts a saved one.
   // Catches: reading the dot as a clause end, which leaves the saved "John's Road" matching as a suffix.
   it('is not placed at 17 Johns Road when the words give 17 St. Johns Road', async () => {
