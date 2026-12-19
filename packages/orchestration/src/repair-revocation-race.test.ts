@@ -21,6 +21,8 @@ import { draftTestQuote } from '@handy-os/quoting/testing';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { memoryObjectStore } from '@handy-os/money';
+import { confirmCustomerCompletion } from './customer-completion';
 import { sendLandlordFinishedNotice } from './landlord-notice';
 
 const BY = systemActor('repair-revocation-test');
@@ -59,7 +61,7 @@ const options = () => ({
 const told = (phone: string) => providers.messaging.sent.filter((m) => m.to.endsWith(phone.slice(-9)));
 
 /** A manager's home with a tenant in it and a repair the tenant reported that the manager pays for. */
-async function aRepair(): Promise<Repair> {
+async function aRepair(signOffReady = false): Promise<Repair> {
   const n = serial++;
   const managerPhone = drama();
   return as(async (scope) => {
@@ -109,7 +111,8 @@ async function aRepair(): Promise<Repair> {
       propertyId: home.propertyId,
       customerPartyId: manager.partyId,
       tenantPartyId: tenancy!.tenantPartyId,
-      stage: 'in_progress',
+      stage: signOffReady ? 'verifying' : 'in_progress',
+      ...(signOffReady ? { progressStep: 'complete' as const } : {}),
     });
     await appendEvent(scope, {
       type: 'job.created',
@@ -394,5 +397,30 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       signOffOwner: 'payer',
       signOffPartyId: successor.partyId,
     });
+  });
+
+  // Intent: the customer's sign-off and the settlement of an eligible fallback both take the repair record before the job row,
+  // so overlapping on two sessions neither deadlocks nor sends the manager a second text, whichever settles first.
+  it('settles the customer sign-off and an eligible fallback together without a deadlock or a second text', async () => {
+    const repair = await aRepair(true);
+    const deliveryId = await noticeSentOnWhatsApp(repair);
+    const [{ token }] = await pg.admin<{ token: string }>(
+      'select l.token from quote_links l join quotes q on q.business_id = l.business_id and q.id = l.quote_id where l.business_id = $1 and q.job_id = $2',
+      [a.businessId, repair.jobId],
+    );
+    const before = providers.messaging.sent.length;
+    const [signOff, receipt] = await Promise.allSettled([
+      confirmCustomerCompletion(
+        pg.db,
+        a,
+        { jobId: repair.jobId, byPartyId: repair.managerId, verdict: 'happy', linkToken: token },
+        memoryObjectStore(),
+      ),
+      deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
+    ]);
+    expect(receipt.status).toBe('fulfilled');
+    expect(signOff.status).toBe('fulfilled');
+    expect(smsTo(repair.managerPhone)).toHaveLength(1);
+    expect(providers.messaging.sent.length - before).toBe(1);
   });
 });
