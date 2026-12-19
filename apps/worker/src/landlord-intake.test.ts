@@ -1086,6 +1086,17 @@ describe('work a landlord asks for', () => {
     expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: home!.propertyId })]);
   });
 
+  // Intent: a pasted non-breaking space after an abbreviation's dot is horizontal spacing, not a clause end.
+  // Catches: limiting the abbreviation's gap to a plain space or tab, which splits "St.\u00a0John's Road".
+  it('is not placed at 19 Johns Road when the words give 19 St.\u00a0John\u2019s Road', async () => {
+    const phone = '+447700900653';
+    await aLandlord(first, phone, '19 Johns Road, Beeston, NG9 2AB', 'Sam');
+
+    const said = await writesIn(phone, 'The fence is down at 19 St.\u00a0John\u2019s Road', working());
+
+    expect(await jobRows(said.partyId)).toEqual([expect.objectContaining({ propertyId: null })]);
+  });
+
   // Intent: the dot of "St." belongs to the street, so the whole written street still contradicts a saved one.
   // Catches: reading the dot as a clause end, which leaves the saved "John's Road" matching as a suffix.
   it('is not placed at 17 Johns Road when the words give 17 St. Johns Road', async () => {
