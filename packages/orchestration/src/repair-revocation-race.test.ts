@@ -300,16 +300,16 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
   const smsTo = (phone: string) =>
     providers.messaging.sent.filter((m) => m.channel === 'sms' && m.to.endsWith(phone.slice(-9)));
 
-  // Intent: a failed receipt the provider repeats must not send the fallback twice (finding
-  // repair-scenarios-miss-live-boundaries).
   it('sends the SMS fallback to the manager once when the provider reports the same failure twice at the same time', async () => {
     const repair = await aRepair();
     const deliveryId = await noticeSentOnWhatsApp(repair);
+    const before = providers.messaging.sent.length;
     await Promise.all([
       deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
       deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
     ]);
     expect(smsTo(repair.managerPhone)).toHaveLength(1);
+    expect(providers.messaging.sent.length - before).toBe(1);
   });
 
   // Intent: each order of an eligible fallback and a revocation is controlled, not raced: a fallback that went before the
@@ -319,20 +319,23 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     const deliveryId = await noticeSentOnWhatsApp(repair);
     await deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
     expect(smsTo(repair.managerPhone)).toHaveLength(1);
+    const afterFallback = providers.messaging.sent.length;
     await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
     await deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
-    expect(smsTo(repair.managerPhone)).toHaveLength(1);
+    expect(providers.messaging.sent.length).toBe(afterFallback);
   });
 
   it('sends no SMS for duplicate failed receipts that all arrive after a revocation, and the desk owns the sign-off', async () => {
     const repair = await aRepair();
     const deliveryId = await noticeSentOnWhatsApp(repair);
+    const before = providers.messaging.sent.length;
     await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
     await Promise.all([
       deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
       deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
     ]);
     expect(smsTo(repair.managerPhone)).toEqual([]);
+    expect(providers.messaging.sent.length).toBe(before);
     expect(await as((scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
       finishedNotice: 'blocked',
       signOffOwner: 'desk',
