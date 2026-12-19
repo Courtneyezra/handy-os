@@ -273,4 +273,57 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       signOffOwner: 'desk',
     });
   });
+
+  /** A finished repair whose WhatsApp notice went out, returning the delivery a failed report would name. */
+  async function noticeSentOnWhatsApp(repair: Repair): Promise<string> {
+    await finished(repair);
+    await receiveMessage(
+      pg.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    expect(await sendLandlordFinishedNotice(pg.db, a, repair.jobId, options())).toBe('sent');
+    const [turn] = await pg.admin<{ id: string }>(
+      'select delivery_id as id from turns where business_id = $1 and job_id = $2 and delivery_id is not null',
+      [a.businessId, repair.jobId],
+    );
+    return turn!.id;
+  }
+
+  // Intent: a failed receipt the provider repeats must not send the fallback twice, and a revocation that lands between the
+  // duplicates must stop the rest (finding repair-scenarios-miss-live-boundaries).
+  it('sends the SMS fallback once when the provider reports the same failure twice at the same time', async () => {
+    const repair = await aRepair();
+    const deliveryId = await noticeSentOnWhatsApp(repair);
+    const before = providers.messaging.sent.length;
+    await Promise.all([
+      deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
+      deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
+    ]);
+    expect(providers.messaging.sent.length - before).toBe(1);
+  });
+
+  it('sends no fallback for a duplicate failed receipt that arrives after a revocation, and the desk owns the sign-off', async () => {
+    const repair = await aRepair();
+    const deliveryId = await noticeSentOnWhatsApp(repair);
+    const before = providers.messaging.sent.length;
+    await Promise.all([
+      as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY })),
+      deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
+    ]);
+    await deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
+    // The race may let the first receipt's fallback go before the revocation commits, but never a second one after it.
+    expect(providers.messaging.sent.length - before).toBeLessThanOrEqual(1);
+    const afterRevoked = providers.messaging.sent.length;
+    await deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
+    expect(providers.messaging.sent.length).toBe(afterRevoked);
+    expect(await as((scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({ signOffOwner: 'desk' });
+  });
 });
