@@ -3,7 +3,7 @@
 This branch is not a selected implementation. No API entry point or normal worker installs the
 qualification hook or calls the experimental reader. The hook receives an already qualified
 signal; it is not an emergency classifier and does not change policy, spending, visit assignment,
-contact or permission. The comparison uses invented data in a migrated in-memory Postgres store.
+contact or permission. The comparison uses invented data in disposable migrated Postgres stores.
 
 ## What the incumbent can reconstruct
 
@@ -16,15 +16,15 @@ contact or permission. The comparison uses invented data in a migrated in-memory
   Neither the intake fact nor a missing visit distinguishes an already qualified report from ordinary
   intake. A visit belongs to its repair job, not to an independently identified report. The night
   visit timeout and office push are not custody, and the reader does not treat them as such. The
-  only additional data in the experiment is a typed qualification fact linked to the turn, carrying
+  first probe adds a typed qualification fact linked to the turn, carrying
   the confirmed home and original due time. It shares the intake transaction. The office reader
   checks the existing current capability and does not need the intake consumer or a visit.
 
 The reader reports accountable duty, not a named human who accepted. It does not record
-acknowledgement, last confirmed progress, qualified closure, backup delivery or the outcome of an
-external action. No legacy fact is backfilled from prose, call delivery or `off` visit status.
+acknowledgement, last confirmed progress or qualified closure. No legacy fact is backfilled from
+prose, call delivery or `off` visit status.
 
-## Reproduction
+## First probe reproduction
 
 Use the frozen public manifest and checker supplied with the comparison handoff. The probe checks the
 manifest digest before reading any case. `R15_ARM=pin` runs the common probe with the original
@@ -45,6 +45,32 @@ unsupported checkpoints and facts absent. For F38 it substitutes a committed rea
 withholds its consumer; it does not simulate a separate observer process, kill an active emitter,
 re-dispatch a recovery key or deliver a stale typed transition. The callback and office access probes
 are supplementary and do not stand in for the public callback and relationship journeys.
+
+## Matched recovery cutpoints
+
+The continuation uses a fresh migrated loopback PostgreSQL cluster per case, real inbound commands,
+current app capability checks, and the frozen recovery keys and clock. The qualification hook retains the
+recovery key. The offline recovery path appends an owner-scan result, or prepares and claims one
+backup intent on the same turn through the normal scoped event writer. A replacement observer
+looks for the prepared intent independently of the recheck time. Once the claim commits, any
+lost result is ambiguous; there is no blind resubmission or reconciliation implementation here.
+
+The test mounts only disposable subprocesses and the inert backup journal. It does not start the
+production worker or install a second production notification path. The inbox commit is real; its
+notification is transactional, so the emitter-loss probe holds back the downstream wake. The
+worker-loss probe can exit a parked worker stand-in, suppress its primary path and run the observer
+in another process. Both still require the same owner store. Fixture grants and the backup
+transport are not evidence of a scoped app backup account, staffing or acknowledgement. There is
+no authenticated backup handover or stale source-transition owner command. The source fixture
+visit and its whole-journey due time are not reproduced by this visit-independent intake adapter.
+Do not treat the resulting partial cases as finished cases or as a full journey.
+
+```sh
+# Use the same guarded clean environment as above, with R15_EVIDENCE and a disposable R15_SCRATCH.
+# Give every invocation a new R15_RUN name; the negative control sets R15_VARIANT=fresh-only-negative.
+pnpm test apps/worker/src/r15-incumbent-cutpoints.test.ts
+python3 "$checker" "$manifest" --observations "$observations"
+```
 
 No network provider, model, customer contact or external operation is exercised. No held-out
 variation was reserved. The office query is not an operator UI or a staffing plan. There is no

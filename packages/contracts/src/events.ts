@@ -1127,7 +1127,30 @@ export const EVENT_REGISTRY = {
   'turn.urgent_report_qualified': {
     subject: 'turns',
     version: 1,
-    payload: z.strictObject({ propertyId: id, originalDueAt: z.iso.datetime() }),
+    payload: z.strictObject({
+      propertyId: id,
+      originalDueAt: z.iso.datetime(),
+      recoveryKey: z.string().min(1).optional(),
+    }),
+  },
+  'turn.urgent_owner_recovered': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ key: z.string().min(1) }),
+  },
+  'turn.urgent_backup_prepared': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      key: z.string().min(1),
+      destination: z.string().min(1),
+      recheckAt: z.iso.datetime(),
+    }),
+  },
+  'turn.urgent_backup_claimed': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ key: z.string().min(1) }),
   },
   // The desk's record of a conversation (@handy-os/desk). The record itself, with the customer's
   // words, is in the row; these say only that it was opened and that it changed.

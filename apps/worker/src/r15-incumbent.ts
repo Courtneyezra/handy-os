@@ -20,6 +20,7 @@ const { events, exceptions } = schema;
 export function urgentReportQualification(input: {
   propertyId: string;
   originalDueAt: Date;
+  recoveryKey?: string;
 }): NonNullable<InboundDeps['recordQualification']> {
   return async (scope, { turnId, partyId, at }) => {
     if (!isUuid(input.propertyId) || !(input.originalDueAt.getTime() >= at.getTime())) return;
@@ -35,7 +36,11 @@ export function urgentReportQualification(input: {
       actor: systemActor('r15_offline_intake'),
       idempotencyKey: `${QUALIFIED}:${turnId}`,
       occurredAt: at,
-      payload: { propertyId: tenancy.propertyId, originalDueAt: input.originalDueAt.toISOString() },
+      payload: {
+        propertyId: tenancy.propertyId,
+        originalDueAt: input.originalDueAt.toISOString(),
+        recoveryKey: input.recoveryKey,
+      },
     });
   };
 }
@@ -98,13 +103,14 @@ export async function readIncumbentObligations(
       .where(and(eq(events.businessId, scope.businessId), eq(events.type, QUALIFIED)))
       .orderBy(asc(events.seq));
     const urgent = rows.map(({ subjectId, evidenceId, occurredAt, payload }) => {
-      const { propertyId, originalDueAt } = EVENT_REGISTRY[QUALIFIED].payload.parse(payload);
+      const { propertyId, originalDueAt, recoveryKey } = EVENT_REGISTRY[QUALIFIED].payload.parse(payload);
       return {
         reportId: subjectId,
         propertyId,
         evidenceId,
         occurredAt: occurredAt.toISOString(),
         originalDueAt,
+        recoveryKey,
         accountableRole: 'duty' as const,
         due: Date.parse(originalDueAt) <= at.getTime(),
       };
