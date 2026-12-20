@@ -117,6 +117,10 @@ export type InboundOutcome =
 
 export interface InboundDeps {
   now?: () => Date;
+  recordQualification?: (
+    scope: BusinessScope,
+    report: { turnId: string; partyId: string; at: Date },
+  ) => Promise<void>;
   /**
    * The seasonal offer (`marketing.offers`) a form or a WhatsApp message came from: a form's offer
    * field, or the fixed words an offer's WhatsApp button sends. Returns the offer's key only while it is live, else
@@ -396,6 +400,9 @@ export async function receiveMessage(
       channel: message.channel,
       turnId: turn.turnId,
     });
+    // Qualified facts need the committed turn even if no post-commit wake is delivered.
+    if (!landlordJoin && !place && !optOut && deps.recordQualification)
+      await deps.recordQualification(scope, { turnId: turn.turnId, partyId: from.partyId, at });
     if (landlordJoin)
       await enqueueJob(
         scope,

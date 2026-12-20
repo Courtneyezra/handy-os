@@ -1124,6 +1124,11 @@ export const EVENT_REGISTRY = {
       return turn.direction === 'inbound' && !turn.landlordJoin;
     },
   },
+  'turn.urgent_report_qualified': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ propertyId: id, originalDueAt: z.iso.datetime() }),
+  },
   // The desk's record of a conversation (@handy-os/desk). The record itself, with the customer's
   // words, is in the row; these say only that it was opened and that it changed.
   'casefile.opened': {
