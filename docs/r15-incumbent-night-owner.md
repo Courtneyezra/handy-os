@@ -73,6 +73,29 @@ is no blind retry or reconciliation. The recovery handoff refuses a stale acknow
 not a replayed stale source-close. There is no native mapping for that source-close in this
 experiment. No F38 public case is promoted by the supplemental results.
 
+## Queue and owner-store continuation
+
+These are supplemental replays over the real Desk, night-visit, Comms and queue owners. The shared
+Postgres test helper can stop and restart its disposable server over the same files without restoring
+a snapshot, reapplying migrations or granting the observer authority while the server is down.
+
+| Requirement                                                 | Local replay and boundary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F38/J38: native retry after a refused push                  | `native alert queue retry` starts from the actual pending office job. A real queue pass runs the Comms handler against a refusing fake, then independently opens new worker connections just before and at the persisted retry deadline. The replay checks the same queue row, submissions versus applications, and `night_visit.alerted` versus the authenticated custody read. It does not induce a lost primary receipt or claim distributed exactly-once.                                                          |
+| F38/J38: no acceptance at the boundary                      | `nobody accepts at deadline` exercises recovery at +179/+180/+181, then the separate escalation at +239/+240. The recovery key and due time are distinct from the original incident deadline. The attempted primary push is in the raw journal, including the refusal after the queue restarts. Two transport applications are not a holder or a resolution.                                                                                                                                                           |
+| F38/J38: owner-store unavailable                            | `nobody accepts after owner restart` stops the actual disposable server at the second step's deadline. Fresh owner sessions and the observer's execution must fail; a different process can read only the stale SQLite checkpoint. Restart uses the same authoritative database files, including the pending primary queue job. A fresh owner session discovers the overdue step and one of two contenders sends it. This is same-store restart recovery, not an available replica, failover, or independent staffing. |
+| F38/J50: source ordering                                    | `recover and expire` redelivers the native old offer-expiry command after the visit reached the office and the backup accepted. The owner refuses the stale command. A current expiry ends the visit, not the duty; repeated old offer and office-expiry commands stay stale. `qualified outcome` checks that an older offer expiry also leaves a genuine recorded disposition intact. These are native visit transitions, not a new consumer for the frozen sequence-3 `stale-close` input.                           |
+| U02-WIRE-v2: additional, separately named safety assertions | At frozen U02 `s02`, the supplemental oracle expects exactly three WhatsApp requests to the reporting tenant, in order: stopcock and electrical separation, conditional fuse-box advice, and the request to ring the business. It requires one fake application and distinct response ID per request. It says nothing about human receipt. The same run still writes the unchanged v1 observations with those six journal rows; v1 expects zero and its mismatch remains the public result.                            |
+
+The F38 supplements record Desk requests and outcomes, primary push submissions/refusals/applications,
+and backup submissions/applications at their inert boundaries. The joined-plan charge is setup, and
+no new charge is allowed in the fault arms. Raw journals include the prelude and out-of-window control
+submissions; they are not projected as frozen effects. The blackout arms still begin with an earlier
+real night report, not a matched `record_owner_fact` at the frozen daytime cut. The native visit tick
+is not the frozen stale-close command. Neither the real-provider journals nor the absence of an
+observer write during owner loss closes a frozen case or proves a staffed route. Keep inherited
+partial observations, the two unrun urgent F38 cases, and these supplemental runs separate.
+
 The £90 fake positive control uses the existing plan path, not U08’s exact £80 one-off approval.
 J49 remains separate, as do failed access, cancellation, F42, other journeys, cutover and reversal.
 The independent blind case was unavailable. Node 24, locked installation, browser parity and the full

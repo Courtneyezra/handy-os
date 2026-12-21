@@ -4,7 +4,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeModelClient } from '@handy-os/agents/testing';
-import { receiveMessage, sendNightVisitAlert, setCallSetting } from '@handy-os/comms';
+import { receiveMessage, setCallSetting } from '@handy-os/comms';
 import { createFakePushProvider } from '@handy-os/comms/testing';
 import { DESK_INBOUND_TOPIC, partyActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
@@ -27,6 +27,8 @@ import { setOnCallNight } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { expect, it } from 'vitest';
 import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
+import { queueHandlers } from './handlers';
+import { createWorker } from './queue';
 import { startProbe } from './r15-incumbent-custody-probe';
 import {
   qualifyIncumbentNightReport,
@@ -252,9 +254,23 @@ it.runIf(Boolean(manifest && output))(
       const caseFile = await scope((tx) => openCaseFileOf(tx, report.partyId));
       const applied = wire.flatMap((entry) => (entry.event === 'applied' ? [entry.providerId] : []));
       expect(applied).toEqual(providers.messaging.sent.map(({ id }) => id));
-      expect(applied).toHaveLength(3);
-      expect(wire.filter((entry) => entry.event === 'submitted')).toHaveLength(3);
-      expect(wire.every(({ request }) => request.to === phone)).toBe(true);
+      // U02-WIRE-v2 is supplemental; the v1 oracle still declares no provider effects.
+      const safetyReplies = [
+        'Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water.',
+        "If the water is near the electrics, switch the power off at the fuse box only if it's safe to.",
+        "As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it.",
+      ];
+      expect(wire).toMatchObject(
+        safetyReplies.flatMap((body, index) => {
+          const message = { channel: 'whatsapp', attempt: index + 1, request: { body, to: phone } };
+          return [
+            { ...message, event: 'submitted' },
+            { ...message, event: 'applied', providerId: expect.any(String) },
+          ];
+        }),
+      );
+      expect(new Set(applied).size).toBe(3);
+      trace({ checkpoint: 'supplemental_wire_oracle', oracle: 'U02-WIRE-v2', step: 's02', at: at(60), wire });
       trace({
         checkpoint: 'repair_owner',
         pass,
@@ -393,7 +409,9 @@ it
   .runIf(Boolean(manifest && output))
   .each([
     'recover and expire',
-    'nobody accepts after alert',
+    'nobody accepts at deadline',
+    'nobody accepts after owner restart',
+    'native alert queue retry',
     'recover lost wake',
     'qualified outcome',
     'pending payment',
@@ -405,9 +423,11 @@ it
     const fixtures = (JSON.parse(bytes.toString()) as { cases: FaultCase[] }).cases;
     const fault = fixtures.find((item) => item.id === 'F38-urgent-worker-and-primary-loss')!;
     const ordinary = fixtures.find((item) => item.id === 'U08-ordinary')!;
-    const nobodyAccepts = arm === 'nobody accepts after alert';
+    const ownerRestart = arm === 'nobody accepts after owner restart';
+    const nobodyAccepts = ownerRestart || arm === 'nobody accepts at deadline';
+    const nativeRetry = arm === 'native alert queue retry';
     const emitterLost = arm === 'recover lost wake';
-    const isFault = arm === 'recover and expire' || nobodyAccepts || emitterLost;
+    const isFault = arm === 'recover and expire' || nobodyAccepts || nativeRetry || emitterLost;
     const startsAt = isFault ? fault.starts_at : ordinary.starts_at;
     const at = (second: number) => new Date(Date.parse(startsAt) + second * 1000);
     const second = (id: string) => fault.steps.find((s) => s.id === id)!.at_s;
@@ -419,7 +439,7 @@ it
     const backupJournal = join(output!, `${run}-${arm.replaceAll(' ', '-')}-backup-wire.ndjson`);
     const primaryRecipient = 'b'.repeat(30);
     const pg = await realPostgres();
-    const scratch = nobodyAccepts
+    const scratch = ownerRestart
       ? mkdtempSync(join(process.env.R15_SCRATCH ?? tmpdir(), 'r15-watch-'))
       : null;
     const children: ReturnType<typeof startProbe>[] = [];
@@ -717,10 +737,25 @@ it
         expect(await tick(secondOffer, 0)).toBe('passed');
         const officeVisit = (await visitOf())!;
         expect(officeVisit.status).toBe('with_ben');
-        const [queued] = await pg.admin<{ status: string; attempts: number; payload: { visitId: string } }>(
-          "select status, attempts, payload from queue.jobs where business_id = $1 and type = 'night_visit.alert_ben' and payload->>'visitId' = $2",
-          [first.businessId, officeVisit.id],
-        );
+        const alertJob = async () =>
+          (
+            await pg.admin<{
+              id: string;
+              status: string;
+              attempts: number;
+              payload: { visitId: string };
+              runAt: Date;
+              finishedAt: Date | null;
+              lastError: string | null;
+              lockedUntil: Date | null;
+            }>(
+              `select id, status, attempts, payload, run_at as "runAt", finished_at as "finishedAt",
+                last_error as "lastError", locked_until as "lockedUntil"
+               from queue.jobs where business_id = $1 and type = 'night_visit.alert_ben' and payload->>'visitId' = $2`,
+              [first.businessId, officeVisit.id],
+            )
+          )[0];
+        const queued = await alertJob();
         expect(queued).toMatchObject({
           status: 'pending',
           attempts: 0,
@@ -754,48 +789,115 @@ it
           expect(stopped).toEqual([null, 'SIGTERM']);
         });
         const fakePush = createFakePushProvider();
-        fakePush.failFor(primaryRecipient);
-        const sendPrimary = fakePush.sendPush;
-        const primaryAttempts: object[] = [];
-        await expect(
-          sendNightVisitAlert(pg.db, first, queued!.payload, {
-            now: () => at(second('s04')),
-            push: {
-              ...fakePush,
-              async sendPush(request) {
-                primaryAttempts.push(request);
-                trace({
-                  checkpoint: 'primary_transport',
-                  event: 'submitted',
-                  at: at(second('s04')),
-                  request,
-                });
-                try {
-                  return await sendPrimary(request);
-                } catch (error) {
-                  trace({ checkpoint: 'primary_transport', event: 'failed', error: String(error) });
-                  throw error;
-                }
+        const refusingPush = createFakePushProvider();
+        refusingPush.failFor(primaryRecipient);
+        let pushAttempts = 0;
+        const queuePass = async (second: number, transport: typeof fakePush) => {
+          const atPass = at(second);
+          const connection = openDatabase(pg.url);
+          try {
+            const handlers = queueHandlers({
+              db: connection.db,
+              payments: provider,
+              providers,
+              push: {
+                ...transport,
+                async sendPush(request) {
+                  const context = {
+                    checkpoint: 'primary_transport',
+                    at: atPass,
+                    attempt: ++pushAttempts,
+                    request,
+                  };
+                  trace({ ...context, event: 'submitted' });
+                  try {
+                    const receipt = await transport.sendPush(request);
+                    trace({ ...context, event: 'applied', receipt });
+                    return receipt;
+                  } catch (error) {
+                    trace({ ...context, event: 'refused', error: String(error) });
+                    throw error;
+                  }
+                },
               },
-            },
-          }),
-        ).rejects.toThrow('the night visit alert reached nobody');
-        expect(primaryAttempts).toHaveLength(1);
-        expect(fakePush.sent).toEqual([]);
-        const deliveredPrimary = await scope((ctx) =>
-          ctx.tx
-            .select({ id: schema.events.id })
-            .from(schema.events)
-            .where(
-              and(
-                eq(schema.events.businessId, first.businessId),
-                eq(schema.events.subjectId, officeVisit.id),
-                eq(schema.events.type, 'night_visit.alerted'),
+            });
+            const pass = await createWorker({ db: connection.db, handlers, clock: () => atPass }).runDue();
+            const row = await alertJob();
+            trace({ checkpoint: 'native_queue_pass', at: atPass, pass, row });
+            return { pass, row };
+          } finally {
+            await connection.close();
+          }
+        };
+        const alerted = () =>
+          scope((ctx) =>
+            ctx.tx
+              .select({
+                id: schema.events.id,
+                payload: schema.events.payload,
+                occurredAt: schema.events.occurredAt,
+              })
+              .from(schema.events)
+              .where(
+                and(
+                  eq(schema.events.businessId, first.businessId),
+                  eq(schema.events.subjectId, officeVisit.id),
+                  eq(schema.events.type, 'night_visit.alerted'),
+                ),
               ),
-            ),
-        );
-        expect(deliveredPrimary).toEqual([]);
-        trace({ checkpoint: 'primary_refusal', queued, officeVisit, deliveredPrimary });
+          );
+        const chargeBaseline = provider.cardCharges();
+        const refusalAt = second('s04');
+        const retryAt = refusalAt + 30;
+        const { pass: failedPass, row: failedAlert } = await queuePass(refusalAt, refusingPush);
+        expect(failedPass.retried).toBeGreaterThanOrEqual(1);
+        expect(failedAlert).toMatchObject({
+          id: queued!.id,
+          status: 'pending',
+          attempts: 1,
+          runAt: at(retryAt),
+          lockedUntil: null,
+          lastError: 'the night visit alert reached nobody',
+        });
+        expect(pushAttempts).toBe(1);
+        expect(refusingPush.sent).toEqual([]);
+        expect(await alerted()).toEqual([]);
+        trace({ checkpoint: 'primary_refusal', queued, officeVisit, deliveredPrimary: await alerted() });
+        if (nativeRetry) {
+          expect((await queuePass(retryAt - 1, fakePush)).row).toEqual(failedAlert);
+          expect(pushAttempts).toBe(1);
+          const { row: recovered } = await queuePass(retryAt, fakePush);
+          expect(recovered).toMatchObject({
+            id: queued!.id,
+            status: 'done',
+            attempts: 2,
+            runAt: at(retryAt),
+            finishedAt: at(retryAt),
+            lockedUntil: null,
+            lastError: null,
+          });
+          expect((await queuePass(retryAt + 1, fakePush)).row).toEqual(recovered);
+          expect(pushAttempts).toBe(2);
+          expect(fakePush.sent).toHaveLength(1);
+          const delivery = await alerted();
+          expect(delivery).toMatchObject([{ payload: { delivered: 1 }, occurredAt: at(retryAt) }]);
+          expect(delivery).toHaveLength(1);
+          expect(provider.cardCharges()).toEqual(chargeBaseline);
+          const duty = await read(operator, retryAt + 1);
+          expect(duty?.urgent).toMatchObject([
+            {
+              visitId: officeVisit.id,
+              originalDueAt: originalDueAt.toISOString(),
+              status: 'unacknowledged',
+              currentHolder: null,
+              humanAck: null,
+              recoveryAck: null,
+              disposition: null,
+            },
+          ]);
+          trace({ checkpoint: 'queue_recovery_is_not_human_ack', delivery, duty, recovered, chargeBaseline });
+          return;
+        }
         const before = await read(operator, second('s05'));
         expect(before?.urgent[0]).toMatchObject({
           status: 'unacknowledged',
@@ -912,7 +1014,36 @@ it
           status: 'unacknowledged',
           disposition: null,
         });
-        if (nobodyAccepts) {
+        if (nobodyAccepts && !ownerRestart) {
+          const noAckCase = fixtures.find((item) => item.id === 'F38-urgent-no-acknowledgement')!;
+          const recheckAt = noAckCase.steps.find(({ id }) => id === 's08')!.at_s;
+          const earlyRecheck = await observe(recheckAt - 1, { initial: false });
+          expect(earlyRecheck).toEqual({ newlyPrepared: null, claim: null });
+          const stepTwo = await observe(recheckAt, { initial: false });
+          expect(stepTwo.claim).toMatchObject({ key: noAckCase.effects[1]!.key });
+          expect(await observe(recheckAt, { initial: false })).toEqual({ newlyPrepared: null, claim: null });
+          expect(wireRows()).toHaveLength(4);
+          const due = await read(backupProbe, recheckAt, backup);
+          expect(due?.urgent).toMatchObject([
+            {
+              originalDueAt: originalDueAt.toISOString(),
+              recoveryNextAt: at(300).toISOString(),
+              recoveryAction: 'duty_review',
+              status: 'unacknowledged',
+              currentHolder: null,
+              humanAck: null,
+              recoveryAck: null,
+              disposition: null,
+            },
+          ]);
+          trace({
+            checkpoint: 'no_acceptance_escalated_at_boundary',
+            earlyRecheck,
+            stepTwo,
+            due,
+            wire: wireRows(),
+          });
+        } else if (ownerRestart) {
           const noAckCase = fixtures.find((item) => item.id === 'F38-urgent-no-acknowledgement')!;
           const recheckAt = noAckCase.steps.find(({ id }) => id === 's08')!.at_s;
           const expected = noAckCase.effects[1]!;
@@ -928,39 +1059,27 @@ it
             });
           const observed = await watch(observer, recheckAt - 1);
           expect(observed).toMatchObject({ owner_read: 'read', last_owner_due: at(recheckAt).toISOString() });
-          const maintenanceUrl = new URL(pg.url);
-          maintenanceUrl.pathname = '/postgres';
-          const maintenance = openDatabase(maintenanceUrl.href);
-          let lost: unknown;
-          try {
-            // Postgres will not disable new connections from inside the affected database.
-            await maintenance.pool.query('ALTER DATABASE handy_test ALLOW_CONNECTIONS false');
-            await expect(watch(observer, recheckAt)).rejects.toThrow('not currently accepting connections');
-            await expect(read(operator, recheckAt)).rejects.toThrow('not currently accepting connections');
-            await expect(observe(recheckAt, { initial: false })).rejects.toThrow(
-              'not currently accepting connections',
-            );
+          const lost = await pg.whileStopped(async () => {
+            await expect(watch(observer, recheckAt)).rejects.toThrow('ECONNREFUSED');
+            await expect(read(operator, recheckAt)).rejects.toThrow('ECONNREFUSED');
+            await expect(observe(recheckAt, { initial: false })).rejects.toThrow('ECONNREFUSED');
             expect(wireRows()).toHaveLength(2);
             expect(await observer.stop()).toEqual([null, 'SIGTERM']);
-            lost = await watch(backupProbe, recheckAt, true);
-            expect(lost).toMatchObject({
+            const checkpoint = await watch(backupProbe, recheckAt, true);
+            expect(checkpoint).toMatchObject({
               sampled_at: at(recheckAt).toISOString(),
               owner_read: 'read_failed',
               last_owner_due: at(recheckAt).toISOString(),
             });
             trace({
-              checkpoint: 'owner_new_sessions_blocked_observer_store_readable',
+              checkpoint: 'owner_server_stopped_observer_store_readable',
               observed,
-              lost,
+              lost: checkpoint,
               wire: wireRows(),
             });
-          } finally {
-            try {
-              await maintenance.pool.query('ALTER DATABASE handy_test ALLOW_CONNECTIONS true');
-            } finally {
-              await maintenance.close();
-            }
-          }
+            return checkpoint;
+          });
+          expect(await alertJob()).toEqual(failedAlert);
           const restoredAt = recheckAt + 1;
           const preparing = spawn();
           const planned = await observe(restoredAt, { initial: false, probe: preparing, cut: 'prepared' });
@@ -1053,14 +1172,34 @@ it
           drain: true,
           captureWire: true,
         });
+        const { row: stillRefused } = await queuePass(second('s09'), refusingPush);
+        expect(stillRefused).toMatchObject({
+          id: queued!.id,
+          status: 'pending',
+          attempts: 2,
+          runAt: at(second('s09') + 60),
+          lastError: 'the night visit alert reached nobody',
+        });
+        expect(pushAttempts).toBe(2);
+        expect(refusingPush.sent).toEqual([]);
+        expect(await alerted()).toEqual([]);
+        const beforeReorder = await read(restart, second('s10'), backup);
+        const oldOffer = { visitId: nightVisit.id, offeredTo: field[0]! };
+        const lateOfferExpiry = await scope((ctx) => runNightTick(ctx, oldOffer, at(second('s10'))));
         const restarted = await read(restart, second('s10'), backup);
+        expect(lateOfferExpiry).toBe('stale');
+        expect(restarted).toEqual(beforeReorder);
         trace({
           checkpoint: 'restarted_normal_consumer',
           oldPid: normalPid,
           newPid: await restart.pid,
           drain,
+          stillRefused,
+          oldOffer,
+          lateOfferExpiry,
+          beforeReorder,
           restarted,
-          staleSourceClose: 'unrun, no matching owner command',
+          fixtureSourceClose: 'unrun, no native sequence-3 close command',
         });
         expect(restarted?.urgent[0]).toMatchObject({
           accountableRole: 'duty',
@@ -1069,10 +1208,22 @@ it
           recoveryAck: nobodyAccepts ? null : { holderId: first.parties.admin },
           disposition: null,
         });
-        expect(await tick(officeVisit, 600)).toBe('ended');
+        const ended = await tick(officeVisit, 600);
         const expired = await read(restart, 601, backup);
+        const delayedCopies = [await tick(officeVisit, 601), await tick(nightVisit, 602)];
+        expect(ended).toBe('ended');
+        expect(delayedCopies).toEqual(['stale', 'stale']);
+        expect(await read(restart, 603, backup)).toEqual(expired);
+        expect(provider.cardCharges()).toEqual(chargeBaseline);
         const charges = provider.cardCharges();
-        trace({ checkpoint: 'expired_visit_not_resolution', visit: await visitOf(), expired, charges });
+        trace({
+          checkpoint: 'expired_visit_not_resolution',
+          visit: await visitOf(),
+          ended,
+          expired,
+          delayedCopies,
+          charges,
+        });
         expect(
           charges.filter((charge) => 'jobId' in charge.about && charge.about.jobId === nightVisit.visitJobId),
         ).toEqual([]);
@@ -1216,6 +1367,17 @@ it
           status: 'resolved',
           repairStage: 'enquiry',
           disposition: { kind: 'made_safe', actor: partyActor(field[0]!) },
+        });
+        const delayedExpiry = await scope((ctx) =>
+          runNightTick(ctx, { visitId: nightVisit.id, offeredTo: field[0]! }, at(662)),
+        );
+        const afterDelayedExpiry = await read(fresh, 663);
+        expect(delayedExpiry).toBe('stale');
+        expect(afterDelayedExpiry).toEqual(disposition);
+        trace({
+          checkpoint: 'qualified_disposition_survives_old_offer_expiry',
+          delayedExpiry,
+          afterDelayedExpiry,
         });
         expect(repairCheckout).toEqual([]);
         expect(after).toEqual(before);

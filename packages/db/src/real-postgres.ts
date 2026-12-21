@@ -21,6 +21,8 @@ export interface RealPostgres extends TestDatabase {
   url: string;
   /** A pool of the application's own login, for a runtime that takes one. */
   pool: Pool;
+  /** Stop the disposable server during a probe, then restart the same data directory. No concurrent queries. */
+  whileStopped<T>(probe: () => Promise<T>): Promise<T>;
 }
 
 /**
@@ -133,12 +135,30 @@ export async function realPostgres(
       admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
         (await pool.query<T>(query, params)).rows,
       migrate: () => runMigrations(url),
+      async whileStopped<T>(probe: () => Promise<T>) {
+        stopping = true;
+        await pg.stop();
+        started = false;
+        try {
+          await Promise.all(disconnected);
+          return await probe();
+        } finally {
+          try {
+            await pg.start();
+            started = true;
+          } catch (reason) {
+            throw startFailure('restart its data directory', reason, log);
+          } finally {
+            stopping = false;
+          }
+        }
+      },
       close: async () => {
         await Promise.all([applicationPool.end(), pool.end()]);
         // Pool.end() can resolve after removing clients but before their sockets close.
         await Promise.all(disconnected);
         stopping = true;
-        await pg.stop();
+        if (started) await pg.stop();
         await rm(dir, { recursive: true, force: true });
       },
     };
