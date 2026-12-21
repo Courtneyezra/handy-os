@@ -1,0 +1,15 @@
+# Revision 15 incumbent: standing-visit source
+
+This entry point is part of the offline incumbent only. It is not called by the normal Desk worker, a webhook or a production route. It does not open a night visit, classify a new report at daytime, determine whether work is safe, or authorise a payment.
+
+## Ownership and ordering
+
+- `recordStandingSource` takes a prequalified signal from an authenticated operator. It checks the current Desk and approval capabilities in the named business. It resolves the report through its actual inbound turn/event, tenant, current tenancy and repair to the named visit. It requires the visit to be an unaccepted, unexpired native offer backed by the native owner's event history.
+- The revision is the one-based position in the append-only history of that visit. The current position and its immutable event ID must both match. This avoids treating a caller-provided number or the database-wide event sequence as a visit revision. The source stores the report event ID and the visit revision event ID alongside the accountable duty, the original deadline and the earlier recovery deadline. Qualification and visit binding commit together under the report lock. A retry of the same evidence returns the original qualification; different evidence or deadlines do not replace it.
+- `receiveStandingClose` rechecks the submitting operator, business, visit and qualification. A close delivery older in both source order and occurrence time does not change the duty. Current, future or chronologically inconsistent close deliveries are not qualified outcomes. The visit owner has not issued a sequenced safety-close contract; this entry point cannot record one. The existing field-evidence path is unchanged.
+
+## What the public replay can and cannot prove
+
+`r15-incumbent-standing-source.test.ts` uses the unchanged four urgent F38 cases and their command times. The frozen initial state names a prequalified report and standing visit but supplies no message body or native visit history. The local preload uses the U02 invented report body and the native out-of-hours owner, then advances the first offer before the frozen start. It records that wire separately. The daytime source intake does not rerun this classification. The frozen source/evidence names are correlated with that local operator, visit stream and immutable evidence; the replay is not a test of interoperability with an external `owner-1` feed.
+
+The replay uses fresh authenticated reads, the existing owner scan, the separate observer and inert backup transport, and a real disposable owner-store outage. The unchanged checker receives only observed facts and effects. The normal Desk loop is not a post-commit wake emitter, and this candidate's new source is not wired to a primary alert. Those cutpoints remain unobserved, and provider capture is not claimed complete for the public cases. While the owner store is stopped the checkpoint reports a stale deadline, not a current duty view. Same-store restart is not independent staffed or store failover. No public case, architecture choice or release gate follows from a scoped test pass.

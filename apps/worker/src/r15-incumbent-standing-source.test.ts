@@ -175,7 +175,7 @@ it.runIf(Boolean(manifest && output)).each(ids)(
         propertyIds: [propertyId],
         at: at(openedAt - 3600),
       });
-      const field = [];
+      const field: string[] = [];
       for (let i = 0; i < 2; i++) {
         const partyId = await addTestHandyman(pg.db, first, {
           skills: ['plumbing_minor'],
@@ -376,6 +376,10 @@ it.runIf(Boolean(manifest && output)).each(ids)(
             ...command,
             recoveryDueAt: at(journey.original_due_s + 1).toISOString(),
           }),
+          wrongSequenceWithCurrentEvidence: await issue(0, {
+            ...command,
+            sourceRevision: source.sequence + 1,
+          }),
         };
         expect(controls).toEqual({
           unrelatedLogin: 'forbidden',
@@ -386,6 +390,7 @@ it.runIf(Boolean(manifest && output)).each(ids)(
           staleRevision: 'stale_visit_revision',
           wrongRevisionEvent: 'stale_visit_revision',
           reversedDeadlines: 'invalid_source',
+          wrongSequenceWithCurrentEvidence: 'stale_visit_revision',
         });
         expect((await view(0))?.urgent).toEqual([]);
         trace.push({ checkpoint: 'source_negative_controls', controls });
@@ -393,10 +398,11 @@ it.runIf(Boolean(manifest && output)).each(ids)(
       let qualificationId: string | undefined;
       let claimId: string | undefined;
       let normal: ReturnType<typeof startProbe> | undefined;
+      let normalStopped = false;
       const backupPartyId = first.parties.admin;
       const watchStore = join(scratch, 'watch.sqlite');
       const watch = (sec: number) =>
-        observer.request<{ status: string }>({
+        observer.request({
           ...args(sec),
           kind: 'watchOwner',
           session: session(ownerLogin),
@@ -533,6 +539,7 @@ it.runIf(Boolean(manifest && output)).each(ids)(
         } else if (step.command === 'stop_normal_worker') {
           const stopped = await normal!.stop();
           expect(stopped).toEqual([null, 'SIGTERM']);
+          normalStopped = stopped[1] === 'SIGTERM';
           observed(step, {}, { stopped, pid: await normal!.pid });
         } else if (step.command === 'suppress_primary_alert') {
           trace.push({
@@ -547,8 +554,28 @@ it.runIf(Boolean(manifest && output)).each(ids)(
           if (id === ids[3]) {
             const outage = fixture.steps.find((row) => row.command === 'set_observer_read_unavailable')!;
             const checkpoint = await pg.whileStopped(async () => {
-              const stale = await watch(sec);
-              expect(stale).toMatchObject({ status: 'read_failed', due: command.recoveryDueAt });
+              await expect(watch(sec)).rejects.toThrow('ECONNREFUSED');
+              await expect(
+                observer.request({
+                  ...args(sec),
+                  kind: 'observe',
+                  session: session(ownerLogin),
+                  reportId: report.turnId,
+                  journal,
+                }),
+              ).rejects.toThrow('ECONNREFUSED');
+              const stale = await observer.request({
+                ...args(sec),
+                kind: 'watchState',
+                reportId: report.turnId,
+                store: watchStore,
+              });
+              expect(stale).toEqual({
+                sampled_at: at(sec).toISOString(),
+                owner_read: 'read_failed',
+                last_owner_due: command.recoveryDueAt,
+              });
+              expect(readFileSync(journal, 'utf8')).toBe('');
               return stale;
             });
             observed(outage, {}, { ownerStoreStopped: true, checkpoint });
@@ -577,11 +604,16 @@ it.runIf(Boolean(manifest && output)).each(ids)(
               }),
             });
             claimId ??= result.claim?.claimId;
+            const observerPid = await observer.pid;
+            const normalPid = await normal?.pid;
             await readCurrent(
               step,
-              { result, observerPid: await observer.pid },
+              { result, observerPid, normalPid, normalStopped },
               result.claim && sec === source.next_due_s
-                ? { '/observer/overdue_subject': source.subject, '/observer/normal_worker_dependency': false }
+                ? {
+                    '/observer/overdue_subject': source.subject,
+                    '/observer/normal_worker_dependency': !normalStopped || normalPid === observerPid,
+                  }
                 : {},
             );
             expect(result.claim?.key ?? null).toBe(
