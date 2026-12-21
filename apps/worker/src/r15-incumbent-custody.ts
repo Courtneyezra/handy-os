@@ -141,7 +141,7 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
       const proposal = proposals.at(-1);
       const recoveryClaim =
         proposal &&
-        rows.some(
+        rows.find(
           (event) =>
             event.reportId === row.reportId &&
             event.type === BACKUP_CLAIMED &&
@@ -155,7 +155,7 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
       );
       const recoveryAck = recoveryAckRow
         ? {
-            holderId: EVENT_REGISTRY[RECOVERY_ACK].payload.parse(recoveryAckRow.payload).holderId,
+            ...EVENT_REGISTRY[RECOVERY_ACK].payload.parse(recoveryAckRow.payload),
             at: recoveryAckRow.occurredAt.toISOString(),
             evidenceId: recoveryAckRow.evidenceId,
           }
@@ -197,8 +197,22 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
         .at(-1)!;
       const holder = humanAck?.partyId ?? recoveryAck?.holderId ?? fieldAck?.holderId ?? null;
       const due = Date.parse(originalDueAt) <= at.getTime();
+      const preparedDue = proposals.length === 2 ? proposals[0]?.recheckAt : recovery?.dueAt;
+      const dispatchPending =
+        proposal &&
+        !recoveryClaim &&
+        (proposals.length === 2 || at.getTime() < Date.parse(proposal.recheckAt));
       const recoveryNextAt =
-        recovery && !holder && !disposition ? (proposal?.recheckAt ?? recovery.dueAt) : null;
+        recovery && !holder && !disposition
+          ? ((dispatchPending ? preparedDue : proposal?.recheckAt) ?? recovery.dueAt)
+          : null;
+      const recoveryAction = !recoveryNextAt
+        ? null
+        : dispatchPending
+          ? 'dispatch_prepared'
+          : proposals.length < 2
+            ? 'escalate'
+            : 'duty_review';
       return {
         incidentId: row.reportId,
         reportId: row.reportId,
@@ -210,12 +224,16 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
         recovery,
         recoveryAck,
         recoveryNextAt,
-        recoveryAction: recoveryNextAt ? (proposals.length < 2 ? 'escalate' : 'duty_review') : null,
+        recoveryAction,
         recoveryProposal: proposal
           ? {
               key: proposal.key,
               receiver: proposal.destination,
-              state: recoveryAck ? 'acknowledged' : recoveryClaim ? 'attempt_claimed' : 'prepared',
+              state: recoveryClaim
+                ? recoveryAck?.claimId === recoveryClaim.evidenceId
+                  ? 'acknowledged'
+                  : 'attempt_claimed'
+                : 'prepared',
             }
           : null,
         accountableRole,

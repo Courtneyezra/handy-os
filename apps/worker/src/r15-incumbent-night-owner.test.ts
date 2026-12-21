@@ -8,6 +8,7 @@ import { receiveMessage, sendNightVisitAlert, setCallSetting } from '@handy-os/c
 import { createFakePushProvider } from '@handy-os/comms/testing';
 import { DESK_INBOUND_TOPIC, partyActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { openDatabase } from '@handy-os/db/production';
 import { realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
 import { openCaseFileOf, placeAtHome } from '@handy-os/desk';
 import { addHome, addLandlord, handRepairToLandlord, linkLogin } from '@handy-os/identity';
@@ -927,10 +928,13 @@ it
             });
           const observed = await watch(observer, recheckAt - 1);
           expect(observed).toMatchObject({ owner_read: 'read', last_owner_due: at(recheckAt).toISOString() });
-          const maintenance = await pg.pool.connect();
+          const maintenanceUrl = new URL(pg.url);
+          maintenanceUrl.pathname = '/postgres';
+          const maintenance = openDatabase(maintenanceUrl.href);
           let lost: unknown;
           try {
-            await maintenance.query('ALTER DATABASE handy_test ALLOW_CONNECTIONS false');
+            // Postgres will not disable new connections from inside the affected database.
+            await maintenance.pool.query('ALTER DATABASE handy_test ALLOW_CONNECTIONS false');
             await expect(watch(observer, recheckAt)).rejects.toThrow('not currently accepting connections');
             await expect(read(operator, recheckAt)).rejects.toThrow('not currently accepting connections');
             await expect(observe(recheckAt, { initial: false })).rejects.toThrow(
@@ -944,22 +948,35 @@ it
               owner_read: 'read_failed',
               last_owner_due: at(recheckAt).toISOString(),
             });
+            trace({
+              checkpoint: 'owner_new_sessions_blocked_observer_store_readable',
+              observed,
+              lost,
+              wire: wireRows(),
+            });
           } finally {
             try {
-              await maintenance.query('ALTER DATABASE handy_test ALLOW_CONNECTIONS true');
+              await maintenance.pool.query('ALTER DATABASE handy_test ALLOW_CONNECTIONS true');
             } finally {
-              maintenance.release();
+              await maintenance.close();
             }
           }
+          const restoredAt = recheckAt + 1;
           const preparing = spawn();
-          const planned = await observe(recheckAt, { initial: false, probe: preparing, cut: 'prepared' });
+          const planned = await observe(restoredAt, { initial: false, probe: preparing, cut: 'prepared' });
           expect(planned).toEqual({ newlyPrepared: expected.key, claim: null });
+          const beforeResumed = await read(backupProbe, restoredAt, backup);
+          expect(beforeResumed?.urgent[0]).toMatchObject({
+            recoveryNextAt: at(recheckAt).toISOString(),
+            recoveryAction: 'dispatch_prepared',
+            recoveryProposal: { key: expected.key, state: 'prepared' },
+          });
           expect(await preparing.stop()).toEqual([null, 'SIGTERM']);
           const recovered = spawn();
           expect(await recovered.pid).not.toBe(observerPid);
           const competing = await Promise.all([
-            observe(recheckAt, { initial: false, probe: recovered }),
-            observe(recheckAt, { initial: false, probe: backupProbe }),
+            observe(restoredAt, { initial: false, probe: recovered }),
+            observe(restoredAt, { initial: false, probe: backupProbe }),
           ]);
           const [applied] = competing.flatMap(({ claim }) => (claim ? [claim] : []));
           expect(competing.filter(({ claim }) => claim)).toHaveLength(1);
@@ -969,8 +986,8 @@ it
             { event: 'submitted', request: { key: expected.key, destination: expected.destination } },
             { event: 'applied', receipt: applied!.receipt },
           ]);
-          const refreshed = await watch(recovered, recheckAt);
-          const afterRecheck = await read(backupProbe, recheckAt, backup);
+          const refreshed = await watch(recovered, restoredAt);
+          const afterRecheck = await read(backupProbe, restoredAt, backup);
           expect(refreshed).toMatchObject({ owner_read: 'read', last_owner_due: at(300).toISOString() });
           expect(afterRecheck?.urgent[0]).toMatchObject({
             status: 'unacknowledged',
@@ -994,7 +1011,9 @@ it
             lost,
             refreshed,
             recheckAt: at(recheckAt),
+            restoredAt: at(restoredAt),
             planned,
+            beforeResumed,
             competing,
             afterRecheck,
             wire: wireRows(),
