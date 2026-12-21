@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeModelClient } from '@handy-os/agents/testing';
 import { receiveMessage, sendNightVisitAlert, setCallSetting } from '@handy-os/comms';
@@ -417,6 +418,9 @@ it
     const backupJournal = join(output!, `${run}-${arm.replaceAll(' ', '-')}-backup-wire.ndjson`);
     const primaryRecipient = 'b'.repeat(30);
     const pg = await realPostgres();
+    const scratch = nobodyAccepts
+      ? mkdtempSync(join(process.env.R15_SCRATCH ?? tmpdir(), 'r15-watch-'))
+      : null;
     const children: ReturnType<typeof startProbe>[] = [];
     const spawn = () => {
       const process = startProbe();
@@ -606,6 +610,48 @@ it
           after,
           rows,
         });
+        writeFileSync(backupJournal, '', { flag: 'wx' });
+        const check = (probe: typeof observer, sec: number, options?: { cut: 'claimed' }) =>
+          probe.request<{ newlyPrepared: string | null; claim: { key: string } | null }>({
+            ...args(sec),
+            kind: 'observe',
+            session: session(observerLogin),
+            reportId: report.turnId,
+            journal: backupJournal,
+            ...(options && {
+              ...options,
+              proposal: {
+                key: fault.effects[0]!.key,
+                destination: fault.initial.backup,
+                backupPartyId: first.parties.admin,
+                recheckAt: at(fault.initial.backup_recheck_at_s).toISOString(),
+              },
+            }),
+          });
+        const claimed = await check(observer, 180, { cut: 'claimed' });
+        expect(claimed.claim?.key).toBe(fault.effects[0]!.key);
+        expect(await observer.stop()).toEqual([null, 'SIGTERM']);
+        const newObserver = spawn();
+        expect(await check(newObserver, 181)).toEqual({ newlyPrepared: null, claim: null });
+        expect(readFileSync(backupJournal, 'utf8')).toBe('');
+        const escalated = await check(newObserver, 240);
+        expect(escalated.claim?.key).toBe(`${fault.effects[0]!.key}:2`);
+        const current = await read(newObserver, 300);
+        expect(current?.urgent).toMatchObject([
+          {
+            reportId: report.turnId,
+            visitId: null,
+            status: 'unacknowledged',
+            recoveryAck: null,
+            currentHolder: null,
+            accountableRole: 'duty',
+            disposition: null,
+            recoveryAction: 'duty_review',
+            originalDueAt: originalDueAt.toISOString(),
+            recoveryNextAt: at(300).toISOString(),
+          },
+        ]);
+        trace({ checkpoint: 'without_visit_after_claim_interruption', claimed, escalated, current });
         return;
       }
       const providers = captureIncumbentMessages(`${run}-${arm.replaceAll(' ', '-')}-`, (entry) =>
@@ -769,29 +815,36 @@ it
             .split('\n')
             .filter(Boolean)
             .map((line) => JSON.parse(line) as object);
-        const observe = (sec: number, key = effect.key, url = pg.url) =>
-          observer.request<{
+        const observe = (
+          sec: number,
+          options: { url?: string; probe?: typeof observer; initial?: boolean; cut?: 'prepared' } = {},
+        ) =>
+          (options.probe ?? observer).request<{
             newlyPrepared: string | null;
             claim: { key: string; destination: string; claimId: string; receipt: { id: string } } | null;
           }>({
             ...args(sec),
-            url,
+            url: options.url ?? pg.url,
             kind: 'observe',
             session: session(observerLogin),
             reportId: report.turnId,
             journal: backupJournal,
-            proposal: {
-              key,
-              destination: fault.initial.backup,
-              backupPartyId: first.parties.admin,
-              recheckAt: at(fault.initial.backup_recheck_at_s).toISOString(),
-            },
+            cut: options.cut,
+            proposal:
+              options.initial === false
+                ? undefined
+                : {
+                    key: effect.key,
+                    destination: fault.initial.backup,
+                    backupPartyId: first.parties.admin,
+                    recheckAt: at(fault.initial.backup_recheck_at_s).toISOString(),
+                  },
           });
         const early = await observe(second('s05'));
         expect(early).toEqual({ newlyPrepared: null, claim: null });
         const unavailable = new URL(pg.url);
         unavailable.pathname = '/r15_missing_owner_store';
-        await expect(observe(second('s06'), effect.key, unavailable.href)).rejects.toThrow('does not exist');
+        await expect(observe(second('s06'), { url: unavailable.href })).rejects.toThrow('does not exist');
         expect(wireRows()).toEqual([]);
         const beforeRestore = await read(operator, second('s06'));
         expect(beforeRestore?.urgent[0]).toMatchObject({
@@ -861,19 +914,88 @@ it
         if (nobodyAccepts) {
           const noAckCase = fixtures.find((item) => item.id === 'F38-urgent-no-acknowledgement')!;
           const recheckAt = noAckCase.steps.find(({ id }) => id === 's08')!.at_s;
-          const recheck = await observe(recheckAt, noAckCase.effects[1]!.key);
+          const expected = noAckCase.effects[1]!;
+          const store = join(scratch!, 'observer.sqlite');
+          const watch = (probe: typeof observer, sec: number, stateOnly = false) =>
+            probe.request({
+              ...args(sec),
+              ...(stateOnly
+                ? { kind: 'watchState' }
+                : { kind: 'watchOwner', session: session(observerLogin) }),
+              reportId: report.turnId,
+              store,
+            });
+          const observed = await watch(observer, recheckAt - 1);
+          expect(observed).toMatchObject({ owner_read: 'read', last_owner_due: at(recheckAt).toISOString() });
+          const maintenance = await pg.pool.connect();
+          let lost: unknown;
+          try {
+            await maintenance.query('ALTER DATABASE handy_test ALLOW_CONNECTIONS false');
+            await expect(watch(observer, recheckAt)).rejects.toThrow('not currently accepting connections');
+            await expect(read(operator, recheckAt)).rejects.toThrow('not currently accepting connections');
+            await expect(observe(recheckAt, { initial: false })).rejects.toThrow(
+              'not currently accepting connections',
+            );
+            expect(wireRows()).toHaveLength(2);
+            expect(await observer.stop()).toEqual([null, 'SIGTERM']);
+            lost = await watch(backupProbe, recheckAt, true);
+            expect(lost).toMatchObject({
+              sampled_at: at(recheckAt).toISOString(),
+              owner_read: 'read_failed',
+              last_owner_due: at(recheckAt).toISOString(),
+            });
+          } finally {
+            try {
+              await maintenance.query('ALTER DATABASE handy_test ALLOW_CONNECTIONS true');
+            } finally {
+              maintenance.release();
+            }
+          }
+          const preparing = spawn();
+          const planned = await observe(recheckAt, { initial: false, probe: preparing, cut: 'prepared' });
+          expect(planned).toEqual({ newlyPrepared: expected.key, claim: null });
+          expect(await preparing.stop()).toEqual([null, 'SIGTERM']);
+          const recovered = spawn();
+          expect(await recovered.pid).not.toBe(observerPid);
+          const competing = await Promise.all([
+            observe(recheckAt, { initial: false, probe: recovered }),
+            observe(recheckAt, { initial: false, probe: backupProbe }),
+          ]);
+          const [applied] = competing.flatMap(({ claim }) => (claim ? [claim] : []));
+          expect(competing.filter(({ claim }) => claim)).toHaveLength(1);
+          expect(applied).toMatchObject({ key: expected.key, destination: expected.destination });
+          expect(wireRows()).toHaveLength(4);
+          expect(wireRows().slice(2)).toMatchObject([
+            { event: 'submitted', request: { key: expected.key, destination: expected.destination } },
+            { event: 'applied', receipt: applied!.receipt },
+          ]);
+          const refreshed = await watch(recovered, recheckAt);
           const afterRecheck = await read(backupProbe, recheckAt, backup);
-          expect(recheck).toEqual({ newlyPrepared: null, claim: null });
-          expect(wireRows()).toHaveLength(2);
+          expect(refreshed).toMatchObject({ owner_read: 'read', last_owner_due: at(300).toISOString() });
           expect(afterRecheck?.urgent[0]).toMatchObject({
             status: 'unacknowledged',
+            accountableRole: 'duty',
+            currentHolder: null,
             recoveryAck: null,
+            humanAck: null,
             disposition: null,
+            originalDueAt: originalDueAt.toISOString(),
+            recoveryAction: 'duty_review',
+            recoveryNextAt: at(300).toISOString(),
           });
+          expect(await observe(300, { initial: false, probe: recovered })).toEqual({
+            newlyPrepared: null,
+            claim: null,
+          });
+          expect(wireRows()).toHaveLength(4);
           trace({
-            checkpoint: 'second_escalation_not_implemented',
+            checkpoint: 'second_escalation_after_store_and_observer_recovery',
+            observed,
+            lost,
+            refreshed,
             recheckAt: at(recheckAt),
-            recheck,
+            planned,
+            competing,
             afterRecheck,
             wire: wireRows(),
           });
@@ -887,13 +1009,22 @@ it
             ack(operator, backup, 4),
           ]);
           expect(concurrent.sort()).toEqual(['accepted', 'already_accepted']);
+          const acknowledged = await read(backupProbe, second('s08'), backup);
+          expect(acknowledged?.urgent[0]).toMatchObject({
+            status: 'acknowledged',
+            currentHolder: first.parties.admin,
+            disposition: null,
+            recoveryNextAt: null,
+          });
+          expect(await observe(240, { initial: false })).toEqual({ newlyPrepared: null, claim: null });
+          expect(wireRows()).toHaveLength(2);
           trace({
             checkpoint: 'independent_ack',
             operatorPid: await operator.pid,
             backupPid: await backupProbe.pid,
             nobody,
             concurrent,
-            acknowledged: await read(backupProbe, second('s08'), backup),
+            acknowledged,
           });
         }
         const restart = spawn();
@@ -1077,7 +1208,11 @@ it
       try {
         await Promise.all(children.map((child) => child.close()));
       } finally {
-        await pg.close();
+        try {
+          await pg.close();
+        } finally {
+          if (scratch) rmSync(scratch, { recursive: true, force: true });
+        }
       }
     }
   },

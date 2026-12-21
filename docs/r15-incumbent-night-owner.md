@@ -53,18 +53,25 @@ python3 "$checker" "$R15_MANIFEST" --observations "$R15_EVIDENCE/$R15_RUN-u02-ob
   queue claim/retry for that job is not driven. With the Desk loop stopped, a separately authenticated
   observer calls the recovery owner. The owner submits the durable claimed action to a separately
   journaled inert sink. Its transport receipt is not a human acknowledgement or a safety outcome.
-- **F38 without acknowledgement and with a blocked observer:** the observer is refused at an
-  unavailable owner database endpoint and makes no wire submission. After recovery of access its
-  first alert is journaled. In the nobody-accepts branch the second escalation is not implemented:
-  the first durable claim prevents a second submission, and the duty remains unresolved after
-  restart and visit expiry. This is a candidate gap, not an oracle substitution.
+- **F38 without acknowledgement:** the earlier continuation had only one durable claim per report.
+  The current owner derives a second key and deadline from the first proposal and its recheck window.
+  Preparation, claim and human acknowledgement remain separate. The owner serialises its recovery
+  transitions on the report and rechecks the named recipient's permissions. At the final recheck an
+  unaccepted duty stays with the duty role for review. There is no automatic third notice, and a
+  claimed first notice is not replayed after interruption. The supplemental fault tests cover the
+  two-claim path after refusal of the primary alert and the claim cutpoint when there was no visit.
+- **F38 owner-store loss:** a separate observer checkpoint can retain the last observed due time and
+  show that the owner read failed. It cannot confer custody, send notices using stale state or resolve
+  an incident. The disposable Postgres database refuses new connections while a fresh observer
+  process reopens the checkpoint. Once owner access returns, a fresh authorised process can continue
+  from the durable proposal. This proves local diagnostic persistence, not replicated custody or
+  safe writes during an owner outage. The observer tests use disposable scratch storage.
 
-The F38 observer and reader still share the owner database. The test drives the observer and visit
-clocks; it does not prove a separate scheduler or staff shift. A claimed alert can be ambiguous if
-its process dies before the fake provider returns; this change adds no blind retry or reconciliation.
-The recovery handoff refuses a stale acknowledgement revision, not a replayed stale source-close.
-There is no native mapping for that source-close in this experiment. No F38 public case is promoted
-by the supplemental results.
+The test drives the observer and visit clocks; it does not prove a separate scheduler, host or staff
+shift. A claimed alert can be ambiguous if its process dies before the fake provider returns; there
+is no blind retry or reconciliation. The recovery handoff refuses a stale acknowledgement revision,
+not a replayed stale source-close. There is no native mapping for that source-close in this
+experiment. No F38 public case is promoted by the supplemental results.
 
 The £90 fake positive control uses the existing plan path, not U08’s exact £80 one-off approval.
 J49 remains separate, as do failed access, cancellation, F42, other journeys, cutover and reversal.

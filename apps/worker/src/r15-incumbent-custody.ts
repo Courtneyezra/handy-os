@@ -9,14 +9,22 @@ const ACCEPTED = 'turn.urgent_custody_accepted';
 export const URGENT_VISIT_LINKED = 'turn.urgent_visit_linked';
 const NO_COVER = 'turn.urgent_no_eligible_worker';
 const RECOVERY_ACK = 'turn.urgent_recovery_acknowledged';
-const BACKUP_PREPARED = 'turn.urgent_backup_prepared';
-const BACKUP_CLAIMED = 'turn.urgent_backup_claimed';
+export const BACKUP_PREPARED = 'turn.urgent_backup_prepared';
+export const BACKUP_CLAIMED = 'turn.urgent_backup_claimed';
 const { events, conversations, jobs, nightVisits, turns } = schema;
 const SAFE = 'night_visit.made_safe';
 const FIELD_ACCEPTED = 'night_visit.accepted';
 const FIELD_REACHED = 'night_visit.reached';
 
 type Acceptance = 'primary' | 'backup';
+
+export async function lockUrgentReport(scope: BusinessScope, reportId: string) {
+  await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, reportId)))
+    .for('update');
+}
 
 export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?: string, repairId?: string) {
   const rows = await scope.tx
@@ -127,15 +135,18 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
           event.type === NO_COVER &&
           EVENT_REGISTRY[NO_COVER].payload.parse(event.payload).qualificationId === row.evidenceId,
       );
-      const recoveryIntent = rows.find(
-        (event) => event.reportId === row.reportId && event.type === BACKUP_PREPARED,
-      );
-      const proposal = recoveryIntent
-        ? EVENT_REGISTRY[BACKUP_PREPARED].payload.parse(recoveryIntent.payload)
-        : null;
-      const recoveryClaim = rows.find(
-        (event) => event.reportId === row.reportId && event.type === BACKUP_CLAIMED,
-      );
+      const proposals = rows
+        .filter((event) => event.reportId === row.reportId && event.type === BACKUP_PREPARED)
+        .map((event) => EVENT_REGISTRY[BACKUP_PREPARED].payload.parse(event.payload));
+      const proposal = proposals.at(-1);
+      const recoveryClaim =
+        proposal &&
+        rows.some(
+          (event) =>
+            event.reportId === row.reportId &&
+            event.type === BACKUP_CLAIMED &&
+            EVENT_REGISTRY[BACKUP_CLAIMED].payload.parse(event.payload).key === proposal.key,
+        );
       const recoveryAckRow = rows.find(
         (event) =>
           event.reportId === row.reportId &&
@@ -184,8 +195,10 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
         .filter((v): v is string => !!v)
         .sort()
         .at(-1)!;
-      const holder = humanAck?.partyId ?? fieldAck?.holderId ?? null;
+      const holder = humanAck?.partyId ?? recoveryAck?.holderId ?? fieldAck?.holderId ?? null;
       const due = Date.parse(originalDueAt) <= at.getTime();
+      const recoveryNextAt =
+        recovery && !holder && !disposition ? (proposal?.recheckAt ?? recovery.dueAt) : null;
       return {
         incidentId: row.reportId,
         reportId: row.reportId,
@@ -196,12 +209,15 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
         recoveryKey,
         recovery,
         recoveryAck,
-        recoveryNextAt:
-          recovery && !recoveryAck && !disposition ? (proposal?.recheckAt ?? recovery.dueAt) : null,
-        recoveryProposal: proposal && {
-          receiver: proposal.destination,
-          state: recoveryAck ? 'acknowledged' : recoveryClaim ? 'attempt_claimed' : 'prepared',
-        },
+        recoveryNextAt,
+        recoveryAction: recoveryNextAt ? (proposals.length < 2 ? 'escalate' : 'duty_review') : null,
+        recoveryProposal: proposal
+          ? {
+              key: proposal.key,
+              receiver: proposal.destination,
+              state: recoveryAck ? 'acknowledged' : recoveryClaim ? 'attempt_claimed' : 'prepared',
+            }
+          : null,
         accountableRole,
         due,
         repairId,
@@ -246,11 +262,12 @@ export async function acceptIncumbentDuty(
       if (!principal || !can(principal, 'desk.view_all') || !can(principal, 'approvals.decide'))
         return 'forbidden';
       if (!isUuid(input.reportId)) return 'not_found';
+      await lockUrgentReport(scope, input.reportId);
       const [duty] = await readUrgentDuties(scope, at, input.reportId);
       if (!duty) return 'not_found';
       if (duty.evidenceId !== input.qualificationId) return 'stale';
       if (duty.disposition) return 'stale';
-      if (duty.fieldAck) return 'held';
+      if (duty.fieldAck || duty.recoveryAck) return 'held';
       if (duty.humanAck) {
         return duty.humanAck.partyId === operatorId && duty.humanAck.mode === input.mode
           ? 'already_accepted'

@@ -5,10 +5,12 @@ import { readIncumbentObligations } from './r15-incumbent';
 import { acceptIncumbentDuty } from './r15-incumbent-custody';
 import {
   acknowledgeRecovery,
+  claimPreparedBackup,
   dispatchPreparedBackup,
   prepareBackup,
   recoverOwnerWake,
 } from './r15-incumbent-recovery';
+import { openIncumbentWatch } from './r15-incumbent-watch';
 import { captureIncumbentMessages, type WireEntry } from './r15-incumbent-wire';
 
 type Session = { credential: string; subject: string; expiresAt: string };
@@ -24,15 +26,26 @@ export type CustodyProbeRequest = {
       kind: 'observe';
       session: Session;
       reportId: string;
-      proposal: Omit<Parameters<typeof prepareBackup>[1], 'recheckAt'> & { recheckAt: string };
+      proposal?: Omit<NonNullable<Parameters<typeof prepareBackup>[1]>, 'recheckAt'> & { recheckAt: string };
       journal: string;
+      cut?: 'prepared' | 'claimed';
     }
+  | { kind: 'watchOwner'; session: Session; reportId: string; store: string }
+  | { kind: 'watchState'; reportId: string; store: string }
   | { kind: 'scanWake'; session: Session; reportId: string; key: string }
   | { kind: 'ackRecovery'; session: Session; reportId: string; expectedRevision: number; claimId: string }
   | { kind: 'accept'; session: Session; duty: Parameters<typeof acceptIncumbentDuty>[3] }
 );
 
 async function run(input: CustodyProbeRequest) {
+  if (input.kind === 'watchState') {
+    const watch = openIncumbentWatch(input.store);
+    try {
+      return watch.read(input.businessId, input.reportId);
+    } finally {
+      watch.close();
+    }
+  }
   const endpoint = new URL(input.url);
   if (endpoint.protocol !== 'postgres:' || endpoint.hostname !== '127.0.0.1' || !endpoint.port)
     throw new Error('the probe requires disposable loopback Postgres');
@@ -99,17 +112,37 @@ async function run(input: CustodyProbeRequest) {
     const provider = createStubAuthProvider({
       [credential]: { provider: 'clerk', subject, expiresAt: new Date(expiresAt) },
     });
-    const principal = await authenticate(db, provider, { credential, businessId }, at);
+    const authenticateSession = () => authenticate(db, provider, { credential, businessId }, at);
+    if (input.kind === 'watchOwner') {
+      const watch = openIncumbentWatch(input.store);
+      try {
+        return await watch.sample(businessId, input.reportId, input.at, async () => {
+          const principal = await authenticateSession();
+          if (!principal) return null;
+          const view = await readIncumbentObligations(db, principal, principal.partyId, at);
+          const duty = view?.urgent.find((row) => row.reportId === input.reportId);
+          return duty ? { due: duty.recoveryNextAt } : null;
+        });
+      } finally {
+        watch.close();
+      }
+    }
+    const principal = await authenticateSession();
     if (!principal) return input.kind === 'read' ? null : 'forbidden';
     if (input.kind === 'read') return await readIncumbentObligations(db, principal, principal.partyId, at);
     if (input.kind === 'observe' || input.kind === 'ackRecovery' || input.kind === 'scanWake') {
       const access = { db, business: principal, readerId: principal.partyId, reportId: input.reportId, at };
       if (input.kind === 'ackRecovery') return await acknowledgeRecovery(access, input);
       if (input.kind === 'scanWake') return await recoverOwnerWake(access, input.key);
-      const newlyPrepared = await prepareBackup(access, {
-        ...input.proposal,
-        recheckAt: new Date(input.proposal.recheckAt),
-      });
+      const newlyPrepared = await prepareBackup(
+        access,
+        input.proposal && {
+          ...input.proposal,
+          recheckAt: new Date(input.proposal.recheckAt),
+        },
+      );
+      if (input.cut === 'prepared') return { newlyPrepared, claim: null };
+      if (input.cut === 'claimed') return { newlyPrepared, claim: await claimPreparedBackup(access) };
       const claim = await dispatchPreparedBackup(access, async (request) => {
         const record = (event: object) => appendFileSync(input.journal, `${JSON.stringify(event)}\n`);
         const context = { at: input.at, pid: process.pid, request };
