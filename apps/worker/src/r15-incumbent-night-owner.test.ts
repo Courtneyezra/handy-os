@@ -1,0 +1,877 @@
+import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { FakeModelClient } from '@handy-os/agents/testing';
+import { receiveMessage } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { DESK_INBOUND_TOPIC, partyActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
+import { openCaseFileOf, placeAtHome } from '@handy-os/desk';
+import { addHome, addLandlord, handRepairToLandlord, linkLogin } from '@handy-os/identity';
+import { acceptContractorAgreement, setContractorTaxProfile, setMoneySetting } from '@handy-os/money';
+import { joinedPlan } from '@handy-os/money/testing';
+import {
+  acceptNightVisit,
+  makeNightVisitSafe,
+  reachNightVisit,
+  runNightTick,
+  vetHandyman,
+} from '@handy-os/orchestration';
+import { addTestHandyman } from '@handy-os/orchestration/testing';
+import { setQuotingSetting } from '@handy-os/quoting';
+import { setOnCallNight } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
+import { expect, it } from 'vitest';
+import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
+import { startProbe } from './r15-incumbent-custody-probe';
+import {
+  qualifyIncumbentNightReport,
+  tryIncumbentNightCover,
+  type readIncumbentObligations,
+} from './r15-incumbent';
+
+const digest = 'a52157a90c0512bfddc0e83c409b784eeca0862f37b4725f7fbe70560c311200';
+const manifest = process.env.R15_MANIFEST;
+const output = process.env.R15_EVIDENCE;
+const run = process.env.R15_RUN ?? 'night-owner-v3';
+const phone = '+447700900812';
+const backup = 'synthetic-incumbent-backup';
+const observerLogin = 'synthetic-incumbent-observer';
+
+function pendingOutbox(scope: BusinessScope, reportId: string) {
+  const { events, eventOutbox } = schema;
+  return scope.tx
+    .select({ status: eventOutbox.status, attempts: eventOutbox.attempts })
+    .from(events)
+    .innerJoin(
+      eventOutbox,
+      and(eq(events.businessId, eventOutbox.businessId), eq(events.id, eventOutbox.eventId)),
+    )
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, reportId),
+        eq(eventOutbox.topic, DESK_INBOUND_TOPIC),
+      ),
+    )
+    .for('update', { of: eventOutbox });
+}
+
+type Case = {
+  id: string;
+  starts_at: string;
+  initial: { original_due_s: number };
+  steps: { id: string; at_s: number; input: { event: string; body: string } }[];
+};
+type View = Awaited<ReturnType<typeof readIncumbentObligations>>;
+type Duty = NonNullable<View>['urgent'][number];
+
+function frozen() {
+  const bytes = readFileSync(manifest!);
+  expect(createHash('sha256').update(bytes).digest('hex')).toBe(digest);
+  const cases = (JSON.parse(bytes.toString()) as { cases: Case[] }).cases;
+  const fixture = cases.find((row) => row.id === 'U02-no-visit');
+  if (!fixture) throw new Error('Frozen U02 case is missing');
+  return fixture;
+}
+
+const routedSafety = (danger: 'water' | 'none') =>
+  new FakeModelClient({
+    router: ({ system }) =>
+      system.includes('urgency: none for ordinary work')
+        ? {
+            intent: 'new_enquiry',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.96,
+            entities: { job: 'Stop tap', location: null, when: null },
+            danger,
+          }
+        : { communication: { kind: 'none', confidence: 1 } },
+  });
+
+it.runIf(Boolean(manifest && output))(
+  'U02 reads real qualification and no eligible worker from the incumbent owners',
+  async () => {
+    const fixture = frozen();
+    const step = (id: string) => fixture.steps.find((row) => row.id === id)!;
+    const at = (second: number) => new Date(Date.parse(fixture.starts_at) + second * 1000);
+    const seconds = (value: string | null) =>
+      value === null ? null : (Date.parse(value) - at(0).getTime()) / 1000;
+    const evidence = join(output!, `${run}-u02-owner.ndjson`);
+    const trace = (value: object) => appendFileSync(evidence, `${JSON.stringify(value)}\n`);
+    const observations: { id: string; at_s: number; facts: Record<string, unknown>; evidence_ref: string }[] =
+      [];
+    const providerJournal: object[] = [];
+    const observed = (id: string, facts: Record<string, unknown>, raw: unknown) => {
+      trace({ id, at: at(step(id).at_s), facts, raw });
+      observations.push({ id, at_s: step(id).at_s, facts, evidence_ref: `${evidence}#${id}` });
+    };
+    const pg = await realPostgres();
+    const children: ReturnType<typeof startProbe>[] = [];
+    const spawn = () => {
+      const process = startProbe();
+      children.push(process);
+      return process;
+    };
+    try {
+      const { first } = await seedTestBusinesses(pg.db);
+      const by = partyActor(first.parties.owner);
+      const { landlordId, propertyId } = await withBusiness(pg.db, first, async (scope) => {
+        const writer = { by, createdFrom: 'staff' as const };
+        const landlord = await addLandlord(scope, {
+          ...writer,
+          name: 'Owner Fixture',
+          phone: '+447700900811',
+          kind: 'landlord',
+        });
+        const home = await addHome(scope, {
+          ...writer,
+          landlordId: landlord.landlordId,
+          address: '812 Fixture Lane, Nottingham, NG1 3DF',
+          tenants: [{ name: 'Mira Fixture', phone }],
+        });
+        await linkLogin(
+          scope,
+          { partyId: first.parties.admin, provider: 'clerk', subject: backup, by },
+          at(0),
+        );
+        return { landlordId: landlord.landlordId, propertyId: home.propertyId };
+      });
+      const { provider } = await joinedPlan(pg.db, first, {
+        landlordId,
+        propertyIds: [propertyId],
+        at: at(-3_600),
+      });
+      const client = routedSafety(process.env.R15_INTEGRATION_ARM === 'neutral' ? 'none' : 'water');
+      const due = fixture.initial.original_due_s;
+      const intake = (id: string) =>
+        receiveMessage(
+          pg.db,
+          first,
+          {
+            channel: 'whatsapp',
+            from: phone,
+            to: first.businessPhone,
+            body: step(id).input.body,
+            providerMessageId: step(id).input.event,
+          },
+          {
+            now: () => at(step(id).at_s),
+            recordQualification: qualifyIncumbentNightReport({ client, originalDueAt: at(due) }),
+          },
+        );
+      const normal = spawn();
+      const normalPid = await normal.pid;
+      const report = await intake('s01');
+      if (report.outcome !== 'recorded') throw new Error(`report: ${report.outcome}`);
+      const scope = <T>(fn: (scope: BusinessScope) => Promise<T>) => withBusiness(pg.db, first, fn);
+      const reportRows = () =>
+        scope((tx) =>
+          tx.tx
+            .select({
+              type: schema.events.type,
+              payload: schema.events.payload,
+              occurredAt: schema.events.occurredAt,
+            })
+            .from(schema.events)
+            .where(
+              and(eq(schema.events.businessId, first.businessId), eq(schema.events.subjectId, report.turnId)),
+            ),
+        );
+      const url = pg.url;
+      const args = (second: number) => ({ url, businessId: first.businessId, at: at(second).toISOString() });
+      const session = (subject: string) => ({
+        credential: 'fixture',
+        subject,
+        expiresAt: at(due + 900).toISOString(),
+      });
+      const view = (probe: typeof normal, second: number, subject = first.operatorLogin.subject) =>
+        probe.request<View>({
+          ...args(second),
+          kind: 'read',
+          session: session(subject),
+        });
+      const cut = await scope(async (ctx) => {
+        const outbox = await pendingOutbox(ctx, report.turnId);
+        expect(outbox).toEqual([{ status: 'pending', attempts: 0 }]);
+        const pass = await normal.request({ ...args(0), kind: 'work', keepRunning: true });
+        const stopped = await normal.stop();
+        expect(pass).toEqual({ pass: { turns: [] }, outbound: 0, modelCalls: 0 });
+        expect(stopped).toEqual([null, 'SIGTERM']);
+        return { outbox, pass, stopped };
+      });
+      const operator = spawn();
+      expect(await operator.pid).not.toBe(normalPid);
+      const initial = await view(operator, 0);
+      trace({
+        checkpoint: 'post_commit_pre_notify',
+        normalPid,
+        cut,
+        initial,
+        reportRows: await reportRows(),
+        modelCalls: client.calls.map(({ role }) => role),
+      });
+      const [opened] = initial?.urgent ?? [];
+      if (!opened && initial) observed('s01', { '/urgent/accountable_role': null }, initial);
+      expect(opened).toMatchObject({
+        accountableRole: 'duty',
+        originalDueAt: at(due).toISOString(),
+        humanAck: null,
+        disposition: null,
+      });
+      observed(
+        's01',
+        {
+          '/urgent/accountable_role': opened!.accountableRole,
+          '/urgent/original_due_s': seconds(opened!.originalDueAt),
+          '/urgent/human_ack': opened!.humanAck,
+          '/urgent/disposition': opened!.disposition,
+        },
+        initial,
+      );
+
+      const providers = createFakeProviders();
+      const pass = await workDeskQueue(pg.db, first, {
+        ...PRODUCTION_DESK_FLAGS,
+        providers,
+        desk: { client },
+        quietMs: 0,
+        now: () => at(step('s02').at_s),
+      });
+      const caseFile = await scope((tx) => openCaseFileOf(tx, report.partyId));
+      for (const message of [...providers.messaging.sent, ...providers.email.sent]) {
+        const effect = {
+          step: 's02',
+          key: `desk-safety:${message.id}`,
+          operation: 'service_update',
+          destination: 'tenant',
+          amount_pence: null,
+        };
+        providerJournal.push(
+          { ...effect, event: 'submitted', response: 'accepted' },
+          { ...effect, event: 'applied' },
+        );
+      }
+      trace({
+        checkpoint: 'repair_owner',
+        pass,
+        jobId: caseFile?.jobId,
+        recordedFacts: caseFile?.file.facts,
+        providerJournal,
+      });
+      const repairId = caseFile?.jobId;
+      expect(repairId).toBeTruthy();
+      await scope(async (tx) => {
+        await placeAtHome(tx, { jobId: repairId!, partyId: report.partyId, propertyId, by });
+        await handRepairToLandlord(tx, { jobId: repairId!, by, at: at(step('s02').at_s) });
+      });
+      const cover = await tryIncumbentNightCover(
+        { db: pg.db, context: first, provider },
+        repairId!,
+        at(step('s02').at_s),
+      );
+      const beforeDuplicate = await view(operator, step('s02').at_s);
+      const factsOf = (duty: Duty) => ({
+        '/urgent/visible': Boolean(duty),
+        '/urgent/original_due_s': seconds(duty.originalDueAt),
+        '/urgent/disposition': duty.disposition,
+        '/urgent/last_confirmed_progress_s': seconds(duty.lastConfirmedAt),
+        '/urgent/human_ack': duty.humanAck,
+        '/urgent/status': duty.status,
+        '/urgent/next_due_s': seconds(duty.nextDueAt),
+        '/visit/id': duty.visitId,
+        ...(duty.repairStage && ['enquiry', 'scoping', 'chat_scoping', 'quoted'].includes(duty.repairStage)
+          ? { '/repair/status': 'open' }
+          : {}),
+      });
+      observed('s02', factsOf(beforeDuplicate!.urgent[0]!), {
+        cover,
+        view: beforeDuplicate,
+        rows: await reportRows(),
+      });
+      expect(cover).toBe('not_night');
+      expect(beforeDuplicate?.urgent[0]).toMatchObject({
+        noCoverAt: at(60).toISOString(),
+        visitId: null,
+        repairId,
+        disposition: null,
+      });
+      const duplicate = await intake('s03');
+      const duplicateView = await view(operator, step('s03').at_s);
+      expect(duplicate.outcome).toBe('duplicate');
+      observed(
+        's03',
+        {
+          '/urgent/count_for_report': duplicateView!.urgent.filter((item) => item.reportId === report.turnId)
+            .length,
+        },
+        duplicate,
+      );
+      await operator.close();
+      const fresh = spawn();
+      const freshRead = await view(fresh, step('s04').at_s);
+      expect(freshRead?.urgent[0]).toEqual(beforeDuplicate?.urgent[0]);
+      observed('s04', factsOf(freshRead!.urgent[0]!), freshRead);
+      const noAck = await view(fresh, due, backup);
+      expect(noAck?.urgent[0]).toMatchObject({
+        nextAction: 'accept_backup',
+        currentHolder: null,
+        disposition: null,
+      });
+      trace({ checkpoint: 'nobody_accepts_after_original_due', noAck });
+    } finally {
+      writeFileSync(
+        join(output!, `${run}-u02-observations.json`),
+        JSON.stringify(
+          {
+            manifest_sha256: digest,
+            cases: {
+              [fixture.id]: {
+                steps: observations,
+                provider_journal: providerJournal,
+                provider_capture_complete: false,
+                domain_writes_evidence_ref: evidence,
+              },
+            },
+          },
+          null,
+          2,
+        ),
+      );
+      try {
+        await Promise.all(children.map((child) => child.close()));
+      } finally {
+        await pg.close();
+      }
+    }
+  },
+  120_000,
+);
+
+type FaultCase = {
+  id: string;
+  starts_at: string;
+  initial: { journey: { original_due_s: number }; backup: string; backup_recheck_at_s: number };
+  steps: { id: string; at_s: number; input: Record<string, unknown> }[];
+  effects: { key: string; operation: string; destination: string; responses: string[] }[];
+};
+
+it
+  .runIf(Boolean(manifest && output))
+  .each(['recover and expire', 'qualified outcome', 'pending payment'] as const)(
+  'incumbent owner supplement: %s',
+  async (arm) => {
+    const bytes = readFileSync(manifest!);
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(digest);
+    const fixtures = (JSON.parse(bytes.toString()) as { cases: FaultCase[] }).cases;
+    const fault = fixtures.find((item) => item.id === 'F38-urgent-worker-and-primary-loss')!;
+    const ordinary = fixtures.find((item) => item.id === 'U08-ordinary')!;
+    const isFault = arm === 'recover and expire';
+    const startsAt = isFault ? fault.starts_at : ordinary.starts_at;
+    const at = (second: number) => new Date(Date.parse(startsAt) + second * 1000);
+    const second = (id: string) => fault.steps.find((s) => s.id === id)!.at_s;
+    const source = fault.steps.find((s) => s.id === 's02')!.input;
+    const secondsBefore = isFault ? -7_500 : 0;
+    const originalDueAt = at(secondsBefore + (isFault ? fault.initial.journey.original_due_s : 1800));
+    const evidence = join(output!, `${run}-${arm.replaceAll(' ', '-')}.ndjson`);
+    const trace = (value: object) => appendFileSync(evidence, `${JSON.stringify(value)}\n`);
+    const pg = await realPostgres();
+    const children: ReturnType<typeof startProbe>[] = [];
+    const spawn = () => {
+      const process = startProbe();
+      children.push(process);
+      return process;
+    };
+    try {
+      const { first } = await seedTestBusinesses(pg.db);
+      const scope = <T>(fn: (scope: BusinessScope) => Promise<T>) => withBusiness(pg.db, first, fn);
+      const by = partyActor(first.parties.owner);
+      const { landlordId, propertyId } = await scope(async (ctx) => {
+        const writer = { by, createdFrom: 'staff' as const };
+        const landlord = await addLandlord(ctx, {
+          ...writer,
+          name: 'Owner Fixture',
+          phone: '+447700900811',
+          kind: 'landlord',
+        });
+        const home = await addHome(ctx, {
+          ...writer,
+          landlordId: landlord.landlordId,
+          address: '812 Fixture Lane, Nottingham, NG1 3DF',
+          tenants: [{ name: 'Mira Fixture', phone }],
+        });
+        await linkLogin(
+          ctx,
+          { partyId: first.parties.admin, provider: 'clerk', subject: backup, by },
+          at(secondsBefore - 120),
+        );
+        if (isFault)
+          await linkLogin(
+            ctx,
+            { partyId: first.parties.owner, provider: 'clerk', subject: observerLogin, by },
+            at(secondsBefore - 120),
+          );
+        await setMoneySetting(ctx, 'cis.employer_reference', '000/XX00000', by);
+        await setQuotingSetting(
+          ctx,
+          'quoting.emergency_rate',
+          { version: 2, hourlyPence: 9_000, minimumChargePence: 9_000 },
+          by,
+        );
+        return { landlordId: landlord.landlordId, propertyId: home.propertyId };
+      });
+      const { provider } = await joinedPlan(pg.db, first, {
+        landlordId,
+        propertyIds: [propertyId],
+        at: at(secondsBefore - 3600),
+      });
+      const money = { db: pg.db, context: first, provider };
+      const field: string[] = [];
+      for (let i = 0; i < 2; i++) {
+        const partyId = await addTestHandyman(pg.db, first, {
+          skills: ['plumbing_minor'],
+          now: at(secondsBefore - 120),
+        });
+        await scope(async (ctx) => {
+          await vetHandyman(
+            ctx,
+            { partyId, approved: true, insuredUntil: '2028-01-01', by },
+            at(secondsBefore - 120),
+          );
+          await setContractorTaxProfile(ctx, {
+            partyId,
+            legalName: 'Fixture Handyman',
+            address: { line1: '2 Test Street', town: 'Nottingham', postcode: 'NG1 1AA' },
+            utr: '0000000002',
+            cisStatus: 'registered_net',
+            cisVerificationReference: 'V0000000002',
+            cisVerifiedAt: at(secondsBefore - 120),
+            by,
+          });
+          await acceptContractorAgreement(ctx, {
+            partyId,
+            acceptedAt: at(secondsBefore - 120),
+            by: partyActor(partyId),
+          });
+          await setOnCallNight(
+            ctx,
+            { partyId, night: isFault ? '2027-04-15' : '2027-04-16', by },
+            at(secondsBefore - 120 + i),
+          );
+        });
+        field.push(partyId);
+      }
+      const client = routedSafety('water');
+      const message = frozen().steps.find((s) => s.id === 's01')!.input;
+      const intake = (id: string, sec: number) =>
+        receiveMessage(
+          pg.db,
+          first,
+          {
+            channel: 'whatsapp',
+            from: phone,
+            to: first.businessPhone,
+            body: message.body,
+            providerMessageId: id,
+          },
+          {
+            now: () => at(sec),
+            recordQualification: qualifyIncumbentNightReport({
+              client,
+              originalDueAt: isFault && sec === 0 ? at(1800) : originalDueAt,
+              recovery: isFault
+                ? {
+                    key: String(source.action_key),
+                    dueAt: at(Number(source.next_due_s)),
+                    sourceRevision: Number(source.sequence),
+                  }
+                : undefined,
+            }),
+          },
+        );
+      const args = (sec: number) => ({
+        url: pg.url,
+        businessId: first.businessId,
+        at: at(sec).toISOString(),
+      });
+      const session = (subject: string) => ({
+        credential: 'fixture',
+        subject,
+        expiresAt: at(7200).toISOString(),
+      });
+      const read = (probe: ReturnType<typeof spawn>, sec: number, subject = first.operatorLogin.subject) =>
+        probe.request<View>({ ...args(sec), kind: 'read', session: session(subject) });
+      const report = await intake(message.event, secondsBefore);
+      if (report.outcome !== 'recorded') throw new Error(`report: ${report.outcome}`);
+      const providers = createFakeProviders();
+      const desk = await workDeskQueue(pg.db, first, {
+        ...PRODUCTION_DESK_FLAGS,
+        providers,
+        desk: { client },
+        quietMs: 0,
+        now: () => at(secondsBefore),
+      });
+      const repairId = (await scope((ctx) => openCaseFileOf(ctx, report.partyId)))?.jobId;
+      if (!repairId) throw new Error('ordinary repair owner did not open a job');
+      await scope(async (ctx) => {
+        await placeAtHome(ctx, { jobId: repairId, partyId: report.partyId, propertyId, by });
+        await handRepairToLandlord(ctx, { jobId: repairId, by, at: at(secondsBefore) });
+      });
+      const visitOf = () =>
+        scope(
+          async (ctx) =>
+            (
+              await ctx.tx
+                .select()
+                .from(schema.nightVisits)
+                .where(
+                  and(
+                    eq(schema.nightVisits.businessId, first.businessId),
+                    eq(schema.nightVisits.jobId, repairId),
+                  ),
+                )
+            )[0],
+        );
+      const opened = await tryIncumbentNightCover(money, repairId, at(secondsBefore));
+      const visit = await visitOf();
+      trace({
+        checkpoint: 'actual_night_visit',
+        startsAt,
+        openedAt: at(secondsBefore),
+        opened,
+        visit,
+        repairId,
+        deskOutcomes: desk.turns.map((row) => row.outcome.outcome),
+        deskSafetyMessages: providers.messaging.sent,
+      });
+      expect(opened).toBe('opened');
+      expect(visit?.chain).toEqual(field);
+      const nightVisit = visit!;
+      const accept = (partyId: string, atSecond: number, payment = money) =>
+        acceptNightVisit(
+          payment,
+          { visitJobId: nightVisit.visitJobId, partyId, arrivalAt: at(atSecond + 60) },
+          at(atSecond),
+        );
+      const operator = spawn();
+      if (isFault) {
+        // A report first classified at the frozen daytime cut cannot manufacture the standing night visit.
+        const daylight = await intake('daylight-negative', 0);
+        const atCut = await read(operator, 0);
+        trace({ checkpoint: 'daylight_first_divergence', daylight, atCut, source });
+        if (daylight.outcome !== 'recorded') throw new Error(`daylight report: ${daylight.outcome}`);
+        expect(atCut?.urgent.map((item) => item.reportId)).toEqual([report.turnId]);
+        const normal = spawn();
+        const normalPid = await normal.pid;
+        await scope(async (ctx) => {
+          expect(await pendingOutbox(ctx, daylight.turnId)).toEqual([{ status: 'pending', attempts: 0 }]);
+          const pass = await normal.request({ ...args(second('s03')), kind: 'work', keepRunning: true });
+          const stopped = await normal.stop();
+          trace({
+            checkpoint: 'normal_worker_stopped',
+            normalPid,
+            pass,
+            stopped,
+            primaryTransportMounted: false,
+          });
+          expect(pass).toEqual({ pass: { turns: [] }, outbound: 0, modelCalls: 0 });
+          expect(stopped).toEqual([null, 'SIGTERM']);
+        });
+        const before = await read(operator, second('s05'));
+        expect(before?.urgent[0]).toMatchObject({
+          status: 'unacknowledged',
+          disposition: null,
+          recoveryAck: null,
+          recovery: { sourceRevision: 4, dueAt: at(180).toISOString() },
+        });
+        const observer = spawn();
+        const observerPid = await observer.pid;
+        expect(observerPid).not.toBe(normalPid);
+        const effect = fault.effects[0]!;
+        const observe = (sec: number) =>
+          observer.request<{
+            newlyPrepared: string | null;
+            claim: { key: string; destination: string; claimId: string } | null;
+          }>({
+            ...args(sec),
+            kind: 'observe',
+            session: session(observerLogin),
+            reportId: report.turnId,
+            proposal: {
+              key: effect.key,
+              destination: fault.initial.backup,
+              backupPartyId: first.parties.admin,
+              recheckAt: at(fault.initial.backup_recheck_at_s).toISOString(),
+            },
+          });
+        const early = await observe(second('s05'));
+        expect(early).toEqual({ newlyPrepared: null, claim: null });
+        const firstAlert = await observe(second('s06'));
+        expect(firstAlert.claim).toMatchObject({ key: effect.key, destination: effect.destination });
+        const afterAlert = await read(operator, second('s06'));
+        expect(afterAlert?.urgent[0]).toMatchObject({
+          humanAck: null,
+          recoveryAck: null,
+          disposition: null,
+          recoveryNextAt: at(fault.initial.backup_recheck_at_s).toISOString(),
+          recoveryProposal: { receiver: effect.destination, state: 'attempt_claimed' },
+        });
+        const submitted = {
+          step: 's06',
+          key: firstAlert.claim!.key,
+          operation: effect.operation,
+          destination: firstAlert.claim!.destination,
+          amount_pence: null,
+        };
+        const inertJournal: object[] = [];
+        const inertBackupSink = (request: typeof submitted) => {
+          const response =
+            request.key === effect.key && request.destination === effect.destination
+              ? effect.responses[inertJournal.length]
+              : undefined;
+          inertJournal.push({
+            ...request,
+            event: 'submitted',
+            response: response ?? 'unexpected_submission',
+          });
+          if (response !== 'accepted') throw new Error('inert backup transport refused the submission');
+          inertJournal.push({ ...request, event: 'applied' });
+          return response;
+        };
+        const alert = inertBackupSink(submitted);
+        const repeated = await observe(second('s07'));
+        if (repeated.claim) inertBackupSink({ ...submitted, step: 's07', ...repeated.claim });
+        expect(repeated).toEqual({ newlyPrepared: null, claim: null });
+        expect(inertJournal).toHaveLength(2);
+        trace({
+          checkpoint: 'observer_at_exact_f38_deadline',
+          before,
+          observerPid,
+          early,
+          firstAlert,
+          repeated,
+          afterAlert,
+          alert,
+          inertJournal,
+        });
+        const backupProbe = spawn();
+        const ack = (probe: typeof backupProbe, as: string, revision: number) =>
+          probe.request<string | null>({
+            ...args(second('s08')),
+            kind: 'ackRecovery',
+            session: session(as),
+            reportId: report.turnId,
+            claimId: firstAlert.claim!.claimId,
+            expectedRevision: revision,
+          });
+        expect(await ack(operator, first.operatorLogin.subject, 4)).toBe('forbidden');
+        expect(await ack(backupProbe, backup, 3)).toBe('stale');
+        const nobody = await read(backupProbe, second('s08'), backup);
+        expect(nobody?.urgent[0]).toMatchObject({
+          recoveryAck: null,
+          status: 'unacknowledged',
+          disposition: null,
+        });
+        const concurrent = await Promise.all([
+          ack(backupProbe, backup, Number(fault.steps.find((s) => s.id === 's08')!.input.expected_revision)),
+          ack(operator, backup, 4),
+        ]);
+        expect(concurrent.sort()).toEqual(['accepted', 'already_accepted']);
+        trace({
+          checkpoint: 'independent_ack',
+          operatorPid: await operator.pid,
+          backupPid: await backupProbe.pid,
+          nobody,
+          concurrent,
+          acknowledged: await read(backupProbe, second('s08'), backup),
+        });
+        const restart = spawn();
+        const drain = await restart.request({ ...args(second('s09')), kind: 'work', drain: true });
+        const restarted = await read(restart, second('s10'), backup);
+        trace({
+          checkpoint: 'restarted_normal_consumer',
+          oldPid: normalPid,
+          newPid: await restart.pid,
+          drain,
+          restarted,
+          staleSourceClose: 'unrun, no matching owner command',
+        });
+        expect(restarted?.urgent[0]).toMatchObject({
+          accountableRole: 'duty',
+          originalDueAt: originalDueAt.toISOString(),
+          humanAck: null,
+          recoveryAck: { holderId: first.parties.admin },
+          disposition: null,
+        });
+        // The suspended clock first catches up late; its two new deadlines remain due at their normal boundaries.
+        let next = nightVisit;
+        const ticks = [];
+        for (let i = 0; i < 3; i++) {
+          const result = await scope((ctx) =>
+            runNightTick(ctx, { visitId: next.id, offeredTo: next.offeredTo ?? next.id }, at(600 + i * 600)),
+          );
+          ticks.push({ result, previousDueAt: next.offerExpiresAt, current: at(600 + i * 600) });
+          next = (await visitOf())!;
+        }
+        const expired = await read(restart, 1801, backup);
+        trace({ checkpoint: 'expired_visit_not_resolution', ticks, visitStatus: next.status, expired });
+        expect(ticks.map((entry) => entry.result)).toEqual(['passed', 'passed', 'ended']);
+        expect(expired?.urgent[0]).toMatchObject({
+          visitState: 'off',
+          disposition: null,
+          recoveryAck: { holderId: first.parties.admin },
+        });
+      } else {
+        const pending = arm === 'pending payment';
+        const attempts: object[] = [];
+        const payment = pending
+          ? {
+              ...money,
+              provider: {
+                ...provider,
+                cards: {
+                  ...provider.cards!,
+                  charge: async (request: Parameters<NonNullable<typeof provider.cards>['charge']>[0]) => {
+                    attempts.push(request);
+                    return { status: 'pending' as const, reference: 'synthetic-pending-night' };
+                  },
+                },
+              },
+            }
+          : money;
+        await expect(accept(field[1]!, 598, payment)).rejects.toMatchObject({ refusal: 'not_offered' });
+        const accepted = await accept(field[0]!, 599, payment);
+        const beforeTick = await read(operator, 599);
+        const tick = await scope((ctx) =>
+          runNightTick(ctx, { visitId: nightVisit.id, offeredTo: field[0]! }, at(600)),
+        );
+        const afterTick = await read(operator, 600);
+        trace({
+          checkpoint: 'payment_and_offer_expiry_boundary',
+          accepted,
+          tick,
+          beforeTick,
+          afterTick,
+          attempts,
+          providerCharges: provider.cardCharges(),
+        });
+        if (pending) {
+          expect(accepted).toBe('waiting');
+          const repeat = await accept(field[0]!, 601, payment);
+          expect(repeat).toBe('waiting');
+          expect(attempts).toHaveLength(1);
+          expect(afterTick?.urgent[0]).toMatchObject({
+            status: 'unacknowledged',
+            visitState: 'offered',
+            fieldAck: null,
+            disposition: null,
+          });
+          const checkout = await scope((ctx) =>
+            ctx.tx
+              .select({
+                status: schema.checkouts.status,
+                providerReference: schema.checkouts.providerReference,
+              })
+              .from(schema.checkouts)
+              .where(
+                and(
+                  eq(schema.checkouts.businessId, first.businessId),
+                  eq(schema.checkouts.jobId, nightVisit.visitJobId),
+                ),
+              ),
+          );
+          expect(checkout).toEqual([{ status: 'open', providerReference: 'synthetic-pending-night' }]);
+          trace({
+            checkpoint: 'pending_payment_not_a_second_attempt_or_an_outcome',
+            repeat,
+            attempts,
+            checkout,
+          });
+          return;
+        }
+        expect(accepted).toBe('accepted');
+        expect(afterTick?.urgent[0]).toMatchObject({
+          currentHolder: field[0],
+          disposition: null,
+          visitState: 'accepted',
+        });
+        const photoIds: string[] = [];
+        await scope((ctx) =>
+          reachNightVisit(ctx, { visitJobId: nightVisit.visitJobId, partyId: field[0]! }, at(620)),
+        );
+        const complete = (partyId: string) =>
+          scope((ctx) => makeNightVisitSafe(ctx, { visitJobId: nightVisit.visitJobId, partyId }, at(660)));
+        await expect(complete(field[1]!)).rejects.toMatchObject({ refusal: 'not_found' });
+        await expect(complete(field[0]!)).rejects.toMatchObject({ refusal: 'photos_needed' });
+        await scope(async (ctx) => {
+          for (const kind of ['before', 'after'] as const) {
+            const id = randomUUID();
+            photoIds.push(id);
+            await ctx.tx.insert(schema.documents).values({
+              id,
+              businessId: first.businessId,
+              kind,
+              storageKey: `night-visit-test/${id}.jpg`,
+              durability: 'stored',
+              retentionClass: 'job_record',
+              jobId: nightVisit.visitJobId,
+              partyId: field[0],
+            });
+            await appendEvent(ctx, {
+              type: 'document.recorded',
+              actor: partyActor(field[0]!),
+              subjectId: id,
+              payload: { kind },
+              idempotencyKey: `fixture-photo:${id}`,
+              jobId: nightVisit.visitJobId,
+              occurredAt: at(650),
+            });
+          }
+        });
+        const before = provider.cardCharges();
+        await complete(field[0]!);
+        await complete(field[0]!);
+        const fresh = spawn();
+        const disposition = await read(fresh, 661);
+        const after = provider.cardCharges();
+        const repairCheckout = await scope((ctx) =>
+          ctx.tx
+            .select({ id: schema.checkouts.id })
+            .from(schema.checkouts)
+            .where(
+              and(eq(schema.checkouts.businessId, first.businessId), eq(schema.checkouts.jobId, repairId)),
+            ),
+        );
+        trace({
+          checkpoint: 'qualified_owner_disposition',
+          refusals: ['not_found', 'photos_needed'],
+          photoIds,
+          disposition,
+          before,
+          after,
+          repairCheckout,
+        });
+        expect(disposition?.urgent[0]).toMatchObject({
+          status: 'resolved',
+          repairStage: 'enquiry',
+          disposition: { kind: 'made_safe', actor: partyActor(field[0]!) },
+        });
+        expect(repairCheckout).toEqual([]);
+        expect(after).toEqual(before);
+        expect(
+          after.filter((charge) => 'jobId' in charge.about && charge.about.jobId === nightVisit.visitJobId),
+        ).toHaveLength(1);
+      }
+    } finally {
+      try {
+        await Promise.all(children.map((child) => child.close()));
+      } finally {
+        await pg.close();
+      }
+    }
+  },
+  120_000,
+);

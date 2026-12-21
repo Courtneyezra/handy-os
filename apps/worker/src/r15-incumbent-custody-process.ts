@@ -2,6 +2,7 @@ import { openDatabase } from '@handy-os/db/production';
 import { authenticate, createStubAuthProvider } from '@handy-os/identity';
 import { readIncumbentObligations } from './r15-incumbent';
 import { acceptIncumbentDuty } from './r15-incumbent-custody';
+import { acknowledgeRecovery, claimPreparedBackup, prepareBackup } from './r15-incumbent-recovery';
 
 type Session = { credential: string; subject: string; expiresAt: string };
 export type CustodyProbeRequest = {
@@ -12,6 +13,13 @@ export type CustodyProbeRequest = {
 } & (
   | { kind: 'work'; drain?: boolean; keepRunning?: boolean }
   | { kind: 'read'; session: Session }
+  | {
+      kind: 'observe';
+      session: Session;
+      reportId: string;
+      proposal: Omit<Parameters<typeof prepareBackup>[1], 'recheckAt'> & { recheckAt: string };
+    }
+  | { kind: 'ackRecovery'; session: Session; reportId: string; expectedRevision: number; claimId: string }
   | { kind: 'accept'; session: Session; duty: Parameters<typeof acceptIncumbentDuty>[3] }
 );
 
@@ -88,6 +96,15 @@ async function run(input: CustodyProbeRequest) {
     const principal = await authenticate(db, provider, { credential, businessId }, at);
     if (!principal) return input.kind === 'read' ? null : 'forbidden';
     if (input.kind === 'read') return await readIncumbentObligations(db, principal, principal.partyId, at);
+    if (input.kind === 'observe' || input.kind === 'ackRecovery') {
+      const access = { db, business: principal, readerId: principal.partyId, reportId: input.reportId, at };
+      if (input.kind === 'ackRecovery') return await acknowledgeRecovery(access, input);
+      const newlyPrepared = await prepareBackup(access, {
+        ...input.proposal,
+        recheckAt: new Date(input.proposal.recheckAt),
+      });
+      return { newlyPrepared, claim: await claimPreparedBackup(access) };
+    }
     return await acceptIncumbentDuty(db, principal, principal.partyId, input.duty, at);
   } finally {
     if (!keptRunning) await close();

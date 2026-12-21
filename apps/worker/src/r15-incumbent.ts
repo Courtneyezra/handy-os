@@ -1,4 +1,5 @@
-import type { InboundDeps } from '@handy-os/comms';
+import { liveJobsOf, type InboundDeps } from '@handy-os/comms';
+import type { ModelClient } from '@handy-os/agents';
 import { isUuid, systemActor } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -8,12 +9,17 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { listOpenExceptions } from '@handy-os/desk';
+import { listOpenExceptions, openCaseFilesOf, turnWords } from '@handy-os/desk';
+import type { PlanMoney } from '@handy-os/money';
+import { kindsGetAVisit, nightMakeSafePlan, openNightMakeSafe } from '@handy-os/orchestration';
 import { can, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
-import { readUrgentDuties, URGENT_QUALIFIED } from './r15-incumbent-custody';
+import { classifyBurst, openCasesOf, prefilterTurn } from './case-routing';
+import { readUrgentDuties, URGENT_QUALIFIED, URGENT_VISIT_LINKED } from './r15-incumbent-custody';
 
-const { exceptions } = schema;
+const { exceptions, turns } = schema;
+const intakeActor = systemActor('r15_offline_intake');
+const nightActor = systemActor('r15_offline_night_plan');
 
 // The caller represents an already qualified signal, not a classifier of message text.
 // This experiment is not wired into any deployed entry point.
@@ -33,7 +39,7 @@ export function urgentReportQualification(input: {
     await appendEvent(scope, {
       type: URGENT_QUALIFIED,
       subjectId: turnId,
-      actor: systemActor('r15_offline_intake'),
+      actor: intakeActor,
       idempotencyKey: `${URGENT_QUALIFIED}:${turnId}`,
       occurredAt: at,
       payload: {
@@ -44,6 +50,109 @@ export function urgentReportQualification(input: {
       },
     });
   };
+}
+
+export function qualifyIncumbentNightReport(input: {
+  client: ModelClient;
+  originalDueAt: Date;
+  recovery?: { key: string; dueAt: Date; sourceRevision: number };
+}): NonNullable<InboundDeps['recordQualification']> {
+  return async (scope, { turnId, partyId, at }) => {
+    if (!(input.originalDueAt.getTime() >= at.getTime())) return;
+    const principal = await loadPrincipal(scope, partyId);
+    if (!principal || !can(principal, 'issues.report')) return;
+    const [home, ...otherHomes] = await liveTenanciesOf(scope, partyId);
+    if (!home || otherHomes.length || (await prefilterTurn(scope, turnId))) return;
+    const [turn] = await scope.tx
+      .select()
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+    if (turn?.channel !== 'whatsapp' || turn.direction !== 'inbound') return;
+    const route = await classifyBurst(
+      scope,
+      {
+        channel: turn.channel,
+        text: turnWords(turn),
+        mediaCount: Array.isArray(turn.media) ? turn.media.length : 0,
+        contact: { kind: 'customer', known: true },
+        openCases: await openCasesOf(
+          scope,
+          await openCaseFilesOf(scope, partyId, true),
+          await liveJobsOf(scope, partyId),
+        ),
+        at,
+      },
+      turnId,
+      { client: input.client },
+      at,
+    );
+    if (route.prefiltered || !route.danger || !kindsGetAVisit([route.danger])) return;
+    const plan = await nightMakeSafePlan(
+      scope,
+      {
+        customerPartyId: home.landlordPartyId,
+        propertyId: home.propertyId,
+      },
+      at,
+    );
+    if (!plan) return;
+    await appendEvent(scope, {
+      type: URGENT_QUALIFIED,
+      subjectId: turnId,
+      actor: intakeActor,
+      idempotencyKey: `${URGENT_QUALIFIED}:${turnId}`,
+      occurredAt: at,
+      payload: {
+        propertyId: home.propertyId,
+        accountableRole: 'duty',
+        originalDueAt: input.originalDueAt.toISOString(),
+        nightPlan: { planId: plan.plan.id, danger: route.danger },
+        recoveryKey: input.recovery?.key,
+        recovery: input.recovery && {
+          dueAt: input.recovery.dueAt.toISOString(),
+          sourceRevision: input.recovery.sourceRevision,
+        },
+      },
+    });
+  };
+}
+
+export function tryIncumbentNightCover(money: PlanMoney, jobId: string, at: Date) {
+  return openNightMakeSafe(
+    money,
+    {
+      jobId,
+      onVisitOpened: async (scope, visit, now) => {
+        for (const duty of await readUrgentDuties(scope, now, undefined, visit.jobId)) {
+          if (duty.propertyId !== visit.propertyId || duty.disposition) continue;
+          await appendEvent(scope, {
+            type: URGENT_VISIT_LINKED,
+            subjectId: duty.reportId,
+            actor: nightActor,
+            idempotencyKey: `${URGENT_VISIT_LINKED}:${duty.reportId}:${visit.id}`,
+            occurredAt: now,
+            jobId: visit.jobId,
+            payload: { qualificationId: duty.evidenceId, visitId: visit.id },
+          });
+        }
+      },
+      onNoCover: async (scope, repairId, now) => {
+        for (const duty of await readUrgentDuties(scope, now, undefined, repairId)) {
+          if (duty.repairId !== repairId || duty.disposition || duty.noCoverAt !== null) continue;
+          await appendEvent(scope, {
+            type: 'turn.urgent_no_eligible_worker',
+            subjectId: duty.reportId,
+            actor: nightActor,
+            idempotencyKey: `turn.urgent_no_eligible_worker:${duty.reportId}`,
+            occurredAt: now,
+            jobId: repairId,
+            payload: { qualificationId: duty.evidenceId },
+          });
+        }
+      },
+    },
+    at,
+  );
 }
 
 async function callbackFacts(scope: BusinessScope) {

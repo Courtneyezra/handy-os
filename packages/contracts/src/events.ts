@@ -1130,7 +1130,11 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({
       propertyId: id,
       originalDueAt: z.iso.datetime(),
+      nightPlan: z.strictObject({ planId: id, danger: z.string().min(1) }).optional(),
       recoveryKey: z.string().min(1).optional(),
+      recovery: z
+        .strictObject({ dueAt: z.iso.datetime(), sourceRevision: z.number().int().positive() })
+        .optional(),
       accountableRole: z.literal('duty').default('duty'),
     }),
   },
@@ -1143,6 +1147,21 @@ export const EVENT_REGISTRY = {
       mode: z.enum(['primary', 'backup']),
     }),
   },
+  'turn.urgent_visit_linked': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ qualificationId: id, visitId: id }),
+  },
+  'turn.urgent_no_eligible_worker': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ qualificationId: id }),
+  },
+  'turn.urgent_recovery_acknowledged': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ qualificationId: id, holderId: id, claimId: id }),
+  },
   'turn.urgent_owner_recovered': {
     subject: 'turns',
     version: 1,
@@ -1154,6 +1173,7 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({
       key: z.string().min(1),
       destination: z.string().min(1),
+      backupPartyId: id.optional(),
       recheckAt: z.iso.datetime(),
     }),
   },

@@ -167,6 +167,14 @@ async function visitOf(scope: BusinessScope, jobId: string) {
   return visit ?? null;
 }
 
+export async function nightMakeSafePlan(
+  scope: BusinessScope,
+  home: { customerPartyId: string; propertyId: string },
+  at: Date,
+) {
+  return isOutOfHours(at) ? cardPlanOf(scope, home) : null;
+}
+
 /** The visit whose own job this is, for the handyman's commands and notices. */
 export async function nightVisitByJob(scope: BusinessScope, visitJobId: string) {
   const [visit] = await scope.tx
@@ -188,7 +196,11 @@ const ENDED = ['off', 'safe'] as const;
  */
 export async function openNightMakeSafe(
   money: PlanMoney,
-  input: { jobId: string },
+  input: {
+    jobId: string;
+    onNoCover?: (scope: BusinessScope, repairId: string, at: Date) => Promise<void>;
+    onVisitOpened?: (scope: BusinessScope, visit: NightVisitRow, at: Date) => Promise<void>;
+  },
   now: Date,
 ): Promise<'not_night' | 'opened'> {
   return withBusiness(money.db, money.context, async (scope) => {
@@ -201,11 +213,7 @@ export async function openNightMakeSafe(
     if (!['enquiry', 'scoping', 'chat_scoping', 'quoted'].includes(repair.stage)) return 'not_night';
     const earlier = await visitOf(scope, repair.id);
     if (earlier) return ENDED.includes(earlier.status as never) ? 'not_night' : 'opened';
-    if (!isOutOfHours(now)) return 'not_night';
-    const held = await cardPlanOf(scope, {
-      customerPartyId: repair.customerPartyId,
-      propertyId: repair.propertyId,
-    });
+    const held = await nightMakeSafePlan(scope, { ...repair, propertyId: repair.propertyId }, now);
     if (!held || !money.provider.cards) return 'not_night';
     const reading = await emergencyReadingOf(scope, { ...repair, tenantPartyId: repair.tenantPartyId });
     if (!reading || !kindsGetAVisit(reading.kinds)) return 'not_night';
@@ -213,7 +221,10 @@ export async function openNightMakeSafe(
     const cover: { partyId: string }[] = [];
     for (const handyman of await onCallCoverAt(scope, now))
       if (await canBePaid(scope, handyman.partyId, now)) cover.push(handyman);
-    if (!cover.length) return 'not_night';
+    if (!cover.length) {
+      await input.onNoCover?.(scope, repair.id, now);
+      return 'not_night';
+    }
     const chain = cover.slice(0, CHAIN_LENGTH).map((handyman) => handyman.partyId);
     const minutes = await readNightMakeSafeMinutes(scope);
     const limit = Math.max(held.plan.emergencyLimitPence, held.plan.spendingLimitPence);
@@ -281,6 +292,7 @@ export async function openNightMakeSafe(
       .from(nightVisits)
       .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visitId)));
     await offerNext(scope, visit!, now);
+    await input.onVisitOpened?.(scope, visit!, now);
     return 'opened';
   });
 }

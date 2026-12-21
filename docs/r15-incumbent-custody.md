@@ -1,5 +1,7 @@
 # Revision 15: incumbent intake-to-duty continuation
 
+This records the original supplied-signal replay. The later [night owner supplement](r15-incumbent-night-owner.md) keeps those results separate.
+
 This opt-in experiment compares one seam. It does not choose an architecture, activate a service,
 change permissions, or implement an emergency journey. The test substitutes the qualification
 signal at the existing hook, the hosted identity provider, and all outbound dependencies. Actual

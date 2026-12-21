@@ -71,6 +71,8 @@ export {
   noteNightVisitPaid,
   NightVisitRefused,
   openNightMakeSafe,
+  nightMakeSafePlan,
+  kindsGetAVisit,
   reachNightVisit,
   readNightAcceptMinutes,
   readNightMakeSafeMinutes,

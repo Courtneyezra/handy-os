@@ -1,9 +1,6 @@
-import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { once } from 'node:events';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { receiveMessage } from '@handy-os/comms';
 import { DESK_INBOUND_TOPIC, partyActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
@@ -12,14 +9,13 @@ import { addHome, addLandlord, linkLogin, revokeRole } from '@handy-os/identity'
 import { and, eq } from 'drizzle-orm';
 import { expect, it } from 'vitest';
 import { urgentReportQualification, type readIncumbentObligations } from './r15-incumbent';
-import type { CustodyProbeRequest } from './r15-incumbent-custody-process';
+import { startProbe } from './r15-incumbent-custody-probe';
 
 const digest = 'a52157a90c0512bfddc0e83c409b784eeca0862f37b4725f7fbe70560c311200';
 const manifest = process.env.R15_MANIFEST;
 const output = process.env.R15_EVIDENCE;
 const run = process.env.R15_RUN ?? 'custody-v2';
 const phone = '+447700900812';
-const workerFile = fileURLToPath(new URL('./r15-incumbent-custody-process.ts', import.meta.url));
 const backup = 'synthetic-incumbent-backup';
 
 type Case = {
@@ -30,8 +26,6 @@ type Case = {
 };
 type View = Awaited<ReturnType<typeof readIncumbentObligations>>;
 type Duty = NonNullable<View>['urgent'][number];
-type ProbeInput<T = CustodyProbeRequest> = T extends CustodyProbeRequest ? Omit<T, 'requestId'> : never;
-type Reply = { requestId: number; result: unknown; error?: string };
 
 function frozen() {
   const bytes = readFileSync(manifest!);
@@ -40,54 +34,6 @@ function frozen() {
   const fixture = cases.find((row) => row.id === 'U02-no-visit');
   if (!fixture) throw new Error('Frozen U02 case is missing');
   return fixture;
-}
-
-function startProbe() {
-  const child = fork(workerFile, {
-    execArgv: ['--import', 'tsx'],
-    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-  });
-  const exit = once(child, 'exit');
-  let sequence = 0;
-  async function response<T>(requestId: number, send?: () => void): Promise<T> {
-    const controller = new AbortController();
-    const receive = (resolve: (reply: Reply) => void) => {
-      child.on('message', onMessage);
-      controller.signal.addEventListener('abort', () => child.off('message', onMessage), { once: true });
-      function onMessage(reply: Reply) {
-        if (reply.requestId === requestId) resolve(reply);
-      }
-    };
-    try {
-      const answer = new Promise<Reply>(receive);
-      send?.();
-      const reply = await Promise.race([
-        answer,
-        exit.then(([code, signal]) => {
-          throw new Error(`probe exited before replying (${code ?? signal})`);
-        }),
-      ]);
-      if (reply.error) throw new Error(reply.error);
-      return reply.result as T;
-    } finally {
-      controller.abort();
-    }
-  }
-  return {
-    pid: response<number>(0),
-    request<T>(input: ProbeInput) {
-      const requestId = ++sequence;
-      return response<T>(requestId, () => child.send({ ...input, requestId }));
-    },
-    async stop() {
-      child.kill('SIGTERM');
-      return exit;
-    },
-    async close() {
-      if (child.connected) child.disconnect();
-      await exit;
-    },
-  };
 }
 
 it.runIf(Boolean(manifest && output)).each(['recovers backup', 'nobody accepts'] as const)(
