@@ -1,0 +1,21 @@
+{
+  "id": "r15-incumbent-no-visit-v1",
+  "authority": "fictional-offline-fixture-only",
+  "frozenScore": false,
+  "startsAt": "2027-04-16T21:00:00.000Z",
+  "report": {
+    "body": "Water is running out from under the kitchen sink and spreading across the floor.",
+    "deliveryId": "r15-no-visit-report-1",
+    "reporterPhone": "+447700900812"
+  },
+  "clock": { "workerLoss": 1, "recoveryDue": 360, "recheck": 420, "review": 480, "originalDue": 1800 },
+  "fallback": {
+    "observerLogin": "fictional-no-visit-observer",
+    "backupLogin": "fictional-no-visit-backup",
+    "destination": "inert-no-visit-backup",
+    "route": "inert-push-only",
+    "ownerKey": "recover:no-visit:v1",
+    "sourceRevision": 1,
+    "backupKey": "backup:no-visit:v1"
+  }
+}

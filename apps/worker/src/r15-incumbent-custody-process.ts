@@ -31,7 +31,13 @@ export type CustodyProbeRequest = {
   businessId: string;
   at: string;
 } & (
-  | { kind: 'work'; drain?: boolean; keepRunning?: boolean; captureWire?: boolean }
+  | {
+      kind: 'work';
+      drain?: boolean;
+      keepRunning?: boolean;
+      captureWire?: boolean;
+      failBeforeModelReplyJournal?: string;
+    }
   | { kind: 'read'; session: Session }
   | {
       kind: 'observe';
@@ -126,8 +132,26 @@ async function run(input: CustodyProbeRequest) {
           import('./desk-worker'),
         ]);
       const wire: WireEntry[] = [];
-      const providers = captureIncumbentMessages(`probe-${process.pid}-`, (entry) => wire.push(entry));
-      const client = new FakeModelClient({});
+      const failureJournal = input.failBeforeModelReplyJournal;
+      const providers = captureIncumbentMessages(`probe-${process.pid}-`, (entry) => {
+        wire.push(entry);
+        if (failureJournal)
+          appendFileSync(failureJournal, `${JSON.stringify({ pid: process.pid, entry })}\n`);
+      });
+      const client = new FakeModelClient(
+        failureJournal
+          ? {
+              router: () => {
+                // Exiting here bypasses the Desk's failure handler and leaves the started lease to expire.
+                appendFileSync(
+                  failureJournal,
+                  `${JSON.stringify({ checkpoint: 'worker_exits_inside_model', pid: process.pid, at })}\n`,
+                );
+                process.exit(86);
+              },
+            }
+          : {},
+      );
       let loop: ReturnType<typeof startDeskLoop> | undefined;
       try {
         const pass = await new Promise<Awaited<ReturnType<typeof workDeskQueue>>>((resolve, reject) => {
