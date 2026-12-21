@@ -8,7 +8,7 @@ import { partyActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
 import { openCaseFileOf, placeAtHome } from '@handy-os/desk';
-import { addHome, addLandlord, handRepairToLandlord, linkLogin } from '@handy-os/identity';
+import { addHome, addLandlord, handRepairToLandlord, linkLogin, loadPrincipal } from '@handy-os/identity';
 import { acceptContractorAgreement, setContractorTaxProfile, setMoneySetting } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import { nightMakeSafePlan, openNightMakeSafe, runNightTick, vetHandyman } from '@handy-os/orchestration';
@@ -319,6 +319,14 @@ it.runIf(Boolean(manifest && output)).each(primaryControl ? [ids[1]] : ids)(
         supplementalBodyFrom: 'U02-no-visit',
       });
       const chargesBefore = provider.cardCharges();
+      const readLocalPrincipals = () =>
+        scope(async (ctx) => ({
+          source: await loadPrincipal(ctx, first.parties.owner),
+          observer: await loadPrincipal(ctx, first.parties.operator),
+          backup: await loadPrincipal(ctx, first.parties.admin),
+          reporter: await loadPrincipal(ctx, report.partyId),
+        }));
+      const initialPrincipals = await readLocalPrincipals();
       const args = (second: number) => ({
         url: pg.url,
         businessId: first.businessId,
@@ -355,6 +363,7 @@ it.runIf(Boolean(manifest && output)).each(primaryControl ? [ids[1]] : ids)(
         visit: journey.visit,
         resolved: command,
         sourceActor: by,
+        initialPrincipals,
         evidenceBinding: 'Native report event and revision 4 visit event, not an external owner-1 message',
       });
       const issue = (when: number, input = command, subject = ownerLogin) =>
@@ -753,7 +762,9 @@ it.runIf(Boolean(manifest && output)).each(primaryControl ? [ids[1]] : ids)(
             tenant: await ack(tenantLogin),
             staleRevision: await ack(backupLogin, command.sourceRevision - 1),
           };
-          expect(refusals).toEqual({ otherStaff: 'forbidden', tenant: 'forbidden', staleRevision: 'stale' });
+          expect(refusals).toEqual({ otherStaff: 'forbidden', tenant: null, staleRevision: 'stale' });
+          const beforeAck = await readEvents(report.turnId);
+          expect(beforeAck.some(({ type }) => type === 'turn.urgent_recovery_acknowledged')).toBe(false);
           expect((await view(sec))?.urgent[0]?.currentHolder).toBeNull();
           const result = await ack(backupLogin);
           expect(result).toBe('accepted');
@@ -789,6 +800,8 @@ it.runIf(Boolean(manifest && output)).each(primaryControl ? [ids[1]] : ids)(
       expect(after.filter(({ type }) => type === 'turn.urgent_report_qualified')).toHaveLength(1);
       expect(after.filter(({ type }) => type === 'turn.urgent_visit_linked')).toHaveLength(1);
       expect(await readEvents(visit.id)).toEqual(history);
+      const terminalPrincipals = await readLocalPrincipals();
+      expect(terminalPrincipals).toEqual(initialPrincipals);
       expect(provider.cardCharges()).toEqual(chargesBefore);
       const wire = wireRows();
       const backup = wire.filter(({ lane }) => lane === 'backup');
@@ -839,6 +852,7 @@ it.runIf(Boolean(manifest && output)).each(primaryControl ? [ids[1]] : ids)(
         visit: await getVisit(),
         chargesBefore,
         chargesAfter: provider.cardCharges(),
+        terminalPrincipals,
         queue: await readQueue(),
         wire,
       });
