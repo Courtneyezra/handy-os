@@ -1,5 +1,5 @@
 {
-  "id": "r15-incumbent-no-visit-v1",
+  "id": "r15-incumbent-no-visit-v2",
   "authority": "fictional-offline-fixture-only",
   "frozenScore": false,
   "startsAt": "2027-04-16T21:00:00.000Z",
@@ -12,8 +12,8 @@
   "fallback": {
     "observerLogin": "fictional-no-visit-observer",
     "backupLogin": "fictional-no-visit-backup",
-    "destination": "inert-no-visit-backup",
-    "route": "inert-push-only",
+    "destination": "fictional-no-visit-pull-inbox",
+    "route": "authenticated-pull-only",
     "ownerKey": "recover:no-visit:v1",
     "sourceRevision": 1,
     "backupKey": "backup:no-visit:v1"

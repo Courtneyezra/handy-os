@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeModelClient } from '@handy-os/agents/testing';
 import { receiveMessage } from '@handy-os/comms';
-import { createFakePushProvider } from '@handy-os/comms/testing';
 import { DESK_INBOUND_TOPIC, partyActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
@@ -29,7 +28,7 @@ import {
   type readIncumbentObligations,
 } from './r15-incumbent';
 import { startProbe } from './r15-incumbent-custody-probe';
-import { dispatchPreparedBackup, prepareBackup } from './r15-incumbent-recovery';
+import { prepareBackup } from './r15-incumbent-recovery';
 import { captureIncumbentMessages } from './r15-incumbent-wire';
 import fixture from './r15-no-visit-supplement.json';
 
@@ -60,7 +59,11 @@ it.each(['accepts', 'unacknowledged'] as const)(
     const output = process.env.R15_EVIDENCE ?? scratch;
     const workerJournal = join(output, `${fixture.id}-${arm}-worker.ndjson`);
     const ownerJournal = join(output, `${fixture.id}-${arm}-owners.ndjson`);
-    const trace = (value: object) => appendFileSync(ownerJournal, `${JSON.stringify(value)}\n`);
+    const trace = (value: object) =>
+      appendFileSync(
+        ownerJournal,
+        `${JSON.stringify(value, (_key, field: unknown) => (typeof field === 'bigint' ? field.toString() : field))}\n`,
+      );
     const probes: ReturnType<typeof startProbe>[] = [];
     const spawn = () => {
       const probe = startProbe();
@@ -356,8 +359,7 @@ it.each(['accepts', 'unacknowledged'] as const)(
             at(second),
           );
         };
-        const push = createFakePushProvider();
-        const attempt = async (second: number, firstStep = false) => {
+        const prepare = async (second: number, firstStep = false) => {
           const observer = await loadSession(fallback.observerLogin, second);
           if (!observer || observer.partyId !== first.parties.owner)
             throw new Error('Fictional observer is not authenticated');
@@ -368,7 +370,7 @@ it.each(['accepts', 'unacknowledged'] as const)(
             reportId,
             at: at(second),
           };
-          const prepared = await prepareBackup(
+          return prepareBackup(
             access,
             firstStep
               ? {
@@ -379,96 +381,79 @@ it.each(['accepts', 'unacknowledged'] as const)(
                 }
               : undefined,
           );
-          const sent = await dispatchPreparedBackup(access, async (request) => {
-            if (request.destination !== fallback.destination)
-              throw new Error('No inert route for this destination');
-            const message = {
-              userKey: 'b'.repeat(30),
-              title: 'Fictional backup duty',
-              body: 'Review the open duty.',
-              urgent: true,
-            };
-            trace({ checkpoint: 'fictional_backup_transport', event: 'submitted', request, at: at(second) });
-            const receipt = await push.sendPush(message);
-            trace({
-              checkpoint: 'fictional_backup_transport',
-              event: 'applied',
-              request,
-              receipt,
-              application: push.sent.at(-1),
-              at: at(second),
-            });
-            return receipt;
-          });
-          return { prepared, sent };
         };
-        expect(await attempt(clock.recoveryDue - 1, true)).toEqual({ prepared: null, sent: null });
-        const firstAttempt = await attempt(clock.recoveryDue, true);
-        expect(firstAttempt).toMatchObject({
-          prepared: fallback.backupKey,
-          sent: { key: fallback.backupKey },
-        });
-        expect(await attempt(clock.recoveryDue, true)).toEqual({ prepared: null, sent: null });
-        const noticeOnly = await read(operator, clock.recoveryDue, fallback.backupLogin);
-        trace({ checkpoint: 'transport_application_is_not_custody', firstAttempt, noticeOnly });
-        expect(noticeOnly).toMatchObject({
+        expect(await prepare(clock.recoveryDue - 1, true)).toBeNull();
+        const initialProposal = await prepare(clock.recoveryDue, true);
+        expect(initialProposal).toBe(fallback.backupKey);
+        expect(await prepare(clock.recoveryDue, true)).toBeNull();
+        const proposed = await read(operator, clock.recoveryDue, fallback.backupLogin);
+        expect(proposed).toMatchObject({
           ...unacknowledged,
           recoveryAck: null,
+          recoveryNextAt: at(clock.recoveryDue).toISOString(),
+          recoveryAction: 'dispatch_prepared',
+          recoveryProposal: { key: fallback.backupKey, state: 'prepared' },
+        });
+        expect(await prepare(clock.recheck - 1)).toBeNull();
+        const secondProposal = await prepare(clock.recheck);
+        expect(secondProposal).toBe(`${fallback.backupKey}:2`);
+        expect(await prepare(clock.recheck)).toBeNull();
+        expect(await prepare(clock.review)).toBeNull();
+        const overdue = await read(operator, clock.review);
+        trace({
+          checkpoint: 'proposals_stay_pending_without_a_notice_route',
+          initialProposal,
+          proposed,
+          secondProposal,
+          overdue,
+        });
+        expect(overdue).toMatchObject({
+          ...unacknowledged,
           recoveryNextAt: at(clock.recheck).toISOString(),
+          recoveryAction: 'dispatch_prepared',
+          recoveryProposal: { key: `${fallback.backupKey}:2`, state: 'prepared' },
         });
         await operator.close();
         const fresh = spawn();
-        const ackAt = clock.recoveryDue + 10;
-        const ack = (subject: string, expectedRevision = fallback.sourceRevision) =>
+        const ack = (subject: string, second: number, evidenceId = qualificationId) =>
           fresh.request({
-            ...args(ackAt),
-            kind: 'ackRecovery',
+            ...args(second),
+            kind: 'accept',
             session: session(subject),
-            reportId,
-            expectedRevision,
-            claimId: firstAttempt.sent!.claimId,
+            duty: { reportId, qualificationId: evidenceId, mode: 'backup' },
           });
-        const wrongRevision = await ack(fallback.backupLogin, fallback.sourceRevision + 1);
-        const wrongReceiver = await ack(fallback.observerLogin);
-        expect(wrongRevision).toBe('stale');
-        expect(wrongReceiver).toBe('forbidden');
+        const early = await ack(fallback.backupLogin, clock.originalDue - 1);
+        const wrongEvidence = await ack(fallback.backupLogin, clock.originalDue, recorded!.id);
+        const wrongRole = await ack(fieldLogin, clock.originalDue);
+        expect(early).toBe('stale');
+        expect(wrongEvidence).toBe('stale');
+        expect(wrongRole).toBe('forbidden');
         if (arm === 'accepts') {
-          const accepted = await ack(fallback.backupLogin);
-          const replayed = await ack(fallback.backupLogin);
+          const accepted = await ack(fallback.backupLogin, clock.originalDue);
+          const replayed = await ack(fallback.backupLogin, clock.originalDue);
           expect(accepted).toBe('accepted');
           expect(replayed).toBe('already_accepted');
-          expect(await attempt(clock.recheck)).toEqual({ prepared: null, sent: null });
           trace({ checkpoint: 'separate_authenticated_ownership', accepted, replayed });
-        } else {
-          expect(await attempt(clock.recheck - 1)).toEqual({ prepared: null, sent: null });
-          expect(await attempt(clock.recheck)).toMatchObject({
-            prepared: `${fallback.backupKey}:2`,
-            sent: { key: `${fallback.backupKey}:2` },
-          });
-          expect(await attempt(clock.recheck)).toEqual({ prepared: null, sent: null });
-          expect(await attempt(clock.review)).toEqual({ prepared: null, sent: null });
         }
-        const current = await read(fresh, clock.review);
+        const current = await read(fresh, clock.originalDue);
         expect(current).toMatchObject(
           arm === 'accepts'
             ? {
                 visitId: null,
                 status: 'acknowledged',
                 currentHolder: first.parties.admin,
-                recoveryAck: {
-                  qualificationId,
-                  holderId: first.parties.admin,
-                  claimId: firstAttempt.sent!.claimId,
-                },
+                humanAck: { partyId: first.parties.admin, mode: 'backup' },
+                recoveryAck: null,
                 disposition: null,
                 nextAction: 'verify_outcome',
                 originalDueAt: at(clock.originalDue).toISOString(),
               }
             : {
                 ...unacknowledged,
-                recoveryAction: 'duty_review',
-                recoveryNextAt: at(clock.review).toISOString(),
+                recoveryAction: 'dispatch_prepared',
+                recoveryNextAt: at(clock.recheck).toISOString(),
                 originalDueAt: at(clock.originalDue).toISOString(),
+                nextAction: 'accept_backup',
               },
         );
 
@@ -521,11 +506,12 @@ it.each(['accepts', 'unacknowledged'] as const)(
           native,
           standingClose,
           fieldRefusal,
-          wrongRevision,
-          wrongReceiver,
+          early,
+          wrongEvidence,
+          wrongRole,
           fieldId: field.partyId,
           charges: provider.cardCharges(),
-          backupApplications: push.sent,
+          safetyApplications: providers.messaging.sent,
         });
         expect(finalRows).toEqual(beforeFalseClose);
         expect(final).toMatchObject({
@@ -542,11 +528,12 @@ it.each(['accepts', 'unacknowledged'] as const)(
           checkouts: [],
           fieldOutcomes: [],
         });
-        expect(finalRows.filter(({ type }) => type === 'turn.urgent_recovery_acknowledged')).toHaveLength(
+        expect(finalRows.filter(({ type }) => type === 'turn.urgent_custody_accepted')).toHaveLength(
           arm === 'accepts' ? 1 : 0,
         );
         expect(provider.cardCharges()).toEqual(originalCharges);
-        expect(push.sent).toHaveLength(arm === 'accepts' ? 1 : 2);
+        expect(finalRows.filter(({ type }) => type === 'turn.urgent_backup_claimed')).toEqual([]);
+        expect(providers.messaging.sent).toHaveLength(3);
       } finally {
         try {
           await Promise.all(probes.map((probe) => probe.close()));
