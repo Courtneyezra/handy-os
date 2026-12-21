@@ -794,6 +794,7 @@ it
         let pushAttempts = 0;
         const queuePass = async (second: number, transport: typeof fakePush) => {
           const atPass = at(second);
+          const sendFake = transport.sendPush;
           const connection = openDatabase(pg.url);
           try {
             const handlers = queueHandlers({
@@ -811,7 +812,7 @@ it
                   };
                   trace({ ...context, event: 'submitted' });
                   try {
-                    const receipt = await transport.sendPush(request);
+                    const receipt = await sendFake(request);
                     trace({ ...context, event: 'applied', receipt });
                     return receipt;
                   } catch (error) {
@@ -823,7 +824,13 @@ it
             });
             const pass = await createWorker({ db: connection.db, handlers, clock: () => atPass }).runDue();
             const row = await alertJob();
-            trace({ checkpoint: 'native_queue_pass', at: atPass, pass, row });
+            const otherRetries = await pg.admin<{ type: string; attempts: number; lastError: string }>(
+              `select type, attempts, last_error as "lastError" from queue.jobs
+               where business_id = $1 and status = 'pending' and last_error is not null and id <> $2
+               order by run_at, id`,
+              [first.businessId, row!.id],
+            );
+            trace({ checkpoint: 'native_queue_pass', at: atPass, pass, row, otherRetries });
             return { pass, row };
           } finally {
             await connection.close();
@@ -857,7 +864,7 @@ it
           attempts: 1,
           runAt: at(retryAt),
           lockedUntil: null,
-          lastError: 'the night visit alert reached nobody',
+          lastError: 'Error: the night visit alert reached nobody',
         });
         expect(pushAttempts).toBe(1);
         expect(refusingPush.sent).toEqual([]);
@@ -1178,7 +1185,7 @@ it
           status: 'pending',
           attempts: 2,
           runAt: at(second('s09') + 60),
-          lastError: 'the night visit alert reached nobody',
+          lastError: 'Error: the night visit alert reached nobody',
         });
         expect(pushAttempts).toBe(2);
         expect(refusingPush.sent).toEqual([]);

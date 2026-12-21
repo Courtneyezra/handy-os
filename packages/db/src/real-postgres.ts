@@ -128,6 +128,17 @@ export async function realPostgres(
         disconnected.push(new Promise<void>((resolve) => client.once('end', resolve)));
       });
     }
+    const restart = async () => {
+      log.length = 0;
+      try {
+        await pg.start();
+        started = true;
+      } catch (reason) {
+        throw startFailure('restart its data directory', reason, log);
+      } finally {
+        stopping = false;
+      }
+    };
     return {
       url,
       pool: applicationPool,
@@ -143,14 +154,7 @@ export async function realPostgres(
           await Promise.all(disconnected);
           return await probe();
         } finally {
-          try {
-            await pg.start();
-            started = true;
-          } catch (reason) {
-            throw startFailure('restart its data directory', reason, log);
-          } finally {
-            stopping = false;
-          }
+          await restart();
         }
       },
       close: async () => {
