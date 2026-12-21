@@ -1131,6 +1131,16 @@ export const EVENT_REGISTRY = {
       propertyId: id,
       originalDueAt: z.iso.datetime(),
       recoveryKey: z.string().min(1).optional(),
+      accountableRole: z.literal('duty').default('duty'),
+    }),
+  },
+  'turn.urgent_custody_accepted': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      qualificationId: id,
+      holderId: id,
+      mode: z.enum(['primary', 'backup']),
     }),
   },
   'turn.urgent_owner_recovered': {

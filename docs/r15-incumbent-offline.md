@@ -1,5 +1,8 @@
 # Revision 15: disposable incumbent comparison
 
+These are the original reconstruction and observer probes. For the later scoped operator
+acceptance experiment, see [incumbent intake-to-duty continuation](r15-incumbent-custody.md).
+
 This branch is not a selected implementation. No API entry point or normal worker installs the
 qualification hook or calls the experimental reader. The hook receives an already qualified
 signal; it is not an emergency classifier and does not change policy, spending, visit assignment,

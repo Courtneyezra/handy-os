@@ -1,5 +1,5 @@
 import type { InboundDeps } from '@handy-os/comms';
-import { EVENT_REGISTRY, isUuid, systemActor } from '@handy-os/contracts';
+import { isUuid, systemActor } from '@handy-os/contracts';
 import {
   appendEvent,
   schema,
@@ -10,10 +10,10 @@ import {
 } from '@handy-os/db';
 import { listOpenExceptions } from '@handy-os/desk';
 import { can, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { readUrgentDuties, URGENT_QUALIFIED } from './r15-incumbent-custody';
 
-const QUALIFIED = 'turn.urgent_report_qualified';
-const { events, exceptions } = schema;
+const { exceptions } = schema;
 
 // The caller represents an already qualified signal, not a classifier of message text.
 // This experiment is not wired into any deployed entry point.
@@ -31,13 +31,14 @@ export function urgentReportQualification(input: {
     );
     if (!tenancy) return;
     await appendEvent(scope, {
-      type: QUALIFIED,
+      type: URGENT_QUALIFIED,
       subjectId: turnId,
       actor: systemActor('r15_offline_intake'),
-      idempotencyKey: `${QUALIFIED}:${turnId}`,
+      idempotencyKey: `${URGENT_QUALIFIED}:${turnId}`,
       occurredAt: at,
       payload: {
         propertyId: tenancy.propertyId,
+        accountableRole: 'duty',
         originalDueAt: input.originalDueAt.toISOString(),
         recoveryKey: input.recoveryKey,
       },
@@ -92,29 +93,7 @@ export async function readIncumbentObligations(
   return withBusiness(db, business, async (scope) => {
     const principal = await loadPrincipal(scope, operatorId);
     if (!principal || !can(principal, 'desk.view_all')) return null;
-    const rows = await scope.tx
-      .select({
-        subjectId: events.subjectId,
-        evidenceId: events.id,
-        occurredAt: events.occurredAt,
-        payload: events.payload,
-      })
-      .from(events)
-      .where(and(eq(events.businessId, scope.businessId), eq(events.type, QUALIFIED)))
-      .orderBy(asc(events.seq));
-    const urgent = rows.map(({ subjectId, evidenceId, occurredAt, payload }) => {
-      const { propertyId, originalDueAt, recoveryKey } = EVENT_REGISTRY[QUALIFIED].payload.parse(payload);
-      return {
-        reportId: subjectId,
-        propertyId,
-        evidenceId,
-        occurredAt: occurredAt.toISOString(),
-        originalDueAt,
-        recoveryKey,
-        accountableRole: 'duty' as const,
-        due: Date.parse(originalDueAt) <= at.getTime(),
-      };
-    });
+    const urgent = await readUrgentDuties(scope, at);
     return { urgent, callbacks: await callbackFacts(scope) };
   });
 }

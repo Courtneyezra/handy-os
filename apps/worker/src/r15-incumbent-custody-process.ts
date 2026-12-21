@@ -1,0 +1,107 @@
+import { openDatabase } from '@handy-os/db/production';
+import { authenticate, createStubAuthProvider } from '@handy-os/identity';
+import { readIncumbentObligations } from './r15-incumbent';
+import { acceptIncumbentDuty } from './r15-incumbent-custody';
+
+type Session = { credential: string; subject: string; expiresAt: string };
+export type CustodyProbeRequest = {
+  requestId: number;
+  url: string;
+  businessId: string;
+  at: string;
+} & (
+  | { kind: 'work'; drain?: boolean; keepRunning?: boolean }
+  | { kind: 'read'; session: Session }
+  | { kind: 'accept'; session: Session; duty: Parameters<typeof acceptIncumbentDuty>[3] }
+);
+
+async function run(input: CustodyProbeRequest) {
+  const endpoint = new URL(input.url);
+  if (endpoint.protocol !== 'postgres:' || endpoint.hostname !== '127.0.0.1' || !endpoint.port)
+    throw new Error('the probe requires disposable loopback Postgres');
+  const { db, close } = openDatabase(input.url);
+  const { businessId } = input;
+  const at = new Date(input.at);
+  let keptRunning = false;
+  try {
+    if (input.kind === 'work') {
+      const [
+        { FakeModelClient },
+        { createFakeProviders },
+        { startDeskLoop },
+        { PRODUCTION_DESK_FLAGS, workDeskQueue },
+      ] = await Promise.all([
+        import('@handy-os/agents/testing'),
+        import('@handy-os/comms/testing'),
+        import('./desk-loop'),
+        import('./desk-worker'),
+      ]);
+      const providers = createFakeProviders();
+      const client = new FakeModelClient({});
+      let loop: ReturnType<typeof startDeskLoop> | undefined;
+      try {
+        const pass = await new Promise<Awaited<ReturnType<typeof workDeskQueue>>>((resolve, reject) => {
+          loop = startDeskLoop(async (draining) => {
+            await workDeskQueue(
+              db,
+              { businessId },
+              {
+                ...PRODUCTION_DESK_FLAGS,
+                providers,
+                desk: { client },
+                now: () => at,
+                quietMs: 0,
+                draining: () => input.drain === true || draining(),
+              },
+            ).then(resolve, reject);
+          }, 1);
+        });
+        if (input.keepRunning) {
+          keptRunning = true;
+          const stop = async () => {
+            try {
+              await loop?.stop();
+            } finally {
+              await close();
+            }
+          };
+          process.once('disconnect', () => {
+            void stop().catch((error: unknown) => {
+              process.exitCode = 1;
+              console.error(error instanceof Error ? error.name : 'WorkerStopError');
+            });
+          });
+        }
+        return {
+          pass,
+          outbound: providers.messaging.sent.length + providers.email.sent.length,
+          modelCalls: client.calls.length,
+        };
+      } finally {
+        if (!keptRunning) await loop?.stop();
+      }
+    }
+    const { credential, subject, expiresAt } = input.session;
+    const provider = createStubAuthProvider({
+      [credential]: { provider: 'clerk', subject, expiresAt: new Date(expiresAt) },
+    });
+    const principal = await authenticate(db, provider, { credential, businessId }, at);
+    if (!principal) return input.kind === 'read' ? null : 'forbidden';
+    if (input.kind === 'read') return await readIncumbentObligations(db, principal, principal.partyId, at);
+    return await acceptIncumbentDuty(db, principal, principal.partyId, input.duty, at);
+  } finally {
+    if (!keptRunning) await close();
+  }
+}
+
+process.on('message', (input: CustodyProbeRequest) => {
+  void run(input).then(
+    (result) => process.send?.({ requestId: input.requestId, result }),
+    (error: unknown) =>
+      process.send?.({
+        requestId: input.requestId,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+  );
+});
+process.send?.({ requestId: 0, result: process.pid });
