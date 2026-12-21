@@ -107,9 +107,15 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
   return rows
     .filter((row) => row.type === URGENT_QUALIFIED)
     .map((row) => {
-      const { propertyId, originalDueAt, nightPlan, recoveryKey, recovery, accountableRole } = EVENT_REGISTRY[
-        URGENT_QUALIFIED
-      ].payload.parse(row.payload);
+      const {
+        propertyId,
+        originalDueAt,
+        nightPlan,
+        standingVisitSource,
+        recoveryKey,
+        recovery,
+        accountableRole,
+      } = EVENT_REGISTRY[URGENT_QUALIFIED].payload.parse(row.payload);
       const ack = accepted.get(row.reportId);
       const humanAck =
         ack?.acceptance.qualificationId === row.evidenceId
@@ -126,8 +132,10 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
         const link = EVENT_REGISTRY[URGENT_VISIT_LINKED].payload.parse(event.payload);
         return link.visitId === row.visitId && link.qualificationId === row.evidenceId;
       });
-      const visitId =
-        repairId && (!nightPlan || (row.visitPlan === nightPlan.planId && linked)) ? row.visitId : null;
+      const visitMatches = standingVisitSource
+        ? linked && standingVisitSource.visitId === row.visitId
+        : !nightPlan || (row.visitPlan === nightPlan.planId && linked);
+      const visitId = repairId && visitMatches ? row.visitId : null;
       const visitState = visitId ? row.visitState : null;
       const noCover = rows.find(
         (event) =>

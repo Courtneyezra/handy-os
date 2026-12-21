@@ -1131,6 +1131,13 @@ export const EVENT_REGISTRY = {
       propertyId: id,
       originalDueAt: z.iso.datetime(),
       nightPlan: z.strictObject({ planId: id, danger: z.string().min(1) }).optional(),
+      standingVisitSource: z
+        .strictObject({
+          visitId: id,
+          visitRevisionEventId: id,
+          reportEventId: id,
+        })
+        .optional(),
       recoveryKey: z.string().min(1).optional(),
       recovery: z
         .strictObject({ dueAt: z.iso.datetime(), sourceRevision: z.number().int().positive() })

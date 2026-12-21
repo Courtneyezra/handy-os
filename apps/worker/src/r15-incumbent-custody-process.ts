@@ -11,6 +11,12 @@ import {
   recoverOwnerWake,
 } from './r15-incumbent-recovery';
 import { openIncumbentWatch } from './r15-incumbent-watch';
+import {
+  receiveStandingClose,
+  recordStandingSource,
+  type StandingClose,
+  type StandingSource,
+} from './r15-incumbent-standing-source';
 import { captureIncumbentMessages, type WireEntry } from './r15-incumbent-wire';
 
 type Session = { credential: string; subject: string; expiresAt: string };
@@ -35,6 +41,8 @@ export type CustodyProbeRequest = {
   | { kind: 'scanWake'; session: Session; reportId: string; key: string }
   | { kind: 'ackRecovery'; session: Session; reportId: string; expectedRevision: number; claimId: string }
   | { kind: 'accept'; session: Session; duty: Parameters<typeof acceptIncumbentDuty>[3] }
+  | { kind: 'recordStandingSource'; session: Session; source: StandingSource }
+  | { kind: 'receiveStandingClose'; session: Session; close: StandingClose }
 );
 
 async function run(input: CustodyProbeRequest) {
@@ -130,6 +138,10 @@ async function run(input: CustodyProbeRequest) {
     const principal = await authenticateSession();
     if (!principal) return input.kind === 'read' ? null : 'forbidden';
     if (input.kind === 'read') return await readIncumbentObligations(db, principal, principal.partyId, at);
+    if (input.kind === 'recordStandingSource')
+      return await recordStandingSource({ db, principal, at }, input.source);
+    if (input.kind === 'receiveStandingClose')
+      return await receiveStandingClose({ db, principal, at }, input.close);
     if (input.kind === 'observe' || input.kind === 'ackRecovery' || input.kind === 'scanWake') {
       const access = { db, business: principal, readerId: principal.partyId, reportId: input.reportId, at };
       if (input.kind === 'ackRecovery') return await acknowledgeRecovery(access, input);
