@@ -18,6 +18,7 @@ import { setOnCallNight } from '@handy-os/scheduling';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
+import { STANDING_PRIMARY_JOB } from './queue';
 import { startProbe } from './r15-incumbent-custody-probe';
 import type { readIncumbentObligations } from './r15-incumbent';
 import type { recordStandingSource, StandingClose, StandingSource } from './r15-incumbent-standing-source';
@@ -27,6 +28,9 @@ const digest = 'a52157a90c0512bfddc0e83c409b784eeca0862f37b4725f7fbe70560c311200
 const manifest = process.env.R15_MANIFEST;
 const output = process.env.R15_EVIDENCE;
 const run = process.env.R15_RUN ?? 'standing-source';
+const primaryControl = process.env.R15_STANDING_PRIMARY;
+if (primaryControl !== undefined && primaryControl !== 'refuse' && primaryControl !== 'deliver')
+  throw new Error('R15_STANDING_PRIMARY must be refuse or deliver');
 const { events, nightVisits } = schema;
 const phone = '+447700900812';
 const ownerLogin = 'r15-standing-intake';
@@ -73,9 +77,11 @@ type SourceResult = Awaited<ReturnType<typeof recordStandingSource>>;
 type ObserveResult = { newlyPrepared: string | null; claim: { key: string; claimId: string } | null };
 type Wire = {
   at: string;
-  event: 'submitted' | 'applied';
+  event: 'submitted' | 'applied' | 'refused';
+  lane: 'primary' | 'backup';
   request: { key: string; destination: string };
   receipt?: { id: string };
+  applications?: number;
 };
 type Observed = {
   steps: { id: string; at_s: number; facts: Record<string, unknown>; evidence_ref: string }[];
@@ -85,7 +91,7 @@ type Observed = {
 };
 const observations: Record<string, Observed> = {};
 
-it.runIf(Boolean(manifest && output)).each(ids)(
+it.runIf(Boolean(manifest && output)).each(primaryControl ? [ids[1]] : ids)(
   'frozen standing source: %s',
   async (id) => {
     // HAO-1532: bind frozen F38 prequalification through real source and custody owners; a close is not safety evidence.
@@ -397,15 +403,50 @@ it.runIf(Boolean(manifest && output)).each(ids)(
       }
       let qualificationId: string | undefined;
       let claimId: string | undefined;
-      let normal: ReturnType<typeof startProbe> | undefined;
+      const normal = spawn();
+      const primary = spawn();
       let normalStopped = false;
       const backupPartyId = first.parties.admin;
+      const readQueue = () =>
+        pg.admin<{
+          id: string;
+          status: string;
+          attempts: number;
+          payload: unknown;
+          runAt: Date;
+          lastError: string | null;
+        }>(
+          `select id, status, attempts, payload, run_at as "runAt", last_error as "lastError"
+       from queue.jobs where business_id = $1 and type = $2`,
+          [first.businessId, STANDING_PRIMARY_JOB],
+        );
+      const wake = (sec: number, probe: typeof normal, hold?: true, subject = ownerLogin) =>
+        probe.request({
+          ...args(sec),
+          kind: 'emitWake',
+          session: session(subject),
+          hold,
+          source: {
+            businessId: command.businessId,
+            reportId: command.reportId,
+            visitId: command.visitId,
+            qualificationId: qualificationId!,
+          },
+        });
+      const primaryPass = (sec: number, suppress: boolean) =>
+        primary.request({ ...args(sec), kind: 'primaryPass', journal, suppress });
+      const wireRows = () =>
+        readFileSync(journal, 'utf8')
+          .trim()
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as Wire);
       const watchStore = join(scratch, 'watch.sqlite');
       const watch = (sec: number) =>
         observer.request({
           ...args(sec),
           kind: 'watchOwner',
-          session: session(ownerLogin),
+          session: session(first.operatorLogin.subject),
           reportId: report.turnId,
           store: watchStore,
         });
@@ -442,28 +483,33 @@ it.runIf(Boolean(manifest && output)).each(ids)(
       for (const step of fixture.steps) {
         const sec = step.at_s;
         if (step.command === 'arm_failure') {
-          trace.push({
-            unobserved: step,
-            reason:
-              'appendEvent sends transactional NOTIFY; no separate native post-commit emitter can be cut. This replay exercises the downstream committed source and stop boundaries.',
+          const idle = await normal.request({
+            ...args(sec),
+            kind: 'work',
+            keepRunning: true,
+            drain: true,
+            captureWire: true,
           });
-          if (id !== ids[0]) {
-            normal = spawn();
-            const idle = await normal.request({
-              ...args(sec),
-              kind: 'work',
-              keepRunning: true,
-              drain: true,
-              captureWire: true,
-            });
-            expect(idle).toEqual({ pass: { turns: [] }, outbound: 0, modelCalls: 0, wire: [] });
-            trace.push({ checkpoint: 'normal_desk_at_cut', pid: await normal.pid, idle });
-          }
+          expect(idle).toEqual({ pass: { turns: [] }, outbound: 0, modelCalls: 0, wire: [] });
+          expect(await readQueue()).toEqual([]);
+          observed(step, {}, { normalPid: await normal.pid, idle, queue: [] });
         } else if (step.command === 'record_owner_fact' || step.command === 'redeliver_owner_fact') {
           expect(step.input).toEqual(source);
           const result = await issue(sec);
           if (typeof result === 'object') qualificationId = result.qualificationId;
-          await readCurrent(step, { result, rows: await readEvents(report.turnId) });
+          const rows = await readEvents(report.turnId);
+          expect(rows.some((row) => row.id === qualificationId)).toBe(true);
+          let cut;
+          if (step.command === 'record_owner_fact') {
+            expect(await wake(sec, normal, true)).toBe('held_before_emitter');
+            if (id === ids[0]) {
+              cut = await normal.stop();
+              expect(cut).toEqual([null, 'SIGTERM']);
+            }
+          }
+          const queue = await readQueue();
+          expect(queue).toEqual([]);
+          await readCurrent(step, { result, rows, queue, cut });
           expect(result).toEqual({
             outcome: step.command === 'record_owner_fact' ? 'recorded' : 'already_recorded',
             qualificationId,
@@ -472,21 +518,37 @@ it.runIf(Boolean(manifest && output)).each(ids)(
           await readCurrent(step, { readerPid: await reader.pid });
           if (id === ids[3]) await watch(sec);
         } else if (step.command === 'owner_recovery_scan') {
-          const result = await observer.request({
-            ...args(sec),
-            kind: 'scanWake',
-            session: session(ownerLogin),
-            reportId: report.turnId,
-            key: String(step.input.key),
-          });
+          const scan = () =>
+            observer.request({
+              ...args(sec),
+              kind: 'scanWake',
+              session: session(ownerLogin),
+              reportId: report.turnId,
+              key: String(step.input.key),
+            });
+          expect(await readQueue()).toEqual([]);
+          const result = await scan();
+          const repeated = await scan();
           const rows = await readEvents(report.turnId);
           const recovered = rows.filter(({ type }) => type === 'turn.urgent_owner_recovered');
+          const queue = await readQueue();
           expect(result).toBe('recovered');
+          expect(repeated).toBe('already_recovered');
           expect(recovered).toHaveLength(1);
+          expect(queue).toHaveLength(1);
+          expect(queue[0]).toMatchObject({
+            status: 'pending',
+            attempts: 0,
+            runAt: at(sec),
+            payload: { reportId: report.turnId, qualificationId },
+          });
           await readCurrent(
             step,
-            { result, recovered },
-            { '/duty/recovered_from_owner': result === 'recovered' },
+            { result, recovered, queue, repeated },
+            {
+              '/duty/recovered_from_owner': result === 'recovered',
+              '/duty/lost_wake_count': recovered.length,
+            },
           );
         } else if (step.command === 'deliver_stale_owner_transition') {
           expect(step.input).toMatchObject({ subject: source.subject, event: 'stale-close' });
@@ -537,16 +599,67 @@ it.runIf(Boolean(manifest && output)).each(ids)(
           }
           expect(await readEvents(report.turnId)).toEqual(before);
         } else if (step.command === 'stop_normal_worker') {
-          const stopped = await normal!.stop();
+          const stopped = await normal.stop();
           expect(stopped).toEqual([null, 'SIGTERM']);
           normalStopped = stopped[1] === 'SIGTERM';
-          observed(step, {}, { stopped, pid: await normal!.pid });
+          observed(step, {}, { stopped, pid: await normal.pid, queue: await readQueue() });
         } else if (step.command === 'suppress_primary_alert') {
+          let emitted;
+          let queued;
+          if (primaryControl) {
+            expect(await wake(sec, primary, undefined, backupLogin)).toBe('unverified_source');
+            expect(await wake(sec, primary, true)).toBe('held_before_emitter');
+            expect(await readQueue()).toEqual([]);
+            emitted = await wake(sec, primary);
+            expect(emitted).toEqual({ enqueued: true });
+            expect(await wake(sec, primary)).toEqual({ enqueued: false });
+            queued = await readQueue();
+            expect(queued).toHaveLength(1);
+            expect(queued[0]).toMatchObject({ attempts: 0, status: 'pending', runAt: at(sec) });
+          }
+          const suppressed = primaryControl !== 'deliver';
+          const pass = await primaryPass(sec, suppressed);
+          const queue = await readQueue();
+          const wire = wireRows();
+          const rows = await readEvents(report.turnId);
+          const receipts = rows.filter(({ type }) => type === 'turn.urgent_standing_alert_accepted');
           trace.push({
-            unobserved: step,
-            reason:
-              'No primary alert was emitted or suppressed for this new offline source; lack of primary submissions is not a primary sink failure.',
+            checkpoint: 'primary_transport_control',
+            primaryControl,
+            suppressed,
+            emitted,
+            queued,
+            pass,
+            queue,
+            wire,
+            receipts,
           });
+          if (primaryControl === 'refuse') {
+            expect(pass).toEqual({ done: 0, retried: 0, dead: 1 });
+            expect(queue[0]).toMatchObject({
+              id: queued?.[0]?.id,
+              status: 'dead',
+              attempts: 1,
+              lastError: 'Error: fake push refused',
+            });
+            expect(wire.map(({ event }) => event)).toEqual(['submitted', 'refused']);
+            expect(wire.at(-1)?.applications).toBe(0);
+            expect(receipts).toHaveLength(0);
+          } else if (primaryControl === 'deliver') {
+            expect(pass).toEqual({ done: 1, retried: 0, dead: 0 });
+            expect(queue[0]).toMatchObject({ id: queued?.[0]?.id, status: 'done', attempts: 1 });
+            expect(wire.map(({ event }) => event)).toEqual(['submitted', 'applied']);
+            expect(receipts.map(({ payload }) => payload)).toEqual([
+              { lane: 'primary', attemptId: queue[0]?.id, receiptId: wire.at(-1)?.receipt?.id },
+            ]);
+          } else {
+            expect(pass).toEqual({ done: 0, retried: 0, dead: 0 });
+            expect(queue).toEqual([]);
+            expect(wire).toEqual([]);
+          }
+          const duty = (await view(sec))?.urgent[0];
+          expect(duty).toMatchObject({ status: 'unacknowledged', currentHolder: null, disposition: null });
+          observed(step, {}, { suppressed, pass, queue, wire, duty });
         } else if (step.command === 'set_observer_read_unavailable') {
           // The real store stop is scoped to the observer call at the same frozen instant below.
           expect(fixture.steps[fixture.steps.indexOf(step) + 1]?.at_s).toBe(sec);
@@ -559,9 +672,10 @@ it.runIf(Boolean(manifest && output)).each(ids)(
                 observer.request({
                   ...args(sec),
                   kind: 'observe',
-                  session: session(ownerLogin),
+                  session: session(first.operatorLogin.subject),
                   reportId: report.turnId,
                   journal,
+                  standingWire: true,
                 }),
               ).rejects.toThrow('ECONNREFUSED');
               const stale = await observer.request({
@@ -575,7 +689,8 @@ it.runIf(Boolean(manifest && output)).each(ids)(
                 owner_read: 'read_failed',
                 last_owner_due: command.recoveryDueAt,
               });
-              expect(readFileSync(journal, 'utf8')).toBe('');
+              await expect(view(sec)).rejects.toThrow('ECONNREFUSED');
+              expect(wireRows()).toEqual([]);
               return stale;
             });
             observed(outage, {}, { ownerStoreStopped: true, checkpoint });
@@ -591,9 +706,10 @@ it.runIf(Boolean(manifest && output)).each(ids)(
             const result = await observer.request<ObserveResult>({
               ...args(sec),
               kind: 'observe',
-              session: session(ownerLogin),
+              session: session(first.operatorLogin.subject),
               reportId: report.turnId,
               journal,
+              standingWire: true,
               ...(sec === source.next_due_s && {
                 proposal: {
                   key: String(step.input.key),
@@ -623,16 +739,33 @@ it.runIf(Boolean(manifest && output)).each(ids)(
             );
           }
         } else if (step.command === 'acknowledge_backup') {
-          const result = await observer.request({
-            ...args(sec),
-            kind: 'ackRecovery',
-            session: session(backupLogin),
-            reportId: report.turnId,
-            expectedRevision: Number(step.input.expected_revision),
-            claimId: claimId!,
-          });
+          const ack = (subject: string, revision = Number(step.input.expected_revision)) =>
+            observer.request({
+              ...args(sec),
+              kind: 'ackRecovery',
+              session: session(subject),
+              reportId: report.turnId,
+              expectedRevision: revision,
+              claimId: claimId!,
+            });
+          const refusals = {
+            otherStaff: await ack(ownerLogin),
+            tenant: await ack(tenantLogin),
+            staleRevision: await ack(backupLogin, command.sourceRevision - 1),
+          };
+          expect(refusals).toEqual({ otherStaff: 'forbidden', tenant: 'forbidden', staleRevision: 'stale' });
+          expect((await view(sec))?.urgent[0]?.currentHolder).toBeNull();
+          const result = await ack(backupLogin);
           expect(result).toBe('accepted');
-          await readCurrent(step, { result, claimId });
+          const repeated = await ack(backupLogin);
+          expect(repeated).toBe('already_accepted');
+          await readCurrent(step, {
+            result,
+            claimId,
+            repeated,
+            refusals,
+            rows: await readEvents(report.turnId),
+          });
         } else if (step.command === 'restart_normal_worker') {
           const restarted = spawn();
           const idle = await restarted.request({
@@ -642,7 +775,14 @@ it.runIf(Boolean(manifest && output)).each(ids)(
             captureWire: true,
           });
           expect(idle).toEqual({ pass: { turns: [] }, outbound: 0, modelCalls: 0, wire: [] });
-          observed(step, {}, { newPid: await restarted.pid, idle });
+          const queuePass = await restarted.request({
+            ...args(sec),
+            kind: 'primaryPass',
+            journal,
+            suppress: primaryControl !== 'deliver',
+          });
+          expect(queuePass).toEqual({ done: 0, retried: 0, dead: 0 });
+          await readCurrent(step, { newPid: await restarted.pid, idle, queuePass, queue: await readQueue() });
         } else throw new Error(`Unexpected frozen step ${step.command}`);
       }
       const after = await readEvents(report.turnId);
@@ -650,30 +790,47 @@ it.runIf(Boolean(manifest && output)).each(ids)(
       expect(after.filter(({ type }) => type === 'turn.urgent_visit_linked')).toHaveLength(1);
       expect(await readEvents(visit.id)).toEqual(history);
       expect(provider.cardCharges()).toEqual(chargesBefore);
-      const wire = readFileSync(journal, 'utf8')
-        .trim()
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as Wire);
+      const wire = wireRows();
+      const backup = wire.filter(({ lane }) => lane === 'backup');
       const expectedKeys = id === ids[1] ? 1 : id === ids[2] ? 2 : 0;
-      expect(wire.map(({ event }) => event)).toEqual(
+      expect(backup.map(({ event }) => event)).toEqual(
         Array.from({ length: expectedKeys }, () => ['submitted', 'applied']).flat(),
       );
+      const prepared = after.filter(({ type }) => type === 'turn.urgent_backup_prepared');
+      const claimed = after.filter(({ type }) => type === 'turn.urgent_backup_claimed');
+      const applications = backup.filter(({ event }) => event === 'applied');
+      expect(prepared).toHaveLength(expectedKeys);
+      expect(claimed).toHaveLength(expectedKeys);
+      const accepted = after.filter(({ type }) => type === 'turn.urgent_standing_alert_accepted');
+      expect(accepted.map(({ payload }) => payload)).toEqual([
+        ...wire
+          .filter(({ lane, event }) => lane === 'primary' && event === 'applied')
+          .map(({ receipt }) => ({ lane: 'primary', attemptId: expect.any(String), receiptId: receipt?.id })),
+        ...applications.map(({ receipt }, index) => ({
+          lane: 'backup',
+          attemptId: claimed[index]?.id,
+          receiptId: receipt?.id,
+        })),
+      ]);
+      expect(after.filter(({ type }) => type === 'turn.urgent_recovery_acknowledged')).toHaveLength(
+        id === ids[1] ? 1 : 0,
+      );
       for (const entry of wire) {
-        const step = fixture.steps.find(
-          (row) => row.command === 'run_observer' && row.at_s === seconds(entry.at),
+        const command = entry.lane === 'primary' ? 'suppress_primary_alert' : 'run_observer';
+        const step = fixture.steps.find((row) => row.command === command && row.at_s === seconds(entry.at));
+        if (!step) throw new Error('Wire entry outside recorded alert steps');
+        if (entry.event === 'refused') continue; // The frozen schema represents a refusal as the result of a submission.
+        const result = wire.find(
+          (other) => other.request.key === entry.request.key && other.event !== 'submitted',
         );
-        if (!step) throw new Error('Wire entry outside frozen observer steps');
         comparison.provider_journal.push({
           step: step.id,
           event: entry.event,
           key: entry.request.key,
           destination: entry.request.destination,
-          operation: 'backup_alert',
+          operation: `${entry.lane}_alert`,
           amount_pence: null,
-          ...(wire.some((other) => other.request.key === entry.request.key && other.receipt) && {
-            response: 'accepted',
-          }),
+          response: result?.event === 'applied' ? 'accepted' : 'refused',
         });
       }
       trace.push({
@@ -682,6 +839,7 @@ it.runIf(Boolean(manifest && output)).each(ids)(
         visit: await getVisit(),
         chargesBefore,
         chargesAfter: provider.cardCharges(),
+        queue: await readQueue(),
         wire,
       });
     } finally {

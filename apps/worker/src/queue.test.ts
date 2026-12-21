@@ -18,6 +18,7 @@ import {
 import {
   createWorker,
   defaultRetryDelayMs,
+  STANDING_PRIMARY_JOB,
   type DeadJob,
   type QueueHandlers,
   type QueueWork,
@@ -184,6 +185,44 @@ const drain = () => t.admin(`update queue.jobs set status = 'done' where status 
 const worker = (options: Omit<WorkerOptions, 'db'>) => createWorker({ db: t.db, ...options });
 
 describe('running due work', () => {
+  it('keeps offline alert work and ordinary timers in separate consumers', async () => {
+    await drain();
+    const alert = { reportId: randomUUID(), qualificationId: randomUUID() };
+    await withBusiness(t.db, seeded.first, (scope) =>
+      enqueueJob(
+        scope,
+        {
+          type: STANDING_PRIMARY_JOB,
+          payload: alert,
+          dedupeKey: alert.qualificationId,
+        },
+        T0,
+      ),
+    );
+    const normal = await queue('checkout.expire');
+    const { handlers, ran } = recording();
+    const offline = vi.fn(async () => {});
+    expect(await worker({ handlers, clock: () => T0 }).runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(ran.map(({ type }) => type)).toEqual(['checkout.expire']);
+    expect(await stateOf(alert.qualificationId)).toMatchObject({ status: 'pending', attempts: 0 });
+    const next = await queue('checkout.expire');
+    expect(
+      await createWorker({
+        db: t.db,
+        clock: () => T0,
+        offlineOnly: STANDING_PRIMARY_JOB,
+        handlers: { [STANDING_PRIMARY_JOB]: offline },
+      }).runDue(),
+    ).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(offline).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ payload: alert, attempt: 1 }),
+      T0,
+    );
+    expect(await stateOf(alert.qualificationId)).toMatchObject({ status: 'done', attempts: 1 });
+    expect(await stateOf(normal.dedupeKey)).toMatchObject({ status: 'done', attempts: 1 });
+    expect(await stateOf(next.dedupeKey)).toMatchObject({ status: 'pending', attempts: 0 });
+  });
+
   it('runs a job once its time has come, in its own business, and never again', async () => {
     await drain();
     const clock = testClock();

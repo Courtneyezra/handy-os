@@ -3,6 +3,7 @@ import { appendEvent, schema, withBusiness, type BusinessScope, type Database } 
 import { can, liveTenanciesOf, loadPrincipal, type Principal } from '@handy-os/identity';
 import { and, asc, eq } from 'drizzle-orm';
 import { lockUrgentReport, URGENT_QUALIFIED, URGENT_VISIT_LINKED } from './r15-incumbent-custody';
+import { queueStandingPrimary } from './r15-incumbent-standing-alert';
 
 const { conversations, events, jobs, nightVisits, turns } = schema;
 const nightOwner = systemActor('night_visit');
@@ -216,6 +217,21 @@ export function recordStandingSource(access: SourceAccess, input: StandingSource
       payload: { qualificationId: evidence.id, visitId: input.visitId },
     });
     return { outcome: 'recorded' as const, qualificationId: evidence.id };
+  });
+}
+
+/** This wake runs after the source commits. The owner scan can recreate its queue row if it never runs. */
+export function emitStandingWake(access: SourceAccess, input: SourceIdentity & { qualificationId: string }) {
+  return withSource(access, input, async (scope) => {
+    const source = await qualification(scope, input.reportId);
+    if (
+      source?.id !== input.qualificationId ||
+      source.actor !== partyActor(access.principal.partyId) ||
+      source.payload.standingVisitSource?.visitId !== input.visitId ||
+      source.occurredAt > access.at
+    )
+      return 'unverified_source' as const;
+    return queueStandingPrimary(scope, { reportId: input.reportId, qualificationId: source.id }, access.at);
   });
 }
 

@@ -1174,6 +1174,15 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ key: z.string().min(1) }),
   },
+  'turn.urgent_standing_alert_accepted': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      lane: z.enum(['primary', 'backup']),
+      attemptId: id,
+      receiptId: z.string().min(1),
+    }),
+  },
   'turn.urgent_backup_prepared': {
     subject: 'turns',
     version: 1,

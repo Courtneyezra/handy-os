@@ -40,7 +40,7 @@ import {
 } from '@handy-os/db';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 import { assertRoutingConfigured } from '@handy-os/orchestration';
-import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
 const { queueJobs } = queueSchema;
 
@@ -58,7 +58,10 @@ export interface QueueWork<T extends QueueJobType = QueueJobType> {
 
 /** Runs one kind of queued work. It may be run more than once for the same job. */
 export type QueueHandler<T extends QueueJobType> = (work: QueueWork<T>, now: Date) => Promise<unknown>;
-export type QueueHandlers = { [T in QueueJobType]: QueueHandler<T> };
+export const STANDING_PRIMARY_JOB = 'r15.standing_primary_alert';
+type OfflineJob = typeof STANDING_PRIMARY_JOB;
+export type QueueHandlers = { [T in Exclude<QueueJobType, OfflineJob>]: QueueHandler<T> };
+type OfflineHandlers = { [T in OfflineJob]: QueueHandler<T> };
 /**
  * Runs in the terminal transaction, or in `recoverDiscarded`'s. Use its scope; no nested transaction
  * or transport. Must be idempotent.
@@ -92,6 +95,11 @@ export interface WorkerOptions {
   /** Told when polling itself fails (the database is away). The loop carries on. */
   onError?: (error: unknown) => void;
 }
+
+type OfflineWorkerOptions = Omit<WorkerOptions, 'handlers'> & {
+  handlers: OfflineHandlers;
+  offlineOnly: OfflineJob;
+};
 
 export interface RunSummary {
   done: number;
@@ -143,9 +151,11 @@ const RECOVERED_MARK = '; its dead handler has since run';
 type Row = typeof queueJobs.$inferSelect;
 type DeadHandler = (work: QueueWork, scope: BusinessScope, at: Date) => Promise<unknown>;
 
-export function createWorker(options: WorkerOptions): Worker {
+export function createWorker(options: WorkerOptions | OfflineWorkerOptions): Worker {
   assertRoutingConfigured();
-  const { db, handlers } = options;
+  const { db } = options;
+  const handlers: Partial<QueueHandlers & OfflineHandlers> = options.handlers;
+  const offlineOnly = 'offlineOnly' in options ? options.offlineOnly : undefined;
   const clock = options.clock ?? (() => new Date());
   const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
@@ -172,6 +182,7 @@ export function createWorker(options: WorkerOptions): Worker {
         .where(
           and(
             eq(queueJobs.status, 'pending'),
+            offlineOnly ? eq(queueJobs.type, offlineOnly) : ne(queueJobs.type, STANDING_PRIMARY_JOB),
             lte(queueJobs.runAt, now),
             or(isNull(queueJobs.lockedUntil), lte(queueJobs.lockedUntil, now)),
           ),
@@ -270,6 +281,8 @@ export function createWorker(options: WorkerOptions): Worker {
     const payload = QUEUE_REGISTRY[row.type].payload.safeParse(row.payload);
     if (!payload.success)
       return fail(row, new Error(`the payload is not a ${row.type} payload`), summary, true);
+    const handler = handlers[row.type] as QueueHandler<QueueJobType> | undefined;
+    if (!handler) return fail(row, unknownKind(row.type), summary, true);
     const work: QueueWork = {
       id: row.id,
       businessId: row.businessId,
@@ -299,7 +312,6 @@ export function createWorker(options: WorkerOptions): Worker {
     if (row.attempts > row.maxAttempts)
       return fail(row, new Error('no worker survived an attempt at this job'), summary, true, work);
     try {
-      const handler = handlers[row.type] as QueueHandler<QueueJobType>;
       await handler(work, now);
     } catch (error) {
       return fail(row, error, summary, false, work);

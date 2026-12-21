@@ -1,17 +1,22 @@
 import { appendFileSync } from 'node:fs';
+import { createFakePushProvider } from '@handy-os/comms/testing';
 import { openDatabase } from '@handy-os/db/production';
 import { authenticate, createStubAuthProvider } from '@handy-os/identity';
+import { createWorker, STANDING_PRIMARY_JOB } from './queue';
 import { readIncumbentObligations } from './r15-incumbent';
 import { acceptIncumbentDuty } from './r15-incumbent-custody';
 import {
   acknowledgeRecovery,
   claimPreparedBackup,
   dispatchPreparedBackup,
+  dispatchStandingBackup,
   prepareBackup,
   recoverOwnerWake,
 } from './r15-incumbent-recovery';
+import { runStandingPrimary } from './r15-incumbent-standing-alert';
 import { openIncumbentWatch } from './r15-incumbent-watch';
 import {
+  emitStandingWake,
   receiveStandingClose,
   recordStandingSource,
   type StandingClose,
@@ -34,6 +39,7 @@ export type CustodyProbeRequest = {
       reportId: string;
       proposal?: Omit<NonNullable<Parameters<typeof prepareBackup>[1]>, 'recheckAt'> & { recheckAt: string };
       journal: string;
+      standingWire?: true;
       cut?: 'prepared' | 'claimed';
     }
   | { kind: 'watchOwner'; session: Session; reportId: string; store: string }
@@ -43,7 +49,45 @@ export type CustodyProbeRequest = {
   | { kind: 'accept'; session: Session; duty: Parameters<typeof acceptIncumbentDuty>[3] }
   | { kind: 'recordStandingSource'; session: Session; source: StandingSource }
   | { kind: 'receiveStandingClose'; session: Session; close: StandingClose }
+  | { kind: 'emitWake'; session: Session; source: Parameters<typeof emitStandingWake>[1]; hold?: true }
+  | { kind: 'primaryPass'; suppress: boolean; journal: string }
 );
+
+type Wake = Extract<CustodyProbeRequest, { kind: 'emitWake' }>;
+let pendingWake: Wake | undefined;
+const pushRoutes = new Map<string, ReturnType<typeof createFakePushProvider>>();
+function inertPush(journal: string, at: string, lane: 'primary' | 'backup', suppress = false) {
+  const userKey = lane === 'primary' ? 'p'.repeat(30) : 'b'.repeat(30);
+  const mapKey = `${lane}:${journal}`;
+  let fake = pushRoutes.get(mapKey);
+  if (!fake) {
+    fake = createFakePushProvider();
+    pushRoutes.set(mapKey, fake);
+  }
+  if (suppress) fake.failFor(userKey);
+  const { sendPush } = fake;
+  return async (request: { key: string; destination: string }) => {
+    const push = { userKey, title: 'Standing duty', body: 'Review the open duty.', urgent: true };
+    const record = (event: object) => appendFileSync(journal, `${JSON.stringify(event)}\n`);
+    const context = { at, pid: process.pid, lane, request, push };
+    record({ ...context, event: 'submitted' });
+    let receipt;
+    try {
+      receipt = await sendPush(push);
+    } catch (error) {
+      record({ ...context, event: 'refused', error: String(error), applications: fake.sent.length });
+      throw error;
+    }
+    record({
+      ...context,
+      event: 'applied',
+      receipt,
+      application: fake.sent.at(-1),
+      applications: fake.sent.length,
+    });
+    return receipt;
+  };
+}
 
 async function run(input: CustodyProbeRequest) {
   if (input.kind === 'watchState') {
@@ -62,6 +106,18 @@ async function run(input: CustodyProbeRequest) {
   const at = new Date(input.at);
   let keptRunning = false;
   try {
+    if (input.kind === 'primaryPass') {
+      const deliver = inertPush(input.journal, input.at, 'primary', input.suppress);
+      return await createWorker({
+        db,
+        clock: () => at,
+        offlineOnly: STANDING_PRIMARY_JOB,
+        handlers: {
+          [STANDING_PRIMARY_JOB]: (work, now) =>
+            runStandingPrimary(db, work, now, ({ key }) => deliver({ key, destination: 'primary-alert' })),
+        },
+      }).runDue();
+    }
     if (input.kind === 'work') {
       const [{ FakeModelClient }, { startDeskLoop }, { PRODUCTION_DESK_FLAGS, workDeskQueue }] =
         await Promise.all([
@@ -140,6 +196,21 @@ async function run(input: CustodyProbeRequest) {
     if (input.kind === 'read') return await readIncumbentObligations(db, principal, principal.partyId, at);
     if (input.kind === 'recordStandingSource')
       return await recordStandingSource({ db, principal, at }, input.source);
+    if (input.kind === 'emitWake') {
+      if (input.hold) {
+        if (pendingWake) throw new Error('one wake at a time');
+        pendingWake = { ...input, hold: undefined };
+        return 'held_before_emitter';
+      }
+      const wake = pendingWake ?? input;
+      if (
+        wake.source.qualificationId !== input.source.qualificationId ||
+        wake.session.subject !== input.session.subject
+      )
+        return 'unverified_source';
+      pendingWake = undefined;
+      return await emitStandingWake({ db, principal, at }, wake.source);
+    }
     if (input.kind === 'receiveStandingClose')
       return await receiveStandingClose({ db, principal, at }, input.close);
     if (input.kind === 'observe' || input.kind === 'ackRecovery' || input.kind === 'scanWake') {
@@ -155,6 +226,11 @@ async function run(input: CustodyProbeRequest) {
       );
       if (input.cut === 'prepared') return { newlyPrepared, claim: null };
       if (input.cut === 'claimed') return { newlyPrepared, claim: await claimPreparedBackup(access) };
+      if (input.standingWire)
+        return {
+          newlyPrepared,
+          claim: await dispatchStandingBackup(access, inertPush(input.journal, input.at, 'backup')),
+        };
       const claim = await dispatchPreparedBackup(access, async (request) => {
         const record = (event: object) => appendFileSync(input.journal, `${JSON.stringify(event)}\n`);
         const context = { at: input.at, pid: process.pid, request };

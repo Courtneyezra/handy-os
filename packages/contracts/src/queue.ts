@@ -494,6 +494,11 @@ export const QUEUE_REGISTRY = {
   'night_visit.told': { payload: z.strictObject({ visitId: id, phase: z.enum(['accepted', 'safe']) }) },
   /** Push Ben: nobody on call took a night make-safe visit. */
   'night_visit.alert_ben': { payload: z.strictObject({ visitId: id }) },
+  // The offline standing-source candidate has no production consumer or receipt reconciliation.
+  'r15.standing_primary_alert': {
+    payload: z.strictObject({ reportId: id, qualificationId: id }),
+    maxAttempts: 1,
+  },
   /** Tell a landlord a repair was booked within their limit and its deposit taken. */
   'landlord_plan.booked_notice': {
     payload: z.strictObject({ jobId: id, depositPence: z.number().int().positive() }),

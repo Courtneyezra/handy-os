@@ -9,6 +9,7 @@ import {
   lockUrgentReport,
   readUrgentDuties,
 } from './r15-incumbent-custody';
+import { queueStandingPrimary, recordStandingAlertAcceptance } from './r15-incumbent-standing-alert';
 
 const qualified = 'turn.urgent_report_qualified';
 const recovered = 'turn.urgent_owner_recovered';
@@ -61,10 +62,25 @@ export function readRecoveryRows(access: Access) {
 export async function recoverOwnerWake(access: Access, key: string) {
   try {
     return await scoped(access, async (scope) => {
+      await lockUrgentReport(scope, access.reportId);
       const rows = await recoveryRows(scope, access);
       const source = rows.find((row) => row.type === qualified);
-      if (!source || EVENT_REGISTRY[qualified].payload.parse(source.payload).recoveryKey !== key) return null;
+      if (!source) return null;
+      const { recoveryKey, standingVisitSource } = EVENT_REGISTRY[qualified].payload.parse(source.payload);
+      if (recoveryKey !== key) return null;
       if (rows.some((row) => row.type === recovered)) return 'already_recovered';
+      if (standingVisitSource) {
+        if (!(await openDuty(scope, access))) return null;
+        const { enqueued } = await queueStandingPrimary(
+          scope,
+          {
+            reportId: access.reportId,
+            qualificationId: source.id,
+          },
+          access.at,
+        );
+        if (!enqueued) return 'wake_present';
+      }
       await appendEvent(scope, {
         type: recovered,
         subjectId: access.reportId,
@@ -184,6 +200,29 @@ export async function dispatchPreparedBackup<T>(
   if (!claim) return null;
   const receipt = await transport({ key: claim.key, destination: claim.destination });
   return { ...claim, receipt };
+}
+
+export async function dispatchStandingBackup(
+  access: Access,
+  transport: (request: { key: string; destination: string }) => Promise<{ id: string }>,
+) {
+  const source = (await readRecoveryRows(access))?.find((row) => row.type === qualified);
+  if (!source || !EVENT_REGISTRY[qualified].payload.parse(source.payload).standingVisitSource) return null;
+  const attempt = await dispatchPreparedBackup(access, transport);
+  if (!attempt) return null;
+  await withBusiness(access.db, access.business, (scope) =>
+    recordStandingAlertAcceptance(
+      scope,
+      {
+        reportId: access.reportId,
+        lane: 'backup',
+        attemptId: attempt.claimId,
+        receiptId: attempt.receipt.id,
+      },
+      access.at,
+    ),
+  );
+  return attempt;
 }
 
 export async function acknowledgeRecovery(
