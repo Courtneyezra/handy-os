@@ -37,7 +37,7 @@ type View = Awaited<ReturnType<typeof readIncumbentObligations>>;
 const { clock, report, fallback } = fixture;
 const at = (second: number) => new Date(Date.parse(fixture.startsAt) + second * 1000);
 const fieldLogin = 'fictional-no-visit-field';
-const { events, eventOutbox, turns, jobs, nightVisits, checkouts } = schema;
+const { events, eventOutbox, turns, jobs, nightVisits, checkouts, roleAssignments } = schema;
 const model = () =>
   new FakeModelClient({
     router: ({ system }) =>
@@ -638,18 +638,31 @@ function exercise(version: string) {
               .from(events)
               .where(and(eq(events.partyId, first.parties.admin), eq(events.type, 'role.revoked'))),
           );
+          expect(revocation).toMatchObject([{ actor: by, payload: { role: 'admin' } }]);
+          const roleRows = await scope((ctx) =>
+            ctx.tx
+              .select({ revokedAt: roleAssignments.revokedAt, revokedBy: roleAssignments.revokedBy })
+              .from(roleAssignments)
+              .where(
+                and(
+                  eq(roleAssignments.partyId, first.parties.admin),
+                  eq(roleAssignments.role, 'admin'),
+                  eq(roleAssignments.id, revocation[0]!.subjectId),
+                ),
+              ),
+          );
           trace({
             checkpoint: 'revocation_denies_access_without_reassigning_or_closing_duty',
+            testedAt: at(revokedAt).toISOString(),
             revocation,
+            roleRows,
             revokedView,
             revokedClose,
             stillOverdue,
           });
           expect(revokedView).toBeNull();
           expect(revokedClose).toBe('forbidden');
-          expect(revocation).toMatchObject([
-            { actor: by, occurredAt: at(revokedAt), payload: { role: 'admin' } },
-          ]);
+          expect(roleRows).toEqual([{ revokedAt: at(revokedAt), revokedBy: by }]);
           expect(stillOverdue).toEqual(final);
           expect(await sourceRows()).toEqual(finalRows);
           expect(provider.cardCharges()).toEqual(originalCharges);
