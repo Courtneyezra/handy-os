@@ -1,8 +1,15 @@
+import { appendFileSync } from 'node:fs';
 import { openDatabase } from '@handy-os/db/production';
 import { authenticate, createStubAuthProvider } from '@handy-os/identity';
 import { readIncumbentObligations } from './r15-incumbent';
 import { acceptIncumbentDuty } from './r15-incumbent-custody';
-import { acknowledgeRecovery, claimPreparedBackup, prepareBackup } from './r15-incumbent-recovery';
+import {
+  acknowledgeRecovery,
+  dispatchPreparedBackup,
+  prepareBackup,
+  recoverOwnerWake,
+} from './r15-incumbent-recovery';
+import { captureIncumbentMessages, type WireEntry } from './r15-incumbent-wire';
 
 type Session = { credential: string; subject: string; expiresAt: string };
 export type CustodyProbeRequest = {
@@ -11,14 +18,16 @@ export type CustodyProbeRequest = {
   businessId: string;
   at: string;
 } & (
-  | { kind: 'work'; drain?: boolean; keepRunning?: boolean }
+  | { kind: 'work'; drain?: boolean; keepRunning?: boolean; captureWire?: boolean }
   | { kind: 'read'; session: Session }
   | {
       kind: 'observe';
       session: Session;
       reportId: string;
       proposal: Omit<Parameters<typeof prepareBackup>[1], 'recheckAt'> & { recheckAt: string };
+      journal: string;
     }
+  | { kind: 'scanWake'; session: Session; reportId: string; key: string }
   | { kind: 'ackRecovery'; session: Session; reportId: string; expectedRevision: number; claimId: string }
   | { kind: 'accept'; session: Session; duty: Parameters<typeof acceptIncumbentDuty>[3] }
 );
@@ -33,18 +42,14 @@ async function run(input: CustodyProbeRequest) {
   let keptRunning = false;
   try {
     if (input.kind === 'work') {
-      const [
-        { FakeModelClient },
-        { createFakeProviders },
-        { startDeskLoop },
-        { PRODUCTION_DESK_FLAGS, workDeskQueue },
-      ] = await Promise.all([
-        import('@handy-os/agents/testing'),
-        import('@handy-os/comms/testing'),
-        import('./desk-loop'),
-        import('./desk-worker'),
-      ]);
-      const providers = createFakeProviders();
+      const [{ FakeModelClient }, { startDeskLoop }, { PRODUCTION_DESK_FLAGS, workDeskQueue }] =
+        await Promise.all([
+          import('@handy-os/agents/testing'),
+          import('./desk-loop'),
+          import('./desk-worker'),
+        ]);
+      const wire: WireEntry[] = [];
+      const providers = captureIncumbentMessages(`probe-${process.pid}-`, (entry) => wire.push(entry));
       const client = new FakeModelClient({});
       let loop: ReturnType<typeof startDeskLoop> | undefined;
       try {
@@ -84,6 +89,7 @@ async function run(input: CustodyProbeRequest) {
           pass,
           outbound: providers.messaging.sent.length + providers.email.sent.length,
           modelCalls: client.calls.length,
+          ...(input.captureWire ? { wire } : {}),
         };
       } finally {
         if (!keptRunning) await loop?.stop();
@@ -96,14 +102,23 @@ async function run(input: CustodyProbeRequest) {
     const principal = await authenticate(db, provider, { credential, businessId }, at);
     if (!principal) return input.kind === 'read' ? null : 'forbidden';
     if (input.kind === 'read') return await readIncumbentObligations(db, principal, principal.partyId, at);
-    if (input.kind === 'observe' || input.kind === 'ackRecovery') {
+    if (input.kind === 'observe' || input.kind === 'ackRecovery' || input.kind === 'scanWake') {
       const access = { db, business: principal, readerId: principal.partyId, reportId: input.reportId, at };
       if (input.kind === 'ackRecovery') return await acknowledgeRecovery(access, input);
+      if (input.kind === 'scanWake') return await recoverOwnerWake(access, input.key);
       const newlyPrepared = await prepareBackup(access, {
         ...input.proposal,
         recheckAt: new Date(input.proposal.recheckAt),
       });
-      return { newlyPrepared, claim: await claimPreparedBackup(access) };
+      const claim = await dispatchPreparedBackup(access, async (request) => {
+        const record = (event: object) => appendFileSync(input.journal, `${JSON.stringify(event)}\n`);
+        const context = { at: input.at, pid: process.pid, request };
+        record({ ...context, event: 'submitted' });
+        const receipt = { id: `fake-backup:${request.key}` };
+        record({ ...context, event: 'applied', receipt });
+        return receipt;
+      });
+      return { newlyPrepared, claim };
     }
     return await acceptIncumbentDuty(db, principal, principal.partyId, input.duty, at);
   } finally {

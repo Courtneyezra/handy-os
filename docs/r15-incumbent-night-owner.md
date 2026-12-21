@@ -6,7 +6,9 @@ service hours, roster or production permission. It does not choose an architectu
 ## Versions and commands
 
 Comparator `198fce45de3b66ec45892c1dea2d74479b32dfa9`; predecessor
-`999a35065e58d193ef0ff82b37569af4e8ee13e6`. The earlier supplied-signal replay stays separate.
+`999a35065e58d193ef0ff82b37569af4e8ee13e6`; first integrated candidate
+`e275330fa1f747f084e6a18e05e9f1cfc22d5bf5`. The earlier supplied-signal, first integrated and neutral
+replays stay separate from the continuation.
 Use the unchanged public manifest v1 (`a52157a90c0512bfddc0e83c409b784eeca0862f37b4725f7fbe70560c311200`)
 and checker (`267b838b7016632fd29e43a3e458af064dbc0d81c31a02d52eede799b6f34f52`). Set
 `R15_MANIFEST`, `R15_EVIDENCE`, and for the earlier cutpoints `R15_SCRATCH` outside the checkout.
@@ -31,12 +33,38 @@ python3 "$checker" "$R15_MANIFEST" --observations "$R15_EVIDENCE/$R15_RUN-u02-ob
 | No acceptance or expired visit                        | The U02 supplement leaves the role unacknowledged and shows the next action at the unchanged due time. The J50 expiry assertion remains untouched. The F38 supplement advances the two offers and the office window with actual visit ticks while the separate duty remains visible after `off`.                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Qualified outcome and independent financial state     | The visit owner refuses a different worker and a missing before/after record. The valid field command records `night_visit.made_safe`; a fresh reader projects that event only via the visit linked to the qualified report. A repeated command adds no second charge. The ordinary repair remains in enquiry with no checkout. A separate pending control leaves the visit offered, the payment reference on its open checkout, no field holder or disposition, and a single fake attempt. The documents are synthetic stored-photo records, not evidence of physical work.                                                                                                                                                    |
 
-The F38 observer and reader still share the owner database. A claimed alert can be ambiguous if the
-process dies before the fake provider returns; the code does not send it again without reconciliation.
-The recovery handoff refuses a stale acknowledgement revision, not a replayed stale source-close
-message. There is no native outcome or source identity mapping for that delivery in this experiment.
-The original emitter-loss evidence remains partial; the supplement does not supply a staffed backup,
-independent database, provider reconciliation or operating proof.
+## Continuation: transport boundary and fault injection
+
+- **U02:** the fake WhatsApp, SMS and email boundary journals submission before calling the inert
+  adapter, then records application or refusal separately. It keeps the actual channel, destination,
+  request and returned provider ID. Here “applied” means the fake accepted the message, not that a
+  person saw it. The public oracle declares no provider effects, so the owner run that emits
+  necessary safety replies cannot match it. Do not remove those replies or recast them as reads to
+  make the check pass. The unchanged checker and original result remain the comparison; this does
+  not supply a replacement oracle.
+- **F38 lost wake:** the separate night-time supplement locks the actual committed report outbox
+  while the Desk worker is stopped. An authenticated observer scans the real qualification row;
+  repeat scan and report redelivery do not create a second recovery event or duty. This models an
+  interrupted Desk wake, not a loss of the database notification itself or the exact public fixture
+  with a standing visit.
+- **F38 worker and primary loss:** two real visit offer windows pass. The office alert job then exists
+  in the queue. The test drives its actual Comms alert entry point with a switched-off inert push
+  destination, and checks delivery was neither accepted by the fake nor recorded by Comms. The
+  queue claim/retry for that job is not driven. With the Desk loop stopped, a separately authenticated
+  observer calls the recovery owner. The owner submits the durable claimed action to a separately
+  journaled inert sink. Its transport receipt is not a human acknowledgement or a safety outcome.
+- **F38 without acknowledgement and with a blocked observer:** the observer is refused at an
+  unavailable owner database endpoint and makes no wire submission. After recovery of access its
+  first alert is journaled. In the nobody-accepts branch the second escalation is not implemented:
+  the first durable claim prevents a second submission, and the duty remains unresolved after
+  restart and visit expiry. This is a candidate gap, not an oracle substitution.
+
+The F38 observer and reader still share the owner database. The test drives the observer and visit
+clocks; it does not prove a separate scheduler or staff shift. A claimed alert can be ambiguous if
+its process dies before the fake provider returns; this change adds no blind retry or reconciliation.
+The recovery handoff refuses a stale acknowledgement revision, not a replayed stale source-close.
+There is no native mapping for that source-close in this experiment. No F38 public case is promoted
+by the supplemental results.
 
 The £90 fake positive control uses the existing plan path, not U08’s exact £80 one-off approval.
 J49 remains separate, as do failed access, cancellation, F42, other journeys, cutover and reversal.

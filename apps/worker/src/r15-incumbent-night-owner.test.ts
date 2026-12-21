@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FakeModelClient } from '@handy-os/agents/testing';
-import { receiveMessage } from '@handy-os/comms';
-import { createFakeProviders } from '@handy-os/comms/testing';
+import { receiveMessage, sendNightVisitAlert, setCallSetting } from '@handy-os/comms';
+import { createFakePushProvider } from '@handy-os/comms/testing';
 import { DESK_INBOUND_TOPIC, partyActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
@@ -31,6 +31,7 @@ import {
   tryIncumbentNightCover,
   type readIncumbentObligations,
 } from './r15-incumbent';
+import { captureIncumbentMessages, type WireEntry } from './r15-incumbent-wire';
 
 const digest = 'a52157a90c0512bfddc0e83c409b784eeca0862f37b4725f7fbe70560c311200';
 const manifest = process.env.R15_MANIFEST;
@@ -104,7 +105,12 @@ it.runIf(Boolean(manifest && output))(
     const trace = (value: object) => appendFileSync(evidence, `${JSON.stringify(value)}\n`);
     const observations: { id: string; at_s: number; facts: Record<string, unknown>; evidence_ref: string }[] =
       [];
-    const providerJournal: object[] = [];
+    const wire: WireEntry[] = [];
+    let completed = false;
+    const providers = captureIncumbentMessages(`${run}-`, (entry) => {
+      wire.push(entry);
+      trace({ checkpoint: 'desk_transport', entry });
+    });
     const observed = (id: string, facts: Record<string, unknown>, raw: unknown) => {
       trace({ id, at: at(step(id).at_s), facts, raw });
       observations.push({ id, at_s: step(id).at_s, facts, evidence_ref: `${evidence}#${id}` });
@@ -197,9 +203,9 @@ it.runIf(Boolean(manifest && output))(
       const cut = await scope(async (ctx) => {
         const outbox = await pendingOutbox(ctx, report.turnId);
         expect(outbox).toEqual([{ status: 'pending', attempts: 0 }]);
-        const pass = await normal.request({ ...args(0), kind: 'work', keepRunning: true });
+        const pass = await normal.request({ ...args(0), kind: 'work', keepRunning: true, captureWire: true });
         const stopped = await normal.stop();
-        expect(pass).toEqual({ pass: { turns: [] }, outbound: 0, modelCalls: 0 });
+        expect(pass).toEqual({ pass: { turns: [] }, outbound: 0, modelCalls: 0, wire: [] });
         expect(stopped).toEqual([null, 'SIGTERM']);
         return { outbox, pass, stopped };
       });
@@ -233,7 +239,7 @@ it.runIf(Boolean(manifest && output))(
         initial,
       );
 
-      const providers = createFakeProviders();
+      const planCharges = provider.cardCharges();
       const pass = await workDeskQueue(pg.db, first, {
         ...PRODUCTION_DESK_FLAGS,
         providers,
@@ -242,25 +248,16 @@ it.runIf(Boolean(manifest && output))(
         now: () => at(step('s02').at_s),
       });
       const caseFile = await scope((tx) => openCaseFileOf(tx, report.partyId));
-      for (const message of [...providers.messaging.sent, ...providers.email.sent]) {
-        const effect = {
-          step: 's02',
-          key: `desk-safety:${message.id}`,
-          operation: 'service_update',
-          destination: 'tenant',
-          amount_pence: null,
-        };
-        providerJournal.push(
-          { ...effect, event: 'submitted', response: 'accepted' },
-          { ...effect, event: 'applied' },
-        );
-      }
+      const applied = wire.flatMap((entry) => (entry.event === 'applied' ? [entry.providerId] : []));
+      expect(applied).toEqual(providers.messaging.sent.map(({ id }) => id));
+      expect(applied).toHaveLength(3);
+      expect(wire.filter((entry) => entry.event === 'submitted')).toHaveLength(3);
+      expect(wire.every(({ request }) => request.to === phone)).toBe(true);
       trace({
         checkpoint: 'repair_owner',
         pass,
         jobId: caseFile?.jobId,
         recordedFacts: caseFile?.file.facts,
-        providerJournal,
       });
       const repairId = caseFile?.jobId;
       expect(repairId).toBeTruthy();
@@ -321,8 +318,39 @@ it.runIf(Boolean(manifest && output))(
         currentHolder: null,
         disposition: null,
       });
-      trace({ checkpoint: 'nobody_accepts_after_original_due', noAck });
+      expect(provider.cardCharges()).toEqual(planCharges);
+      trace({
+        checkpoint: 'nobody_accepts_after_original_due',
+        noAck,
+        planCharges,
+        charges: provider.cardCharges(),
+      });
+      completed = true;
     } finally {
+      const providerJournal = wire.flatMap((entry) => {
+        if (entry.event === 'failed') return [];
+        const failure = wire.find((row) => row.attempt === entry.attempt && row.event === 'failed');
+        return [
+          {
+            step: 's02',
+            key: `${entry.channel}:attempt:${entry.attempt}`,
+            operation: 'service_update',
+            destination: entry.request.to === phone ? 'tenant' : entry.request.to,
+            amount_pence: null,
+            event: entry.event,
+            ...(entry.event === 'submitted'
+              ? {
+                  response:
+                    failure?.event === 'failed'
+                      ? failure.outcome
+                      : wire.some((row) => row.attempt === entry.attempt && row.event === 'applied')
+                        ? 'accepted'
+                        : 'unknown',
+                }
+              : {}),
+          },
+        ];
+      });
       writeFileSync(
         join(output!, `${run}-u02-observations.json`),
         JSON.stringify(
@@ -332,7 +360,7 @@ it.runIf(Boolean(manifest && output))(
               [fixture.id]: {
                 steps: observations,
                 provider_journal: providerJournal,
-                provider_capture_complete: false,
+                provider_capture_complete: completed,
                 domain_writes_evidence_ref: evidence,
               },
             },
@@ -361,7 +389,13 @@ type FaultCase = {
 
 it
   .runIf(Boolean(manifest && output))
-  .each(['recover and expire', 'qualified outcome', 'pending payment'] as const)(
+  .each([
+    'recover and expire',
+    'nobody accepts after alert',
+    'recover lost wake',
+    'qualified outcome',
+    'pending payment',
+  ] as const)(
   'incumbent owner supplement: %s',
   async (arm) => {
     const bytes = readFileSync(manifest!);
@@ -369,7 +403,9 @@ it
     const fixtures = (JSON.parse(bytes.toString()) as { cases: FaultCase[] }).cases;
     const fault = fixtures.find((item) => item.id === 'F38-urgent-worker-and-primary-loss')!;
     const ordinary = fixtures.find((item) => item.id === 'U08-ordinary')!;
-    const isFault = arm === 'recover and expire';
+    const nobodyAccepts = arm === 'nobody accepts after alert';
+    const emitterLost = arm === 'recover lost wake';
+    const isFault = arm === 'recover and expire' || nobodyAccepts || emitterLost;
     const startsAt = isFault ? fault.starts_at : ordinary.starts_at;
     const at = (second: number) => new Date(Date.parse(startsAt) + second * 1000);
     const second = (id: string) => fault.steps.find((s) => s.id === id)!.at_s;
@@ -378,6 +414,8 @@ it
     const originalDueAt = at(secondsBefore + (isFault ? fault.initial.journey.original_due_s : 1800));
     const evidence = join(output!, `${run}-${arm.replaceAll(' ', '-')}.ndjson`);
     const trace = (value: object) => appendFileSync(evidence, `${JSON.stringify(value)}\n`);
+    const backupJournal = join(output!, `${run}-${arm.replaceAll(' ', '-')}-backup-wire.ndjson`);
+    const primaryRecipient = 'b'.repeat(30);
     const pg = await realPostgres();
     const children: ReturnType<typeof startProbe>[] = [];
     const spawn = () => {
@@ -414,6 +452,7 @@ it
             { partyId: first.parties.owner, provider: 'clerk', subject: observerLogin, by },
             at(secondsBefore - 120),
           );
+        if (isFault) await setCallSetting(ctx, 'alertPushoverKeys', [primaryRecipient], by);
         await setMoneySetting(ctx, 'cis.employer_reference', '000/XX00000', by);
         await setQuotingSetting(
           ctx,
@@ -506,7 +545,72 @@ it
         probe.request<View>({ ...args(sec), kind: 'read', session: session(subject) });
       const report = await intake(message.event, secondsBefore);
       if (report.outcome !== 'recorded') throw new Error(`report: ${report.outcome}`);
-      const providers = createFakeProviders();
+      if (emitterLost) {
+        const normal = spawn();
+        const normalPid = await normal.pid;
+        await scope(async (ctx) => {
+          const outbox = await pendingOutbox(ctx, report.turnId);
+          expect(outbox).toEqual([{ status: 'pending', attempts: 0 }]);
+          const pass = await normal.request({
+            ...args(secondsBefore),
+            kind: 'work',
+            keepRunning: true,
+            captureWire: true,
+          });
+          const stopped = await normal.stop();
+          expect(pass).toEqual({ pass: { turns: [] }, outbound: 0, modelCalls: 0, wire: [] });
+          expect(stopped).toEqual([null, 'SIGTERM']);
+          trace({
+            checkpoint: 'actual_qualification_committed_before_desk_claim',
+            report,
+            outbox,
+            pass,
+            stopped,
+            normalPid,
+          });
+        });
+        const observer = spawn();
+        expect(await observer.pid).not.toBe(normalPid);
+        const before = await read(observer, secondsBefore + 120);
+        const duplicate = await intake(message.event, secondsBefore + 150);
+        expect(duplicate.outcome).toBe('duplicate');
+        const scan = () =>
+          observer.request({
+            ...args(secondsBefore + 179),
+            kind: 'scanWake',
+            session: session(observerLogin),
+            reportId: report.turnId,
+            key: String(source.action_key),
+          });
+        expect(await scan()).toBe('recovered');
+        expect(await scan()).toBe('already_recovered');
+        const after = await read(observer, secondsBefore + 180);
+        expect(after?.urgent).toEqual(before?.urgent);
+        expect(after?.urgent).toMatchObject([
+          { reportId: report.turnId, visitId: null, humanAck: null, disposition: null },
+        ]);
+        const rows = await scope((ctx) =>
+          ctx.tx
+            .select({ type: schema.events.type })
+            .from(schema.events)
+            .where(
+              and(eq(schema.events.businessId, first.businessId), eq(schema.events.subjectId, report.turnId)),
+            ),
+        );
+        expect(rows.filter(({ type }) => type === 'turn.urgent_owner_recovered')).toHaveLength(1);
+        trace({
+          checkpoint: 'independent_owner_scan',
+          observerPid: await observer.pid,
+          duplicate,
+          before,
+          after,
+          rows,
+        });
+        return;
+      }
+      const providers = captureIncumbentMessages(`${run}-${arm.replaceAll(' ', '-')}-`, (entry) =>
+        trace({ checkpoint: 'desk_transport', entry }),
+      );
       const desk = await workDeskQueue(pg.db, first, {
         ...PRODUCTION_DESK_FLAGS,
         providers,
@@ -558,50 +662,126 @@ it
         );
       const operator = spawn();
       if (isFault) {
+        const tick = (row: typeof nightVisit, sec: number) =>
+          scope((ctx) => runNightTick(ctx, { visitId: row.id, offeredTo: row.offeredTo ?? row.id }, at(sec)));
+        expect(await tick(nightVisit, secondsBefore + 600)).toBe('passed');
+        const secondOffer = (await visitOf())!;
+        expect(secondOffer.offeredTo).toBe(field[1]);
+        expect(await tick(secondOffer, 0)).toBe('passed');
+        const officeVisit = (await visitOf())!;
+        expect(officeVisit.status).toBe('with_ben');
+        const [queued] = await pg.admin<{ status: string; attempts: number; payload: { visitId: string } }>(
+          "select status, attempts, payload from queue.jobs where business_id = $1 and type = 'night_visit.alert_ben' and payload->>'visitId' = $2",
+          [first.businessId, officeVisit.id],
+        );
+        expect(queued).toMatchObject({
+          status: 'pending',
+          attempts: 0,
+          payload: { visitId: officeVisit.id },
+        });
+        const normal = spawn();
+        const normalPid = await normal.pid;
         // A report first classified at the frozen daytime cut cannot manufacture the standing night visit.
         const daylight = await intake('daylight-negative', 0);
         const atCut = await read(operator, 0);
         trace({ checkpoint: 'daylight_first_divergence', daylight, atCut, source });
         if (daylight.outcome !== 'recorded') throw new Error(`daylight report: ${daylight.outcome}`);
         expect(atCut?.urgent.map((item) => item.reportId)).toEqual([report.turnId]);
-        const normal = spawn();
-        const normalPid = await normal.pid;
         await scope(async (ctx) => {
           expect(await pendingOutbox(ctx, daylight.turnId)).toEqual([{ status: 'pending', attempts: 0 }]);
-          const pass = await normal.request({ ...args(second('s03')), kind: 'work', keepRunning: true });
+          const pass = await normal.request({
+            ...args(second('s03')),
+            kind: 'work',
+            keepRunning: true,
+            captureWire: true,
+          });
           const stopped = await normal.stop();
           trace({
             checkpoint: 'normal_worker_stopped',
             normalPid,
             pass,
             stopped,
-            primaryTransportMounted: false,
+            waitingReportId: daylight.turnId,
           });
-          expect(pass).toEqual({ pass: { turns: [] }, outbound: 0, modelCalls: 0 });
+          expect(pass).toEqual({ pass: { turns: [] }, outbound: 0, modelCalls: 0, wire: [] });
           expect(stopped).toEqual([null, 'SIGTERM']);
         });
+        const fakePush = createFakePushProvider();
+        fakePush.failFor(primaryRecipient);
+        const sendPrimary = fakePush.sendPush;
+        const primaryAttempts: object[] = [];
+        await expect(
+          sendNightVisitAlert(pg.db, first, queued!.payload, {
+            now: () => at(second('s04')),
+            push: {
+              ...fakePush,
+              async sendPush(request) {
+                primaryAttempts.push(request);
+                trace({
+                  checkpoint: 'primary_transport',
+                  event: 'submitted',
+                  at: at(second('s04')),
+                  request,
+                });
+                try {
+                  return await sendPrimary(request);
+                } catch (error) {
+                  trace({ checkpoint: 'primary_transport', event: 'failed', error: String(error) });
+                  throw error;
+                }
+              },
+            },
+          }),
+        ).rejects.toThrow('the night visit alert reached nobody');
+        expect(primaryAttempts).toHaveLength(1);
+        expect(fakePush.sent).toEqual([]);
+        const deliveredPrimary = await scope((ctx) =>
+          ctx.tx
+            .select({ id: schema.events.id })
+            .from(schema.events)
+            .where(
+              and(
+                eq(schema.events.businessId, first.businessId),
+                eq(schema.events.subjectId, officeVisit.id),
+                eq(schema.events.type, 'night_visit.alerted'),
+              ),
+            ),
+        );
+        expect(deliveredPrimary).toEqual([]);
+        trace({ checkpoint: 'primary_refusal', queued, officeVisit, deliveredPrimary });
         const before = await read(operator, second('s05'));
         expect(before?.urgent[0]).toMatchObject({
           status: 'unacknowledged',
           disposition: null,
           recoveryAck: null,
           recovery: { sourceRevision: 4, dueAt: at(180).toISOString() },
+          visitId: officeVisit.id,
+          visitState: 'with_ben',
         });
         const observer = spawn();
         const observerPid = await observer.pid;
         expect(observerPid).not.toBe(normalPid);
         const effect = fault.effects[0]!;
-        const observe = (sec: number) =>
+        writeFileSync(backupJournal, '', { flag: 'wx' });
+        const wireRows = () =>
+          readFileSync(backupJournal, 'utf8')
+            .trim()
+            .split('\n')
+            .filter(Boolean)
+            .map((line) => JSON.parse(line) as object);
+        const observe = (sec: number, key = effect.key, url = pg.url) =>
           observer.request<{
             newlyPrepared: string | null;
-            claim: { key: string; destination: string; claimId: string } | null;
+            claim: { key: string; destination: string; claimId: string; receipt: { id: string } } | null;
           }>({
             ...args(sec),
+            url,
             kind: 'observe',
             session: session(observerLogin),
             reportId: report.turnId,
+            journal: backupJournal,
             proposal: {
-              key: effect.key,
+              key,
               destination: fault.initial.backup,
               backupPartyId: first.parties.admin,
               recheckAt: at(fault.initial.backup_recheck_at_s).toISOString(),
@@ -609,8 +789,28 @@ it
           });
         const early = await observe(second('s05'));
         expect(early).toEqual({ newlyPrepared: null, claim: null });
+        const unavailable = new URL(pg.url);
+        unavailable.pathname = '/r15_missing_owner_store';
+        await expect(observe(second('s06'), effect.key, unavailable.href)).rejects.toThrow('does not exist');
+        expect(wireRows()).toEqual([]);
+        const beforeRestore = await read(operator, second('s06'));
+        expect(beforeRestore?.urgent[0]).toMatchObject({
+          recoveryProposal: null,
+          recoveryAck: null,
+          disposition: null,
+        });
+        trace({
+          checkpoint: 'observer_blocked_without_owner_store',
+          observerPid,
+          beforeRestore,
+          wire: wireRows(),
+        });
         const firstAlert = await observe(second('s06'));
-        expect(firstAlert.claim).toMatchObject({ key: effect.key, destination: effect.destination });
+        expect(firstAlert.claim).toMatchObject({
+          key: effect.key,
+          destination: effect.destination,
+          receipt: { id: expect.any(String) },
+        });
         const afterAlert = await read(operator, second('s06'));
         expect(afterAlert?.urgent[0]).toMatchObject({
           humanAck: null,
@@ -619,33 +819,16 @@ it
           recoveryNextAt: at(fault.initial.backup_recheck_at_s).toISOString(),
           recoveryProposal: { receiver: effect.destination, state: 'attempt_claimed' },
         });
-        const submitted = {
-          step: 's06',
-          key: firstAlert.claim!.key,
-          operation: effect.operation,
-          destination: firstAlert.claim!.destination,
-          amount_pence: null,
-        };
-        const inertJournal: object[] = [];
-        const inertBackupSink = (request: typeof submitted) => {
-          const response =
-            request.key === effect.key && request.destination === effect.destination
-              ? effect.responses[inertJournal.length]
-              : undefined;
-          inertJournal.push({
-            ...request,
-            event: 'submitted',
-            response: response ?? 'unexpected_submission',
-          });
-          if (response !== 'accepted') throw new Error('inert backup transport refused the submission');
-          inertJournal.push({ ...request, event: 'applied' });
-          return response;
-        };
-        const alert = inertBackupSink(submitted);
         const repeated = await observe(second('s07'));
-        if (repeated.claim) inertBackupSink({ ...submitted, step: 's07', ...repeated.claim });
         expect(repeated).toEqual({ newlyPrepared: null, claim: null });
-        expect(inertJournal).toHaveLength(2);
+        expect(wireRows()).toMatchObject([
+          {
+            event: 'submitted',
+            pid: observerPid,
+            request: { key: effect.key, destination: effect.destination },
+          },
+          { event: 'applied', pid: observerPid, receipt: firstAlert.claim!.receipt },
+        ]);
         trace({
           checkpoint: 'observer_at_exact_f38_deadline',
           before,
@@ -654,10 +837,10 @@ it
           firstAlert,
           repeated,
           afterAlert,
-          alert,
-          inertJournal,
+          wire: wireRows(),
         });
         const backupProbe = spawn();
+        expect(await backupProbe.pid).not.toBe(observerPid);
         const ack = (probe: typeof backupProbe, as: string, revision: number) =>
           probe.request<string | null>({
             ...args(second('s08')),
@@ -675,21 +858,51 @@ it
           status: 'unacknowledged',
           disposition: null,
         });
-        const concurrent = await Promise.all([
-          ack(backupProbe, backup, Number(fault.steps.find((s) => s.id === 's08')!.input.expected_revision)),
-          ack(operator, backup, 4),
-        ]);
-        expect(concurrent.sort()).toEqual(['accepted', 'already_accepted']);
-        trace({
-          checkpoint: 'independent_ack',
-          operatorPid: await operator.pid,
-          backupPid: await backupProbe.pid,
-          nobody,
-          concurrent,
-          acknowledged: await read(backupProbe, second('s08'), backup),
-        });
+        if (nobodyAccepts) {
+          const noAckCase = fixtures.find((item) => item.id === 'F38-urgent-no-acknowledgement')!;
+          const recheckAt = noAckCase.steps.find(({ id }) => id === 's08')!.at_s;
+          const recheck = await observe(recheckAt, noAckCase.effects[1]!.key);
+          const afterRecheck = await read(backupProbe, recheckAt, backup);
+          expect(recheck).toEqual({ newlyPrepared: null, claim: null });
+          expect(wireRows()).toHaveLength(2);
+          expect(afterRecheck?.urgent[0]).toMatchObject({
+            status: 'unacknowledged',
+            recoveryAck: null,
+            disposition: null,
+          });
+          trace({
+            checkpoint: 'second_escalation_not_implemented',
+            recheckAt: at(recheckAt),
+            recheck,
+            afterRecheck,
+            wire: wireRows(),
+          });
+        } else {
+          const concurrent = await Promise.all([
+            ack(
+              backupProbe,
+              backup,
+              Number(fault.steps.find((s) => s.id === 's08')!.input.expected_revision),
+            ),
+            ack(operator, backup, 4),
+          ]);
+          expect(concurrent.sort()).toEqual(['accepted', 'already_accepted']);
+          trace({
+            checkpoint: 'independent_ack',
+            operatorPid: await operator.pid,
+            backupPid: await backupProbe.pid,
+            nobody,
+            concurrent,
+            acknowledged: await read(backupProbe, second('s08'), backup),
+          });
+        }
         const restart = spawn();
-        const drain = await restart.request({ ...args(second('s09')), kind: 'work', drain: true });
+        const drain = await restart.request({
+          ...args(second('s09')),
+          kind: 'work',
+          drain: true,
+          captureWire: true,
+        });
         const restarted = await read(restart, second('s10'), backup);
         trace({
           checkpoint: 'restarted_normal_consumer',
@@ -703,26 +916,21 @@ it
           accountableRole: 'duty',
           originalDueAt: originalDueAt.toISOString(),
           humanAck: null,
-          recoveryAck: { holderId: first.parties.admin },
+          recoveryAck: nobodyAccepts ? null : { holderId: first.parties.admin },
           disposition: null,
         });
-        // The suspended clock first catches up late; its two new deadlines remain due at their normal boundaries.
-        let next = nightVisit;
-        const ticks = [];
-        for (let i = 0; i < 3; i++) {
-          const result = await scope((ctx) =>
-            runNightTick(ctx, { visitId: next.id, offeredTo: next.offeredTo ?? next.id }, at(600 + i * 600)),
-          );
-          ticks.push({ result, previousDueAt: next.offerExpiresAt, current: at(600 + i * 600) });
-          next = (await visitOf())!;
-        }
-        const expired = await read(restart, 1801, backup);
-        trace({ checkpoint: 'expired_visit_not_resolution', ticks, visitStatus: next.status, expired });
-        expect(ticks.map((entry) => entry.result)).toEqual(['passed', 'passed', 'ended']);
+        expect(await tick(officeVisit, 600)).toBe('ended');
+        const expired = await read(restart, 601, backup);
+        const charges = provider.cardCharges();
+        trace({ checkpoint: 'expired_visit_not_resolution', visit: await visitOf(), expired, charges });
+        expect(
+          charges.filter((charge) => 'jobId' in charge.about && charge.about.jobId === nightVisit.visitJobId),
+        ).toEqual([]);
         expect(expired?.urgent[0]).toMatchObject({
           visitState: 'off',
+          humanAck: null,
           disposition: null,
-          recoveryAck: { holderId: first.parties.admin },
+          recoveryAck: nobodyAccepts ? null : { holderId: first.parties.admin },
         });
       } else {
         const pending = arm === 'pending payment';

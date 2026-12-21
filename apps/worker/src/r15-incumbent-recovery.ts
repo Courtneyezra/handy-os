@@ -146,6 +146,16 @@ export async function claimPreparedBackup(access: Access) {
   }
 }
 
+export async function dispatchPreparedBackup(
+  access: Access,
+  transport: (request: { key: string; destination: string }) => Promise<{ id: string }>,
+) {
+  const claim = await claimPreparedBackup(access);
+  if (!claim) return null;
+  const receipt = await transport({ key: claim.key, destination: claim.destination });
+  return { ...claim, receipt };
+}
+
 export async function acknowledgeRecovery(
   access: Access,
   input: { expectedRevision: number; claimId: string },
