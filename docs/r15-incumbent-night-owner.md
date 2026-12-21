@@ -96,6 +96,30 @@ is not the frozen stale-close command. Neither the real-provider journals nor th
 observer write during owner loss closes a frozen case or proves a staffed route. Keep inherited
 partial observations, the two unrun urgent F38 cases, and these supplemental runs separate.
 
+## Daytime attempts and F38-OWNER-READ-v2
+
+`r15-incumbent-f38-exact.test.ts` attempts `record_owner_fact` at the frozen time separately for all
+four urgent cases. The native seam is Comms intake and the existing plan/danger qualification hook.
+The frozen source tuple has no message body, so the diagnostic uses the frozen U02 water report, not
+an invented F38 body or an earlier incident. It checks the same saved-card plan at a valid night hour
+without creating an earlier report. The daytime path must not invent a qualified duty or its standing
+visit. The unchanged checker receives the observed duty count and authenticated visibility, not
+manufactured owner or provider facts.
+
+The native candidate cannot consume the frozen sequence-3 `stale-close` source transition. Its visit
+clock takes a visit and an offeree, and the database schedules its wake within the write transaction.
+The daytime diagnostic leaves those steps incomplete rather than substituting an offer expiry or
+calling a stopped Desk loop a lost database notification.
+
+`owner store unavailable at first backup deadline` is a separately versioned supplement. It starts
+from a supported earlier night report and stops the actual disposable owner server at the first due
+time. A fresh process reads only a stale checkpoint; it cannot send. An authenticated observer can
+resume after the same server restarts, not during the outage. A session with no linked identity sees
+no current duty; the checkpoint records `not_visible` and drops the previous deadline. This is
+separate from `read_failed`, which can retain an explicitly stale deadline. The watch tests cover
+late polls at an earlier and the same sample time. Neither state authorises a send or establishes a
+second owner store, an independent schedule or a staffed recovery route.
+
 The £90 fake positive control uses the existing plan path, not U08’s exact £80 one-off approval.
 J49 remains separate, as do failed access, cancellation, F42, other journeys, cutover and reversal.
 The independent blind case was unavailable. Node 24, locked installation, browser parity and the full

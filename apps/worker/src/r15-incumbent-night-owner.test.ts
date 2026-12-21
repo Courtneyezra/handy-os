@@ -411,6 +411,7 @@ it
     'recover and expire',
     'nobody accepts at deadline',
     'nobody accepts after owner restart',
+    'owner store unavailable at first backup deadline',
     'native alert queue retry',
     'recover lost wake',
     'qualified outcome',
@@ -424,10 +425,12 @@ it
     const fault = fixtures.find((item) => item.id === 'F38-urgent-worker-and-primary-loss')!;
     const ordinary = fixtures.find((item) => item.id === 'U08-ordinary')!;
     const ownerRestart = arm === 'nobody accepts after owner restart';
+    const firstStoreOutage = arm === 'owner store unavailable at first backup deadline';
     const nobodyAccepts = ownerRestart || arm === 'nobody accepts at deadline';
     const nativeRetry = arm === 'native alert queue retry';
     const emitterLost = arm === 'recover lost wake';
-    const isFault = arm === 'recover and expire' || nobodyAccepts || nativeRetry || emitterLost;
+    const isFault =
+      arm === 'recover and expire' || nobodyAccepts || nativeRetry || emitterLost || firstStoreOutage;
     const startsAt = isFault ? fault.starts_at : ordinary.starts_at;
     const at = (second: number) => new Date(Date.parse(startsAt) + second * 1000);
     const second = (id: string) => fault.steps.find((s) => s.id === id)!.at_s;
@@ -439,9 +442,10 @@ it
     const backupJournal = join(output!, `${run}-${arm.replaceAll(' ', '-')}-backup-wire.ndjson`);
     const primaryRecipient = 'b'.repeat(30);
     const pg = await realPostgres();
-    const scratch = ownerRestart
-      ? mkdtempSync(join(process.env.R15_SCRATCH ?? tmpdir(), 'r15-watch-'))
-      : null;
+    const scratch =
+      ownerRestart || firstStoreOutage
+        ? mkdtempSync(join(process.env.R15_SCRATCH ?? tmpdir(), 'r15-watch-'))
+        : null;
     const children: ReturnType<typeof startProbe>[] = [];
     const spawn = () => {
       const process = startProbe();
@@ -952,6 +956,74 @@ it
           });
         const early = await observe(second('s05'));
         expect(early).toEqual({ newlyPrepared: null, claim: null });
+        const watch = (probe: typeof observer, sec: number, as: string | null = observerLogin) =>
+          probe.request({
+            ...args(sec),
+            ...(as === null ? { kind: 'watchState' } : { kind: 'watchOwner', session: session(as) }),
+            reportId: report.turnId,
+            store: join(scratch!, 'observer.sqlite'),
+          });
+        if (firstStoreOutage) {
+          const blockedCase = fixtures.find((item) => item.id === 'F38-urgent-observer-read-blocked')!;
+          const blockedAt = blockedCase.steps.find(({ id }) => id === 's06')!.at_s;
+          const seen = await watch(observer, blockedAt - 1);
+          expect(seen).toMatchObject({ owner_read: 'read', last_owner_due: at(blockedAt).toISOString() });
+          const fresh = spawn();
+          expect(await fresh.pid).not.toBe(observerPid);
+          await pg.whileStopped(async () => {
+            await expect(watch(observer, blockedAt)).rejects.toThrow('ECONNREFUSED');
+            await expect(observe(blockedAt)).rejects.toThrow('ECONNREFUSED');
+            expect(wireRows()).toEqual([]);
+            expect(await observer.stop()).toEqual([null, 'SIGTERM']);
+            const stale = await watch(fresh, blockedAt, null);
+            expect(stale).toEqual({
+              sampled_at: at(blockedAt).toISOString(),
+              owner_read: 'read_failed',
+              last_owner_due: at(blockedAt).toISOString(),
+            });
+            trace({
+              checkpoint: 'F38-OWNER-READ-v2-first-deadline-store-down',
+              seen,
+              stale,
+              wire: wireRows(),
+            });
+          });
+          expect(await alertJob()).toEqual(failedAlert);
+          const restoredAt = blockedAt + 1;
+          const late = await observe(restoredAt, { probe: fresh });
+          expect(late.claim?.key).toBe(effect.key);
+          expect(wireRows()).toMatchObject([{ event: 'submitted' }, { event: 'applied' }]);
+          const reopened = await read(fresh, restoredAt);
+          expect(reopened?.urgent).toMatchObject([
+            {
+              reportId: report.turnId,
+              status: 'unacknowledged',
+              currentHolder: null,
+              humanAck: null,
+              recoveryAck: null,
+              disposition: null,
+            },
+          ]);
+          const refreshed = await watch(fresh, restoredAt);
+          expect(refreshed).toMatchObject({ owner_read: 'read', last_owner_due: at(240).toISOString() });
+          expect(await watch(fresh, restoredAt + 1, 'unlinked-fixture-observer')).toBeNull();
+          const unavailableView = await watch(fresh, restoredAt + 1, null);
+          expect(unavailableView).toEqual({
+            sampled_at: at(restoredAt + 1).toISOString(),
+            owner_read: 'not_visible',
+            last_owner_due: null,
+          });
+          expect(provider.cardCharges()).toEqual(chargeBaseline);
+          trace({
+            checkpoint: 'F38-OWNER-READ-v2-same-store-restart',
+            late,
+            reopened,
+            refreshed,
+            unavailableView,
+            wire: wireRows(),
+          });
+          return;
+        }
         const unavailable = new URL(pg.url);
         unavailable.pathname = '/r15_missing_owner_store';
         await expect(observe(second('s06'), { url: unavailable.href })).rejects.toThrow('does not exist');
@@ -1054,16 +1126,6 @@ it
           const noAckCase = fixtures.find((item) => item.id === 'F38-urgent-no-acknowledgement')!;
           const recheckAt = noAckCase.steps.find(({ id }) => id === 's08')!.at_s;
           const expected = noAckCase.effects[1]!;
-          const store = join(scratch!, 'observer.sqlite');
-          const watch = (probe: typeof observer, sec: number, stateOnly = false) =>
-            probe.request({
-              ...args(sec),
-              ...(stateOnly
-                ? { kind: 'watchState' }
-                : { kind: 'watchOwner', session: session(observerLogin) }),
-              reportId: report.turnId,
-              store,
-            });
           const observed = await watch(observer, recheckAt - 1);
           expect(observed).toMatchObject({ owner_read: 'read', last_owner_due: at(recheckAt).toISOString() });
           const lost = await pg.whileStopped(async () => {
@@ -1072,7 +1134,7 @@ it
             await expect(observe(recheckAt, { initial: false })).rejects.toThrow('ECONNREFUSED');
             expect(wireRows()).toHaveLength(2);
             expect(await observer.stop()).toEqual([null, 'SIGTERM']);
-            const checkpoint = await watch(backupProbe, recheckAt, true);
+            const checkpoint = await watch(backupProbe, recheckAt, null);
             expect(checkpoint).toMatchObject({
               sampled_at: at(recheckAt).toISOString(),
               owner_read: 'read_failed',

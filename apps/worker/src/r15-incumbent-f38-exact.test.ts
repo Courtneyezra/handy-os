@@ -50,8 +50,11 @@ it.runIf(Boolean(manifest && output)).each(ids)(
     const recorded = fixture.steps.find((row) => row.command === 'record_owner_fact')!;
     const readDue = fixture.steps.find((row) => row.command === 'read_due')!;
     const stale = fixture.steps.find((row) => row.command === 'deliver_stale_owner_transition')!;
-    const message = cases.find((row) => row.id === 'U02-no-visit')!.steps[0]!.input.body as string;
+    const message = cases.find((row) => row.id === 'U02-no-visit')?.steps[0]?.input.body;
     const { fault_source: source, journey } = fixture.initial;
+    if (!source || !journey || typeof message !== 'string')
+      throw new Error(`Missing urgent fixture source: ${id}`);
+    expect(journey.qualifying_class).toBe('night_make_safe');
     expect(recorded.input).toEqual(source);
     expect(stale.input).toMatchObject({ sequence: 3, event: 'stale-close', occurred_at_s: -1 });
     const at = (second: number) => new Date(Date.parse(fixture.starts_at) + second * 1000);
@@ -67,13 +70,14 @@ it.runIf(Boolean(manifest && output)).each(ids)(
     const pg = await realPostgres();
     const operator = startProbe();
     try {
+      const operatorPid = await operator.pid;
       const { first } = await seedTestBusinesses(pg.db);
       const scope = <T>(read: Parameters<typeof withBusiness<T>>[2]) => withBusiness(pg.db, first, read);
       const by = partyActor(first.parties.owner);
       const phone = '+447700900812';
       const home = await scope(async (ctx) => {
         const writer = { createdFrom: 'staff' as const, by };
-        const { landlordId } = await addLandlord(ctx, {
+        const { landlordId, partyId } = await addLandlord(ctx, {
           ...writer,
           name: 'Owner Fixture',
           phone: '+447700900811',
@@ -85,7 +89,7 @@ it.runIf(Boolean(manifest && output)).each(ids)(
           address: '812 Fixture Lane, Nottingham, NG1 3DF',
           tenants: [{ name: 'Mira Fixture', phone }],
         });
-        return { landlordId, propertyId };
+        return { landlordId, partyId, propertyId };
       });
       const { provider } = await joinedPlan(pg.db, first, {
         landlordId: home.landlordId,
@@ -94,7 +98,7 @@ it.runIf(Boolean(manifest && output)).each(ids)(
       });
       const planAt = (time: Date) =>
         scope((ctx) =>
-          nightMakeSafePlan(ctx, { customerPartyId: home.landlordId, propertyId: home.propertyId }, time),
+          nightMakeSafePlan(ctx, { customerPartyId: home.partyId, propertyId: home.propertyId }, time),
         );
       const nightControl = await planAt(at(-3 * 3600 + 1));
       const daytime = await planAt(at(recorded.at_s));
@@ -120,17 +124,17 @@ it.runIf(Boolean(manifest && output)).each(ids)(
           from: phone,
           to: first.businessPhone,
           body: message,
-          providerMessageId: `f38-daytime:${source!.evidence}`,
+          providerMessageId: `f38-daytime:${source.evidence}`,
         },
         {
           now: () => at(recorded.at_s),
           recordQualification: qualifyIncumbentNightReport({
             client,
-            originalDueAt: at(source!.next_due_s),
+            originalDueAt: at(source.next_due_s),
             recovery: {
-              key: source!.action_key,
-              dueAt: at(source!.next_due_s),
-              sourceRevision: source!.sequence,
+              key: source.action_key,
+              dueAt: at(source.next_due_s),
+              sourceRevision: source.sequence,
             },
           }),
         },
@@ -191,7 +195,7 @@ it.runIf(Boolean(manifest && output)).each(ids)(
             'Real Comms intake and scripted water classification. The F38 owner fact carries no message body; U02 is the diagnostic input, not a frozen F38 message. No earlier report or visit was created.',
           missingInterface:
             'No native record_owner_fact command to establish a qualified daytime source and bind the frozen standing visit.',
-          missingPrerequisite: journey?.visit,
+          missingPrerequisite: journey.visit,
           report,
           modelCalls: client.calls.map(({ role }) => role),
           rows,
@@ -203,7 +207,7 @@ it.runIf(Boolean(manifest && output)).each(ids)(
         readDue,
         { '/duty/durable_count': dueView?.urgent.length, '/duty/visible': Boolean(dueView?.urgent.length) },
         {
-          operatorPid: await operator.pid,
+          operatorPid,
           view: dueView,
         },
       );

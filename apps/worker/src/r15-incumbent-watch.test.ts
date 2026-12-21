@@ -32,11 +32,11 @@ it('marks a refused or missing owner view as unavailable, not fresh authority or
   }
 });
 
-it('does not republish a deadline from a poll that started before the newer unavailable view', async () => {
+it.each([179, 180])('does not republish a deadline from a late poll sampled at second %i', async (second) => {
   const watch = openIncumbentWatch(':memory:');
   try {
     const earlier = Promise.withResolvers<{ due: string }>();
-    const delayed = watch.sample(business, report, at(179), () => earlier.promise);
+    const delayed = watch.sample(business, report, at(second), () => earlier.promise);
     await watch.sample(business, report, at(180), async () => null);
     earlier.resolve({ due: at(180) });
     await delayed;

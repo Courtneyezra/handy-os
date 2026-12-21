@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 
-// The observer checkpoint is operational evidence, not a second duty register. Only the owner can
-// authorise a send or acceptance; the last observed deadline is explicitly stale when a read fails.
+// Only the owner can authorise a send or acceptance. A failed connection may retain a stale
+// deadline, but an owner read with no visible duty must not expose the previous view.
 export function openIncumbentWatch(file: string) {
   const store = new DatabaseSync(file);
   store.exec(`
@@ -14,13 +14,17 @@ export function openIncumbentWatch(file: string) {
   const read = store.prepare(`
     SELECT sampled_at, owner_read, last_owner_due FROM observation WHERE business = ? AND report = ?
   `);
+  // At the same sample time, no visible duty takes precedence over a delayed success.
   const observe = store.prepare(`
     INSERT INTO observation VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (business, report) DO UPDATE SET
       sampled_at = excluded.sampled_at, owner_read = excluded.owner_read,
-      last_owner_due = CASE WHEN excluded.owner_read = 'read' THEN excluded.last_owner_due
-                          ELSE observation.last_owner_due END
-    WHERE excluded.sampled_at >= observation.sampled_at
+      last_owner_due = CASE WHEN excluded.owner_read = 'read_failed' THEN observation.last_owner_due
+                          ELSE excluded.last_owner_due END
+    WHERE excluded.sampled_at > observation.sampled_at OR (
+      excluded.sampled_at = observation.sampled_at AND
+      (observation.owner_read <> 'not_visible' OR excluded.owner_read = 'not_visible')
+    )
   `);
   return {
     read: (business: string, report: string) => read.get(business, report) ?? null,
@@ -37,8 +41,8 @@ export function openIncumbentWatch(file: string) {
         observe.run(business, report, at, 'read_failed', null);
         throw error;
       }
+      observe.run(business, report, at, owner ? 'read' : 'not_visible', owner?.due ?? null);
       if (!owner) return null;
-      observe.run(business, report, at, 'read', owner.due);
       return read.get(business, report) ?? null;
     },
     close: () => store.close(),
