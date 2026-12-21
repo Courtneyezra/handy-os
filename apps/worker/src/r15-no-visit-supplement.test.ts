@@ -15,11 +15,12 @@ import {
   createStubAuthProvider,
   handRepairToLandlord,
   linkLogin,
+  revokeRole,
 } from '@handy-os/identity';
 import { joinedPlan } from '@handy-os/money/testing';
 import { makeNightVisitSafe } from '@handy-os/orchestration';
 import { and, asc, eq } from 'drizzle-orm';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { DESK_PASS_LEASE_MS } from './desk-intake';
 import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
 import {
@@ -52,13 +53,13 @@ const model = () =>
         : { communication: { kind: 'none', confidence: 1 } },
   });
 
-it.each(['accepts', 'unacknowledged'] as const)(
-  'no-visit supplement: a real Desk worker exits and backup %s without creating a safety outcome',
-  async (arm) => {
+const verificationProbe = 'r15-incumbent-no-visit-v3';
+function exercise(version: string) {
+  return async (arm: 'accepts' | 'unacknowledged') => {
     const scratch = mkdtempSync(join(tmpdir(), 'r15-no-visit-'));
     const output = process.env.R15_EVIDENCE ?? scratch;
-    const workerJournal = join(output, `${fixture.id}-${arm}-worker.ndjson`);
-    const ownerJournal = join(output, `${fixture.id}-${arm}-owners.ndjson`);
+    const workerJournal = join(output, `${version}-${arm}-worker.ndjson`);
+    const ownerJournal = join(output, `${version}-${arm}-owners.ndjson`);
     const trace = (value: object) =>
       appendFileSync(
         ownerJournal,
@@ -412,6 +413,23 @@ it.each(['accepts', 'unacknowledged'] as const)(
           recoveryAction: 'dispatch_prepared',
           recoveryProposal: { key: `${fallback.backupKey}:2`, state: 'prepared' },
         });
+        const watchStore = join(scratch, 'watch.sqlite');
+        const watch = (probe: typeof operator, second: number, subject = fallback.observerLogin) =>
+          probe.request({
+            ...args(second),
+            kind: 'watchOwner',
+            session: session(subject),
+            reportId,
+            store: watchStore,
+          });
+        if (version === verificationProbe) {
+          const beforeAcceptance = await watch(operator, clock.review);
+          trace({ checkpoint: 'observer_reads_overdue_pre_acceptance_step', beforeAcceptance });
+          expect(beforeAcceptance).toMatchObject({
+            owner_read: 'read',
+            last_owner_due: at(clock.recheck).toISOString(),
+          });
+        }
         await operator.close();
         const fresh = spawn();
         const ack = (subject: string, second: number, evidenceId = qualificationId) =>
@@ -458,20 +476,22 @@ it.each(['accepts', 'unacknowledged'] as const)(
 
         const falseCloseAt = clock.originalDue + 1;
         const beforeFalseClose = await sourceRows();
+        const requestStandingClose = (probe: typeof fresh, subject: string, second: number) =>
+          probe.request({
+            ...args(second),
+            kind: 'receiveStandingClose',
+            session: session(subject),
+            close: {
+              businessId: first.businessId,
+              reportId,
+              qualificationId,
+              visitId: repairId,
+              sourceRevision: fallback.sourceRevision,
+              occurredAt: at(second).toISOString(),
+            },
+          });
         // The repair is real, but its ID cannot stand in for the absent visit or qualified evidence.
-        const standingClose = await fresh.request({
-          ...args(falseCloseAt),
-          kind: 'receiveStandingClose',
-          session: session(fallback.backupLogin),
-          close: {
-            businessId: first.businessId,
-            reportId,
-            qualificationId,
-            visitId: repairId,
-            sourceRevision: fallback.sourceRevision,
-            occurredAt: at(falseCloseAt).toISOString(),
-          },
-        });
+        const standingClose = await requestStandingClose(fresh, fallback.backupLogin, falseCloseAt);
         const field = await loadSession(fieldLogin, falseCloseAt);
         if (!field || !can(field, 'jobs.report_progress'))
           throw new Error('Fixture field actor lacks ordinary progress permission');
@@ -533,6 +553,108 @@ it.each(['accepts', 'unacknowledged'] as const)(
         expect(provider.cardCharges()).toEqual(originalCharges);
         expect(finalRows.filter(({ type }) => type === 'turn.urgent_backup_claimed')).toEqual([]);
         expect(providers.messaging.sent).toHaveLength(3);
+        if (version === verificationProbe) {
+          expect(final).toMatchObject({
+            status: 'acknowledged',
+            due: true,
+            originalDueAt: at(clock.originalDue).toISOString(),
+            nextAction: 'verify_outcome',
+            nextDueAt: null,
+            recoveryNextAt: null,
+          });
+          const duplicateClose = await requestStandingClose(fresh, fallback.backupLogin, falseCloseAt);
+          const wrongActorClose = await requestStandingClose(fresh, fieldLogin, falseCloseAt);
+          const afterAcceptance = await watch(fresh, falseCloseAt);
+          trace({
+            checkpoint: 'untimed_verification_after_acceptance',
+            duplicateClose,
+            wrongActorClose,
+            afterAcceptance,
+          });
+          expect(duplicateClose).toBe('unverified_source');
+          expect(wrongActorClose).toBe('forbidden');
+          expect(afterAcceptance).toMatchObject({ owner_read: 'read', last_owner_due: null });
+          const priorPid = await fresh.pid;
+          await fresh.close();
+
+          const outageAt = falseCloseAt + 1;
+          await pg.whileStopped(async () => {
+            const observer = spawn();
+            const ownerError = await watch(observer, outageAt).catch((error: unknown) => String(error));
+            await observer.close();
+            const standalone = spawn();
+            const offline = await standalone.request({
+              ...args(outageAt),
+              kind: 'watchState',
+              reportId,
+              store: watchStore,
+            });
+            trace({
+              checkpoint: 'verification_observer_has_no_deadline_while_owner_is_stopped',
+              ownerError,
+              offline,
+            });
+            expect(ownerError).toMatch(/ECONNREFUSED/);
+            expect(offline).toMatchObject({ owner_read: 'read_failed', last_owner_due: null });
+            await standalone.close();
+          });
+          const restartAt = outageAt + 120;
+          const reopened = spawn();
+          const restartedPid = await reopened.pid;
+          const reopenedDuty = await read(reopened, restartAt, fallback.backupLogin);
+          const reopenedWatch = await watch(reopened, restartAt);
+          trace({
+            checkpoint: 'same_authoritative_duty_reopened_after_store_restart',
+            priorPid,
+            restartedPid,
+            reopenedDuty,
+            reopenedWatch,
+          });
+          expect(restartedPid).not.toBe(priorPid);
+          expect(reopenedDuty).toEqual(final);
+          expect(reopenedWatch).toMatchObject({ owner_read: 'read', last_owner_due: null });
+          expect(await prepare(restartAt)).toBeNull();
+
+          const revokedAt = restartAt + 1;
+          vi.useFakeTimers({ toFake: ['Date'] });
+          vi.setSystemTime(at(revokedAt));
+          try {
+            expect(
+              await scope((ctx) => revokeRole(ctx, { partyId: first.parties.admin, role: 'admin', by })),
+            ).toEqual({ revoked: true });
+          } finally {
+            vi.useRealTimers();
+          }
+          const revokedView = await reopened.request({
+            ...args(revokedAt),
+            kind: 'read',
+            session: session(fallback.backupLogin),
+          });
+          const revokedClose = await requestStandingClose(reopened, fallback.backupLogin, revokedAt);
+          const stillOverdue = await read(reopened, revokedAt, fallback.observerLogin);
+          const revocation = await scope((ctx) =>
+            ctx.tx
+              .select()
+              .from(events)
+              .where(and(eq(events.partyId, first.parties.admin), eq(events.type, 'role.revoked'))),
+          );
+          trace({
+            checkpoint: 'revocation_denies_access_without_reassigning_or_closing_duty',
+            revocation,
+            revokedView,
+            revokedClose,
+            stillOverdue,
+          });
+          expect(revokedView).toBeNull();
+          expect(revokedClose).toBe('forbidden');
+          expect(revocation).toMatchObject([
+            { actor: by, occurredAt: at(revokedAt), payload: { role: 'admin' } },
+          ]);
+          expect(stillOverdue).toEqual(final);
+          expect(await sourceRows()).toEqual(finalRows);
+          expect(provider.cardCharges()).toEqual(originalCharges);
+          expect(providers.messaging.sent).toHaveLength(3);
+        }
       } finally {
         try {
           await Promise.all(probes.map((probe) => probe.close()));
@@ -543,6 +665,17 @@ it.each(['accepts', 'unacknowledged'] as const)(
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
-  },
+  };
+}
+
+it.each(['accepts', 'unacknowledged'] as const)(
+  'no-visit supplement: a real Desk worker exits and backup %s without creating a safety outcome',
+  exercise(fixture.id),
+  120_000,
+);
+
+it(
+  'no-visit verification probe: the original deadline and open duty survive an owner-store restart and access revocation',
+  () => exercise(verificationProbe)('accepts'),
   120_000,
 );
