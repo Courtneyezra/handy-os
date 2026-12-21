@@ -290,9 +290,8 @@ it.each(['accepts', 'unacknowledged'] as const)(
         const replay = await pass(leaseEnd);
         const settled = await outbox();
         const afterReplay = await sourceRows();
-        const repairedCase = await scope((ctx) => openCaseFileOf(ctx, result.partyId));
-        if (!repairedCase) throw new Error('Desk did not open the ordinary repair');
-        const repairId = repairedCase.jobId;
+        const repairId = (await scope((ctx) => openCaseFileOf(ctx, result.partyId)))?.jobId;
+        if (!repairId) throw new Error('Desk did not open the ordinary repair');
         await scope(async (ctx) => {
           await placeAtHome(ctx, { jobId: repairId, partyId: result.partyId, propertyId, by });
           await handRepairToLandlord(ctx, { jobId: repairId, by, at: at(leaseEnd) });
