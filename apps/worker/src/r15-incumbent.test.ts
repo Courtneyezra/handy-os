@@ -284,11 +284,12 @@ describe.runIf(Boolean(file))('partial public replays, with no worker or outboun
       );
       const report = await inbound('tenant', { at: at(opening), delivery, body, due });
       if (report.outcome !== 'recorded') throw new Error(`report was ${report.outcome}`);
+      const { turnId, conversationId } = report;
 
       async function read(value: Step, record: 'opened' | 'duplicate' | 'read') {
-        const legacy = await legacyRead(report);
+        const legacy = await legacyRead({ turnId, conversationId });
         const state = await ownerRead(at(value));
-        const reports = state?.urgent.filter((item) => item.reportId === report.turnId);
+        const reports = state?.urgent.filter((item) => item.reportId === turnId);
         const row = reports?.[0];
         expect(legacy.outbox).toEqual({ status: 'pending', attempts: 0 });
         expect(legacy.visits).toEqual([]);

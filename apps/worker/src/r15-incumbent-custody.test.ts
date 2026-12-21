@@ -310,15 +310,11 @@ it.runIf(Boolean(manifest && output)).each(['recovers backup', 'nobody accepts']
         const backupProbe = spawn();
         const backupPid = await backupProbe.pid;
         const revocation = await withBusiness(pg.db, first, (scope) =>
-          revokeRole(
-            scope,
-            {
-              partyId: first.parties.operator,
-              role: 'operator',
-              by: partyActor(first.parties.owner),
-            },
-            now(due),
-          ),
+          revokeRole(scope, {
+            partyId: first.parties.operator,
+            role: 'operator',
+            by: partyActor(first.parties.owner),
+          }),
         );
         const revoked = await accept(fresh, first, due + 1, primary, offer!, 'backup');
         const expired = await accept(fresh, first, due + 1, backup, offer!, 'backup', due + 1);
