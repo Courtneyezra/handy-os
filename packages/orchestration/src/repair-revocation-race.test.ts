@@ -4,7 +4,13 @@
  * show that a revocation committing between the gate's reads is seen, and that one arriving at the
  * last read waits for the send's transaction. Everyone is invented, on Ofcom's drama numbers.
  */
-import { deliveryReported, receiveMessage } from '@handy-os/comms';
+import {
+  deliveryReported,
+  receiveMessage,
+  registerSenderIdentity,
+  retireSenderIdentity,
+  senderIdentityFor,
+} from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -21,7 +27,7 @@ import {
   repairRecordOf,
   SignOffHandOffRefusedError,
 } from '@handy-os/desk';
-import { addHome, addLandlord, addTenant, revokeRole } from '@handy-os/identity';
+import { addHome, addIdentifier, addLandlord, addTenant, revokeRole } from '@handy-os/identity';
 import { createQuoteLink } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { randomUUID } from 'node:crypto';
@@ -372,6 +378,43 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
 
   // Intent: each order of an eligible fallback and a revocation is controlled, not raced: a fallback that went before the
   // revocation stays the only one, and one the revocation preceded never goes and leaves the sign-off with the desk.
+  // Intent: a finished-work notice has no email stand-in. The manager has an email address and the business a mailbox, and
+  // the business has no text number, so the only way a failed receipt could still reach them is an email the sender
+  // policy (`SMS_ANSWERERS`) must not allow. Evidence: widening that set to this sender makes the email assertion fail.
+  it('sends no email for a failed receipt when the manager has one and no text number can carry it', async () => {
+    const repair = await aRepair();
+    const deliveryId = await noticeSentOnWhatsApp(repair);
+    await as((scope) =>
+      addIdentifier(scope, {
+        partyId: repair.managerId,
+        address: { kind: 'email', value: `manager${serial}@example.invalid` },
+        source: 'test',
+        by: BY,
+      }),
+    );
+    const sms = (await as((scope) => senderIdentityFor(scope, 'sms')))!;
+    await as((scope) => retireSenderIdentity(scope, { channel: 'sms', by: BY }));
+    try {
+      const emailsBefore = providers.email.sent.length;
+      const before = providers.messaging.sent.length;
+      await Promise.all([
+        deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
+        deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
+      ]);
+      expect(providers.email.sent.length).toBe(emailsBefore);
+      expect(providers.messaging.sent.length).toBe(before);
+    } finally {
+      await as((scope) =>
+        registerSenderIdentity(scope, {
+          channel: 'sms',
+          address: sms.address,
+          label: sms.label,
+          by: BY,
+        }),
+      );
+    }
+  });
+
   it('keeps the one SMS that went before a revocation and sends none for later duplicate receipts', async () => {
     const repair = await aRepair();
     const deliveryId = await noticeSentOnWhatsApp(repair);
