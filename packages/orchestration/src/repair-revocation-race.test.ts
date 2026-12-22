@@ -174,6 +174,52 @@ async function roleUpdateWaiters(): Promise<number> {
   return row!.n;
 }
 
+/** How many sessions wait on a lock held, directly or through a queue of waiters, by the given backend. */
+async function waitersBehind(holderPid: number): Promise<number> {
+  const [row] = await pg.admin<{ n: number }>(
+    `with recursive chain(pid) as (
+       select pid from pg_stat_activity where $1 = any(pg_blocking_pids(pid))
+       union
+       select a.pid from pg_stat_activity a join chain c on c.pid = any(pg_blocking_pids(a.pid))
+     )
+     select count(*)::int as n from chain`,
+    [holderPid],
+  );
+  return row!.n;
+}
+
+/** Holds the repair's record in a transaction of the fixture's pool until `release` is called. */
+function holdRepairRecord(jobId: string) {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let pid = 0;
+  let ready!: () => void;
+  const readyPromise = new Promise<void>((resolve) => (ready = resolve));
+  let done: Promise<void> = Promise.resolve();
+  const start = () => {
+    done = as(async (scope) => {
+      await repairRecordOf(scope, jobId, 'update');
+      const result = await scope.tx.execute(sql`select pg_backend_pid() as pid`);
+      pid = (result as unknown as { rows: Array<{ pid: number }> }).rows[0]!.pid;
+      ready();
+      await released;
+    });
+  };
+  return {
+    /** Takes the lock now; before this call nothing is held. */
+    start,
+    done: () => done,
+    release,
+    held: () => Promise.race([readyPromise, done]).then(() => pid),
+  };
+}
+
+async function untilWaiters(holderPid: number, count: number) {
+  for (let i = 0; i < 100 && (await waitersBehind(holderPid)) < count; i += 1)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(await waitersBehind(holderPid)).toBe(count);
+}
+
 describe('a revocation racing the finished-work notice, on two sessions', () => {
   it('sends nothing when the revocation commits on another session before the send’s first read', async () => {
     const repair = await aRepair();
@@ -531,33 +577,35 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     });
   });
 
-  // Intent: customer sign-off and the settlement of an eligible fallback both wait on the repair's record before the job row.
-  // A held record blocks both sessions, and once it is released both finish: the sign-off is stored and exactly one text goes.
-  it('blocks a customer sign-off and a failed receipt on a held repair record, then finishes both with one text', async () => {
+  const tokenOf = async (jobId: string) =>
+    (
+      await pg.admin<{ token: string }>(
+        'select l.token from quote_links l join quotes q on q.business_id = l.business_id and q.id = l.quote_id where l.business_id = $1 and q.job_id = $2',
+        [a.businessId, jobId],
+      )
+    )[0]!.token;
+  const signOffRows = async (jobId: string) =>
+    (
+      await pg.admin<{ signed: Date | null }>(
+        'select customer_signed_at as signed from job_completions where business_id = $1 and job_id = $2',
+        [a.businessId, jobId],
+      )
+    )[0]!;
+
+  // Intent: before a fallback is planned, a failed receipt (in noteReport) and the customer's sign-off both wait on a held
+  // repair record. Both are observed in the holder's blocking chain; after release both finish and one text goes.
+  it('queues a customer sign-off and a failed receipt behind a held repair record before planning, then finishes both with one text', async () => {
     const repair = await aRepair(true);
     const deliveryId = await noticeSentOnWhatsApp(repair);
-    const [{ token }] = await pg.admin<{ token: string }>(
-      'select l.token from quote_links l join quotes q on q.business_id = l.business_id and q.id = l.quote_id where l.business_id = $1 and q.job_id = $2',
-      [a.businessId, repair.jobId],
-    );
+    const token = await tokenOf(repair.jobId);
     const before = providers.messaging.sent.length;
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => (release = resolve));
-    let holderPid!: number;
-    let holding!: () => void;
-    const holdingReady = new Promise<void>((resolve) => (holding = resolve));
-    const holder = as(async (scope) => {
-      await repairRecordOf(scope, repair.jobId, 'update');
-      const result = await scope.tx.execute(sql`select pg_backend_pid() as pid`);
-      holderPid = (result as unknown as { rows: Array<{ pid: number }> }).rows[0]!.pid;
-      holding();
-      await released;
-    });
+    const hold = holdRepairRecord(repair.jobId);
     let signOff: Promise<unknown> | undefined;
     let receipt: Promise<unknown> | undefined;
     let settled: PromiseSettledResult<unknown>[] = [];
     try {
-      await Promise.race([holdingReady, holder]);
+      hold.start();
+      const pid = await hold.held();
       signOff = confirmCustomerCompletion(
         pg.db,
         a,
@@ -565,30 +613,58 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
         memoryObjectStore(),
       );
       receipt = deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
-      // The second waiter queues behind the first, so only one is blocked by the holder itself; both are waiting on a lock.
-      const waiting = async () =>
-        (
-          await pg.admin<{ n: number; byHolder: number }>(
-            'select count(*)::int as n, count(*) filter (where $1 = any(pg_blocking_pids(pid)))::int as "byHolder" from pg_stat_activity where wait_event_type = \'Lock\' and datname = current_database()',
-            [holderPid],
-          )
-        )[0]!;
-      for (let i = 0; i < 100 && (await waiting()).n < 2; i += 1)
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(await waiting()).toEqual({ n: 2, byHolder: 1 });
+      await untilWaiters(pid, 2);
     } finally {
-      release();
-      settled = await Promise.allSettled([holder, signOff, receipt]);
+      hold.release();
+      settled = await Promise.allSettled([hold.done(), signOff, receipt]);
     }
     expect(settled[0]).toMatchObject({ status: 'fulfilled' });
     expect(settled[1]).toMatchObject({ status: 'fulfilled' });
     expect(settled[2]).toMatchObject({ status: 'fulfilled', value: { outcome: 'fell_back' } });
-    const [completion] = await pg.admin<{ signed: Date | null }>(
-      'select customer_signed_at as signed from job_completions where business_id = $1 and job_id = $2',
-      [a.businessId, repair.jobId],
-    );
-    expect(completion!.signed).not.toBeNull();
+    expect((await signOffRows(repair.jobId)).signed).not.toBeNull();
     expect(smsTo(repair.managerPhone)).toHaveLength(1);
     expect(providers.messaging.sent.length - before).toBe(1);
+  });
+
+  // Intent: after a fallback is planned and its line lookup fails it, the settlement transaction and a customer sign-off both
+  // wait on a held repair record. The holder is taken inside the lookup, so only the settlement phase is measured. The manager
+  // still holds access, so the failed fallback sends nothing and the sign-off is stored.
+  it('queues a customer sign-off and the settlement of a known-failed fallback behind a held repair record', async () => {
+    const repair = await aRepair(true);
+    const deliveryId = await noticeSentOnWhatsApp(repair);
+    const token = await tokenOf(repair.jobId);
+    const before = providers.messaging.sent.length;
+    const hold = holdRepairRecord(repair.jobId);
+    let signOff: Promise<unknown> | undefined;
+    let pid = 0;
+    const lookup = providers.messaging.lineType;
+    providers.messaging.lineType = async () => {
+      hold.start();
+      pid = await hold.held();
+      signOff = confirmCustomerCompletion(
+        pg.db,
+        a,
+        { jobId: repair.jobId, byPartyId: repair.managerId, verdict: 'happy', linkToken: token },
+        memoryObjectStore(),
+      );
+      return 'landline';
+    };
+    let receipt: Promise<unknown> | undefined;
+    let settled: PromiseSettledResult<unknown>[] = [];
+    try {
+      receipt = deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
+      for (let i = 0; i < 100 && pid === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(pid).not.toBe(0);
+      await untilWaiters(pid, 2);
+    } finally {
+      providers.messaging.lineType = lookup;
+      hold.release();
+      settled = await Promise.allSettled([hold.done(), signOff, receipt]);
+    }
+    expect(settled[0]).toMatchObject({ status: 'fulfilled' });
+    expect(settled[1]).toMatchObject({ status: 'fulfilled' });
+    expect(settled[2]).toMatchObject({ status: 'fulfilled', value: { outcome: 'failed' } });
+    expect((await signOffRows(repair.jobId)).signed).not.toBeNull();
+    expect(providers.messaging.sent.length).toBe(before);
   });
 });
