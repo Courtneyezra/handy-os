@@ -487,6 +487,8 @@ interface Standing {
   } | null;
   /** The payer named on the quote: the page greets them in the customer's place. */
   payer: PayerName | null;
+  /** The desk handed the sign-off on: the link is the successor's, so the page greets nobody by the payer's name. */
+  handedOn: boolean;
   /** The approved version that stands. Null while the quote is a draft, or held for the operator. */
   version: QuoteVersionView | null;
 }
@@ -615,6 +617,7 @@ async function standingOf(
       phone: phone?.address ?? null,
     },
     payer: await payerNameOfJob(scope, link.jobId),
+    handedOn: !(await payerHoldsLink(scope, link.jobId)),
     handyman: lead
       ? {
           partyId: lead.partyId,
@@ -1412,11 +1415,13 @@ async function pageBody(
   const base = {
     business: standing.business,
     repeatHandymanUnavailable: standing.repeatHandymanUnavailable,
-    customerFirstName: standing.payer
-      ? standing.payer.kind === 'org'
-        ? null
-        : greetingFirstName(standing.payer.name)
-      : greetingFirstName(standing.customerName),
+    customerFirstName: standing.handedOn
+      ? null
+      : standing.payer
+        ? standing.payer.kind === 'org'
+          ? null
+          : greetingFirstName(standing.payer.name)
+        : greetingFirstName(standing.customerName),
     ...(standing.payer ? { payerNamed: true as const } : {}),
     handymanName: standing.handyman ? firstNameOf(standing.handyman.name) : null,
     skin: standing.handyman

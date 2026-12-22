@@ -1854,6 +1854,7 @@ describe('a repair whose manager has lost access', () => {
     expect(successorView.status).toBe(200);
     // Nothing of the former manager or the tenant's contact rides on the successor's page.
     const shown = await successorView.text();
+    expect(JSON.parse(shown).customerFirstName).toBeNull();
     for (const private_ of ['Robin Example', '+447700900915', '+447700900916', 'Maya Example'])
       expect(shown).not.toContain(private_);
     // The payer on record has not changed, and exactly one sign-off card was closed.
