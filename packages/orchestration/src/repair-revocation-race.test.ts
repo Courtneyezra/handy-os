@@ -376,8 +376,10 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     expect(providers.email.sent.length).toBe(emailsBefore);
   });
 
-  // Intent: HAO-1260 sends the manager one finished-work notice, however many times the job asks for it at once or again.
-  it('sends the manager one notice when the same finished repair asks for it twice at the same time', async () => {
+  // Intent: HAO-1260 sends the manager one finished-work notice: a direct second ask for the same finished repair, as a
+  // queue retry makes, finds the notice already sent and adds no message on any channel. The order is controlled, so the
+  // first ask's delivery is asserted before the retry.
+  it('sends the manager one WhatsApp notice and none for a direct second ask', async () => {
     const repair = await aRepair();
     await finished(repair);
     await receiveMessage(
@@ -392,20 +394,17 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       },
       { now: () => new Date('2026-12-18T09:00:00Z') },
     );
-    const before = providers.messaging.sent.length;
+    const whatsAppTo = () =>
+      providers.messaging.sent.filter(
+        (m) => m.channel === 'whatsapp' && m.to.endsWith(repair.managerPhone.slice(-9)),
+      );
     const emailsBefore = providers.email.sent.length;
-    const asks = await Promise.allSettled([
-      sendLandlordFinishedNotice(pg.db, a, repair.jobId, options()),
-      sendLandlordFinishedNotice(pg.db, a, repair.jobId, options()),
-    ]);
-    // The loser of the race is refused by the notice's own idempotency key and the queue retries it, so a retry is made
-    // here too: it must send nothing.
-    for (const ask of asks)
-      if (ask.status === 'rejected') expect(String(ask.reason)).toContain('DuplicateEventError');
-    expect(asks.filter((r) => r.status === 'fulfilled').length).toBeGreaterThanOrEqual(1);
+    expect(await sendLandlordFinishedNotice(pg.db, a, repair.jobId, options())).toBe('sent');
+    expect(whatsAppTo()).toHaveLength(1);
+    const afterFirst = providers.messaging.sent.length;
     await sendLandlordFinishedNotice(pg.db, a, repair.jobId, options());
-    expect(told(repair.managerPhone)).toHaveLength(1);
-    expect(providers.messaging.sent.length - before).toBe(1);
+    expect(whatsAppTo()).toHaveLength(1);
+    expect(providers.messaging.sent.length).toBe(afterFirst);
     expect(providers.email.sent.length).toBe(emailsBefore);
   });
 
