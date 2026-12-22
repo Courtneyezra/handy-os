@@ -530,4 +530,65 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       signOffOwner: 'desk',
     });
   });
+
+  // Intent: customer sign-off and the settlement of an eligible fallback both wait on the repair's record before the job row.
+  // A held record blocks both sessions, and once it is released both finish: the sign-off is stored and exactly one text goes.
+  it('blocks a customer sign-off and a failed receipt on a held repair record, then finishes both with one text', async () => {
+    const repair = await aRepair(true);
+    const deliveryId = await noticeSentOnWhatsApp(repair);
+    const [{ token }] = await pg.admin<{ token: string }>(
+      'select l.token from quote_links l join quotes q on q.business_id = l.business_id and q.id = l.quote_id where l.business_id = $1 and q.job_id = $2',
+      [a.businessId, repair.jobId],
+    );
+    const before = providers.messaging.sent.length;
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let holderPid!: number;
+    let holding!: () => void;
+    const holdingReady = new Promise<void>((resolve) => (holding = resolve));
+    const holder = as(async (scope) => {
+      await repairRecordOf(scope, repair.jobId, 'update');
+      const result = await scope.tx.execute(sql`select pg_backend_pid() as pid`);
+      holderPid = (result as unknown as { rows: Array<{ pid: number }> }).rows[0]!.pid;
+      holding();
+      await released;
+    });
+    let signOff: Promise<unknown> | undefined;
+    let receipt: Promise<unknown> | undefined;
+    let settled: PromiseSettledResult<unknown>[] = [];
+    try {
+      await Promise.race([holdingReady, holder]);
+      signOff = confirmCustomerCompletion(
+        pg.db,
+        a,
+        { jobId: repair.jobId, byPartyId: repair.managerId, verdict: 'happy', linkToken: token },
+        memoryObjectStore(),
+      );
+      receipt = deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
+      // The second waiter queues behind the first, so only one is blocked by the holder itself; both are waiting on a lock.
+      const waiting = async () =>
+        (
+          await pg.admin<{ n: number; byHolder: number }>(
+            'select count(*)::int as n, count(*) filter (where $1 = any(pg_blocking_pids(pid)))::int as "byHolder" from pg_stat_activity where wait_event_type = \'Lock\' and datname = current_database()',
+            [holderPid],
+          )
+        )[0]!;
+      for (let i = 0; i < 100 && (await waiting()).n < 2; i += 1)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(await waiting()).toEqual({ n: 2, byHolder: 1 });
+    } finally {
+      release();
+      settled = await Promise.allSettled([holder, signOff, receipt]);
+    }
+    expect(settled[0]).toMatchObject({ status: 'fulfilled' });
+    expect(settled[1]).toMatchObject({ status: 'fulfilled' });
+    expect(settled[2]).toMatchObject({ status: 'fulfilled', value: { outcome: 'fell_back' } });
+    const [completion] = await pg.admin<{ signed: Date | null }>(
+      'select customer_signed_at as signed from job_completions where business_id = $1 and job_id = $2',
+      [a.businessId, repair.jobId],
+    );
+    expect(completion!.signed).not.toBeNull();
+    expect(smsTo(repair.managerPhone)).toHaveLength(1);
+    expect(providers.messaging.sent.length - before).toBe(1);
+  });
 });
