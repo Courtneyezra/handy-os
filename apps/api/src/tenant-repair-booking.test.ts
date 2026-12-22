@@ -1764,6 +1764,30 @@ describe('a repair whose manager has lost access', () => {
     expect((await app.request(path('view', token))).status).toBe(200);
   });
 
+  // Intent: "A revoked manager loses access at once": a payment is not started by a link they kept, whichever
+  // payment option it is tried on, and no provider checkout or saved-card charge follows.
+  it('starts no checkout and takes no charge from the link the manager kept', async () => {
+    const repair = await another(21, '2026-12-17');
+    const rows = async () =>
+      (
+        await t.admin<{ n: string }>('select count(*)::text as n from checkouts where job_id = $1', [
+          repair.jobId,
+        ])
+      )[0]!.n;
+    const checkoutsBefore = await rows();
+    const chargesBefore = payments.cardCharges().length;
+    await scoped((scope) => revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }));
+    for (const body of [
+      { day: '2026-12-17', slot: 'am', paymentOption: 'deposit_then_balance' },
+      { day: '2026-12-17', slot: 'am', paymentOption: 'full' },
+    ]) {
+      const answer = await post('bookInstant', body, repair.token);
+      expect(answer.status).toBe(404);
+    }
+    expect(await rows()).toBe(checkoutsBefore);
+    expect(payments.cardCharges()).toHaveLength(chargesBefore);
+  });
+
   // Intent: HAO-1260, "the required sign-off stays owned": the desk's card cannot be waved away.
   it('keeps the desk’s sign-off card until someone who may sign off holds it', async () => {
     const repair = await another(13, '2026-12-18');
