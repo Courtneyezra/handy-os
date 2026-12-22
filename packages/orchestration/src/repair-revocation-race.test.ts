@@ -19,6 +19,7 @@ import { addHome, addLandlord, addTenant, revokeRole } from '@handy-os/identity'
 import { createQuoteLink } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { memoryObjectStore } from '@handy-os/money';
@@ -427,5 +428,44 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     expect(completion!.signed).not.toBeNull();
     expect(smsTo(repair.managerPhone)).toHaveLength(1);
     expect(providers.messaging.sent.length - before).toBe(1);
+  });
+
+  // Intent: a failed receipt that waits on the repair's record while the manager's access ends settles after the revocation, so
+  // it plans no text and leaves the sign-off with the desk. The wait is held by a session of its own and observed in
+  // pg_stat_activity, so the order is the one tested, not a race.
+  it('plans no SMS for a failed receipt held on the repair record while the manager is revoked', async () => {
+    const repair = await aRepair();
+    const deliveryId = await noticeSentOnWhatsApp(repair);
+    const before = providers.messaging.sent.length;
+    const holder = new Pool({ connectionString: pg.url, max: 1 });
+    const client = await holder.connect();
+    try {
+      await client.query('begin');
+      await client.query('select 1 from repairs where business_id = $1 and job_id = $2 for update', [
+        a.businessId,
+        repair.jobId,
+      ]);
+      const receipt = deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
+      const waiting = async () =>
+        (
+          await pg.admin<{ n: number }>(
+            "select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database() and query ilike '%repairs%'",
+          )
+        )[0]!.n;
+      for (let i = 0; i < 100 && (await waiting()) === 0; i += 1)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(await waiting()).toBeGreaterThan(0);
+      await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+      await client.query('commit');
+      expect(await receipt).toMatchObject({ outcome: 'failed' });
+    } finally {
+      client.release();
+      await holder.end();
+    }
+    expect(providers.messaging.sent.length).toBe(before);
+    expect(await as((scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
+      finishedNotice: 'blocked',
+      signOffOwner: 'desk',
+    });
   });
 });
