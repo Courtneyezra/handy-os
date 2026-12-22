@@ -499,7 +499,8 @@ describe('the desk’s replacement while the payer’s message is unread', () =>
     expect(wiresSent()).toBe(before + 1);
     const [wire] = providers.messaging.sent.slice(-1);
     expect(wire!.to.endsWith(repair.successorPhone.slice(-9))).toBe(true);
-    expect(wire!.body).toContain(link);
+    // The whole address in the words, not a prefix of a longer one.
+    expect(wire!.body.match(/https:\/\/app\.example\.invalid\/q\/[\w-]+/)?.[0]).toBe(link);
     // The retry service closes only quote-wait and failed-message cards, never the sign-off hold.
     expect(await cardOpen(repair.jobId)).toBe(true);
 
