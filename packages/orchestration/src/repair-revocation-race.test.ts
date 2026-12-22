@@ -455,6 +455,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       await released;
     });
     let receipt: Promise<unknown> | undefined;
+    let settled: PromiseSettledResult<unknown>[] = [];
     try {
       await Promise.race([holdingReady, holder]);
       receipt = deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
@@ -471,8 +472,10 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
     } finally {
       release();
-      await Promise.allSettled([holder, receipt]);
+      settled = await Promise.allSettled([holder, receipt]);
     }
+    expect(settled[0]).toMatchObject({ status: 'fulfilled' });
+    expect(settled[1]).toMatchObject({ status: 'fulfilled', value: { outcome: 'failed' } });
     expect(providers.messaging.sent.length).toBe(before);
     expect(await as((scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
       finishedNotice: 'blocked',
