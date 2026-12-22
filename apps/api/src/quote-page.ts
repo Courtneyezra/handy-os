@@ -485,7 +485,7 @@ interface Standing {
     /** The quote-page scenes the business has set for him (`HANDYMAN_SCENE_SLOTS`). */
     scenes: Partial<Record<HandymanSceneSlot, SceneFile>>;
   } | null;
-  /** The payer named on the quote: the page greets them in the customer's place. */
+  /** The payer named on the quote: the page greets them in the customer's place, unless `handedOn`. */
   payer: PayerName | null;
   /** The desk handed the sign-off on: the link is the successor's, so the page greets nobody by the payer's name. */
   handedOn: boolean;

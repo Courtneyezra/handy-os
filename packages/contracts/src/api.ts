@@ -2582,7 +2582,8 @@ export const QuotePageView = z.object({
   }),
   /**
    * The first name to greet by: the customer's, or the payer's once one is named. Null for a company,
-   * and when the record holds no name (never a placeholder).
+   * when the record holds no name (never a placeholder), and on a link the desk handed to a
+   * successor, which greets nobody by the former payer's name.
    */
   customerFirstName: z.string().nullable(),
   /** A payer's name is on this quote, so the page offers to share it with them. */
