@@ -5,7 +5,7 @@
  * in for the recovery. Everyone is invented, on Ofcom's drama numbers.
  */
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { receiveMessage } from '@handy-os/comms';
+import { attributeTurnToJob, receiveMessage } from '@handy-os/comms';
 import { signOffHoldKey, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -14,7 +14,8 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { blockFinishedNotice, openException, openRepair, signOffHeld } from '@handy-os/desk';
+import { blockFinishedNotice, createCaseFile, openException, openRepair, signOffHeld } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import { addHome, addLandlord, revokeRole } from '@handy-os/identity';
 import {
   approveOrEditQuote,
@@ -55,11 +56,12 @@ afterAll(() => t?.close());
  */
 async function aHeldRepair(serial: number, options: { replacedBeforeCard?: boolean } = {}) {
   const successorPhone = drama();
+  const managerPhone = drama();
   const made = await withBusiness(t.db, business, async (scope) => {
     const manager = await addLandlord(scope, {
       ...writing,
       name: 'Robin Example',
-      phone: drama(),
+      phone: managerPhone,
       kind: 'manager',
     });
     const home = await addHome(scope, {
@@ -165,7 +167,7 @@ async function aHeldRepair(serial: number, options: { replacedBeforeCard?: boole
   await withBusiness(t.db, business, (scope) =>
     blockFinishedNotice(scope, { jobId: made.jobId, recipientPartyId: made.managerId, by: BY }),
   );
-  return { ...made, successorPhone };
+  return { ...made, successorPhone, managerPhone };
 }
 
 const deliveryOf = () => ({
@@ -362,6 +364,165 @@ describe('the desk recovering a repair’s held link', () => {
       ),
     ).rejects.toMatchObject({ status: 400, code: 'bad_request' });
 
+    expect(await cardOpen(repair.jobId)).toBe(true);
+  });
+});
+
+/**
+ * The payer on record writes about the job and the desk has not read it: input the existing rule counts
+ * (`hasPendingQuoteInput`), where a message from the new holder alone would not.
+ */
+async function payerWritesUnread(repair: Awaited<ReturnType<typeof aHeldRepair>>) {
+  const arrived = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: repair.managerPhone,
+      to: business.businessPhone,
+      body: 'Does that price include the parts?',
+      providerMessageId: `SM${randomUUID()}`,
+    },
+    { now: () => new Date('2026-12-18T09:30:00Z') },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+  await withBusiness(t.db, business, (scope) =>
+    attributeTurnToJob(scope, { turnId: arrived.turnId, jobId: repair.jobId, by: BY }),
+  );
+  return arrived;
+}
+
+/** The desk reads that message: a case file on the job, handled by the service, as a reply would leave it. */
+async function deskReads(
+  repair: Awaited<ReturnType<typeof aHeldRepair>>,
+  arrived: { turnId: string; conversationId: string; partyId: string },
+) {
+  const { file } = openConversation(
+    { personId: arrived.partyId, text: 'Does that price include the parts?' },
+    { newId: () => randomUUID(), now: () => new Date('2026-12-18T09:45:00Z') },
+  );
+  file.turns[0]!.id = arrived.turnId;
+  file.turns[0]!.handledBy = 'service';
+  await withBusiness(t.db, business, (scope) =>
+    createCaseFile(scope, {
+      file,
+      conversationId: arrived.conversationId,
+      partyId: arrived.partyId,
+      jobId: repair.jobId,
+      by: BY,
+    }),
+  );
+}
+
+const queuedFor = (repair: Awaited<ReturnType<typeof aHeldRepair>>) =>
+  t.admin<{ payload: Record<string, unknown> }>(
+    `select payload from queue.jobs where business_id = $1 and type = 'quote.send_link' and status = 'pending'
+      and payload->>'versionId' = $2 order by run_at, id`,
+    [business.businessId, repair.versionId],
+  );
+
+const pendingRetry = (
+  repair: Awaited<ReturnType<typeof aHeldRepair>>,
+  payload: Record<string, unknown>,
+  at: string,
+) =>
+  retryApprovedQuoteLink(t.db, business, {
+    ...(payload as { jobId: string; quoteId: string; versionId: string }),
+    providers,
+    publicSiteOrigin: 'https://app.example.invalid',
+    now: new Date(at),
+  });
+
+describe('the desk’s replacement while the payer’s message is unread', () => {
+  // Intent: the captain's choice to match every retry to the verified link and close only after the
+  // matching send. The queued retry of a press held by unread input keeps the replacement and the
+  // holder, and the card closes only on a desk close once that exact replacement has gone.
+  it('holds the press, keeps its replacement and recipient on every requeue, and closes only after the matching send', async () => {
+    const repair = await aHeldRepair(720);
+    const arrived = await payerWritesUnread(repair);
+    const before = providers.messaging.sent.length;
+
+    await expect(press(repair)).rejects.toMatchObject({ status: 502, code: 'send_failed' });
+    expect(providers.messaging.sent.length).toBe(before);
+    expect(await cardOpen(repair.jobId)).toBe(true);
+    const [queued] = await queuedFor(repair);
+    const tags = await withBusiness(t.db, business, (scope) =>
+      quoteRecoveriesOf(scope, repair.jobId, repair.quoteId),
+    );
+    expect(queued!.payload).toMatchObject({
+      again: true,
+      toPartyId: repair.successorId,
+      recovery: tags[0],
+      jobId: repair.jobId,
+      versionId: repair.versionId,
+    });
+
+    // The queue runs it while the message is still unread: nothing goes, and the next try is the same.
+    expect(await pendingRetry(repair, queued!.payload, '2026-12-18T11:00:00Z')).toBe('unread');
+    expect(providers.messaging.sent.length).toBe(before);
+    const requeued = await queuedFor(repair);
+    expect(requeued).toHaveLength(2);
+    expect(requeued[1]!.payload).toEqual(queued!.payload);
+    expect(await cardOpen(repair.jobId)).toBe(true);
+
+    // Neither the worker's pass nor a desk close ends the hold before the replacement has gone.
+    await expect(
+      resolveDeskException(
+        t.db,
+        principal(),
+        signOffHoldKey(repair.jobId),
+        'cleared',
+        new Date('2026-12-18T11:05:00Z'),
+        'Closed by hand.',
+      ),
+    ).rejects.toMatchObject({ status: 400, code: 'bad_request' });
+    expect(await cardOpen(repair.jobId)).toBe(true);
+
+    await deskReads(repair, arrived);
+    expect(await pendingRetry(repair, requeued[1]!.payload, '2026-12-18T12:00:00Z')).toBe('sent');
+    const wires = providers.messaging.sent.slice(before);
+    expect(wires.length).toBeGreaterThan(0);
+    for (const wire of wires) expect(wire.to.endsWith(repair.successorPhone.slice(-9))).toBe(true);
+    // The worker clears only quote-wait and failed-message cards, never the sign-off hold.
+    expect(await cardOpen(repair.jobId)).toBe(true);
+
+    await resolveDeskException(
+      t.db,
+      principal(),
+      signOffHoldKey(repair.jobId),
+      'cleared',
+      new Date('2026-12-18T12:05:00Z'),
+      'The replacement went.',
+    );
+    expect(await cardOpen(repair.jobId)).toBe(false);
+  });
+
+  // Intent: the same choice for a retry whose replacement another change superseded while the message
+  // waited: once the message is read it sends nothing, and the card is not closed.
+  it('sends nothing and leaves the card up when the replacement was superseded while the message waited', async () => {
+    const repair = await aHeldRepair(721);
+    const arrived = await payerWritesUnread(repair);
+    await expect(press(repair)).rejects.toMatchObject({ code: 'send_failed' });
+    const [queued] = await queuedFor(repair);
+    await withBusiness(t.db, business, (scope) =>
+      rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'someone-else', by: BY }),
+    );
+    await deskReads(repair, arrived);
+    const before = providers.messaging.sent.length;
+
+    expect(await pendingRetry(repair, queued!.payload, '2026-12-18T12:00:00Z')).toBe('not_sendable');
+
+    expect(providers.messaging.sent.length).toBe(before);
+    await expect(
+      resolveDeskException(
+        t.db,
+        principal(),
+        signOffHoldKey(repair.jobId),
+        'cleared',
+        new Date('2026-12-18T12:05:00Z'),
+        'Closed by hand.',
+      ),
+    ).rejects.toMatchObject({ status: 400, code: 'bad_request' });
     expect(await cardOpen(repair.jobId)).toBe(true);
   });
 });
