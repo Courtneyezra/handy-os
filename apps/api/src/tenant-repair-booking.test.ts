@@ -1850,7 +1850,12 @@ describe('a repair whose manager has lost access', () => {
       [business.businessId, repair.jobId],
     );
     expect(fresh!.token).not.toBe(repair.token);
-    expect((await app.request(path('view', fresh!.token))).status).toBe(200);
+    const successorView = await app.request(path('view', fresh!.token));
+    expect(successorView.status).toBe(200);
+    // Nothing of the former manager or the tenant's contact rides on the successor's page.
+    const shown = await successorView.text();
+    for (const private_ of ['Robin Example', '+447700900915', '+447700900916', 'Maya Example'])
+      expect(shown).not.toContain(private_);
     // The payer on record has not changed, and exactly one sign-off card was closed.
     const [job] = await t.admin<{ payer: string }>(
       'select customer_party_id as payer from jobs where id = $1',
