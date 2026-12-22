@@ -482,4 +482,49 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       signOffOwner: 'desk',
     });
   });
+
+  // Intent: a customer sign-off attempted by the manager while their access ends inside a planned fallback's line lookup is
+  // refused, and the fallback that then fails before sending leaves the sign-off with the desk, so neither the text nor the
+  // sign-off is made on a revoked right. The lookup runs on the receipt's own session, so the sign-off is a second session.
+  it('refuses a customer sign-off made while a planned fallback is failing, and hands the sign-off to the desk', async () => {
+    const repair = await aRepair(true);
+    const deliveryId = await noticeSentOnWhatsApp(repair);
+    const [{ token }] = await pg.admin<{ token: string }>(
+      'select l.token from quote_links l join quotes q on q.business_id = l.business_id and q.id = l.quote_id where l.business_id = $1 and q.job_id = $2',
+      [a.businessId, repair.jobId],
+    );
+    const lookup = providers.messaging.lineType;
+    let signOffAttempt: PromiseSettledResult<unknown> | undefined;
+    providers.messaging.lineType = async () => {
+      await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+      [signOffAttempt] = await Promise.allSettled([
+        confirmCustomerCompletion(
+          pg.db,
+          a,
+          { jobId: repair.jobId, byPartyId: repair.managerId, verdict: 'happy', linkToken: token },
+          memoryObjectStore(),
+        ),
+      ]);
+      return 'landline';
+    };
+    const before = providers.messaging.sent.length;
+    let outcome: unknown;
+    try {
+      outcome = await deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
+    } finally {
+      providers.messaging.lineType = lookup;
+    }
+    expect(outcome).toMatchObject({ outcome: 'failed' });
+    expect(signOffAttempt).toMatchObject({ status: 'rejected' });
+    expect(providers.messaging.sent.length).toBe(before);
+    const [completion] = await pg.admin<{ signed: Date | null }>(
+      'select customer_signed_at as signed from job_completions where business_id = $1 and job_id = $2',
+      [a.businessId, repair.jobId],
+    );
+    expect(completion!.signed).toBeNull();
+    expect(await as((scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
+      finishedNotice: 'blocked',
+      signOffOwner: 'desk',
+    });
+  });
 });
