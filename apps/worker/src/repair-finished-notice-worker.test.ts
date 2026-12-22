@@ -31,7 +31,7 @@ const writing = { by: BY, createdFrom: 'staff' as const };
 let t: TestDatabase;
 let business: SeededBusiness;
 let providers: FakeProviders;
-let clock = Date.parse('2026-12-18T10:00:00Z');
+const clock = Date.parse('2026-12-18T10:00:00Z');
 const now = () => new Date(clock);
 let phoneSerial = 500;
 const drama = () => `+447700900${phoneSerial++}`;
