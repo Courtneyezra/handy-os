@@ -376,8 +376,6 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     expect(providers.email.sent.length).toBe(emailsBefore);
   });
 
-  // Intent: each order of an eligible fallback and a revocation is controlled, not raced: a fallback that went before the
-  // revocation stays the only one, and one the revocation preceded never goes and leaves the sign-off with the desk.
   // Intent: a finished-work notice has no email stand-in. The manager has an email address and the business a mailbox, and
   // the business has no text number, so the only way a failed receipt could still reach them is an email the sender
   // policy (`SMS_ANSWERERS`) must not allow. Evidence: widening that set to this sender makes the email assertion fail.
@@ -397,10 +395,12 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     try {
       const emailsBefore = providers.email.sent.length;
       const before = providers.messaging.sent.length;
-      await Promise.all([
+      // allSettled, so the fixture is restored only once neither receipt is still running.
+      const receipts = await Promise.allSettled([
         deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
         deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
       ]);
+      expect(receipts.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
       expect(providers.email.sent.length).toBe(emailsBefore);
       expect(providers.messaging.sent.length).toBe(before);
     } finally {
@@ -415,6 +415,8 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     }
   });
 
+  // Intent: each order of an eligible fallback and a revocation is controlled, not raced: a fallback that went before the
+  // revocation stays the only one, and one the revocation preceded never goes and leaves the sign-off with the desk.
   it('keeps the one SMS that went before a revocation and sends none for later duplicate receipts', async () => {
     const repair = await aRepair();
     const deliveryId = await noticeSentOnWhatsApp(repair);
