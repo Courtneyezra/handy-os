@@ -455,6 +455,8 @@ describe('the desk’s replacement while the payer’s message is unread', () =>
     const before = wiresSent();
 
     await expect(press(repair)).rejects.toMatchObject({ status: 502, code: 'send_failed' });
+    // The link the press verified, read before any replay can touch the quote's row.
+    const link = await linkOf(repair);
     expect(wiresSent()).toBe(before);
     expect(await cardOpen(repair.jobId)).toBe(true);
     const [queued] = await queuedFor(repair);
@@ -494,7 +496,6 @@ describe('the desk’s replacement while the payer’s message is unread', () =>
     await deskReads(repair, arrived);
     expect(await pendingRetry(repair, requeued[1]!.payload, '2026-12-18T12:00:00Z')).toBe('sent');
     // Exactly one message carries the verified replacement, to the successor; nothing else went.
-    const link = await linkOf(repair);
     expect(wiresSent()).toBe(before + 1);
     const [wire] = providers.messaging.sent.slice(-1);
     expect(wire!.to.endsWith(repair.successorPhone.slice(-9))).toBe(true);
