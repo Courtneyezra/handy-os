@@ -414,6 +414,18 @@ async function deskReads(
   );
 }
 
+/** Everything either fake transport has taken, so "nothing went" covers email as well as messaging. */
+const wiresSent = () => providers.messaging.sent.length + providers.email.sent.length;
+
+/** The replacement link as the quote's row holds it now: the address the verified send must carry. */
+const linkOf = async (repair: Awaited<ReturnType<typeof aHeldRepair>>) => {
+  const [row] = await t.admin<{ token: string }>(
+    'select token from quote_links where business_id = $1 and quote_id = $2',
+    [business.businessId, repair.quoteId],
+  );
+  return `https://app.example.invalid/q/${row!.token}`;
+};
+
 const queuedFor = (repair: Awaited<ReturnType<typeof aHeldRepair>>) =>
   t.admin<{ payload: Record<string, unknown> }>(
     `select payload from queue.jobs where business_id = $1 and type = 'quote.send_link' and status = 'pending'
@@ -440,10 +452,10 @@ describe('the desk’s replacement while the payer’s message is unread', () =>
   it('holds the press, keeps its replacement and recipient on every requeue, and closes only after the matching send', async () => {
     const repair = await aHeldRepair(720);
     const arrived = await payerWritesUnread(repair);
-    const before = providers.messaging.sent.length;
+    const before = wiresSent();
 
     await expect(press(repair)).rejects.toMatchObject({ status: 502, code: 'send_failed' });
-    expect(providers.messaging.sent.length).toBe(before);
+    expect(wiresSent()).toBe(before);
     expect(await cardOpen(repair.jobId)).toBe(true);
     const [queued] = await queuedFor(repair);
     const tags = await withBusiness(t.db, business, (scope) =>
@@ -457,15 +469,16 @@ describe('the desk’s replacement while the payer’s message is unread', () =>
       versionId: repair.versionId,
     });
 
-    // The queue runs it while the message is still unread: nothing goes, and the next try is the same.
+    // Running the queued payload through the retry service the worker calls, while the message is still
+    // unread: nothing goes, and the requeued payload is the same.
     expect(await pendingRetry(repair, queued!.payload, '2026-12-18T11:00:00Z')).toBe('unread');
-    expect(providers.messaging.sent.length).toBe(before);
+    expect(wiresSent()).toBe(before);
     const requeued = await queuedFor(repair);
     expect(requeued).toHaveLength(2);
     expect(requeued[1]!.payload).toEqual(queued!.payload);
     expect(await cardOpen(repair.jobId)).toBe(true);
 
-    // Neither the worker's pass nor a desk close ends the hold before the replacement has gone.
+    // A desk close does not end the hold before the replacement has gone.
     await expect(
       resolveDeskException(
         t.db,
@@ -480,10 +493,13 @@ describe('the desk’s replacement while the payer’s message is unread', () =>
 
     await deskReads(repair, arrived);
     expect(await pendingRetry(repair, requeued[1]!.payload, '2026-12-18T12:00:00Z')).toBe('sent');
-    const wires = providers.messaging.sent.slice(before);
-    expect(wires.length).toBeGreaterThan(0);
-    for (const wire of wires) expect(wire.to.endsWith(repair.successorPhone.slice(-9))).toBe(true);
-    // The worker clears only quote-wait and failed-message cards, never the sign-off hold.
+    // Exactly one message carries the verified replacement, to the successor; nothing else went.
+    const link = await linkOf(repair);
+    expect(wiresSent()).toBe(before + 1);
+    const [wire] = providers.messaging.sent.slice(-1);
+    expect(wire!.to.endsWith(repair.successorPhone.slice(-9))).toBe(true);
+    expect(wire!.body).toContain(link);
+    // The retry service closes only quote-wait and failed-message cards, never the sign-off hold.
     expect(await cardOpen(repair.jobId)).toBe(true);
 
     await resolveDeskException(
@@ -498,7 +514,7 @@ describe('the desk’s replacement while the payer’s message is unread', () =>
   });
 
   // Intent: the same choice for a retry whose replacement another change superseded while the message
-  // waited: once the message is read it sends nothing, and the card is not closed.
+  // waited: once the message is read, replaying the queued payload sends nothing and the card stays up.
   it('sends nothing and leaves the card up when the replacement was superseded while the message waited', async () => {
     const repair = await aHeldRepair(721);
     const arrived = await payerWritesUnread(repair);
@@ -508,11 +524,11 @@ describe('the desk’s replacement while the payer’s message is unread', () =>
       rotateJobQuoteLinks(scope, { jobId: repair.jobId, generation: 'someone-else', by: BY }),
     );
     await deskReads(repair, arrived);
-    const before = providers.messaging.sent.length;
+    const before = wiresSent();
 
     expect(await pendingRetry(repair, queued!.payload, '2026-12-18T12:00:00Z')).toBe('not_sendable');
 
-    expect(providers.messaging.sent.length).toBe(before);
+    expect(wiresSent()).toBe(before);
     await expect(
       resolveDeskException(
         t.db,
