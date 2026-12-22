@@ -638,7 +638,9 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     let signOff: Promise<unknown> | undefined;
     let pid = 0;
     const lookup = providers.messaging.lineType;
+    let cleaning = false;
     providers.messaging.lineType = async () => {
+      if (cleaning) return 'landline';
       hold.start();
       pid = await hold.held();
       signOff = confirmCustomerCompletion(
@@ -657,9 +659,12 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       expect(pid).not.toBe(0);
       await untilWaiters(pid, 2);
     } finally {
-      providers.messaging.lineType = lookup;
+      // The lookup may still be starting the holder and the sign-off, so the receipt is joined first and the rest after it.
+      cleaning = true;
       hold.release();
-      settled = await Promise.allSettled([hold.done(), signOff, receipt]);
+      const receiptSettled = await Promise.allSettled([receipt]);
+      providers.messaging.lineType = lookup;
+      settled = [...(await Promise.allSettled([hold.done(), signOff])), ...receiptSettled];
     }
     expect(settled[0]).toMatchObject({ status: 'fulfilled' });
     expect(settled[1]).toMatchObject({ status: 'fulfilled' });
