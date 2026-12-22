@@ -76,6 +76,14 @@ async function workerPass() {
   }).runDue();
 }
 
+/** Every row of the version's send, in the order the queue made them, with how each ended. */
+const rowsOf = (versionId: string) =>
+  t.admin<{ id: string; status: string; last_error: string | null; payload: Record<string, unknown> }>(
+    `select id, status, last_error, payload from queue.jobs where business_id = $1
+      and type = 'quote.send_link' and payload->>'versionId' = $2 order by created_at, id`,
+    [business.businessId, versionId],
+  );
+
 const pending = (versionId: string) =>
   t.admin<{ payload: Record<string, unknown>; run_at: Date | string }>(
     `select payload, run_at from queue.jobs where business_id = $1 and type = 'quote.send_link'
@@ -275,15 +283,21 @@ describe('the worker running a desk press’s queued replacement send', () => {
   // Intent: match every retry to the verified link; close only after the matching send.
   it('sends nothing while the payer’s message is unread, then the exact replacement to the named holder, and leaves the hold to the desk', async () => {
     const repair = await pressedRepair(730);
-    const queued = (await pending(repair.versionId))[0]!.payload;
+    const [original] = await rowsOf(repair.versionId);
+    const queued = original!.payload;
+    expect(original!.status).toBe('pending');
     expect(queued).toMatchObject({ again: true, toPartyId: repair.successorId, recovery: repair.recovery });
     const before = wiresSent();
 
     await runNext(repair.versionId);
     expect(wiresSent()).toBe(before);
-    const requeued = await pending(repair.versionId);
-    expect(requeued).toHaveLength(1);
-    expect(requeued[0]!.payload).toEqual(queued);
+    // The unread run finished its own row and made a distinct one, not a backoff of the same row.
+    const [finished, requeued, ...more] = await rowsOf(repair.versionId);
+    expect(more).toEqual([]);
+    expect(finished).toMatchObject({ id: original!.id, status: 'done', last_error: null });
+    expect(requeued).toMatchObject({ status: 'pending', last_error: null });
+    expect(requeued!.id).not.toBe(original!.id);
+    expect(requeued!.payload).toEqual(queued);
 
     await deskReads(repair);
     await runNext(repair.versionId);
@@ -292,7 +306,10 @@ describe('the worker running a desk press’s queued replacement send', () => {
     const wire = providers.messaging.sent.at(-1)!;
     expect(wire.to.endsWith(repair.successorPhone.slice(-9))).toBe(true);
     expect(wire.body.match(/https:\/\/app\.example\.invalid\/q\/[\w-]+/)?.[0]).toBe(repair.link);
-    expect(await pending(repair.versionId)).toEqual([]);
+    expect((await rowsOf(repair.versionId)).map((row) => [row.id, row.status, row.last_error])).toEqual([
+      [original!.id, 'done', null],
+      [requeued!.id, 'done', null],
+    ]);
     expect(await holdUp(repair.jobId)).toBe(true);
     const tags = await withBusiness(t.db, business, (scope) =>
       quoteRecoveriesOf(scope, repair.jobId, repair.quoteId),
@@ -308,11 +325,15 @@ describe('the worker running a desk press’s queued replacement send', () => {
     );
     await deskReads(repair);
     const before = wiresSent();
+    const [original] = await rowsOf(repair.versionId);
 
     await runNext(repair.versionId);
 
     expect(wiresSent()).toBe(before);
-    expect(await pending(repair.versionId)).toEqual([]);
+    // The run completes its row without making another, rather than ending dead or backing off.
+    expect((await rowsOf(repair.versionId)).map((row) => [row.id, row.status, row.last_error])).toEqual([
+      [original!.id, 'done', null],
+    ]);
     expect(await holdUp(repair.jobId)).toBe(true);
   });
 });
