@@ -1764,28 +1764,39 @@ describe('a repair whose manager has lost access', () => {
     expect((await app.request(path('view', token))).status).toBe(200);
   });
 
-  // Intent: "A revoked manager loses access at once": a payment is not started by a link they kept, whichever
-  // payment option it is tried on, and no provider checkout or saved-card charge follows.
-  it('starts no checkout and takes no charge from the link the manager kept', async () => {
-    const repair = await another(21, '2026-12-17');
-    const rows = async () =>
+  // Intent: "A revoked manager loses access at once": a link they kept starts no payment, whichever way it is tried.
+  // The same request on a repair whose manager still holds the home is the control: it starts a provider payment and a
+  // checkout, so the counts below can move.
+  it('starts no payment and no checkout from the link the manager kept, where the same request starts both for a current one', async () => {
+    const asked: string[] = [];
+    const requestPayment = payments.requestPayment;
+    payments.requestPayment = (request) => {
+      asked.push(request.idempotencyKey);
+      return requestPayment.call(payments, request);
+    };
+    const checkouts = async (jobId: string) =>
       (
-        await t.admin<{ n: string }>('select count(*)::text as n from checkouts where job_id = $1', [
-          repair.jobId,
-        ])
+        await t.admin<{ n: string }>('select count(*)::text as n from checkouts where job_id = $1', [jobId])
       )[0]!.n;
-    const checkoutsBefore = await rows();
-    const chargesBefore = payments.cardCharges().length;
-    await scoped((scope) => revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }));
-    for (const body of [
-      { day: '2026-12-17', slot: 'am', paymentOption: 'deposit_then_balance' },
-      { day: '2026-12-17', slot: 'am', paymentOption: 'full' },
-    ]) {
-      const answer = await post('bookInstant', body, repair.token);
-      expect(answer.status).toBe(404);
+    const book = async (link: string, paymentOption: string, day: string) => {
+      const answer = await post('bookInstant', { day, slot: 'am', paymentOption }, link);
+      return answer.status;
+    };
+    try {
+      const current = await another(23, '2026-12-17');
+      expect(await book(current.token, 'pay_in_full', '2026-12-17')).toBe(200);
+      expect(asked).toHaveLength(1);
+      expect(await checkouts(current.jobId)).not.toBe('0');
+
+      const kept = await another(25, '2026-12-18');
+      await scoped((scope) => revokeRole(scope, { partyId: kept.landlordPartyId, role: 'landlord', by: BY }));
+      for (const paymentOption of ['deposit_then_balance', 'pay_in_full'])
+        expect(await book(kept.token, paymentOption, '2026-12-18'), paymentOption).toBe(404);
+      expect(asked).toHaveLength(1);
+      expect(await checkouts(kept.jobId)).toBe('0');
+    } finally {
+      payments.requestPayment = requestPayment;
     }
-    expect(await rows()).toBe(checkoutsBefore);
-    expect(payments.cardCharges()).toHaveLength(chargesBefore);
   });
 
   // Intent: HAO-1260, "the required sign-off stays owned": the desk's card cannot be waved away.
