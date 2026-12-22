@@ -358,6 +358,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
   it('sends the SMS fallback to the manager once when the provider reports the same failure twice at the same time', async () => {
     const repair = await aRepair();
     const deliveryId = await noticeSentOnWhatsApp(repair);
+    const emailsBefore = providers.email.sent.length;
     const before = providers.messaging.sent.length;
     await Promise.all([
       deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options()),
@@ -365,6 +366,8 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     ]);
     expect(smsTo(repair.managerPhone)).toHaveLength(1);
     expect(providers.messaging.sent.length - before).toBe(1);
+    // Code 63024 reads as not on WhatsApp, the failure an email stand-in answers; a finished notice has none.
+    expect(providers.email.sent.length).toBe(emailsBefore);
   });
 
   // Intent: each order of an eligible fallback and a revocation is controlled, not raced: a fallback that went before the
@@ -383,6 +386,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
   it('sends no SMS for duplicate failed receipts that all arrive after a revocation, and the desk owns the sign-off', async () => {
     const repair = await aRepair();
     const deliveryId = await noticeSentOnWhatsApp(repair);
+    const emailsBefore = providers.email.sent.length;
     const before = providers.messaging.sent.length;
     await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
     await Promise.all([
@@ -391,6 +395,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     ]);
     expect(smsTo(repair.managerPhone)).toEqual([]);
     expect(providers.messaging.sent.length).toBe(before);
+    expect(providers.email.sent.length).toBe(emailsBefore);
     expect(await as((scope) => openRepair(scope, repair.jobId, BY))).toMatchObject({
       finishedNotice: 'blocked',
       signOffOwner: 'desk',
