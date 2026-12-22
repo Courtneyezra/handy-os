@@ -483,9 +483,9 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     });
   });
 
-  // Intent: a customer sign-off attempted by the manager while their access ends inside a planned fallback's line lookup is
-  // refused, and the fallback that then fails before sending leaves the sign-off with the desk, so neither the text nor the
-  // sign-off is made on a revoked right. The lookup runs on the receipt's own session, so the sign-off is a second session.
+  // Intent: a customer sign-off attempted by the manager after their access ended inside a planned fallback's line lookup is
+  // refused as not found, and the fallback that then fails before sending leaves the sign-off with the desk. The lookup runs
+  // after planning has committed and before settlement opens, so the calls are ordered, not held against each other.
   it('refuses a customer sign-off made while a planned fallback is failing, and hands the sign-off to the desk', async () => {
     const repair = await aRepair(true);
     const deliveryId = await noticeSentOnWhatsApp(repair);
@@ -515,7 +515,10 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       providers.messaging.lineType = lookup;
     }
     expect(outcome).toMatchObject({ outcome: 'failed' });
-    expect(signOffAttempt).toMatchObject({ status: 'rejected' });
+    expect(signOffAttempt).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({ code: 'not_found' }),
+    });
     expect(providers.messaging.sent.length).toBe(before);
     const [completion] = await pg.admin<{ signed: Date | null }>(
       'select customer_signed_at as signed from job_completions where business_id = $1 and job_id = $2',
