@@ -376,6 +376,39 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     expect(providers.email.sent.length).toBe(emailsBefore);
   });
 
+  // Intent: HAO-1260 sends the manager one finished-work notice, however many times the job asks for it at once or again.
+  it('sends the manager one notice when the same finished repair asks for it twice at the same time', async () => {
+    const repair = await aRepair();
+    await finished(repair);
+    await receiveMessage(
+      pg.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    const before = providers.messaging.sent.length;
+    const emailsBefore = providers.email.sent.length;
+    const asks = await Promise.allSettled([
+      sendLandlordFinishedNotice(pg.db, a, repair.jobId, options()),
+      sendLandlordFinishedNotice(pg.db, a, repair.jobId, options()),
+    ]);
+    // The loser of the race is refused by the notice's own idempotency key and the queue retries it, so a retry is made
+    // here too: it must send nothing.
+    for (const ask of asks)
+      if (ask.status === 'rejected') expect(String(ask.reason)).toContain('DuplicateEventError');
+    expect(asks.filter((r) => r.status === 'fulfilled').length).toBeGreaterThanOrEqual(1);
+    await sendLandlordFinishedNotice(pg.db, a, repair.jobId, options());
+    expect(told(repair.managerPhone)).toHaveLength(1);
+    expect(providers.messaging.sent.length - before).toBe(1);
+    expect(providers.email.sent.length).toBe(emailsBefore);
+  });
+
   // Intent: a finished-work notice has no email stand-in. The manager has an email address and the business a mailbox, and
   // the business has no text number, so the only way a failed receipt could still reach them is an email the sender
   // policy (`SMS_ANSWERERS`) must not allow. Evidence: widening that set to this sender makes the email assertion fail.
