@@ -198,18 +198,20 @@ async function toldTwiceAtOnce(receipt: ReturnType<typeof receiptFor>) {
 }
 
 const cases = [
-  { name: 'an open checkout', closeAt: null, receivedAt: NOW, outcome: 'paid' as const },
+  { name: 'an open checkout', closeAt: null, receivedAt: NOW, outcome: 'paid' as const, replaced: false },
   {
     name: 'a checkout that closed after the money arrived',
     closeAt: LATER,
     receivedAt: NOW,
     outcome: 'paid' as const,
+    replaced: false,
   },
   {
     name: 'a checkout that closed before the money arrived',
     closeAt: NOW,
     receivedAt: LATER,
     outcome: 'unallocated' as const,
+    replaced: false,
   },
   {
     name: 'a checkout replaced by a newer one before the money arrived',
@@ -224,8 +226,14 @@ describe('one receipt told twice at once, on two sessions', () => {
   // Intent: the captain's choice to match a late charge to its checkout. The same authenticated receipt
   // arriving on two sessions binds the reference once and settles the money once: paid to an invoice
   // when it arrived while the checkout stood, held unallocated when it arrived after the checkout closed.
-  it.each(cases)('settles once for $name', async ({ closeAt, receivedAt, outcome, ...rest }) => {
-    const { jobId, checkoutId, replacementId } = await checkoutWithoutReference(closeAt, 'replaced' in rest);
+  it.each(cases)('settles once for $name', async ({ closeAt, receivedAt, outcome, replaced }) => {
+    const { jobId, checkoutId, replacementId } = await checkoutWithoutReference(closeAt, replaced);
+    // The case, not the fixture, says whether a newer checkout must stand beside the one the receipt names.
+    if (replaced) {
+      expect(replacementId).toEqual(expect.any(String));
+      expect(replacementId).not.toBe(checkoutId);
+      expect(await as((scope) => loadCheckout(scope, replacementId!))).toMatchObject({ status: 'open' });
+    } else expect(replacementId).toBeNull();
     const receipt = receiptFor(checkoutId, receivedAt);
 
     const { told, secondWaitedAtBinding } = await toldTwiceAtOnce(receipt);
@@ -255,12 +263,13 @@ describe('one receipt told twice at once, on two sessions', () => {
       expect(await balance(jobId, 'unallocated_receipts')).toBe(4_100);
       expect(await balance(jobId, 'sales')).toBe(0);
     }
-    if (replacementId) {
+    if (replaced) {
       // The obsolete receipt is the old checkout's: the newer one stays open, unbound and unpaid.
-      const newer = await as((scope) => loadCheckout(scope, replacementId));
+      const newer = await as((scope) => loadCheckout(scope, replacementId!));
       expect(newer).toMatchObject({
         status: 'open',
         providerReference: null,
+        payUrl: null,
         paymentId: null,
         invoiceId: null,
         unallocatedEntryId: null,
