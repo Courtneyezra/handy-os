@@ -153,9 +153,11 @@ async function toldTwiceAtOnce(receipt: ReturnType<typeof receiptFor>) {
   // callback is entered (transaction or scope setup) wakes the wait below instead of leaving it pending.
   const first = settledAlone(
     as(async (scope) => {
-      const [backend] = (await scope.tx.execute(sql`select pg_backend_pid() as pid`)).rows as Array<{
-        pid: number;
-      }>;
+      const [backend] = (
+        (await scope.tx.execute(sql`select pg_backend_pid() as pid`)) as unknown as {
+          rows: Array<{ pid: number }>;
+        }
+      ).rows;
       firstPid = backend?.pid;
       const settled = await settleCheckout(scope, receipt);
       ready = true;

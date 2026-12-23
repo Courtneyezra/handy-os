@@ -720,10 +720,11 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
   it('records the customer sign-off and sends one text when a failed receipt arrives at the same time', async () => {
     const repair = await aRepair(true);
     const deliveryId = await noticeSentOnWhatsApp(repair);
-    const [{ token }] = await pg.admin<{ token: string }>(
+    const [linkRow] = await pg.admin<{ token: string }>(
       'select l.token from quote_links l join quotes q on q.business_id = l.business_id and q.id = l.quote_id where l.business_id = $1 and q.job_id = $2',
       [a.businessId, repair.jobId],
     );
+    const token = linkRow!.token;
     const before = providers.messaging.sent.length;
     const [signOff, receipt] = await Promise.allSettled([
       confirmCustomerCompletion(
@@ -799,10 +800,11 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
   it('refuses a customer sign-off made while a planned fallback is failing, and hands the sign-off to the desk', async () => {
     const repair = await aRepair(true);
     const deliveryId = await noticeSentOnWhatsApp(repair);
-    const [{ token }] = await pg.admin<{ token: string }>(
+    const [linkRow] = await pg.admin<{ token: string }>(
       'select l.token from quote_links l join quotes q on q.business_id = l.business_id and q.id = l.quote_id where l.business_id = $1 and q.job_id = $2',
       [a.businessId, repair.jobId],
     );
+    const token = linkRow!.token;
     const lookup = providers.messaging.lineType;
     let signOffAttempt: PromiseSettledResult<unknown> | undefined;
     providers.messaging.lineType = async () => {

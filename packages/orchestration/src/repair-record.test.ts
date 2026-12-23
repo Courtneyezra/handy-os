@@ -719,7 +719,7 @@ describe('the delayed finished-work notice to a former manager', () => {
       [a.businessId, repair.jobId],
     );
     const lookup = providers.messaging.lineType;
-    providers.messaging.lineType = async (phone) => {
+    providers.messaging.lineType = async () => {
       await as(a, (scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
       return 'landline';
     };

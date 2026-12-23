@@ -220,7 +220,7 @@ async function aPricedRepair(n: number, day = DAY) {
   return { jobId, token, landlordPartyId: home.landlordPartyId, day };
 }
 
-const bookInstant = (token: string) =>
+const bookInstant = async (token: string) =>
   app.request(`${API}${QUOTE_PAGE_ROUTES.bookInstant.replace(':token', token)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -410,7 +410,7 @@ async function aRepairWithExtraWork(n: number, day: string) {
   return { ...repair, extraWorkId: proposed.extraWorkId };
 }
 
-const acceptExtra = (token: string, extraWorkId: string) =>
+const acceptExtra = async (token: string, extraWorkId: string) =>
   app.request(routeOf('acceptExtraWork', token), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -541,9 +541,11 @@ describe('a manager answering extra work as their access ends', () => {
         await scope.tx.execute(
           sql`select id from extra_work where business_id = ${scope.businessId} and id = ${repair.extraWorkId} for update`,
         );
-        const [backend] = (await scope.tx.execute(sql`select pg_backend_pid() as pid`)).rows as Array<{
-          pid: number;
-        }>;
+        const [backend] = (
+          (await scope.tx.execute(sql`select pg_backend_pid() as pid`)) as unknown as {
+            rows: Array<{ pid: number }>;
+          }
+        ).rows;
         holderPid = backend!.pid;
         holding();
         await gate;
@@ -608,7 +610,7 @@ describe('a manager answering extra work as their access ends', () => {
     expect(answer).toMatchObject({ status: 'fulfilled' });
     // The page is read again after the answer commits, so it may find the link already refused: the accepted state below
     // is what says the answer was taken.
-    expect([200, 404]).toContain(answer?.status === 'fulfilled' ? answer.value.status : null);
+    expect([200, 404]).toContain(answer?.status === 'fulfilled' ? (answer.value as Response).status : null);
     expect(revoked).toMatchObject({ status: 'fulfilled', value: { revoked: true } });
     const after = await standing(repair.jobId, repair.extraWorkId);
     expect(after.status).toBe('accepted');

@@ -434,7 +434,7 @@ const queuedFor = (repair: Awaited<ReturnType<typeof aHeldRepair>>) =>
   );
 
 const pendingRetry = (
-  repair: Awaited<ReturnType<typeof aHeldRepair>>,
+  _repair: Awaited<ReturnType<typeof aHeldRepair>>,
   payload: Record<string, unknown>,
   at: string,
 ) =>
