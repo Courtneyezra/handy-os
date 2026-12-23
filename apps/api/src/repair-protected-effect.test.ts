@@ -31,11 +31,12 @@ import {
   createFakePaymentProvider,
   type FakePaymentProvider,
 } from '@handy-os/money';
-import { memoryObjectStore, vetHandyman } from '@handy-os/orchestration';
+import { memoryObjectStore, proposeExtraWork, reportProgress, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { createQuoteLink, draftAgentQuote, judgeInstantPrice, recordTenantDays } from '@handy-os/quoting';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { createApp } from './app';
+import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
 const WEB = 'https://app.handy.example.invalid';
@@ -46,6 +47,8 @@ const BY = systemActor('repair-protected-effect');
 const writing = { by: BY, createdFrom: 'staff' as const };
 const HOME = { latitude: 52.9254, longitude: -1.2155 };
 
+const SECRET = 'whsec_protected_effect_test_only';
+let joiner: string;
 let pg: RealPostgres;
 let business: SeededBusiness;
 let providers: FakeProviders;
@@ -68,7 +71,7 @@ const appOver = (db: RealPostgres['db']) =>
     quotePage: {
       payments,
       documents: createFakeDocumentStore(),
-      paymentWebhookSecretFor: () => 'whsec_protected_effect_test_only',
+      paymentWebhookSecretFor: () => SECRET,
       publicBaseUrl: `${API}/`,
       webBaseUrl: WEB,
     },
@@ -81,7 +84,7 @@ beforeAll(async () => {
   business = (await seedTestBusinesses(pg.db)).first;
   providers = createFakeProviders();
   payments = createFakePaymentProvider({ now: () => new Date() });
-  const joiner = await addTestHandyman(pg.db, business, {
+  joiner = await addTestHandyman(pg.db, business, {
     skills: ['door_fitting'],
     base: HOME,
     radiusMiles: 10,
@@ -367,5 +370,181 @@ describe('a revocation reaching a repair around the payment provider call', () =
     } finally {
       provider.restore();
     }
+  });
+});
+
+const routeOf = (route: keyof typeof QUOTE_PAGE_ROUTES, token: string) =>
+  `${API}${QUOTE_PAGE_ROUTES[route].replace(':token', token)}`;
+
+/** A repair the manager has booked with a deposit, whose handyman is on site and has found extra work. */
+async function aRepairWithExtraWork(n: number) {
+  const repair = await aPricedRepair(n);
+  const started = await app.request(routeOf('bookInstant', repair.token), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ day: DAY, slot: 'am', paymentOption: 'deposit_then_balance' }),
+  });
+  expect(started.status).toBe(200);
+  const reference = ((await started.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
+  payments.settlePayment(reference, new Date());
+  const delivery = payments.webhookFor(reference, SECRET, new Date());
+  const paid = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
+    method: 'POST',
+    body: delivery.rawBody,
+    headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+  });
+  expect(await paid.json()).toMatchObject({ outcome: 'booked' });
+  const notices = { providers, now: () => new Date() };
+  for (const step of ['on_my_way', 'arrived'] as const)
+    await reportProgress(pg.db, business, { jobId: repair.jobId, byPartyId: joiner, step }, notices);
+  const proposed = await proposeExtraWork(
+    pg.db,
+    business,
+    {
+      jobId: repair.jobId,
+      byPartyId: joiner,
+      line: { title: 'Board over the hole', category: 'general_fixing', minutes: 20 },
+    },
+    { ...notices, quoteLinkUrl: (linkToken) => `${API}/public/v1/quotes/${linkToken}` },
+  );
+  return { ...repair, extraWorkId: proposed.extraWorkId };
+}
+
+const acceptExtra = (token: string, extraWorkId: string) =>
+  app.request(routeOf('acceptExtraWork', token), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ extraWorkId }),
+  });
+
+/** What the agreed price and the payer's balance stand at: the invoice's total, what is paid, and the proposal. */
+async function standing(jobId: string, extraWorkId: string) {
+  const [invoice] = await pg.admin<{ total: number; paid: number }>(
+    `select i.total_gross_pence::int as total,
+            coalesce((select sum(p.amount_pence) from payments p
+                       where p.business_id = i.business_id and p.invoice_id = i.id), 0)::int as paid
+       from invoices i where i.job_id = $1 and i.status <> 'void'`,
+    [jobId],
+  );
+  const [extra] = await pg.admin<{ status: string }>('select status from extra_work where id = $1', [
+    extraWorkId,
+  ]);
+  return { total: invoice?.total, paid: invoice?.paid, status: extra?.status };
+}
+
+describe('a manager answering extra work as their access ends', () => {
+  // Intent: "A revoked manager loses access at once" and HAO-1260's money: a revocation that has committed first leaves the
+  // extra work unanswered, the invoice and what the payer has paid exactly as they were; nothing is priced or charged.
+  it('leaves the agreed price and the payer’s balance as they were when the revocation commits first', async () => {
+    const repair = await aRepairWithExtraWork(35);
+    const before = await standing(repair.jobId, repair.extraWorkId);
+    expect(before.status).toBe('proposed');
+    expect(before.paid).toBeGreaterThan(0);
+
+    await scoped((scope) => revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }));
+    const answer = await acceptExtra(repair.token, repair.extraWorkId);
+
+    expect(answer.status).toBe(404);
+    expect(await standing(repair.jobId, repair.extraWorkId)).toEqual(before);
+  });
+
+  // The answer reads the manager's right and writes in one transaction, so a revocation that starts while that transaction
+  // is open waits for it, and the accepted extra work stands at the price it was offered at. A separate session holds the
+  // extra work's row so the answer is observed blocked after it has read the right.
+  it('accepts at the offered price, and a revocation that starts meanwhile waits and changes nothing about it', async () => {
+    const repair = await aRepairWithExtraWork(37);
+    const before = await standing(repair.jobId, repair.extraWorkId);
+    const offered = await pg.admin<{ total: number }>(
+      `select v.total_pence::int as total from quote_versions v
+         join extra_work e on e.business_id = v.business_id and e.quote_version_id = v.id where e.id = $1`,
+      [repair.extraWorkId],
+    );
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let holderPid = 0;
+    let holding!: () => void;
+    const holdingReady = new Promise<void>((resolve) => (holding = resolve));
+    const holder = settledAlone(
+      scoped(async (scope) => {
+        await scope.tx.execute(
+          sql`select id from extra_work where business_id = ${scope.businessId} and id = ${repair.extraWorkId} for update`,
+        );
+        const [backend] = (await scope.tx.execute(sql`select pg_backend_pid() as pid`)).rows as Array<{
+          pid: number;
+        }>;
+        holderPid = backend!.pid;
+        holding();
+        await gate;
+      }),
+    ).then((outcome) => {
+      holding();
+      return outcome;
+    });
+    const waitingOn = async (pid: number, like: string) => {
+      for (let attempt = 0; attempt < 200; attempt++) {
+        const rows = await pg.admin(
+          `select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'
+              and $1 = any(pg_blocking_pids(pid)) and query like $2`,
+          [pid, like],
+        );
+        if (rows.length > 0) return true;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return false;
+    };
+    let answered: ReturnType<typeof settledAlone<Response>> | undefined;
+    let revocation: ReturnType<typeof settledAlone<{ revoked: boolean }>> | undefined;
+    let revocationWaited = false;
+    let observation: unknown;
+    try {
+      await holdingReady;
+      if (!holderPid) throw new Error('the holder session did not take the extra-work row');
+      answered = settledAlone(acceptExtra(repair.token, repair.extraWorkId));
+      if (!(await waitingOn(holderPid, '%')))
+        throw new Error(
+          `the answer was not held behind the extra-work row: ${JSON.stringify(
+            await Promise.race([
+              answered,
+              new Promise((r) => setTimeout(() => r('still running'), 100)),
+            ]).then((o) =>
+              o === 'still running'
+                ? o
+                : (o as { status: string; value?: Response }).status === 'fulfilled'
+                  ? { status: (o as { value: Response }).value.status, body: undefined }
+                  : String((o as { reason?: unknown }).reason),
+            ),
+          )}`,
+        );
+      revocation = settledAlone(
+        scoped((scope) => revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY })),
+      );
+      revocationWaited = await revocationWaitingOnALock();
+    } catch (error) {
+      observation = error;
+    } finally {
+      release();
+    }
+    const [heldOutcome, answer, revoked] = await Promise.all([
+      holder,
+      ...(answered ? [answered] : []),
+      ...(revocation ? [revocation] : []),
+    ]);
+    if (observation !== undefined) throw observation;
+
+    expect(heldOutcome?.status).toBe('fulfilled');
+    expect(revocationWaited).toBe(true);
+    expect(answer).toMatchObject({ status: 'fulfilled' });
+    // The page is read again after the answer commits, so it may find the link already refused: the accepted state below
+    // is what says the answer was taken.
+    expect([200, 404]).toContain(answer?.status === 'fulfilled' ? answer.value.status : null);
+    expect(revoked).toMatchObject({ status: 'fulfilled', value: { revoked: true } });
+    const after = await standing(repair.jobId, repair.extraWorkId);
+    expect(after.status).toBe('accepted');
+    // The extra work is added at the price the manager was offered, and what the payer has paid is untouched.
+    expect(after.total).toBe(offered[0]!.total);
+    expect(after.paid).toBe(before.paid);
+    // The link they kept answers nothing more.
+    expect((await acceptExtra(repair.token, repair.extraWorkId)).status).toBe(404);
   });
 });
