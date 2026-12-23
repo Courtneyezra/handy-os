@@ -1142,6 +1142,9 @@ export const EVENT_REGISTRY = {
       recovery: z
         .strictObject({ dueAt: z.iso.datetime(), sourceRevision: z.number().int().positive() })
         .optional(),
+      // The offline no-visit verification rules chosen for the Revision 15 comparison; absent, the
+      // duty has no verification clock after acceptance.
+      verificationRules: z.literal('no-visit-v1').optional(),
       accountableRole: z.literal('duty').default('duty'),
     }),
   },
@@ -1197,6 +1200,21 @@ export const EVENT_REGISTRY = {
     subject: 'turns',
     version: 1,
     payload: z.strictObject({ key: z.string().min(1) }),
+  },
+  'turn.urgent_verification_checked': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      qualificationId: id,
+      check: z.number().int().positive(),
+      dueAt: z.iso.datetime(),
+      backupPartyId: id,
+    }),
+  },
+  'turn.urgent_verification_taken_over': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ qualificationId: id, check: z.number().int().positive(), holderId: id }),
   },
   // The desk's record of a conversation (@handy-os/desk). The record itself, with the customer's
   // words, is in the row; these say only that it was opened and that it changed.

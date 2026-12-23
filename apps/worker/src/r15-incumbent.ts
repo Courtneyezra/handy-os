@@ -56,6 +56,7 @@ export function qualifyIncumbentNightReport(input: {
   client: ModelClient;
   originalDueAt: Date;
   recovery?: { key: string; dueAt: Date; sourceRevision: number };
+  verificationRules?: 'no-visit-v1';
 }): NonNullable<InboundDeps['recordQualification']> {
   return async (scope, { turnId, partyId, at }) => {
     if (!(input.originalDueAt.getTime() >= at.getTime())) return;
@@ -112,6 +113,7 @@ export function qualifyIncumbentNightReport(input: {
           dueAt: input.recovery.dueAt.toISOString(),
           sourceRevision: input.recovery.sourceRevision,
         },
+        verificationRules: input.verificationRules,
       },
     });
   };

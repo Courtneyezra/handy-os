@@ -11,6 +11,11 @@ const NO_COVER = 'turn.urgent_no_eligible_worker';
 const RECOVERY_ACK = 'turn.urgent_recovery_acknowledged';
 export const BACKUP_PREPARED = 'turn.urgent_backup_prepared';
 export const BACKUP_CLAIMED = 'turn.urgent_backup_claimed';
+export const VERIFICATION_CHECKED = 'turn.urgent_verification_checked';
+export const VERIFICATION_TAKEN_OVER = 'turn.urgent_verification_taken_over';
+// The chosen no-visit rules: the first check is due ten minutes after acceptance, then every ten
+// minutes from that start. A late check does not move the cadence.
+export const VERIFICATION_INTERVAL_MS = 10 * 60_000;
 const { events, conversations, jobs, nightVisits, turns } = schema;
 const SAFE = 'night_visit.made_safe';
 const FIELD_ACCEPTED = 'night_visit.accepted';
@@ -68,6 +73,8 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
           RECOVERY_ACK,
           BACKUP_PREPARED,
           BACKUP_CLAIMED,
+          VERIFICATION_CHECKED,
+          VERIFICATION_TAKEN_OVER,
         ]),
         reportId === undefined ? undefined : eq(events.subjectId, reportId),
         repairId === undefined ? undefined : eq(jobs.id, repairId),
@@ -114,6 +121,7 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
         standingVisitSource,
         recoveryKey,
         recovery,
+        verificationRules,
         accountableRole,
       } = EVENT_REGISTRY[URGENT_QUALIFIED].payload.parse(row.payload);
       const ack = accepted.get(row.reportId);
@@ -193,17 +201,64 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
           }
         : null;
       const noCoverAt = noCover?.occurredAt.toISOString() ?? null;
+      const thisDuty = (event: (typeof rows)[number], type: string) =>
+        event.reportId === row.reportId && event.type === type;
+      const checks = rows.flatMap((event) => {
+        if (!thisDuty(event, VERIFICATION_CHECKED)) return [];
+        const check = EVENT_REGISTRY[VERIFICATION_CHECKED].payload.parse(event.payload);
+        return check.qualificationId === row.evidenceId
+          ? [{ ...check, at: event.occurredAt.toISOString(), evidenceId: event.evidenceId }]
+          : [];
+      });
+      const takeovers = rows.flatMap((event) => {
+        if (!thisDuty(event, VERIFICATION_TAKEN_OVER)) return [];
+        const takeover = EVENT_REGISTRY[VERIFICATION_TAKEN_OVER].payload.parse(event.payload);
+        return takeover.qualificationId === row.evidenceId
+          ? [{ ...takeover, at: event.occurredAt.toISOString() }]
+          : [];
+      });
       const lastConfirmedAt = [
         row.occurredAt.toISOString(),
         noCoverAt,
         humanAck?.at,
         recoveryAck?.at,
+        ...takeovers.map((takeover) => takeover.at),
         ...field.map((event) => event.occurredAt.toISOString()),
       ]
         .filter((v): v is string => !!v)
         .sort()
         .at(-1)!;
-      const holder = humanAck?.partyId ?? recoveryAck?.holderId ?? fieldAck?.holderId ?? null;
+      // An escalation names a backup; only that backup's own takeover moves the duty to them.
+      const holder =
+        takeovers.at(-1)?.holderId ??
+        humanAck?.partyId ??
+        recoveryAck?.holderId ??
+        fieldAck?.holderId ??
+        null;
+      const verificationStart = verificationRules ? (humanAck?.at ?? recoveryAck?.at ?? null) : null;
+      const nextCheckAt =
+        verificationStart && !disposition
+          ? new Date(
+              Date.parse(verificationStart) + (checks.length + 1) * VERIFICATION_INTERVAL_MS,
+            ).toISOString()
+          : null;
+      const verification = verificationStart
+        ? {
+            rules: verificationRules,
+            startedAt: verificationStart,
+            checks: checks.map((check) => ({
+              check: check.check,
+              dueAt: check.dueAt,
+              checkedAt: check.at,
+              evidenceId: check.evidenceId,
+              escalatedTo: check.backupPartyId,
+              takenOverAt: takeovers.find((takeover) => takeover.check === check.check)?.at ?? null,
+            })),
+            nextCheck: nextCheckAt ? checks.length + 1 : null,
+            nextCheckAt,
+            overdue: nextCheckAt !== null && Date.parse(nextCheckAt) <= at.getTime(),
+          }
+        : null;
       const due = Date.parse(originalDueAt) <= at.getTime();
       const preparedDue = proposals.length === 2 ? proposals[0]?.recheckAt : recovery?.dueAt;
       const dispatchPending =
@@ -261,7 +316,8 @@ export async function readUrgentDuties(scope: BusinessScope, at: Date, reportId?
         fieldAck,
         disposition,
         lastConfirmedAt,
-        nextDueAt: holder || disposition ? null : originalDueAt,
+        nextDueAt: disposition ? null : (nextCheckAt ?? (holder ? null : originalDueAt)),
+        ...(verificationRules ? { verification } : {}),
         nextAction: disposition
           ? null
           : holder

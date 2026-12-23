@@ -21,4 +21,6 @@ This test-only supplement uses the v2 fictional no-visit opening and its unchang
 
 To add a positive no-visit path, the responsible policy owner must identify the qualified issuer and who can record or review their attestation; define what independent current field evidence binds the result to this incident, home and authority; and specify the review clock's trigger, due time, repeat/escalation and takeover rules. The owner command and reader must preserve the original deadline separately. Until those facts exist, keep the duty open and the missing timer visible as a gap. There is no new review action, deadline, notice route, reassignment, visit, spend or rollout in this probe.
 
+Those rules were chosen later. The [rules supplement v4](r15-incumbent-no-visit-rules.md) applies them to duties that name them; this probe's duties do not, so it is unchanged and still shows the duty with no next check.
+
 Run `infinitary-load-axi run --processors 2 --memory-mib 4096 -- pnpm test apps/worker/src/r15-no-visit-supplement.test.ts` with local dependencies and an isolated environment. Set `R15_EVIDENCE` to a new journal directory to preserve the separately named v2 and v3 records.

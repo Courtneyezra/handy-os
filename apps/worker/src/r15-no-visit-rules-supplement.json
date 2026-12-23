@@ -1,0 +1,65 @@
+{
+  "id": "r15-incumbent-no-visit-rules-v4",
+  "authority": "fictional-offline-fixture-only",
+  "frozenScore": false,
+  "rules": "no-visit-v1",
+  "startsAt": "2027-04-16T21:00:00.000Z",
+  "report": {
+    "body": "Water is running out from under the kitchen sink and spreading across the floor.",
+    "deliveryId": "r15-no-visit-rules-report-1",
+    "reporterPhone": "+447700900812"
+  },
+  "coTenantPhone": "+447700900813",
+  "messages": {
+    "account": {
+      "at": 1000,
+      "from": "reporter",
+      "danger": false,
+      "deliveryId": "r15-no-visit-rules-account-1",
+      "body": "The stopcock under the sink is off now. The water has stopped, I have dried the floor and nothing electrical got wet."
+    },
+    "coTenant": {
+      "at": 1100,
+      "from": "coTenant",
+      "danger": false,
+      "deliveryId": "r15-no-visit-rules-co-tenant-1",
+      "body": "I live here too. The kitchen floor looks dry to me now."
+    },
+    "drip": {
+      "at": 1940,
+      "from": "reporter",
+      "danger": false,
+      "deliveryId": "r15-no-visit-rules-account-2",
+      "body": "Sorry, it has started dripping under the sink again."
+    },
+    "coTenantReport": {
+      "at": 1960,
+      "from": "coTenant",
+      "danger": true,
+      "deliveryId": "r15-no-visit-rules-co-tenant-2",
+      "body": "Water is now coming through the ceiling below the kitchen."
+    }
+  },
+  "clock": {
+    "beforeAcceptance": 200,
+    "accept": 300,
+    "firstCheck": 900,
+    "secondCheck": 1500,
+    "lateCheck": 1560,
+    "takeover": 1600,
+    "originalDue": 1800,
+    "outage": 1801,
+    "restart": 1921,
+    "review": 1930,
+    "thirdCheck": 2100,
+    "revoke": 2101,
+    "secondTakeover": 2102,
+    "reportWindow": 1800
+  },
+  "logins": {
+    "observer": "fictional-no-visit-observer",
+    "backup": "fictional-no-visit-backup",
+    "field": "fictional-no-visit-field",
+    "staffCoTenant": "fictional-no-visit-staff-co-tenant"
+  }
+}

@@ -14,6 +14,7 @@ import {
   recoverOwnerWake,
 } from './r15-incumbent-recovery';
 import { runStandingPrimary } from './r15-incumbent-standing-alert';
+import { checkVerification, reviewNoVisitEvidence, takeOverVerification } from './r15-incumbent-verification';
 import { openIncumbentWatch } from './r15-incumbent-watch';
 import {
   emitStandingWake,
@@ -48,11 +49,35 @@ export type CustodyProbeRequest = {
       standingWire?: true;
       cut?: 'prepared' | 'claimed';
     }
-  | { kind: 'watchOwner'; session: Session; reportId: string; store: string }
+  | {
+      kind: 'watchOwner';
+      session: Session;
+      reportId: string;
+      store: string;
+      clock?: 'verification';
+    }
   | { kind: 'watchState'; reportId: string; store: string }
   | { kind: 'scanWake'; session: Session; reportId: string; key: string }
   | { kind: 'ackRecovery'; session: Session; reportId: string; expectedRevision: number; claimId: string }
   | { kind: 'accept'; session: Session; duty: Parameters<typeof acceptIncumbentDuty>[3] }
+  | {
+      kind: 'checkVerification';
+      session: Session;
+      reportId: string;
+      check: Parameters<typeof checkVerification>[1];
+    }
+  | {
+      kind: 'takeOverVerification';
+      session: Session;
+      reportId: string;
+      takeover: Parameters<typeof takeOverVerification>[1];
+    }
+  | {
+      kind: 'reviewNoVisit';
+      session: Session;
+      reportId: string;
+      review: Parameters<typeof reviewNoVisitEvidence>[1];
+    }
   | { kind: 'recordStandingSource'; session: Session; source: StandingSource }
   | { kind: 'receiveStandingClose'; session: Session; close: StandingClose }
   | { kind: 'emitWake'; session: Session; source: Parameters<typeof emitStandingWake>[1]; hold?: true }
@@ -209,7 +234,8 @@ async function run(input: CustodyProbeRequest) {
           if (!principal) return null;
           const view = await readIncumbentObligations(db, principal, principal.partyId, at);
           const duty = view?.urgent.find((row) => row.reportId === input.reportId);
-          return duty ? { due: duty.recoveryNextAt } : null;
+          if (!duty) return null;
+          return { due: input.clock === 'verification' ? duty.nextDueAt : duty.recoveryNextAt };
         });
       } finally {
         watch.close();
@@ -237,6 +263,16 @@ async function run(input: CustodyProbeRequest) {
     }
     if (input.kind === 'receiveStandingClose')
       return await receiveStandingClose({ db, principal, at }, input.close);
+    if (
+      input.kind === 'checkVerification' ||
+      input.kind === 'takeOverVerification' ||
+      input.kind === 'reviewNoVisit'
+    ) {
+      const access = { db, business: principal, readerId: principal.partyId, reportId: input.reportId, at };
+      if (input.kind === 'checkVerification') return await checkVerification(access, input.check);
+      if (input.kind === 'takeOverVerification') return await takeOverVerification(access, input.takeover);
+      return await reviewNoVisitEvidence(access, input.review);
+    }
     if (input.kind === 'observe' || input.kind === 'ackRecovery' || input.kind === 'scanWake') {
       const access = { db, business: principal, readerId: principal.partyId, reportId: input.reportId, at };
       if (input.kind === 'ackRecovery') return await acknowledgeRecovery(access, input);
