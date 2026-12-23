@@ -659,6 +659,41 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     });
   });
 
+  // Intent: HAO-1260, "a former manager without evidence rights is sent nothing": a fallback to a mobile line that would
+  // otherwise go is not sent when the manager's access ends inside its line lookup, after planning. The same lookup
+  // without a revocation is the control: it sends the one text, so the empty send below is the revocation's doing.
+  it('sends no SMS to a mobile line when the manager’s access ends inside the line lookup, where it sends one without that', async () => {
+    const lookup = providers.messaging.lineType;
+    const failedReport = async (revoking: boolean) => {
+      const repair = await aRepair();
+      const deliveryId = await noticeSentOnWhatsApp(repair);
+      const sentBeforeReport = providers.messaging.sent.length;
+      const emailsBeforeReport = providers.email.sent.length;
+      providers.messaging.lineType = async () => {
+        if (revoking)
+          await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+        return 'mobile';
+      };
+      try {
+        await deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
+      } finally {
+        providers.messaging.lineType = lookup;
+      }
+      return { ...repair, sentBeforeReport, emailsBeforeReport };
+    };
+    const control = await failedReport(false);
+    expect(smsTo(control.managerPhone)).toHaveLength(1);
+
+    const revoked = await failedReport(true);
+    expect(smsTo(revoked.managerPhone)).toEqual([]);
+    expect(providers.messaging.sent.length).toBe(revoked.sentBeforeReport);
+    expect(providers.email.sent.length).toBe(revoked.emailsBeforeReport);
+    expect(await as((scope) => openRepair(scope, revoked.jobId, BY))).toMatchObject({
+      finishedNotice: 'blocked',
+      signOffOwner: 'desk',
+    });
+  });
+
   const tokenOf = async (jobId: string) =>
     (
       await pg.admin<{ token: string }>(
