@@ -1572,11 +1572,7 @@ describe('what a retained link may carry and what a record covers', () => {
       t.db,
       a,
       { deliveryId: turn!.id, status: 'failed', code: 63024 },
-      {
-        providers,
-        now: () => new Date('2026-12-18T10:00:00Z'),
-        publicSiteOrigin: 'https://app.example.invalid',
-      },
+      { providers, now: () => new Date('2026-12-18T10:00:00Z') },
     );
     expect(providers.messaging.sent.length).toBe(before);
     expect(providers.email.sent.length).toBe(mails);
