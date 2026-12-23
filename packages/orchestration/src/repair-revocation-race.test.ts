@@ -12,8 +12,8 @@ import {
   senderIdentityFor,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { APPROVED_TEMPLATE_SETTING, LANDLORD_FINISHED_TEMPLATE, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   realPostgres,
   seedTestBusinesses,
@@ -27,12 +27,20 @@ import {
   repairRecordOf,
   SignOffHandOffRefusedError,
 } from '@handy-os/desk';
-import { addHome, addIdentifier, addLandlord, addTenant, revokeRole } from '@handy-os/identity';
+import {
+  addHome,
+  addIdentifier,
+  addLandlord,
+  addTenant,
+  assignRole,
+  createParty,
+  revokeRole,
+} from '@handy-os/identity';
 import { createQuoteLink } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { memoryObjectStore } from '@handy-os/money';
 import { confirmCustomerCompletion } from './customer-completion';
 import { sendLandlordFinishedNotice } from './landlord-notice';
@@ -72,17 +80,44 @@ const options = () => ({
 });
 const told = (phone: string) => providers.messaging.sent.filter((m) => m.to.endsWith(phone.slice(-9)));
 
+/** A manager the business knows only by an email address, added through the same event-backed steps as a landlord. */
+async function anEmailOnlyLandlord(scope: BusinessScope, email: string) {
+  const partyId = await createParty(scope, { ...writing, displayName: 'Robin Example' });
+  await addIdentifier(scope, { partyId, address: { kind: 'email', value: email }, source: 'test', by: BY });
+  const landlordId = randomUUID();
+  await scope.tx.insert(schema.landlords).values({
+    id: landlordId,
+    businessId: scope.businessId,
+    partyId,
+    kind: 'manager',
+    addedBy: BY,
+  });
+  await appendEvent(scope, {
+    type: 'landlord.added',
+    actor: BY,
+    subjectId: landlordId,
+    payload: { partyId, kind: 'manager' },
+    idempotencyKey: `landlord.added:${landlordId}`,
+    partyId,
+  });
+  await assignRole(scope, { partyId, role: 'landlord', by: BY });
+  return { landlordId, partyId };
+}
+
 /** A manager's home with a tenant in it and a repair the tenant reported that the manager pays for. */
-async function aRepair(signOffReady = false): Promise<Repair> {
+async function aRepair(signOffReady = false, contact: 'phone' | 'email' = 'phone'): Promise<Repair> {
   const n = serial++;
-  const managerPhone = drama();
+  const managerPhone = contact === 'phone' ? drama() : '';
   return as(async (scope) => {
-    const manager = await addLandlord(scope, {
-      ...writing,
-      name: 'Robin Example',
-      phone: managerPhone,
-      kind: 'manager',
-    });
+    const manager =
+      contact === 'phone'
+        ? await addLandlord(scope, {
+            ...writing,
+            name: 'Robin Example',
+            phone: managerPhone,
+            kind: 'manager',
+          })
+        : await anEmailOnlyLandlord(scope, `manager${n}@example.invalid`);
     const home = await addHome(scope, {
       ...writing,
       landlordId: manager.landlordId,
@@ -248,85 +283,133 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     });
   });
 
-  // Intent: "A revoked manager loses access at once" on every channel the first notice can take. Each channel is sent to
-  // once for a manager whose access stands, and not at all when it ended on another session before the send's first read.
+  const heardOn = async (repair: Repair, at: string) =>
+    receiveMessage(
+      pg.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date(at) },
+    );
+  const lastDigits = (phone: string) => phone.slice(-9);
+
+  // Intent: "A revoked manager loses access at once" on every way the first notice can go. For each, a manager whose access
+  // stands is sent exactly one message in all, to them and on the expected channel; one whose role is revoked on another
+  // session before the send's first read is sent nothing on any channel.
   describe.each([
     {
-      channel: 'whatsapp' as const,
-      prepare: async (repair: Repair) => {
-        await receiveMessage(
-          pg.db,
-          a,
-          {
-            channel: 'whatsapp',
-            from: repair.managerPhone,
-            to: a.businessPhone,
-            body: 'Hello, I manage the flat.',
-            providerMessageId: `SM${randomUUID()}`,
-          },
-          { now: () => new Date('2026-12-18T09:00:00Z') },
-        );
-      },
-      sentTo: (repair: Repair) =>
-        providers.messaging.sent.filter(
-          (m) => m.channel === 'whatsapp' && m.to.endsWith(repair.managerPhone.slice(-9)),
-        ).length,
+      name: 'WhatsApp inside the window',
+      contact: 'phone' as const,
+      prepare: (repair: Repair) => heardOn(repair, '2026-12-18T09:00:00Z'),
+      expected: (
+        repair: Repair,
+        sent: FakeProviders['messaging']['sent'],
+        mail: FakeProviders['email']['sent'],
+      ) =>
+        mail.length === 0 &&
+        sent.length === 1 &&
+        sent[0]!.channel === 'whatsapp' &&
+        sent[0]!.to.endsWith(lastDigits(repair.managerPhone)) &&
+        !sent[0]!.template,
     },
     {
-      channel: 'sms' as const,
-      prepare: async () => {},
-      sentTo: (repair: Repair) =>
-        providers.messaging.sent.filter(
-          (m) => m.channel === 'sms' && m.to.endsWith(repair.managerPhone.slice(-9)),
-        ).length,
-    },
-    {
-      channel: 'email' as const,
+      name: 'its approved template once the window has shut',
+      contact: 'phone' as const,
       prepare: async (repair: Repair) => {
         await as((scope) =>
-          addIdentifier(scope, {
-            partyId: repair.managerId,
-            address: { kind: 'email', value: `manager${repair.managerId.slice(0, 8)}@example.invalid` },
-            source: 'test',
+          writeSetting(scope, {
+            key: APPROVED_TEMPLATE_SETTING,
+            value: { [LANDLORD_FINISHED_TEMPLATE]: { approved: true, id: `HX${'5'.repeat(32)}` } },
             by: BY,
           }),
         );
-        // A manager known only by email: the notice has no number to text. The write runs outside the event path, as a
-        // fixture; the product has no way to remove a number.
-        await pg.admin(
-          `do $$ begin
-             set local session_replication_role = replica;
-             delete from party_identifiers where party_id = '${repair.managerId}' and kind = 'phone_e164';
-           end $$`,
-        );
+        await heardOn(repair, '2026-12-15T09:00:00Z');
       },
-      sentTo: () => providers.email.sent.length,
+      expected: (
+        repair: Repair,
+        sent: FakeProviders['messaging']['sent'],
+        mail: FakeProviders['email']['sent'],
+      ) =>
+        mail.length === 0 &&
+        sent.length === 1 &&
+        sent[0]!.channel === 'whatsapp' &&
+        sent[0]!.to.endsWith(lastDigits(repair.managerPhone)) &&
+        !!sent[0]!.template,
     },
-  ])('the first notice by $channel', ({ prepare, sentTo }) => {
-    it('goes once while the manager’s access stands and not at all once it ended before the send’s first read', async () => {
-      const kept = await aRepair();
-      await finished(kept);
-      await prepare(kept);
-      const keptBefore = sentTo(kept);
-      expect(await sendLandlordFinishedNotice(pg.db, a, kept.jobId, options())).toBe('sent');
-      expect(sentTo(kept) - keptBefore).toBe(1);
+    {
+      name: 'a text to a number never proven on WhatsApp',
+      contact: 'phone' as const,
+      prepare: async () => {},
+      expected: (
+        repair: Repair,
+        sent: FakeProviders['messaging']['sent'],
+        mail: FakeProviders['email']['sent'],
+      ) =>
+        mail.length === 0 &&
+        sent.length === 1 &&
+        sent[0]!.channel === 'sms' &&
+        sent[0]!.to.endsWith(lastDigits(repair.managerPhone)),
+    },
+    {
+      name: 'an email to a manager with no number',
+      contact: 'email' as const,
+      prepare: async () => {},
+      expected: (
+        _repair: Repair,
+        sent: FakeProviders['messaging']['sent'],
+        mail: FakeProviders['email']['sent'],
+      ) =>
+        sent.length === 0 &&
+        mail.length === 1 &&
+        mail[0]!.to.includes(`manager`) &&
+        mail[0]!.to.endsWith('@example.invalid'),
+    },
+  ])('the first notice as $name', ({ contact, prepare, expected }) => {
+    // The template's approval is the business's setting, so it is taken back for the cases that follow.
+    afterEach(async () => {
+      await as((scope) => writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value: {}, by: BY }));
+    });
+    const sendOnce = async (repair: Repair, assertCurrent?: () => Promise<void>) => {
+      const messages = providers.messaging.sent.length;
+      const mails = providers.email.sent.length;
+      const outcome = await sendLandlordFinishedNotice(pg.db, a, repair.jobId, {
+        ...options(),
+        ...(assertCurrent ? { assertCurrent } : {}),
+      });
+      return {
+        outcome,
+        sent: providers.messaging.sent.slice(messages),
+        mail: providers.email.sent.slice(mails),
+      };
+    };
 
-      const gone = await aRepair();
-      await finished(gone);
-      await prepare(gone);
-      const goneBefore = sentTo(gone);
+    it('goes once to the manager while their access stands', async () => {
+      const repair = await aRepair(false, contact);
+      await finished(repair);
+      await prepare(repair);
+      const result = await sendOnce(repair);
+      expect(result.outcome).toBe('sent');
+      expect(expected(repair, result.sent, result.mail)).toBe(true);
+    });
+
+    it('goes nowhere once their access ended on another session before the send’s first read', async () => {
+      const repair = await aRepair(false, contact);
+      await finished(repair);
+      await prepare(repair);
       let calls = 0;
-      expect(
-        await sendLandlordFinishedNotice(pg.db, a, gone.jobId, {
-          ...options(),
-          assertCurrent: async () => {
-            calls += 1;
-            if (calls === 1)
-              await as((scope) => revokeRole(scope, { partyId: gone.managerId, role: 'landlord', by: BY }));
-          },
-        }),
-      ).toBe('not_due');
-      expect(sentTo(gone)).toBe(goneBefore);
+      const result = await sendOnce(repair, async () => {
+        calls += 1;
+        if (calls === 1)
+          await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+      });
+      expect(result.outcome).toBe('not_due');
+      expect(result.sent).toEqual([]);
+      expect(result.mail).toEqual([]);
     });
   });
 
@@ -772,6 +855,49 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     expect(providers.email.sent.length).toBe(revoked.emailsBeforeReport);
     expect(await as((scope) => openRepair(scope, revoked.jobId, BY))).toMatchObject({
       finishedNotice: 'blocked',
+      signOffOwner: 'desk',
+    });
+  });
+
+  // Intent: the same words for the immediate fallback: the first WhatsApp attempt is refused by the provider, so the text
+  // goes at once inside the same send. When the manager's access ends inside that text's line lookup it is not sent. The
+  // run with no revocation is the control: it sends the one text, to the manager.
+  it('sends no text at once after a refused WhatsApp attempt when the manager’s access ends inside the line lookup', async () => {
+    const lookup = providers.messaging.lineType;
+    const refusedThenText = async (revoking: boolean) => {
+      const repair = await aRepair();
+      await finished(repair);
+      await heardOn(repair, '2026-12-18T09:00:00Z');
+      providers.messaging.failNext('whatsapp', repair.managerPhone, 63024);
+      const messages = providers.messaging.sent.length;
+      const mails = providers.email.sent.length;
+      providers.messaging.lineType = async () => {
+        if (revoking)
+          await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
+        return 'mobile';
+      };
+      try {
+        await sendLandlordFinishedNotice(pg.db, a, repair.jobId, options());
+      } finally {
+        providers.messaging.lineType = lookup;
+      }
+      return {
+        repair,
+        sent: providers.messaging.sent.slice(messages),
+        mail: providers.email.sent.slice(mails),
+      };
+    };
+
+    const control = await refusedThenText(false);
+    expect(control.sent).toHaveLength(1);
+    expect(control.sent[0]).toMatchObject({ channel: 'sms' });
+    expect(control.sent[0]!.to.endsWith(control.repair.managerPhone.slice(-9))).toBe(true);
+    expect(control.mail).toEqual([]);
+
+    const revoked = await refusedThenText(true);
+    expect(revoked.sent).toEqual([]);
+    expect(revoked.mail).toEqual([]);
+    expect(await as((scope) => openRepair(scope, revoked.repair.jobId, BY))).toMatchObject({
       signOffOwner: 'desk',
     });
   });
