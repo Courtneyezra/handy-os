@@ -138,7 +138,8 @@ const balance = (jobId: string, account: 'provider_clearing' | 'unallocated_rece
  * Tells the receipt on two sessions that must meet at the binding: the first holds the job lock and the
  * checkout lock it took until the database shows the second waiting on the first's transaction at the job
  * lock, the binding's first read, so a run in which the second waits elsewhere, or never, fails here instead
- * of passing as two serial calls. Both sessions are always released and drained, whatever the observation finds.
+ * of passing as two serial calls. Each session's outcome is observed from the moment it starts; if the
+ * observation itself fails, both sessions are released and joined before its error is thrown.
  */
 async function toldTwiceAtOnce(receipt: ReturnType<typeof receiptFor>) {
   let release!: () => void;
@@ -146,22 +147,30 @@ async function toldTwiceAtOnce(receipt: ReturnType<typeof receiptFor>) {
   let firstPid: number | undefined;
   let held!: () => void;
   const holding = new Promise<void>((resolve) => (held = resolve));
-  const firstSession = as(async (scope) => {
-    const [backend] = (await scope.tx.execute(sql`select pg_backend_pid() as pid`)).rows as Array<{
-      pid: number;
-    }>;
-    firstPid = backend?.pid;
-    const settled = await settleCheckout(scope, receipt);
-    held();
-    await gate;
-    return settled;
-  });
-  firstSession.catch(held);
-  const sessions = [firstSession];
+  const settledAlone = <T>(session: Promise<T>) =>
+    Promise.allSettled([session]).then(([outcome]) => outcome!);
+  const first = settledAlone(
+    as(async (scope) => {
+      try {
+        const [backend] = (await scope.tx.execute(sql`select pg_backend_pid() as pid`)).rows as Array<{
+          pid: number;
+        }>;
+        firstPid = backend?.pid;
+        const settled = await settleCheckout(scope, receipt);
+        held();
+        await gate;
+        return settled;
+      } finally {
+        held();
+      }
+    }),
+  );
+  let second: ReturnType<typeof settledAlone<Awaited<ReturnType<typeof settleCheckout>>>> | undefined;
   let secondWaitedAtBinding = false;
+  let observation: unknown;
   try {
     await holding;
-    sessions.push(as((scope) => settleCheckout(scope, receipt)));
+    second = settledAlone(as((scope) => settleCheckout(scope, receipt)));
     for (let attempt = 0; attempt < 200 && !secondWaitedAtBinding && firstPid !== undefined; attempt++) {
       const waiting = await pg.admin(
         `select 1 from pg_stat_activity
@@ -172,10 +181,14 @@ async function toldTwiceAtOnce(receipt: ReturnType<typeof receiptFor>) {
       secondWaitedAtBinding = waiting.length > 0;
       if (!secondWaitedAtBinding) await new Promise((resolve) => setTimeout(resolve, 50));
     }
+  } catch (error) {
+    observation = error;
   } finally {
     release();
   }
-  return { told: await Promise.allSettled(sessions), secondWaitedAtBinding };
+  const told = await Promise.all(second ? [first, second] : [first]);
+  if (observation !== undefined) throw observation;
+  return { told, secondWaitedAtBinding };
 }
 
 const cases = [
