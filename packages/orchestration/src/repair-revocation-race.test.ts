@@ -68,6 +68,7 @@ interface Repair {
   jobId: string;
   managerId: string;
   managerPhone: string;
+  managerEmail: string;
   tenantId: string;
   propertyId: string;
 }
@@ -108,6 +109,7 @@ async function anEmailOnlyLandlord(scope: BusinessScope, email: string) {
 async function aRepair(signOffReady = false, contact: 'phone' | 'email' = 'phone'): Promise<Repair> {
   const n = serial++;
   const managerPhone = contact === 'phone' ? drama() : '';
+  const managerEmail = `manager${n}@example.invalid`;
   return as(async (scope) => {
     const manager =
       contact === 'phone'
@@ -117,7 +119,7 @@ async function aRepair(signOffReady = false, contact: 'phone' | 'email' = 'phone
             phone: managerPhone,
             kind: 'manager',
           })
-        : await anEmailOnlyLandlord(scope, `manager${n}@example.invalid`);
+        : await anEmailOnlyLandlord(scope, managerEmail);
     const home = await addHome(scope, {
       ...writing,
       landlordId: manager.landlordId,
@@ -173,6 +175,7 @@ async function aRepair(signOffReady = false, contact: 'phone' | 'email' = 'phone
       jobId,
       managerId: manager.partyId,
       managerPhone,
+      managerEmail,
       tenantId: tenancy!.tenantPartyId,
       propertyId: home.propertyId,
     };
@@ -296,7 +299,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       },
       { now: () => new Date(at) },
     );
-  const lastDigits = (phone: string) => phone.slice(-9);
+  const TEMPLATE_ID = `HX${'5'.repeat(32)}`;
 
   // Intent: "A revoked manager loses access at once" on every way the first notice can go. For each, a manager whose access
   // stands is sent exactly one message in all, to them and on the expected channel; one whose role is revoked on another
@@ -310,12 +313,14 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
         repair: Repair,
         sent: FakeProviders['messaging']['sent'],
         mail: FakeProviders['email']['sent'],
+        link: string,
       ) =>
         mail.length === 0 &&
         sent.length === 1 &&
         sent[0]!.channel === 'whatsapp' &&
-        sent[0]!.to.endsWith(lastDigits(repair.managerPhone)) &&
-        !sent[0]!.template,
+        sent[0]!.to === repair.managerPhone &&
+        !sent[0]!.template &&
+        JSON.stringify(sent[0]).includes(link),
     },
     {
       name: 'its approved template once the window has shut',
@@ -324,7 +329,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
         await as((scope) =>
           writeSetting(scope, {
             key: APPROVED_TEMPLATE_SETTING,
-            value: { [LANDLORD_FINISHED_TEMPLATE]: { approved: true, id: `HX${'5'.repeat(32)}` } },
+            value: { [LANDLORD_FINISHED_TEMPLATE]: { approved: true, id: TEMPLATE_ID } },
             by: BY,
           }),
         );
@@ -334,12 +339,14 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
         repair: Repair,
         sent: FakeProviders['messaging']['sent'],
         mail: FakeProviders['email']['sent'],
+        link: string,
       ) =>
         mail.length === 0 &&
         sent.length === 1 &&
         sent[0]!.channel === 'whatsapp' &&
-        sent[0]!.to.endsWith(lastDigits(repair.managerPhone)) &&
-        !!sent[0]!.template,
+        sent[0]!.to === repair.managerPhone &&
+        sent[0]!.template?.id === TEMPLATE_ID &&
+        Object.values(sent[0]!.template?.variables ?? {}).some((value) => value.includes(link)),
     },
     {
       name: 'a text to a number never proven on WhatsApp',
@@ -349,25 +356,28 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
         repair: Repair,
         sent: FakeProviders['messaging']['sent'],
         mail: FakeProviders['email']['sent'],
+        link: string,
       ) =>
         mail.length === 0 &&
         sent.length === 1 &&
         sent[0]!.channel === 'sms' &&
-        sent[0]!.to.endsWith(lastDigits(repair.managerPhone)),
+        sent[0]!.to === repair.managerPhone &&
+        JSON.stringify(sent[0]).includes(link),
     },
     {
       name: 'an email to a manager with no number',
       contact: 'email' as const,
       prepare: async () => {},
       expected: (
-        _repair: Repair,
+        repair: Repair,
         sent: FakeProviders['messaging']['sent'],
         mail: FakeProviders['email']['sent'],
+        link: string,
       ) =>
         sent.length === 0 &&
         mail.length === 1 &&
-        mail[0]!.to.includes(`manager`) &&
-        mail[0]!.to.endsWith('@example.invalid'),
+        mail[0]!.to === repair.managerEmail &&
+        JSON.stringify(mail[0]).includes(link),
     },
   ])('the first notice as $name', ({ contact, prepare, expected }) => {
     // The template's approval is the business's setting, so it is taken back for the cases that follow.
@@ -394,7 +404,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       await prepare(repair);
       const result = await sendOnce(repair);
       expect(result.outcome).toBe('sent');
-      expect(expected(repair, result.sent, result.mail)).toBe(true);
+      expect(expected(repair, result.sent, result.mail, await tokenOf(repair.jobId))).toBe(true);
     });
 
     it('goes nowhere once their access ended on another session before the send’s first read', async () => {
@@ -869,9 +879,21 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       await finished(repair);
       await heardOn(repair, '2026-12-18T09:00:00Z');
       providers.messaging.failNext('whatsapp', repair.managerPhone, 63024);
+      // What the provider was asked, in order: the refusal of this manager's WhatsApp must come before the text's lookup.
+      const asked: string[] = [];
+      const sendWhatsApp = providers.messaging.sendWhatsApp;
+      providers.messaging.sendWhatsApp = async (message) => {
+        try {
+          return await sendWhatsApp.call(providers.messaging, message);
+        } catch (error) {
+          if (message.to === repair.managerPhone) asked.push('whatsapp refused');
+          throw error;
+        }
+      };
       const messages = providers.messaging.sent.length;
       const mails = providers.email.sent.length;
-      providers.messaging.lineType = async () => {
+      providers.messaging.lineType = async (phone) => {
+        if (phone === repair.managerPhone) asked.push('line lookup');
         if (revoking)
           await as((scope) => revokeRole(scope, { partyId: repair.managerId, role: 'landlord', by: BY }));
         return 'mobile';
@@ -880,21 +902,25 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
         await sendLandlordFinishedNotice(pg.db, a, repair.jobId, options());
       } finally {
         providers.messaging.lineType = lookup;
+        providers.messaging.sendWhatsApp = sendWhatsApp;
       }
       return {
         repair,
+        asked,
         sent: providers.messaging.sent.slice(messages),
         mail: providers.email.sent.slice(mails),
       };
     };
 
     const control = await refusedThenText(false);
+    expect(control.asked).toEqual(['whatsapp refused', 'line lookup']);
     expect(control.sent).toHaveLength(1);
     expect(control.sent[0]).toMatchObject({ channel: 'sms' });
-    expect(control.sent[0]!.to.endsWith(control.repair.managerPhone.slice(-9))).toBe(true);
+    expect(control.sent[0]!.to).toBe(control.repair.managerPhone);
     expect(control.mail).toEqual([]);
 
     const revoked = await refusedThenText(true);
+    expect(revoked.asked).toEqual(['whatsapp refused', 'line lookup']);
     expect(revoked.sent).toEqual([]);
     expect(revoked.mail).toEqual([]);
     expect(await as((scope) => openRepair(scope, revoked.repair.jobId, BY))).toMatchObject({
