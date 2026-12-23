@@ -50,11 +50,29 @@
   margin-block-end: 4px;
 }
 
-/* The Headline band kit: one frame at a phone's width, one at a computer's. */
-.gl-band-pair {
-  display: grid;
-  gap: 24px;
-  justify-items: start;
+/* The Headline band kit: one locked, window-sized frame, a phone's width or a computer's. */
+.gl-band-controls {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.gl-band-controls button {
+  border: 1.5px solid var(--slate-400, #94a3b8);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 6px 16px;
+  cursor: pointer;
+}
+.gl-band-controls button[aria-pressed='true'] {
+  background: var(--slate-900, #0f172a);
+  border-color: var(--slate-900, #0f172a);
+  color: #fff;
+}
+.gl-band-phone,
+.gl-band-wide {
+  height: min(844px, calc(100dvh - 150px));
+  min-height: 520px;
 }
 .gl-band-phone {
   width: min(390px, 100%);

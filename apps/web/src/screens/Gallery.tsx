@@ -145,6 +145,8 @@ export function Gallery() {
     <div className="hs-stack hs-span">
       <PageTitle title="Components" about="The design system, on invented data." />
 
+      <BandGallery />
+
       <Section title="Staff look">
         <div className="gl-pair">
           <StaffSample theme="dark" />
@@ -155,8 +157,6 @@ export function Gallery() {
       <Section title="Customer look">
         <CustomerSample slot={slot} onSlot={setSlot} />
       </Section>
-
-      <BandGallery />
 
       <Cover title="Handy OS" tag="Below: every component as today’s screens draw it." />
 

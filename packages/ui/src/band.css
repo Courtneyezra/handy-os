@@ -8,6 +8,11 @@
   color: var(--slate-900);
   font-family: var(--font-sans);
   border-radius: 18px;
+  /* A locked window: the frame takes the height it is given and never scrolls. What does not fit is
+     cut, so a screen is composed to fit, not to be scrolled. */
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
@@ -19,6 +24,7 @@
 .bk-band {
   background: var(--slate-900);
   color: #fff;
+  flex: none;
   padding: 26px var(--bk-pad) 120px;
 }
 .bk-pill {
@@ -69,6 +75,10 @@
 .bk-canvas {
   position: relative;
   display: grid;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  align-content: start;
   gap: 14px;
   padding: 0 var(--bk-pad) 32px;
   margin-top: -96px;
@@ -284,7 +294,7 @@
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
 .bk-scroll {
-  overflow-x: auto;
+  overflow: hidden;
 }
 .bk-table {
   width: 100%;
@@ -458,6 +468,7 @@
 }
 .bk-tabs {
   position: relative;
+  flex: none;
   display: flex;
   justify-content: space-around;
   padding: 14px 0 18px;
@@ -487,7 +498,7 @@
     --bk-pad: 20px;
   }
   .bk-band {
-    padding-bottom: 84px;
+    padding: 18px var(--bk-pad) 66px;
   }
   .bk-headline {
     font-size: 34px;
@@ -496,8 +507,9 @@
     font-size: 14px;
   }
   .bk-canvas {
-    margin-top: -64px;
-    padding-bottom: 20px;
+    margin-top: -50px;
+    padding-bottom: 12px;
+    gap: 10px;
   }
   .bk-card {
     padding: 18px;
@@ -508,11 +520,18 @@
   }
   .bk-kv > div,
   .bk-obligation > div {
-    grid-template-columns: 1fr;
+    grid-template-columns: 84px 1fr;
+    gap: 10px;
+  }
+  .bk-obligation {
+    margin-top: 10px;
+    padding-top: 8px;
     gap: 2px;
   }
   .bk-btn {
-    flex: 1 1 100%;
+    height: 44px;
+    padding: 0 20px;
+    font-size: 15px;
   }
   .bk-bars li {
     grid-template-columns: 96px 1fr 24px;

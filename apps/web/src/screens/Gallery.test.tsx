@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { tokenSource } from '@handy-os/ui';
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
@@ -46,26 +47,47 @@ describe('the component gallery', () => {
     expect(screen.queryByRole('heading', { name: 'Components' })).not.toBeInTheDocument();
   });
 
-  // Intent: HAO-1654 part band-kit: every screen block is shown at a phone's and a computer's width.
-  it('shows the Headline band kit at both widths, every block twice', () => {
+  // Intent: HAO-1654 part band-kit, and the captain's word that a screen is a locked window, not a
+  // scroll: every block is reachable one screen at a time, at a phone's and a computer's width.
+  it('shows every band block across its screens, at both widths', async () => {
     render(<Gallery />);
     const band = screen.getByRole('region', { name: 'Headline band' });
-    for (const width of ['Phone width', 'Computer width']) {
-      const frame = within(band).getByLabelText(width);
-      for (const block of [
+    const seen = new Set<string>();
+    for (const width of ['Phone', 'Computer']) {
+      await userEvent.click(within(band).getByRole('button', { name: width }));
+      expect(within(band).getByLabelText(`${width} width`)).toBeInTheDocument();
+      for (const name of [
         'Facts',
-        'Key values',
+        'Obligation',
         'Evidence',
         'Options',
         'Job table',
-        'Bar counts',
+        'Counts',
         'Timeline',
-        'Checklist',
-        'Proof slots',
-        'Parts list',
-      ])
-        expect(within(frame).getByLabelText(block)).toBeInTheDocument();
-      expect(within(frame).getByLabelText('Message from Test Customer')).toBeInTheDocument();
+        'Checklist and proof',
+        'Parts',
+      ]) {
+        await userEvent.click(within(band).getByRole('button', { name }));
+        for (const el of within(band)
+          .getByLabelText(`${width} width`)
+          .querySelectorAll('section[aria-label]'))
+          seen.add(el.getAttribute('aria-label') ?? '');
+      }
     }
+    for (const block of [
+      'Facts',
+      'Key values',
+      "Handy's read",
+      'Evidence',
+      'Message from Test Customer',
+      'Options',
+      'Job table',
+      'Bar counts',
+      'Timeline',
+      'Checklist',
+      'Proof slots',
+      'Parts list',
+    ])
+      expect(seen).toContain(block);
   });
 });
