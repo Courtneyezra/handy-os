@@ -16,7 +16,13 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { isRepairJob, openCaseFileOf, placeAtHome, repairRecordOf } from '@handy-os/desk';
+import {
+  isRepairJob,
+  openCaseFileOf,
+  placeAtHome,
+  repairIntakeStartedAt,
+  repairRecordOf,
+} from '@handy-os/desk';
 import { loadJourneys, playJourney, type Beat, type JourneyDoor } from '@handy-os/evals';
 import { addHome, addLandlord, homesOf, verifiedRepairHomes } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
@@ -1475,4 +1481,18 @@ describe('the landlord journey', () => {
     expect(report.pending).toBeNull();
     expect(report.failures).toEqual([]);
   }, 120_000);
+});
+
+describe('the start of repairs being recorded at intake', () => {
+  // Intent: the captain's choice to hold only unclear first links of jobs from before intake recorded
+  // repairs: the start must be written by ordinary enquiries, not only by the routes that place a job.
+  it('is written by the first ordinary enquiry in a business and kept by the next', async () => {
+    const readStart = () => withBusiness(t.db, second, (scope) => repairIntakeStartedAt(scope));
+    expect(await readStart()).toBeNull();
+    await writesIn('+447700900691', 'Hello, can you fix a door?', lead([says('Let me look.')]), second);
+    const started = await readStart();
+    expect(started).toBeInstanceOf(Date);
+    await writesIn('+447700900692', 'And a fence panel?', lead([says('Let me look.')]), second);
+    expect((await readStart())?.toISOString()).toBe(started!.toISOString());
+  });
 });
