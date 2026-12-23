@@ -248,6 +248,88 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     });
   });
 
+  // Intent: "A revoked manager loses access at once" on every channel the first notice can take. Each channel is sent to
+  // once for a manager whose access stands, and not at all when it ended on another session before the send's first read.
+  describe.each([
+    {
+      channel: 'whatsapp' as const,
+      prepare: async (repair: Repair) => {
+        await receiveMessage(
+          pg.db,
+          a,
+          {
+            channel: 'whatsapp',
+            from: repair.managerPhone,
+            to: a.businessPhone,
+            body: 'Hello, I manage the flat.',
+            providerMessageId: `SM${randomUUID()}`,
+          },
+          { now: () => new Date('2026-12-18T09:00:00Z') },
+        );
+      },
+      sentTo: (repair: Repair) =>
+        providers.messaging.sent.filter(
+          (m) => m.channel === 'whatsapp' && m.to.endsWith(repair.managerPhone.slice(-9)),
+        ).length,
+    },
+    {
+      channel: 'sms' as const,
+      prepare: async () => {},
+      sentTo: (repair: Repair) =>
+        providers.messaging.sent.filter(
+          (m) => m.channel === 'sms' && m.to.endsWith(repair.managerPhone.slice(-9)),
+        ).length,
+    },
+    {
+      channel: 'email' as const,
+      prepare: async (repair: Repair) => {
+        await as((scope) =>
+          addIdentifier(scope, {
+            partyId: repair.managerId,
+            address: { kind: 'email', value: `manager${repair.managerId.slice(0, 8)}@example.invalid` },
+            source: 'test',
+            by: BY,
+          }),
+        );
+        // A manager known only by email: the notice has no number to text. The write runs outside the event path, as a
+        // fixture; the product has no way to remove a number.
+        await pg.admin(
+          `do $$ begin
+             set local session_replication_role = replica;
+             delete from party_identifiers where party_id = '${repair.managerId}' and kind = 'phone_e164';
+           end $$`,
+        );
+      },
+      sentTo: () => providers.email.sent.length,
+    },
+  ])('the first notice by $channel', ({ prepare, sentTo }) => {
+    it('goes once while the manager’s access stands and not at all once it ended before the send’s first read', async () => {
+      const kept = await aRepair();
+      await finished(kept);
+      await prepare(kept);
+      const keptBefore = sentTo(kept);
+      expect(await sendLandlordFinishedNotice(pg.db, a, kept.jobId, options())).toBe('sent');
+      expect(sentTo(kept) - keptBefore).toBe(1);
+
+      const gone = await aRepair();
+      await finished(gone);
+      await prepare(gone);
+      const goneBefore = sentTo(gone);
+      let calls = 0;
+      expect(
+        await sendLandlordFinishedNotice(pg.db, a, gone.jobId, {
+          ...options(),
+          assertCurrent: async () => {
+            calls += 1;
+            if (calls === 1)
+              await as((scope) => revokeRole(scope, { partyId: gone.managerId, role: 'landlord', by: BY }));
+          },
+        }),
+      ).toBe('not_due');
+      expect(sentTo(gone)).toBe(goneBefore);
+    });
+  });
+
   it('makes a revocation that starts at the last read wait for the send, so the send is not stale', async () => {
     const repair = await aRepair();
     await finished(repair);
@@ -583,7 +665,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       await released;
     });
     let receipt: Promise<unknown> | undefined;
-    let settled: PromiseSettledResult<unknown>[] = [];
+    let settled!: PromiseSettledResult<unknown>[];
     try {
       await Promise.race([holdingReady, holder]);
       receipt = deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
@@ -719,7 +801,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
     const hold = holdRepairRecord(repair.jobId);
     let signOff: Promise<unknown> | undefined;
     let receipt: Promise<unknown> | undefined;
-    let settled: PromiseSettledResult<unknown>[] = [];
+    let settled!: PromiseSettledResult<unknown>[];
     try {
       hold.start();
       const pid = await hold.held();
@@ -769,7 +851,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       return 'landline';
     };
     let receipt: Promise<unknown> | undefined;
-    let settled: PromiseSettledResult<unknown>[] = [];
+    let settled!: PromiseSettledResult<unknown>[];
     try {
       receipt = deliveryReported(pg.db, a, { deliveryId, status: 'failed', code: 63024 }, options());
       for (let i = 0; i < 100 && pid === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
