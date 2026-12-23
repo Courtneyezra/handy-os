@@ -14,7 +14,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openException, openRepair } from '@handy-os/desk';
+import { openException, openRepair, repairRecordOf } from '@handy-os/desk';
 import { addHome, addLandlord, addTenant, revokeRole } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { createQuoteLink } from '@handy-os/quoting';
@@ -136,11 +136,11 @@ async function finishedRepair(serial: number) {
       completedAt: now(),
     });
     await appendEvent(scope, {
-      type: 'job.completed',
+      type: 'job.handyman_signed_off',
       actor: BY,
       subjectId: completionId,
-      payload: { jobId, signOff: 'happy' },
-      idempotencyKey: `test:job.completed:${completionId}`,
+      payload: { jobId },
+      idempotencyKey: `job.handyman_signed_off:${jobId}`,
       jobId,
     });
     // As the handyman's sign-off leaves it: the job awaits the customer's, and the repair's record is open.
@@ -228,11 +228,9 @@ describe('the worker running a finished repair’s notice', () => {
         async (scope) => !!(await openException(scope, signOffHoldKey(repair.jobId))),
       ),
     ).toBe(true);
-    // The repair's record says the same: the notice is blocked and the sign-off is the desk's.
-    expect(
-      await withBusiness(t.db, business, (scope) =>
-        openRepair(scope, repair.jobId, systemActor('notification')),
-      ),
-    ).toMatchObject({ finishedNotice: 'blocked', signOffOwner: 'desk' });
+    expect(await withBusiness(t.db, business, (scope) => repairRecordOf(scope, repair.jobId))).toMatchObject({
+      finishedNotice: 'blocked',
+      signOffOwner: 'desk',
+    });
   });
 });
