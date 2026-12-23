@@ -1563,7 +1563,7 @@ describe('what a retained link may carry and what a record covers', () => {
     expect(sent).toMatchObject({ outcome: 'sent' });
     // The exact send the receipt below is bound to: the approved template to the manager, its link only in the button.
     const accepted = providers.messaging.sent.at(-1)!;
-    expect(accepted.channel).toBe('whatsapp');
+    if (accepted.channel !== 'whatsapp') throw new Error('the quote template went by ' + accepted.channel);
     expect(accepted.to).toBe(repair.managerPhone);
     expect(accepted.template?.id).toBe(`HX${'5'.repeat(32)}`);
     expect(accepted.template?.variables?.['3']).toBe(link.token);
