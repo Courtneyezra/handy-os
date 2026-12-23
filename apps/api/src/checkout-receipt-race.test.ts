@@ -2,12 +2,12 @@
  * The authenticated receipt of a saved-card charge whose answer was lost (`settleCheckout` with the
  * checkout it names), over a real PostgreSQL with two sessions: the same receipt told twice at once
  * binds its reference and settles the money once, however the checkout stands. The captain's choice:
- * match a late charge to its checkout. Each case gets a database of its own, so its job, quote version
- * and checkout are its own and a closure reaches nothing else. The receipt is already the provider
+ * match a late charge to its checkout. Each case has a job, quote version and checkout of its own, so a
+ * closure reaches nothing else. The receipt is already the provider
  * adapter's reading; webhook authentication and routing are not under test. Everyone is invented.
  */
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   realPostgres,
@@ -15,21 +15,27 @@ import {
   type RealPostgres,
   type SeededBusiness,
 } from '@handy-os/db/testing';
-import { and, eq } from 'drizzle-orm';
-import { closeCheckoutsOfVersion, loadCheckout, openCheckout, settleCheckout } from './checkout';
-import { accountBalance } from './ledger';
-import { newJob, REPAIR_LINES, TEST } from './test-support';
+import { and, eq, sql } from 'drizzle-orm';
+import {
+  accountBalance,
+  closeCheckoutsOfVersion,
+  loadCheckout,
+  openCheckout,
+  settleCheckout,
+} from '@handy-os/money';
+import { newJob, REPAIR_LINES, TEST } from '@handy-os/money/testing';
+import { draftTestQuote } from '@handy-os/quoting/testing';
 
 const NOW = new Date('2026-10-12T10:00:00Z');
 const LATER = new Date(NOW.getTime() + 10 * 60_000);
 let pg: RealPostgres;
 let first: SeededBusiness;
 
-beforeEach(async () => {
+beforeAll(async () => {
   pg = await realPostgres('checkout_receipt_race');
   first = (await seedTestBusinesses(pg.db)).first;
 }, 300_000);
-afterEach(async () => {
+afterAll(async () => {
   if (pg) await pg.close();
 });
 
@@ -39,6 +45,10 @@ const as = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(pg.db
 async function checkoutWithoutReference(closeAt: Date | null) {
   return as(async (scope) => {
     const jobId = await newJob(scope, first);
+    // The quote this checkout accepts belongs to this job, so closing it reaches this checkout alone.
+    const { versionId } = await draftTestQuote(scope, jobId, [
+      { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+    ]);
     const bookingId = randomUUID();
     const day = '2026-10-19';
     const holdExpiresAt = new Date(NOW.getTime() + 20 * 60_000);
@@ -76,7 +86,7 @@ async function checkoutWithoutReference(closeAt: Date | null) {
       {
         jobId,
         bookingId,
-        quoteVersionId: first.quoteVersionId,
+        quoteVersionId: versionId,
         expiresAt: new Date('2026-10-14T10:00:00Z'),
         lines: REPAIR_LINES,
         paymentOption: 'deposit_then_balance',
@@ -84,8 +94,7 @@ async function checkoutWithoutReference(closeAt: Date | null) {
       },
       NOW,
     );
-    if (closeAt)
-      await closeCheckoutsOfVersion(scope, { quoteVersionId: first.quoteVersionId, by: TEST }, closeAt);
+    if (closeAt) await closeCheckoutsOfVersion(scope, { quoteVersionId: versionId, by: TEST }, closeAt);
     return { jobId, checkoutId: checkout.id };
   });
 }
@@ -126,36 +135,47 @@ const balance = (jobId: string, account: 'provider_clearing' | 'unallocated_rece
   as((scope) => accountBalance(scope, account, { jobId }));
 
 /**
- * Tells the receipt on two sessions that must meet at the binding: the first holds the job and checkout
- * locks it took until the second is waiting on a lock in the database, so a run in which the second never
- * waited fails here instead of passing as two serial calls.
+ * Tells the receipt on two sessions that must meet at the binding: the first holds the job lock and the
+ * checkout lock it took until the database shows the second waiting on the first's transaction at the job
+ * lock, the binding's first read, so a run in which the second waits elsewhere, or never, fails here instead
+ * of passing as two serial calls. Both sessions are always released and drained, whatever the observation finds.
  */
 async function toldTwiceAtOnce(receipt: ReturnType<typeof receiptFor>) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
+  let firstPid: number | undefined;
   let held!: () => void;
   const holding = new Promise<void>((resolve) => (held = resolve));
   const firstSession = as(async (scope) => {
+    const [backend] = (await scope.tx.execute(sql`select pg_backend_pid() as pid`)).rows as Array<{
+      pid: number;
+    }>;
+    firstPid = backend?.pid;
     const settled = await settleCheckout(scope, receipt);
     held();
     await gate;
     return settled;
   });
   firstSession.catch(held);
-  await holding;
-  const secondSession = as((scope) => settleCheckout(scope, receipt));
-  let waiting = 0;
-  for (let attempt = 0; attempt < 200 && waiting === 0; attempt++) {
-    const [row] = await pg.admin<{ waiting: string }>(
-      `select count(*)::text as waiting from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock'`,
-    );
-    waiting = Number(row?.waiting ?? 0);
-    if (waiting === 0) await new Promise((resolve) => setTimeout(resolve, 50));
+  const sessions = [firstSession];
+  let secondWaitedAtBinding = false;
+  try {
+    await holding;
+    sessions.push(as((scope) => settleCheckout(scope, receipt)));
+    for (let attempt = 0; attempt < 200 && !secondWaitedAtBinding && firstPid !== undefined; attempt++) {
+      const waiting = await pg.admin(
+        `select 1 from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+            and $1 = any(pg_blocking_pids(pid)) and query like '%from "jobs"%for no key update%'`,
+        [firstPid],
+      );
+      secondWaitedAtBinding = waiting.length > 0;
+      if (!secondWaitedAtBinding) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  } finally {
+    release();
   }
-  release();
-  const told = await Promise.allSettled([firstSession, secondSession]);
-  return { told, secondWaited: waiting > 0 };
+  return { told: await Promise.allSettled(sessions), secondWaitedAtBinding };
 }
 
 const cases = [
@@ -182,9 +202,9 @@ describe('one receipt told twice at once, on two sessions', () => {
     const { jobId, checkoutId } = await checkoutWithoutReference(closeAt);
     const receipt = receiptFor(checkoutId, receivedAt);
 
-    const { told, secondWaited } = await toldTwiceAtOnce(receipt);
+    const { told, secondWaitedAtBinding } = await toldTwiceAtOnce(receipt);
 
-    expect(secondWaited).toBe(true);
+    expect(secondWaitedAtBinding).toBe(true);
     expect(told.map((settled) => settled.status)).toEqual(['fulfilled', 'fulfilled']);
     const results = told.map((settled) => (settled.status === 'fulfilled' ? settled.value : null));
     expect(results.map((result) => result?.outcome)).toEqual([outcome, outcome]);
@@ -194,14 +214,15 @@ describe('one receipt told twice at once, on two sessions', () => {
     expect(checkout?.providerReference).toBe(receipt.providerReference);
     expect(await balance(jobId, 'provider_clearing')).toBe(4_100);
     if (outcome === 'paid') {
-      expect(checkout).toMatchObject({ status: 'paid', unallocatedEntryId: null });
+      expect(checkout).toMatchObject({ status: 'paid', unallocatedEntryId: null, closedAt: null });
       expect(checkout?.invoiceId).toEqual(expect.any(String));
       expect(await invoicesOf(jobId)).toHaveLength(1);
       expect(await paymentsOf(jobId)).toHaveLength(1);
       expect(await balance(jobId, 'unallocated_receipts')).toBe(0);
       expect(await balance(jobId, 'sales')).toBeGreaterThan(0);
     } else {
-      expect(checkout?.status).not.toBe('paid');
+      // The closure is not undone: the checkout keeps the status and closing time it had.
+      expect(checkout).toMatchObject({ status: 'superseded', closedAt: closeAt });
       expect(checkout?.unallocatedEntryId).toEqual(expect.any(String));
       expect(await invoicesOf(jobId)).toHaveLength(0);
       expect(await paymentsOf(jobId)).toHaveLength(0);
