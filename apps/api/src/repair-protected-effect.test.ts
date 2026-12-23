@@ -109,7 +109,7 @@ afterAll(async () => {
 });
 
 /** A tenant's repair at their landlord's home, priced, with the landlord's link to it. */
-async function aPricedRepair(n: number) {
+async function aPricedRepair(n: number, day = DAY) {
   const landlordPhone = `+4477009009${n}`;
   const tenantPhone = `+4477009009${n + 1}`;
   const home = await scoped(async (scope) => {
@@ -176,7 +176,7 @@ async function aPricedRepair(n: number) {
       jobId,
     });
     expect(await handRepairToLandlord(scope, { jobId, by: BY })).toBe(true);
-    await recordTenantDays(scope, { jobId, days: [{ day: DAY, slot: 'am' }], by: BY });
+    await recordTenantDays(scope, { jobId, days: [{ day, slot: 'am' }], by: BY });
   });
   const drafted = await draftAgentQuote(
     pg.db,
@@ -217,7 +217,7 @@ async function aPricedRepair(n: number) {
     }),
   );
   const { token } = await scoped((scope) => createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY }));
-  return { jobId, token, landlordPartyId: home.landlordPartyId };
+  return { jobId, token, landlordPartyId: home.landlordPartyId, day };
 }
 
 const bookInstant = (token: string) =>
@@ -377,12 +377,12 @@ const routeOf = (route: keyof typeof QUOTE_PAGE_ROUTES, token: string) =>
   `${API}${QUOTE_PAGE_ROUTES[route].replace(':token', token)}`;
 
 /** A repair the manager has booked with a deposit, whose handyman is on site and has found extra work. */
-async function aRepairWithExtraWork(n: number) {
-  const repair = await aPricedRepair(n);
+async function aRepairWithExtraWork(n: number, day: string) {
+  const repair = await aPricedRepair(n, day);
   const started = await app.request(routeOf('bookInstant', repair.token), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ day: DAY, slot: 'am', paymentOption: 'deposit_then_balance' }),
+    body: JSON.stringify({ day, slot: 'am', paymentOption: 'deposit_then_balance' }),
   });
   expect(started.status).toBe(200);
   const reference = ((await started.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
@@ -417,10 +417,13 @@ const acceptExtra = (token: string, extraWorkId: string) =>
     body: JSON.stringify({ extraWorkId }),
   });
 
-/** What the agreed price and the payer's balance stand at: the invoice's total, what is paid, and the proposal. */
+/**
+ * What the agreed price and the payer's balance stand at: which invoice, whose it is, its total, what is paid and what
+ * remains due, and the proposal's status.
+ */
 async function standing(jobId: string, extraWorkId: string) {
-  const [invoice] = await pg.admin<{ total: number; paid: number }>(
-    `select i.total_gross_pence::int as total,
+  const [invoice] = await pg.admin<{ id: string; payer: string; total: number; paid: number }>(
+    `select i.id, i.customer_party_id as payer, i.total_gross_pence::int as total,
             coalesce((select sum(p.amount_pence) from payments p
                        where p.business_id = i.business_id and p.invoice_id = i.id), 0)::int as paid
        from invoices i where i.job_id = $1 and i.status <> 'void'`,
@@ -429,17 +432,47 @@ async function standing(jobId: string, extraWorkId: string) {
   const [extra] = await pg.admin<{ status: string }>('select status from extra_work where id = $1', [
     extraWorkId,
   ]);
-  return { total: invoice?.total, paid: invoice?.paid, status: extra?.status };
+  return {
+    invoiceId: invoice?.id,
+    payer: invoice?.payer,
+    total: invoice?.total,
+    paid: invoice?.paid,
+    due: invoice ? invoice.total - invoice.paid : undefined,
+    status: extra?.status,
+  };
+}
+
+/** The total the offered extra work would bring the invoice to: its quote version's, not the invoice's today. */
+async function offeredTotal(extraWorkId: string) {
+  const [row] = await pg.admin<{ total: number }>(
+    `select v.total_pence::int as total from quote_versions v
+       join extra_work e on e.business_id = v.business_id and e.quote_version_id = v.id where e.id = $1`,
+    [extraWorkId],
+  );
+  return row!.total;
+}
+
+/**
+ * A repair whose fixture can tell an accepted extra from a refused one: the payer is the manager, a deposit has been
+ * paid, the extra work is still only proposed, and the offered total differs from the invoice's.
+ */
+async function aProposedExtra(n: number, day: string) {
+  const repair = await aRepairWithExtraWork(n, day);
+  const before = await standing(repair.jobId, repair.extraWorkId);
+  const offered = await offeredTotal(repair.extraWorkId);
+  expect(before.status).toBe('proposed');
+  expect(before.payer).toBe(repair.landlordPartyId);
+  expect(before.paid).toBeGreaterThan(0);
+  expect(offered).not.toBe(before.total);
+  return { repair, before, offered };
 }
 
 describe('a manager answering extra work as their access ends', () => {
   // Intent: "A revoked manager loses access at once" and HAO-1260's money: a revocation that has committed first leaves the
-  // extra work unanswered, the invoice and what the payer has paid exactly as they were; nothing is priced or charged.
+  // extra work unanswered, the invoice, its payer and what the payer has paid exactly as they were; nothing is priced
+  // or charged. This case ends at the route's own early check.
   it('leaves the agreed price and the payer’s balance as they were when the revocation commits first', async () => {
-    const repair = await aRepairWithExtraWork(35);
-    const before = await standing(repair.jobId, repair.extraWorkId);
-    expect(before.status).toBe('proposed');
-    expect(before.paid).toBeGreaterThan(0);
+    const { repair, before } = await aProposedExtra(35, '2026-12-09');
 
     await scoped((scope) => revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }));
     const answer = await acceptExtra(repair.token, repair.extraWorkId);
@@ -448,17 +481,55 @@ describe('a manager answering extra work as their access ends', () => {
     expect(await standing(repair.jobId, repair.extraWorkId)).toEqual(before);
   });
 
+  // Intent: the same words where the route's early read has already passed: the revocation commits after that read
+  // and before the accepting transaction, which must read the right again and write nothing. The revocation is staged
+  // just after the transaction that reads the link's standing commits.
+  it('writes nothing when the revocation commits after the route’s early read and before the accept', async () => {
+    const { repair, before } = await aProposedExtra(36, '2026-12-11');
+    let armed = true;
+    let stagedRevocation: { revoked: boolean } | undefined;
+    const staged = new Proxy(pg.db, {
+      get(target, key) {
+        if (key === 'transaction')
+          return async (...args: Parameters<typeof pg.db.transaction>) => {
+            const result = await target.transaction(...args);
+            if (
+              armed &&
+              result &&
+              typeof result === 'object' &&
+              'customerPartyId' in result &&
+              'jobId' in result
+            ) {
+              armed = false;
+              stagedRevocation = await scoped((scope) =>
+                revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }),
+              );
+            }
+            return result;
+          };
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as typeof pg.db;
+
+    const answer = await appOver(staged).request(routeOf('acceptExtraWork', repair.token), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ extraWorkId: repair.extraWorkId }),
+    });
+
+    expect(armed).toBe(false);
+    // The staged call took a live role away, so the refusal below is a revocation's, found by the write's own read.
+    expect(stagedRevocation).toEqual({ revoked: true });
+    expect(answer.status).toBe(404);
+    expect(await standing(repair.jobId, repair.extraWorkId)).toEqual(before);
+  });
+
   // The answer reads the manager's right and writes in one transaction, so a revocation that starts while that transaction
   // is open waits for it, and the accepted extra work stands at the price it was offered at. A separate session holds the
   // extra work's row so the answer is observed blocked after it has read the right.
   it('accepts at the offered price, and a revocation that starts meanwhile waits and changes nothing about it', async () => {
-    const repair = await aRepairWithExtraWork(37);
-    const before = await standing(repair.jobId, repair.extraWorkId);
-    const offered = await pg.admin<{ total: number }>(
-      `select v.total_pence::int as total from quote_versions v
-         join extra_work e on e.business_id = v.business_id and e.quote_version_id = v.id where e.id = $1`,
-      [repair.extraWorkId],
-    );
+    const { repair, before, offered } = await aProposedExtra(37, '2026-12-10');
 
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -511,7 +582,7 @@ describe('a manager answering extra work as their access ends', () => {
               o === 'still running'
                 ? o
                 : (o as { status: string; value?: Response }).status === 'fulfilled'
-                  ? { status: (o as { value: Response }).value.status, body: undefined }
+                  ? { status: (o as { value: Response }).value.status }
                   : String((o as { reason?: unknown }).reason),
             ),
           )}`,
@@ -542,8 +613,12 @@ describe('a manager answering extra work as their access ends', () => {
     const after = await standing(repair.jobId, repair.extraWorkId);
     expect(after.status).toBe('accepted');
     // The extra work is added at the price the manager was offered, and what the payer has paid is untouched.
-    expect(after.total).toBe(offered[0]!.total);
+    expect(after.invoiceId).toBe(before.invoiceId);
+    expect(after.payer).toBe(before.payer);
+    expect(after.total).toBe(offered);
     expect(after.paid).toBe(before.paid);
+    // Only the valid acceptance moves what remains due: by exactly the difference between the offered and the old total.
+    expect(after.due).toBe(offered - before.paid!);
     // The link they kept answers nothing more.
     expect((await acceptExtra(repair.token, repair.extraWorkId)).status).toBe(404);
   });
