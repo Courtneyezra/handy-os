@@ -228,10 +228,6 @@ describe('the landlord’s price reminders', () => {
     const NEXT_MORNING = new Date('2026-12-11T09:00:00Z');
     expect(earlier.run_at).toEqual(NEXT_MORNING);
     expect(replacement.run_at).toEqual(NEXT_MORNING);
-    expect([earlier.payload, replacement.payload].map((payload) => payload.step)).toEqual([
-      'next_morning',
-      'next_morning',
-    ]);
     expect(earlier.payload.sentAt).toBe(repair.first.at.toISOString());
     expect(replacement.payload.sentAt).toBe(repair.second.at.toISOString());
     const before = providers.messaging.sent.length;
@@ -250,10 +246,22 @@ describe('the landlord’s price reminders', () => {
         { gate: { providers, now: () => NEXT_MORNING }, publicSiteOrigin: 'https://app.example.invalid' },
       );
 
+    const remindedOf = () =>
+      t.admin<{ payload: { jobId: string; quoteVersionId: string; step: string } }>(
+        `select payload from events where business_id = $1 and type = 'quote.landlord_reminded'
+           and payload->>'jobId' = $2`,
+        [business.businessId, repair.jobId],
+      );
+
     expect(await replay(earlier.payload)).toBe('not_due');
     expect(providers.messaging.sent.length).toBe(before);
+    expect(await remindedOf()).toEqual([]);
     expect(await replay(replacement.payload)).toBe('sent');
     expect(providers.messaging.sent.length).toBe(before + 1);
+    // The service recorded the reminder it executed: one, for this version, as the next-morning step.
+    expect((await remindedOf()).map((event) => event.payload)).toEqual([
+      { jobId: repair.jobId, quoteVersionId: repair.versionId, step: 'next_morning' },
+    ]);
   });
 
   // Intent: the captain's choice that a reminder carries the credential of the send it was timed from:
@@ -327,9 +335,11 @@ describe('the landlord’s price reminders', () => {
 });
 
 describe('the Lead agent’s view of a landlord’s waiting repairs', () => {
-  // Intent: the captain's choice that a reply is not a hold on the price. The landlord writes again after
-  // the replacement price went; Lead's enrichment forwards the turns the reply being written answers, so
-  // a sent replacement still counts as chased and a rotated link not yet sent does not, and without the turns neither does.
+  // Intent: the captain's choice that a reply is not a hold on the price, and that a chase is read from
+  // the link as it stands. The landlord writes again after the first send; Lead's enrichment forwards the
+  // turns the reply being written answers. With the replacement sent, the repair counts as chased; with
+  // the link rotated and the replacement not yet sent, the retired send counts for nothing, so it does
+  // not; and without the forwarded turns neither is chased.
   it.each([
     { name: 'the replacement send', replacementSent: true, chasedWhenAnswering: true },
     { name: 'a rotated link not yet sent', replacementSent: false, chasedWhenAnswering: false },
