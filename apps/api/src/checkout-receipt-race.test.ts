@@ -149,27 +149,34 @@ async function toldTwiceAtOnce(receipt: ReturnType<typeof receiptFor>) {
   const holding = new Promise<void>((resolve) => (held = resolve));
   const settledAlone = <T>(session: Promise<T>) =>
     Promise.allSettled([session]).then(([outcome]) => outcome!);
+  let ready = false;
+  // The signal follows the session's own outcome as well as its ready point, so a rejection before the
+  // callback is entered (transaction or scope setup) wakes the wait below instead of leaving it pending.
   const first = settledAlone(
     as(async (scope) => {
-      try {
-        const [backend] = (await scope.tx.execute(sql`select pg_backend_pid() as pid`)).rows as Array<{
-          pid: number;
-        }>;
-        firstPid = backend?.pid;
-        const settled = await settleCheckout(scope, receipt);
-        held();
-        await gate;
-        return settled;
-      } finally {
-        held();
-      }
+      const [backend] = (await scope.tx.execute(sql`select pg_backend_pid() as pid`)).rows as Array<{
+        pid: number;
+      }>;
+      firstPid = backend?.pid;
+      const settled = await settleCheckout(scope, receipt);
+      ready = true;
+      held();
+      await gate;
+      return settled;
     }),
-  );
+  ).then((outcome) => {
+    held();
+    return outcome;
+  });
   let second: ReturnType<typeof settledAlone<Awaited<ReturnType<typeof settleCheckout>>>> | undefined;
   let secondWaitedAtBinding = false;
   let observation: unknown;
   try {
     await holding;
+    if (!ready)
+      throw (
+        ((await first) as PromiseRejectedResult).reason ?? new Error('the first session ended before binding')
+      );
     second = settledAlone(as((scope) => settleCheckout(scope, receipt)));
     for (let attempt = 0; attempt < 200 && !secondWaitedAtBinding && firstPid !== undefined; attempt++) {
       const waiting = await pg.admin(
