@@ -1,11 +1,13 @@
 /**
  * The authenticated receipt of a saved-card charge whose answer was lost (`settleCheckout` with the
  * checkout it names), over a real PostgreSQL with two sessions: the same receipt told twice at once
- * binds its reference and books the money once, however the checkout stands. The captain's choice:
- * match a late charge to its checkout. Everyone is invented.
+ * binds its reference and settles the money once, however the checkout stands. The captain's choice:
+ * match a late charge to its checkout. Each case gets a database of its own, so its job, quote version
+ * and checkout are its own and a closure reaches nothing else. The receipt is already the provider
+ * adapter's reading; webhook authentication and routing are not under test. Everyone is invented.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   realPostgres,
@@ -19,21 +21,22 @@ import { accountBalance } from './ledger';
 import { newJob, REPAIR_LINES, TEST } from './test-support';
 
 const NOW = new Date('2026-10-12T10:00:00Z');
+const LATER = new Date(NOW.getTime() + 10 * 60_000);
 let pg: RealPostgres;
 let first: SeededBusiness;
 
-beforeAll(async () => {
+beforeEach(async () => {
   pg = await realPostgres('checkout_receipt_race');
   first = (await seedTestBusinesses(pg.db)).first;
 }, 300_000);
-afterAll(async () => {
+afterEach(async () => {
   if (pg) await pg.close();
 });
 
 const as = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(pg.db, first, work);
 
 /** A checkout that never took a provider reference, as one whose charge answer was lost leaves it. */
-async function checkoutWithoutReference(close: boolean) {
+async function checkoutWithoutReference(closeAt: Date | null) {
   return as(async (scope) => {
     const jobId = await newJob(scope, first);
     const bookingId = randomUUID();
@@ -81,18 +84,19 @@ async function checkoutWithoutReference(close: boolean) {
       },
       NOW,
     );
-    if (close) await closeCheckoutsOfVersion(scope, { quoteVersionId: first.quoteVersionId, by: TEST }, NOW);
+    if (closeAt)
+      await closeCheckoutsOfVersion(scope, { quoteVersionId: first.quoteVersionId, by: TEST }, closeAt);
     return { jobId, checkoutId: checkout.id };
   });
 }
 
-const receiptFor = (checkoutId: string) => ({
+const receiptFor = (checkoutId: string, receivedAt: Date) => ({
   provider: 'fake',
   providerReference: `lost_answer_${randomUUID()}`,
   checkoutId,
   amountPence: 4_100,
   by: TEST,
-  receivedAt: NOW,
+  receivedAt,
 });
 
 const paymentsOf = (jobId: string) =>
@@ -110,35 +114,99 @@ const paymentsOf = (jobId: string) =>
       .where(and(eq(schema.payments.businessId, scope.businessId), eq(schema.invoices.jobId, jobId))),
   );
 
+const invoicesOf = (jobId: string) =>
+  as((scope) =>
+    scope.tx
+      .select({ id: schema.invoices.id })
+      .from(schema.invoices)
+      .where(and(eq(schema.invoices.businessId, scope.businessId), eq(schema.invoices.jobId, jobId))),
+  );
+
+const balance = (jobId: string, account: 'provider_clearing' | 'unallocated_receipts' | 'sales') =>
+  as((scope) => accountBalance(scope, account, { jobId }));
+
+/**
+ * Tells the receipt on two sessions that must meet at the binding: the first holds the job and checkout
+ * locks it took until the second is waiting on a lock in the database, so a run in which the second never
+ * waited fails here instead of passing as two serial calls.
+ */
+async function toldTwiceAtOnce(receipt: ReturnType<typeof receiptFor>) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let held!: () => void;
+  const holding = new Promise<void>((resolve) => (held = resolve));
+  const firstSession = as(async (scope) => {
+    const settled = await settleCheckout(scope, receipt);
+    held();
+    await gate;
+    return settled;
+  });
+  firstSession.catch(held);
+  await holding;
+  const secondSession = as((scope) => settleCheckout(scope, receipt));
+  let waiting = 0;
+  for (let attempt = 0; attempt < 200 && waiting === 0; attempt++) {
+    const [row] = await pg.admin<{ waiting: string }>(
+      `select count(*)::text as waiting from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'`,
+    );
+    waiting = Number(row?.waiting ?? 0);
+    if (waiting === 0) await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  release();
+  const told = await Promise.allSettled([firstSession, secondSession]);
+  return { told, secondWaited: waiting > 0 };
+}
+
+const cases = [
+  { name: 'an open checkout', closeAt: null, receivedAt: NOW, outcome: 'paid' as const },
+  {
+    name: 'a checkout that closed after the money arrived',
+    closeAt: LATER,
+    receivedAt: NOW,
+    outcome: 'paid' as const,
+  },
+  {
+    name: 'a checkout that closed before the money arrived',
+    closeAt: NOW,
+    receivedAt: LATER,
+    outcome: 'unallocated' as const,
+  },
+];
+
 describe('one receipt told twice at once, on two sessions', () => {
   // Intent: the captain's choice to match a late charge to its checkout. The same authenticated receipt
-  // arriving on two sessions binds the reference once and books the money once, however the checkout stands.
-  it.each([
-    ['an open checkout', false],
-    ['a checkout that has closed since', true],
-  ])('books the money once for %s', async (_name, closed) => {
-    const { jobId, checkoutId } = await checkoutWithoutReference(closed);
-    const receipt = receiptFor(checkoutId);
+  // arriving on two sessions binds the reference once and settles the money once: paid to an invoice
+  // when it arrived while the checkout stood, held unallocated when it arrived after the checkout closed.
+  it.each(cases)('settles once for $name', async ({ closeAt, receivedAt, outcome }) => {
+    const { jobId, checkoutId } = await checkoutWithoutReference(closeAt);
+    const receipt = receiptFor(checkoutId, receivedAt);
 
-    const told = await Promise.allSettled([
-      as((scope) => settleCheckout(scope, receipt)),
-      as((scope) => settleCheckout(scope, receipt)),
-    ]);
+    const { told, secondWaited } = await toldTwiceAtOnce(receipt);
 
-    expect(told.map((outcome) => outcome.status)).toEqual(['fulfilled', 'fulfilled']);
-    const results = told.map((outcome) => (outcome.status === 'fulfilled' ? outcome.value : null));
+    expect(secondWaited).toBe(true);
+    expect(told.map((settled) => settled.status)).toEqual(['fulfilled', 'fulfilled']);
+    const results = told.map((settled) => (settled.status === 'fulfilled' ? settled.value : null));
+    expect(results.map((result) => result?.outcome)).toEqual([outcome, outcome]);
     expect(results.every((result) => result?.checkoutId === checkoutId)).toBe(true);
     expect(results.filter((result) => result?.recorded).length).toBe(1);
-    expect(await as((scope) => accountBalance(scope, 'provider_clearing', { jobId }))).toBe(4_100);
-    expect(await as(async (scope) => (await loadCheckout(scope, checkoutId))?.providerReference)).toBe(
-      receipt.providerReference,
-    );
-    // Booked to an invoice or held unallocated, the 4,100 pence is in the books exactly once.
-    expect(
-      (await as((scope) => accountBalance(scope, 'sales', { jobId }))) +
-        (await as((scope) => accountBalance(scope, 'vat_control', { jobId }))) +
-        (await as((scope) => accountBalance(scope, 'unallocated_receipts', { jobId }))),
-    ).toBe(4_100);
-    expect((await paymentsOf(jobId)).length).toBeLessThanOrEqual(1);
+    const checkout = await as((scope) => loadCheckout(scope, checkoutId));
+    expect(checkout?.providerReference).toBe(receipt.providerReference);
+    expect(await balance(jobId, 'provider_clearing')).toBe(4_100);
+    if (outcome === 'paid') {
+      expect(checkout).toMatchObject({ status: 'paid', unallocatedEntryId: null });
+      expect(checkout?.invoiceId).toEqual(expect.any(String));
+      expect(await invoicesOf(jobId)).toHaveLength(1);
+      expect(await paymentsOf(jobId)).toHaveLength(1);
+      expect(await balance(jobId, 'unallocated_receipts')).toBe(0);
+      expect(await balance(jobId, 'sales')).toBeGreaterThan(0);
+    } else {
+      expect(checkout?.status).not.toBe('paid');
+      expect(checkout?.unallocatedEntryId).toEqual(expect.any(String));
+      expect(await invoicesOf(jobId)).toHaveLength(0);
+      expect(await paymentsOf(jobId)).toHaveLength(0);
+      expect(await balance(jobId, 'unallocated_receipts')).toBe(4_100);
+      expect(await balance(jobId, 'sales')).toBe(0);
+    }
   });
 });
