@@ -1561,19 +1561,32 @@ describe('what a retained link may carry and what a record covers', () => {
       { providers, now: () => new Date('2026-12-18T10:00:00Z') },
     );
     expect(sent).toMatchObject({ outcome: 'sent' });
-    expect(providers.messaging.sent.at(-1)?.body).not.toContain(link.token);
+    // The exact send the receipt below is bound to: the approved template to the manager, its link only in the button.
+    const accepted = providers.messaging.sent.at(-1)!;
+    expect(accepted.channel).toBe('whatsapp');
+    expect(accepted.to).toBe(repair.managerPhone);
+    expect(accepted.template?.id).toBe(`HX${'5'.repeat(32)}`);
+    expect(accepted.template?.variables?.['3']).toBe(link.token);
+    expect(accepted.body).not.toContain(link.token);
     const [turn] = await t.admin<{ id: string }>(
-      'select delivery_id as id from turns where business_id = $1 and job_id = $2 and delivery_id is not null',
-      [a.businessId, repair.jobId],
+      'select delivery_id as id from turns where business_id = $1 and job_id = $2 and template_id = $3 and delivery_id is not null',
+      [a.businessId, repair.jobId, `HX${'5'.repeat(32)}`],
     );
     const before = providers.messaging.sent.length;
     const mails = providers.email.sent.length;
-    await deliveryReported(
+    const reported = await deliveryReported(
       t.db,
       a,
       { deliveryId: turn!.id, status: 'failed', code: 63024 },
       { providers, now: () => new Date('2026-12-18T10:00:00Z') },
     );
+    // The receipt was heard and the failure recorded, not ignored: an unknown receipt would also send nothing.
+    expect(reported).toMatchObject({ outcome: 'failed', whatsappFailure: 'not_on_whatsapp' });
+    const [turnNow] = await t.admin<{ status: string }>(
+      'select status from turns where business_id = $1 and job_id = $2 and delivery_id = $3',
+      [a.businessId, repair.jobId, turn!.id],
+    );
+    expect(turnNow!.status).toBe('failed');
     expect(providers.messaging.sent.length).toBe(before);
     expect(providers.email.sent.length).toBe(mails);
   });

@@ -1920,7 +1920,7 @@ describe('a repair whose manager has lost access', () => {
   });
 
   // Intent: each role sees its own facts read now: the day the landlord booked on the page is the day the manager's
-  // and the tenant's views of the repair show, and neither shows money.
+  // and the tenant's views of the repair show; the tenant's view carries no money, the manager's may.
   it('shows the manager and the tenant the day the landlord booked on the page', async () => {
     const repair = await another(19, '2026-12-22');
     expect(
