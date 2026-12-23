@@ -54,6 +54,26 @@ let app: ReturnType<typeof createApp>;
 
 const scoped = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(pg.db, business, work);
 
+/** The quote page's app over `db`, with the fake provider and fake transports. */
+const appOver = (db: RealPostgres['db']) =>
+  createApp({
+    auth: {
+      db,
+      provider: createStubAuthProvider({}),
+      clerkWebhookSigningSecret: null,
+      now: () => new Date(),
+    },
+    photos: memoryObjectStore(),
+    notices: { providers, now: () => new Date() },
+    quotePage: {
+      payments,
+      documents: createFakeDocumentStore(),
+      paymentWebhookSecretFor: () => 'whsec_protected_effect_test_only',
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+    },
+  } as Parameters<typeof createApp>[0]);
+
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
@@ -78,23 +98,7 @@ beforeAll(async () => {
       by: BY,
     });
   });
-  app = createApp({
-    auth: {
-      db: pg.db,
-      provider: createStubAuthProvider({}),
-      clerkWebhookSigningSecret: null,
-      now: () => new Date(),
-    },
-    photos: memoryObjectStore(),
-    notices: { providers, now: () => new Date() },
-    quotePage: {
-      payments,
-      documents: createFakeDocumentStore(),
-      paymentWebhookSecretFor: () => 'whsec_protected_effect_test_only',
-      publicBaseUrl: `${API}/`,
-      webBaseUrl: WEB,
-    },
-  } as Parameters<typeof createApp>[0]);
+  app = appOver(pg.db);
 }, 300_000);
 afterAll(async () => {
   if (pg) await pg.close();
@@ -250,41 +254,108 @@ async function revocationWaitingOnALock(): Promise<boolean> {
   return false;
 }
 
-describe('a revocation reaching a repair while the payment provider is being asked', () => {
-  // Intent: "A revoked manager loses access at once". The right the route read is held for the provider call,
-  // so a revocation that starts during it commits only after the call, and the link then opens nothing.
-  it('waits for the provider call the manager’s link started, then stops everything after it', async () => {
+const settledAlone = <T>(work: Promise<T>) => Promise.allSettled([work]).then(([outcome]) => outcome!);
+
+describe('a revocation reaching a repair around the payment provider call', () => {
+  // Intent: "A revoked manager loses access at once". Order checked here: the provider call starts while the
+  // manager still holds the role, and the revocation begins during it. The route holds the right it read for
+  // the call, so the revocation waits for the call and commits after it. The first booking's own answer is
+  // not asserted, because it depends on whether the route's final authority read runs before or after that
+  // commit; only the later booking request on the same link is asserted, and it is a booking refusal.
+  it('waits for the provider call the manager’s link started; a later booking on that link is refused', async () => {
     const repair = await aPricedRepair(31);
     const provider = holdTheProvider();
     let revoked = false;
+    let revocation: ReturnType<typeof settledAlone<{ revoked: boolean }>> | undefined;
+    let waited = false;
+    let committedDuringTheCall = false;
+    let observation: unknown;
+    // Observed from its start, so a route that answers or fails before it asks the provider ends the wait.
+    const booking = settledAlone(bookInstant(repair.token));
     try {
-      const booking = bookInstant(repair.token);
-      await provider.inProvider;
-      const revocation = scoped((scope) =>
-        revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }),
-      ).then((result) => {
-        revoked = true;
-        return result;
-      });
-      const waited = await revocationWaitingOnALock();
-      // The provider call is still in flight: the revocation is waiting on the right the route holds.
-      const committedDuringTheCall = revoked;
-      provider.release();
-      const [answer, revocationResult] = await Promise.all([booking, revocation]);
-
-      expect(waited).toBe(true);
-      expect(committedDuringTheCall).toBe(false);
-      expect(revocationResult).toEqual({ revoked: true });
-      expect(provider.asked).toHaveLength(1);
-      // The page the manager was shown before the revocation is not handed out after it: either the whole
-      // answer is a refusal, or it is a payment page asked for while the right was still theirs.
-      expect([200, 404]).toContain(answer.status);
-
-      // Everything the kept link is asked for afterwards is refused, and the provider is not asked again.
-      expect((await bookInstant(repair.token)).status).toBe(404);
-      expect(provider.asked).toHaveLength(1);
+      await Promise.race([
+        provider.inProvider,
+        booking.then((outcome) => {
+          throw new Error(
+            `the booking ended before the provider was asked: ${
+              outcome.status === 'fulfilled' ? outcome.value.status : String(outcome.reason)
+            }`,
+          );
+        }),
+      ]);
+      revocation = settledAlone(
+        scoped((scope) =>
+          revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }),
+        ).then((result) => {
+          revoked = true;
+          return result;
+        }),
+      );
+      waited = await revocationWaitingOnALock();
+      committedDuringTheCall = revoked;
+    } catch (error) {
+      observation = error;
     } finally {
       provider.release();
+    }
+    const [answered, revocationOutcome] = await Promise.all(revocation ? [booking, revocation] : [booking]);
+    provider.restore();
+    if (observation !== undefined) throw observation;
+
+    expect(answered?.status).toBe('fulfilled');
+    expect(revocationOutcome).toMatchObject({ status: 'fulfilled', value: { revoked: true } });
+    expect(waited).toBe(true);
+    expect(committedDuringTheCall).toBe(false);
+    expect(provider.asked).toHaveLength(1);
+    const later = await bookInstant(repair.token);
+    expect(later.status).toBe(404);
+    expect(provider.asked).toHaveLength(1);
+  });
+
+  // Intent: the same words, the other order: the revocation commits after the route's first read and before it
+  // asks the provider (staged just after the transaction that opens the checkout commits). The provider is
+  // not asked and the booking is refused.
+  it('does not ask the provider when the revocation commits after the route’s first read', async () => {
+    const repair = await aPricedRepair(33);
+    const provider = holdTheProvider();
+    provider.release();
+    let armed = true;
+    const staged = new Proxy(pg.db, {
+      get(target, key) {
+        if (key === 'transaction')
+          return async (...args: Parameters<typeof pg.db.transaction>) => {
+            const result = await target.transaction(...args);
+            if (
+              armed &&
+              result &&
+              typeof result === 'object' &&
+              'checkout' in result &&
+              'standing' in result
+            ) {
+              armed = false;
+              await scoped((scope) =>
+                revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }),
+              );
+            }
+            return result;
+          };
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as typeof pg.db;
+    try {
+      const answer = await appOver(staged).request(
+        `${API}${QUOTE_PAGE_ROUTES.bookInstant.replace(':token', repair.token)}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ day: DAY, slot: 'am', paymentOption: 'pay_in_full' }),
+        },
+      );
+      expect(armed).toBe(false);
+      expect(answer.status).toBe(404);
+      expect(provider.asked).toHaveLength(0);
+    } finally {
       provider.restore();
     }
   });
