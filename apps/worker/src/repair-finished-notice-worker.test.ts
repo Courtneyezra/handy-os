@@ -14,7 +14,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openException } from '@handy-os/desk';
+import { openException, openRepair } from '@handy-os/desk';
 import { addHome, addLandlord, addTenant, revokeRole } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { createQuoteLink } from '@handy-os/quoting';
@@ -110,13 +110,14 @@ async function finishedRepair(serial: number) {
       propertyId: home.propertyId,
       customerPartyId: manager.partyId,
       tenantPartyId: tenancy!.tenantPartyId,
-      stage: 'in_progress',
+      stage: 'verifying',
+      progressStep: 'complete' as const,
     });
     await appendEvent(scope, {
       type: 'job.created',
       actor: BY,
       subjectId: jobId,
-      payload: { objectiveId, stage: 'in_progress' },
+      payload: { objectiveId, stage: 'verifying' },
       idempotencyKey: `test:job.created:${jobId}`,
       jobId,
     });
@@ -142,6 +143,8 @@ async function finishedRepair(serial: number) {
       idempotencyKey: `test:job.completed:${completionId}`,
       jobId,
     });
+    // As the handyman's sign-off leaves it: the job awaits the customer's, and the repair's record is open.
+    await openRepair(scope, jobId, systemActor('notification'));
     return { jobId, managerId: manager.partyId };
   });
   await receiveMessage(
@@ -159,7 +162,7 @@ async function finishedRepair(serial: number) {
   return { ...made, managerPhone };
 }
 
-/** The same repair queued again under its own key, as a re-queue or a sweep would after an attempt's ack was lost. */
+/** The repair's notice queued under a key of its own, so repeated calls make ordered duplicate rows, not one row retried. */
 const queueNotice = (jobId: string, key: string) =>
   withBusiness(t.db, business, (scope) =>
     enqueueJob(
@@ -181,6 +184,7 @@ describe('the worker running a finished repair’s notice', () => {
   // finds it sent and adds no message on any channel, and both runs finish without error.
   it('tells the manager once when the same repair is queued twice', async () => {
     const repair = await finishedRepair(740);
+    const beforeFirst = wiresSent();
     await queueNotice(repair.jobId, `test:notice:${repair.jobId}:first`);
     await workerPass();
     const whatsAppTo = () =>
@@ -188,6 +192,8 @@ describe('the worker running a finished repair’s notice', () => {
         (m) => m.channel === 'whatsapp' && m.to.endsWith(repair.managerPhone.slice(-9)),
       );
     expect(whatsAppTo()).toHaveLength(1);
+    // The one WhatsApp is the only send of the first run on either transport.
+    expect(wiresSent()).toBe(beforeFirst + 1);
     const after = wiresSent();
 
     await queueNotice(repair.jobId, `test:notice:${repair.jobId}:again`);
@@ -202,7 +208,7 @@ describe('the worker running a finished repair’s notice', () => {
   });
 
   // Intent: HAO-1260 blocks the notice for a manager who no longer has the right: nothing goes on any
-  // channel, the run ends cleanly, and the desk owns the sign-off with its card up.
+  // channel, the run ends cleanly, and the desk owns the sign-off with its card up and the repair's record blocked.
   it('tells a manager whose access ended nothing, and leaves the sign-off to the desk', async () => {
     const repair = await finishedRepair(741);
     await withBusiness(t.db, business, (scope) =>
@@ -222,5 +228,11 @@ describe('the worker running a finished repair’s notice', () => {
         async (scope) => !!(await openException(scope, signOffHoldKey(repair.jobId))),
       ),
     ).toBe(true);
+    // The repair's record says the same: the notice is blocked and the sign-off is the desk's.
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        openRepair(scope, repair.jobId, systemActor('notification')),
+      ),
+    ).toMatchObject({ finishedNotice: 'blocked', signOffOwner: 'desk' });
   });
 });
