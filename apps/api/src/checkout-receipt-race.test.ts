@@ -42,7 +42,7 @@ afterAll(async () => {
 const as = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(pg.db, first, work);
 
 /** A checkout that never took a provider reference, as one whose charge answer was lost leaves it. */
-async function checkoutWithoutReference(closeAt: Date | null) {
+async function checkoutWithoutReference(closeAt: Date | null, replaced = false) {
   return as(async (scope) => {
     const jobId = await newJob(scope, first);
     // The quote this checkout accepts belongs to this job, so closing it reaches this checkout alone.
@@ -81,21 +81,20 @@ async function checkoutWithoutReference(closeAt: Date | null) {
       idempotencyKey: `test:booking.held:${bookingId}`,
       jobId,
     });
-    const { checkout } = await openCheckout(
-      scope,
-      {
-        jobId,
-        bookingId,
-        quoteVersionId: versionId,
-        expiresAt: new Date('2026-10-14T10:00:00Z'),
-        lines: REPAIR_LINES,
-        paymentOption: 'deposit_then_balance',
-        by: TEST,
-      },
-      NOW,
-    );
+    const chosen = {
+      jobId,
+      bookingId,
+      quoteVersionId: versionId,
+      expiresAt: new Date('2026-10-14T10:00:00Z'),
+      lines: REPAIR_LINES,
+      paymentOption: 'deposit_then_balance' as const,
+      by: TEST,
+    };
+    const { checkout } = await openCheckout(scope, chosen, NOW);
     if (closeAt) await closeCheckoutsOfVersion(scope, { quoteVersionId: versionId, by: TEST }, closeAt);
-    return { jobId, checkoutId: checkout.id };
+    // The customer chose again after the closure, so a newer checkout stands for the same job.
+    const replacement = replaced ? (await openCheckout(scope, chosen, closeAt ?? NOW)).checkout : null;
+    return { jobId, checkoutId: checkout.id, replacementId: replacement?.id ?? null };
   });
 }
 
@@ -212,14 +211,21 @@ const cases = [
     receivedAt: LATER,
     outcome: 'unallocated' as const,
   },
+  {
+    name: 'a checkout replaced by a newer one before the money arrived',
+    closeAt: NOW,
+    receivedAt: LATER,
+    outcome: 'unallocated' as const,
+    replaced: true,
+  },
 ];
 
 describe('one receipt told twice at once, on two sessions', () => {
   // Intent: the captain's choice to match a late charge to its checkout. The same authenticated receipt
   // arriving on two sessions binds the reference once and settles the money once: paid to an invoice
   // when it arrived while the checkout stood, held unallocated when it arrived after the checkout closed.
-  it.each(cases)('settles once for $name', async ({ closeAt, receivedAt, outcome }) => {
-    const { jobId, checkoutId } = await checkoutWithoutReference(closeAt);
+  it.each(cases)('settles once for $name', async ({ closeAt, receivedAt, outcome, ...rest }) => {
+    const { jobId, checkoutId, replacementId } = await checkoutWithoutReference(closeAt, 'replaced' in rest);
     const receipt = receiptFor(checkoutId, receivedAt);
 
     const { told, secondWaitedAtBinding } = await toldTwiceAtOnce(receipt);
@@ -248,6 +254,17 @@ describe('one receipt told twice at once, on two sessions', () => {
       expect(await paymentsOf(jobId)).toHaveLength(0);
       expect(await balance(jobId, 'unallocated_receipts')).toBe(4_100);
       expect(await balance(jobId, 'sales')).toBe(0);
+    }
+    if (replacementId) {
+      // The obsolete receipt is the old checkout's: the newer one stays open, unbound and unpaid.
+      const newer = await as((scope) => loadCheckout(scope, replacementId));
+      expect(newer).toMatchObject({
+        status: 'open',
+        providerReference: null,
+        paymentId: null,
+        invoiceId: null,
+        unallocatedEntryId: null,
+      });
     }
   });
 });
