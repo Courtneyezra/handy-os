@@ -9,6 +9,7 @@ import '@fontsource/space-grotesk/latin-700.css';
 import '@fontsource/jetbrains-mono/latin-400.css';
 import '@handy-os/ui/tokens.css';
 import '@handy-os/ui/components.css';
+import '@handy-os/ui/band.css';
 import '../src/styles.css';
 import { createRoot } from 'react-dom/client';
 import { ClockProvider } from '../src/lib/clock';

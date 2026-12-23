@@ -45,4 +45,27 @@ describe('the component gallery', () => {
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Components' })).not.toBeInTheDocument();
   });
+
+  // Intent: HAO-1654 part band-kit: every screen block is shown at a phone's and a computer's width.
+  it('shows the Headline band kit at both widths, every block twice', () => {
+    render(<Gallery />);
+    const band = screen.getByRole('region', { name: 'Headline band' });
+    for (const width of ['Phone width', 'Computer width']) {
+      const frame = within(band).getByLabelText(width);
+      for (const block of [
+        'Facts',
+        'Key values',
+        'Evidence',
+        'Options',
+        'Job table',
+        'Bar counts',
+        'Timeline',
+        'Checklist',
+        'Proof slots',
+        'Parts list',
+      ])
+        expect(within(frame).getByLabelText(block)).toBeInTheDocument();
+      expect(within(frame).getByLabelText('Message from Test Customer')).toBeInTheDocument();
+    }
+  });
 });

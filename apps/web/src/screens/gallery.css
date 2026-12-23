@@ -49,3 +49,16 @@
 .gl-type li {
   margin-block-end: 4px;
 }
+
+/* The Headline band kit: one frame at a phone's width, one at a computer's. */
+.gl-band-pair {
+  display: grid;
+  gap: 24px;
+  justify-items: start;
+}
+.gl-band-phone {
+  width: min(390px, 100%);
+}
+.gl-band-wide {
+  width: min(1100px, 100%);
+}

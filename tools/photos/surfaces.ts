@@ -500,5 +500,9 @@ export const SURFACES: Record<string, Shot[]> = {
     ...as('owner', FOUNDER_OTHER),
     ...light(as('owner', { ...FOUNDER_OWN, ...FOUNDER_OTHER })),
   ],
-  gallery: as('operator', { components: '/gallery' }),
+  gallery: as(
+    'operator',
+    { components: '/gallery' },
+    { tall: true, pictures: { [DRIP]: 'packages/evals/journeys/media/dripping-tap.jpg' } },
+  ),
 };

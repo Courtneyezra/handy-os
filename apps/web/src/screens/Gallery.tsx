@@ -32,6 +32,7 @@ import {
 } from '@handy-os/ui';
 import { useState } from 'react';
 import { PageTitle, Section } from '../ui/chrome';
+import { BandGallery } from './BandGallery';
 import './gallery.css';
 
 const SLOTS = [
@@ -154,6 +155,8 @@ export function Gallery() {
       <Section title="Customer look">
         <CustomerSample slot={slot} onSlot={setSlot} />
       </Section>
+
+      <BandGallery />
 
       <Cover title="Handy OS" tag="Below: every component as today’s screens draw it." />
 
