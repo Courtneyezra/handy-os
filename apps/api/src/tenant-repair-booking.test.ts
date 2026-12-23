@@ -70,6 +70,7 @@ import {
   completeJob,
   confirmJobFile,
   endTenantPicks,
+  loadRepairView,
   memoryObjectStore,
   prepareJobFile,
   reportProgress,
@@ -1842,6 +1843,20 @@ describe('a repair whose manager has lost access', () => {
   // Intent: the sign-off stays owned and the former manager stays out after the desk hands it on.
   it('hands the sign-off to the home’s new manager on a new link and leaves the payer unchanged', async () => {
     const repair = await another(15, '2026-12-19');
+    // The payer's deposit is in before the hand-off: what they owe and have paid must come through it unchanged.
+    const taken = await payFor(repair.token, '2026-12-19', 'am');
+    const balance = async () => {
+      const [invoice] = await t.admin<{ id: string; payer: string; total: number; paid: number }>(
+        `select i.id, i.customer_party_id as payer, i.total_gross_pence::int as total,
+                coalesce((select sum(p.amount_pence) from payments p
+                           where p.business_id = i.business_id and p.invoice_id = i.id), 0)::int as paid
+           from invoices i where i.job_id = $1 and i.status <> 'void'`,
+        [repair.jobId],
+      );
+      return invoice;
+    };
+    const before = await balance();
+    expect(before).toMatchObject({ payer: repair.landlordPartyId, paid: taken });
     const successor = await scoped(async (scope) => {
       await revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY });
       await blockFinishedNotice(scope, {
@@ -1892,13 +1907,38 @@ describe('a repair whose manager has lost access', () => {
     expect(JSON.parse(shown).customerFirstName).toBeNull();
     for (const private_ of ['Robin Example', '+447700900915', '+447700900916', 'Maya Example'])
       expect(shown).not.toContain(private_);
-    // The payer on record has not changed, and exactly one sign-off card was closed.
+    // The payer on record has not changed, and the named sign-off hold was closed.
     const [job] = await t.admin<{ payer: string }>(
       'select customer_party_id as payer from jobs where id = $1',
       [repair.jobId],
     );
     expect(job!.payer).toBe(repair.landlordPartyId);
     expect(successor.partyId).not.toBe(job!.payer);
+    // The same invoice, owed by the same payer, with the same total and the same amount paid.
+    expect(await balance()).toEqual(before);
     expect((await scoped(listOpenExceptions)).some((row) => row.key === card.key)).toBe(false);
+  });
+
+  // Intent: each role sees its own facts read now: the day the landlord booked on the page is the day the manager's
+  // and the tenant's views of the repair show, and neither shows money.
+  it('shows the manager and the tenant the day the landlord booked on the page', async () => {
+    const repair = await another(19, '2026-12-22');
+    expect(
+      await scoped((scope) =>
+        loadRepairView(scope, { jobId: repair.jobId, viewer: 'manager', partyId: repair.landlordPartyId }),
+      ),
+    ).toMatchObject({ viewer: 'manager', visitDay: null });
+    await payFor(repair.token, '2026-12-22', 'am');
+    const page = await pageOf(repair.token);
+    expect(page.booking?.days).toEqual(['2026-12-22']);
+    const manager = await scoped((scope) =>
+      loadRepairView(scope, { jobId: repair.jobId, viewer: 'manager', partyId: repair.landlordPartyId }),
+    );
+    const tenant = await scoped((scope) =>
+      loadRepairView(scope, { jobId: repair.jobId, viewer: 'tenant', partyId: repair.tenantPartyId }),
+    );
+    expect(manager).toMatchObject({ viewer: 'manager', visitDay: '2026-12-22' });
+    expect(tenant).toMatchObject({ viewer: 'tenant', visitDay: '2026-12-22' });
+    expect(JSON.stringify(tenant)).not.toMatch(/price|pence/);
   });
 });

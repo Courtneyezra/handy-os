@@ -31,7 +31,12 @@ import {
   repairAuthority,
   revokeRole,
 } from '@handy-os/identity';
-import { APPROVED_TEMPLATE_SETTING, QUOTE_READY_TEMPLATE, quoteLinkPath } from '@handy-os/contracts';
+import {
+  APPROVED_TEMPLATE_SETTING,
+  QUOTE_READY_SMS_BODY,
+  QUOTE_READY_TEMPLATE,
+  quoteLinkPath,
+} from '@handy-os/contracts';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -1488,6 +1493,93 @@ describe('what a retained link may carry and what a record covers', () => {
     expect(plain).toMatchObject({ outcome: 'sent' });
     expect(await recordedSlots((button as { turnId: string }).turnId)).toEqual(['3']);
     expect(await recordedSlots((plain as { turnId: string }).turnId)).toBeNull();
+  });
+
+  // Intent: the captain's choice to check the exact link at send and fallback: a quote template whose
+  // only link is in its button, once the provider reports it failed, is followed by no text to the
+  // manager, though the manager has texted us. Two layers stop it: the template's words are no approved
+  // text, and the fallback's own check of the button slots; removing the second alone leaves this passing.
+  it('sends no text when a quote template that carried its link only in a button later fails', async () => {
+    const repair = await aRepair(a);
+    await as(a, (scope) =>
+      writeSetting(scope, {
+        key: APPROVED_TEMPLATE_SETTING,
+        value: { [QUOTE_READY_TEMPLATE]: { approved: true, id: `HX${'5'.repeat(32)}` } },
+        by: BY,
+      }),
+    );
+    const drafted = await as(a, (scope) =>
+      draftTestQuote(scope, repair.jobId, [
+        { title: 'Fix the sink', category: 'door_fitting', pricePence: 18_500 },
+      ]),
+    );
+    const link = await as(a, (scope) => createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY }));
+    await approveOrEditQuote(t.db, a, { versionId: drafted.versionId, byPartyId: a.parties.operator });
+    await receiveMessage(
+      t.db,
+      a,
+      {
+        channel: 'whatsapp',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:00:00Z') },
+    );
+    await receiveMessage(
+      t.db,
+      a,
+      {
+        channel: 'sms',
+        from: repair.managerPhone,
+        to: a.businessPhone,
+        body: 'Hello, I manage the flat.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => new Date('2026-12-18T09:30:00Z') },
+    );
+    const sent = await sendMessage(
+      t.db,
+      a,
+      {
+        preparedThrough: await as(a, (scope) => customerInputSequence(scope, repair.managerId)),
+        sender: 'system.quote',
+        approver: systemActor('quote'),
+        toPartyId: repair.managerId,
+        jobId: repair.jobId,
+        quoteVersionId: drafted.versionId,
+        body: QUOTE_READY_SMS_BODY.replace('{{1}}', 'Sam')
+          .replace('{{2}}', 'the sink')
+          .replace('{{3}}', 'your link'),
+        template: {
+          id: QUOTE_READY_TEMPLATE,
+          variables: { '1': 'Sam', '2': 'the sink', '3': link.token },
+        },
+        idempotencyKey: `test:${randomUUID()}`,
+      },
+      { providers, now: () => new Date('2026-12-18T10:00:00Z') },
+    );
+    expect(sent).toMatchObject({ outcome: 'sent' });
+    expect(providers.messaging.sent.at(-1)?.body).not.toContain(link.token);
+    const [turn] = await t.admin<{ id: string }>(
+      'select delivery_id as id from turns where business_id = $1 and job_id = $2 and delivery_id is not null',
+      [a.businessId, repair.jobId],
+    );
+    const before = providers.messaging.sent.length;
+    const mails = providers.email.sent.length;
+    await deliveryReported(
+      t.db,
+      a,
+      { deliveryId: turn!.id, status: 'failed', code: 63024 },
+      {
+        providers,
+        now: () => new Date('2026-12-18T10:00:00Z'),
+        publicSiteOrigin: 'https://app.example.invalid',
+      },
+    );
+    expect(providers.messaging.sent.length).toBe(before);
+    expect(providers.email.sent.length).toBe(mails);
   });
 
   // Intent: a replaced token is a new credential whatever replaced it, so its sends are counted afresh.
