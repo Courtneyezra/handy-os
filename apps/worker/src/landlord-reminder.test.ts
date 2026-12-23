@@ -206,6 +206,30 @@ describe('the landlord’s price reminders', () => {
     expect(await remind(repair, payload, '2026-12-10T14:30:00Z')).toBe('sent');
     expect(providers.messaging.sent.length).toBe(before + 1);
   });
+  // Intent: the captain's choice that a reminder gives way to a replacement send. The next-morning steps
+  // are the ones the two real sends queued, read back from the queue with their own payload and due time,
+  // not a payload built here: the earlier send's step sends nothing and the replacement's step sends once.
+  it('keys the queued next-morning step to each send, and only the replacement’s sends', async () => {
+    const repair = await priceSentTwice();
+    const queued = await t.admin<{ payload: { sentAt: string; anchorTurnId?: string }; run_at: Date }>(
+      `select payload, run_at from queue.jobs where business_id = $1 and type = 'landlord.price_reminder'
+         and payload->>'jobId' = $2 and payload->>'step' = 'next_morning' order by run_at`,
+      [business.businessId, repair.jobId],
+    );
+    expect(queued.map((row) => row.payload.anchorTurnId)).toEqual([repair.first.id, repair.second.id]);
+    expect(queued.map((row) => row.payload.sentAt)).toEqual([
+      repair.first.at.toISOString(),
+      repair.second.at.toISOString(),
+    ]);
+    const [earlier, replacement] = queued as [(typeof queued)[number], (typeof queued)[number]];
+    const before = providers.messaging.sent.length;
+
+    expect(await remind(repair, earlier.payload, replacement.run_at.toISOString())).toBe('not_due');
+    expect(providers.messaging.sent.length).toBe(before);
+    expect(await remind(repair, replacement.payload, replacement.run_at.toISOString())).toBe('sent');
+    expect(providers.messaging.sent.length).toBe(before + 1);
+  });
+
   // Intent: the captain's choice that a reminder carries the credential of the send it was timed from:
   // once the link is replaced and the replacement has not gone, the old send's step sends nothing.
   it('sends nothing for the earlier send while the replacement link has not gone', async () => {
