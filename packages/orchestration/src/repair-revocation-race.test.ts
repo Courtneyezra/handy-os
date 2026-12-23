@@ -12,7 +12,12 @@ import {
   senderIdentityFor,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { APPROVED_TEMPLATE_SETTING, LANDLORD_FINISHED_TEMPLATE, systemActor } from '@handy-os/contracts';
+import {
+  APPROVED_TEMPLATE_SETTING,
+  LANDLORD_FINISHED_TEMPLATE,
+  quoteLinkPath,
+  systemActor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   realPostgres,
@@ -299,6 +304,8 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
       },
       { now: () => new Date(at) },
     );
+  // The page a notice opens: the site's origin from `options()` and the quote link's own path.
+  const urlOf = (token: string) => `${options().publicSiteOrigin}${quoteLinkPath(token)}`;
   const TEMPLATE_ID = `HX${'5'.repeat(32)}`;
 
   // Intent: "A revoked manager loses access at once" on every way the first notice can go. For each, a manager whose access
@@ -320,7 +327,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
         sent[0]!.channel === 'whatsapp' &&
         sent[0]!.to === repair.managerPhone &&
         !sent[0]!.template &&
-        JSON.stringify(sent[0]).includes(link),
+        sent[0]!.body.includes(urlOf(link)),
     },
     {
       name: 'its approved template once the window has shut',
@@ -346,7 +353,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
         sent[0]!.channel === 'whatsapp' &&
         sent[0]!.to === repair.managerPhone &&
         sent[0]!.template?.id === TEMPLATE_ID &&
-        Object.values(sent[0]!.template?.variables ?? {}).some((value) => value.includes(link)),
+        sent[0]!.template?.variables?.['2'] === link,
     },
     {
       name: 'a text to a number never proven on WhatsApp',
@@ -362,7 +369,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
         sent.length === 1 &&
         sent[0]!.channel === 'sms' &&
         sent[0]!.to === repair.managerPhone &&
-        JSON.stringify(sent[0]).includes(link),
+        sent[0]!.body.includes(urlOf(link)),
     },
     {
       name: 'an email to a manager with no number',
@@ -377,7 +384,7 @@ describe('a revocation racing the finished-work notice, on two sessions', () => 
         sent.length === 0 &&
         mail.length === 1 &&
         mail[0]!.to === repair.managerEmail &&
-        JSON.stringify(mail[0]).includes(link),
+        mail[0]!.text.includes(urlOf(link)),
     },
   ])('the first notice as $name', ({ contact, prepare, expected }) => {
     // The template's approval is the business's setting, so it is taken back for the cases that follow.
