@@ -210,26 +210,49 @@ describe('the landlord’s price reminders', () => {
     expect(providers.messaging.sent.length).toBe(before + 1);
   });
   // Intent: the captain's choice that a reminder gives way to a replacement send. The next-morning steps
-  // are the ones the two real sends queued, read back from the queue with their own payload and due time,
-  // not a payload built here: the earlier send's step sends nothing and the replacement's step sends once.
+  // are the ones the two real sends queued, read back from the queue and replayed with their whole typed
+  // payload: the earlier send's step is stale and sends nothing, the replacement's sends once.
   it('keys the queued next-morning step to each send, and only the replacement’s sends', async () => {
     const repair = await priceSentTwice();
-    const queued = await t.admin<{ payload: { sentAt: string; anchorTurnId?: string }; run_at: Date }>(
+    const queued = await t.admin<{ payload: QueueWork<'landlord.price_reminder'>['payload']; run_at: Date }>(
       `select payload, run_at from queue.jobs where business_id = $1 and type = 'landlord.price_reminder'
-         and payload->>'jobId' = $2 and payload->>'step' = 'next_morning' order by run_at`,
+         and payload->>'jobId' = $2 and payload->>'step' = 'next_morning'`,
       [business.businessId, repair.jobId],
     );
-    expect(queued.map((row) => row.payload.anchorTurnId)).toEqual([repair.first.id, repair.second.id]);
-    expect(queued.map((row) => row.payload.sentAt)).toEqual([
-      repair.first.at.toISOString(),
-      repair.second.at.toISOString(),
+    const rowFor = (turnId: string) => queued.find((row) => row.payload.anchorTurnId === turnId);
+    const earlier = rowFor(repair.first.id);
+    const replacement = rowFor(repair.second.id);
+    expect(queued).toHaveLength(2);
+    if (!earlier || !replacement) throw new Error('a send has no next-morning step');
+    // Both sends were on the 10th, so both steps fall due at the next morning's 9 AM.
+    const NEXT_MORNING = new Date('2026-12-11T09:00:00Z');
+    expect(earlier.run_at).toEqual(NEXT_MORNING);
+    expect(replacement.run_at).toEqual(NEXT_MORNING);
+    expect([earlier.payload, replacement.payload].map((payload) => payload.step)).toEqual([
+      'next_morning',
+      'next_morning',
     ]);
-    const [earlier, replacement] = queued as [(typeof queued)[number], (typeof queued)[number]];
+    expect(earlier.payload.sentAt).toBe(repair.first.at.toISOString());
+    expect(replacement.payload.sentAt).toBe(repair.second.at.toISOString());
     const before = providers.messaging.sent.length;
+    const replay = (payload: QueueWork<'landlord.price_reminder'>['payload']) =>
+      sendLandlordReminder(
+        t.db,
+        {
+          id: randomUUID(),
+          businessId: business.businessId,
+          type: 'landlord.price_reminder',
+          attempt: 1,
+          claim: { assertCurrent: async () => {} },
+          payload,
+        } as unknown as QueueWork<'landlord.price_reminder'>,
+        NEXT_MORNING,
+        { gate: { providers, now: () => NEXT_MORNING }, publicSiteOrigin: 'https://app.example.invalid' },
+      );
 
-    expect(await remind(repair, earlier.payload, replacement.run_at.toISOString())).toBe('not_due');
+    expect(await replay(earlier.payload)).toBe('not_due');
     expect(providers.messaging.sent.length).toBe(before);
-    expect(await remind(repair, replacement.payload, replacement.run_at.toISOString())).toBe('sent');
+    expect(await replay(replacement.payload)).toBe('sent');
     expect(providers.messaging.sent.length).toBe(before + 1);
   });
 
@@ -306,63 +329,75 @@ describe('the landlord’s price reminders', () => {
 describe('the Lead agent’s view of a landlord’s waiting repairs', () => {
   // Intent: the captain's choice that a reply is not a hold on the price. The landlord writes again after
   // the replacement price went; Lead's enrichment forwards the turns the reply being written answers, so
-  // the repair still counts as chased, and without them it does not. The replacement is the standing link.
-  it('forwards the answered turns, so the replacement send stays chased while the reply is written', async () => {
-    const repair = await priceSentTwice();
-    const asked = new Date('2026-12-10T12:30:00Z');
-    const got = await receiveMessage(
-      t.db,
-      business,
-      {
-        channel: 'whatsapp',
-        from: repair.phone,
-        to: business.businessPhone,
-        body: 'Which day is the plumber coming?',
-        providerMessageId: `SM${randomUUID()}`,
-      },
-      { now: () => asked },
-    );
-    if (got.outcome !== 'recorded') throw new Error(got.outcome);
-    // The message is about this repair, as the desk's reading of it records.
-    await withBusiness(t.db, business, async (scope) => {
-      await scope.tx.update(schema.turns).set({ jobId: repair.jobId }).where(eq(schema.turns.id, got.turnId));
-      await appendEvent(scope, {
-        type: 'turn.job_attributed',
-        actor: BY,
-        subjectId: got.turnId,
-        payload: { jobId: repair.jobId },
-        idempotencyKey: `test:job-of:${got.turnId}`,
-        jobId: repair.jobId,
-      });
-    });
-    const [conversation] = await t.admin<{ id: string }>(
-      `select id from conversations where business_id = $1 and party_id = $2`,
-      [business.businessId, repair.landlordId],
-    );
-    const { file } = openConversation(
-      { personId: repair.landlordId, text: 'Which day is the plumber coming?' },
-      { newId: () => randomUUID() },
-    );
-    await withBusiness(t.db, business, (scope) =>
-      createCaseFile(scope, {
-        file,
-        conversationId: conversation!.id,
-        partyId: repair.landlordId,
-        jobId: null,
-        by: BY,
-      }),
-    );
-    const lead = leadAgentFor(t.db, business, () => new Date('2026-12-10T14:30:00Z'));
-    const base = leadCaseOf(file, file.turns[0]!, file.parties[0]!, {
-      now: new Date('2026-12-10T14:30:00Z'),
-      jobId: null,
-    });
-    const chasedWith = async (answering: string[]) =>
-      (await lead.enrich!(file, { ...base, answering })).landlordRepairs?.find(
-        (each) => each.quoteRef === repair.quoteId,
+  // a sent replacement still counts as chased and a rotated link not yet sent does not, and without the turns neither does.
+  it.each([
+    { name: 'the replacement send', replacementSent: true, chasedWhenAnswering: true },
+    { name: 'a rotated link not yet sent', replacementSent: false, chasedWhenAnswering: false },
+  ])(
+    'forwards the answered turns and counts $name as it stands',
+    async ({ replacementSent, chasedWhenAnswering }) => {
+      const repair = await priceSentTwice({ replacementSent });
+      const asked = new Date('2026-12-10T12:30:00Z');
+      const got = await receiveMessage(
+        t.db,
+        business,
+        {
+          channel: 'whatsapp',
+          from: repair.phone,
+          to: business.businessPhone,
+          body: 'Which day is the plumber coming?',
+          providerMessageId: `SM${randomUUID()}`,
+        },
+        { now: () => asked },
       );
+      if (got.outcome !== 'recorded') throw new Error(got.outcome);
+      // The message is about this repair, as the desk's reading of it records.
+      await withBusiness(t.db, business, async (scope) => {
+        await scope.tx
+          .update(schema.turns)
+          .set({ jobId: repair.jobId })
+          .where(eq(schema.turns.id, got.turnId));
+        await appendEvent(scope, {
+          type: 'turn.job_attributed',
+          actor: BY,
+          subjectId: got.turnId,
+          payload: { jobId: repair.jobId },
+          idempotencyKey: `test:job-of:${got.turnId}`,
+          jobId: repair.jobId,
+        });
+      });
+      const [conversation] = await t.admin<{ id: string }>(
+        `select id from conversations where business_id = $1 and party_id = $2`,
+        [business.businessId, repair.landlordId],
+      );
+      const { file } = openConversation(
+        { personId: repair.landlordId, text: 'Which day is the plumber coming?' },
+        { newId: () => randomUUID() },
+      );
+      await withBusiness(t.db, business, (scope) =>
+        createCaseFile(scope, {
+          file,
+          conversationId: conversation!.id,
+          partyId: repair.landlordId,
+          jobId: null,
+          by: BY,
+        }),
+      );
+      const lead = leadAgentFor(t.db, business, () => new Date('2026-12-10T14:30:00Z'));
+      const base = leadCaseOf(file, file.turns[0]!, file.parties[0]!, {
+        now: new Date('2026-12-10T14:30:00Z'),
+        jobId: null,
+      });
+      const chasedWith = async (answering: string[]) =>
+        (await lead.enrich!(file, { ...base, answering })).landlordRepairs?.find(
+          (each) => each.quoteRef === repair.quoteId,
+        );
 
-    expect(await chasedWith([got.turnId])).toMatchObject({ quoteRef: repair.quoteId, chased: true });
-    expect(await chasedWith([])).toMatchObject({ quoteRef: repair.quoteId, chased: false });
-  });
+      expect(await chasedWith([got.turnId])).toMatchObject({
+        quoteRef: repair.quoteId,
+        chased: chasedWhenAnswering,
+      });
+      expect(await chasedWith([])).toMatchObject({ quoteRef: repair.quoteId, chased: false });
+    },
+  );
 });
