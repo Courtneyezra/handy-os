@@ -259,9 +259,9 @@ const settledAlone = <T>(work: Promise<T>) => Promise.allSettled([work]).then(([
 describe('a revocation reaching a repair around the payment provider call', () => {
   // Intent: "A revoked manager loses access at once". Order checked here: the provider call starts while the
   // manager still holds the role, and the revocation begins during it. The route holds the right it read for
-  // the call, so the revocation waits for the call and commits after it. The first booking's own answer is
-  // not asserted, because it depends on whether the route's final authority read runs before or after that
-  // commit; only the later booking request on the same link is asserted, and it is a booking refusal.
+  // the call, so the revocation waits for the call and commits after it. The first booking's final authority read can land
+  // before or after that commit, so the test accepts a 200 or a 404 and prescribes neither order; a server
+  // error fails. The later booking request on the same link must be a 404 refusal, with the provider not asked.
   it('waits for the provider call the manager’s link started; a later booking on that link is refused', async () => {
     const repair = await aPricedRepair(31);
     const provider = holdTheProvider();
