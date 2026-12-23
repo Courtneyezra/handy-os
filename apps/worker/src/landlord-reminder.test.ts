@@ -3,6 +3,7 @@
  * against the send it was timed from, so a replacement link sent to the landlord has steps of its own
  * and an earlier send's steps give way. Everyone is invented, on Ofcom's drama numbers.
  */
+import { leadCaseOf } from '@handy-os/agents';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { receiveMessage } from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
@@ -13,7 +14,8 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openRepair } from '@handy-os/desk';
+import { createCaseFile, openRepair } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import { addHome, addLandlord, addTenant } from '@handy-os/identity';
 import {
   approveOrEditQuote,
@@ -27,6 +29,7 @@ import { draftTestQuote } from '@handy-os/quoting/testing';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { leadAgentFor } from './lead-agent';
 import { sendLandlordReminder } from './landlord-reminder';
 import type { QueueWork } from './queue';
 
@@ -144,7 +147,7 @@ async function priceSentTwice(options: { replacementSent?: boolean } = {}) {
        where c.party_id = $1 and t.direction = 'outbound' order by t.occurred_at`,
     [made.landlordId],
   );
-  return { ...made, first: turns[0]!, second: turns[1]! };
+  return { ...made, phone, first: turns[0]!, second: turns[1]! };
 }
 
 const remind = (
@@ -297,5 +300,69 @@ describe('the landlord’s price reminders', () => {
     );
 
     expect(await chased()).toEqual(expect.objectContaining({ jobId: repair.jobId, chased: false }));
+  });
+});
+
+describe('the Lead agent’s view of a landlord’s waiting repairs', () => {
+  // Intent: the captain's choice that a reply is not a hold on the price. The landlord writes again after
+  // the replacement price went; Lead's enrichment forwards the turns the reply being written answers, so
+  // the repair still counts as chased, and without them it does not. The replacement is the standing link.
+  it('forwards the answered turns, so the replacement send stays chased while the reply is written', async () => {
+    const repair = await priceSentTwice();
+    const asked = new Date('2026-12-10T12:30:00Z');
+    const got = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: repair.phone,
+        to: business.businessPhone,
+        body: 'Which day is the plumber coming?',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => asked },
+    );
+    if (got.outcome !== 'recorded') throw new Error(got.outcome);
+    // The message is about this repair, as the desk's reading of it records.
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx.update(schema.turns).set({ jobId: repair.jobId }).where(eq(schema.turns.id, got.turnId));
+      await appendEvent(scope, {
+        type: 'turn.job_attributed',
+        actor: BY,
+        subjectId: got.turnId,
+        payload: { jobId: repair.jobId },
+        idempotencyKey: `test:job-of:${got.turnId}`,
+        jobId: repair.jobId,
+      });
+    });
+    const [conversation] = await t.admin<{ id: string }>(
+      `select id from conversations where business_id = $1 and party_id = $2`,
+      [business.businessId, repair.landlordId],
+    );
+    const { file } = openConversation(
+      { personId: repair.landlordId, text: 'Which day is the plumber coming?' },
+      { newId: () => randomUUID() },
+    );
+    await withBusiness(t.db, business, (scope) =>
+      createCaseFile(scope, {
+        file,
+        conversationId: conversation!.id,
+        partyId: repair.landlordId,
+        jobId: null,
+        by: BY,
+      }),
+    );
+    const lead = leadAgentFor(t.db, business, () => new Date('2026-12-10T14:30:00Z'));
+    const base = leadCaseOf(file, file.turns[0]!, file.parties[0]!, {
+      now: new Date('2026-12-10T14:30:00Z'),
+      jobId: null,
+    });
+    const chasedWith = async (answering: string[]) =>
+      (await lead.enrich!(file, { ...base, answering })).landlordRepairs?.find(
+        (each) => each.quoteRef === repair.quoteId,
+      );
+
+    expect(await chasedWith([got.turnId])).toMatchObject({ quoteRef: repair.quoteId, chased: true });
+    expect(await chasedWith([])).toMatchObject({ quoteRef: repair.quoteId, chased: false });
   });
 });
