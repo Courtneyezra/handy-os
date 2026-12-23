@@ -1216,6 +1216,13 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ qualificationId: id, check: z.number().int().positive(), holderId: id }),
   },
+  // The accountable holder bound a corroborating message from another conversation to this
+  // incident. It binds only; review re-reads the source and decides whether it counts.
+  'turn.urgent_corroboration_linked': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ qualificationId: id, corroborationTurnId: id, linkedBy: id }),
+  },
   // The desk's record of a conversation (@handy-os/desk). The record itself, with the customer's
   // words, is in the row; these say only that it was opened and that it changed.
   'casefile.opened': {

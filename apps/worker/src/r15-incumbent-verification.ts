@@ -4,6 +4,7 @@ import type { BusinessContext, BusinessScope, Database } from '@handy-os/db';
 import { can, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
 import { and, eq, gt, gte, lte, ne } from 'drizzle-orm';
 import {
+  CORROBORATION_LINKED,
   lockUrgentReport,
   readUrgentDuties,
   URGENT_QUALIFIED,
@@ -134,11 +135,115 @@ async function inboundTurn(scope: BusinessScope, turnId: string, at: Date) {
   return turn && !turn.erasedAt ? turn : null;
 }
 
+type Turn = NonNullable<Awaited<ReturnType<typeof inboundTurn>>>;
+
+/**
+ * Re-reads a corroborating message at the moment it is linked or reviewed. It must come from a
+ * proven identifier of someone other than the attestor, who holds the reporting capability and a
+ * live tenancy at this incident's home, after verification began and with nothing newer from them.
+ */
+async function corroboratorFault(
+  scope: BusinessScope,
+  duty: { propertyId: string; verification?: { startedAt?: string } | null },
+  report: Turn,
+  turnId: string,
+  at: Date,
+) {
+  const source = await inboundTurn(scope, turnId, at);
+  if (!source) return 'unbound_corroborator' as const;
+  if (source.conversationId === report.conversationId || source.senderId === report.senderId)
+    return 'not_independent' as const;
+  const sender = await loadPrincipal(scope, source.senderId);
+  const home = await liveTenanciesOf(scope, source.senderId);
+  if (
+    source.identifierPartyId !== source.senderId ||
+    !source.provenAt ||
+    source.provenAt > source.occurredAt ||
+    !sender ||
+    !can(sender, 'issues.report') ||
+    !home.some((tenancy) => tenancy.propertyId === duty.propertyId)
+  )
+    return 'unbound_corroborator' as const;
+  if (source.occurredAt < new Date(duty.verification?.startedAt ?? 0)) return 'stale_corroboration' as const;
+  const [newer] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, source.conversationId),
+        eq(turns.direction, 'inbound'),
+        gt(turns.occurredAt, source.occurredAt),
+        lte(turns.occurredAt, at),
+      ),
+    )
+    .limit(1);
+  return newer ? ('stale_corroboration' as const) : source;
+}
+
+async function linkedBy(
+  scope: BusinessScope,
+  duty: { reportId: string; evidenceId: string },
+  turnId: string,
+) {
+  const rows = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, CORROBORATION_LINKED),
+        eq(events.subjectId, duty.reportId),
+      ),
+    );
+  return rows
+    .map(({ payload }) => EVENT_REGISTRY[CORROBORATION_LINKED].payload.parse(payload))
+    .find((link) => link.qualificationId === duty.evidenceId && link.corroborationTurnId === turnId)
+    ?.linkedBy;
+}
+
+/**
+ * The accountable holder of an unresolved duty binds a message from another conversation to this
+ * incident. The link is the incumbent's own record of which second source belongs to which
+ * incident; it asserts nothing about what the message says and closes nothing.
+ */
+export async function linkCorroboration(
+  access: Access,
+  input: { qualificationId: string; corroborationTurnId: string },
+) {
+  return withBusiness(access.db, access.business, async (scope) => {
+    if (!(await capable(scope, access.readerId))) return 'forbidden';
+    const duty = await lockedDuty(scope, access, input.qualificationId);
+    if (typeof duty === 'string') return duty;
+    if (!duty.verification?.startedAt) return 'not_verifying';
+    if (duty.currentHolder !== access.readerId) return 'not_holder';
+    const report = await inboundTurn(scope, duty.reportId, access.at);
+    if (!report) return 'not_found';
+    if (await linkedBy(scope, duty, input.corroborationTurnId)) return 'already_linked';
+    const fault = await corroboratorFault(scope, duty, report, input.corroborationTurnId, access.at);
+    if (typeof fault === 'string') return fault;
+    await appendEvent(scope, {
+      type: CORROBORATION_LINKED,
+      subjectId: duty.reportId,
+      actor: partyActor(access.readerId),
+      idempotencyKey: `${CORROBORATION_LINKED}:${duty.reportId}:${input.corroborationTurnId}`,
+      occurredAt: access.at,
+      payload: {
+        qualificationId: duty.evidenceId,
+        corroborationTurnId: input.corroborationTurnId,
+        linkedBy: access.readerId,
+      },
+    });
+    return 'linked';
+  });
+}
+
 /**
  * The chosen evidence and review rules at the incumbent's boundary, in the order they are checked.
- * It records nothing. The incumbent binds an incident only to its report's conversation, whose
- * inbound turns are all the reporter's, so it holds no independent corroboration bound to the
- * incident, and no answer here is a qualified disposition.
+ * It records nothing and closes nothing: the incumbent has no interface that records a no-visit
+ * outcome, so the strongest answer is `corroborated`, meaning the rules are met and a separately
+ * authorised reviewer may judge the words. The corroborating message counts only when the holder
+ * linked it to this incident and it still passes the same checks it passed when linked.
  */
 export async function reviewNoVisitEvidence(
   access: Access,
@@ -205,6 +310,12 @@ export async function reviewNoVisitEvidence(
     if (!input.corroborationTurnId) return 'missing_corroboration';
     const corroboration = await inboundTurn(scope, input.corroborationTurnId, access.at);
     if (corroboration?.conversationId === report.conversationId) return 'not_independent';
-    return 'unbound_corroboration';
+    const issuer = await linkedBy(scope, duty, input.corroborationTurnId);
+    if (!issuer) return 'unbound_corroboration';
+    const fault = await corroboratorFault(scope, duty, report, input.corroborationTurnId, access.at);
+    if (typeof fault === 'string') return fault;
+    if (fault.senderId === access.readerId) return 'self_review';
+    if (issuer === access.readerId) return 'linker_review';
+    return 'corroborated';
   });
 }

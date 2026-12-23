@@ -13,6 +13,7 @@ export const BACKUP_PREPARED = 'turn.urgent_backup_prepared';
 export const BACKUP_CLAIMED = 'turn.urgent_backup_claimed';
 export const VERIFICATION_CHECKED = 'turn.urgent_verification_checked';
 export const VERIFICATION_TAKEN_OVER = 'turn.urgent_verification_taken_over';
+export const CORROBORATION_LINKED = 'turn.urgent_corroboration_linked';
 // The chosen no-visit rules: the first check is due ten minutes after acceptance, then every ten
 // minutes from that start. A late check does not move the cadence.
 export const VERIFICATION_INTERVAL_MS = 10 * 60_000;
