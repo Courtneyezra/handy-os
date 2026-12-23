@@ -299,17 +299,23 @@ describe('a revocation reaching a repair around the payment provider call', () =
       provider.release();
     }
     const [answered, revocationOutcome] = await Promise.all(revocation ? [booking, revocation] : [booking]);
-    provider.restore();
-    if (observation !== undefined) throw observation;
+    try {
+      if (observation !== undefined) throw observation;
 
-    expect(answered?.status).toBe('fulfilled');
-    expect(revocationOutcome).toMatchObject({ status: 'fulfilled', value: { revoked: true } });
-    expect(waited).toBe(true);
-    expect(committedDuringTheCall).toBe(false);
-    expect(provider.asked).toHaveLength(1);
-    const later = await bookInstant(repair.token);
-    expect(later.status).toBe(404);
-    expect(provider.asked).toHaveLength(1);
+      expect(answered?.status).toBe('fulfilled');
+      // Either final read may win the race with the revocation's commit; a server error is neither.
+      expect([200, 404]).toContain(answered?.status === 'fulfilled' ? answered.value.status : null);
+      expect(revocationOutcome).toMatchObject({ status: 'fulfilled', value: { revoked: true } });
+      expect(waited).toBe(true);
+      expect(committedDuringTheCall).toBe(false);
+      expect(provider.asked).toHaveLength(1);
+      // The count keeps running through this request, so a second provider call would show.
+      const later = await bookInstant(repair.token);
+      expect(later.status).toBe(404);
+      expect(provider.asked).toHaveLength(1);
+    } finally {
+      provider.restore();
+    }
   });
 
   // Intent: the same words, the other order: the revocation commits after the route's first read and before it
@@ -320,6 +326,7 @@ describe('a revocation reaching a repair around the payment provider call', () =
     const provider = holdTheProvider();
     provider.release();
     let armed = true;
+    let stagedRevocation: { revoked: boolean } | undefined;
     const staged = new Proxy(pg.db, {
       get(target, key) {
         if (key === 'transaction')
@@ -333,7 +340,7 @@ describe('a revocation reaching a repair around the payment provider call', () =
               'standing' in result
             ) {
               armed = false;
-              await scoped((scope) =>
+              stagedRevocation = await scoped((scope) =>
                 revokeRole(scope, { partyId: repair.landlordPartyId, role: 'landlord', by: BY }),
               );
             }
@@ -353,6 +360,8 @@ describe('a revocation reaching a repair around the payment provider call', () =
         },
       );
       expect(armed).toBe(false);
+      // The staged call took a live role away, so the refusal below is a revocation's.
+      expect(stagedRevocation).toEqual({ revoked: true });
       expect(answer.status).toBe(404);
       expect(provider.asked).toHaveLength(0);
     } finally {
