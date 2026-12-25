@@ -32,6 +32,7 @@ import {
 } from '@handy-os/ui';
 import { useState } from 'react';
 import { PageTitle, Section } from '../ui/chrome';
+import { BandGallery } from './BandGallery';
 import './gallery.css';
 
 const SLOTS = [
@@ -143,6 +144,8 @@ export function Gallery() {
     // The sheet takes the wide frame's whole row, so the two staff themes sit side by side.
     <div className="hs-stack hs-span">
       <PageTitle title="Components" about="The design system, on invented data." />
+
+      <BandGallery />
 
       <Section title="Staff look">
         <div className="gl-pair">

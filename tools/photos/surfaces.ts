@@ -503,5 +503,34 @@ export const SURFACES: Record<string, Shot[]> = {
     ...as('owner', FOUNDER_OTHER),
     ...light(as('owner', { ...FOUNDER_OWN, ...FOUNDER_OTHER })),
   ],
-  gallery: as('operator', { components: '/gallery' }),
+  gallery: [
+    ...as(
+      'operator',
+      { components: '/gallery' },
+      { pictures: { [DRIP]: 'packages/evals/journeys/media/dripping-tap.jpg' } },
+    ),
+    // The Headline band kit, one locked frame per screen, at a phone's and a computer's width.
+    ...['Phone', 'Computer'].flatMap((width) =>
+      [
+        'Facts',
+        'Obligation',
+        'Evidence',
+        'Options',
+        'Job table',
+        'Counts',
+        'Timeline',
+        'Checklist and proof',
+        'Parts',
+      ].flatMap((screen) =>
+        as(
+          'operator',
+          { [`band-${width}-${screen}`.toLowerCase().replace(/ /g, '-')]: '/gallery' },
+          {
+            press: [width, screen],
+            pictures: { [DRIP]: 'packages/evals/journeys/media/dripping-tap.jpg' },
+          },
+        ),
+      ),
+    ),
+  ],
 };
