@@ -3,7 +3,14 @@
  * Matching, day planning, customer picks and the price writer all read it here, so a job is judged
  * by one reading whichever of them asks.
  */
-import { holdsTrade, isUuid, type CustomerTimeframe } from '@handy-os/contracts';
+import {
+  holdsTrade,
+  isUuid,
+  subcategoriesFor,
+  subcategoriesOf,
+  type CustomerTimeframe,
+  type JobCategory,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { longestPickMinutes, onSiteMinutes, ownPriceOf } from '@handy-os/quoting';
 import { and, desc, eq, ne } from 'drizzle-orm';
@@ -40,6 +47,13 @@ export interface JobNeeds {
   /** The part of `skills` read from the quote's categories: only these may be covered by an old Other tick. */
   quoteSkills: string[];
   accreditations: string[];
+  /**
+   * The sub-categories the quote's lines need, each of which a handyman must have answered yes to:
+   * a line's own, or every one of its category when it names none.
+   */
+  subcategories: string[];
+  /** The skills in `skills` that `subcategories` stand for; a handyman's answers replace his tick for them. */
+  subcategorySkills: string[];
   /** The diary minutes the job takes, as estimated so far: the work, and any materials trip. */
   minutes: number;
   /**
@@ -88,6 +102,8 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
       and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')),
     );
   let categories: string[] = [];
+  const needed = new Set<string>();
+  const neededSkills = new Set<string>();
   let quoteMinutes = 0;
   let longestQuoteMinutes = 0;
   let tripMinutes = 0;
@@ -117,6 +133,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
       const lines = await scope.tx
         .select({
           category: quoteLines.category,
+          subcategories: quoteLines.subcategories,
           status: quoteLines.status,
           minutes: quoteLines.minutes,
           allowanceMinutes: quoteLines.allowanceMinutes,
@@ -133,6 +150,13 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
       longestTripMinutes = await collectionTripMinutes(scope, [...kept, ...open]);
       if (unskilled) {
         categories = [...kept, ...open].map((line) => line.category.replace(/_minor$/, ''));
+        for (const line of [...kept, ...open]) {
+          const category = line.category as JobCategory;
+          const own = subcategoriesFor(category, line.subcategories);
+          const keys = own.length ? own : subcategoriesOf(category).map((entry) => entry.key);
+          for (const key of keys) needed.add(key);
+          if (keys.length) neededSkills.add(normaliseSkill(category.replace(/_minor$/, '')));
+        }
         quoteMinutes = onSiteMinutes(kept);
         longestQuoteMinutes = longestPickMinutes(kept, open);
       }
@@ -145,6 +169,8 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
     skills: distinct(unskilled ? categories : work.flatMap((t) => t.requiredSkills)),
     quoteSkills: unskilled ? distinct(categories) : [],
     accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
+    subcategories: [...needed].sort(),
+    subcategorySkills: [...neededSkills].sort(),
     minutes: withCollectionTrip(work.length ? taskMinutes : quoteMinutes, tripMinutes),
     longestMinutes: withCollectionTrip(work.length ? taskMinutes : longestQuoteMinutes, longestTripMinutes),
     location:

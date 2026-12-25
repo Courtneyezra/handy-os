@@ -259,6 +259,7 @@ export async function priceTestJob(
   jobId: string,
   minutes = 60,
   category: JobCategory = 'general_fixing',
+  subcategories: string[] = [],
 ): Promise<void> {
   await draftQuoteInTestScope(
     scope,
@@ -274,6 +275,7 @@ export async function priceTestJob(
             lineId: 'fixture',
             title: 'Synthetic repair',
             category,
+            subcategories,
             minutesLow: minutes,
             minutesHigh: minutes,
             minutesPoint: minutes,

@@ -1660,6 +1660,33 @@ export const emailLog = pgTable(
 );
 
 /**
+ * A handyman's answer to one sub-category: his own yes or no to "can I do this work". One row per
+ * handyman and sub-category, present once he has answered; no row is unanswered. Ben may turn a yes
+ * to no, which `answeredBy` records. Matching offers a job only where every line's sub-categories
+ * are yes (`eligibleForJob` in @handy-os/scheduling).
+ */
+export const handymanAbilities = pgTable(
+  'handyman_abilities',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    subcategory: text('subcategory', { enum: JOB_SUBCATEGORIES }).notNull(),
+    answer: text('answer', { enum: ['yes', 'no'] }).notNull(),
+    answeredBy: text('answered_by', { enum: ['handyman', 'desk'] }).notNull(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('handyman_abilities_key').on(t.businessId, t.partyId, t.subcategory),
+    within('handyman_abilities_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    oneOf('handyman_abilities_subcategory_check', t.subcategory, JOB_SUBCATEGORIES),
+    oneOf('handyman_abilities_answer_check', t.answer, ['yes', 'no']),
+    oneOf('handyman_abilities_by_check', t.answeredBy, ['handyman', 'desk']),
+  ],
+);
+
+/**
  * The desk's record of one conversation about one job (@handy-os/desk, `CaseFile`): the turns as the
  * desk read them, the facts with their sources, the ask ledger, the held items, every run and every
  * send. One is open per person at a time; a booked or finished job closes it and the person's next

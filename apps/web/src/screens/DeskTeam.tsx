@@ -41,6 +41,7 @@ import { DeskAvailability, DiaryRow } from './DeskAvailability';
 import { exceptionLabel } from './DeskExceptions';
 import { DeskGasCard } from './DeskGasCard';
 import {
+  AbilitiesForm,
   ActiveForm,
   AddedNote,
   CanTakeJobs,
@@ -920,6 +921,16 @@ function DetailsTab({
             {...fact('work')}
           >
             {may('deskHandymanActive') && <ActiveForm person={person} />}
+          </Fact>,
+          <Fact
+            key="abilities"
+            tone={person.abilityYes.length ? 'ok' : 'ring'}
+            title="What he can do"
+            about="His own yes to each kind of work; Ben can take one away"
+            value={`${person.abilityYes.length} yes`}
+            {...fact('abilities')}
+          >
+            {may('deskHandymanAbilityRemove') && <AbilitiesForm person={person} />}
           </Fact>,
         ]}
       </Group>

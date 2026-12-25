@@ -231,6 +231,7 @@ export const DOMAIN_TABLES = [
   'merchant_branches',
   'supplier_orders',
   'supplier_order_lines',
+  'handyman_abilities',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -881,6 +882,20 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({
       jobId: id,
       reason: z.enum(['no_first_name', 'handyman_erased', 'template_not_approved']),
+    }),
+  },
+  /**
+   * A handyman's answer to one sub-category changed: his own yes or no, or Ben taking his yes away
+   * (`by` is `desk`, the answer `no`). One event per change; the same answer again records none.
+   */
+  'handyman.ability_answered': {
+    subject: 'handyman_abilities',
+    version: 1,
+    payload: z.strictObject({
+      partyId: id,
+      subcategory: z.enum(JOB_SUBCATEGORIES),
+      answer: z.enum(['yes', 'no']),
+      by: z.enum(['handyman', 'desk']),
     }),
   },
   'contractor.profile_set': {
