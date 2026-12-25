@@ -445,6 +445,47 @@ export const CisReturnView = z.object({
 });
 export type CisReturnView = z.infer<typeof CisReturnView>;
 
+/** A quarter's VAT return figures, worked from the ledger. Nothing here is filed with HMRC. */
+export const VatReturnView = z.object({
+  /** The scheme the records prove for the quarter's sales and purchases; `mixed` when they prove more than one, `unknown` when none is proved. */
+  scheme: z.enum(['not_registered', 'standard', 'flat_rate', 'mixed', 'unknown']),
+  schemes: z.array(z.enum(['not_registered', 'standard', 'flat_rate'])),
+  /** `current_fallback`: some entry has no provable scheme, so none is claimed for it. */
+  schemeBasis: z.enum(['recorded', 'current_fallback']),
+  flatRateBps: z.number().int().min(0).max(10_000).nullable(),
+  periodStart: z.iso.date(),
+  periodEnd: z.iso.date(),
+  boxes: z.object({
+    vatDueOnSalesPence: z.number().int(),
+    totalVatDuePence: z.number().int(),
+    vatReclaimedPence: z.number().int(),
+    /** Never negative: `settlement` says whether it is paid to or reclaimed from HMRC. */
+    netVatPence: z.number().int().nonnegative(),
+    /** Null while `unprovenBoxes` names the box: the records cannot establish it. */
+    salesPence: z.number().int().nullable(),
+    purchasesPence: z.number().int().nullable(),
+  }),
+  settlement: z.enum(['payable', 'reclaimable', 'nil']),
+  /** Boxes the ledger cannot supply, so the return is not complete without them. */
+  unavailableBoxes: z.array(z.string()),
+  /** Boxes the records cannot establish, each with why; their figure is withheld rather than guessed. */
+  unprovenBoxes: z.array(z.object({ box: z.string(), reason: z.string() })),
+  /** Says the figures are unfiled and that an adviser checks them first. */
+  adviserNote: z.string(),
+  csv: z.string(),
+});
+export type VatReturnView = z.infer<typeof VatReturnView>;
+
+/** Sales, refunds, payouts, CIS deductions, fees and VAT for a period, as a plain CSV. */
+export const BookkeepingExportView = z.object({
+  periodStart: z.iso.date(),
+  periodEnd: z.iso.date(),
+  rowCount: z.number().int().nonnegative(),
+  adviserNote: z.string(),
+  csv: z.string(),
+});
+export type BookkeepingExportView = z.infer<typeof BookkeepingExportView>;
+
 /** HMRC's answer to verifying a handyman, as Ben records it. */
 export const CisVerificationRequest = z.object({
   utr: z.string().regex(/^\d{10}$/),
@@ -4895,6 +4936,18 @@ export const API_ROUTES = {
     path: '/v1/founder/evals',
     anyOf: ['business.manage', 'desk.view_all'],
     response: EvalScoreboardView,
+  },
+  /** A quarter's VAT return figures, from the ledger under the business's VAT scheme. `:quarterStart` is its first day. The owner. */
+  founderVatReturn: {
+    path: '/v1/founder/vat-returns/:quarterStart',
+    anyOf: ['business.manage'],
+    response: VatReturnView,
+  },
+  /** The bookkeeping export for a period, `:from` to `:to` both included. The owner. */
+  founderBookkeepingExport: {
+    path: '/v1/founder/bookkeeping-export/:from/:to',
+    anyOf: ['business.manage'],
+    response: BookkeepingExportView,
   },
   /** The founder's settings as they stand, read only: whoever may change settings. */
   founderSettings: {

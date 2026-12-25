@@ -284,8 +284,22 @@ keeps every request it was asked. It refuses to exist on the production host.
   the bytes. Those variables and their rules are in
   [docs/object-storage.md](../../docs/object-storage.md).
 - **Nothing is filed with HMRC.** No verification call (Ben records HMRC's answer), no monthly
-  return (its figures are exported from `cisReturnFor`), no VAT return. The figures those need are in
-  the ledger (`vat_control`, `cis_control`) and on the payouts.
+  return (its figures are exported from `cisReturnFor`), no VAT return filed. The founder downloads two
+  things from Settings, worked by code from the ledger and never by a model, for an adviser to check
+  before anything is filed: a quarter's VAT return figures (`vatReturnFor`: boxes 1, 3, 4, 5, 6 and 7,
+  each payment read under the scheme recorded on it, with the construction reverse charge from the
+  payout rows; boxes 2, 8 and 9 are not supplied) and a plain-CSV bookkeeping export
+  (`bookkeepingExportFor`: sales, refunds, money paid for nothing, payouts, CIS booked and CIS
+  actually withheld, and VAT, with cash kept apart from bookings). A job's refund is read under the scheme of its latest
+  payment up to then, and a landlord plan refund under the scheme of the receipt it gives back. A sale
+  or payout no payment explains, such as a plan fee, is read under the registration and `vat.scheme`
+  history at its date; where that history does not reach the date the return claims no scheme for it
+  and says so. Box 7 leaves out a purchase approved while on the Flat Rate Scheme unless it
+  was reverse-charged, judged by the payout's own reclaim or the scheme when it was approved, and its
+  reversal follows it. VAT charged is the invoice's VAT, signed (a standard-rate refund shows the VAT
+  given back) and is blank where only a Flat Rate liability is known. Only what the records prove is reported, and the owner API returns an unavailable box as null (the screen and CSV read the same value; a quarter whose sales and purchases no record proves states no scheme; an empty quarter has nothing to warn about). Box 6 is marked unavailable (shown blank in the CSV with a line saying why) when a sale or refund whose contribution depends on the scheme has no single recorded one (a job paid under two schemes, a plan receipt whose scheme history changed between its provider date and when it was settled, or nothing recorded behind it), Box 7 when a handyman payout that is not reverse-charged has no scheme recorded at the purchase, and VAT charged is left blank on such an entry while its recorded VAT liability stays in the boxes that rest on the ledger. The return also carries a warning line whenever an entry has no provable scheme, and then lists only the schemes some record proves. Quarters are picked by first-of-month start, the Flat Rate percentage is
+  today's setting, and fees are the ones the provider reported (`recordProviderFee`). A fee already on the payment is read and booked after the webhook settles it, apart from the booking: a failed lookup still books the payment and the webhook answers 503, so the provider delivers again, while a slow one only delays that answer. A fee that appears on the charge later arrives as Stripe's `charge.updated` event, and is booked by the same key, so the two paths never post twice. That event answers 503, and is delivered again, while the payment is ours but its fee is not ready or its reference is not stored yet (a landlord plan's charge stores it when the card page settles), and 200 once the fee is booked. Both paths date the fee by the provider's balance transaction, so the order of delivery never moves it to another month. The landlord plan's charges need the same `charge.updated` event for their fee. A payment taken before this shipped has no fee row unless its notice is delivered, and no backfill runs. The figures those need are in the ledger (`vat_control`, `cis_control`) and on the
+  payouts.
 - A refund Ben resolves, or the founder once a refund Ben chooses to give takes the job's refunds
   together past £250, goes back through the provider's `refundPayment` first. A refund for a job the
   desk cancelled has no limit: it asks for what the job was paid and has not had back when it is
