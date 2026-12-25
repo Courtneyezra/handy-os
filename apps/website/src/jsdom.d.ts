@@ -12,7 +12,10 @@ declare module 'jsdom' {
   export class JSDOM {
     constructor(html: string, options: { url: string; runScripts: 'outside-only' });
     window: {
-      document: { querySelector(selector: string): FormPageElement | null };
+      document: {
+        body: { textContent: string | null };
+        querySelector(selector: string): FormPageElement | null;
+      };
       eval(script: string): unknown;
       close(): void;
     };
