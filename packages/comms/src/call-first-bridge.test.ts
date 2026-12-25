@@ -1135,4 +1135,68 @@ describe('a missed inbound call', () => {
       await setTestSetting(t.db, business, 'comms.approved_templates', {});
     }
   });
+
+  // Rulebook X7 (captain, 17 Dec 2026): the missed-call text speaks as "we", promises no ring back
+  // and names no time. v2 keeps sending until v3 is approved.
+  const WE_TEXT =
+    "it's Handy Services. Sorry we missed your call just now. Reply here with what needs doing and we'll take it from there.";
+
+  it('keeps sending v2 until v3 is approved, then sends v3 in the "we" voice, and falls back to SMS in the same words', async () => {
+    const v2 = `HX${'a'.repeat(32)}`;
+    const v3 = `HX${'c'.repeat(32)}`;
+    try {
+      await setTestSetting(t.db, business, 'comms.approved_templates', {
+        missed_call_utility_v2: { approved: true, id: v2 },
+        missed_call_utility_v3: { approved: false, id: v3 },
+      });
+      const before = `+447700900${serial++}`;
+      await missed(before);
+      expect(providers.messaging.sent.filter((m) => m.to === before)).toEqual([
+        expect.objectContaining({ channel: 'whatsapp', template: expect.objectContaining({ id: v2 }) }),
+      ]);
+
+      await setTestSetting(t.db, business, 'comms.approved_templates', {
+        missed_call_utility_v2: { approved: true, id: v2 },
+        missed_call_utility_v3: { approved: true, id: v3 },
+      });
+      const onWhatsApp = `+447700900${serial++}`;
+      await missed(onWhatsApp);
+      const [whatsapp] = providers.messaging.sent.filter((m) => m.to === onWhatsApp);
+      expect(whatsapp).toMatchObject({
+        channel: 'whatsapp',
+        template: { id: v3 },
+        body: `Hi there, ${WE_TEXT}`,
+      });
+
+      const notOnWhatsApp = `+447700900${serial++}`;
+      providers.messaging.failNext('whatsapp', notOnWhatsApp, 63003);
+      await missed(notOnWhatsApp);
+      expect(providers.messaging.sent.filter((m) => m.to === notOnWhatsApp)).toEqual([
+        expect.objectContaining({ channel: 'sms', body: `Hi there, ${WE_TEXT}` }),
+      ]);
+    } finally {
+      await setTestSetting(t.db, business, 'comms.approved_templates', {});
+    }
+  });
+
+  it('answers a caller whose WhatsApp window is open in the "we" voice, with no promise to ring', async () => {
+    const phone = `+447700900${serial++}`;
+    await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: phone,
+        to: business.businessPhone,
+        body: 'Hi, do you do gutters?',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => now },
+    );
+    await missed(phone);
+    const sent = providers.messaging.sent.filter((m) => m.to.endsWith(phone) && m.channel === 'whatsapp');
+    expect(sent.at(-1)?.body).toBe(
+      "Handy Services here. Sorry we missed your call just now. Reply here with what needs doing and we'll take it from there.",
+    );
+  });
 });

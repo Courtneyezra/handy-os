@@ -7,10 +7,10 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 [inbound call to the business number, unanswered; number is on WhatsApp]
-_Approved template `missed_call_utility_v1`:_
-> Hi Rosa, sorry we missed your call to Handy Services just now. Reply here with what needs doing, or leave it with us and we will call you back.
+_Approved template `missed_call_utility_v3`:_
+> Hi Rosa, it's Handy Services. Sorry we missed your call just now. Reply here with what needs doing and we'll take it from there.
 
-Checks: approved template missed_call_utility_v1.
+Checks: approved template missed_call_utility_v3.
 
 **Customer:** Hi yeah I rang about a leaking gutter, it's dripping at the corner
 > Hi, this is Handy Services 👋 Sorry we missed you.
