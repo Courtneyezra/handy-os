@@ -14,7 +14,8 @@
  *                 (`picks.unclaimed`). A checkout that closes unpaid cancels its claim and frees
  *                 the day (`closeInstantCheckout`). A paid day no diary can hold is Ben's, as a job
  *                 paid with no date (`paid_without_date`), and nothing goes up to claim; while that
- *                 card is open she may pick another day herself (`./paid-day`).
+ *                 card is open she may pick another day herself (`./paid-day`). Tree work has
+ *                 no such card: it is Ben's placement card (`raiseNoDay`).
  *   TODAY         Handy's price also sells the parts of today an eligible handyman can still reach
  *                 and finish the work in (`picksToday`): only as Priority, at its price, with the
  *                 part of the day picked. Paying books it as any picked day is booked.
@@ -964,7 +965,17 @@ export async function rehomeClaimHold(
 async function undate(scope: BusinessScope, claim: ClaimRow, now: Date): Promise<void> {
   await setClaim(scope, claim, { status: 'cancelled', closedAt: now }, PICKS, now);
   await releaseClaimDay(scope, claim.jobId, 'slot_taken', PICKS, now);
-  await raisePaidWithoutDate(scope, { jobId: claim.jobId, by: PICKS, at: now });
+  await raiseNoDay(scope, claim.jobId, now);
+}
+
+/**
+ * A paid job with no day is Ben's. For tree work his card is the placement card, which books the qualified
+ * team on a day of theirs: the paid customer is never asked to pick a day nobody on the team may take.
+ */
+async function raiseNoDay(scope: BusinessScope, jobId: string, now: Date): Promise<void> {
+  if (await isTreeJob(scope, jobId))
+    await raiseUnassigned(scope, { jobId, reason: 'ben_owns', by: PICKS, at: now });
+  else await raisePaidWithoutDate(scope, { jobId, by: PICKS, at: now });
 }
 
 /**
@@ -1244,7 +1255,7 @@ export async function instantBookingPaid(
         now,
       );
     if (!lead) await releaseClaimDay(scope, input.jobId, 'slot_taken', PICKS, now);
-    await raisePaidWithoutDate(scope, { jobId: input.jobId, by: PICKS, at: now });
+    await raiseNoDay(scope, input.jobId, now);
   }
   return { claimId: claim.id, dated };
 }

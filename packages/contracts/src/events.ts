@@ -727,8 +727,11 @@ export const EVENT_REGISTRY = {
   'job.tenant_days_recorded': { subject: 'jobs', version: 1, payload: none },
   /** The landlord paid and left the day to the tenant: their link is made and the named day stands until they pick. */
   'job.tenant_picks_opened': { subject: 'jobs', version: 1, payload: none },
-  /** The landlord paid and left the day to the tenant, but no handyman held a day yet: the link opens once one does. */
-  'job.tenant_picks_chosen': { subject: 'jobs', version: 1, payload: none },
+  /**
+   * The landlord left the day to the tenant on this checkout, but no handyman held a day yet: the link
+   * opens once one does, and only if this checkout is the one that was paid.
+   */
+  'job.tenant_picks_chosen': { subject: 'jobs', version: 1, payload: z.strictObject({ checkoutId: id }) },
   /**
    * The job moved to a stage the state machine allows (`transition` in @handy-os/domain, the write in
    * @handy-os/desk). `evidence` names the row or event that justified the move, ids only. Version 2

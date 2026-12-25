@@ -51,8 +51,8 @@ import {
   ukDay,
   type ExtraTask,
 } from '@handy-os/scheduling';
-import { and, eq, isNull, inArray } from 'drizzle-orm';
-import { pickableDays } from './flexible';
+import { and, desc, eq, isNull, inArray } from 'drizzle-orm';
+import { flexibleThrough, pickableDays } from './flexible';
 import { openChosenTenantPicks } from './tenant-picks';
 import { JobNotFoundError } from './matcher';
 
@@ -432,6 +432,19 @@ export async function mayBePlacedOnTreeWork(
   return !!vetted?.accreditations.includes(TREE_WORK_ACCREDITATION);
 }
 
+/** The paid claim of a tree job that lost its day, newest first: nothing stands to claim and nobody holds the job. */
+async function lostDayClaim(scope: BusinessScope, jobId: string) {
+  if (!(await isTreeJob(scope, jobId)) || (await loadJobBooking(scope, jobId))?.status === 'confirmed')
+    return;
+  const [latest] = await scope.tx
+    .select()
+    .from(jobClaims)
+    .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.jobId, jobId)))
+    .orderBy(desc(jobClaims.createdAt))
+    .limit(1);
+  return latest?.status === 'cancelled' && latest.checkoutId ? latest : undefined;
+}
+
 /** Ben places a job with a handyman himself: from his unassigned card, or any open job nobody holds. */
 export async function assignByOperator(
   scope: BusinessScope,
@@ -456,7 +469,7 @@ export async function assignByOperator(
       `party ${contractor.partyId} is not a vetted handyman holding the ${TREE_WORK_ACCREDITATION} accreditation`,
     );
   const by = partyActor(input.by.partyId);
-  const [claim] = await scope.tx
+  const [openClaim] = await scope.tx
     .select()
     .from(jobClaims)
     .where(
@@ -466,6 +479,10 @@ export async function assignByOperator(
         eq(jobClaims.status, 'open'),
       ),
     );
+  // A paid tree job whose held day was lost has no claim left to take, but it is still paid for: Ben books the
+  // team on a day of theirs from the terms it was sold on.
+  const lostDay = openClaim ? undefined : await lostDayClaim(scope, job.id);
+  const claim = openClaim ?? lostDay;
   // As a claim does: the customer hears his name once, from the booking's confirmation when this
   // placing books her day, otherwise from the notice for any handyman taking her job (ruling 276).
   const booksDay = !!claim && (await loadJobBooking(scope, job.id))?.status !== 'confirmed';
@@ -478,8 +495,9 @@ export async function assignByOperator(
   // A paid job up on the Feed is his now: its day is booked for him, as a claim books it, and the
   // claim closes as claimed by him. A flexible job has no day she was told: it takes one of his.
   if (claim) {
-    const picked = claim.flexThrough
-      ? await placedDay(scope, { ...claim, flexThrough: claim.flexThrough }, contractor.partyId, now)
+    const through = claim.flexThrough ?? (lostDay ? await flexibleThrough(scope, job.id, now) : null);
+    const picked = through
+      ? await placedDay(scope, { ...claim, flexThrough: through }, contractor.partyId, now)
       : null;
     const bookingId = await bookPaidDay(
       scope,
@@ -488,7 +506,14 @@ export async function assignByOperator(
     );
     await scope.tx
       .update(jobClaims)
-      .set({ status: 'claimed', contractorPartyId: contractor.partyId, claimedAt: now, bookingId, ...picked })
+      .set({
+        status: 'claimed',
+        contractorPartyId: contractor.partyId,
+        claimedAt: now,
+        bookingId,
+        ...picked,
+        ...(lostDay ? { closedAt: null } : {}),
+      })
       .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claim.id)));
     await appendEvent(scope, {
       type: 'job_claim.changed',

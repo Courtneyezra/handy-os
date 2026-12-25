@@ -2758,6 +2758,9 @@ const TREE_SUBJECT =
   /\b(?:trees?|conifers?|leylandii|oaks?|ash(?:es)?|sycamores?|willows?|birch(?:es)?|poplars?|beech(?:es)?|elms?|limes?|cedars?|pines?|firs?|chestnuts?|stumps?|hedges?)\b/gi;
 const TREE_PLACE_BEFORE =
   /\b(?:by|near|next\s+to|beside|behind|beyond|under|against|past|from)\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
+/** A tree named as what a part belongs to: "the stump of an old tree" is the stump. */
+const TREE_PART_OF =
+  /\b(?:stumps?|trunks?|branch(?:es)?|tops?|bases?|canopy|crown|leaves)\s+of\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
 const TREE_PART_ONLY = new RegExp(
   [
     '\\bclose[-\\s]?up\\b',
@@ -2774,7 +2777,7 @@ const TREE_PART_ONLY = new RegExp(
 
 /** What a description says when it shows the subject whole: naming a tree is not enough ("an oak trunk and some branches"). */
 const TREE_WHOLE_CUE =
-  /\b(?:whole|entire|full|complete|all\s+of)\b|\bin\s+full\b|\b(?:base|roots?|ground|bottom)\s+(?:to|up\s+to|through\s+to)\s+(?:the\s+)?(?:top|crown|canopy|tip)\b|\bfrom\s+(?:the\s+)?(?:base|ground|roots?|bottom)\b/i;
+  /\b(?:whole|entire|full|complete|all\s+of)\b|\bin\s+full\b|\b(?:base|roots?|ground|bottom)\s+(?:to|up\s+to|through\s+to)\s+(?:the\s+)?(?:top|crown|canopy|tip)\b/i;
 
 /** A tree named in passing: "a tree in the background". */
 const TREE_INCIDENTAL = /\b(?:in\s+the\s+)?(?:background|distance|foreground)\b|\bbehind\b|\bbeyond\b/i;
@@ -2784,26 +2787,40 @@ const TREE_NOT_SUBJECT_LEAD =
 /** Another thing the cue's own clause is about: "a full view of the shed, with a tree". */
 const TREE_OTHER_SUBJECT = TREE_NOT_SUBJECT_LEAD;
 
+type TreeKind = 'tree' | 'stump' | 'hedge';
+
+const kindOf = (noun: string): TreeKind =>
+  /^stumps?$/i.test(noun) ? 'stump' : /^hedges?$/i.test(noun) ? 'hedge' : 'tree';
+
+/** What the customer asked work on: a tree, its stump, a hedge. Words naming none of them leave the choice open. */
+function treeKindsAsked(texts: readonly string[]): ReadonlySet<TreeKind> {
+  const asked = new Set<TreeKind>();
+  for (const text of texts) for (const m of text.matchAll(TREE_SUBJECT)) asked.add(kindOf(m[0]));
+  return asked.size ? asked : new Set<TreeKind>(['tree', 'stump', 'hedge']);
+}
+
 /**
- * Whether a photo's description shows the tree itself whole: it names a tree (or its stump or a hedge) as
- * the subject, not a place beside it ("a fence by the oak") and not a part of it ("the top of the tree,
- * trunk not visible", "a close-up of a fence with branches behind it").
+ * Whether a photo's description shows what was asked about whole, whether tree, stump or hedge: it names that
+ * subject with a cue that it is all in the picture, not a place beside it ("a fence by the oak"), not a part
+ * of it ("the top of the tree, trunk not visible", "from the base up to the first branches") and not another
+ * subject's whole (a hedge for an oak, a shed with a tree behind it).
  */
-export function showsWholeTree(description: string): boolean {
+export function showsWholeTree(
+  description: string,
+  asked: ReadonlySet<TreeKind> = new Set<TreeKind>(['tree', 'stump', 'hedge']),
+): boolean {
   if (TREE_PART_ONLY.test(description)) return false;
   for (const m of description.matchAll(TREE_SUBJECT)) {
+    if (!asked.has(kindOf(m[0]))) continue;
     const at = m.index ?? 0;
-    if (TREE_PLACE_BEFORE.test(description.slice(0, at))) continue;
+    if (TREE_PLACE_BEFORE.test(description.slice(0, at)) || TREE_PART_OF.test(description.slice(0, at)))
+      continue;
     const after = description.slice(at + m[0].length).split(/[.;,]/)[0] ?? '';
     // A tree only in the background or distance is not the subject, whatever else the picture shows whole.
     if (TREE_INCIDENTAL.test(after.slice(0, 40))) continue;
     // The cue must sit in the same clause as the subject it vouches for: "a full view of the shed, with a tree" is the shed.
     const before = (description.slice(0, at).split(/[.;,]/).pop() ?? '').slice(-40);
-    if (
-      /^stumps?$/i.test(m[0])
-        ? !TREE_NOT_SUBJECT_LEAD.test(before)
-        : TREE_WHOLE_CUE.test(before + m[0] + after.slice(0, 40)) && !TREE_OTHER_SUBJECT.test(before)
-    )
+    if (TREE_WHOLE_CUE.test(before + m[0] + after.slice(0, 40)) && !TREE_OTHER_SUBJECT.test(before))
       return true;
   }
   return false;
@@ -2823,9 +2840,14 @@ function treeWorkOf(c: LeadCase): { photographed: boolean } | null {
     )
   )
     return null;
+  const asked = treeKindsAsked([
+    ...customer.map((m) => m.text.replace(/^\s*tree work:\s*/i, '')),
+    String(c.brief.fields.job_type?.value ?? ''),
+    c.jobType ?? '',
+  ]);
   return {
     photographed: customer.some((m) =>
-      m.media.some((pic) => pic.description !== null && showsWholeTree(pic.description)),
+      m.media.some((pic) => pic.description !== null && showsWholeTree(pic.description, asked)),
     ),
   };
 }

@@ -1947,6 +1947,41 @@ describe('a paid instant job keeps its day', () => {
     expect((await job.feedPost('Tariq')).post!.media).toEqual([]);
   }, 300_000);
 
+  // Intent: HAO-1716, a paid tree job whose held day is lost is Ben's to place: his card books the team on a day of
+  // theirs, and the paid customer is never asked to pick a day the team has no say in.
+  it('lets Ben book the tree team when no diary can keep the paid day', async () => {
+    const job = await herJob({ beforeSheOpens: treeTeam });
+    const reference = await job.settle(await job.book());
+    expect(await job.deliver(reference)).toBe('booked');
+    await job.runQueue();
+    const [held] = await placesOf(job.jobId);
+    for (const name of ['Joel', 'Tariq', 'Callum', 'Dev']) {
+      const shut = await job.desk(
+        'setHandymanAvailability',
+        { partyId: job.handymanId(name) },
+        { days: [{ day: held!.day, isAvailable: false }], clashes: 'move' },
+      );
+      expect(shut.status).toBe(200);
+    }
+    await job.runQueue();
+
+    expect(await claimsOf(job.jobId)).toEqual([{ status: 'cancelled', urgent: false, booking: null }]);
+    expect(await placesOf(job.jobId)).toEqual([]);
+    const cards = await openCards(job.jobId);
+    expect(cards).toContain('unassigned');
+    expect(cards).not.toContain('paid_without_date');
+
+    const placed = await job.assign('Dev');
+    expect(placed.status).toBe(200);
+    await job.runQueue();
+    expect(await placesOf(job.jobId)).toEqual([expect.objectContaining({ who: 'Dev', status: 'confirmed' })]);
+    expect((await placesOf(job.jobId))[0]!.day).not.toBe(held!.day);
+    expect(await claimsOf(job.jobId)).toEqual([
+      expect.objectContaining({ status: 'claimed', booking: expect.anything() }),
+    ]);
+    expect(await openCards(job.jobId)).not.toContain('unassigned');
+  }, 300_000);
+
   it('books the next diary with room where the holder’s day went before her payment landed', async () => {
     const job = await herJob();
     const reference = await job.settle(await job.book());

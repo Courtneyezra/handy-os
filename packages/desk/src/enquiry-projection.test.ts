@@ -288,24 +288,25 @@ it('marks the job as tree work as soon as the tree hold is on the case, before i
 });
 
 /** Intent: K9, the tree pages' marker does not make a plainly named ordinary job tree work. */
-it.each(['Tree work: mow the lawn at the back', 'Tree work: trim the low hedge, no ladder needed'])(
-  'does not mark a job as tree work when the marked message names an ordinary job: %s',
-  async (text) => {
-    const { file } = openConversation(
-      { personId: businesses.first.parties.customer, text },
-      { newId: () => randomUUID() },
-    );
-    const { jobId } = await withBusiness(t.db, businesses.first, (scope) =>
-      openEnquiryJob(scope, { customerPartyId: businesses.first.parties.customer, by: BY }),
-    );
-    await withBusiness(t.db, businesses.first, (scope) => projectEnquiry(scope, { jobId, file, by: BY }));
-    const [row] = await t.admin<{ scope: Record<string, unknown> | null }>(
-      'select scope from jobs where business_id = $1 and id = $2',
-      [businesses.first.businessId, jobId],
-    );
-    expect(row?.scope?.[TREE_WORK_SCOPE_KEY]).toBeUndefined();
-  },
-);
+it.each([
+  'Tree work: mow the lawn at the back',
+  'Tree work: trim the low hedge, no ladder needed',
+  'Tree work: trim the low hedge, a ladder is not needed',
+])('does not mark a job as tree work when the marked message names an ordinary job: %s', async (text) => {
+  const { file } = openConversation(
+    { personId: businesses.first.parties.customer, text },
+    { newId: () => randomUUID() },
+  );
+  const { jobId } = await withBusiness(t.db, businesses.first, (scope) =>
+    openEnquiryJob(scope, { customerPartyId: businesses.first.parties.customer, by: BY }),
+  );
+  await withBusiness(t.db, businesses.first, (scope) => projectEnquiry(scope, { jobId, file, by: BY }));
+  const [row] = await t.admin<{ scope: Record<string, unknown> | null }>(
+    'select scope from jobs where business_id = $1 and id = $2',
+    [businesses.first.businessId, jobId],
+  );
+  expect(row?.scope?.[TREE_WORK_SCOPE_KEY]).toBeUndefined();
+});
 
 /** Intent: a marked tree enquiry has no job-type fact, yet its confirmed postcode reaches the property before Ben places a team. */
 it('places the service property from a marked tree enquiry saved through the case store, with no job type', async () => {

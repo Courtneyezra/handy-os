@@ -309,6 +309,18 @@ it('saving a raised price of an unopened quote sends nothing again, prices the l
       `quote.send_link:${sent2.versionId}%`,
     ]),
   ).toEqual([{ n: 0 }]);
+  // Pressing Save again returns the same version and leaves one record of it: a repeat cannot fail on the record.
+  const again2 = await api.fetch(
+    request('deskManualQuoteSend', jobId, { jobs: raised, previewKey: p2.previewKey, save: true }),
+  );
+  expect(again2.status).toBe(200);
+  expect(ManualQuoteSent.parse(await again2.json()).versionId).toBe(sent2.versionId);
+  expect(
+    await t.admin(`select count(*)::int as n from events where business_id = $1 and idempotency_key = $2`, [
+      seeded.first.businessId,
+      `quote.version_saved_under_link:${sent2.versionId}`,
+    ]),
+  ).toEqual([{ n: 1 }]);
   await deliver(sent2.versionId);
   show('links on the quote', await linkOf());
   show(

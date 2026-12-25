@@ -48,6 +48,7 @@ export {
   openChosenTenantPicks,
   openTenantPicks,
   recordTenantPicksChosen,
+  tenantPicksChosenOn,
   pickTenantDay,
   sendTenantPickLink,
   TENANT_PICK_FIRST_DAY_AHEAD,

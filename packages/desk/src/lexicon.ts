@@ -208,14 +208,29 @@ export const RE_TREE_WORK = new RegExp(
     `\\b${TALL_METRES}\\s+hedges?\\b`,
     // Said in words rather than a height: "too tall for us to reach", "we can't reach the top".
     "\\bhedges?\\b[^.?!]{0,60}\\b(?:too\\s+(?:tall|high|big|overgrown)\\b[^.?!]{0,25}\\b(?:reach|cut|trim)|(?:can\\s*not|can\\s*'?t|cannot|unable\\s+to|couldn\\s*'?t)\\s+reach)",
+    // Said as the reach itself: "not within reach", "unreachable".
+    "\\bhedges?\\b[^.?!]{0,60}\\b(?:(?:not|isn'?t|aren'?t)\\s+(?:within|in)\\s+(?:easy\\s+)?reach|not\\s+(?:easily\\s+)?reachable|unreachable)\\b",
     '\\bhedges?\\b[^.?!]{0,40}\\btaller\\s+than\\s+(?:the\\s+)?(?:house|bungalow|garage|roof)\\b',
   ].join('|'),
   'i',
 );
 
 /** Equipment or reach the customer says is not needed: "no ladder needed", "not out of reach", "within reach". */
-const RE_REACH_DENIED =
-  /\b(?:(?:no|without|not\s+need(?:ing)?|don'?t\s+need|doesn'?t\s+need|no\s+need\s+for)\s+(?:a\s+|an\s+|any\s+|the\s+)?(?:ladders?|cherry\s+pickers?|scaffold\w*)|(?:not|isn'?t|aren'?t)\s+(?:out\s+of|beyond)\s+reach|within\s+(?:easy\s+)?reach|easy\s+to\s+reach)\b/gi;
+const RE_REACH_DENIED = new RegExp(
+  [
+    // "no ladder needed", "not need a cherry picker"
+    "(?:no|without|not\\s+need(?:ing)?|don'?t\\s+need|doesn'?t\\s+need|no\\s+need\\s+for)\\s+(?:a\\s+|an\\s+|any\\s+|the\\s+)?(?:ladders?|cherry\\s+pickers?|scaffold\\w*)",
+    // "a ladder is not needed", "ladder isn't required"
+    "(?:ladders?|cherry\\s+pickers?|scaffold\\w*)\\s+(?:is\\s+|are\\s+)?(?:not|isn'?t|aren'?t)\\s+(?:needed|required|necessary)",
+    "(?:not|isn'?t|aren'?t)\\s+(?:out\\s+of|beyond)\\s+reach",
+    // "within reach" says it is reachable only when no "not" governs it: "not within reach" is the problem itself.
+    "(?<!\\bnot\\s)(?<!n't\\s)within\\s+(?:easy\\s+)?reach",
+    'easy\\s+to\\s+reach',
+  ]
+    .map((part) => `\\b${part}\\b`)
+    .join('|'),
+  'gi',
+);
 
 export function treeWorkMatch(text: string): string | null {
   const m = RE_TREE_WORK.exec(text.replace(RE_REACH_DENIED, ' '));

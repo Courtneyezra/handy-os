@@ -52,11 +52,13 @@ import {
   assignByOperator,
   memoryObjectStore,
   placeVisit,
+  recordTenantPicksChosen,
   sendTenantPickLink,
   vetHandyman,
   runDayMove,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
+import { changeHandymanAvailability } from './availability';
 import { createQuoteLink, draftAgentQuote, judgeInstantPrice, landlordQuoteOf } from '@handy-os/quoting';
 import { retryBookingConfirmation, ukDateWords } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -568,16 +570,32 @@ describe("a landlord's own job on its price link", () => {
         )
       )[0]!.id;
 
-    // Intent: HAO-1716, a charge still pending when the landlord left the day to the tenant keeps that choice for the placing.
-    it('keeps the landlord’s choice to leave the day to the tenant while the card charge is still pending', async () => {
+    const placeFromCard = async (jobId: string) => {
+      const member = await teamMember();
+      await scoped(async (scope) => {
+        const operator = (await loadPrincipal(scope, business.parties.operator))!;
+        await assignByOperator(scope, { jobId, contractorPartyId: member, by: operator }, new Date());
+      });
+      await runQueue();
+    };
+    const linksTo = (phone: string) => sentTo(phone).filter((body) => body.includes('/pick-a-day/')).length;
+
+    // Intent: HAO-1716, a charge still pending when the landlord left the day to the tenant keeps that choice through the provider's notice to the placing, and sends one price-free link.
+    it('sends one link after a pending card charge settles by the provider’s notice and Ben places the team', async () => {
       vi.setSystemTime(NOW);
       const job = await anOwnJob(33, { let: true, tree: true });
       const opened = await openedView(job.token);
+      let reference = '';
       const pending: PaymentProvider = {
         ...payments,
         cards: {
           ...payments.cards!,
-          charge: async () => ({ status: 'pending', reference: 'fake_pending_tree' }),
+          charge: async (request) => {
+            const taken = await payments.cards!.charge(request);
+            if (taken.status !== 'succeeded') throw new Error('the fake card charge did not succeed');
+            reference = taken.reference;
+            return { status: 'pending', reference };
+          },
         },
       };
       await expect(
@@ -587,11 +605,83 @@ describe("a landlord's own job on its price link", () => {
           new Date(),
         ),
       ).resolves.toBe('waiting');
-      const chosen = await t.admin(
-        `select 1 from events where business_id = $1 and type = 'job.tenant_picks_chosen' and subject_id = $2`,
+      const delivery = payments.webhookFor(reference, SECRET, new Date());
+      const paid = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
+        method: 'POST',
+        body: delivery.rawBody,
+        headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+      });
+      expect(await paid.json()).toMatchObject({ outcome: 'booked' });
+      await runQueue();
+      expect(linksTo(job.tenantPhone)).toBe(0);
+
+      await placeFromCard(job.jobId);
+      expect(linksTo(job.tenantPhone)).toBe(1);
+      expect(sentTo(job.tenantPhone).join('\n')).not.toMatch(/£/);
+      expect(linksTo(job.phone)).toBe(0);
+    }, 300_000);
+
+    // Intent: HAO-1716, a choice made on a checkout that was not the one paid sends no link: the replacement's own payment decides.
+    it('sends no link when the choice was recorded on another checkout than the one paid', async () => {
+      vi.setSystemTime(NOW);
+      const job = await anOwnJob(34, { let: true, tree: true });
+      await scoped((scope) =>
+        recordTenantPicksChosen(scope, { jobId: job.jobId, checkoutId: randomUUID(), by: BY }, new Date()),
+      );
+      const opened = await openedView(job.token);
+      const [first] = (await picksOf(job.token)).instant!.days;
+      expect(
+        (
+          await post('approveSavedCard', job.token, {
+            versionId: opened.quote!.versionId!,
+            day: first!.day,
+            slot: first!.slots[0]!,
+          })
+        ).status,
+      ).toBe(200);
+      await runQueue();
+      await placeFromCard(job.jobId);
+      expect(await confirmedBookings(job.jobId)).toHaveLength(1);
+      expect(linksTo(job.tenantPhone)).toBe(0);
+    }, 300_000);
+
+    // Intent: HAO-1716, a landlord who left the day to the tenant still gets their price-free link when the held day is
+    // lost and Ben books the team afterwards, with nothing more asked of the landlord.
+    it('sends one link after the held day was lost and Ben books the team on a day of theirs', async () => {
+      const job = await paidLeavingDayToTenant(35);
+      const [held] = await t.admin<{ day: string }>(
+        `select day::text as day from job_claims where business_id = $1 and job_id = $2 and status = 'open'`,
         [business.businessId, job.jobId],
       );
-      expect(chosen).toHaveLength(1);
+      const people = await t.admin<{ id: string }>(
+        `select party_id as id from contractor_profiles where business_id = $1`,
+        [business.businessId],
+      );
+      const operator = await scoped((scope) => loadPrincipal(scope, business.parties.operator));
+      for (const { id } of people)
+        await scoped((scope) =>
+          changeHandymanAvailability(
+            scope,
+            operator!,
+            id,
+            { days: [{ day: held!.day, isAvailable: false }], clashes: 'move' },
+            new Date(),
+          ),
+        );
+      await runQueue();
+      const open = await t.admin<{ kind: string }>(
+        `select kind from exceptions where business_id = $1 and job_id = $2 and resolved_at is null`,
+        [business.businessId, job.jobId],
+      );
+      expect(open.map((row) => row.kind)).toContain('unassigned');
+      expect(open.map((row) => row.kind)).not.toContain('paid_without_date');
+      expect(linksTo(job.tenantPhone)).toBe(0);
+
+      await placeFromCard(job.jobId);
+      expect(await confirmedBookings(job.jobId)).toHaveLength(1);
+      expect(linksTo(job.tenantPhone)).toBe(1);
+      expect(sentTo(job.tenantPhone).join('\n')).not.toMatch(/£/);
+      expect(linksTo(job.phone)).toBe(0);
     }, 300_000);
 
     it('sends the tenant their link once Ben places the tree team from his card', async () => {

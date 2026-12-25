@@ -71,6 +71,7 @@ import {
   DRAFT_START_HOLD,
   TREE_WORK_LINE,
   TREE_WORK_LANDLORD_DAYS_LINE,
+  TREE_WORK_WHICH_HOME_LINE,
   TREE_WORK_LANDLORD_LINE,
   heldKindOf,
   treeWorkAsked,
@@ -1711,6 +1712,10 @@ async function leadTurn(
     ((readied || treeHeld) && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
       ? { priceSentToLandlord: false }
       : undefined);
+  // A tenant of several homes who has not shown which one is meant: the notice waits, the payer unknown.
+  const whichHome =
+    treeHeld && !tenant && drafted && (await lead.ports(file, leadCase).homeUnproven?.()) === true;
+  if (whichHome) treeLine = false;
   const daysKnown =
     hasTenantDays(leadCase.brief.notes) ||
     !!result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes));
@@ -1771,7 +1776,7 @@ async function leadTurn(
 
   const answer = async (): Promise<LeadDeskOutcome> => {
     // The customer is told once that the tree team will price it, even when the pass staged no reply.
-    if (treeLine && !result.reply)
+    if ((treeLine || whichHome) && !result.reply)
       result = { ...result, reply: { text: '', template: null }, replyAutonomy: 'auto' };
     if (!result.reply) {
       const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
@@ -1885,14 +1890,16 @@ async function leadTurn(
     // Tree work is held for Ben's hand price: the desk's own line is the one thing said of the price,
     // after the reply with any promise of a time taken out of it (rule K9).
     const text =
-      treeLine && !template
-        ? [
-            withoutQuotePromise(stated).trim(),
-            tenant ? (daysOwed ? TREE_WORK_LANDLORD_DAYS_LINE : TREE_WORK_LANDLORD_LINE) : TREE_WORK_LINE,
-          ]
-            .filter(Boolean)
-            .join('\n\n')
-        : stated;
+      whichHome && !template
+        ? [withoutQuotePromise(stated).trim(), TREE_WORK_WHICH_HOME_LINE].filter(Boolean).join('\n\n')
+        : treeLine && !template
+          ? [
+              withoutQuotePromise(stated).trim(),
+              tenant ? (daysOwed ? TREE_WORK_LANDLORD_DAYS_LINE : TREE_WORK_LANDLORD_LINE) : TREE_WORK_LINE,
+            ]
+              .filter(Boolean)
+              .join('\n\n')
+          : stated;
     if (!template && !text) {
       // The draft's own item says what happened, and decides when Ben hears of it.
       if (unstarted)

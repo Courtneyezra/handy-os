@@ -921,6 +921,8 @@ describe('tree work in the customer’s words', () => {
     'Tree work: trim the hedge, it needs a ladder',
     'Tree work: the hedge and the ash tree',
     'Tree work: the hedge is too tall for us to reach',
+    'Tree work: the hedge is not within reach, it needs a trim',
+    'The back hedge is not within easy reach and needs cutting',
     'The hedge is too high for me to reach, can you cut it?',
     'Tree work: please call me about a quote',
   ])('reads %s as tree work', (words) => {
@@ -946,6 +948,9 @@ describe('tree work in the customer’s words', () => {
     'Tree work: trim the low hedge, no ladder needed',
     'Tree work: trim the hedge, there is no need for a cherry picker',
     'Tree work: the hedge is not out of reach, just needs a trim',
+    'Tree work: trim the low hedge, a ladder is not needed',
+    "Tree work: trim the hedge, a cherry picker isn't required",
+    'Tree work: the hedge is within reach, please trim it',
     'Tree work: fix the shed door by the oak tree',
   ])('does not read %s as tree work', (words) => {
     expect(treeWorkAsked([words])).toBeNull();

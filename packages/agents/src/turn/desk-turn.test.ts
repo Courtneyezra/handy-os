@@ -24,6 +24,7 @@ import {
   customerVisibleFacts,
   DRAFT_START_HOLD,
   TREE_WORK_LANDLORD_DAYS_LINE,
+  TREE_WORK_WHICH_HOME_LINE,
   TREE_WORK_LANDLORD_LINE,
   TREE_WORK_LINE,
   TREE_NOTICE,
@@ -2151,12 +2152,30 @@ describe('the lead agent on the desk', () => {
     it.each([
       ['Tree work: mow the lawn at the back, NG2 6AB', 'mow the lawn'],
       ['Tree work: trim the low hedge, no ladder needed, NG2 6AB', 'trim hedge'],
+      ['Tree work: trim the low hedge, a ladder is not needed, NG2 6AB', 'trim hedge'],
     ])('does not hold a marked WhatsApp enquiry that names an ordinary job: %s', async (words, job) => {
       const { file, door } = await run(words, job, {
         ordinary: true,
       });
       expect(file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toEqual([]);
       expect(noticesIn(door)).toHaveLength(0);
+    });
+
+    it('holds a hedge the customer says is not within reach, on the marked and the plain message', async () => {
+      for (const words of [
+        'Tree work: the back hedge is not within reach, NG2 6AB',
+        'The back hedge is not within reach and needs cutting, NG2 6AB',
+      ]) {
+        const { file } = await run(words, 'cut hedge', {
+          media: [
+            {
+              ...photo[0]!,
+              description: { ...photo[0]!.description!, description: 'the whole hedge along the back fence' },
+            },
+          ],
+        });
+        expect(file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toHaveLength(1);
+      }
     });
 
     it('does not move tree work to ready without photos of the whole tree and the way in', async () => {
@@ -2224,6 +2243,9 @@ describe('the lead agent on the desk', () => {
       ['an oak trunk and some branches fill the image'],
       ['a full view of the shed, with a tree in the background'],
       ['the shed and a stump in the corner'],
+      ['the oak is shown from the base up to the first branches'],
+      ['the whole hedge along the garden fence'],
+      ['the whole stump of an old tree beside the fence'],
       [null], // not described yet: the desk does not take it for the tree
     ])('does not count a photo of %s as the whole tree', async (said) => {
       const other = [
@@ -2240,6 +2262,46 @@ describe('the lead agent on the desk', () => {
       expect(onReady).not.toHaveBeenCalled();
       // The desk asks for the photo it still needs: a reply guard that refused the ask would leave her unanswered.
       expect(door.gate.sent.map((m) => m.body).join('\n')).toContain('photo of the whole tree');
+    });
+
+    // Intent: K9, the picture must show the stump the customer asked about whole, not any stump or another subject's whole.
+    it.each([
+      ['a stump in the lawn'],
+      ['a whole sycamore tree seen from the base to the top'],
+      ['a whole hedge along the fence'],
+    ])('does not count a photo of %s as the stump a customer wants ground out', async (said) => {
+      const other = [{ ...photo[0]!, description: { ...photo[0]!.description!, description: said } }];
+      const { file, onReady } = await run(
+        'Please grind out the old stump at the back, NG2 6AB',
+        'grind stump',
+        {
+          media: other,
+          reply: 'Could you send a photo of the whole stump?',
+        },
+      );
+      expect(file.stage).not.toBe('ready');
+      expect(onReady).not.toHaveBeenCalled();
+    });
+
+    it('counts a photo of the whole stump the customer wants ground out', async () => {
+      const other = [
+        {
+          ...photo[0]!,
+          description: {
+            ...photo[0]!.description!,
+            description: 'the whole stump of the old ash in the lawn',
+          },
+        },
+      ];
+      const { file, onReady } = await run(
+        'Please grind out the old stump at the back, NG2 6AB',
+        'grind stump',
+        {
+          media: other,
+        },
+      );
+      expect(onReady).not.toHaveBeenCalled();
+      expect(file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toHaveLength(1);
     });
 
     it('sends the tree notice on the next turn when the first could not go', async () => {
@@ -2306,6 +2368,25 @@ describe('the lead agent on the desk', () => {
       const said = noticesIn(door)[0]!.body;
       expect(said).toContain(TREE_WORK_LANDLORD_DAYS_LINE);
       expect(said).not.toContain(TREE_WORK_LINE);
+    });
+
+    /** Intent: K9, a tenant of several homes who has not shown which one is told neither payer: they are asked which home, and the notice is still to come. */
+    it('asks which home when the payer is not yet known, and keeps the notice for the turn that knows', async () => {
+      const { door } = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
+        'remove sycamore',
+        {
+          over: {
+            ports: () => ({
+              knowledge: () => [],
+              tenantsRepair: async () => false,
+              homeUnproven: async () => true,
+            }),
+          },
+        },
+      );
+      expect(noticesIn(door)).toHaveLength(0);
+      expect(door.gate.sent.map((m) => m.body).join('\n')).toContain(TREE_WORK_WHICH_HOME_LINE);
     });
 
     it('prices a low hedge trim and work beside a tree as before', async () => {

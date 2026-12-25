@@ -923,6 +923,49 @@ describe("a tenant's tree repair", () => {
       tenantPartyId: repair.tenantPartyId,
     });
   }, 120_000);
+
+  // Intent: K9 (HAO-1716), a tenant of two homes who gives only a postcode has not proven which home: the payer is not guessed, and the desk asks.
+  it('is not handed to a landlord on a postcode alone when the tenant has two homes, and the home stays to be asked for', async () => {
+    goTo(Date.parse('2027-06-03T10:00:00Z'));
+    const repair = await aReportedRepair('Can you take down the sycamore at the back?');
+    await withBusiness(t.db, business, async (scope) => {
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Erin Example',
+        phone: `+447700900${serial++}`,
+        kind: 'landlord',
+      });
+      await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '11 Third Road, Beeston, NG7 1AA',
+        tenants: [{ name: 'Maya Example', phone: repair.tenantPhone }],
+      });
+    });
+    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, repair.tenantPartyId));
+    const fact = recordFact(stored!.file, {
+      key: 'location',
+      value: 'NG7 1AA',
+      source: { kind: 'thread', turnId: stored!.file.turns[0]!.id },
+      by: 'scoping',
+    });
+    if (!fact.ok) throw new Error(fact.reason);
+    const held = holdItem(stored!.file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Can you take down the sycamore at the back?',
+      reason: 'tree_work_priced_by_hand: tree work',
+      missing: missingFor('tree_work_priced_by_hand'),
+    });
+    if (!held.ok) throw new Error(held.reason);
+    const ports = leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never);
+
+    expect(await ports.tenantsRepair!()).toBe(false);
+    expect(await ports.homeUnproven!()).toBe(true);
+    expect(await jobOf(repair.jobId)).toMatchObject({
+      customerPartyId: repair.tenantPartyId,
+      tenantPartyId: null,
+    });
+  }, 120_000);
 });
 
 describe("a landlord's reply about a repair price", () => {

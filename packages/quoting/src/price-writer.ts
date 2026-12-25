@@ -3472,9 +3472,38 @@ export async function startManualQuote(
     previewKey: string;
     /** How long the queue waits before carrying the message, where the caller carries it now. Null: no message at all. */
     linkDelayMs?: number | null;
+    /** Ben keeps this price under the link the customer holds: recorded in the transaction that prices it. */
+    savedUnderLink?: boolean;
   },
 ): Promise<StartedManualQuote> {
   return withQuoteEconomics(db, context, async (scope) => {
+    const started = await startManualQuoteIn(scope, input);
+    // The same save again finds its record already there, so a repeat cannot fail on it.
+    if (input.savedUnderLink && !started.held) {
+      const key = `quote.version_saved_under_link:${started.versionId}`;
+      const [seen] = await scope.tx
+        .select({ id: events.id })
+        .from(events)
+        .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, key)));
+      if (!seen)
+        await appendEvent(scope, {
+          type: 'quote.version_saved_under_link',
+          actor: partyActor(input.byPartyId),
+          subjectId: started.versionId,
+          payload: {},
+          idempotencyKey: key,
+          jobId: input.jobId,
+        });
+    }
+    return started;
+  });
+}
+
+async function startManualQuoteIn(
+  scope: BusinessScope,
+  input: ManualQuoteInput & { previewKey: string; linkDelayMs?: number | null },
+): Promise<StartedManualQuote> {
+  {
     await requireManualOperator(scope, input.byPartyId);
     const request = readManualRequest(input.request);
     const requestKey = createHash('sha256').update(JSON.stringify(request)).digest('hex');
@@ -3517,7 +3546,7 @@ export async function startManualQuote(
       created: true,
       held: made.result.held,
     };
-  });
+  }
 }
 
 /** What a night make-safe visit's price came to, or why none was written. */

@@ -520,7 +520,7 @@ async function bookWithSavedCard(
     if (result.status === 'pending') {
       // The webhook settles it later through a path that sees only the bought extra, so the choice is kept now.
       if (input.tenantPicks && by === APPROVER)
-        await recordTenantPicksChosen(scope, { jobId: checkout.jobId, by }, now);
+        await recordTenantPicksChosen(scope, { jobId: checkout.jobId, checkoutId: checkout.id, by }, now);
       return 'waiting' as const;
     }
     const settled = await settleCheckout(scope, {
@@ -550,7 +550,7 @@ async function bookWithSavedCard(
     // The payment left the day to the tenant: they are sent their link once a handyman holds the named day.
     // Where no handyman holds a day yet (tree work waits for Ben's placing), the choice is kept for then.
     if (input.tenantPicks && by === APPROVER) {
-      await recordTenantPicksChosen(scope, { jobId: checkout.jobId, by }, now);
+      await recordTenantPicksChosen(scope, { jobId: checkout.jobId, checkoutId: checkout.id, by }, now);
       if (place?.dated) await openTenantPicks(scope, { jobId: checkout.jobId, by }, now);
     }
     return 'booked' as const;

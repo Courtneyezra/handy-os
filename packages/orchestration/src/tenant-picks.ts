@@ -125,15 +125,16 @@ export async function openTenantPicks(
  */
 export async function recordTenantPicksChosen(
   scope: BusinessScope,
-  input: { jobId: string; by: Actor },
+  input: { jobId: string; checkoutId: string; by: Actor },
   now: Date,
 ): Promise<void> {
+  if (await tenantPicksChosenOn(scope, input.checkoutId)) return;
   await appendEvent(scope, {
     type: 'job.tenant_picks_chosen',
     actor: input.by,
     subjectId: input.jobId,
-    payload: {},
-    idempotencyKey: `job.tenant_picks_chosen:${input.jobId}`,
+    payload: { checkoutId: input.checkoutId },
+    idempotencyKey: `job.tenant_picks_chosen:${input.checkoutId}`,
     occurredAt: now,
     jobId: input.jobId,
   });
@@ -151,6 +152,24 @@ export async function openChosenTenantPicks(
 ): Promise<{ token: string } | null> {
   // A payment that lost its held day skipped noting the tenant at a home the landlord lets: do it now the team holds one.
   await noteAccessTenant(scope, { jobId: input.jobId, by: input.by, at: now });
+  // The choice belongs to the checkout it was made on: one that failed or was replaced leaves nothing to open.
+  const paidIds = await scope.tx
+    .select({ id: schema.checkouts.id })
+    .from(schema.checkouts)
+    .where(
+      and(
+        eq(schema.checkouts.businessId, scope.businessId),
+        eq(schema.checkouts.jobId, input.jobId),
+        eq(schema.checkouts.status, 'paid'),
+      ),
+    );
+  for (const { id } of paidIds)
+    if (await tenantPicksChosenOn(scope, id)) return openTenantPicks(scope, input, now);
+  return null;
+}
+
+/** Whether the landlord left the day to the tenant on this checkout. */
+export async function tenantPicksChosenOn(scope: BusinessScope, checkoutId: string): Promise<boolean> {
   const [chosen] = await scope.tx
     .select({ id: schema.events.id })
     .from(schema.events)
@@ -158,11 +177,11 @@ export async function openChosenTenantPicks(
       and(
         eq(schema.events.businessId, scope.businessId),
         eq(schema.events.type, 'job.tenant_picks_chosen'),
-        eq(schema.events.subjectId, input.jobId),
+        eq(schema.events.idempotencyKey, `job.tenant_picks_chosen:${checkoutId}`),
       ),
     )
     .limit(1);
-  return chosen ? openTenantPicks(scope, input, now) : null;
+  return !!chosen;
 }
 
 async function jobOfToken(scope: BusinessScope, token: string) {

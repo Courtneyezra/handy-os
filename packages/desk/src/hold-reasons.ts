@@ -553,6 +553,10 @@ export const TREE_WORK_LANDLORD_LINE =
 export const TREE_WORK_LANDLORD_DAYS_LINE =
   'Our tree team will look at the photos and send the price to your landlord.';
 
+/** A tenant of several homes who has not yet shown which one needs the tree work: the payer is not known until they do. */
+export const TREE_WORK_WHICH_HOME_LINE =
+  'Which of your homes is the tree at? Please send the full address, so our tree team can look at the photos for the right one.';
+
 /** What either line says in every wording, to read back from the outbound record whether the notice went. */
 export const TREE_NOTICE = /our tree team will look at/i;
 
