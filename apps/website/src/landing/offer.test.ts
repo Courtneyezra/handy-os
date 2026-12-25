@@ -65,7 +65,7 @@ it('writes the date, the minimum and the gift’s size from the read, with no co
   expect(offer.datePill).toBe('Book by Sunday 20 December');
   expect(offer.eyebrow).toBe('Christmas offer · book by 20 Dec');
   expect(offer.terms).toBe(
-    'A job over £100, booked with its deposit paid by 11:59 pm on Sunday 20 December. Pick one job of up to 45 minutes from our small-jobs list, done on the same visit. One per booking.',
+    'A job over £100, booked with its deposit paid by 11:59 pm on Sunday 20 December. Pick one job of up to 45 minutes from our small-jobs list, in a different kind of work from the job you book, done on the same visit. One per booking.',
   );
   expect(toLiveOffer({ ...CHRISTMAS_READ, minQuotePence: 15_000, maxMinutes: 30 }).terms).toContain(
     'over £150',

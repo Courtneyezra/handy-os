@@ -24,7 +24,7 @@ import { localBusinessLd, serviceLd } from '../seo/render';
 import { isTradePublished } from '../seo/rollout';
 import { absUrl } from '../seo/site-pages';
 import { offerAtBuild } from '../content/offer-at-build';
-import { offerPath } from '../landing/offer';
+import { type LiveOffer, offerPath } from '../landing/offer';
 import { showcasePath } from './showcase';
 
 const LANDING = fileURLToPath(new URL('../landing', import.meta.url));
@@ -175,8 +175,11 @@ const TRADE_ORDER = [
 ];
 const place = (slug: string): number => TRADE_ORDER.indexOf(slug) + 1 || TRADE_ORDER.length + 1;
 
-function pageConfig(city: BrandCity, version?: WebsitePageVersion): LandingConfig {
-  const liveOffer = offerAtBuild();
+function pageConfig(
+  city: BrandCity,
+  version: WebsitePageVersion | undefined,
+  liveOffer: LiveOffer | null,
+): LandingConfig {
   return {
     ...sharedConfig(),
     ...(version === 'price-first' ? { version } : {}),
@@ -195,9 +198,10 @@ function pageConfig(city: BrandCity, version?: WebsitePageVersion): LandingConfi
 function page(
   city: BrandCity,
   { css, scriptPaths, renderLanding }: LandingBundle,
-  version?: WebsitePageVersion,
+  version: WebsitePageVersion | undefined,
+  offer: LiveOffer | null,
 ): string {
-  const config = pageConfig(city, version);
+  const config = pageConfig(city, version, offer);
   const near = city.neighbourhoods.slice(0, 3).join(', ');
   const where = city.slug === 'derby' ? `${city.name}, ${city.county}` : city.name;
   const description =
@@ -229,15 +233,30 @@ ${analyticsFooter()}
 
 /** The city pages by their path, and every file they load. */
 export async function renderCityLandings(): Promise<{
-  pages: { path: string; html: string; priceFirst: string }[];
+  pages: {
+    path: string;
+    html: string;
+    priceFirst: string;
+    /** The same two pages with no offer, written only when the build wrote an offer into the others. */
+    noOffer?: { html: string; priceFirst: string };
+  }[];
   files: Map<string, Uint8Array>;
 }> {
   const built = await landingBundle();
+  const offer = offerAtBuild();
   return {
     pages: BRAND_CITIES.map((city) => ({
       path: city.slug,
-      html: page(city, built),
-      priceFirst: page(city, built, 'price-first'),
+      html: page(city, built, undefined, offer),
+      priceFirst: page(city, built, 'price-first', offer),
+      ...(offer
+        ? {
+            noOffer: {
+              html: page(city, built, undefined, null),
+              priceFirst: page(city, built, 'price-first', null),
+            },
+          }
+        : {}),
     })),
     files: built.files,
   };

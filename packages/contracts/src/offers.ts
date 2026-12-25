@@ -170,8 +170,31 @@ export const CHRISTMAS_OFFER: Offer = {
   },
 };
 
-/** What a business holds until it sets its own: the Christmas offer. */
-export const DEFAULT_OFFERS: OffersSetting = { offers: [CHRISTMAS_OFFER] };
+/**
+ * The New Year 2027 offer: one small job on us with any job over £100, from Monday 28 December to
+ * 11:59 pm on Sunday 31 January. No snow.
+ */
+export const NEW_YEAR_OFFER: Offer = {
+  key: 'new-year-2027',
+  name: 'New Year fix list',
+  pageWords:
+    'Book a job over £100 and pick one small job on us, done on the same visit. Start the year with the draughts, drips and damp sorted.',
+  whatsappWords: 'Hi Handy, I’d like the New Year fix list offer: one small job on us',
+  start: '2026-12-28T00:00:00.000Z',
+  // January is GMT, so 11:59 pm UK time is 23:59 UTC.
+  end: '2027-01-31T23:59:59.999Z',
+  snow: false,
+  gift: {
+    minQuotePence: 10_000,
+    firstTimeOnly: false,
+    excludeQuotedCategories: true,
+    maxMinutes: 45,
+    handymanPayBps: 10_000,
+  },
+};
+
+/** What a business holds until it sets its own: the ended Christmas offer, then the New Year offer. */
+export const DEFAULT_OFFERS: OffersSetting = { offers: [CHRISTMAS_OFFER, NEW_YEAR_OFFER] };
 
 /**
  * What the website may read about the live offer: no personal data, nothing about any customer.

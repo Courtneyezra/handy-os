@@ -27,9 +27,13 @@ function offerStrip(built: LiveOffer | null): string {
   return `<p class="offer-strip" id="offer-strip" data-path="${escapeHtml(offerPath(site().businessId))}"${data}${built ? '' : ' hidden'} style="margin:0 0 20px"><a href="#quote" style="display:inline-block;background:#f5a623;color:#1b2a4a;font-weight:700;border-radius:999px;padding:8px 16px;text-decoration:none">${text}</a></p>`;
 }
 
-export async function renderHome(version?: WebsitePageVersion): Promise<string> {
+/** `offer` overrides the offer the build writes: `null` writes the page with none, for the service to send after the close. */
+export async function renderHome(
+  version?: WebsitePageVersion,
+  options: { offer?: LiveOffer | null } = {},
+): Promise<string> {
   const { scriptPaths } = await landingBundle();
-  const built = offerAtBuild();
+  const built = options.offer !== undefined ? options.offer : offerAtBuild();
   const wa = whatsappUrl();
   const tel = `tel:${BRAND_FACTS.phoneE164}`;
   const priceFirst = version === 'price-first';

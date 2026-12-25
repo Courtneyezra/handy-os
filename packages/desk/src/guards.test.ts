@@ -39,7 +39,7 @@ import { EMAIL_SIGN_OFF } from './sign-off';
 import { fixedLine, noFixedLineSource, type FixedLine } from './fixed-lines';
 import { SAFETY_LINES, safetyLine } from './safety-lines';
 import { missingFor } from './hold-reasons';
-import { CHRISTMAS_OFFER, offerDeskWords } from '@handy-os/contracts';
+import { CHRISTMAS_OFFER, NEW_YEAR_OFFER, offerDeskWords } from '@handy-os/contracts';
 import type { HoldException } from './route-types';
 
 /** Holds one item as a test states it: the reason stands in for what was asked. */
@@ -2441,6 +2441,16 @@ describe('a reply that cites the offer entry (HAO-723)', () => {
 
   it('passes the figure and date guards with the entry’s own words, as Ben signed them', () => {
     const guards = asked(offerRow.approvedWords, { kbIds: [offerRow.id], kbRows: [offerRow] });
+    expect(guards.figure.result).toBe('pass');
+    expect(guards.date_time_duration.result).toBe('pass');
+  });
+
+  it('passes the figure and date guards with the New Year offer’s own words', () => {
+    const row = {
+      ...offerRow,
+      approvedWords: `Yes, we've got an offer on. ${offerDeskWords(NEW_YEAR_OFFER)}`,
+    };
+    const guards = asked(row.approvedWords, { kbIds: [row.id], kbRows: [row] });
     expect(guards.figure.result).toBe('pass');
     expect(guards.date_time_duration.result).toBe('pass');
   });

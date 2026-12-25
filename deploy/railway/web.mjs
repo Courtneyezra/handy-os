@@ -235,6 +235,8 @@ export function startWeb({
       api,
       // A build from before page tests has none.
       pageTests = { read: '', variants: '_v', pages: {} },
+      // A build that wrote no offer into its pages has none.
+      offerClose,
     } = await routes();
     if (api.some((prefix) => pathname.startsWith(prefix))) {
       const proxy = forward(res, new URL(pathname + search, upstream), {
@@ -278,6 +280,12 @@ export function startWeb({
     const test = pageTests.pages[bare];
     let placed = null;
     if (test) placed = await versionFor(req, test, pageTests);
+    // A page built with an offer is sent in its no-offer version once the offer's advertised close has
+    // passed, so it never shows the offer after the close, with or without a new deploy.
+    const closed =
+      offerClose !== undefined &&
+      offerClose.pages.includes(bare) &&
+      Date.now() >= Date.parse(offerClose.endsAt);
     // A page is a folder's index.html; `_routes.json` is the service's own and is never served.
     for (const candidate of [wanted, wanted + '/index.html']) {
       if (
@@ -286,6 +294,20 @@ export function startWeb({
         candidate.startsWith(variants + '/')
       )
         continue;
+      if (closed && candidate.endsWith('/index.html')) {
+        try {
+          const version = placed?.version === 'price-first' ? 'price-first' : 'standard';
+          const noOffer = `${variants}/${offerClose.folder}/${version}${bare === '/' ? '' : bare}/index.html`;
+          entry =
+            placed && version === 'standard'
+              ? await loadTagged(noOffer, `${test}-standard`)
+              : await load(noOffer);
+          file = candidate;
+          break;
+        } catch {
+          // no such version in this build: fall through to the page as built
+        }
+      }
       if (placed && candidate.endsWith('/index.html')) {
         try {
           const token = `${test}-${placed.version}`;
