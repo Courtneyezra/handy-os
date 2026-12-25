@@ -1270,7 +1270,8 @@ export async function placeBooking(
 
   const handyman = live.contractorPartyId !== contractorPartyId;
   const moved = live.firstDay !== day || live.slot !== slot;
-  const waiting = openMoveOf(live) !== null;
+  // The day left to a tenant stays open to them: placing the same team on the same day does not end it.
+  const waiting = (openMoveOf(live)?.reason ?? 'tenant_picks') !== 'tenant_picks';
   if (!handyman && !moved && !waiting) return { bookingId: live.id, changed: false, booked: false };
   // A new day the customer was choosing for themselves is overtaken by this one.
   const [choosing] = await scope.tx

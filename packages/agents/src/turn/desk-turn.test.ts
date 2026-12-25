@@ -2080,6 +2080,7 @@ describe('the lead agent on the desk', () => {
         over?: Partial<LeadDeskDeps>;
         extra?: Step[];
         reply?: string;
+        channel?: 'form';
       } = {},
     ) => {
       const onReady = vi.fn(async () => ({ versionId: 'v1', openQuestions: [], awaitingAnswers: false }));
@@ -2101,7 +2102,12 @@ describe('the lead agent on the desk', () => {
         { onReady, ...opts.over },
       );
       if (opts.refuse) door.gate.refuseWith = opts.refuse;
-      const out = await door.message({ from: DRAMA_PHONE, text, media: opts.media ?? photo });
+      const out = await door.message({
+        from: DRAMA_PHONE,
+        text,
+        media: opts.media ?? photo,
+        ...(opts.channel ? { channel: opts.channel } : {}),
+      });
       return { ...out, onReady, door };
     };
     const noticesIn = (door: StubDoor) => door.gate.sent.filter((m) => TREE_NOTICE.test(m.body));
@@ -2167,6 +2173,50 @@ describe('the lead agent on the desk', () => {
       });
       expect(file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toEqual([]);
       expect(noticesIn(door)).toHaveLength(0);
+    });
+
+    // Intent: K9, the tree pages' form is the marked door: a curly apostrophe in "isn’t within reach" holds the hedge, and in "a ladder isn’t needed" leaves it ordinary.
+    it.each([
+      ['Tree work: the back hedge isn\u2019t within reach, NG2 6AB', 'cut hedge', 1],
+      ['Tree work: trim the low hedge, a ladder isn\u2019t needed, NG2 6AB', 'trim hedge', 0],
+    ])('reads the apostrophe of a marked form enquiry: %s', async (words, job, holds) => {
+      const ordinary = holds === 0;
+      const first = await run(words, job, {
+        channel: 'form',
+        ordinary,
+        media: [],
+        access: false,
+        reply: 'Is there a side gate or passage into the garden?',
+        extra: [
+          {
+            tools: [
+              {
+                ...briefStep(job, true, ordinary),
+                input: { ...briefStep(job, true, ordinary).input, settled_questions: ['q2.1'] },
+              },
+              { name: 'transition', input: { to_stage: 'ready' } },
+              { name: 'send_message', input: { text: 'Thanks, that helps.', template: null } },
+            ],
+          },
+          final(),
+        ],
+      });
+      expect(first.file.held).toEqual([]);
+      // A whole-hedge photo, so a misread of the words would complete scoping and hold the job.
+      const second = await first.door.message({
+        from: DRAMA_PHONE,
+        text: 'There is a side gate, photo attached',
+        media: [
+          {
+            ...photo[0]!,
+            description: { ...photo[0]!.description!, description: 'the whole hedge along the back fence' },
+          },
+        ],
+      });
+      expect(second.file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toHaveLength(
+        holds,
+      );
+      expect(noticesIn(first.door)).toHaveLength(holds);
     });
 
     it('holds a hedge the customer says is not within reach, on the marked and the plain message', async () => {
@@ -2325,6 +2375,30 @@ describe('the lead agent on the desk', () => {
         },
       ];
       const right = await run('Please cut back the branches of my oak, NG2 6AB', 'cut back oak branches', {
+        media: oak,
+      });
+      expect(right.file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toHaveLength(1);
+    });
+
+    // Intent: K9, "remove the trunk of my oak" is work on the oak, so a whole hedge is not its photo.
+    it('asks for the whole oak when the customer names it by its trunk', async () => {
+      const hedge = [
+        { ...photo[0]!, description: { ...photo[0]!.description!, description: 'a full view of the hedge' } },
+      ];
+      const wrong = await run('Tree work: remove the trunk of my oak, NG2 6AB', 'remove oak trunk', {
+        media: hedge,
+        reply: 'Could you send a photo of the whole tree?',
+      });
+      expect(wrong.file.held).toEqual([]);
+      expect(wrong.onReady).not.toHaveBeenCalled();
+      expect(wrong.door.gate.sent.map((m) => m.body).join('\n')).toContain('photo of the whole tree');
+      const oak = [
+        {
+          ...photo[0]!,
+          description: { ...photo[0]!.description!, description: 'the whole oak from the base to the top' },
+        },
+      ];
+      const right = await run('Tree work: remove the trunk of my oak, NG2 6AB', 'remove oak trunk', {
         media: oak,
       });
       expect(right.file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toHaveLength(1);

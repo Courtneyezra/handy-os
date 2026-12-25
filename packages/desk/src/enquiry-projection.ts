@@ -107,13 +107,28 @@ export async function placeServiceProperty(
     : [];
   // Full addresses share a property. A postcode alone is provisional for this enquiry, never
   // permission to attach somebody else's door. A different door cannot rewrite an earlier visit.
-  if (
-    previous?.postcode === postcode &&
-    (!Object.keys(address).length ||
-      (sameDoor(previous.address as Record<string, string>, address) &&
-        (await liveTenanciesOf(scope, contactOfJob(input.job))).some((t) => t.propertyId === previous.id)))
-  )
+  if (previous?.postcode === postcode && !Object.keys(address).length) {
     address = previous.address as Record<string, string>;
+  } else if (Object.keys(address).length) {
+    // The customer's own rental, whatever its spelling: "9 Other Rd" is the "9 Other Road" they rent,
+    // among however many rentals they have, not a second home to quote at.
+    const rented = await liveTenanciesOf(scope, contactOfJob(input.job));
+    for (const tenancy of rented) {
+      const [home] = await scope.tx
+        .select()
+        .from(schema.properties)
+        .where(
+          and(
+            eq(schema.properties.businessId, scope.businessId),
+            eq(schema.properties.id, tenancy.propertyId),
+          ),
+        );
+      if (home?.postcode === postcode && sameDoor(home.address as Record<string, string>, address)) {
+        address = home.address as Record<string, string>;
+        break;
+      }
+    }
+  }
   const dedupeKey = Object.keys(address).length
     ? serviceDedupeKey(postcode, address)
     : `enquiry:${input.job.id}:${canonicalHash(postcode)}`;

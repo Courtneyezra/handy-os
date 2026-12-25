@@ -109,7 +109,12 @@ import {
   unansweredLandlordSince,
   QUOTE_LINK_RETRY_DELAY_MS,
 } from '@handy-os/quoting';
-import { previewManualQuote, setQuotingSetting, startManualQuote } from '@handy-os/quoting';
+import {
+  approveOrEditQuote,
+  previewManualQuote,
+  setQuotingSetting,
+  startManualQuote,
+} from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { dateChangePicker, holdDateChange, setOnCallNight } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -867,64 +872,82 @@ describe("a tenant's tree repair", () => {
   }, 120_000);
 
   // Intent: K9 (HAO-1716), the turn that first proves which of a tenant's homes needs the tree work names the payer in its own reply, before the case is saved.
-  it('places the home the turn has just proven and hands the repair to that home’s landlord before the reply is composed', async () => {
-    goTo(Date.parse('2027-06-02T10:00:00Z'));
-    const repair = await aReportedRepair('Can you take down the sycamore at the back?');
-    const secondPhone = `+447700900${serial++}`;
-    const second = await withBusiness(t.db, business, async (scope) => {
-      const landlord = await addLandlord(scope, {
-        ...writing,
-        name: 'Dana Example',
-        phone: secondPhone,
-        kind: 'landlord',
+  it.each([['Road'], ['Rd']])(
+    'places the home the turn has just proven, written with %s, and hands the repair to that home’s landlord before the reply is composed',
+    async (suffix) => {
+      const house = serial++;
+      goTo(Date.parse('2027-06-02T10:00:00Z'));
+      const repair = await aReportedRepair('Can you take down the sycamore at the back?');
+      const secondPhone = `+447700900${serial++}`;
+      const second = await withBusiness(t.db, business, async (scope) => {
+        const landlord = await addLandlord(scope, {
+          ...writing,
+          name: 'Dana Example',
+          phone: secondPhone,
+          kind: 'landlord',
+        });
+        const { propertyId } = await addHome(scope, {
+          ...writing,
+          landlordId: landlord.landlordId,
+          address: `${house} Other Road, Beeston, NG7 1AA`,
+          tenants: [{ name: 'Maya Example', phone: repair.tenantPhone }],
+        });
+        return { propertyId, landlordPartyId: landlord.partyId };
       });
-      const { propertyId } = await addHome(scope, {
-        ...writing,
-        landlordId: landlord.landlordId,
-        address: '9 Other Road, Beeston, NG7 1AA',
-        tenants: [{ name: 'Maya Example', phone: repair.tenantPhone }],
+      const stored = await withBusiness(t.db, business, (scope) =>
+        openCaseFileOf(scope, repair.tenantPartyId),
+      );
+      const fact = recordFact(stored!.file, {
+        key: 'location',
+        value: 'NG7 1AA',
+        source: { kind: 'thread', turnId: stored!.file.turns[0]!.id },
+        by: 'scoping',
       });
-      return { propertyId, landlordPartyId: landlord.partyId };
-    });
-    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, repair.tenantPartyId));
-    const fact = recordFact(stored!.file, {
-      key: 'location',
-      value: 'NG7 1AA',
-      source: { kind: 'thread', turnId: stored!.file.turns[0]!.id },
-      by: 'scoping',
-    });
-    if (!fact.ok) throw new Error(fact.reason);
-    const door = recordFact(stored!.file, {
-      key: 'service_address',
-      value: JSON.stringify({ line1: '9 Other Road', town: 'Beeston', postcode: 'NG7 1AA' }),
-      source: { kind: 'thread', turnId: stored!.file.turns[0]!.id },
-      by: 'scoping',
-    });
-    if (!door.ok) throw new Error(door.reason);
-    const held = holdItem(stored!.file, {
-      approver: { kind: 'human', id: 'ben' },
-      asked: 'Can you take down the sycamore at the back?',
-      reason: 'tree_work_priced_by_hand: tree work',
-      missing: missingFor('tree_work_priced_by_hand'),
-    });
-    if (!held.ok) throw new Error(held.reason);
-    const before = await jobOf(repair.jobId);
-    expect(before.propertyId).not.toBe(second.propertyId);
-    expect(before.tenantPartyId).toBeNull();
+      if (!fact.ok) throw new Error(fact.reason);
+      const door = recordFact(stored!.file, {
+        key: 'service_address',
+        value: JSON.stringify({ line1: `${house} Other ${suffix}`, town: 'Beeston', postcode: 'NG7 1AA' }),
+        source: { kind: 'thread', turnId: stored!.file.turns[0]!.id },
+        by: 'scoping',
+      });
+      if (!door.ok) throw new Error(door.reason);
+      const held = holdItem(stored!.file, {
+        approver: { kind: 'human', id: 'ben' },
+        asked: 'Can you take down the sycamore at the back?',
+        reason: 'tree_work_priced_by_hand: tree work',
+        missing: missingFor('tree_work_priced_by_hand'),
+      });
+      if (!held.ok) throw new Error(held.reason);
+      const before = await jobOf(repair.jobId);
+      expect(before.propertyId).not.toBe(second.propertyId);
+      expect(before.tenantPartyId).toBeNull();
 
-    const asked = await leadAgentFor(t.db, business, now).ports(stored!.file, {
-      jobId: repair.jobId,
-    } as never).tenantsRepair!();
+      const asked = await leadAgentFor(t.db, business, now).ports(stored!.file, {
+        jobId: repair.jobId,
+      } as never).tenantsRepair!();
 
-    expect(asked).toBe(true);
-    expect(await jobOf(repair.jobId)).toMatchObject({
-      propertyId: second.propertyId,
-      customerPartyId: second.landlordPartyId,
-      tenantPartyId: repair.tenantPartyId,
-    });
-    // The home is proven and the payer is the landlord: the quote card sends, to them.
-    await expect(handPrice(repair.jobId)).resolves.toMatchObject({ created: true });
-  }, 120_000);
+      expect(asked).toBe(true);
+      expect(await jobOf(repair.jobId)).toMatchObject({
+        propertyId: second.propertyId,
+        customerPartyId: second.landlordPartyId,
+        tenantPartyId: repair.tenantPartyId,
+      });
+      // The home is proven and the payer is the landlord: once the tenant's days are in, the price
+      // reaches that landlord and nobody else.
+      const handPriced = await handPrice(repair.jobId);
+      expect(handPriced).toMatchObject({ created: true });
+      await approveOrEditQuote(t.db, business, {
+        versionId: (await quoteOf(repair.jobId)).versionId,
+        byPartyId: business.parties.operator,
+      });
+      await writesIn(repair.tenantPhone, 'I am in on Tuesday morning', lead('2027-06-08 am'));
+      await runUntil(new Date(Date.now() + 60_000));
+      expect(sentTo(secondPhone)[0]).toMatch(/https:\/\/quotes\.example\.invalid\/q\//);
+      expect(sentTo(repair.landlordPhone)).toEqual([]);
+      expect(sentTo(repair.tenantPhone).filter((body) => FIGURE_OR_LINK.test(body))).toEqual([]);
+    },
+    120_000,
+  );
 
   // Intent: K9 (HAO-1716), a tenant of two homes who proves a full address that is none of them is paying for their own work there: the quote card is not held for a landlord.
   it('releases the quote card for a customer-paid address that is none of the tenant’s homes', async () => {

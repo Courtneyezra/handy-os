@@ -726,6 +726,30 @@ describe("a landlord's own job on its price link", () => {
       expect(linksTo(job.tenantPhone)).toBe(1);
     }, 300_000);
 
+    // Intent: HAO-1716, saving the same team on the same day through a visit move leaves the tenant's open link and its free move alone.
+    it('keeps the tenant’s open day move when Ben saves the same team on the same day', async () => {
+      const job = await paidLeavingDayToTenant(38);
+      await placeFromCard(job.jobId);
+      const [placed] = await confirmedBookings(job.jobId);
+      const member = await teamMember();
+      const openMove = () =>
+        t.admin<{ reason: string | null }>(
+          `select move_reason as reason from bookings where business_id = $1 and job_id = $2 and status = 'confirmed' and not offer_hold`,
+          [business.businessId, job.jobId],
+        );
+      expect(await openMove()).toEqual([{ reason: 'tenant_picks' }]);
+
+      await scoped((scope) =>
+        placeVisit(
+          scope,
+          { jobId: job.jobId, contractorPartyId: member, day: placed!.day, by: BY, tellCustomer: false },
+          new Date(),
+        ),
+      );
+      expect(await openMove()).toEqual([{ reason: 'tenant_picks' }]);
+      expect(linksTo(job.tenantPhone)).toBe(1);
+    }, 300_000);
+
     // Intent: HAO-1716, a choice made on a checkout that was not the one paid sends no link: the replacement's own payment decides.
     it('sends no link when the choice was recorded on another checkout than the one paid', async () => {
       vi.setSystemTime(NOW);

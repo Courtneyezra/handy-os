@@ -2761,9 +2761,8 @@ const TREE_PLACE_BEFORE =
 /** A tree named as what a part belongs to: "the stump of an old tree" is the stump. */
 const TREE_PART_OF =
   /\b(?:stumps?|trunks?|branch(?:es)?|tops?|bases?|canopy|crown|leaves)\s+of\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
-/** The same for a request: the stump of an old tree is the stump, but "the branches of my oak" is work on the oak. */
-const TREE_STRUCTURE_OF =
-  /\b(?:stumps?|trunks?|bases?)\s+of\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
+/** The same for a request: the stump of an old tree is the stump, but "the trunk of my oak" or "its branches" is work on the oak. */
+const TREE_STRUCTURE_OF = /\b(?:stumps?)\s+of\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
 const TREE_PART_ONLY = new RegExp(
   [
     '\\bclose[-\\s]?up\\b',
