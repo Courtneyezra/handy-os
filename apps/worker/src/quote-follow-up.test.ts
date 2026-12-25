@@ -43,7 +43,14 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createCaseFile, holdItem, missingFor, recordCustomerPicture, takeThread } from '@handy-os/desk';
+import {
+  createCaseFile,
+  holdItem,
+  missingFor,
+  recordCustomerPicture,
+  takeThread,
+  transitionJobStage,
+} from '@handy-os/desk';
 import { FakeModelClient, type ModelClient } from '@handy-os/agents';
 import { openConversation } from '@handy-os/desk/testing';
 import { PresentationDirectives } from '@handy-os/contracts';
@@ -1231,6 +1238,58 @@ describe('no follow-up goes', () => {
     await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
     expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first', 'second']);
+  });
+});
+
+// Rule A10 (docs/desk-rulebook.md): the follow-ups stop once the customer pays. The desk's writer
+// takes seconds, and a payment can land inside them. A payment moves the job on first and keeps the
+// quote page's paid step after it, in a transaction of its own, so each is landed alone here.
+describe('a payment that lands while the desk writes the follow-up', () => {
+  const pays: Record<string, (customer: Customer) => Promise<unknown>> = {
+    'the job is moved on to accepted': (customer) =>
+      withBusiness(t.db, business, (scope) =>
+        transitionJobStage(scope, {
+          jobId: customer.jobId,
+          to: 'accepted',
+          by: systemActor('payment-provider'),
+          evidence: `payment.received:${randomUUID()}`,
+          at: now(),
+        }),
+      ),
+    'the quote page keeps the paid step': (customer) =>
+      onThePage(customer, 'paid', { amountPence: 5000, mode: 'deposit' }),
+  };
+
+  /** What went into the customer's thread after the quote link, sent or failed. */
+  const ourTurnsAfterLink = async (customer: Customer) =>
+    (
+      await t.admin<{ body: string }>(
+        `select turn.body from turns turn
+           join turns link on link.business_id=turn.business_id and link.conversation_id=turn.conversation_id
+          where turn.business_id=$1 and link.id=$2 and turn.direction='outbound'
+            and turn.id<>link.id and turn.occurred_at>=link.occurred_at`,
+        [business.businessId, customer.anchorTurnId],
+      )
+    ).map((row) => row.body);
+
+  it.each(Object.entries(pays))('stops it, and those after it, when %s', async (_how, pay) => {
+    const customer = await quotedCustomer();
+    const client = new FakeModelClient({
+      specialist: async () => {
+        await pay(customer);
+        return { text: "Hi Alex, anything unclear about the quote? Just reply here and we'll help." };
+      },
+    });
+    writer = client;
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    // The first follow-up's words were written, and the payment landed while they were.
+    expect(client.calls).toHaveLength(1);
+    expect(customer.heard()).toEqual([]);
+    expect(await followedUp(customer)).toEqual([]);
+    // Nothing is in the thread, so no unsent message waits for Ben either.
+    expect(await ourTurnsAfterLink(customer)).toEqual([]);
   });
 });
 
