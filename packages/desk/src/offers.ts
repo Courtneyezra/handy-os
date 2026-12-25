@@ -7,7 +7,7 @@ import { DEFAULT_OFFERS, liveOffer, OffersSetting, type Offer } from '@handy-os/
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 
-/** The business's offers: its own row when it holds a valid one, otherwise the Christmas offer. */
+/** The business's offers: its own row when it holds a valid one, otherwise the default calendar (`DEFAULT_OFFERS`). A saved list replaces the default. */
 export async function readOffers(scope: BusinessScope): Promise<OffersSetting> {
   const [row] = await scope.tx
     .select({ value: schema.settings.value })

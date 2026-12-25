@@ -4,7 +4,7 @@
  * sends that version once the close has passed, with no new deploy. The API is a stand-in that answers
  * the page-test read the service makes.
  */
-import { createServer, request, type Server } from 'node:http';
+import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -38,14 +38,18 @@ let port: number;
 let running: PublicWebsiteTestsView['tests'] = {};
 
 const get = (path: string, headers: Record<string, string> = { 'user-agent': BROWSER }) =>
-  new Promise<{ status: number; body: string }>((resolve, reject) => {
+  new Promise<{ status: number; body: string; headers: IncomingHttpHeaders }>((resolve, reject) => {
     const req = request(
       { host: '127.0.0.1', port, path, method: 'GET', headers: { host: CONFIG.host, ...headers } },
       (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (c: Buffer) => chunks.push(c));
         res.on('end', () =>
-          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }),
+          resolve({
+            status: res.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+            headers: res.headers,
+          }),
         );
       },
     );
@@ -141,8 +145,91 @@ describe('a page built during the New Year offer', () => {
     expect(after.body).not.toContain('New Year fix list');
   });
 
+  it.each(['/index.html', '/nottingham/index.html', '/derby/index.html'])(
+    'sends no offer at the direct address %s once the close has passed',
+    async (path) => {
+      at(DURING);
+      expect((await get(path)).body).toContain('New Year fix list');
+      at(AFTER);
+      expect((await get(path)).body).not.toContain('New Year fix list');
+    },
+  );
+
+  it.each(PAGES)('%s is never kept by a browser or shared cache past the close', async (path) => {
+    at(LAST_MINUTE);
+    const maxAge = (header: unknown) => Number(/max-age=(\d+)/.exec(String(header))![1]);
+    const near = await get(path, { 'user-agent': BROWSER });
+    expect(near.status).toBe(200);
+    // 23:59:00 is 59.999 seconds before the close.
+    expect(maxAge(near.headers['cache-control'])).toBeLessThanOrEqual(59);
+    at(DURING);
+    expect(maxAge((await get(path)).headers['cache-control'])).toBe(300);
+    at(AFTER);
+    expect(maxAge((await get(path)).headers['cache-control'])).toBe(300);
+  });
+
   it('keeps the no-offer versions out of reach by address', async () => {
     at(DURING);
     expect((await get('/_v/no-offer/standard/index.html')).status).toBe(404);
+  });
+});
+
+describe('a service whose no-offer version is missing', () => {
+  it('answers an error after the close and never sends the page carrying the ended offer', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'handy-site-missing-'));
+    await mkdir(join(root, 'nottingham'), { recursive: true });
+    await writeFile(join(root, 'nottingham', 'index.html'), '<main>New Year fix list</main>');
+    await writeFile(join(root, '404.html'), '<main>not found</main>');
+    await writeFile(
+      join(root, '_routes.json'),
+      JSON.stringify({
+        legacyOrigin: 'https://old.example.invalid',
+        passthrough: [],
+        redirects: [],
+        api: [],
+        pageTests: { read: '', variants: '_v', pages: {} },
+        offerClose: { endsAt: NEW_YEAR_OFFER.end, folder: 'no-offer', pages: ['/nottingham'] },
+      }),
+    );
+    const lone = startWeb({
+      port: 0,
+      root,
+      siteRoot: root,
+      websiteHost: CONFIG.host,
+      apiUrl: 'http://127.0.0.1:1',
+      workerUrl: 'http://127.0.0.1:1',
+    });
+    await once(lone, 'listening');
+    const ask = () =>
+      new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = request(
+          {
+            host: '127.0.0.1',
+            port: (lone.address() as { port: number }).port,
+            path: '/nottingham',
+            headers: { host: CONFIG.host },
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c: Buffer) => chunks.push(c));
+            res.on('end', () =>
+              resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }),
+            );
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+    try {
+      at(DURING);
+      expect(await ask()).toEqual({ status: 200, body: '<main>New Year fix list</main>' });
+      at(AFTER);
+      const closed = await ask();
+      expect(closed.status).toBe(503);
+      expect(closed.body).not.toContain('New Year');
+    } finally {
+      await new Promise<void>((resolve) => lone.close(() => resolve()));
+      await rm(root, { recursive: true });
+    }
   });
 });

@@ -54,11 +54,11 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
     );
   };
 
-  page('', await renderHome());
-  variant('home', '', await renderHome('price-first'));
+  page('', await renderHome(undefined, builtOffer));
+  variant('home', '', await renderHome('price-first', builtOffer));
   if (builtOffer) {
-    noOffer('standard', '', await renderHome(undefined, { offer: null }));
-    noOffer('price-first', '', await renderHome('price-first', { offer: null }));
+    noOffer('standard', '', await renderHome(undefined, null));
+    noOffer('price-first', '', await renderHome('price-first', null));
   }
   page('privacy', renderPrivacy());
   for (const landing of [businesses, cleaning, seasonalGuide]) page(landing.path, renderLanding(landing));
@@ -101,7 +101,7 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
   page(TREE_PATH, tree.landing);
   for (const [slug, html] of tree.towns) page(`${TREE_PATH}/${slug}`, html);
 
-  const landings = await renderCityLandings();
+  const landings = await renderCityLandings(builtOffer);
   for (const { path, html, priceFirst, noOffer: noOffer_ } of landings.pages) {
     page(path, html);
     variant('city', path, priceFirst);

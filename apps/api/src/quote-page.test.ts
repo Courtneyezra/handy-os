@@ -21,6 +21,8 @@ import {
   agentActor,
   API_ROUTES,
   BUSINESS_HEADER,
+  DEFAULT_OFFERS,
+  NEW_YEAR_OFFER,
   invoicePdfPath,
   QUOTE_PAGE_ROUTES,
   type HandymanSceneSlot,
@@ -94,6 +96,7 @@ import {
   loadQuoteVersion,
   payOf,
   setOffers,
+  welcomeGiftOffer,
   setQuotingSetting,
   tagJobWithOffer,
   setCostAssumptions,
@@ -4539,6 +4542,41 @@ describe('the seasonal offer’s gift', () => {
       ),
     );
     expect((await page(picks.token)).welcomeGift).toBeUndefined();
+  });
+
+  // HAO-1707: the New Year fix list's own £100 floor, read from the default calendar a business holds
+  // until it sets its own, for a returning customer the offer brought, on a quote made in January.
+  it('gives a returning New Year offer contact the gift on a £120 quote and none on a £90 one, and an untagged customer none', async () => {
+    const JANUARY = new Date('2027-01-10T10:00:00Z');
+    const { jobId, versionId, handyman } = await quoted();
+    const untagged = await quoted();
+    await withBusiness(t.db, seeded.first, (scope) => setOffers(scope, DEFAULT_OFFERS, BY));
+    await withBusiness(t.db, seeded.first, (scope) =>
+      tagJobWithOffer(scope, {
+        jobId,
+        offerKey: NEW_YEAR_OFFER.key,
+        source: 'form',
+        by: BY,
+        at: JANUARY,
+        whileLive: false,
+      }),
+    );
+    const version = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId));
+    const giftOn = (job: string, pence: number) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        welcomeGiftOffer(scope, {
+          jobId: job,
+          customerPartyId: seeded.first.parties.customer,
+          handymanPartyId: handyman,
+          now: JANUARY,
+          version: { createdAt: JANUARY, lines: [{ ...version!.lines[0]!, linePence: pence }] },
+        }),
+      );
+    const offered = await giftOn(jobId, 12_000);
+    expect(offered?.seasonalOffer).toEqual({ key: 'new-year-2027', name: 'New Year fix list' });
+    expect(offered?.minQuotePence).toBe(10_000);
+    expect(await giftOn(jobId, 9_000)).toBeNull();
+    expect(await giftOn(untagged.jobId, 12_000)).toBeNull();
   });
 
   it('offers nothing when the quote comes to less than the offer’s minimum', async () => {

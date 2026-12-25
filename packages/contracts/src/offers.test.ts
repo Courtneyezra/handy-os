@@ -125,6 +125,7 @@ describe('the public read', () => {
     expect(Object.keys(view.offer!).sort()).toEqual(
       [
         'end',
+        'excludeQuotedCategories',
         'key',
         'maxMinutes',
         'minQuotePence',

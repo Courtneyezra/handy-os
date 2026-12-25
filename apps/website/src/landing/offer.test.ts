@@ -81,3 +81,17 @@ it('reads exactly what the contracts’ public read answers, and sends the contr
   expect(offer?.endsAt).toBe(CHRISTMAS_OFFER.end);
   expect(offerAtBuild(BEFORE_CLOSE)).toEqual(offer);
 });
+
+it('says the gift is a different kind of work only for an offer whose gift excludes quoted kinds', () => {
+  const read = publicOfferOf(CHRISTMAS_OFFER).offer!;
+  expect(toLiveOffer({ ...read, excludeQuotedCategories: true }).terms).toContain(
+    'in a different kind of work from the job you book',
+  );
+  expect(toLiveOffer({ ...read, excludeQuotedCategories: false }).terms).not.toContain('different kind');
+});
+
+it('keeps the snowflake in the strip only for an offer with snow', () => {
+  const read = publicOfferOf(CHRISTMAS_OFFER).offer!;
+  expect(toLiveOffer({ ...read, snow: true }).strip.startsWith('❄ ')).toBe(true);
+  expect(toLiveOffer({ ...read, snow: false }).strip).not.toContain('❄');
+});

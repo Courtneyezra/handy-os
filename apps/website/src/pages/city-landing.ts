@@ -23,7 +23,6 @@ import { renderHead } from '../seo/layout';
 import { localBusinessLd, serviceLd } from '../seo/render';
 import { isTradePublished } from '../seo/rollout';
 import { absUrl } from '../seo/site-pages';
-import { offerAtBuild } from '../content/offer-at-build';
 import { type LiveOffer, offerPath } from '../landing/offer';
 import { showcasePath } from './showcase';
 
@@ -232,7 +231,8 @@ ${analyticsFooter()}
 }
 
 /** The city pages by their path, and every file they load. */
-export async function renderCityLandings(): Promise<{
+/** `offer` is the one offer snapshot of the build, so the pages and the expiry manifest cannot disagree. */
+export async function renderCityLandings(offer: LiveOffer | null): Promise<{
   pages: {
     path: string;
     html: string;
@@ -243,7 +243,6 @@ export async function renderCityLandings(): Promise<{
   files: Map<string, Uint8Array>;
 }> {
   const built = await landingBundle();
-  const offer = offerAtBuild();
   return {
     pages: BRAND_CITIES.map((city) => ({
       path: city.slug,

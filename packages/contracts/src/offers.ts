@@ -193,7 +193,10 @@ export const NEW_YEAR_OFFER: Offer = {
   },
 };
 
-/** What a business holds until it sets its own: the ended Christmas offer, then the New Year offer. */
+/**
+ * What a business holds until it sets its own: the ended Christmas offer, then the New Year offer. A
+ * business that has saved its own offers list holds that list instead, and the default is not read.
+ */
 export const DEFAULT_OFFERS: OffersSetting = { offers: [CHRISTMAS_OFFER, NEW_YEAR_OFFER] };
 
 /**
@@ -212,6 +215,8 @@ export const PublicOfferView = z.strictObject({
       snow: z.boolean(),
       minQuotePence: z.number().int().nonnegative(),
       maxMinutes: z.number().int().positive(),
+      /** Whether the gift is a different kind of work from the job booked: the page's terms say so only then. */
+      excludeQuotedCategories: z.boolean(),
     })
     .nullable(),
 });
@@ -235,6 +240,7 @@ export const publicOfferOf = (offer: Offer | null): PublicOfferView => ({
         snow: offer.snow,
         minQuotePence: offer.gift.minQuotePence,
         maxMinutes: offer.gift.maxMinutes,
+        excludeQuotedCategories: offer.gift.excludeQuotedCategories,
       }
     : null,
 });
