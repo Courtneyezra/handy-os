@@ -54,6 +54,7 @@ import {
   saveCaseFile,
   holdItem,
   missingFor,
+  recordFact,
 } from '@handy-os/desk';
 import { emergencyNote, type QuoteAgentOutput } from '@handy-os/agents';
 import { noteEmergency } from './call-case-routing';
@@ -861,6 +862,64 @@ describe("a tenant's tree repair", () => {
     expect(await asked()).toBe(true);
     expect(await jobOf(repair.jobId)).toMatchObject({
       customerPartyId: repair.landlordPartyId,
+      tenantPartyId: repair.tenantPartyId,
+    });
+  }, 120_000);
+
+  // Intent: K9 (HAO-1716), the turn that first proves which of a tenant's homes needs the tree work names the payer in its own reply, before the case is saved.
+  it('places the home the turn has just proven and hands the repair to that home’s landlord before the reply is composed', async () => {
+    goTo(Date.parse('2027-06-02T10:00:00Z'));
+    const repair = await aReportedRepair('Can you take down the sycamore at the back?');
+    const secondPhone = `+447700900${serial++}`;
+    const second = await withBusiness(t.db, business, async (scope) => {
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Dana Example',
+        phone: secondPhone,
+        kind: 'landlord',
+      });
+      const { propertyId } = await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '9 Other Road, Beeston, NG7 1AA',
+        tenants: [{ name: 'Maya Example', phone: repair.tenantPhone }],
+      });
+      return { propertyId, landlordPartyId: landlord.partyId };
+    });
+    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, repair.tenantPartyId));
+    const fact = recordFact(stored!.file, {
+      key: 'location',
+      value: 'NG7 1AA',
+      source: { kind: 'thread', turnId: stored!.file.turns[0]!.id },
+      by: 'scoping',
+    });
+    if (!fact.ok) throw new Error(fact.reason);
+    const door = recordFact(stored!.file, {
+      key: 'service_address',
+      value: JSON.stringify({ line1: '9 Other Road', town: 'Beeston', postcode: 'NG7 1AA' }),
+      source: { kind: 'thread', turnId: stored!.file.turns[0]!.id },
+      by: 'scoping',
+    });
+    if (!door.ok) throw new Error(door.reason);
+    const held = holdItem(stored!.file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Can you take down the sycamore at the back?',
+      reason: 'tree_work_priced_by_hand: tree work',
+      missing: missingFor('tree_work_priced_by_hand'),
+    });
+    if (!held.ok) throw new Error(held.reason);
+    const before = await jobOf(repair.jobId);
+    expect(before.propertyId).not.toBe(second.propertyId);
+    expect(before.tenantPartyId).toBeNull();
+
+    const asked = await leadAgentFor(t.db, business, now).ports(stored!.file, {
+      jobId: repair.jobId,
+    } as never).tenantsRepair!();
+
+    expect(asked).toBe(true);
+    expect(await jobOf(repair.jobId)).toMatchObject({
+      propertyId: second.propertyId,
+      customerPartyId: second.landlordPartyId,
       tenantPartyId: repair.tenantPartyId,
     });
   }, 120_000);

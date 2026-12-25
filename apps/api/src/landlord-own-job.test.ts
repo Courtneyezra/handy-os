@@ -568,6 +568,32 @@ describe("a landlord's own job on its price link", () => {
         )
       )[0]!.id;
 
+    // Intent: HAO-1716, a charge still pending when the landlord left the day to the tenant keeps that choice for the placing.
+    it('keeps the landlord’s choice to leave the day to the tenant while the card charge is still pending', async () => {
+      vi.setSystemTime(NOW);
+      const job = await anOwnJob(33, { let: true, tree: true });
+      const opened = await openedView(job.token);
+      const pending: PaymentProvider = {
+        ...payments,
+        cards: {
+          ...payments.cards!,
+          charge: async () => ({ status: 'pending', reference: 'fake_pending_tree' }),
+        },
+      };
+      await expect(
+        approveWithSavedCard(
+          { db: t.db, context: business, provider: pending },
+          { jobId: job.jobId, versionId: opened.quote!.versionId!, tenantPicks: true },
+          new Date(),
+        ),
+      ).resolves.toBe('waiting');
+      const chosen = await t.admin(
+        `select 1 from events where business_id = $1 and type = 'job.tenant_picks_chosen' and subject_id = $2`,
+        [business.businessId, job.jobId],
+      );
+      expect(chosen).toHaveLength(1);
+    }, 300_000);
+
     it('sends the tenant their link once Ben places the tree team from his card', async () => {
       const job = await paidLeavingDayToTenant(31);
       const member = await teamMember();

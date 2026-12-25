@@ -289,8 +289,8 @@ it('keeps a tree job held while its approved price is unsent, and releases it on
   expect(await withBusiness(t.db, business, (scope) => openException(scope, key))).toBeNull();
 });
 
-/** Intent: K9, "Save without resending" puts the new price under the link the customer holds, which is a price out. */
-it('releases a tree hold whose new price was saved under a delivered link, with no send of its own', async () => {
+/** Intent: K9, a replacement price with no send queued and no saved-under-link record is not out: its close stays refused. */
+it('keeps a tree hold while the replacement price has neither a send nor a record of being saved under the link', async () => {
   const quoted = await seedQuoteFixture(t.db, business, { handyman: business.parties.contractor });
   const { fileId, itemId, key } = await treeHold(quoted.jobId);
   await sendMessage(
@@ -312,22 +312,13 @@ it('releases a tree hold whose new price was saved under a delivered link, with 
   );
   const lines = (await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId)))!
     .lines;
+  // The desk's unsent-quote command approves a replacement and only then tries its delivery: here it has not.
   const replacement = await approveOrEditQuote(t.db, business, {
     versionId: quoted.versionId,
     byPartyId: business.parties.operator,
     edit: { lines: [{ lineKey: lines[0]!.lineKey, minutes: lines[0]!.minutes + 30 }] },
   });
-  await queueSend(quoted.jobId, replacement.versionId);
-  // Its own send is queued: not yet out.
+  expect(replacement.versionId).not.toBe(quoted.versionId);
   await expect(resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it')).rejects.toThrow();
   expect(await isHeld(fileId, itemId)).toBe(true);
-
-  // The save path queues none (apps/api quote-edit-unopened.test.ts asserts it).
-  await t.admin(`delete from queue.jobs where business_id = $1 and dedupe_key like $2`, [
-    business.businessId,
-    `quote.send_link:${replacement.versionId}%`,
-  ]);
-  await resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it');
-
-  expect(await isHeld(fileId, itemId)).toBe(false);
 });

@@ -267,20 +267,23 @@ describe('the exceptions queue', () => {
     ).toEqual(['Assign a handyman by hand', 'Offer it round again']);
   });
 
-  it('says paid tree work waits for Ben to place the tree team and offers no way to offer it round', async () => {
-    const tree = { ...unassigned(9, 30, [], 'ben_owns'), treeWork: true };
-    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [tree] }) } });
-    const [card] = await findCards();
-    expect(part(card!, 'What happened')).toHaveTextContent('Tree work the customer has paid for.');
-    expect(card!).not.toHaveTextContent('guide range');
-    expect(within(card!).getByRole('button', { name: 'Give it to this handyman' })).toBeVisible();
-    expect(within(card!).queryByRole('button', { name: 'Offer it round again' })).toBeNull();
-    expect(
-      within(part(card!, 'Your options'))
-        .getAllByRole('listitem')
-        .map((li) => li.textContent?.trim()),
-    ).toEqual(['Assign a handyman by hand']);
-  });
+  it.each(['ben_owns', 'dropped_claim', 'unclaimed'] as const)(
+    'says paid tree work raised as %s waits for Ben to place the tree team and offers no way to offer it round',
+    async (reason) => {
+      const tree = { ...unassigned(9, 30, [], reason), treeWork: true };
+      renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [tree] }) } });
+      const [card] = await findCards();
+      expect(part(card!, 'What happened')).toHaveTextContent('Tree work the customer has paid for.');
+      expect(card!).not.toHaveTextContent('guide range');
+      expect(within(card!).getByRole('button', { name: 'Give it to this handyman' })).toBeVisible();
+      expect(within(card!).queryByRole('button', { name: 'Offer it round again' })).toBeNull();
+      expect(
+        within(part(card!, 'Your options'))
+          .getAllByRole('listitem')
+          .map((li) => li.textContent?.trim()),
+      ).toEqual(['Assign a handyman by hand']);
+    },
+  );
 
   it('says the offers lapsed unanswered when the third expiry brought the job to him (PRD 15)', async () => {
     const lapsed = [1, 2, 3].map((rank) => trail(rank, { response: 'timed_out' }));

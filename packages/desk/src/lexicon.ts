@@ -213,8 +213,12 @@ export const RE_TREE_WORK = new RegExp(
   'i',
 );
 
+/** Equipment or reach the customer says is not needed: "no ladder needed", "not out of reach", "within reach". */
+const RE_REACH_DENIED =
+  /\b(?:(?:no|without|not\s+need(?:ing)?|don'?t\s+need|doesn'?t\s+need|no\s+need\s+for)\s+(?:a\s+|an\s+|any\s+|the\s+)?(?:ladders?|cherry\s+pickers?|scaffold\w*)|(?:not|isn'?t|aren'?t)\s+(?:out\s+of|beyond)\s+reach|within\s+(?:easy\s+)?reach|easy\s+to\s+reach)\b/gi;
+
 export function treeWorkMatch(text: string): string | null {
-  const m = RE_TREE_WORK.exec(text);
+  const m = RE_TREE_WORK.exec(text.replace(RE_REACH_DENIED, ' '));
   return m ? m[0] : null;
 }
 

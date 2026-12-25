@@ -80,6 +80,7 @@ import {
   noteLetHomeWork,
   versionOffersEvenings,
   heldKindOf,
+  projectEnquiry,
 } from '@handy-os/desk';
 import {
   instantPageFlexible,
@@ -882,8 +883,13 @@ export function leadAgentFor(
           withBusiness(db, context, async (scope) => {
             // A tree hold drafts nothing, so the handover to the landlord that the draft makes is made here:
             // a turn that has just proven the address names the payer before its one notice goes.
-            if (file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand'))
+            if (file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand')) {
+              await assertCurrent?.(scope);
+              // The turn that proves the home saves it only after this reply: place it first, or a tenant
+              // with several tenancies would hear the owner's one notice before the payer is known.
+              await projectEnquiry(scope, { jobId: c.jobId!, file, by: systemActor('lead') });
               await handRepairToLandlord(scope, { jobId: c.jobId!, by: systemActor('lead') });
+            }
             return isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id));
           }),
         // The approved quote that has not gone, sent now as the turn's reply through the one

@@ -26,6 +26,7 @@ import {
   type Database,
   type BusinessScope,
 } from '@handy-os/db';
+import { noteAccessTenant } from '@handy-os/identity';
 import { newQuoteLinkToken, publicSiteOriginOf } from '@handy-os/quoting';
 import {
   bookedVisit,
@@ -139,7 +140,8 @@ export async function recordTenantPicksChosen(
 }
 
 /**
- * Open the tenant's link for a job whose landlord chose it at payment, once a handyman holds the day.
+ * Open the tenant's link for a job whose landlord chose it at payment, once a handyman holds the day; the
+ * tenant at a let home is noted first, as a dated payment would have.
  * Nothing where no choice was recorded. Safe to repeat: `openTenantPicks` makes the link once.
  */
 export async function openChosenTenantPicks(
@@ -147,6 +149,8 @@ export async function openChosenTenantPicks(
   input: { jobId: string; by: Actor },
   now: Date,
 ): Promise<{ token: string } | null> {
+  // A payment that lost its held day skipped noting the tenant at a home the landlord lets: do it now the team holds one.
+  await noteAccessTenant(scope, { jobId: input.jobId, by: input.by, at: now });
   const [chosen] = await scope.tx
     .select({ id: schema.events.id })
     .from(schema.events)

@@ -130,6 +130,13 @@ function headWait(since: Date, now: Date): string {
 function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
   switch (item.kind) {
     case 'unassigned':
+      // Whatever sent a paid tree job here, only Ben's placing of a qualified team takes it: no reason's offer-round words apply.
+      if (item.treeWork)
+        return {
+          happened: <p>Tree work the customer has paid for. Only a qualified tree team can take it.</p>,
+          stopped: `It came to you ${timeLabel(item.since, now)}. Nobody can claim it: assign the tree team by hand.`,
+          options: ['Assign a handyman by hand'],
+        };
       if (item.reason === 'awaiting_handyman_days') {
         const held = item.offers.find((offer) => offer.awaitingDays && offer.response === null);
         const who = held?.contractorName ?? 'a handyman';
@@ -181,12 +188,6 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           happened: <p>Its handyman dropped this paid job, or it was moved off them.</p>,
           stopped: `It went back up for grabs, and came to you ${timeLabel(item.since, now)}.`,
           options: ['Assign a handyman by hand', 'Offer it round again'],
-        };
-      if (item.treeWork)
-        return {
-          happened: <p>Tree work the customer has paid for. Only a qualified tree team can take it.</p>,
-          stopped: `It came to you ${timeLabel(item.since, now)}. Nobody can claim it: assign the tree team by hand.`,
-          options: ['Assign a handyman by hand'],
         };
       if (item.reason === 'ben_owns')
         return {

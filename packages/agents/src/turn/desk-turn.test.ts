@@ -2148,8 +2148,11 @@ describe('the lead agent on the desk', () => {
       expect(file.held).toHaveLength(1);
     });
 
-    it('does not hold a marked WhatsApp enquiry that names an ordinary job', async () => {
-      const { file, door } = await run('Tree work: mow the lawn at the back, NG2 6AB', 'mow the lawn', {
+    it.each([
+      ['Tree work: mow the lawn at the back, NG2 6AB', 'mow the lawn'],
+      ['Tree work: trim the low hedge, no ladder needed, NG2 6AB', 'trim hedge'],
+    ])('does not hold a marked WhatsApp enquiry that names an ordinary job: %s', async (words, job) => {
+      const { file, door } = await run(words, job, {
         ordinary: true,
       });
       expect(file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toEqual([]);
@@ -2219,6 +2222,8 @@ describe('the lead agent on the desk', () => {
       ['a fence beside the oak'],
       ['only the lower trunk of a mature oak; the canopy is outside the frame'],
       ['an oak trunk and some branches fill the image'],
+      ['a full view of the shed, with a tree in the background'],
+      ['the shed and a stump in the corner'],
       [null], // not described yet: the desk does not take it for the tree
     ])('does not count a photo of %s as the whole tree', async (said) => {
       const other = [

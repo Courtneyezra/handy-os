@@ -2219,6 +2219,8 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ quoteId: id, versionNo }),
   },
   /** A price already promised is honoured though it is under the contribution floor. Once a version. */
+  /** Ben's "Save without resending": the version's price stands under the link the customer already holds, and no send follows. */
+  'quote.version_saved_under_link': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },
   'quote.below_floor_honoured': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },
   /** The customer's price page had no day to offer, and later had one again. */
   'quote.no_dates_found': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },

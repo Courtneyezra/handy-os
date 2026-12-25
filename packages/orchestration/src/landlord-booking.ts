@@ -517,7 +517,12 @@ async function bookWithSavedCard(
       now,
     );
     // The provider's webhook settles a payment still being taken.
-    if (result.status === 'pending') return 'waiting' as const;
+    if (result.status === 'pending') {
+      // The webhook settles it later through a path that sees only the bought extra, so the choice is kept now.
+      if (input.tenantPicks && by === APPROVER)
+        await recordTenantPicksChosen(scope, { jobId: checkout.jobId, by }, now);
+      return 'waiting' as const;
+    }
     const settled = await settleCheckout(scope, {
       ...payment,
       amountPence: checkout.amountPence,

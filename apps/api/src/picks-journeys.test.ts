@@ -1551,6 +1551,55 @@ describe('a paid instant job keeps its day', () => {
     });
   };
 
+  /** Tree work whose customer has sent one photo of the tree, so the Feed's post carries media to hide or show. */
+  const treeTeamWithPhoto = async (probe: { jobId: string }) => {
+    await treeTeam(probe);
+    await scoped(async (scope) => {
+      const [job] = await scope.tx
+        .select({ party: schema.jobs.customerPartyId })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, probe.jobId)));
+      const documentId = randomUUID();
+      await scope.tx.insert(schema.documents).values({
+        id: documentId,
+        businessId: scope.businessId,
+        jobId: probe.jobId,
+        partyId: job!.party,
+        kind: 'customer_photo',
+        storageKey: `synthetic/tree-${documentId}.png`,
+        durability: 'local_only',
+        retentionClass: 'job_record',
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: BY,
+        subjectId: documentId,
+        jobId: probe.jobId,
+        payload: { kind: 'customer_photo' },
+        idempotencyKey: `test:tree-photo:${documentId}`,
+      });
+      // The Feed's post was made with the quote, before this photo: it carries it now, as the post of a job whose customer sent one.
+      const [post] = await scope.tx
+        .select({ id: schema.feedPosts.id, parts: schema.feedPosts.parts })
+        .from(schema.feedPosts)
+        .where(
+          and(eq(schema.feedPosts.businessId, scope.businessId), eq(schema.feedPosts.jobId, probe.jobId)),
+        );
+      await scope.tx
+        .update(schema.feedPosts)
+        .set({ media: [{ documentId, media: 'photo' as const }] })
+        .where(and(eq(schema.feedPosts.businessId, scope.businessId), eq(schema.feedPosts.id, post!.id)));
+      await appendEvent(scope, {
+        type: 'feed_post.revised',
+        actor: BY,
+        subjectId: post!.id,
+        payload: { parts: (post!.parts as unknown[]).length },
+        idempotencyKey: `test:tree-photo-post:${documentId}`,
+        jobId: probe.jobId,
+      });
+    });
+  };
+
   /** The Wednesday she books, her morning on it, and the minute the 20-minute payment window has passed. */
   const DAY_BOOKED = '2026-11-25';
   /** Her one message when a day is booked: the dated confirmation. */
@@ -1838,13 +1887,20 @@ describe('a paid instant job keeps its day', () => {
   }, 300_000);
 
   it('puts a paid tree job up for the vetted tree team and on Ben’s queue, not to the diary holder', async () => {
-    const job = await herJob({ beforeSheOpens: treeTeam });
+    const job = await herJob({ beforeSheOpens: treeTeamWithPhoto });
     const reference = await job.settle(await job.book());
     expect(await job.deliver(reference)).toBe('booked');
     await job.runQueue();
 
     expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
     expect(await openCards(job.jobId)).toContain('unassigned');
+
+    // The customer is told the tree team will confirm, not that a handyman will take the job.
+    const told = job.toHer().join('\n');
+    expect(told).toContain(
+      "You're booked and paid. Our qualified tree team will confirm who is coming and the day.",
+    );
+    expect(told).not.toMatch(/takes the job|get your job done by/);
 
     // The team is not told to take it and is shown nothing to take.
     expect(await alertsFor(job.jobId)).toEqual([]);
@@ -1860,6 +1916,7 @@ describe('a paid instant job keeps its day', () => {
     const mayTake = (name: string) =>
       scoped((scope) => holdsOrMayTake(scope, job.jobId, job.handymanId(name), new Date()));
     expect(await mayTake('Dev')).toBe(false);
+    expect((await job.feedPost('Dev')).post!.media).toEqual([]);
 
     // Offering it round again would report a reoffer nobody can take.
     const round = await job.desk(
@@ -1885,7 +1942,9 @@ describe('a paid instant job keeps its day', () => {
     );
     expect(await placesOf(job.jobId)).toEqual([expect.objectContaining({ who: 'Dev', status: 'confirmed' })]);
     expect(await mayTake('Dev')).toBe(true);
+    expect((await job.feedPost('Dev')).post!.media).toHaveLength(1);
     expect(await mayTake('Tariq')).toBe(false);
+    expect((await job.feedPost('Tariq')).post!.media).toEqual([]);
   }, 300_000);
 
   it('books the next diary with room where the holder’s day went before her payment landed', async () => {
@@ -2713,6 +2772,9 @@ describe('a paid instant job keeps its day', () => {
 
       expect(await openCards(job.jobId)).toContain('unassigned');
       expect(await alertsFor(job.jobId)).toEqual([]);
+      const toldFlexible = job.toHer().join('\n');
+      expect(toldFlexible).toContain('Our qualified tree team will confirm who is coming and the day.');
+      expect(toldFlexible).not.toMatch(/get your job done by|takes the job/);
       const seen = await offeredTo(job, 'Dev');
       expect(seen).toMatchObject({ state: 'claimable', action: 'none', flexible: null, gap: null });
       const day = seen.day ?? '2026-11-30';
@@ -2729,7 +2791,23 @@ describe('a paid instant job keeps its day', () => {
 
       // A diary closure moves the held day, and no clock then books it for the holder.
       const [held] = await placesOf(job.jobId);
-      await takesOff(job, held!.who, [held!.day]);
+      // Every diary shuts the held day, so the claim itself moves to another day; the queue then runs the move.
+      const claimDay = () =>
+        t.admin<{ day: string }>(
+          "select to_char(day, 'YYYY-MM-DD') as day from job_claims where business_id = $1 and job_id = $2 and status = 'open'",
+          [business.businessId, job.jobId],
+        );
+      const [dayBefore] = await claimDay();
+      for (const name of ['Joel', 'Tariq', 'Callum', 'Dev']) {
+        const shut = await job.desk(
+          'setHandymanAvailability',
+          { partyId: job.handymanId(name) },
+          { days: [{ day: held!.day, isAvailable: false }], clashes: 'move' },
+        );
+        expect(shut.status).toBe(200);
+      }
+      await job.runQueue();
+      expect((await claimDay())[0]!.day).not.toBe(dayBefore!.day);
       const clock = () =>
         t.admin<{ n: number }>(
           "select count(*)::int as n from queue.jobs where type = 'picks.flex_due' and business_id = $1",

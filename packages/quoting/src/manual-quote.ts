@@ -4,12 +4,20 @@
  */
 import {
   greetingFirstName,
+  partyActor,
   systemActor,
   type ManualQuotePreview,
   type ManualQuoteSent,
 } from '@handy-os/contracts';
 import { jobTopic } from '@handy-os/comms';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
   deliverQuoteNow,
@@ -136,6 +144,18 @@ export async function sendManualQuote(
         ? { linkDelayMs: QUOTE_LINK_RETRY_DELAY_MS }
         : {}),
   });
+  // The record that this price stands under the delivered link: a hold waiting for the customer to have a price reads it.
+  if (input.save && !made.held)
+    await withBusiness(db, context, (scope) =>
+      appendEvent(scope, {
+        type: 'quote.version_saved_under_link',
+        actor: partyActor(input.byPartyId),
+        subjectId: made.versionId,
+        payload: {},
+        idempotencyKey: `quote.version_saved_under_link:${made.versionId}`,
+        jobId: input.jobId,
+      }),
+    );
   let held = made.held;
   let delivery: ManualQuoteSent['delivery'] = null;
   let refusal: ManualQuoteSent['refusal'];

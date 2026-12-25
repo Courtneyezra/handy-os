@@ -2776,6 +2776,14 @@ const TREE_PART_ONLY = new RegExp(
 const TREE_WHOLE_CUE =
   /\b(?:whole|entire|full|complete|all\s+of)\b|\bin\s+full\b|\b(?:base|roots?|ground|bottom)\s+(?:to|up\s+to|through\s+to)\s+(?:the\s+)?(?:top|crown|canopy|tip)\b|\bfrom\s+(?:the\s+)?(?:base|ground|roots?|bottom)\b/i;
 
+/** A tree named in passing: "a tree in the background". */
+const TREE_INCIDENTAL = /\b(?:in\s+the\s+)?(?:background|distance|foreground)\b|\bbehind\b|\bbeyond\b/i;
+/** A stump named as a lead-in to something else ("a view of the shed and a stump"). */
+const TREE_NOT_SUBJECT_LEAD =
+  /\b(?:shed|fence|garage|house|wall|patio|lawn|gate|car|tap|sink|roof|window|door)\b/i;
+/** Another thing the cue's own clause is about: "a full view of the shed, with a tree". */
+const TREE_OTHER_SUBJECT = TREE_NOT_SUBJECT_LEAD;
+
 /**
  * Whether a photo's description shows the tree itself whole: it names a tree (or its stump or a hedge) as
  * the subject, not a place beside it ("a fence by the oak") and not a part of it ("the top of the tree,
@@ -2783,12 +2791,21 @@ const TREE_WHOLE_CUE =
  */
 export function showsWholeTree(description: string): boolean {
   if (TREE_PART_ONLY.test(description)) return false;
-  for (const m of description.matchAll(TREE_SUBJECT))
+  for (const m of description.matchAll(TREE_SUBJECT)) {
+    const at = m.index ?? 0;
+    if (TREE_PLACE_BEFORE.test(description.slice(0, at))) continue;
+    const after = description.slice(at + m[0].length).split(/[.;,]/)[0] ?? '';
+    // A tree only in the background or distance is not the subject, whatever else the picture shows whole.
+    if (TREE_INCIDENTAL.test(after.slice(0, 40))) continue;
+    // The cue must sit in the same clause as the subject it vouches for: "a full view of the shed, with a tree" is the shed.
+    const before = (description.slice(0, at).split(/[.;,]/).pop() ?? '').slice(-40);
     if (
-      !TREE_PLACE_BEFORE.test(description.slice(0, m.index)) &&
-      (/^stumps?$/i.test(m[0]) || TREE_WHOLE_CUE.test(description))
+      /^stumps?$/i.test(m[0])
+        ? !TREE_NOT_SUBJECT_LEAD.test(before)
+        : TREE_WHOLE_CUE.test(before + m[0] + after.slice(0, 40)) && !TREE_OTHER_SUBJECT.test(before)
     )
       return true;
+  }
   return false;
 }
 
