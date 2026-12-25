@@ -22,6 +22,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { setOffers } from '@handy-os/quoting';
 import { createApp } from '../app';
 import type { Auth } from '../auth';
 
@@ -41,6 +42,8 @@ beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
   await withBusiness(t.db, seeded.first, async (scope) => {
+    // The business has saved its own list, so the tests below work on the Christmas offer alone.
+    await setOffers(scope, { offers: [CHRISTMAS_OFFER] }, systemActor('test'));
     for (const [partyId, subject] of [
       [seeded.first.parties.owner, 'user_owner'],
       [seeded.first.parties.operator, 'user_ben'],

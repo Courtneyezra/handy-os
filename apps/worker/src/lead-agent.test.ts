@@ -524,7 +524,7 @@ describe('the lead agent in the worker', () => {
            from jobs j where j.business_id = $1 and j.id = $2`,
         [business.businessId, jobId],
       );
-    const closed = leadAgentFor(t.db, business, () => new Date('2027-01-05T10:00:00Z'));
+    const closed = leadAgentFor(t.db, business, () => new Date('2026-12-25T10:00:00Z'));
     await closed.tagOffer!(file, jobId);
     expect(await read()).toEqual([{ offer_key: null, events: '0' }]);
     const open = leadAgentFor(t.db, business, () => new Date('2026-12-10T10:00:00Z'));

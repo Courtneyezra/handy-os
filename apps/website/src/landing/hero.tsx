@@ -4,6 +4,7 @@ import {
   CheckCircle,
   Clock,
   Gift,
+  ListChecks,
   MessageCircle,
   Shield,
   Snowflake,
@@ -175,7 +176,7 @@ function PlainHero() {
   );
 }
 
-/** The Christmas offer in the landlord page's format: one big figure and a date, with the form kept beside it. */
+/** The live offer in the landlord page's format: one big figure and a date, with the form kept beside it. */
 function OfferHero() {
   const { cityName, phoneE164, whatsappDigits, currentOffer } = useLanding();
   const clicked = useCtaClick();
@@ -195,7 +196,11 @@ function OfferHero() {
             </h1>
             <div className="inline-flex items-center gap-2.5 rounded-full mb-5 w-fit pl-1.5 pr-4 py-1.5 bg-white/10 backdrop-blur-md border border-white/15 shadow-lg shadow-black/20">
               <span className="flex items-center justify-center w-7 h-7 rounded-full bg-amber-400 text-slate-900 shrink-0">
-                <Snowflake className="w-4 h-4" strokeWidth={2.5} />
+                {snow ? (
+                  <Snowflake className="w-4 h-4" strokeWidth={2.5} />
+                ) : (
+                  <ListChecks className="w-4 h-4" strokeWidth={2.5} />
+                )}
               </span>
               <span className="text-white font-semibold text-xs md:text-sm uppercase tracking-[0.16em]">
                 {eyebrow}

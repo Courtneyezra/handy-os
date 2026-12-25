@@ -175,6 +175,74 @@ it('writes no offer into a build made after the offer’s close: no strip, no bu
   expect(pages[2]).toContain('Local Handyman');
 });
 
+const NEW_YEAR_DAY = new Date('2027-01-10T10:00:00Z');
+const FEBRUARY_DAY = new Date('2027-02-01T10:00:00Z');
+const ROUTES = (files: Map<string, string | Uint8Array>) =>
+  JSON.parse(String(files.get('_routes.json'))) as {
+    offerClose?: { endsAt: string; folder: string; pages: string[] };
+  };
+
+it('writes the New Year offer with a list icon and no snow while it is on, and no Christmas', async () => {
+  const files = await builtOn(NEW_YEAR_DAY);
+  const home = String(files.get('index.html'));
+  expect(home).toContain('New Year fix list: book a job over £100 by Sun 31 Jan');
+  expect(home).not.toContain('❄');
+  for (const city of ['nottingham', 'derby']) {
+    const html = String(files.get(`${city}/index.html`));
+    expect(html).toContain('"liveOffer":{"key":"new-year-2027"');
+    expect(html).toContain('Book by Sunday 31 January');
+    expect(html).toContain('in a different kind of work from the job you book');
+    expect(html).toContain('lucide-list-checks');
+    expect(html).not.toContain('lucide-snowflake');
+    expect(html).not.toMatch(/christmas/i);
+  }
+});
+
+it('writes each page that carries an offer again with none, and tells the web service when to send it', async () => {
+  const files = await builtOn(NEW_YEAR_DAY);
+  expect(ROUTES(files).offerClose).toEqual({
+    endsAt: '2027-01-31T23:59:59.999Z',
+    folder: 'no-offer',
+    pages: ['/', '/nottingham', '/derby'],
+  });
+  const plain = {
+    standard: {
+      '': 'Local handyman and trades in',
+      'nottingham/': 'Local Handyman',
+      'derby/': 'Local Handyman',
+    },
+    'price-first': {
+      '': 'Know your price before you book',
+      'nottingham/': 'A fixed price before you book',
+      'derby/': 'A fixed price before you book',
+    },
+  };
+  for (const version of ['standard', 'price-first'] as const)
+    for (const [path, heading] of Object.entries(plain[version])) {
+      const file = `_v/no-offer/${version}/${path}index.html`;
+      expect(files.has(file), file).toBe(true);
+      const html = String(files.get(file));
+      expect(html, file).toContain(heading);
+      expect(html, file).not.toContain('data-built');
+      expect(html, file).not.toContain('liveOffer');
+      expect(html, file).not.toContain('New Year');
+    }
+});
+
+it('writes no no-offer versions and no expiry list when the build holds no offer, in February too', async () => {
+  for (const day of [CLOSED_DAY, FEBRUARY_DAY]) {
+    const files = await builtOn(day);
+    expect(ROUTES(files).offerClose, day.toISOString()).toBeUndefined();
+    expect([...files.keys()].filter((path) => path.startsWith('_v/no-offer/'))).toEqual([]);
+    for (const path of ['index.html', 'nottingham/index.html', 'derby/index.html']) {
+      const html = String(files.get(path));
+      expect(html, path).not.toContain('data-built');
+      expect(html, path).not.toContain('liveOffer');
+      expect(html, path).not.toMatch(/new year|christmas/i);
+    }
+  }
+});
+
 it('makes the offer’s key part of what the home page’s form posts', async () => {
   const home = String((await builtOn(OPEN_DAY)).get('index.html'));
   expect(home).toContain("form.getAttribute('data-offer')");

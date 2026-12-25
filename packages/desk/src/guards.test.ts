@@ -2445,6 +2445,29 @@ describe('a reply that cites the offer entry (HAO-723)', () => {
     expect(guards.date_time_duration.result).toBe('pass');
   });
 
+  // The entry as the desk loads it on 10 January (knowledge-base.test.ts pins these exact words), typed out here.
+  const newYearRow = {
+    id: 'kb-current-offer',
+    approvedWords:
+      "Yes, we've got an offer on at the moment. New Year fix list: Book a job over £100 and pick one small job on us, done on the same visit. Start the year with the draughts, drips and damp sorted. It runs until 11:59 pm on Sunday 31 January, and it's one small job of up to 45 minutes from our small-jobs list, once per booking, on a booking of £100 or more.",
+    reviewed: true,
+  };
+
+  it('passes a reply that carries the New Year entry’s signed words whole', () => {
+    const guards = asked(newYearRow.approvedWords, { kbIds: [newYearRow.id], kbRows: [newYearRow] });
+    expect(guards.figure.result).toBe('pass');
+    expect(guards.date_time_duration.result).toBe('pass');
+  });
+
+  it('refuses a New Year reply that names a day or a figure the entry does not hold', () => {
+    const guards = asked(
+      'The New Year fix list is on until Sunday 28 February, one small job of up to 90 minutes on a booking of £75 or more.',
+      { kbIds: [newYearRow.id], kbRows: [newYearRow] },
+    );
+    expect(guards.figure.result).toBe('fail');
+    expect(guards.date_time_duration.result).toBe('fail');
+  });
+
   it('still refuses a figure or day the entry does not hold, even beside its words', () => {
     const guards = asked(`${offerRow.approvedWords} It is £50 off until 24 December.`, {
       kbIds: [offerRow.id],

@@ -5,7 +5,7 @@
  *
  * The record and its pure rules are in @handy-os/contracts (`offers.ts`). An offer is live while now
  * is inside its dates, worked out on each read, so there is no clock or job that switches one on or
- * off. A business with no row holds `DEFAULT_OFFERS`, the Christmas offer.
+ * off. A business with no row holds `DEFAULT_OFFERS`, the default calendar (the ended Christmas offer, then the New Year offer); a saved list takes its place.
  */
 import { liveOffer, OffersSetting, type Actor, type Offer } from '@handy-os/contracts';
 import { readOffers } from '@handy-os/desk';
