@@ -44,10 +44,13 @@ import { and, eq } from 'drizzle-orm';
 import {
   accountBalance,
   createFakePaymentProvider,
+  credit,
+  debit,
   issueInvoice,
   memoryObjectStore,
   type MemoryObjectStore,
   type PaymentProvider,
+  postEntry,
   pricedLine,
   recordCustomerPayment,
   refundCustomer,
@@ -275,6 +278,10 @@ describe('every route under /v1', () => {
       ['measuringAgent', 'handyman'],
       ['measuringAgent', 'operator'],
       ['measuringAgent', 'customer'],
+      ['founderVatReturn', 'handyman'],
+      ['founderVatReturn', 'operator'],
+      ['founderBookkeepingExport', 'handyman'],
+      ['founderBookkeepingExport', 'operator'],
       ['founderSettings', 'handyman'],
       ['founderSettings', 'operator'],
       ['founderSettings', 'customer'],
@@ -3551,6 +3558,59 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect(view.funnel.opened).toBe(0);
     expect(view.ways.map((w) => w.way)).toEqual(['let_us_pick', 'pick_a_day', 'priority']);
     expect(view.tests.map((test) => test.test)).toEqual(['page', 'defaultDay', 'barTheme', 'giftCard']);
+  });
+
+  // Intent: the founder downloads the VAT return and the bookkeeping export (the one-agent plan's
+  // vat-figures-now part); only the owner holds business.manage, and a bad date is a 404.
+  it('answers the owner the VAT return and the bookkeeping export, and a bad date with 404', async () => {
+    const vat = API_ROUTES.founderVatReturn.response.parse(
+      await (await ask('/v1/founder/vat-returns/2026-01-01', { as: 'owner' })).json(),
+    );
+    expect([vat.periodStart, vat.periodEnd, vat.boxes.netVatPence]).toEqual(['2026-01-01', '2026-03-31', 0]);
+    expect(vat.adviserNote).toContain('adviser checks');
+    const book = API_ROUTES.founderBookkeepingExport.response.parse(
+      await (await ask('/v1/founder/bookkeeping-export/2026-01-01/2026-03-31', { as: 'owner' })).json(),
+    );
+    expect(book.csv.split('\r\n')[0]).toBe(
+      'Date,Type,Reference,Cash,"Booked, no cash moved",CIS withheld,VAT charged,VAT owed to HMRC,VAT reclaimed,Reverse charge VAT',
+    );
+    for (const path of [
+      '/v1/founder/vat-returns/2026-01-01',
+      '/v1/founder/bookkeeping-export/2026-01-01/2026-03-31',
+    ])
+      for (const as of ['operator', 'handyman', 'customer'] as const)
+        expect((await ask(path, { as })).status, `${path} as ${as}`).toBe(403);
+    for (const path of [
+      '/v1/founder/vat-returns/2026-01-15',
+      '/v1/founder/vat-returns/2026-02-30',
+      '/v1/founder/bookkeeping-export/2026-03-31/2026-01-01',
+      '/v1/founder/bookkeeping-export/nope/2026-01-01',
+    ])
+      expect((await ask(path, { as: 'owner' })).status, path).toBe(404);
+  });
+
+  // Intent: the captain chose proven figures only, so a quarter whose only sale predates every recorded scheme
+  // reaches the owner with Box 6 null, not a guess, while the VAT it posted stays.
+  it('answers the owner null for a total the records cannot prove, with the posted VAT kept', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      postEntry(scope, {
+        kind: 'plan_fee',
+        occurredAt: new Date('2020-04-03T10:00:00Z'),
+        taxPoint: '2020-04-03',
+        postings: [debit('provider_clearing', 6_000), credit('vat_control', 1_000), credit('sales', 5_000)],
+        by: systemActor('test'),
+        idempotencyKey: randomUUID(),
+      }),
+    );
+    const vat = API_ROUTES.founderVatReturn.response.parse(
+      await (await ask('/v1/founder/vat-returns/2020-04-01', { as: 'owner' })).json(),
+    );
+    expect([vat.boxes.salesPence, vat.boxes.vatDueOnSalesPence, vat.scheme]).toEqual([
+      null,
+      1_000,
+      'unknown',
+    ]);
+    expect(vat.unprovenBoxes.map((u) => u.box)).toEqual(['Box 6']);
   });
 
   // Intent: HAO-611 piece 8, the founder reads the measuring agent, locks a test and is refused an

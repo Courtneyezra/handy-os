@@ -226,6 +226,7 @@ import {
   ServiceAddressRequiredError,
   recordPaymentRequested,
   settleCheckout,
+  recordProviderFee,
   settleBalancePayment,
   refundCustomer,
   expireCheckout,
@@ -2998,6 +2999,38 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(200, { ok: true, outcome: 'card_page' });
     }
 
+    // The provider has the fee on a payment already told of, which may be days after it succeeded, or
+    // before the success was heard. It moves no booking: only the ledger's fee row, once, by its key.
+    if (event.type === 'payment.fee_ready') {
+      try {
+        const found = payments.chargeFee
+          ? await payments.chargeFee(event.reference)
+          : await payments.getPayment(event.reference);
+        if (!found) return json(200, { ok: true, outcome: 'nothing_to_do' });
+        // A payment of ours whose fee is not there yet, or whose reference is not stored yet, is asked for again:
+        // a 503 has the provider deliver the notice later. A fee already booked answers 200 whatever the repeat.
+        // Absent is not zero: a fee of nothing is a fee that is ready, and needs no later delivery.
+        const feePence = found.feePence;
+        if (feePence === undefined) return json(503, { error: 'fee_not_ready', outcome: 'fee_not_ready' });
+        const posted = await withBusiness(deps.db, { businessId }, (scope) =>
+          recordProviderFee(scope, {
+            provider: payments.name,
+            providerReference: found.reference,
+            feePence,
+            at: found.feeAt ?? event.occurredAt,
+            by: PROVIDER_ACTOR,
+          }),
+        );
+        if (posted.why === 'unknown_payment')
+          return json(503, { error: 'fee_payment_not_stored', outcome: 'fee_not_ready' });
+        return json(200, { ok: true, outcome: posted.recorded ? 'fee_recorded' : 'nothing_to_do' });
+      } catch (error) {
+        deps.onError?.(error, 'payments/webhook');
+        // Asks the provider to deliver again; the fee row is keyed, so a repeat posts nothing twice.
+        return json(503, { error: 'fee_not_recorded' });
+      }
+    }
+
     const payment = { provider: payments.name, providerReference: event.reference, by: PROVIDER_ACTOR };
     // Set only when confirmBooking kept the date, including a retry of a payment already booked.
     // An unallocated payment returns before that, so it never texts.
@@ -3023,6 +3056,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               );
             return balance?.id ?? null;
           });
+    // Only a balance payment needs the provider read to settle; a confirmed deposit books on the signed
+    // event alone, as before, and its fee is read after it is booked.
     const balancePayment =
       balanceId && event.type === 'payment.succeeded' ? await payments.getPayment(event.reference) : null;
     const outcome = await withBusiness(deps.db, { businessId }, async (scope) => {
@@ -3302,6 +3337,28 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         deps.onError?.(error, 'payments/webhook');
       }
     }
+    // The provider's fee is read and booked after the payment is, apart from it: a slow or failed read never
+    // holds up or undoes a booking. A 503 asks the provider to deliver again, and everything above is safe to repeat.
+    let feeFailed = false;
+    if (event.type === 'payment.succeeded') {
+      try {
+        const succeeded = balancePayment ?? (await payments.getPayment(event.reference));
+        if (succeeded?.feePence)
+          await withBusiness(deps.db, { businessId }, (scope) =>
+            recordProviderFee(scope, {
+              provider: payments.name,
+              providerReference: event.reference,
+              feePence: succeeded.feePence!,
+              at: succeeded.feeAt ?? event.occurredAt,
+              by: PROVIDER_ACTOR,
+            }),
+          );
+      } catch (error) {
+        feeFailed = true;
+        deps.onError?.(error, 'payments/webhook');
+      }
+    }
+    if (feeFailed) return json(503, { error: 'fee_not_recorded', outcome });
     return json(200, { ok: true, outcome });
   }
 
