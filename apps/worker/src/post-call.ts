@@ -58,6 +58,7 @@ import {
   VIDEO_REQUEST_JOB_TEMPLATE,
   POST_CALL_QUOTE_TEMPLATE,
   POST_CALL_GENERAL_TEMPLATE,
+  POST_CALL_BENS_ASK_TEMPLATE,
   greetingFirstName,
   knownName,
   systemActor,
@@ -87,6 +88,7 @@ import {
   raiseException,
   resolveException,
   SAFETY_LINES,
+  noteOnItem,
   recordFact,
   recordRun,
   saveCaseFile,
@@ -246,6 +248,17 @@ export function videoAskFits(file: CaseFile): boolean {
     !mediaDeclined(file) &&
     !everAsked(file, 'media')
   );
+}
+
+/**
+ * What Ben asked for on a call he did not confirm the job on, in words that claim the conversation
+ * and nothing more: no price and no promise that we take the job (rule C9). Inside the customer's
+ * WhatsApp window these go as free text; outside it `post_call_bens_ask_v1` does, once approved.
+ */
+function bensAskWords(kind: 'photos' | 'video', name: string, job: string): string {
+  const first = greetingName(name);
+  const hi = first ? `Hi ${first}, ` : 'Hi, ';
+  return `${hi}good to speak just now about ${jobPhrase(job)}. Whenever you can, send us the ${kind} we talked about and we will take a look.`;
 }
 
 /** The post-call follow-up in Ben's own words, keeping each template's meaning (rulings 89, 154, 173). */
@@ -456,6 +469,23 @@ export async function handleCallTurn(
       );
       if (!recorded.ok) throw new Error(recorded.reason);
     }
+    // The time they asked to be rung stays a note for whoever rings next, on the case and on any
+    // call-back item Ben holds. No message carries it and no call is booked from it (rule C3).
+    if (facts?.ringAt && factFor(held.file, 'call_back_time')?.value !== facts.ringAt) {
+      const noted = recordFact(
+        held.file,
+        {
+          key: 'call_back_time',
+          value: facts.ringAt,
+          source: { kind: 'customer_record', customerId: held.partyId, field: `call:${bridge.id}` },
+          by: ACTOR,
+        },
+        { now: deps.now },
+      );
+      if (!noted.ok) throw new Error(noted.reason);
+      for (const item of held.file.held.filter((i) => i.exception === 'callback'))
+        noteOnItem(held.file, item.id, { note: `Asked on the call to be rung ${facts.ringAt}` });
+    }
     const unscoped = held.file.stage === 'first_contact' || held.file.stage === 'scoping';
     // Ruling 158: a call that is not clear still gets the generic request, unless it is not a fit or
     // the router read it as something the request does not suit. A call Ben placed, or one nothing
@@ -656,10 +686,11 @@ export async function handleCallTurn(
       context,
       async (scope) => !!(await optOutBarring(scope, held.partyId, 'service_reply')),
     );
-    const benAsked = prepared.voicemail || generic ? null : benAskedPurpose(prepared.transcript);
-    // Nothing goes when Ben asked for nothing and a video ask does not fit: the call stays on the
-    // case for the desk, with no card, since Ben was on it.
-    const unasked = !benAsked && !videoAskFits(held.file);
+    const benAsks = prepared.voicemail ? null : benAskedPurpose(prepared.transcript);
+    const benAsked = generic ? null : benAsks;
+    // An unclear call where Ben still asked for photos or a video gets his ask, not a claim we
+    // can take the job (rule C9).
+    const ownAsk = generic && benAsks ? (benAsks === '1_contact_generic' ? 'video' : 'photos') : null;
     // The approved `video_request` asks for evidence without claiming a discussion that is absent.
     const basePurpose = benAsked ?? 'video_request';
     // What the message may say of them: the call's reading, or with no words only the name on record.
@@ -673,6 +704,24 @@ export async function handleCallTurn(
     const freeform = await withBusiness(db, context, (scope) =>
       customerWhatsappWindowOpen(scope, held.partyId, deps.now()),
     );
+    const ownResolved =
+      !!ownAsk &&
+      !freeform &&
+      !!(
+        await withBusiness(db, context, (scope) =>
+          resolveApprovedTemplate(
+            scope,
+            { id: POST_CALL_BENS_ASK_TEMPLATE, variables: { '1': first, '2': jobPhrase(about.job) } },
+            held.partyId,
+          ),
+        )
+      )?.template;
+    // Outside the window, with his template not yet approved, the approved lines promise a price:
+    // the generic request goes as it did before.
+    const ownSends = !!ownAsk && (freeform || ownResolved);
+    // Nothing goes when Ben asked for nothing and a video ask does not fit: the call stays on the
+    // case for the desk, with no card, since Ben was on it.
+    const unasked = !benAsked && !ownSends && !videoAskFits(held.file);
     // The generic video ask after a call that named the job carries it (the founder, 26 Nov 2026):
     // in our own words inside the window, and outside it only once Meta has approved the template
     // and the business configured it; until then the approved `video_request` goes as before.
@@ -709,7 +758,9 @@ export async function handleCallTurn(
         )?.template);
     const quiet = unasked && !writtenSends;
     const title =
-      !unasked && basePurpose === 'video_request' && !regulatedMatch(about.job) ? jobTitle(about.job) : null;
+      !unasked && !ownSends && basePurpose === 'video_request' && !regulatedMatch(about.job)
+        ? jobTitle(about.job)
+        : null;
     const variant =
       title &&
       (freeform ||
@@ -721,25 +772,38 @@ export async function handleCallTurn(
           );
           return resolved?.template?.variables?.['2'] === jobPhrase(about.job);
         })));
-    const templatePurpose = writtenSends ? writtenId! : variant ? VIDEO_REQUEST_JOB_TEMPLATE : basePurpose;
-    const body = writtenSends
+    const templatePurpose = ownSends
+      ? POST_CALL_BENS_ASK_TEMPLATE
+      : writtenSends
+        ? writtenId!
+        : variant
+          ? VIDEO_REQUEST_JOB_TEMPLATE
+          : basePurpose;
+    const body = ownSends
       ? freeform
-        ? withoutDashPunctuation(writing!.text)
-        : PROPOSED_TEMPLATES[writtenId!]!.body.replace('{{1}}', first || 'there').replace(
+        ? bensAskWords(ownAsk!, about.name, about.job)
+        : PROPOSED_TEMPLATES[POST_CALL_BENS_ASK_TEMPLATE]!.body.replace('{{1}}', first || 'there').replace(
             '{{2}}',
             jobPhrase(about.job),
           )
-      : freeform
-        ? followupWords(templatePurpose, about.name, about.job)
-        : variant
-          ? PROPOSED_TEMPLATES[VIDEO_REQUEST_JOB_TEMPLATE]!.body.replace('{{1}}', first || 'there').replace(
+      : writtenSends
+        ? freeform
+          ? withoutDashPunctuation(writing!.text)
+          : PROPOSED_TEMPLATES[writtenId!]!.body.replace('{{1}}', first || 'there').replace(
               '{{2}}',
               jobPhrase(about.job),
             )
-          : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', first || 'there').replace(
-              '{{2}}',
-              jobPhrase(about.job),
-            );
+        : freeform
+          ? followupWords(templatePurpose, about.name, about.job)
+          : variant
+            ? PROPOSED_TEMPLATES[VIDEO_REQUEST_JOB_TEMPLATE]!.body.replace('{{1}}', first || 'there').replace(
+                '{{2}}',
+                jobPhrase(about.job),
+              )
+            : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', first || 'there').replace(
+                '{{2}}',
+                jobPhrase(about.job),
+              );
     const sent =
       control.control === 'human' || humanFollowedUp || missedFollowUp || stopped || quiet
         ? null
@@ -863,7 +927,7 @@ export async function handleCallTurn(
           await raiseException(scope, {
             kind: 'held',
             reason: 'call_fit_uncertain',
-            context: {},
+            context: facts?.ringAt ? { ringNote: facts.ringAt } : {},
             key: `call_fit:${bridge.id}`,
             jobId: held.jobId,
             conversationId: held.conversationId,
