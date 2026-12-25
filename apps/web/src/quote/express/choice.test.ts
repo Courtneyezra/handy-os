@@ -380,6 +380,12 @@ describe('the three ways to book', () => {
     expect(waysToBook(input({ dateTiers: without('priority', 'relax') }))).toEqual([]);
   });
 
+  // Handoff HAO-1726: a reprice can open days on a Pick a day tier the quote listed with none, so the tile follows the tier, not its days.
+  it('keeps Pick a day as a way where its tier is listed with no day yet', () => {
+    const emptied = TIERS.map((t) => (t.tier === 'pick_a_day' ? { ...t, days: [] } : t));
+    expect(waysToBook(input({ dateTiers: emptied })).map((w) => w.id)).toContain('day');
+  });
+
   // HAO-824 q7: the captain chose a greyed Priority box over a missing one.
   it('keeps Priority as a greyed box, full until the earliest day the diary has, when no day is in its reach', () => {
     const ways = waysToBook(input({ dateTiers: without('priority') }));

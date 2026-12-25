@@ -260,6 +260,13 @@ export const firstDaytimeDay = <T extends { slots: readonly DiarySlot[] }>(
   days: readonly T[],
 ): T | undefined => days.find((day) => day.slots.some((slot) => slot !== 'evening'));
 
+/**
+ * The Priority day a customer can be put on without naming an evening, which costs extra: the first
+ * with a daytime part. Undefined where Priority has only evenings, or none.
+ */
+export const priorityDaytimeDay = (tiers: readonly Tier[]) =>
+  firstDaytimeDay(tierNamed(tiers, 'priority')?.days ?? []);
+
 /** A day that can be booked only in the evening, which costs extra and so is tagged, never defaulted to. */
 export const eveningOnly = (cell: CalendarDay): boolean =>
   !cell.nearby && Boolean(cell.standard) && cell.standard!.slots.every((slot) => slot === 'evening');
@@ -551,16 +558,13 @@ export function waysToBook(input: {
   const { choice, standard, dateTiers, tiers, duePence, offers, priorityWithheld } = input;
   const chosen = wayOfChoice(choice);
   const relaxOn = offers ? Boolean(offers.flexible) : Boolean(tierNamed(dateTiers, 'relax'));
-  const priorityDay = offers ? null : firstDaytimeDay(tierNamed(dateTiers, 'priority')?.days ?? []);
+  const priorityDay = offers ? null : priorityDaytimeDay(dateTiers);
   // Priority on dates that are all evenings is still on offer: it is chosen by naming an evening, so
   // the way stays, with no daytime day for a tap to pick.
   const priorityOn = offers
     ? offers.priorityPence !== null
     : Boolean(priorityDay) || Boolean(tierNamed(dateTiers, 'priority')?.days.length);
-  // A tier with no day in the window is no visit to tap: its tap would book nothing, so it is no way.
-  const dayOn = dateTiers.some(
-    (tier) => (tier.tier === 'pick_a_day' || tier.tier === 'flex') && tier.days.length > 0,
-  );
+  const dayOn = dateTiers.some((tier) => tier.tier === 'pick_a_day' || tier.tier === 'flex');
   // Every way is priced where its tap books it: the tier of its own choice in the tiers as priced
   // now, the source of the bar's due. The instant offers only say which ways exist, since they leave
   // out the extras the tiers carry.
@@ -650,7 +654,7 @@ export function advisedChoice(
   if (advice?.recommend === 'priority') {
     if (offers) return offers.priorityPence !== null ? { kind: 'priority_48h' } : null;
     // The evening costs extra, so a Priority day with only an evening is never opened on.
-    const day = firstDaytimeDay(tierNamed(dateTiers, 'priority')?.days ?? []);
+    const day = priorityDaytimeDay(dateTiers);
     return day ? { kind: 'priority', day: day.day, slot: firstSlot(day.slots) } : null;
   }
   if (advice?.recommend === 'let_us_pick')

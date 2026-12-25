@@ -69,7 +69,7 @@ import {
   choiceLong,
   dateOf,
   eveningOnly,
-  firstDaytimeDay,
+  priorityDaytimeDay,
   receiptRows,
   longDay,
   NO_DAY_MESSAGE,
@@ -547,7 +547,7 @@ export function ExpressPage({
       sheetSettings &&
       choice.kind === 'none' &&
       onlyPriority(state, handyPrice) &&
-      (handyPrice || firstDaytimeDay(tierNamed(state.tiers, 'priority')?.days ?? []))
+      (handyPrice || priorityDaytimeDay(state.tiers))
     )
       return 'early_start';
     return state.blocker ?? 'pricing';

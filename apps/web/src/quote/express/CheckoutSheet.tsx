@@ -42,7 +42,7 @@ import {
 } from './Choosing';
 import {
   longDay,
-  firstDaytimeDay,
+  priorityDaytimeDay,
   NO_DAY_WORDS,
   noDayOnOffer,
   shortDay,
@@ -237,8 +237,7 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   const allPriority = onlyPriority(state, handyPrice);
   const awaitingPriority = allPriority && choice.kind === 'none';
   // Priority on evenings alone has no tick until an evening is chosen: the sheet asks for that first.
-  const awaitingEvening =
-    awaitingPriority && !handyPrice && !firstDaytimeDay(tierNamed(state.tiers, 'priority')?.days ?? []);
+  const awaitingEvening = awaitingPriority && !handyPrice && !priorityDaytimeDay(state.tiers);
   const priority = awaitingPriority && !view.checkout ? priorityAmounts(state) : null;
   const due = priority?.due ?? state.due;
   const full = state.paymentOption === 'pay_in_full';
@@ -281,12 +280,16 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   const missing = stillMissing ? blocked.reason : null;
   useEffect(() => {
     if (!blocked) return;
-    const opens = blocked.reason === 'day' || (blocked.reason === 'early_start' && !priorityOutside);
+    // Where Priority has only evenings, the evenings are already on the sheet: the day panel stays shut.
+    const toEvenings = blocked.reason === 'day' && awaitingEvening;
+    const opens =
+      !toEvenings && (blocked.reason === 'day' || (blocked.reason === 'early_start' && !priorityOutside));
     if (opens) setDaysOpen(true);
     // After the fold has opened, so that what it holds is there to move to.
     const moving = setTimeout(() => {
-      const target =
-        blocked.reason === 'day'
+      const target = toEvenings
+        ? dialog.current?.querySelector<HTMLElement>('[data-evening-choice]')
+        : blocked.reason === 'day'
           ? (fold.current?.querySelector<HTMLElement>(
               '.ex-cal-day:not(:disabled), .ex-row, .ex-window-btn',
             ) ?? daysToggle.current)

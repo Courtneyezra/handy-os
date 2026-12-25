@@ -16,7 +16,7 @@ import { firstSlot, pounds, SLOT_LABELS } from '../format';
 import {
   dateOf,
   eveningOnly,
-  firstDaytimeDay,
+  priorityDaytimeDay,
   longDay,
   tapDay,
   tierNamed,
@@ -67,10 +67,10 @@ export function EarlyStartTick({
   );
 }
 
-/** The soonest Priority visit on offer, or null where there is none. */
+/** The soonest Priority visit a tap may choose, or null where there is none or its days are all evenings. */
 export function soonestPriority(state: ExpressChoice, handyPrice: HandyPrice | null): VisitChoice | null {
   if (handyPrice) return handyPrice.priorityPence === null ? null : { kind: 'priority_48h' };
-  const firstDay = firstDaytimeDay(tierNamed(state.tiers, 'priority')?.days ?? []);
+  const firstDay = priorityDaytimeDay(state.tiers);
   return firstDay ? { kind: 'priority', day: firstDay.day, slot: firstSlot(firstDay.slots) } : null;
 }
 
@@ -130,6 +130,7 @@ export function PriorityChoice({
               key={d.day}
               type="button"
               role="radio"
+              data-evening-choice=""
               className="ex-part"
               aria-checked={choice.kind === 'priority' && choice.day === d.day}
               onClick={() => onChoose({ kind: 'priority', day: d.day, slot: 'evening' })}

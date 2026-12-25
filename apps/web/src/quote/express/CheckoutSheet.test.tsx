@@ -364,6 +364,9 @@ describe('no press does nothing', () => {
     await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
     await user.click(footerButton()!);
     expect(await within(sheet()).findByText('Choose an evening to book Priority.')).toBeVisible();
+    expect(
+      within(sheet()).getByRole('radio', { name: 'Wed 7 Oct · Evening · 6pm to 9pm · +£20' }),
+    ).toHaveFocus();
     expect(api.walletCheckouts).toEqual([]);
     await user.click(within(sheet()).getByRole('radio', { name: 'Wed 7 Oct · Evening · 6pm to 9pm · +£20' }));
     await user.click(tick());
