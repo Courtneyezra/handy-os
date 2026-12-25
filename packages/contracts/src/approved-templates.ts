@@ -299,6 +299,12 @@ export const VIDEO_REQUEST_JOB_TEMPLATE = 'video_request_call_v1';
  */
 export const POST_CALL_QUOTE_TEMPLATE = 'post_call_quote_v1';
 export const POST_CALL_GENERAL_TEMPLATE = 'post_call_general_v1';
+/**
+ * The proposed utility copy of what Ben asked a customer for on a call he did not confirm the job
+ * on (`PROPOSED_TEMPLATES`). The approved post-call lines promise a price, which is Handy's to
+ * promise only once the job is taken.
+ */
+export const POST_CALL_BENS_ASK_TEMPLATE = 'post_call_bens_ask_v1';
 /** The proposed utility copy of a booking's confirmation, with its day (`PROPOSED_TEMPLATES`). */
 export const BOOKING_CONFIRMATION_TEMPLATE = 'booking_confirmation_v1';
 /** The proposed utility copy of the reminder the day before a visit (`PROPOSED_TEMPLATES`). */
@@ -411,6 +417,11 @@ export const PROPOSED_TEMPLATES: Readonly<
   },
   [POST_CALL_GENERAL_TEMPLATE]: {
     body: 'Hi {{1}}, good to speak just now about {{2}}. If there is anything else you need, reply to this message and we will pick it up from there.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
+  },
+  [POST_CALL_BENS_ASK_TEMPLATE]: {
+    body: 'Hi {{1}}, good to speak just now about {{2}}. Whenever you can, reply to this message with the photos or video we talked about and we will take a look.',
     category: 'utility',
     variables: { '1': 'name', '2': 'job' },
   },
