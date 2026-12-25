@@ -191,6 +191,8 @@ export const RE_TREE_WORK = new RegExp(
     '\\btree[\\s-]+(?:surgeon|surgery|removal|felling|service|cutting|lopping)s?\\b',
     // "take down the old oak", "remove two dead trees": the act, then the tree itself (not a place beside it).
     `\\b${TREE_ACT}\\s+(?:(?:a|an|the|my|our|this|that|these|those|some|two|three|\\d+)\\s+)?(?:${NOT_A_QUALIFIER}[\\w-]+\\s+){0,2}${TREE_NOUN}\\b`,
+    // The trunk of a named tree is the tree: "remove the trunk of my oak".
+    `\\b${TREE_ACT}\\s+(?:(?:the|my|our|this|that)\\s+)?trunks?\\s+of\\s+(?:(?:the|a|an|my|our|this|that)\\s+)?(?:${NOT_A_QUALIFIER}[\\w-]+\\s+){0,2}${TREE_NOUN}\\b`,
     // "an old conifer needs felling", "the tree has to be removed".
     `\\b${TREE_NOUN}\\s+(?:${NOT_A_QUALIFIER}[\\w-]+\\s+){0,3}${TREE_ACT}\\b`,
     '\\bstumps?\\s+(?:grind\\w*|removal)\\b',

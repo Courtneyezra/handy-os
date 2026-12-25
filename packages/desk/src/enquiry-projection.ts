@@ -36,16 +36,39 @@ export interface EnquiryWork {
   assumptions?: readonly string[];
   notIncluded?: readonly string[];
 }
+const STREET_WORDS: Readonly<Record<string, string>> = {
+  rd: 'road',
+  st: 'street',
+  ave: 'avenue',
+  av: 'avenue',
+  ln: 'lane',
+  dr: 'drive',
+  ct: 'court',
+  cl: 'close',
+  pl: 'place',
+  gdns: 'gardens',
+  cres: 'crescent',
+  sq: 'square',
+  ter: 'terrace',
+  pk: 'park',
+  gr: 'grove',
+};
+
 /**
- * Whether two writings of an address in one postcode name one door, by their numbers: a tenant who
- * types "Rd" for the "Road" their landlord typed still means their own home.
+ * Whether two writings of an address in one postcode name one door: the same number, unit and street,
+ * where only a common abbreviation ("Rd" for "Road") may differ. A tenant who types "Rd" for the "Road"
+ * their landlord typed still means their own home; "Flat 2, Cedar Court" is not "Flat 2, Rowan Court".
  */
 function sameDoor(a: Record<string, string>, b: Record<string, string>): boolean {
-  const numbers = (address: Record<string, string>) =>
-    (`${address.line1 ?? ''} ${address.line2 ?? ''}`.toLowerCase().match(/\d+[a-z]?\b/g) ?? [])
-      .sort()
+  const lines = (address: Record<string, string>) =>
+    `${address.line1 ?? ''} ${address.line2 ?? ''}`
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => STREET_WORDS[word] ?? word)
       .join(' ');
-  return numbers(a) !== '' && numbers(a) === numbers(b);
+  return lines(a) !== '' && lines(a) === lines(b);
 }
 
 /**
@@ -112,22 +135,13 @@ export async function placeServiceProperty(
   } else if (Object.keys(address).length) {
     // The customer's own rental, whatever its spelling: "9 Other Rd" is the "9 Other Road" they rent,
     // among however many rentals they have, not a second home to quote at.
-    const rented = await liveTenanciesOf(scope, contactOfJob(input.job));
-    for (const tenancy of rented) {
-      const [home] = await scope.tx
-        .select()
-        .from(schema.properties)
-        .where(
-          and(
-            eq(schema.properties.businessId, scope.businessId),
-            eq(schema.properties.id, tenancy.propertyId),
-          ),
-        );
-      if (home?.postcode === postcode && sameDoor(home.address as Record<string, string>, address)) {
-        address = home.address as Record<string, string>;
-        break;
-      }
-    }
+    const rented = (await liveTenanciesOf(scope, contactOfJob(input.job))).filter(
+      (tenancy) => tenancy.postcode === postcode,
+    );
+    const known =
+      rented.find((tenancy) => canonicalHash(tenancy.address) === canonicalHash(address)) ??
+      rented.find((tenancy) => sameDoor(tenancy.address as Record<string, string>, address));
+    if (known) address = known.address as Record<string, string>;
   }
   const dedupeKey = Object.keys(address).length
     ? serviceDedupeKey(postcode, address)

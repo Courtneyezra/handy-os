@@ -2404,6 +2404,22 @@ describe('the lead agent on the desk', () => {
       expect(right.file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toHaveLength(1);
     });
 
+    // Intent: K9, a plain WhatsApp request to remove the trunk of a named tree is tree removal: it reaches Ben's hold with no draft, once the whole oak is shown.
+    it('holds an unmarked request to remove the trunk of a named tree once the oak is shown whole', async () => {
+      const oak = [
+        {
+          ...photo[0]!,
+          description: { ...photo[0]!.description!, description: 'the whole oak from the base to the top' },
+        },
+      ];
+      const right = await run('Please remove the trunk of my oak, NG2 6AB', 'remove oak trunk', {
+        media: oak,
+      });
+      expect(right.onReady).not.toHaveBeenCalled();
+      expect(right.file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toHaveLength(1);
+      expect(noticesIn(right.door)).toHaveLength(1);
+    });
+
     it('counts a whole oak as the oak the customer wants removed beside a hedge', async () => {
       const other = [
         {
