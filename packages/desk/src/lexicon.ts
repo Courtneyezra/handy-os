@@ -206,6 +206,8 @@ export const RE_TREE_WORK = new RegExp(
     `\\bhedges?\\b[^.?!]{0,40}\\bheight\\s+(?:of|is)\\s+(?:about\\s+|around\\s+)?${TALL_METRES}`,
     `\\b${TALL_METRES}\\s+(?:high|tall)\\b[^.?!]{0,20}\\bhedges?\\b`,
     `\\b${TALL_METRES}\\s+hedges?\\b`,
+    // Said in words rather than a height: "too tall for us to reach", "we can't reach the top".
+    "\\bhedges?\\b[^.?!]{0,60}\\b(?:too\\s+(?:tall|high|big|overgrown)\\b[^.?!]{0,25}\\b(?:reach|cut|trim)|(?:can\\s*not|can\\s*'?t|cannot|unable\\s+to|couldn\\s*'?t)\\s+reach)",
     '\\bhedges?\\b[^.?!]{0,40}\\btaller\\s+than\\s+(?:the\\s+)?(?:house|bungalow|garage|roof)\\b',
   ].join('|'),
   'i',
@@ -227,12 +229,17 @@ export const treeMarked = (text: string): boolean => /^\s*tree work:\s/i.test(te
 
 const RE_TREE_NOUN = /\b(?:tree|stump)s?\b/i;
 
+/** Jobs a customer names outright that are not tree work: the page's marker does not turn them into it. */
+const RE_OTHER_WORK =
+  /\b(?:mow\w*|lawns?|strim\w*|weed\w*|patios?|decking|fenc(?:e|es|ing)|sheds?|gutter\w*|paint\w*|plumb\w*|taps?|leak\w*|doors?|windows?|tiles?|tiling|shelf|shelves|furniture|jet[-\s]?wash\w*|pressure[-\s]?wash\w*|garden\s+waste|rubbish\s+removal)\b/i;
+
 /**
- * A marked message that asks only for a hedge within reach: it names a hedge, names no tree or stump,
- * and nothing in it reads as tree work (a ladder, a height of 3 m). The page's marker does not turn
- * that into tree work; one that names no work at all still does.
+ * A marked message whose own words name another job, so the page's marker does not turn it into tree
+ * work: a hedge within reach (it names a hedge, names no tree or stump, and nothing in it reads as tree
+ * work: a ladder, a height of 3 m, "too tall to reach"), or a plainly ordinary job such as mowing a
+ * lawn. One that names no work at all still counts as tree work.
  */
-const markedForReachableHedge = (text: string): boolean => {
+const markedForOrdinaryJob = (text: string): boolean => {
   const asked = text.replace(/^\s*tree work:\s*/i, '');
   // A tree named only as the hedge's place ("beside the oak tree") is not work asked on a tree.
   const worked = asked.replace(
@@ -242,7 +249,11 @@ const markedForReachableHedge = (text: string): boolean => {
     ),
     ' ',
   );
-  return /\bhedges?\b/i.test(worked) && !RE_TREE_NOUN.test(worked) && treeWorkMatch(asked) === null;
+  return (
+    (/\bhedges?\b/i.test(worked) || RE_OTHER_WORK.test(worked)) &&
+    !RE_TREE_NOUN.test(worked) &&
+    treeWorkMatch(asked) === null
+  );
 };
 
 /**
@@ -253,7 +264,7 @@ export function treeWorkAsked(
   customerMessages: readonly string[],
   jobWords: readonly string[] = [],
 ): string | null {
-  if (customerMessages.some((text) => treeMarked(text) && !markedForReachableHedge(text)))
+  if (customerMessages.some((text) => treeMarked(text) && !markedForOrdinaryJob(text)))
     return 'marked as tree work';
   return treeWorkMatch([...customerMessages, ...jobWords].join('\n'));
 }

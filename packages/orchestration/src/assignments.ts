@@ -53,6 +53,7 @@ import {
 } from '@handy-os/scheduling';
 import { and, eq, isNull, inArray } from 'drizzle-orm';
 import { pickableDays } from './flexible';
+import { openChosenTenantPicks } from './tenant-picks';
 import { JobNotFoundError } from './matcher';
 
 const { assignments, jobClaims, jobs } = schema;
@@ -512,5 +513,8 @@ export async function assignByOperator(
   // under the contribution floor stays a draft for its economics card.
   const standing = (await loadQuoteForJob(scope, job.id))?.current;
   if (standing?.status === 'draft') await priceDraft(scope, job.id, standing.id, now);
+  // A landlord who paid for their tenant to pick the day waited for the team to hold one: the link goes now.
+  if (claim && (await isTreeJob(scope, job.id)))
+    await openChosenTenantPicks(scope, { jobId: job.id, by }, now);
   return { assignmentId };
 }

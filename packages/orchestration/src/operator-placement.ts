@@ -24,6 +24,7 @@ import {
   assignLead,
   giftTask,
   isJobOpen,
+  isTreeJob,
   liveLead,
   lockJobRow,
   releaseLead,
@@ -31,6 +32,7 @@ import {
   mayBePlacedOnTreeWork,
 } from './assignments';
 import { setClaim } from './picks';
+import { openChosenTenantPicks } from './tenant-picks';
 
 const { bookings, jobClaims, jobs, objectives, parties, properties } = schema;
 
@@ -209,6 +211,8 @@ export async function placeVisit(
       evidence: `booking:${placed.bookingId}`,
       at: now,
     });
+  // A landlord who paid for their tenant to pick the day waited for the team to hold one: the link goes now.
+  if (await isTreeJob(scope, job.id)) await openChosenTenantPicks(scope, { jobId: job.id, by }, now);
   return {
     bookingId: placed.bookingId,
     before: was,

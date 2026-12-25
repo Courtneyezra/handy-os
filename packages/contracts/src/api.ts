@@ -1007,6 +1007,8 @@ export const UnassignedException = z.object({
   kind: z.literal('unassigned'),
   reason: z.enum(UNASSIGNED_REASONS),
   offers: z.array(OfferTrail),
+  /** The job is tree work: only a qualified tree team can take it, and Ben places it. */
+  treeWork: z.boolean().optional(),
   /** The business's handymen, any of whom Ben may place the job on. */
   handymen: z.array(z.object({ partyId: id, name: z.string() })),
 });

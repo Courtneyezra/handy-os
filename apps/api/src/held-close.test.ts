@@ -11,7 +11,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { customerInputSequence, sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { enqueueJob, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -35,6 +35,8 @@ import { approveOrEditQuote, loadQuoteVersion } from '@handy-os/quoting';
 import { seedQuoteFixture } from './quote-fixtures';
 
 let t: TestDatabase;
+// One set for the file: a fake's delivery numbers restart with each set and the turns table keeps them unique.
+const providers = createFakeProviders();
 let business: SeededBusiness;
 const BY = systemActor('test');
 const AT = new Date('2026-11-17T06:53:00Z');
@@ -204,6 +206,21 @@ async function treeHold(jobId: string | null) {
   });
 }
 
+/** The send the quote writer queues for a price Ben sends (`sendHandyPrice`). */
+const queueSend = (jobId: string, versionId: string) =>
+  withBusiness(t.db, business, async (scope) => {
+    const version = (await loadQuoteVersion(scope, versionId))!;
+    await enqueueJob(
+      scope,
+      {
+        type: 'quote.send_link',
+        payload: { jobId, quoteId: version.quoteId, versionId },
+        dedupeKey: `quote.send_link:${versionId}`,
+      },
+      AT,
+    );
+  });
+
 const isHeld = async (fileId: string, itemId: string) =>
   (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, fileId)))!.file.held.some(
     (item) => item.id === itemId,
@@ -227,7 +244,6 @@ it('keeps a tree job held while its approved price is unsent, and releases it on
   await expect(resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it')).rejects.toThrow();
   expect(await isHeld(fileId, itemId)).toBe(true);
 
-  const providers = createFakeProviders();
   const sendLink = async (versionId: string) => {
     const sent = await sendMessage(
       t.db,
@@ -259,6 +275,7 @@ it('keeps a tree job held while its approved price is unsent, and releases it on
     edit: { lines: [{ lineKey: lines[0]!.lineKey, minutes: lines[0]!.minutes + 30 }] },
   });
   expect(replacement.versionId).not.toBe(quoted.versionId);
+  await queueSend(quoted.jobId, replacement.versionId);
   await expect(resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it')).rejects.toThrow();
   expect(await isHeld(fileId, itemId)).toBe(true);
 
@@ -270,4 +287,47 @@ it('keeps a tree job held while its approved price is unsent, and releases it on
   const read = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, fileId));
   await withBusiness(t.db, business, (scope) => saveCaseFile(scope, read!, { by: BY }));
   expect(await withBusiness(t.db, business, (scope) => openException(scope, key))).toBeNull();
+});
+
+/** Intent: K9, "Save without resending" puts the new price under the link the customer holds, which is a price out. */
+it('releases a tree hold whose new price was saved under a delivered link, with no send of its own', async () => {
+  const quoted = await seedQuoteFixture(t.db, business, { handyman: business.parties.contractor });
+  const { fileId, itemId, key } = await treeHold(quoted.jobId);
+  await sendMessage(
+    t.db,
+    business,
+    {
+      preparedThrough: await withBusiness(t.db, business, (scope) =>
+        customerInputSequence(scope, business.parties.customer),
+      ),
+      sender: 'system.quote',
+      approver: systemActor('quote'),
+      toPartyId: business.parties.customer,
+      channel: 'whatsapp',
+      body: 'Your quote: https://quotes.example.invalid/q/test-token',
+      idempotencyKey: `quote.link:${quoted.versionId}`,
+      jobId: quoted.jobId,
+    },
+    { providers, now: () => AT },
+  );
+  const lines = (await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId)))!
+    .lines;
+  const replacement = await approveOrEditQuote(t.db, business, {
+    versionId: quoted.versionId,
+    byPartyId: business.parties.operator,
+    edit: { lines: [{ lineKey: lines[0]!.lineKey, minutes: lines[0]!.minutes + 30 }] },
+  });
+  await queueSend(quoted.jobId, replacement.versionId);
+  // Its own send is queued: not yet out.
+  await expect(resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it')).rejects.toThrow();
+  expect(await isHeld(fileId, itemId)).toBe(true);
+
+  // The save path queues none (apps/api quote-edit-unopened.test.ts asserts it).
+  await t.admin(`delete from queue.jobs where business_id = $1 and dedupe_key like $2`, [
+    business.businessId,
+    `quote.send_link:${replacement.versionId}%`,
+  ]);
+  await resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it');
+
+  expect(await isHeld(fileId, itemId)).toBe(false);
 });

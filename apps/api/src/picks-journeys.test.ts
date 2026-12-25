@@ -81,6 +81,7 @@ import {
   alertUnclaimed,
   assignByOperator,
   bookUnpickedFlexible,
+  holdsOrMayTake,
   barredUntil,
   choosePicksAlerts,
   closeInstantCheckout,
@@ -1855,6 +1856,20 @@ describe('a paid instant job keeps its day', () => {
     expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
     expect(await openCards(job.jobId)).toContain('unassigned');
 
+    // Customer photos go only to the team Ben places: an eligible reader of the open post sees none yet.
+    const mayTake = (name: string) =>
+      scoped((scope) => holdsOrMayTake(scope, job.jobId, job.handymanId(name), new Date()));
+    expect(await mayTake('Dev')).toBe(false);
+
+    // Offering it round again would report a reoffer nobody can take.
+    const round = await job.desk(
+      'reassignException',
+      { exceptionId: await unassignedCard(job.jobId) },
+      { reoffer: true },
+    );
+    expect(round.status).toBe(400);
+    expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+
     await scoped((scope) =>
       placeVisit(
         scope,
@@ -1869,6 +1884,8 @@ describe('a paid instant job keeps its day', () => {
       ),
     );
     expect(await placesOf(job.jobId)).toEqual([expect.objectContaining({ who: 'Dev', status: 'confirmed' })]);
+    expect(await mayTake('Dev')).toBe(true);
+    expect(await mayTake('Tariq')).toBe(false);
   }, 300_000);
 
   it('books the next diary with room where the holder’s day went before her payment landed', async () => {
@@ -2709,6 +2726,27 @@ describe('a paid instant job keeps its day', () => {
           ),
         ),
       ).rejects.toMatchObject({ refusal: 'not_eligible' });
+
+      // A diary closure moves the held day, and no clock then books it for the holder.
+      const [held] = await placesOf(job.jobId);
+      await takesOff(job, held!.who, [held!.day]);
+      const clock = () =>
+        t.admin<{ n: number }>(
+          "select count(*)::int as n from queue.jobs where type = 'picks.flex_due' and business_id = $1",
+          [business.businessId],
+        );
+      expect((await clock())[0]!.n).toBe(0);
+      const [claim] = await claimsOf(job.jobId);
+      const [open] = await t.admin<{ id: string }>(
+        "select id from job_claims where business_id = $1 and job_id = $2 and status = 'open'",
+        [business.businessId, job.jobId],
+      );
+      expect(claim).toMatchObject({ status: 'open' });
+      await expect(
+        scoped((scope) => bookUnpickedFlexible(scope, open!.id, new Date('2027-06-01T09:00:00Z'))),
+      ).resolves.toBe('skipped');
+      expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+      expect(await stageOf(job.jobId)).not.toBe('scheduled');
 
       await scoped((scope) =>
         placeVisit(

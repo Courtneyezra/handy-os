@@ -20,6 +20,8 @@ import {
   QuotePageView,
   QuotePicksView,
   TenantPickView,
+  TREE_WORK_ACCREDITATION,
+  TREE_WORK_SCOPE_KEY,
   systemActor,
   type PicksCustomerNoticeKind,
 } from '@handy-os/contracts';
@@ -35,6 +37,7 @@ import {
   addIdentifier,
   addLandlord,
   createStubAuthProvider,
+  loadPrincipal,
   payerNameLockOf,
 } from '@handy-os/identity';
 import {
@@ -46,7 +49,9 @@ import {
 import { joinedPlan } from '@handy-os/money/testing';
 import {
   approveWithSavedCard,
+  assignByOperator,
   memoryObjectStore,
+  placeVisit,
   sendTenantPickLink,
   vetHandyman,
   runDayMove,
@@ -85,6 +90,7 @@ beforeAll(async () => {
 
   const handyman = await addTestHandyman(t.db, business, {
     skills: ['door_fitting'],
+    accreditations: [TREE_WORK_ACCREDITATION],
     base: HOME,
     radiusMiles: 10,
     days: [0, 1, 2, 3, 4, 5, 6],
@@ -136,6 +142,8 @@ async function anOwnJob(
     plan?: boolean;
     /** The home is let: somebody lives in it and rents it from them. */
     let?: boolean;
+    /** Tree work: only Ben places it, with a tree team, once it is paid for. */
+    tree?: boolean;
     /** Another job for a landlord an earlier call made, at the same home. */
     again?: Awaited<ReturnType<typeof anOwnJob>>;
   } = {},
@@ -184,6 +192,7 @@ async function anOwnJob(
     skills: ['door_fitting'],
     location: HOME,
     locationSource: 'postcode',
+    ...(options.tree ? { scope: { [TREE_WORK_SCOPE_KEY]: true } } : {}),
   });
   if ((options.at ?? 'theirs') === 'theirs')
     await scoped(async (scope) => {
@@ -533,6 +542,62 @@ describe("a landlord's own job on its price link", () => {
       outcome: 'carded',
       reason: 'tenants_repair',
     });
+  });
+
+  // Intent: HAO-1716, tree work is placed by Ben with a tree team; a landlord who paid to leave the day to the tenant still gets the tenant's picker.
+  describe('on tree work they paid for', () => {
+    const paidLeavingDayToTenant = async (n: number) => {
+      vi.setSystemTime(NOW);
+      const job = await anOwnJob(n, { let: true, tree: true });
+      const opened = await openedView(job.token);
+      const pressed = await post('approveSavedCard', job.token, {
+        versionId: opened.quote!.versionId!,
+        tenantPicks: true,
+      });
+      expect(pressed.status).toBe(200);
+      await runQueue();
+      expect(await confirmedBookings(job.jobId)).toEqual([]);
+      expect(sentTo(job.tenantPhone).join('\n')).not.toContain('/pick-a-day/');
+      return job;
+    };
+    const teamMember = async () =>
+      (
+        await t.admin<{ id: string }>(
+          `select party_id as id from contractor_profiles where business_id = $1 and $2 = any(accreditations)`,
+          [business.businessId, TREE_WORK_ACCREDITATION],
+        )
+      )[0]!.id;
+
+    it('sends the tenant their link once Ben places the tree team from his card', async () => {
+      const job = await paidLeavingDayToTenant(31);
+      const member = await teamMember();
+      await scoped(async (scope) => {
+        const operator = (await loadPrincipal(scope, business.parties.operator))!;
+        await assignByOperator(
+          scope,
+          { jobId: job.jobId, contractorPartyId: member, by: operator },
+          new Date(),
+        );
+      });
+      await runQueue();
+      expect(await confirmedBookings(job.jobId)).toHaveLength(1);
+      expect(sentTo(job.tenantPhone).join('\n')).toMatch(new RegExp(`${WEB}/pick-a-day/`));
+      expect(sentTo(job.phone).join('\n')).not.toContain('/pick-a-day/');
+    }, 300_000);
+
+    it('sends the tenant their link once Ben books the team a day', async () => {
+      const job = await paidLeavingDayToTenant(32);
+      const member = await teamMember();
+      await scoped((scope) =>
+        placeVisit(
+          scope,
+          { jobId: job.jobId, contractorPartyId: member, day: '2026-12-09', by: BY, tellCustomer: false },
+          new Date(),
+        ),
+      );
+      await runQueue();
+      expect(sentTo(job.tenantPhone).join('\n')).toMatch(new RegExp(`${WEB}/pick-a-day/`));
+    }, 300_000);
   });
 
   it('at a home they let, books the day they pick themselves and tells the tenant the day and arrival', async () => {

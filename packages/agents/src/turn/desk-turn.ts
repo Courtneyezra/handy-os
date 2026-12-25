@@ -1888,11 +1888,7 @@ async function leadTurn(
       treeLine && !template
         ? [
             withoutQuotePromise(stated).trim(),
-            leadCase.tenantRepair
-              ? daysOwed
-                ? TREE_WORK_LANDLORD_DAYS_LINE
-                : TREE_WORK_LANDLORD_LINE
-              : TREE_WORK_LINE,
+            tenant ? (daysOwed ? TREE_WORK_LANDLORD_DAYS_LINE : TREE_WORK_LANDLORD_LINE) : TREE_WORK_LINE,
           ]
             .filter(Boolean)
             .join('\n\n')

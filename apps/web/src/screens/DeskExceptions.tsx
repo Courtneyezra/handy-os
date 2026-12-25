@@ -182,6 +182,12 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           stopped: `It went back up for grabs, and came to you ${timeLabel(item.since, now)}.`,
           options: ['Assign a handyman by hand', 'Offer it round again'],
         };
+      if (item.treeWork)
+        return {
+          happened: <p>Tree work the customer has paid for. Only a qualified tree team can take it.</p>,
+          stopped: `It came to you ${timeLabel(item.since, now)}. Nobody can claim it: assign the tree team by hand.`,
+          options: ['Assign a handyman by hand'],
+        };
       if (item.reason === 'ben_owns')
         return {
           happened: <p>The customer has a guide range, with no price they can book online.</p>,
@@ -1353,6 +1359,8 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   if (item.kind === 'held' && item.reason === 'quote_not_sent') return unsentQuoteChoices(item.unsentQuote);
   if (item.kind === 'unassigned' && item.reason === 'night_visit')
     return [{ ...done(item), label: 'Close, it is sorted' }];
+  if (item.kind === 'unassigned' && item.treeWork)
+    return [{ label: 'Give it to this handyman', key: 'reassignException', body: {}, needs: 'handyman' }];
   if (item.kind === 'unassigned')
     return [
       { label: 'Give it to this handyman', key: 'reassignException', body: {}, needs: 'handyman' },

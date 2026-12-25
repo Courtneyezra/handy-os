@@ -2254,7 +2254,8 @@ const stageReply: (
     // Never in the first reply (rulings 265, 282): the one media ask follows the job's description,
     // so the first reply asks the one question that matters (the live golden 03, 27 Oct 2026: "How
     // many doors need planing?" and the video ask together, and nothing left to ask on the next turn).
-    if (media && !weHaveReplied(c))
+    // Tree work is the one case where the first reply is the photo ask: scoping starts from the whole tree.
+    if (media && !weHaveReplied(c) && !treePhotoNeeded)
       return refuse(
         'never ask for a photo or video in your first reply: answer them and ask the one question that matters most; ask for the video on a later turn, once they have described the job, in a reply that asks nothing else',
       );
@@ -2765,11 +2766,15 @@ const TREE_PART_ONLY = new RegExp(
     '\\b(?:top|bottom|base|lower|upper)\\s+(?:of|part|half|section|trunk|branches)\\b',
     '\\bpartial\\w*|\\bcropped\\b|\\bcut\\s+off\\b',
     '\\b(?:outside|out\\s+of|beyond|missing\\s+from)\\s+(?:the\\s+)?(?:frame|picture|photo|shot|image)\\b',
-    '\\b(?:canopy|crown|top|trunk|base|bottom|stump|branches)\\b[^.;,]{0,25}\\b(?:not|isn\'?t|aren\'?t|outside|out\\s+of|cut|cropped|missing|hidden|obscured|beyond)\\b',
+    "\\b(?:canopy|crown|top|trunk|base|bottom|stump|branches)\\b[^.;,]{0,25}\\b(?:not|isn'?t|aren'?t|outside|out\\s+of|cut|cropped|missing|hidden|obscured|beyond)\\b",
     '\\b(?:no|without)\\s+(?:the\\s+)?(?:trunk|base|bottom|top|canopy|crown)\\b',
   ].join('|'),
   'i',
 );
+
+/** What a description says when it shows the subject whole: naming a tree is not enough ("an oak trunk and some branches"). */
+const TREE_WHOLE_CUE =
+  /\b(?:whole|entire|full|complete|all\s+of)\b|\bin\s+full\b|\b(?:base|roots?|ground|bottom)\s+(?:to|up\s+to|through\s+to)\s+(?:the\s+)?(?:top|crown|canopy|tip)\b|\bfrom\s+(?:the\s+)?(?:base|ground|roots?|bottom)\b/i;
 
 /**
  * Whether a photo's description shows the tree itself whole: it names a tree (or its stump or a hedge) as
@@ -2779,7 +2784,11 @@ const TREE_PART_ONLY = new RegExp(
 export function showsWholeTree(description: string): boolean {
   if (TREE_PART_ONLY.test(description)) return false;
   for (const m of description.matchAll(TREE_SUBJECT))
-    if (!TREE_PLACE_BEFORE.test(description.slice(0, m.index))) return true;
+    if (
+      !TREE_PLACE_BEFORE.test(description.slice(0, m.index)) &&
+      (/^stumps?$/i.test(m[0]) || TREE_WHOLE_CUE.test(description))
+    )
+      return true;
   return false;
 }
 

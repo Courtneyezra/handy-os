@@ -79,6 +79,7 @@ import {
   noteBookableDates,
   noteLetHomeWork,
   versionOffersEvenings,
+  heldKindOf,
 } from '@handy-os/desk';
 import {
   instantPageFlexible,
@@ -132,6 +133,7 @@ import {
 } from '@handy-os/scheduling';
 import {
   confirmPartyName,
+  handRepairToLandlord,
   issueLandlordLink,
   knownLandlordOf,
   payerNameLockOf,
@@ -877,9 +879,13 @@ export function leadAgentFor(
             : null,
         tenantsRepair: async () =>
           !!c.jobId &&
-          withBusiness(db, context, async (scope) =>
-            isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id)),
-          ),
+          withBusiness(db, context, async (scope) => {
+            // A tree hold drafts nothing, so the handover to the landlord that the draft makes is made here:
+            // a turn that has just proven the address names the payer before its one notice goes.
+            if (file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand'))
+              await handRepairToLandlord(scope, { jobId: c.jobId!, by: systemActor('lead') });
+            return isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id));
+          }),
         // The approved quote that has not gone, sent now as the turn's reply through the one
         // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
         ...(quoteDelivery

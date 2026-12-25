@@ -52,9 +52,12 @@ import {
   openException,
   raiseNoBookableDates,
   saveCaseFile,
+  holdItem,
+  missingFor,
 } from '@handy-os/desk';
 import { emergencyNote, type QuoteAgentOutput } from '@handy-os/agents';
 import { noteEmergency } from './call-case-routing';
+import { leadAgentFor } from './lead-agent';
 import {
   addHome,
   addIdentifier,
@@ -826,6 +829,40 @@ describe('what a tenant is told once their repair is ready to price', () => {
 
     expect((await jobOf(repair.jobId)).tenantDays).toBeNull();
     expect(told).toBe(TENANT_DAYS_ASK_LINE);
+  }, 120_000);
+});
+
+// Intent: K9 (HAO-1716), a tenant's tree repair is the landlord's to pay for; the turn that proves the home reads the
+// payer from the record, so the one tree notice names the landlord and asks for the tenant's days.
+describe("a tenant's tree repair", () => {
+  it('is handed to the landlord when the lead asks who pays, once the tree hold stands, and not before', async () => {
+    goTo(Date.parse('2027-06-01T10:00:00Z'));
+    const repair = await aReportedRepair('Can you take down the sycamore at the back?');
+    await moveJob(repair.jobId, repair.propertyId);
+    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, repair.tenantPartyId));
+    const asked = () =>
+      leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never)
+        .tenantsRepair!();
+
+    // Without the hold the draft lane owns the handover: asking changes nothing.
+    expect(await asked()).toBe(false);
+    expect(await jobOf(repair.jobId)).toMatchObject({
+      customerPartyId: repair.tenantPartyId,
+      tenantPartyId: null,
+    });
+
+    const held = holdItem(stored!.file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Can you take down the sycamore at the back?',
+      reason: 'tree_work_priced_by_hand: tree work',
+      missing: missingFor('tree_work_priced_by_hand'),
+    });
+    if (!held.ok) throw new Error(held.reason);
+    expect(await asked()).toBe(true);
+    expect(await jobOf(repair.jobId)).toMatchObject({
+      customerPartyId: repair.landlordPartyId,
+      tenantPartyId: repair.tenantPartyId,
+    });
   }, 120_000);
 });
 

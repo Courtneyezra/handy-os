@@ -118,6 +118,49 @@ export async function openTenantPicks(
   return { token };
 }
 
+/**
+ * The landlord paid for the tenant to pick the day, and no handyman held a day to name yet (tree work
+ * waits for Ben to place the team). Safe to repeat.
+ */
+export async function recordTenantPicksChosen(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor },
+  now: Date,
+): Promise<void> {
+  await appendEvent(scope, {
+    type: 'job.tenant_picks_chosen',
+    actor: input.by,
+    subjectId: input.jobId,
+    payload: {},
+    idempotencyKey: `job.tenant_picks_chosen:${input.jobId}`,
+    occurredAt: now,
+    jobId: input.jobId,
+  });
+}
+
+/**
+ * Open the tenant's link for a job whose landlord chose it at payment, once a handyman holds the day.
+ * Nothing where no choice was recorded. Safe to repeat: `openTenantPicks` makes the link once.
+ */
+export async function openChosenTenantPicks(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor },
+  now: Date,
+): Promise<{ token: string } | null> {
+  const [chosen] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'job.tenant_picks_chosen'),
+        eq(schema.events.subjectId, input.jobId),
+      ),
+    )
+    .limit(1);
+  return chosen ? openTenantPicks(scope, input, now) : null;
+}
+
 async function jobOfToken(scope: BusinessScope, token: string) {
   const [job] = await scope.tx
     .select({

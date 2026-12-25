@@ -224,6 +224,8 @@ export async function holdsOrMayTake(
   if (!job || job.closedAt || (await jobAwaitsReview(scope, jobId))) return false;
   const claim = await liveClaimOf(scope, jobId);
   if (claim?.status !== 'open' || (await barredUntil(scope, partyId, now))) return false;
+  // Nobody may take unplaced tree work: Ben places the team, so the customer's media stays unseen until then.
+  if (await isTreeJob(scope, jobId)) return false;
   return (await eligibleHandymen(scope, jobId, now)).some((handyman) => handyman.partyId === partyId);
 }
 
@@ -1376,7 +1378,9 @@ export async function bookForLead(
 /** When a flexible job nobody has picked is booked to the handyman holding its place. */
 const flexDueAt = (day: string): Date => ukInstant(addDays(day, -FLEXIBLE_BOOK_HOLDER_DAYS), '09:00');
 
-async function queueFlexDue(scope: BusinessScope, claim: Pick<ClaimRow, 'id' | 'day'>, now: Date) {
+async function queueFlexDue(scope: BusinessScope, claim: Pick<ClaimRow, 'id' | 'day' | 'jobId'>, now: Date) {
+  // A tree job's held day is moved by a diary closure too, but no clock books it for the holder.
+  if (await isTreeJob(scope, claim.jobId)) return;
   await enqueueJob(
     scope,
     {
@@ -1427,6 +1431,8 @@ export async function bookUnpickedFlexible(
   const job = await lockJob(scope, found.jobId);
   const [claim] = await scope.tx.select().from(jobClaims).where(named);
   if (!job || job.closedAt || !claim?.flexThrough || claim.status !== 'open') return 'skipped';
+  // A clock queued before the job was tree work, or by a move, must not book a diary holder.
+  if (await isTreeJob(scope, claim.jobId)) return 'skipped';
   if (now < flexDueAt(claim.day) || (await leadOf(scope, claim.jobId))) return 'skipped';
   const held = await holdPaidDay(scope, claim, PICKS, now);
   if (!held) {

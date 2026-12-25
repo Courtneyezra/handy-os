@@ -38,7 +38,12 @@ import {
   steppedCharge,
 } from '@handy-os/quoting';
 import { and, desc, eq, gte, inArray, or, sql } from 'drizzle-orm';
-import { isWeekday, openTenantPicks, TENANT_PICK_FIRST_DAY_AHEAD } from './tenant-picks';
+import {
+  isWeekday,
+  openTenantPicks,
+  recordTenantPicksChosen,
+  TENANT_PICK_FIRST_DAY_AHEAD,
+} from './tenant-picks';
 import { addDays, ukDay } from '@handy-os/scheduling';
 import {
   attachClaimCheckout,
@@ -538,8 +543,11 @@ async function bookWithSavedCard(
     // chose it, so they are told the day and the arrival.
     if (place?.dated) await noteAccessTenant(scope, { jobId: checkout.jobId, by, at: now });
     // The payment left the day to the tenant: they are sent their link once a handyman holds the named day.
-    if (input.tenantPicks && by === APPROVER && place?.dated)
-      await openTenantPicks(scope, { jobId: checkout.jobId, by }, now);
+    // Where no handyman holds a day yet (tree work waits for Ben's placing), the choice is kept for then.
+    if (input.tenantPicks && by === APPROVER) {
+      await recordTenantPicksChosen(scope, { jobId: checkout.jobId, by }, now);
+      if (place?.dated) await openTenantPicks(scope, { jobId: checkout.jobId, by }, now);
+    }
     return 'booked' as const;
   });
 }

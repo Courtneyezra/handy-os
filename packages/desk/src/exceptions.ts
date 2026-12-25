@@ -47,7 +47,7 @@ import {
   quoteLinkSendKeys,
 } from '@handy-os/contracts';
 import { ensureConversation, sendStatusesByKey } from '@handy-os/comms';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, queueSchema, schema, type BusinessScope } from '@handy-os/db';
 import {
   and,
   asc,
@@ -573,7 +573,11 @@ export async function resolveException(
 async function treePriceSent(scope: BusinessScope, jobId: string | null | undefined): Promise<boolean> {
   if (!jobId) return false;
   const [standing] = await scope.tx
-    .select({ id: schema.quoteVersions.id })
+    .select({
+      id: schema.quoteVersions.id,
+      quoteId: schema.quoteVersions.quoteId,
+      versionNo: schema.quoteVersions.versionNo,
+    })
     .from(schema.quoteVersions)
     .innerJoin(
       schema.quotes,
@@ -592,8 +596,35 @@ async function treePriceSent(scope: BusinessScope, jobId: string | null | undefi
     .orderBy(desc(schema.quoteVersions.versionNo))
     .limit(1);
   if (!standing) return false;
-  const statuses = await sendStatusesByKey(scope, quoteLinkSendKeys(standing.id));
-  return [...statuses.values()].some((status) => status === 'sent' || status === 'delivered');
+  const wentOut = async (versionIds: string[]) =>
+    [...(await sendStatusesByKey(scope, versionIds.flatMap(quoteLinkSendKeys))).values()].some(
+      (status) => status === 'sent' || status === 'delivered',
+    );
+  if (await wentOut([standing.id])) return true;
+  // Ben's "Save without resending" puts the new price under the link the customer already holds and
+  // queues no send of its own; a replacement whose send is queued or failed has its job on record.
+  const [queued] = await scope.tx
+    .select({ id: queueSchema.queueJobs.id })
+    .from(queueSchema.queueJobs)
+    .where(
+      and(
+        eq(queueSchema.queueJobs.businessId, scope.businessId),
+        like(queueSchema.queueJobs.dedupeKey, `quote.send_link:${standing.id}%`),
+      ),
+    )
+    .limit(1);
+  if (queued) return false;
+  const earlier = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quoteVersions.quoteId, standing.quoteId),
+        lt(schema.quoteVersions.versionNo, standing.versionNo),
+      ),
+    );
+  return earlier.length > 0 && (await wentOut(earlier.map((v) => v.id)));
 }
 
 /** Queue the completion check again once nothing else holds a job whose check is still on a card. */

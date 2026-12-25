@@ -269,6 +269,13 @@ it('saving a raised price of an unopened quote sends nothing again, prices the l
   expect(sent2.saved).toBe(true);
   expect(sent2.delivery).toBeNull();
   show('send 2', sent2);
+  // A saved price queues no send of its own: a tree hold's close reads this to tell it from a send that failed.
+  expect(
+    await t.admin(`select count(*)::int as n from queue.jobs where business_id = $1 and dedupe_key like $2`, [
+      seeded.first.businessId,
+      `quote.send_link:${sent2.versionId}%`,
+    ]),
+  ).toEqual([{ n: 0 }]);
   await deliver(sent2.versionId);
   show('links on the quote', await linkOf());
   show(
