@@ -51,7 +51,8 @@ import { playBatch, PROJECTED_PENCE_PER_PERSONA, type BatchOutcome } from './bat
 import { MIX_FILE, pickByMix, readMix } from './mix';
 import { MIX_PERSONAS } from './mix-personas';
 import { PERSONAS } from './personas';
-import type { PersonaResult } from './play';
+import { currentRunMeta, writeRunMeta } from './run-meta';
+import { PRODUCTION_APPROVED, type PersonaResult } from './play';
 import { finishLineMisses, summarise } from './summary';
 
 export const SWEEP_KIND = 'messaging-sweep';
@@ -274,6 +275,16 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
     inner = modelLayer();
   }
   const perPersona = rejudge ? 1 : PROJECTED_PENCE_PER_PERSONA;
+  writeRunMeta(
+    out,
+    currentRunMeta({
+      mix: !!mixFile,
+      mixCount,
+      seed,
+      maxTurns,
+      approve: approve ?? PRODUCTION_APPROVED,
+    }),
+  );
   const guard = beginGuard({
     runId,
     kind: SWEEP_KIND,
