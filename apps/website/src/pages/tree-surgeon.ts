@@ -35,7 +35,7 @@ export async function renderTreeSurgeon(): Promise<{ landing: string; towns: Map
     tree: treeWork,
   };
   const canonical = absUrl(TREE_PATH);
-  const faqs = commonQuestions('Nottingham');
+  const faqs = commonQuestions('Nottingham', config.brandName);
   const landing = `<!doctype html>
 <html lang="en-GB">
 ${renderHead({

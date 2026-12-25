@@ -279,7 +279,7 @@ export const treeWhatsAppText = (place?: string): string =>
   `${TREE_ENQUIRY_PREFIX}here is a photo of ${place ? `a tree in ${place}` : 'the tree'}`;
 
 /** The questions every tree page answers; a town page adds its own. */
-export function commonQuestions(place: string): { q: string; a: string }[] {
+export function commonQuestions(place: string, brand: string): { q: string; a: string }[] {
   const who = TREE_CLAIMS.team
     ? ` ${TREE_CLAIMS.team.charAt(0).toUpperCase()}${TREE_CLAIMS.team.slice(1)}${/[.!?]$/.test(TREE_CLAIMS.team) ? '' : '.'}`
     : '';
@@ -298,7 +298,7 @@ export function commonQuestions(place: string): { q: string; a: string }[] {
     },
     {
       q: 'Who does the work?',
-      a: `Tree surgeons working for Handy Services. Our name is on your quote and we stand behind the job.${who}`,
+      a: `Tree surgeons working for ${brand}. Our name is on your quote and we stand behind the job.${who}`,
     },
   ];
 }

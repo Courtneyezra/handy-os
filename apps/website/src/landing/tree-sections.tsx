@@ -194,12 +194,13 @@ export function TreeAreas() {
 
 export function TreeQuestions() {
   const { faq } = useTree();
+  const { brandName } = useLanding();
   return (
     <section id="faq" className="bg-slate-50 px-4 lg:px-8 py-16 lg:py-24 scroll-mt-16">
       <div className="max-w-3xl mx-auto">
         <h2 className={`${HEADING} text-slate-900 mb-8`}>{faq.heading}</h2>
         <div className="space-y-3">
-          {commonQuestions('Nottingham').map((item) => (
+          {commonQuestions('Nottingham', brandName).map((item) => (
             <details key={item.q} className="group rounded-2xl border border-slate-200 bg-white px-5 py-4">
               <summary className="flex items-center justify-between gap-4 cursor-pointer list-none font-bold text-slate-900 text-lg [&::-webkit-details-marker]:hidden">
                 {item.q}

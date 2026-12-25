@@ -53,7 +53,7 @@ const link = (href: string, label: string): string =>
   `<li><a href="${escapeHtml(href)}" class="inline-flex items-center rounded-full border border-slate-300 bg-white px-5 py-2.5 font-semibold text-slate-800 hover:border-amber-400 hover:bg-amber-50 transition-colors">${escapeHtml(label)}</a></li>`;
 
 function body(town: TreeTown): { html: string; faqs: { q: string; a: string }[] } {
-  const faqs = [town.question, ...commonQuestions(town.name)];
+  const faqs = [town.question, ...commonQuestions(town.name, SEO_BRAND.name)];
   const wa = escapeHtml(whatsappUrl(treeWhatsAppText(town.name)));
   const tel = `tel:${BRAND_FACTS.phoneE164}`;
   const nearby = town.nearby.flatMap((slug) => {
