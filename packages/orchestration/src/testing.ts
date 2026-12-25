@@ -87,7 +87,7 @@ export interface TestJob {
   customerPartyId: string;
   postcode?: string;
   /** Priced with one quote line, in the category given (general fixing for true). */
-  priced?: boolean | JobCategory;
+  priced?: boolean | JobCategory | { category: JobCategory; subcategories: string[] };
   skills: readonly string[];
   accreditations?: readonly string[];
   /** What the job is called; "Test job" unless given. */
@@ -174,8 +174,17 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
       idempotencyKey: `test:task.created:${taskId}`,
       jobId,
     });
-    if (job.priced)
-      await priceTestJob(scope, jobId, job.minutes ?? 60, job.priced === true ? undefined : job.priced);
+    if (job.priced) {
+      const priced = job.priced;
+      const category = typeof priced === 'object' ? priced.category : priced === true ? undefined : priced;
+      await priceTestJob(
+        scope,
+        jobId,
+        job.minutes ?? 60,
+        category,
+        typeof priced === 'object' ? priced.subcategories : [],
+      );
+    }
     return jobId;
   });
 }

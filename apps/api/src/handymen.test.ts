@@ -590,6 +590,7 @@ describe('Ben completes a handyman’s profile: his photo and introduction for t
         'tax_profile',
         'cis',
         'payout_recipient',
+        'abilities',
       ],
     });
   });

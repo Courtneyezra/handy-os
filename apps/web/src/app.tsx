@@ -37,6 +37,7 @@ import { Gallery } from './screens/Gallery';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
 import { HandymanFeed } from './screens/HandymanFeed';
 import { HandymanMessages } from './screens/HandymanMessages';
+import { HandymanAbilities } from './screens/HandymanAbilities';
 import { HandymanStatements } from './screens/HandymanStatements';
 import { HandymanMe } from './screens/HandymanMe';
 import { HandymanWork } from './screens/HandymanWork';
@@ -315,6 +316,11 @@ function ScreenRoutes({
             days={me.capabilities.includes('diary.manage_own')}
             onSignOut={onSignOut}
           />
+        </Gate>
+      </Route>
+      <Route path="/what-i-can-do">
+        <Gate me={me} route="handymanAbilities">
+          <HandymanAbilities />
         </Gate>
       </Route>
       <Route path="/statements">

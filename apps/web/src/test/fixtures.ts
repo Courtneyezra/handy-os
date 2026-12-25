@@ -54,6 +54,7 @@ export const deskHandyman = (over: Partial<DeskHandyman> & Pick<DeskHandyman, 'p
   photoUrl: null,
   intro: null,
   profileGaps: [],
+  abilityYes: [],
   ...over,
 });
 

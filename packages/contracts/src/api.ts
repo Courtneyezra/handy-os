@@ -83,7 +83,10 @@ import { GAS_CARD_ROUTES } from './api-gas-card';
 import { DeskSupplierOrders, MerchantBranchesView, MerchantBranchSave, PartsByMerchant } from './api-parts';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES, TenantAtHome } from './api-picks';
 import {
+  AbilityRemoveRequest,
   AddHandymanRequest,
+  HandymanAbilitiesView,
+  HandymanAbilityRequest,
   HANDYMAN_LOGIN_STATES,
   HANDYMAN_PROFILE_GAPS,
   HandymanActiveRequest,
@@ -1550,6 +1553,8 @@ export const DeskHandyman = z.object({
    * until Ben gives him one, and then none of his jobs is masked.
    */
   maskedNumber: z.string().nullable(),
+  /** The sub-categories he has answered yes to: what Ben can take away. */
+  abilityYes: z.array(z.enum(JOB_SUBCATEGORIES)),
   /** A signed URL for his quote-page photo; null when he has none. */
   photoUrl: z.string().nullable(),
   /** A signed URL for each quote-page scene he has (`HANDYMAN_SCENE_SLOTS`); a slot is absent while unset. */
@@ -5278,6 +5283,28 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: MaskedNumberRequest,
     response: MaskedNumberView,
+  },
+  /** "What I can do": his yes or no to each sub-category. */
+  handymanAbilities: {
+    path: '/v1/handyman/abilities',
+    anyOf: ['offers.respond'],
+    response: HandymanAbilitiesView,
+  },
+  /** He answers yes or no to one sub-category. */
+  handymanAbilityAnswer: {
+    path: '/v1/handyman/abilities',
+    method: 'POST',
+    anyOf: ['offers.respond'],
+    body: HandymanAbilityRequest,
+    response: HandymanAbilitiesView,
+  },
+  /** Ben takes a yes away from a handyman. */
+  deskHandymanAbilityRemove: {
+    path: '/v1/desk/handymen/:partyId/abilities/remove',
+    method: 'POST',
+    anyOf: ['handymen.manage'],
+    body: AbilityRemoveRequest,
+    response: HandymanAbilitiesView,
   },
   jobComplete: {
     path: '/v1/jobs/:jobId/complete',

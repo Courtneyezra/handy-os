@@ -64,7 +64,8 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
           location === item.href ||
           (item.href === '/work' && location.startsWith('/jobs') && !inThread) ||
           (item.href === '/messages' && inThread) ||
-          (item.href === '/me' && (location === '/days' || location === '/statements'));
+          (item.href === '/me' &&
+            (location === '/days' || location === '/statements' || location === '/what-i-can-do'));
         return (
           <Link
             key={item.href}
