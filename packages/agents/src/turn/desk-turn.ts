@@ -69,6 +69,9 @@ import {
   unacceptedHandymanNamed,
   windowOf,
   DRAFT_START_HOLD,
+  TREE_WORK_LINE,
+  heldKindOf,
+  treeWorkMatch,
   LEAD_TURN_FAILED_HOLD,
   QUOTE_PROMISE_REMOVED_HOLD,
   isModelRetry,
@@ -1452,8 +1455,32 @@ async function leadTurn(
     return startDraft(c, held);
   };
 
+  /**
+   * Tree work is not priced by the price card (rule K9): the case is held for Ben's hand price and the
+   * customer is told once, in the desk's words. A hold already open for it is not raised twice.
+   */
+  let treeLine = false;
+  const holdTreeWork = (c: LeadCase): boolean => {
+    const said = c.thread
+      .filter((m) => m.from === 'customer')
+      .map((m) => m.text)
+      .concat([briefWords(c, 'job_type') ?? '', c.jobType ?? '', briefWords(c, 'category') ?? ''])
+      .join('\n');
+    const named = treeWorkMatch(said);
+    if (!c.treeEnquiry && !named) return false;
+    if (file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand')) return true;
+    file.job.type ??= briefWords(c, 'job_type') ?? 'tree work';
+    hooks.hold(
+      'tree_work_priced_by_hand',
+      `tree_work_priced_by_hand: ${named ? `the customer wrote "${named}"` : 'the enquiry came through a tree-surgeon page'}; Ben prices it by hand on the quote card and assigns the tree team`,
+    );
+    treeLine = true;
+    return true;
+  };
+
   const startDraft = async (c: LeadCase, held: boolean): Promise<Applied> => {
     recordGate({ kind: 'verdict', result: gate(GATE_TAXONOMY, gateBriefOf(c)) });
+    if (holdTreeWork(c)) return { held: true, reopened: false, undrafted: true };
     if (!lead.onReady) return { held, reopened: false, undrafted: false };
     let drafted: ReadyDraft | void;
     try {
@@ -1724,6 +1751,9 @@ async function leadTurn(
   };
 
   const answer = async (): Promise<LeadDeskOutcome> => {
+    // The customer is told once that the tree team will price it, even when the pass staged no reply.
+    if (treeLine && !result.reply)
+      result = { ...result, reply: { text: '', template: null }, replyAutonomy: 'auto' };
     if (!result.reply) {
       const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
       if (refused) {
@@ -1825,7 +1855,7 @@ async function leadTurn(
     // A customer whose job nobody can be offered is told so, and any promise of the price is put off
     // in the business's voice (ruling 269). A tenant's own lines have already done both, and were
     // fitted to the channel as the last words.
-    const text =
+    const stated =
       waited?.promise === 'review' && withWait !== null
         ? withWait
         : uncovered && !forTenant
@@ -1833,6 +1863,11 @@ async function leadTurn(
           : waited && withWait !== null
             ? withWait
             : corrected;
+    // Tree work is held for Ben's hand price: the desk's own line is the one thing said of the price,
+    // after the reply with any promise of a time taken out of it (rule K9).
+    const text = treeLine
+      ? [withoutQuotePromise(stated).trim(), TREE_WORK_LINE].filter(Boolean).join('\n\n')
+      : stated;
     if (!template && !text) {
       // The draft's own item says what happened, and decides when Ben hears of it.
       if (unstarted)

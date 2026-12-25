@@ -79,6 +79,7 @@ import {
   noteBookableDates,
   noteLetHomeWork,
   versionOffersEvenings,
+  TREE_WORK_PAGE,
 } from '@handy-os/desk';
 import {
   instantPageFlexible,
@@ -693,6 +694,12 @@ export function leadAgentFor(
           .from(schema.caseFiles)
           .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)));
         if (!owner) throw new Error('the lead case has no customer');
+        const [touched] = await scope.tx
+          .select({ firstTouch: schema.parties.firstTouch })
+          .from(schema.parties)
+          .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, owner.partyId)));
+        if (touched?.firstTouch?.page && TREE_WORK_PAGE.test(touched.firstTouch.page))
+          leadCase = { ...leadCase, treeEnquiry: true };
         const deskEmail = await deskEmailFor(scope, {
           conversationId: owner.conversationId,
           by: systemActor('lead'),

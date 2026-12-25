@@ -171,6 +171,22 @@ export function regulatedNotGasMatch(text: string): string | null {
 }
 
 /**
+ * Tree work the desk does not price (docs/desk-rulebook.md, rule K9): felling or removing a tree,
+ * stump grinding, tree surgery, pruning or crown work, and a hedge too tall for a handyman to reach.
+ * A hedge trimmed within reach is garden work and is priced as ever.
+ */
+export const RE_TREE_WORK =
+  /\b(?:tree[\s-]+(?:surgeon|surgery|removal|felling|work|service|cutting|lopping)s?|(?:fell(?:ing)?|remov(?:e|ing)|cut(?:ting)?\s+down|tak(?:e|ing)\s+down|chop(?:ping)?\s+down|lopp(?:ing|ed)?|prun(?:e|ing)|top(?:ping)?)\s+(?:(?:a|an|the|my|our|this|that|these|those|some|two|three|\d+)\s+)?(?:[\w-]+\s+){0,3}trees?|stumps?\s+(?:grind\w*|removal|out)|grind\w*\s+(?:out\s+)?(?:a\s+|the\s+|my\s+|this\s+)?(?:[\w-]+\s+)?stumps?|crown\s+(?:reduc\w*|lift\w*|thin\w*)|leylandii|(?:tall|high|huge|giant|massive|overgrown|towering|enormous)\s+(?:[\w-]+\s+)?hedges?|hedges?\s+(?:(?:is|are)\s+)?(?:over|above|taller\s+than)\s+\d+\s?(?:m|ft|feet|foot|metres?|meters?)|trees?\s+(?:(?:needs?|to be|is|are|has to be)\s+)*(?:removed|felled|cut\s+down|taken\s+down|chopped\s+down|pruned|lopped)|hedges?\s+(?:[\w-]+\s+){0,3}(?:ladder|cherry\s+picker|scaffold\w*))\b/i;
+
+export function treeWorkMatch(text: string): string | null {
+  const m = RE_TREE_WORK.exec(text);
+  return m ? m[0] : null;
+}
+
+/** The pages of the tree-surgeon section of the website: an enquiry whose first touch is one is tree work. */
+export const TREE_WORK_PAGE = /^\/tree-surgeon(?:\/|$)/;
+
+/**
  * The R13 belts (the page's `§nets` R13; answers 212 and 238): a complaint, a refund request, a trust
  * doubt, anger and stress in the customer's own words, each read in code beside the router's own
  * `exception` field, so a reading that misses one still gets Ben's line and the held item. Answer 212

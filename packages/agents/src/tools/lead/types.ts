@@ -153,6 +153,8 @@ export type LeadChannel = 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
 
 /** The case as the lead agent reads it on one turn. */
 export interface LeadCase {
+  /** The enquiry came through a tree-surgeon page's form or WhatsApp link (the customer's first touch). */
+  treeEnquiry?: true;
   /** How formally the customer writes: the case's stored reading, from the extraction pass; absent reads neutral. */
   writingStyle?: 'casual' | 'neutral' | 'formal';
   presentation?: PresentationDirectives;

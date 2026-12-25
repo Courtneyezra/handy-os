@@ -23,10 +23,13 @@ import {
   ringUsLineText,
   customerVisibleFacts,
   DRAFT_START_HOLD,
+  TREE_WORK_LINE,
+  treeWorkMatch,
   type CaseFile,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, openConversation } from '@handy-os/desk/testing';
 import { StubDoor, callRepliesRead, routerReading, scopingReading, type StubDoorOptions } from '../testing';
+import { safetyEmergencyIn } from '../router/case/belts';
 import { CALL_REPLY_SYSTEM } from '../call-reply';
 import { LEAD_FLAG_FACT } from '../desk';
 import { stateConfigMap } from './config';
@@ -2021,6 +2024,80 @@ describe('the lead agent on the desk', () => {
       ['regulated_work', 'mixed-gas', true],
     ]);
     expect(first.file.held).toEqual([]);
+  });
+
+  // Rule K9 (captain, 25 Dec 2026, HAO-1716): tree work is held for Ben's hand price, never priced by the price card.
+  describe('tree work (rule K9)', () => {
+    const readyBrief = (jobType: string) => ({
+      name: 'update_brief',
+      input: {
+        // The gate has no tree category yet, so the nearest outdoor-sized one carries its fields.
+        category: 'carpentry_joinery',
+        fields: [
+          { key: 'job_type', value: jobType, confidence: 0.9, evidence_message: 1 },
+          { key: 'postcode', value: 'NG2 6AB', confidence: 0.95, evidence_message: 1 },
+          { key: 'work_size', value: 'large', confidence: 0.9, evidence_message: 1 },
+          { key: 'customer_supplies_materials', value: 'no', confidence: 0.9, evidence_message: 1 },
+        ],
+      },
+    });
+    const run = async (text: string, jobType: string, over: Partial<LeadDeskDeps> = {}) => {
+      const onReady = vi.fn(async () => ({ versionId: 'v1', openQuestions: [], awaitingAnswers: false }));
+      const { door } = leadDoor(
+        [
+          {
+            tools: [
+              readyBrief(jobType),
+              { name: 'transition', input: { to_stage: 'ready' } },
+              { name: 'send_message', input: { text: 'Thanks, your price is on its way.', template: null } },
+            ],
+          },
+          final(),
+        ],
+        { onReady, ...over },
+      );
+      const out = await door.message({ from: DRAMA_PHONE, text });
+      return { ...out, onReady, door };
+    };
+
+    it('holds a tree removal for Ben, prices nothing and tells the customer once that the tree team will send a price', async () => {
+      const { file, onReady, door } = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB. Photos to follow.',
+        'remove sycamore tree',
+      );
+      expect(onReady).not.toHaveBeenCalled();
+      expect(file.held.map((h) => h.reason)).toEqual([expect.stringMatching(/^tree_work_priced_by_hand: /)]);
+      const sent = door.gate.sent.map((m) => m.body).join('\n');
+      expect(sent).toContain(TREE_WORK_LINE);
+      expect(sent).not.toMatch(/on its way/i);
+    });
+
+    it('holds an enquiry that came through a tree-surgeon page whatever the words say', async () => {
+      const { file, onReady } = await run('Hi, I need some work done in the garden, NG2 6AB', 'garden work', {
+        enrich: (_file, c) => ({ ...c, treeEnquiry: true }),
+      });
+      expect(onReady).not.toHaveBeenCalled();
+      expect(file.held).toHaveLength(1);
+    });
+
+    it('prices a low hedge trim as before', async () => {
+      const { file, onReady } = await run('Please trim my front hedge, NG2 6AB', 'trim front hedge');
+      expect(onReady).toHaveBeenCalledTimes(1);
+      expect(file.held).toEqual([]);
+    });
+
+    it('gives a tree leaning on the house the safety line before anything about the tree', async () => {
+      const text = 'The tree is leaning on the house after the wind, can you take down the tree? NG2 6AB';
+      expect(safetyEmergencyIn(text)?.kind).toBe('structural');
+      expect(treeWorkMatch(text)).not.toBeNull();
+      const { file, door, onReady } = await run(text, 'remove tree');
+      const first = door.gate.sent[0]!.body;
+      expect(first).toContain(SAFETY_LINES.structural);
+      // The emergency path answers first and offers Ben's call; the tree hold waits for the turn that scopes it.
+      expect(door.gate.sent[0]!.body).not.toContain(TREE_WORK_LINE);
+      expect(onReady).not.toHaveBeenCalled();
+      expect(file.held.map((h) => h.reason)).toEqual([expect.stringMatching(/^emergency \(structural\)/)]);
+    });
   });
 
   it('puts an escalation on Ben’s list and still sends the acknowledgement', async () => {
