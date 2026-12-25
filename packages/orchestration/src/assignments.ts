@@ -33,6 +33,7 @@ import {
 import {
   can,
   loadPrincipal,
+  noteAccessTenant,
   PermissionDeniedError,
   requireCapability,
   type Principal,
@@ -40,6 +41,7 @@ import {
 import { loadCheckout } from '@handy-os/money';
 import { loadQuoteForJob, loadQuoteVersion, priceDraft } from '@handy-os/quoting';
 import {
+  addDays,
   confirmBooking,
   holdSlot,
   jobNeeds,
@@ -53,7 +55,12 @@ import {
 } from '@handy-os/scheduling';
 import { and, desc, eq, isNull, inArray } from 'drizzle-orm';
 import { flexibleThrough, pickableDays } from './flexible';
-import { openChosenTenantPicks } from './tenant-picks';
+import {
+  isWeekday,
+  openChosenTenantPicks,
+  tenantPicksChosenOn,
+  TENANT_PICK_FIRST_DAY_AHEAD,
+} from './tenant-picks';
 import { JobNotFoundError } from './matcher';
 
 const { assignments, jobClaims, jobs } = schema;
@@ -393,9 +400,14 @@ async function placedDay(
   claim: Parameters<typeof pickableDays>[1] & { day: string; slot: DiarySlot },
   contractorPartyId: string,
   now: Date,
+  tenantLead = false,
 ): Promise<{ day: string; slot: DiarySlot }> {
   await lockDiary(scope, contractorPartyId);
-  const days = await pickableDays(scope, claim, contractorPartyId, now, false);
+  const earliest = addDays(ukDay(now), TENANT_PICK_FIRST_DAY_AHEAD);
+  // A day left to the tenant keeps the tenant's window: their link stays open that many days, so no earlier day is booked.
+  const days = (await pickableDays(scope, claim, contractorPartyId, now, false)).filter(
+    ({ day }) => !tenantLead || (day >= earliest && isWeekday(day)),
+  );
   const choice = days.find((offered) => offered.day === claim.day) ?? days[0];
   if (!choice) throw new SlotUnavailableError(claim.day, claim.slot);
   return { day: choice.day, slot: choice.slot };
@@ -432,17 +444,41 @@ export async function mayBePlacedOnTreeWork(
   return !!vetted?.accreditations.includes(TREE_WORK_ACCREDITATION);
 }
 
-/** The paid claim of a tree job that lost its day, newest first: nothing stands to claim and nobody holds the job. */
+/**
+ * The claim of the checkout that was paid, for a tree job that lost its day: nothing stands to claim and
+ * nobody holds the job. A newer attempt's cancelled claim is never the one the customer paid for.
+ */
 async function lostDayClaim(scope: BusinessScope, jobId: string) {
   if (!(await isTreeJob(scope, jobId)) || (await loadJobBooking(scope, jobId))?.status === 'confirmed')
     return;
+  const paid = await scope.tx
+    .select({ id: schema.checkouts.id })
+    .from(schema.checkouts)
+    .where(
+      and(
+        eq(schema.checkouts.businessId, scope.businessId),
+        eq(schema.checkouts.jobId, jobId),
+        eq(schema.checkouts.status, 'paid'),
+      ),
+    );
+  if (!paid.length) return;
   const [latest] = await scope.tx
     .select()
     .from(jobClaims)
-    .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.jobId, jobId)))
+    .where(
+      and(
+        eq(jobClaims.businessId, scope.businessId),
+        eq(jobClaims.jobId, jobId),
+        eq(jobClaims.status, 'cancelled'),
+        inArray(
+          jobClaims.checkoutId,
+          paid.map(({ id }) => id),
+        ),
+      ),
+    )
     .orderBy(desc(jobClaims.createdAt))
     .limit(1);
-  return latest?.status === 'cancelled' && latest.checkoutId ? latest : undefined;
+  return latest;
 }
 
 /** Ben places a job with a handyman himself: from his unassigned card, or any open job nobody holds. */
@@ -483,6 +519,8 @@ export async function assignByOperator(
   // team on a day of theirs from the terms it was sold on.
   const lostDay = openClaim ? undefined : await lostDayClaim(scope, job.id);
   const claim = openClaim ?? lostDay;
+  // The tenant is the job's contact before the lead is placed, which sets up the customer's messaging.
+  if (lostDay) await noteAccessTenant(scope, { jobId: job.id, by, at: now });
   // As a claim does: the customer hears his name once, from the booking's confirmation when this
   // placing books her day, otherwise from the notice for any handyman taking her job (ruling 276).
   const booksDay = !!claim && (await loadJobBooking(scope, job.id))?.status !== 'confirmed';
@@ -497,7 +535,13 @@ export async function assignByOperator(
   if (claim) {
     const through = claim.flexThrough ?? (lostDay ? await flexibleThrough(scope, job.id, now) : null);
     const picked = through
-      ? await placedDay(scope, { ...claim, flexThrough: through }, contractor.partyId, now)
+      ? await placedDay(
+          scope,
+          { ...claim, flexThrough: through },
+          contractor.partyId,
+          now,
+          !!lostDay?.checkoutId && (await tenantPicksChosenOn(scope, lostDay.checkoutId)),
+        )
       : null;
     const bookingId = await bookPaidDay(
       scope,
@@ -512,7 +556,7 @@ export async function assignByOperator(
         claimedAt: now,
         bookingId,
         ...picked,
-        ...(lostDay ? { closedAt: null } : {}),
+        ...(lostDay ? { closedAt: null, openedAt: lostDay.openedAt ?? now } : {}),
       })
       .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claim.id)));
     await appendEvent(scope, {

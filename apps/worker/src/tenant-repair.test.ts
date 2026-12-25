@@ -109,7 +109,7 @@ import {
   unansweredLandlordSince,
   QUOTE_LINK_RETRY_DELAY_MS,
 } from '@handy-os/quoting';
-import { setQuotingSetting } from '@handy-os/quoting';
+import { setQuotingSetting, startManualQuote } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { dateChangePicker, holdDateChange, setOnCallNight } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -965,6 +965,29 @@ describe("a tenant's tree repair", () => {
       customerPartyId: repair.tenantPartyId,
       tenantPartyId: null,
     });
+    const request = {
+      jobs: [
+        {
+          lineKey: 'tree',
+          title: 'Take down the sycamore',
+          category: 'general_fixing',
+          minutes: 240,
+          materials: [],
+          steps: [],
+          assumptions: [],
+          notIncluded: [],
+        },
+      ],
+    };
+    await expect(
+      startManualQuote(t.db, business, {
+        jobId: repair.jobId,
+        byPartyId: business.parties.operator,
+        request,
+        previewKey: 'any',
+      }),
+    ).rejects.toThrow(/more than one home/);
+    expect(await jobOf(repair.jobId)).toMatchObject({ customerPartyId: repair.tenantPartyId });
   }, 120_000);
 });
 

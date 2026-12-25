@@ -621,6 +621,80 @@ describe("a landlord's own job on its price link", () => {
       expect(linksTo(job.phone)).toBe(0);
     }, 300_000);
 
+    // Intent: HAO-1716, when a paid tree job loses its held day before its payment settles, Ben placing the team still makes the tenant the job's contact and sends the one price-free link, on a day at least three weekdays out, with nothing asked of the landlord.
+    it('notes the tenant and keeps their three-day window when Ben places a job whose day was lost before settlement', async () => {
+      vi.setSystemTime(NOW);
+      const job = await anOwnJob(36, { let: true, tree: true });
+      const opened = await openedView(job.token);
+      let reference = '';
+      const pending: PaymentProvider = {
+        ...payments,
+        cards: {
+          ...payments.cards!,
+          charge: async (request) => {
+            const taken = await payments.cards!.charge(request);
+            if (taken.status !== 'succeeded') throw new Error('the fake card charge did not succeed');
+            reference = taken.reference;
+            return { status: 'pending', reference };
+          },
+        },
+      };
+      await expect(
+        approveWithSavedCard(
+          { db: t.db, context: business, provider: pending },
+          { jobId: job.jobId, versionId: opened.quote!.versionId!, tenantPicks: true },
+          new Date(),
+        ),
+      ).resolves.toBe('waiting');
+      const [held] = await t.admin<{ day: string }>(
+        `select to_char(first_day, 'YYYY-MM-DD') as day from bookings where business_id = $1 and job_id = $2`,
+        [business.businessId, job.jobId],
+      );
+      const operator = await scoped((scope) => loadPrincipal(scope, business.parties.operator));
+      const people = await t.admin<{ id: string }>(
+        `select party_id as id from contractor_profiles where business_id = $1`,
+        [business.businessId],
+      );
+      for (const { id } of people)
+        await scoped((scope) =>
+          changeHandymanAvailability(
+            scope,
+            operator!,
+            id,
+            { days: [{ day: held!.day, isAvailable: false }], clashes: 'move' },
+            new Date(),
+          ),
+        );
+      const delivery = payments.webhookFor(reference, SECRET, new Date());
+      await app.request(`${API}/webhooks/payments/${business.businessId}`, {
+        method: 'POST',
+        body: delivery.rawBody,
+        headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+      });
+      await runQueue();
+      expect((await tenantOn(job.jobId))[0]!.tenant).toBeNull();
+      expect(linksTo(job.tenantPhone)).toBe(0);
+
+      // A Tuesday, so a day two days out is an open weekday the three-day window must still skip.
+      const today = new Date('2026-12-08T10:00:00.000Z');
+      vi.setSystemTime(today);
+      await placeFromCard(job.jobId);
+      const [tenant] = await tenantOn(job.jobId);
+      expect(tenant!.tenant).not.toBeNull();
+      const threads = await t.admin<{ control: string }>(
+        `select control from conversations where business_id = $1 and party_id = $2`,
+        [business.businessId, tenant!.tenant],
+      );
+      expect(threads).toEqual([{ control: 'handyman' }]);
+      const placed = await confirmedBookings(job.jobId);
+      expect(placed).toHaveLength(1);
+      const earliest = new Date(today.getTime() + 3 * 86_400_000).toISOString().slice(0, 10);
+      expect(placed[0]!.day >= earliest).toBe(true);
+      expect(linksTo(job.tenantPhone)).toBe(1);
+      expect(sentTo(job.tenantPhone).join('\n')).not.toMatch(/£/);
+      expect(linksTo(job.phone)).toBe(0);
+    }, 300_000);
+
     // Intent: HAO-1716, a choice made on a checkout that was not the one paid sends no link: the replacement's own payment decides.
     it('sends no link when the choice was recorded on another checkout than the one paid', async () => {
       vi.setSystemTime(NOW);

@@ -2153,6 +2153,7 @@ describe('the lead agent on the desk', () => {
       ['Tree work: mow the lawn at the back, NG2 6AB', 'mow the lawn'],
       ['Tree work: trim the low hedge, no ladder needed, NG2 6AB', 'trim hedge'],
       ['Tree work: trim the low hedge, a ladder is not needed, NG2 6AB', 'trim hedge'],
+      ['Tree work: trim the low hedge, a ladder isn\u2019t needed, NG2 6AB', 'trim hedge'],
     ])('does not hold a marked WhatsApp enquiry that names an ordinary job: %s', async (words, job) => {
       const { file, door } = await run(words, job, {
         ordinary: true,
@@ -2165,6 +2166,7 @@ describe('the lead agent on the desk', () => {
       for (const words of [
         'Tree work: the back hedge is not within reach, NG2 6AB',
         'The back hedge is not within reach and needs cutting, NG2 6AB',
+        'Tree work: my hedge isn\u2019t within reach, NG2 6AB',
       ]) {
         const { file } = await run(words, 'cut hedge', {
           media: [
@@ -2281,6 +2283,34 @@ describe('the lead agent on the desk', () => {
       );
       expect(file.stage).not.toBe('ready');
       expect(onReady).not.toHaveBeenCalled();
+    });
+
+    // Intent: K9, the subject is the work asked for: "remove the oak by the hedge" needs the oak whole, not the hedge beside it.
+    it('does not count a whole hedge as the oak the customer wants removed beside it', async () => {
+      const other = [
+        { ...photo[0]!, description: { ...photo[0]!.description!, description: 'a full view of the hedge' } },
+      ];
+      const { file, onReady } = await run('Please remove the oak by the hedge, NG2 6AB', 'remove oak', {
+        media: other,
+        reply: 'Could you send a photo of the whole tree?',
+      });
+      expect(file.stage).not.toBe('ready');
+      expect(onReady).not.toHaveBeenCalled();
+      expect(file.held).toEqual([]);
+    });
+
+    it('counts a whole oak as the oak the customer wants removed beside a hedge', async () => {
+      const other = [
+        {
+          ...photo[0]!,
+          description: { ...photo[0]!.description!, description: 'the whole oak from the base to the top' },
+        },
+      ];
+      const { file, onReady } = await run('Please remove the oak by the hedge, NG2 6AB', 'remove oak', {
+        media: other,
+      });
+      expect(onReady).not.toHaveBeenCalled();
+      expect(file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toHaveLength(1);
     });
 
     it('counts a photo of the whole stump the customer wants ground out', async () => {

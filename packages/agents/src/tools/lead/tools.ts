@@ -2757,7 +2757,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
 const TREE_SUBJECT =
   /\b(?:trees?|conifers?|leylandii|oaks?|ash(?:es)?|sycamores?|willows?|birch(?:es)?|poplars?|beech(?:es)?|elms?|limes?|cedars?|pines?|firs?|chestnuts?|stumps?|hedges?)\b/gi;
 const TREE_PLACE_BEFORE =
-  /\b(?:by|near|next\s+to|beside|behind|beyond|under|against|past|from)\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
+  /\b(?:by|near|next\s+to|beside|behind|beyond|under|against|past|from|over|overhanging|touching|opposite|in\s+front\s+of)\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
 /** A tree named as what a part belongs to: "the stump of an old tree" is the stump. */
 const TREE_PART_OF =
   /\b(?:stumps?|trunks?|branch(?:es)?|tops?|bases?|canopy|crown|leaves)\s+of\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
@@ -2795,7 +2795,12 @@ const kindOf = (noun: string): TreeKind =>
 /** What the customer asked work on: a tree, its stump, a hedge. Words naming none of them leave the choice open. */
 function treeKindsAsked(texts: readonly string[]): ReadonlySet<TreeKind> {
   const asked = new Set<TreeKind>();
-  for (const text of texts) for (const m of text.matchAll(TREE_SUBJECT)) asked.add(kindOf(m[0]));
+  for (const text of texts)
+    for (const m of text.matchAll(TREE_SUBJECT)) {
+      // The work is on what is named, not on what it stands beside: "remove the oak by the hedge" is the oak.
+      const before = text.slice(0, m.index ?? 0);
+      if (!TREE_PLACE_BEFORE.test(before) && !TREE_PART_OF.test(before)) asked.add(kindOf(m[0]));
+    }
   return asked.size ? asked : new Set<TreeKind>(['tree', 'stump', 'hedge']);
 }
 

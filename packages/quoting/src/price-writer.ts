@@ -130,6 +130,7 @@ import {
   addressesOfParty,
   can,
   handRepairToLandlord,
+  treeHomeUnproven,
   loadPrincipal,
   PermissionDeniedError,
 } from '@handy-os/identity';
@@ -3508,6 +3509,10 @@ async function startManualQuoteIn(
     const request = readManualRequest(input.request);
     const requestKey = createHash('sha256').update(JSON.stringify(request)).digest('hex');
     await handRepairToLandlord(scope, { jobId: input.jobId, by: partyActor(input.byPartyId) });
+    if (await treeHomeUnproven(scope, input.jobId))
+      throw new QuoteEditRejectedError([
+        'This customer rents more than one home and has not said which the tree is at: ask them before a price goes.',
+      ]);
     const target = await manualTarget(scope, input.jobId);
     // The same send again, from a double press or a lost answer, is the quote already made.
     const record = (target.standing?.pricing ?? {}) as {

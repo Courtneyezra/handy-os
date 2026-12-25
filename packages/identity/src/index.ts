@@ -118,6 +118,7 @@ export {
   businessOfLandlordLink,
   endTenancy,
   handRepairToLandlord,
+  treeHomeUnproven,
   landlordOwnJobOf,
   accessTenantOf,
   letHomesOf,

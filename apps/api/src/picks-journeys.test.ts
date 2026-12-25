@@ -1971,13 +1971,78 @@ describe('a paid instant job keeps its day', () => {
     expect(cards).toContain('unassigned');
     expect(cards).not.toContain('paid_without_date');
 
+    // A later attempt that was never paid also left a cancelled claim, on longer terms: placing books the paid one's.
+    const [paidClaim] = await t.admin<{ minutes: number; checkout: string; claim: string }>(
+      `select minutes, checkout_id as checkout, id as claim from job_claims where business_id = $1 and job_id = $2`,
+      [business.businessId, job.jobId],
+    );
+    await scoped(async (scope) => {
+      const [paid] = await scope.tx
+        .select()
+        .from(schema.checkouts)
+        .where(
+          and(
+            eq(schema.checkouts.businessId, scope.businessId),
+            eq(schema.checkouts.id, paidClaim!.checkout),
+          ),
+        );
+      const [claim] = await scope.tx
+        .select()
+        .from(schema.jobClaims)
+        .where(
+          and(eq(schema.jobClaims.businessId, scope.businessId), eq(schema.jobClaims.id, paidClaim!.claim)),
+        );
+      const checkoutId = randomUUID();
+      const claimId = randomUUID();
+      await scope.tx.insert(schema.checkouts).values({
+        ...paid!,
+        id: checkoutId,
+        status: 'expired',
+        provider: null,
+        providerReference: null,
+        payUrl: null,
+        paymentId: null,
+        invoiceId: null,
+        paidAt: null,
+        closedAt: new Date(),
+      });
+      await appendEvent(scope, {
+        type: 'checkout.closed',
+        actor: BY,
+        subjectId: checkoutId,
+        payload: { status: 'expired' },
+        idempotencyKey: `picks-journey:decoy-checkout:${checkoutId}`,
+        jobId: job.jobId,
+      });
+      await scope.tx.insert(schema.jobClaims).values({
+        ...claim!,
+        id: claimId,
+        checkoutId,
+        minutes: claim!.minutes + 120,
+        createdAt: new Date(Date.now() + 60_000),
+      });
+      await appendEvent(scope, {
+        type: 'job_claim.changed',
+        actor: BY,
+        subjectId: claimId,
+        payload: { status: 'cancelled', contractorPartyId: null, bookingId: null, barsUntil: null },
+        idempotencyKey: `picks-journey:decoy-claim:${claimId}`,
+        jobId: job.jobId,
+      });
+    });
+
     const placed = await job.assign('Dev');
     expect(placed.status).toBe(200);
     await job.runQueue();
     expect(await placesOf(job.jobId)).toEqual([expect.objectContaining({ who: 'Dev', status: 'confirmed' })]);
     expect((await placesOf(job.jobId))[0]!.day).not.toBe(held!.day);
-    expect(await claimsOf(job.jobId)).toEqual([
-      expect.objectContaining({ status: 'claimed', booking: expect.anything() }),
+    const claims = await t.admin<{ status: string; minutes: number }>(
+      `select status, minutes from job_claims where business_id = $1 and job_id = $2 order by created_at`,
+      [business.businessId, job.jobId],
+    );
+    expect(claims).toEqual([
+      { status: 'claimed', minutes: paidClaim!.minutes },
+      { status: 'cancelled', minutes: paidClaim!.minutes + 120 },
     ]);
     expect(await openCards(job.jobId)).not.toContain('unassigned');
   }, 300_000);

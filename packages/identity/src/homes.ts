@@ -710,6 +710,27 @@ export async function handRepairToLandlord(
   return true;
 }
 
+/**
+ * Whether a tree job's payer cannot yet be told: its customer rents more than one home and the job's
+ * address is none of them (a postcode alone is provisional), so nobody can say whose price it is. A
+ * price waits until they have named the home.
+ */
+export async function treeHomeUnproven(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (
+    !job ||
+    job.closedAt ||
+    job.tenantPartyId ||
+    (job.scope as Record<string, unknown>)?.['treeWork'] !== true
+  )
+    return false;
+  const rented = await liveTenanciesOf(scope, contactOfJob(job));
+  return rented.length > 1 && !rented.some((tenancy) => tenancy.propertyId === job.propertyId);
+}
+
 export interface HomeRepair {
   jobId: string;
   propertyId: string;

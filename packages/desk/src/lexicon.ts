@@ -233,7 +233,8 @@ const RE_REACH_DENIED = new RegExp(
 );
 
 export function treeWorkMatch(text: string): string | null {
-  const m = RE_TREE_WORK.exec(text.replace(RE_REACH_DENIED, ' '));
+  // Phone keyboards type a curly apostrophe, which "isn't within reach" must match as the straight one.
+  const m = RE_TREE_WORK.exec(text.replace(/[\u2018\u2019\u02bc]/g, "'").replace(RE_REACH_DENIED, ' '));
   return m ? m[0] : null;
 }
 
