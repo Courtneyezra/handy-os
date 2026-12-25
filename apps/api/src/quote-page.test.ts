@@ -115,6 +115,7 @@ import {
   type QuoteFixture,
 } from './quote-fixtures';
 import { samplePhoto, sampleVideo } from '@handy-os/orchestration/testing';
+import { setTestQuoteMessaging } from '@handy-os/quoting/testing';
 import { createQuotePageRoutes, PAGE_IMAGE_CACHE_CONTROL, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH } from './quote-preview';
 import { exceptionsQueue } from './views/desk';
@@ -1132,6 +1133,28 @@ describe('the quote behind a link', () => {
     const response = await get(path('view', token));
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('access-control-allow-origin')).toBe(WEB);
+  });
+
+  it('states no guarantee period but the Handy Guarantee’s 12 months, on a draft stored when the engine offered 90 days', async () => {
+    const { token, versionId } = await quoted();
+    // The engine's words as a draft kept them while its approved claims still offered a 90-day
+    // workmanship guarantee: the record as it may stand in a live database.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setTestQuoteMessaging(scope, versionId, {
+        contextualMessage:
+          'We’ll sort the tap and the shelves in one visit, backed by our 90-day workmanship guarantee.',
+        valueBullets: [
+          'Fixed price — no surprises',
+          '90-day workmanship guarantee',
+          'Photo report on completion',
+        ],
+      }),
+    );
+    expect((await page(token)).quote).toMatchObject({
+      headline: 'Taps Fixed, Shelves Up',
+      message: null,
+      bullets: ['Fixed price — no surprises', 'Photo report on completion'],
+    });
   });
 
   it('opens nothing for a token that is not this quote’s: unknown, malformed, or another business’s', async () => {
