@@ -695,6 +695,37 @@ describe("a landlord's own job on its price link", () => {
       expect(linksTo(job.phone)).toBe(0);
     }, 300_000);
 
+    // Intent: HAO-1716, a day still held for a tenant who was left to pick has come inside their window by the time Ben places the team: the team is booked on a later weekday, and a nearer day named on a visit move is refused.
+    it('keeps the tenant’s three-day window when Ben places a still-held day that has come too soon', async () => {
+      const job = await paidLeavingDayToTenant(37);
+      const [held] = await t.admin<{ day: string }>(
+        `select day::text as day from job_claims where business_id = $1 and job_id = $2 and status = 'open'`,
+        [business.businessId, job.jobId],
+      );
+      const dayBefore = new Date(`${held!.day}T10:00:00.000Z`);
+      dayBefore.setUTCDate(dayBefore.getUTCDate() - 1);
+      vi.setSystemTime(dayBefore);
+      const today = dayBefore.toISOString().slice(0, 10);
+      const earliest = new Date(dayBefore.getTime() + 3 * 86_400_000).toISOString().slice(0, 10);
+      const member = await teamMember();
+      await expect(
+        scoped((scope) =>
+          placeVisit(
+            scope,
+            { jobId: job.jobId, contractorPartyId: member, day: today, by: BY, tellCustomer: false },
+            new Date(),
+          ),
+        ),
+      ).rejects.toMatchObject({ reason: 'tenant_window' });
+      expect(await confirmedBookings(job.jobId)).toEqual([]);
+
+      await placeFromCard(job.jobId);
+      const placed = await confirmedBookings(job.jobId);
+      expect(placed).toHaveLength(1);
+      expect(placed[0]!.day >= earliest).toBe(true);
+      expect(linksTo(job.tenantPhone)).toBe(1);
+    }, 300_000);
+
     // Intent: HAO-1716, a choice made on a checkout that was not the one paid sends no link: the replacement's own payment decides.
     it('sends no link when the choice was recorded on another checkout than the one paid', async () => {
       vi.setSystemTime(NOW);

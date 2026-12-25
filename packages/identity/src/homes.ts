@@ -711,24 +711,36 @@ export async function handRepairToLandlord(
 }
 
 /**
- * Whether a tree job's payer cannot yet be told: its customer rents more than one home and the job's
- * address is none of them (a postcode alone is provisional), so nobody can say whose price it is. A
- * price waits until they have named the home.
+ * Whether the job's payer cannot yet be told: its customer rents more than one home and the job sits at
+ * none of them, on an address that is only a postcode so far. A full address elsewhere is proven (the
+ * customer commissioning work of their own), and a handed-over repair has its payer.
  */
-export async function treeHomeUnproven(scope: BusinessScope, jobId: string): Promise<boolean> {
+export async function homeUnproven(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
     .select()
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  if (
-    !job ||
-    job.closedAt ||
-    job.tenantPartyId ||
-    (job.scope as Record<string, unknown>)?.['treeWork'] !== true
-  )
-    return false;
+  if (!job || job.closedAt || job.tenantPartyId) return false;
   const rented = await liveTenanciesOf(scope, contactOfJob(job));
-  return rented.length > 1 && !rented.some((tenancy) => tenancy.propertyId === job.propertyId);
+  if (rented.length < 2 || rented.some((tenancy) => tenancy.propertyId === job.propertyId)) return false;
+  const [home] = job.propertyId
+    ? await scope.tx
+        .select({ address: properties.address })
+        .from(properties)
+        .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, job.propertyId)))
+    : [];
+  return !home || !Object.keys(home.address as object).length;
+}
+
+/** `homeUnproven` for a job marked as tree work: a price waits until they have named the home. */
+export async function treeHomeUnproven(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ scope: jobs.scope })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return (
+    (job?.scope as Record<string, unknown> | undefined)?.['treeWork'] === true && homeUnproven(scope, jobId)
+  );
 }
 
 export interface HomeRepair {

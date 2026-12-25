@@ -2761,6 +2761,9 @@ const TREE_PLACE_BEFORE =
 /** A tree named as what a part belongs to: "the stump of an old tree" is the stump. */
 const TREE_PART_OF =
   /\b(?:stumps?|trunks?|branch(?:es)?|tops?|bases?|canopy|crown|leaves)\s+of\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
+/** The same for a request: the stump of an old tree is the stump, but "the branches of my oak" is work on the oak. */
+const TREE_STRUCTURE_OF =
+  /\b(?:stumps?|trunks?|bases?)\s+of\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
 const TREE_PART_ONLY = new RegExp(
   [
     '\\bclose[-\\s]?up\\b',
@@ -2799,7 +2802,7 @@ function treeKindsAsked(texts: readonly string[]): ReadonlySet<TreeKind> {
     for (const m of text.matchAll(TREE_SUBJECT)) {
       // The work is on what is named, not on what it stands beside: "remove the oak by the hedge" is the oak.
       const before = text.slice(0, m.index ?? 0);
-      if (!TREE_PLACE_BEFORE.test(before) && !TREE_PART_OF.test(before)) asked.add(kindOf(m[0]));
+      if (!TREE_PLACE_BEFORE.test(before) && !TREE_STRUCTURE_OF.test(before)) asked.add(kindOf(m[0]));
     }
   return asked.size ? asked : new Set<TreeKind>(['tree', 'stump', 'hedge']);
 }

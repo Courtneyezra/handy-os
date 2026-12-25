@@ -135,7 +135,7 @@ import {
 import {
   confirmPartyName,
   handRepairToLandlord,
-  liveTenanciesOf,
+  homeUnproven as homeUnprovenOf,
   issueLandlordLink,
   knownLandlordOf,
   payerNameLockOf,
@@ -894,17 +894,7 @@ export function leadAgentFor(
             return isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id));
           }),
         homeUnproven: async () =>
-          !!c.jobId &&
-          withBusiness(db, context, async (scope) => {
-            const [job] = await scope.tx
-              .select({ propertyId: schema.jobs.propertyId })
-              .from(schema.jobs)
-              .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, c.jobId!)));
-            const party = await partyOfCase(scope, file.id);
-            if (!party) return false;
-            const homes = await liveTenanciesOf(scope, party);
-            return homes.length > 1 && !homes.some((home) => home.propertyId === job?.propertyId);
-          }),
+          !!c.jobId && withBusiness(db, context, (scope) => homeUnprovenOf(scope, c.jobId!)),
         // The approved quote that has not gone, sent now as the turn's reply through the one
         // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
         ...(quoteDelivery

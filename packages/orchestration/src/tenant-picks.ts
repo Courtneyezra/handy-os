@@ -42,6 +42,8 @@ import {
   sendVisitWords,
   ukDateWords,
   weekdayOf,
+  addDays,
+  ukDay,
 } from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
 
@@ -152,20 +154,42 @@ export async function openChosenTenantPicks(
 ): Promise<{ token: string } | null> {
   // A payment that lost its held day skipped noting the tenant at a home the landlord lets: do it now the team holds one.
   await noteAccessTenant(scope, { jobId: input.jobId, by: input.by, at: now });
-  // The choice belongs to the checkout it was made on: one that failed or was replaced leaves nothing to open.
+  return (await tenantPicksChosenOnPaid(scope, input.jobId)) ? openTenantPicks(scope, input, now) : null;
+}
+
+/** Whether a checkout of the job that was paid carries the landlord's choice: one failed or replaced leaves nothing to open. */
+async function tenantPicksChosenOnPaid(scope: BusinessScope, jobId: string): Promise<boolean> {
   const paidIds = await scope.tx
     .select({ id: schema.checkouts.id })
     .from(schema.checkouts)
     .where(
       and(
         eq(schema.checkouts.businessId, scope.businessId),
-        eq(schema.checkouts.jobId, input.jobId),
+        eq(schema.checkouts.jobId, jobId),
         eq(schema.checkouts.status, 'paid'),
       ),
     );
-  for (const { id } of paidIds)
-    if (await tenantPicksChosenOn(scope, id)) return openTenantPicks(scope, input, now);
-  return null;
+  for (const { id } of paidIds) if (await tenantPicksChosenOn(scope, id)) return true;
+  return false;
+}
+
+/**
+ * Whether a visit may not yet be confirmed on `day`: the landlord left the day to the tenant and the
+ * link is not open, so the day booked for them must still leave the tenant their window, a weekday
+ * `TENANT_PICK_FIRST_DAY_AHEAD` days out. A link already open is left as it is.
+ */
+export async function insideTenantWindow(
+  scope: BusinessScope,
+  jobId: string,
+  day: string,
+  now: Date,
+): Promise<boolean> {
+  if (day >= addDays(ukDay(now), TENANT_PICK_FIRST_DAY_AHEAD) && isWeekday(day)) return false;
+  const [job] = await scope.tx
+    .select({ token: jobs.tenantPickToken })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return !job?.token && (await tenantPicksChosenOnPaid(scope, jobId));
 }
 
 /** Whether the landlord left the day to the tenant on this checkout. */

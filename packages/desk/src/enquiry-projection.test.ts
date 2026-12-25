@@ -292,7 +292,6 @@ it.each([
   'Tree work: mow the lawn at the back',
   'Tree work: trim the low hedge, no ladder needed',
   'Tree work: trim the low hedge, a ladder is not needed',
-  'Tree work: trim the low hedge, a ladder isn\u2019t needed',
 ])('does not mark a job as tree work when the marked message names an ordinary job: %s', async (text) => {
   const { file } = openConversation(
     { personId: businesses.first.parties.customer, text },

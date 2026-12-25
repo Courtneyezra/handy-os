@@ -41,7 +41,6 @@ import {
 import { loadCheckout } from '@handy-os/money';
 import { loadQuoteForJob, loadQuoteVersion, priceDraft } from '@handy-os/quoting';
 import {
-  addDays,
   confirmBooking,
   holdSlot,
   jobNeeds,
@@ -55,12 +54,7 @@ import {
 } from '@handy-os/scheduling';
 import { and, desc, eq, isNull, inArray } from 'drizzle-orm';
 import { flexibleThrough, pickableDays } from './flexible';
-import {
-  isWeekday,
-  openChosenTenantPicks,
-  tenantPicksChosenOn,
-  TENANT_PICK_FIRST_DAY_AHEAD,
-} from './tenant-picks';
+import { insideTenantWindow, openChosenTenantPicks } from './tenant-picks';
 import { JobNotFoundError } from './matcher';
 
 const { assignments, jobClaims, jobs } = schema;
@@ -400,14 +394,13 @@ async function placedDay(
   claim: Parameters<typeof pickableDays>[1] & { day: string; slot: DiarySlot },
   contractorPartyId: string,
   now: Date,
-  tenantLead = false,
 ): Promise<{ day: string; slot: DiarySlot }> {
   await lockDiary(scope, contractorPartyId);
-  const earliest = addDays(ukDay(now), TENANT_PICK_FIRST_DAY_AHEAD);
-  // A day left to the tenant keeps the tenant's window: their link stays open that many days, so no earlier day is booked.
-  const days = (await pickableDays(scope, claim, contractorPartyId, now, false)).filter(
-    ({ day }) => !tenantLead || (day >= earliest && isWeekday(day)),
-  );
+  // A day left to the tenant keeps the tenant's window: no day inside it is booked.
+  const open = await pickableDays(scope, claim, contractorPartyId, now, false);
+  const days: typeof open = [];
+  for (const offered of open)
+    if (!(await insideTenantWindow(scope, claim.jobId, offered.day, now))) days.push(offered);
   const choice = days.find((offered) => offered.day === claim.day) ?? days[0];
   if (!choice) throw new SlotUnavailableError(claim.day, claim.slot);
   return { day: choice.day, slot: choice.slot };
@@ -533,15 +526,12 @@ export async function assignByOperator(
   // A paid job up on the Feed is his now: its day is booked for him, as a claim books it, and the
   // claim closes as claimed by him. A flexible job has no day she was told: it takes one of his.
   if (claim) {
-    const through = claim.flexThrough ?? (lostDay ? await flexibleThrough(scope, job.id, now) : null);
+    // A held day that has come inside the tenant's window is moved to the team's next open day outside it.
+    const tooSoon = await insideTenantWindow(scope, job.id, claim.day, now);
+    const through =
+      claim.flexThrough ?? (lostDay || tooSoon ? await flexibleThrough(scope, job.id, now) : null);
     const picked = through
-      ? await placedDay(
-          scope,
-          { ...claim, flexThrough: through },
-          contractor.partyId,
-          now,
-          !!lostDay?.checkoutId && (await tenantPicksChosenOn(scope, lostDay.checkoutId)),
-        )
+      ? await placedDay(scope, { ...claim, flexThrough: through }, contractor.partyId, now)
       : null;
     const bookingId = await bookPaidDay(
       scope,

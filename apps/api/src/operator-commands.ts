@@ -1155,6 +1155,8 @@ const PLACEMENT_WORDS: Record<PlacementRefusal, string> = {
   night_visit: 'an emergency night visit is taken by the handyman accepting it',
   already_recorded: 'this customer already has this work booked at this address on that day',
   not_tree_team: 'tree work is placed only with a vetted handyman holding the tree surgery accreditation',
+  tenant_window:
+    'the landlord left the day to their tenant, who keeps three weekdays to pick before the visit: name a later day',
 };
 
 /** The handyman's name, or a refusal when the party is not a handyman of this business. */

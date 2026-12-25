@@ -32,14 +32,21 @@ import {
   mayBePlacedOnTreeWork,
 } from './assignments';
 import { setClaim } from './picks';
-import { openChosenTenantPicks } from './tenant-picks';
+import { insideTenantWindow, openChosenTenantPicks } from './tenant-picks';
 
 const { bookings, jobClaims, jobs, objectives, parties, properties } = schema;
 
 const PLACEABLE: readonly JobStage[] = ['accepted', 'scheduled', 'in_progress'];
 
 export type PlacementRefusal =
-  'past_day' | 'job_over' | 'not_booked' | 'started' | 'night_visit' | 'already_recorded' | 'not_tree_team';
+  | 'past_day'
+  | 'job_over'
+  | 'not_booked'
+  | 'started'
+  | 'night_visit'
+  | 'already_recorded'
+  | 'not_tree_team'
+  | 'tenant_window';
 
 export class OperatorPlacementError extends Error {
   constructor(readonly reason: PlacementRefusal) {
@@ -101,6 +108,9 @@ export async function placeVisit(
   // Before any booking or lead changes: an unqualified replacement leaves the current visit alone.
   if (!(await mayBePlacedOnTreeWork(scope, job.id, contractorPartyId, now)))
     throw new OperatorPlacementError('not_tree_team');
+
+  // A day left to the tenant keeps their window until their link is open: a nearer day is refused before anything moves.
+  if (await insideTenantWindow(scope, job.id, day, now)) throw new OperatorPlacementError('tenant_window');
 
   const standing = await loadJobBooking(scope, job.id);
   const [claim] = await scope.tx

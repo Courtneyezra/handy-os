@@ -2155,8 +2155,15 @@ describe('the lead agent on the desk', () => {
       ['Tree work: trim the low hedge, a ladder is not needed, NG2 6AB', 'trim hedge'],
       ['Tree work: trim the low hedge, a ladder isn\u2019t needed, NG2 6AB', 'trim hedge'],
     ])('does not hold a marked WhatsApp enquiry that names an ordinary job: %s', async (words, job) => {
+      // A whole-hedge photo, so a misread of the words as tree work would complete scoping and hold the job.
       const { file, door } = await run(words, job, {
         ordinary: true,
+        media: [
+          {
+            ...photo[0]!,
+            description: { ...photo[0]!.description!, description: 'the whole hedge along the back fence' },
+          },
+        ],
       });
       expect(file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toEqual([]);
       expect(noticesIn(door)).toHaveLength(0);
@@ -2297,6 +2304,30 @@ describe('the lead agent on the desk', () => {
       expect(file.stage).not.toBe('ready');
       expect(onReady).not.toHaveBeenCalled();
       expect(file.held).toEqual([]);
+    });
+
+    // Intent: K9, "cut back the branches of my oak" is work on the oak, so a whole hedge is not its photo.
+    it('asks for the whole oak when the customer names it by the branches to cut back', async () => {
+      const hedge = [
+        { ...photo[0]!, description: { ...photo[0]!.description!, description: 'a full view of the hedge' } },
+      ];
+      const wrong = await run('Please cut back the branches of my oak, NG2 6AB', 'cut back oak branches', {
+        media: hedge,
+        reply: 'Could you send a photo of the whole tree?',
+      });
+      expect(wrong.file.held).toEqual([]);
+      expect(wrong.onReady).not.toHaveBeenCalled();
+      expect(wrong.door.gate.sent.map((m) => m.body).join('\n')).toContain('photo of the whole tree');
+      const oak = [
+        {
+          ...photo[0]!,
+          description: { ...photo[0]!.description!, description: 'the whole oak from the base to the top' },
+        },
+      ];
+      const right = await run('Please cut back the branches of my oak, NG2 6AB', 'cut back oak branches', {
+        media: oak,
+      });
+      expect(right.file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toHaveLength(1);
     });
 
     it('counts a whole oak as the oak the customer wants removed beside a hedge', async () => {
