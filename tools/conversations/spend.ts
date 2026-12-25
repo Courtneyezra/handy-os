@@ -112,6 +112,8 @@ export interface CallRecord {
   role: string;
   model: string;
   costPence?: number | null;
+  /** How long the provider request took, in milliseconds; absent on a call that failed before one ended. */
+  ms?: number;
   error?: string | null;
   /** A lead round: the refusals its previous tools got, the tools it asked for, and its closing answer. */
   trace?: { refused: string[]; tools: { name: string; input: unknown }[]; output: unknown };
@@ -159,6 +161,7 @@ export function guardedClient(
     if (refuse) throw new Error(`conversation spend stopped: ${refuse}`);
     const cursor = spendSince()?.cursor ?? 0;
     let pending = false;
+    let requestStart = Date.now();
     // A provider request that ended with no meter reading, before another began or the call ended.
     let unaccounted = false;
     let callError: string | null = null;
@@ -170,6 +173,7 @@ export function guardedClient(
             const stop = stopped();
             if (stop) throw new Error(`conversation spend stopped: ${stop}`);
             pending = true;
+            requestStart = Date.now();
           },
           after: (measured) => {
             pending = false;
@@ -180,6 +184,7 @@ export function guardedClient(
               role: call.role,
               model: measured.model,
               costPence: measured.costPence,
+              ms: Date.now() - requestStart,
             });
           },
         },
