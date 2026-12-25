@@ -41,12 +41,6 @@ beforeAll(async () => {
   await build('during-staging', '2027-01-10T09:00:00Z', 'false');
 }, 180_000);
 
-/** The page's own PostHog snippet, the one inline script that starts it: none on a staging build. */
-const snippetOf = (html: string): string | undefined =>
-  [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-    .map((m) => m[1]!)
-    .find((s) => s.includes('posthog.init('));
-
 const viewsCounted = (queue: unknown): unknown[] =>
   (Array.isArray(queue) ? queue : []).filter((call) => Array.isArray(call) && call[1] === 'offer_view');
 
