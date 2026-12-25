@@ -382,7 +382,7 @@ describe('the three ways to book', () => {
 
   // Handoff HAO-1726: a reprice can open days on a Pick a day tier the quote listed with none, so the tile follows the tier, not its days.
   it('keeps Pick a day as a way where its tier is listed with no day yet', () => {
-    const emptied = TIERS.map((t) => (t.tier === 'pick_a_day' ? { ...t, days: [] } : t));
+    const emptied = TIERS.map((t) => (t.tier === 'pick_a_day' || t.tier === 'flex' ? { ...t, days: [] } : t));
     expect(waysToBook(input({ dateTiers: emptied })).map((w) => w.id)).toContain('day');
   });
 
