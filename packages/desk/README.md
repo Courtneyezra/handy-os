@@ -274,7 +274,15 @@ A person lifts a business-wide level one rung with a promotion that names no seg
 towards the action's launch level: that is how approval mode, a business-wide demotion of the lead
 agent's sends, is switched off again, with no threshold
 (“lifts a business-wide hold back to the launch level without the threshold, and no further”).
-Above its launch level an action is promoted per segment. The switching steps are in the
+Above its launch level an action is promoted per segment, or, for an action too rare in any one
+category, on its all-categories row once the last 100 reviewed cases across named job categories
+meet the same threshold (cases with no category neither count nor block). Never-agentic actions,
+catalogue auto-send and actions the ladder does not enforce (logged outcomes such as `turn.*` and
+`send_message.refused`) do not pool. Categories without a row of their own then ride the pooled
+level and a case with no category stays at launch; a rejection or high-severity mark demotes only
+its own category, by writing its row at approve. Demoting the pooled row is the business-wide hold.
+A saved all-categories value no founder promotion recorded is not read as a pooled level. The
+switching steps are in the
 [soft launch checklist](../../docs/soft-launch-checklist.md#4-approval-mode).
 This package records levels and computes promotions and demotions from the decision log. The lead
 agent uses `autonomyLevel` in the segment `caseSegment` files the case's decisions under;
@@ -287,19 +295,19 @@ still classifies it as an agent message for question history and repeated-questi
 worker preserves that classification when reloading the thread. Proved by
 [`lead-ladder.test.ts`](../../apps/worker/src/lead-ladder.test.ts).
 
-| Rule                                                                                                                                                                                                           | Proof                                                                                                            |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Promotion to auto normally requires a concrete segment and the last 100 reviewed cases to be 90% unedited with no high-severity failure; [catalogue auto-send](../../docs/sku-auto-send.md) owns its exception | [ladder tests](src/ladder.test.ts): "refuses promotion until 100 consecutive reviewed cases are unedited at 90%" |
-| The ladder reads per segment                                                                                                                                                                                   | [ladder tests](src/ladder.test.ts): "reads per segment"                                                          |
-| An action at `never` at launch is never promoted (PRD.md section 7)                                                                                                                                            | [ladder tests](src/ladder.test.ts): "never promotes an action that is never agentic"                             |
-| A review that rejects a decision or marks it high severity demotes an action at auto in that segment, in the review's transaction                                                                              | [ladder tests](src/ladder.test.ts): "demotes on its own…", "demotes a send_message segment…"                     |
-| A person may demote at any time, and climb back from never to approve without the threshold                                                                                                                    | [ladder tests](src/ladder.test.ts): "lets a person demote…"                                                      |
-| Another business's decisions and levels are invisible                                                                                                                                                          | [ladder tests](src/ladder.test.ts): "sees none of another business's…"                                           |
-| A demotion to approve holds the lead agent's next reply as an approval card; approving sends it in the approver's name, declining sends nothing                                                                | [`apps/worker/src/lead-ladder.test.ts`](../../apps/worker/src/lead-ladder.test.ts)                               |
+| Rule                                                                                                                                                                                                                                                                                   | Proof                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Promotion to auto normally requires a concrete segment, or for a rare action the all-categories row over named job categories, and the last 100 reviewed cases to be 90% unedited with no high-severity failure; [catalogue auto-send](../../docs/sku-auto-send.md) owns its exception | [ladder tests](src/ladder.test.ts): "refuses promotion until 100 consecutive reviewed cases are unedited at 90%" |
+| The ladder reads per segment                                                                                                                                                                                                                                                           | [ladder tests](src/ladder.test.ts): "reads per segment"                                                          |
+| An action at `never` at launch is never promoted (PRD.md section 7)                                                                                                                                                                                                                    | [ladder tests](src/ladder.test.ts): "never promotes an action that is never agentic"                             |
+| A review that rejects a decision or marks it high severity demotes an action at auto in that segment, in the review's transaction                                                                                                                                                      | [ladder tests](src/ladder.test.ts): "demotes on its own…", "demotes a send_message segment…"                     |
+| A person may demote at any time, and climb back from never to approve without the threshold                                                                                                                                                                                            | [ladder tests](src/ladder.test.ts): "lets a person demote…"                                                      |
+| Another business's decisions and levels are invisible                                                                                                                                                                                                                                  | [ladder tests](src/ladder.test.ts): "sees none of another business's…"                                           |
+| A demotion to approve holds the lead agent's next reply as an approval card; approving sends it in the approver's name, declining sends nothing                                                                                                                                        | [`apps/worker/src/lead-ladder.test.ts`](../../apps/worker/src/lead-ladder.test.ts)                               |
 
 `src/review-capture.ts` is Ben's after-the-fact review (PRD.md confirmed tension 1):
 `readReviewSample` lists the first 50 threads the agents worked, oldest first, with how much of each
-is reviewed, plus the selected [catalogue auto-send samples](../../docs/sku-auto-send.md); `recordReview` writes his verdict (approved, edited, rejected), a high-severity flag and
+is reviewed, plus the selected [catalogue auto-send samples](../../docs/sku-auto-send.md); `readReviewByAction` pulls up up to 100 threads with an unreviewed decision of one action, beyond that sample, so a rare action can reach the 100 reviewed cases pooled promotion needs; `recordReview` writes his verdict (approved, edited, rejected), a high-severity flag and
 tags from `REVIEW_TAGS` through `reviewAgentDecision`, then demotes on a regression. Proved by the
 [ladder tests](src/ladder.test.ts) ("Ben's review of the first 50 threads") and the console's
 routes in [`apps/api/src/ops/ladder.test.ts`](../../apps/api/src/ops/ladder.test.ts).

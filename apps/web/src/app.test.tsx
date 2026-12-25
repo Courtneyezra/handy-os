@@ -174,7 +174,6 @@ describe('Ben', () => {
     '/desk/config',
     '/desk/evals',
     '/desk/ladder',
-    '/desk/review',
     '/desk/metrics',
     '/desk/queue',
   ])('finds no screen at %s, a page outside the desk, and does not ask for it', async (at) => {
