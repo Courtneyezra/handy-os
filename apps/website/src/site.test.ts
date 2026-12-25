@@ -161,16 +161,18 @@ it('writes the Christmas offer into the home page and both city pages while it i
   }
 });
 
-it('leaves the pages as they were once the offer has closed: no strip shown, no offer in the city pages', async () => {
+it('writes no offer into a build made after the offer’s close: no strip, no built offer, no snow, no Christmas', async () => {
   const files = await builtOn(CLOSED_DAY);
-  expect(String(files.get('index.html'))).toMatch(/id="offer-strip"[^>]* hidden/);
-  expect(String(files.get('index.html'))).not.toContain('data-built');
-  for (const city of ['nottingham', 'derby']) {
-    const html = String(files.get(`${city}/index.html`));
+  const pages = ['index.html', 'nottingham/index.html', 'derby/index.html'].map((p) => String(files.get(p)));
+  expect(pages[0]).toMatch(/id="offer-strip"[^>]* hidden/);
+  for (const html of pages) {
+    expect(html).not.toContain('data-built');
     expect(html).not.toContain('liveOffer');
-    expect(html).not.toContain('Book by Sunday 20 December');
-    expect(html).toContain('Local Handyman');
+    expect(html).not.toMatch(/christmas/i);
+    expect(html).not.toMatch(/snow/i);
   }
+  expect(pages[1]).toContain('Local Handyman');
+  expect(pages[2]).toContain('Local Handyman');
 });
 
 it('makes the offer’s key part of what the home page’s form posts', async () => {

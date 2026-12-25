@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 /** The captain's words for the landing page (HAO-723): the offer in the hero, tagged, under snow that respects reduced motion. */
-import { FormEnquiryRequest } from '@handy-os/contracts';
+import { CHRISTMAS_OFFER as CHRISTMAS_RECORD, FormEnquiryRequest, publicOfferOf } from '@handy-os/contracts';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { CHRISTMAS_READ } from '../content/christmas-offer';
 import { LandingContext, useLiveOffer } from './context';
 import { Hero } from './hero';
 import { type LiveOffer, toLiveOffer } from './offer';
 import { startSnow } from './snow';
 
+const CHRISTMAS_READ = publicOfferOf(CHRISTMAS_RECORD).offer!;
 const CHRISTMAS_OFFER = toLiveOffer(CHRISTMAS_READ);
 const BUSINESS = '00000000-0000-4000-8000-0000000000aa';
 const LATER = Date.parse('2026-12-08T10:00:00Z');
