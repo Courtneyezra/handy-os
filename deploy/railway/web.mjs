@@ -282,8 +282,9 @@ export function startWeb({
     if (test) placed = await versionFor(req, test, pageTests);
     // A page built with an offer is sent in its no-offer version once the offer's advertised close has
     // passed, so it never shows the offer after the close, with or without a new deploy. The page is
-    // named by its folder, so `/nottingham/index.html` is the same page as `/nottingham`.
-    const offerPage = bare.replace(/\/index\.html$/, '') || '/';
+    // named by its folder, so `/nottingham/index.html` is the same page as `/nottingham`. It is read from
+    // the resolved file path, so an encoded or repeated-slash address is the page it serves.
+    const offerPage = wanted.slice(base.length).replace(/\/index\.html$/, '') || '/';
     const carriesOffer = offerClose !== undefined && offerClose.pages.includes(offerPage);
     const closed = carriesOffer && Date.now() >= Date.parse(offerClose.endsAt);
     // A page is a folder's index.html; `_routes.json` is the service's own and is never served.

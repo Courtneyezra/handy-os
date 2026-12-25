@@ -21,7 +21,6 @@ import {
   agentActor,
   API_ROUTES,
   BUSINESS_HEADER,
-  DEFAULT_OFFERS,
   NEW_YEAR_OFFER,
   invoicePdfPath,
   QUOTE_PAGE_ROUTES,
@@ -4550,7 +4549,10 @@ describe('the seasonal offer’s gift', () => {
     const JANUARY = new Date('2027-01-10T10:00:00Z');
     const { jobId, versionId, handyman } = await quoted();
     const untagged = await quoted();
-    await withBusiness(t.db, seeded.first, (scope) => setOffers(scope, DEFAULT_OFFERS, BY));
+    // No saved list, so the business holds the default calendar: the fallback this test is about.
+    await t.admin(
+      `delete from settings where key = 'marketing.offers' and business_id = '${seeded.first.businessId}'`,
+    );
     await withBusiness(t.db, seeded.first, (scope) =>
       tagJobWithOffer(scope, {
         jobId,
@@ -4558,7 +4560,7 @@ describe('the seasonal offer’s gift', () => {
         source: 'form',
         by: BY,
         at: JANUARY,
-        whileLive: false,
+        whileLive: true,
       }),
     );
     const version = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId));

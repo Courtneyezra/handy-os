@@ -13,7 +13,7 @@ declare module 'jsdom' {
     constructor(html: string, options: { url: string; runScripts: 'outside-only' });
     window: {
       document: { querySelector(selector: string): FormPageElement | null };
-      eval(script: string): void;
+      eval(script: string): unknown;
       close(): void;
     };
   }

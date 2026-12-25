@@ -155,6 +155,18 @@ describe('a page built during the New Year offer', () => {
     },
   );
 
+  it.each(['/%6Eottingham', '/nottingham//index.html', '/%64erby/', '/./index.html'])(
+    'sends no offer, and caps the cache at the close, at the equivalent address %s',
+    async (path) => {
+      at(LAST_MINUTE);
+      const near = await get(path);
+      expect(near.body).toContain('New Year fix list');
+      expect(Number(/max-age=(\d+)/.exec(String(near.headers['cache-control']))![1])).toBeLessThanOrEqual(59);
+      at(AFTER);
+      expect((await get(path)).body).not.toContain('New Year fix list');
+    },
+  );
+
   it.each(PAGES)('%s is never kept by a browser or shared cache past the close', async (path) => {
     at(LAST_MINUTE);
     const maxAge = (header: unknown) => Number(/max-age=(\d+)/.exec(String(header))![1]);
