@@ -1,6 +1,8 @@
 import {
   DEFAULT_DEPOSIT_PERCENT,
   DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+  type FlexTier,
+  type SavedCheckoutPrice,
   type PaymentOption,
   type PricedLine,
 } from '@handy-os/contracts';
@@ -21,6 +23,10 @@ export interface PaymentTerms {
   readonly depositLabourBps: number;
   /** What paying in full at acceptance takes off the price. */
   readonly payInFullDiscountBps: number;
+  /** The tier a checkout was opened at (null: none), kept with its terms so a reopened payment reads back its own price. */
+  readonly tier?: FlexTier | null;
+  /** What the checkout agreed beyond its lines, as charged: a reopened payment shows exactly this. */
+  readonly price?: SavedCheckoutPrice;
 }
 
 export const DEPOSIT_PERCENT_SETTING = 'pricing.deposit_percent';

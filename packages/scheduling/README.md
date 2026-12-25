@@ -105,10 +105,17 @@ handyman shut it with the day, and today's goes at the afternoon's cut-off. With
 own hours count up to 18:00 (`daytimeHours` in `@handy-os/domain`), so no time is counted twice; that
 can move where a long day is split, and a handyman's own change that would close a held half this way
 is treated like any other that would. It is reported apart as `eveningMinutes`: it is in neither
-`offered` nor the free halves, a full day does not take it, and it is in no demand measurement. No
-booking slot names the evening, so nothing sells it. Proved by `src/capacity.test.ts`,
+`offered` nor the free halves, a full day does not take it, and it is in no demand measurement. Only
+a booking whose slot is `evening` takes it. Proved by `src/capacity.test.ts`,
 `src/resolver.test.ts`, `apps/api/src/availability.test.ts` and
 `apps/api/src/picks-journeys.test.ts`.
+
+`evening` is a booking slot (`DIARY_SLOTS`): it takes 180 minutes, 18:00 to 21:00, in the evening
+alone, and overlaps no daytime booking. `openDays(..., { evenings })` offers it, beside the halves, for
+work of up to 180 minutes that the free evening can hold; a day with only its evening open is an open day.
+A caller passes `evenings` only for a quote that offers them (`offersEvenings` in `packages/desk`,
+true when its set-out carries the out-of-hours promise), so a homeowner's quote, Let us pick and the
+daytime fallbacks never see one. The day-route planner and gap offers leave evening visits alone.
 
 ## A confirmed week lapses (`src/standing-availability.ts`, `src/week-nudge.ts`)
 
@@ -149,7 +156,11 @@ every way of booking a visit tells her the handyman's first name, the first book
 arrival window of the slot she chose. The window is the one the quote page sold her
 (`arrivalWords`), even where his own hours make his half of the day start earlier. A payment or a
 handyman's claim that books her day sends that one message and no separate notice of his name. A booking
-imported at the cutover gets no confirmation, and a change of date sends no new one.
+imported at the cutover gets no confirmation, and a change of date sends no new one. A visit in an
+evening that was told as a day or a part is told as 6pm to 9pm (reminders and running late too), even
+when it was booked as a daytime Priority visit and later moved into the evening. A paid two-hour
+window is daytime-only: a move into an evening, by a change of date or by picking a day after losing
+one, ends it with the customer's agreement to its price, and from then the visit is told as 6pm to 9pm.
 
 `booking.reminder_run` is due at 6pm UK the day before the day it names. It queues one
 `booking.reminder` for each booking confirmed for that day, imported ones included, and queues the

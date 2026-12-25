@@ -180,7 +180,15 @@ import {
   type QuoteLineView,
   type QuoteVersionView,
 } from './quotes';
-import { dateRouteChosenOf, ownPriceOf, payOf, type DateRouteChosen } from './pay';
+import {
+  dateRouteChosenOf,
+  eveningChosenOf,
+  eveningFeeOf,
+  eveningMoveOf,
+  ownPriceOf,
+  payOf,
+  type DateRouteChosen,
+} from './pay';
 import {
   isServiceOptionLine,
   optionsAddedAfterBooking,
@@ -215,6 +223,8 @@ import {
 } from './flex-options';
 import {
   loadEmergencyRate,
+  loadEveningFeePence,
+  loadEveningPriorityFeePence,
   loadFlexConfig,
   loadPriceCard,
   loadServiceOptionsConfig,
@@ -1147,6 +1157,10 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     pricing: {
       ...pricing,
       handymanLabourSharePercent: v.handymanLabourSharePercent ?? settings.handymanLabourSharePercent,
+      // What an evening visit adds, frozen with the version whoever the customer is: only the
+      // checkout decides whether it is charged.
+      eveningFeePence: await loadEveningFeePence(scope),
+      eveningPriorityFeePence: await loadEveningPriorityFeePence(scope),
     },
     messaging: v.messaging,
     openQuestions: v.openQuestions ?? (base?.openQuestions as unknown[] | undefined) ?? [],
@@ -3941,7 +3955,7 @@ async function priceEdit(
       'Answered lines cannot be removed or have their materials changed. Add the extra work as a new line.',
     ]);
   const [paid] = await scope.tx
-    .select({ lines: invoices.lines })
+    .select({ lines: invoices.lines, arrival: checkouts.arrival })
     .from(checkouts)
     .innerJoin(
       invoices,
@@ -3958,6 +3972,15 @@ async function priceEdit(
     let position = 0;
     for (const line of answered) {
       if (line.status === 'declined') continue;
+      // A window a move into an evening ended is no longer on the invoice, so it no longer counts in the job's total:
+      // the version this edit writes carries it at nothing, and the version it came from keeps its sold price.
+      if (paid.arrival?.kind !== 'window' && serviceOptionOfLine(line) === 'arrival_window') {
+        line.labourPence = 0;
+        line.materialsPence = 0;
+        line.adjustmentPence = 0;
+        line.linePence = 0;
+        continue;
+      }
       const count = pricedLinesOfQuote([line]).length;
       const charged = paid.lines.slice(position, position + count);
       const gross = charged.reduce((sum, part) => sum + part.grossPence, 0);
@@ -6271,7 +6294,8 @@ export async function addServiceOptionLinesAfterBooking(
 // ---------------------------------------------------------------- Pick a Day's route band
 
 /**
- * Record on the version what Pick a Day's route band a checkout charges (hos-day-packer-strategy; the
+ * Record on the version what Pick a Day's route band, and an evening visit's fee, a checkout charges
+ * (`eveningPence`, the version's own frozen fee or none; the route band is hos-day-packer-strategy; the
  * captain's Q1, "handyman keeps premium"): the band stored for `day` when the checkout charged it
  * (`chargedPence`), or none when the choice has no band or the charge applied none (an emergency-rate
  * version), so a later choice replaces an earlier one and his pay never holds a band the customer was
@@ -6281,7 +6305,15 @@ export async function addServiceOptionLinesAfterBooking(
  */
 export async function recordDateRouteChoice(
   scope: BusinessScope,
-  input: { versionId: string; day: string | null; chargedPence: number; checkoutKey: string; by: Actor },
+  input: {
+    versionId: string;
+    day: string | null;
+    chargedPence: number;
+    /** The evening fee the checkout charged on top; 0 for any other part of the day. */
+    eveningPence?: number;
+    checkoutKey: string;
+    by: Actor;
+  },
 ): Promise<DateRouteChosen | null> {
   const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
   if (!version) throw new QuoteVersionNotFoundError(input.versionId);
@@ -6308,12 +6340,31 @@ export async function recordDateRouteChoice(
       version.id,
       `the checkout charged ${input.chargedPence}p, not Pick a Day's band for ${input.day ?? 'no day'}`,
     );
+  // An evening's fee is the version's own, never the page's figure, and is paid on to the handyman.
+  const eveningPence = input.eveningPence ?? 0;
+  if (
+    eveningPence !== 0 &&
+    eveningPence !== eveningFeeOf(version.pricing) &&
+    eveningPence !== eveningFeeOf(version.pricing, 'priority')
+  )
+    throw new QuoteLinesFixedError(
+      version.id,
+      `the checkout charged ${eveningPence}p, not the version's evening fee`,
+    );
+  const keptRates = version.lines.filter((line) => line.status !== 'declined').map((line) => line.vatRateBps);
+  const evening = eveningPence
+    ? { feePence: eveningPence, vatPence: vatWithin(eveningPence, Math.max(0, ...keptRates)) }
+    : null;
   const pricing = version.pricing as Record<string, unknown>;
   const was = dateRouteChosenOf(pricing);
-  if (JSON.stringify(was) === JSON.stringify(chosen)) return chosen;
+  if (
+    JSON.stringify(was) === JSON.stringify(chosen) &&
+    JSON.stringify(eveningChosenOf(pricing)) === JSON.stringify(evening)
+  )
+    return chosen;
   await scope.tx
     .update(quoteVersions)
-    .set({ pricing: { ...pricing, dateRouteChosen: chosen } })
+    .set({ pricing: { ...pricing, dateRouteChosen: chosen, eveningChosen: evening } })
     .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
   await appendEvent(scope, {
     type: 'quote.date_route_chosen',
@@ -6325,11 +6376,54 @@ export async function recordDateRouteChoice(
       day: chosen?.day ?? null,
       band: chosen?.band ?? null,
       bandPence: chosen?.bandPence ?? 0,
+      ...(evening ? { eveningPence: evening.feePence } : {}),
     },
     idempotencyKey: `quote.date_route_chosen:${version.id}:${input.checkoutKey}`,
     jobId: version.jobId,
   });
   return chosen;
+}
+
+/**
+ * A paid booking moved to or from an evening: the version's record of what an evening charged follows
+ * it, so his pay does. Answers the fee charged or given back, from the record as it stood.
+ */
+export async function recordEveningMove(
+  scope: BusinessScope,
+  input: { versionId: string; toEvening: boolean; changeId: string; by: Actor },
+): Promise<{ chargePence: number; refundPence: number; vatRateBps: number }> {
+  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+  if (version.status !== 'approved') throw new StaleQuoteVersionError(version.id, version.status, 'approved');
+  const keptRates = version.lines.filter((line) => line.status !== 'declined').map((line) => line.vatRateBps);
+  const vatRateBps = Math.max(0, ...keptRates);
+  const moved = eveningMoveOf(version.pricing, { toEvening: input.toEvening });
+  if (!moved.chargePence && !moved.refundPence) return { ...moved, vatRateBps };
+  const evening = moved.chargePence
+    ? { feePence: moved.chargePence, vatPence: vatWithin(moved.chargePence, vatRateBps) }
+    : null;
+  const pricing = version.pricing as Record<string, unknown>;
+  await scope.tx
+    .update(quoteVersions)
+    .set({ pricing: { ...pricing, eveningChosen: evening } })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  const route = dateRouteChosenOf(pricing);
+  await appendEvent(scope, {
+    type: 'quote.date_route_chosen',
+    actor: input.by,
+    subjectId: version.id,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      day: route?.day ?? null,
+      band: route?.band ?? null,
+      bandPence: route?.bandPence ?? 0,
+      ...(evening ? { eveningPence: evening.feePence } : {}),
+    },
+    idempotencyKey: `quote.date_route_chosen:${version.id}:evening:${input.changeId}`,
+    jobId: version.jobId,
+  });
+  return { ...moved, vatRateBps };
 }
 
 // ---------------------------------------------------------------- reissuing a lapsed quote

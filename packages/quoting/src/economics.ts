@@ -597,6 +597,8 @@ export async function customerContribution(
     commitment?: EconomicsCommitment | null;
     /** Judge the price as a fresh one: a failure throws, where a committed agreed price is grandfathered and logged. */
     strict?: boolean;
+    /** Ask whether checkout would take this choice, leaving no record of a committed price it would honour. */
+    probe?: boolean;
   },
 ): Promise<{ basis: ContributionBasis; terms: PaymentTerms }> {
   const { settings } = await loadPricingSettings(scope);
@@ -663,7 +665,7 @@ export async function customerContribution(
     const error = new QuoteEconomicsError(version.jobId, version.id, basis);
     if (!committed) throw error;
     basis.grandfathered = true;
-    await raiseQuoteEconomics(scope, error);
+    if (!choice.probe) await raiseQuoteEconomics(scope, error);
   }
   return { basis, terms };
 }

@@ -13,6 +13,7 @@ export * from './context-marks';
 export * from './customer-context';
 export * from './dashes';
 export * from './database-store';
+export * from './evenings';
 export * from './desk-types';
 export * from './exceptions';
 export { readRefundLimit, RefundLimitError, setRefundLimit } from './refund-limit';

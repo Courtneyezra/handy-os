@@ -1714,6 +1714,36 @@ describe('running late', () => {
     ).toEqual([{ reason: 'late_no_day' }]);
   });
 
+  // The approved plan for evening booking: running late names a later arrival in 6pm to 9pm and does
+  // not ask the customer for another day while the visit still ends by 9pm.
+  it('measures an evening visit against the evening’s close, not the daytime one', async () => {
+    const day = '2027-06-14';
+    vi.setSystemTime(halfNine(day));
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setTypedDay(
+        scope,
+        {
+          partyId: handyman(),
+          day,
+          isAvailable: true,
+          evening: true,
+          startTime: '09:00',
+          endTime: '18:00',
+          by: TEST,
+        },
+        new Date(`${day}T07:00:00Z`),
+      ),
+    );
+    const afternoon = await newJob();
+    await book(afternoon, day, 'pm', 240);
+    await book(await newJob(), day, 'evening', 60);
+    expect(await late(afternoon, 30)).toEqual({ told: 2, toMove: 0 });
+    await sendQueued(day);
+    expect(providers.messaging.sent.map((message) => message.body)).toContainEqual(
+      expect.stringContaining('between 6.30pm and 9.30pm'),
+    );
+  });
+
   // The accepted plan: each later customer is told their new time, moved only by the delay itself.
   it('moves a second short job in the same morning by the lateness, not by the first job too', async () => {
     const day = '2027-04-12';

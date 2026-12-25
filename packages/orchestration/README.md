@@ -72,7 +72,7 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   Proved by the picks journeys ("a paid instant job keeps its day").
 - **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
   open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from
-  every eligible handyman's where nobody leads the job, at the price already paid, and clears the card.
+  every eligible handyman's where nobody leads the job, at the price already paid, and clears the card. An evening she did not pay for adds its fee once she has agreed to the figure; a daytime day gives back an evening she did pay for. An evening that ends a paid two-hour window also needs her agreeing to the window's credit, kept apart from the evening fee.
   A tenant's repair keeps to the days the tenant gave, in either diary; an emergency the landlord's plan
   booked with no tenant day is open to any day, as its first booking was.
   The day is booked as an ordinary one: it gets a claim without Let us pick or Priority terms, and the

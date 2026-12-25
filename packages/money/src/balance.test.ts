@@ -53,7 +53,7 @@ import {
   NoCompletionPhotoError,
   NotFoundError,
 } from './errors';
-import { addLateDateChangeFee, extendInvoice, issueInvoice } from './invoices';
+import { addLateDateChangeFee, extendInvoice, issueInvoice, moveEveningOnInvoice } from './invoices';
 import { pricedLinesOfQuote, type QuotedLine } from './quote-lines';
 import { sendBalanceNotices } from './balance-notice';
 import { listOpenExceptions } from '@handy-os/desk';
@@ -1586,5 +1586,82 @@ describe('collecting opening invoices', () => {
       ),
     ).toMatchObject({ sent: 0, skipped: 'suppressed' });
     await first((scope) => liftOptOut(scope, { consentId: consent.consentId, by: TEST }));
+  });
+});
+
+describe('a paid arrival window ended by a move into an evening', () => {
+  // Intent (the captain, 16 Dec 2026): the window's credit and the £20 evening fee are settled apart.
+  // A £25 window and an unrelated £25 line of the same price share the invoice; only the window goes.
+  const WINDOW_25: QuotedLine = {
+    category: 'general_fixing',
+    labourPence: 2_500,
+    materialsPence: 0,
+    adjustmentPence: 0,
+    vatRateBps: 2000,
+    option: 'arrival_window',
+  };
+  const SAME_PRICE_WORK: QuotedLine = { ...WINDOW_25, option: undefined };
+
+  it('removes the marked window, keeps the equal-priced work, and credits the window apart from the evening', async () => {
+    const prepared = await first((scope) =>
+      readyJob(scope, 'deposit_then_balance', pricedLinesOfQuote([...QUOTE_204, WINDOW_25, SAME_PRICE_WORK])),
+    );
+    const total = prepared.invoice.totalGrossPence;
+    expect(total).toBe(20_400 + 2_500 + 2_500);
+    await first((scope) =>
+      pay(scope, prepared.invoice.invoiceId, total - prepared.invoice.dueOnAcceptancePence, at),
+    );
+    const move = (input: {
+      chargePence: number;
+      refundPence: number;
+      windowPence?: number;
+      windowRefundedPence?: number;
+    }) =>
+      first((scope) =>
+        moveEveningOnInvoice(
+          scope,
+          { jobId: prepared.jobId, changeId: randomUUID(), by: TEST, ...input },
+          at,
+        ),
+      );
+    const persisted = () =>
+      first(async (scope) => {
+        const [row] = await scope.tx
+          .select({ lines: schema.invoices.lines, total: schema.invoices.totalGrossPence })
+          .from(schema.invoices)
+          .where(eq(schema.invoices.id, prepared.invoice.invoiceId));
+        return row!;
+      });
+    const credits = (lines: { category: string; grossPence: number }[]) =>
+      lines
+        .filter((line) => line.category === 'window_refund' || line.category === 'evening_fee')
+        .map((line) => [line.category, line.grossPence]);
+
+    // In: the window goes, £20 is charged, £5 of the £25 window goes back.
+    expect(await move({ chargePence: 2_000, refundPence: 0, windowPence: 2_500 })).toEqual({
+      refundDuePence: 500,
+      windowRefundPence: 500,
+    });
+    const afterIn = await persisted();
+    expect(afterIn.lines.some((line) => line.option === 'arrival_window')).toBe(false);
+    expect(afterIn.lines.filter((line) => line.kind === 'labour' && line.grossPence === 2_500)).toHaveLength(
+      1,
+    );
+    expect(credits(afterIn.lines)).toEqual([
+      ['window_refund', 500],
+      ['evening_fee', 2_000],
+    ]);
+    expect(afterIn.total).toBe(total - 2_500 + 500 + 2_000);
+
+    // Out again with the £5 card open: only the evening's £20 is due, and the window credit stays.
+    expect(await move({ chargePence: 0, refundPence: 2_000, windowRefundedPence: 500 })).toEqual({
+      refundDuePence: 2_000,
+      windowRefundPence: 0,
+    });
+    const afterOut = await persisted();
+    expect(credits(afterOut.lines)).toEqual([
+      ['window_refund', 500],
+      ['evening_fee', 2_000],
+    ]);
   });
 });

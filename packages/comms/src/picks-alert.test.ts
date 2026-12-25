@@ -127,6 +127,9 @@ describe('picksAlertLine', () => {
     expect(picksAlertLine({ day: '2026-11-25', slot: 'am', urgent: false })).toBe(
       'A paid job is up to claim for Wednesday 25 November, morning. The first to claim it gets it.',
     );
+    expect(picksAlertLine({ day: '2026-11-25', slot: 'evening', urgent: false })).toBe(
+      'A paid job is up to claim for Wednesday 25 November, evening. The first to claim it gets it.',
+    );
     expect(picksAlertLine({ day: '2026-11-25', slot: 'am', urgent: true })).toBe(
       'Urgent: a paid job needs a handyman for Wednesday 25 November, morning. The first to claim it gets it.',
     );

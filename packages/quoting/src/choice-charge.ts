@@ -2,7 +2,7 @@
  * What a customer's choice on a quote is charged as: the one working of it, for the quote page, the
  * checkout and whether Handy's price may be sold flexibly (`./flexible-sale`).
  */
-import type { FlexTier, PricedLine } from '@handy-os/contracts';
+import type { DiarySlot, FlexTier, PricedLine } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
 import { CommercialEnvelopeError, priceStepDropPence } from '@handy-os/domain';
 import { allocate, paymentPlan, pricedLinesOfQuote, sumPence } from '@handy-os/money';
@@ -17,7 +17,8 @@ import {
   routeBandFor,
   type FlexOption,
 } from './flex-options';
-import { instantFeeLinesOf, isFastTrackLine } from './picks';
+import { eveningFeeOf } from './pay';
+import { instantFeeLinesOf, isFastTrackLine, workRate } from './picks';
 import {
   customerContribution,
   quotePaymentTerms,
@@ -28,7 +29,7 @@ import {
 import { keptLinesPriced } from './price-writer';
 import { loadFlexConfig } from './quote-agent-settings';
 import type { QuoteVersionView } from './quotes';
-import { isServiceOptionLine } from './service-options';
+import { isServiceOptionLine, serviceOptionOfLine } from './service-options';
 
 /** What a choice is charged as: priced lines that add up to what the customer pays, and what the tier took off or added. */
 export interface ChargedChoice {
@@ -38,6 +39,8 @@ export interface ChargedChoice {
   premiumPence: number;
   /** Pick a Day's route band for the day picked, on the labour lines; 0 otherwise. */
   routeBandPence: number;
+  /** The evening visit's fee, the version's own, as its own line; absent or 0 for any other part of the day. */
+  eveningPence?: number;
   /** The fast-track booking's own line, on Handy's instant price sold fast-track; absent or 0 otherwise. */
   fastTrackPence?: number;
   /** How many of `lines` are the work itself, which come first: the £50 step is taken off their labour. */
@@ -83,12 +86,21 @@ function lessTierDiscount(
 export async function chargeQuoteChoice(
   scope: BusinessScope,
   version: QuoteVersionView,
-  { accepted, tier, day }: { accepted: readonly string[]; tier: FlexTier | null; day?: string | null },
+  {
+    accepted,
+    tier,
+    day,
+    slot,
+  }: { accepted: readonly string[]; tier: FlexTier | null; day?: string | null; slot?: DiarySlot | null },
 ): Promise<ChargedChoice> {
   assertCommercialSelection(version, accepted);
   // The lines kept, priced as if they were the whole quote (the price writer's figures).
   const kept = keptLinesPriced(version, accepted);
-  const added = pricedLinesOfQuote(kept.filter(isServiceOptionLine));
+  const added = pricedLinesOfQuote(
+    kept
+      .filter(isServiceOptionLine)
+      .map((line) => ({ ...line, option: serviceOptionOfLine(line) ?? undefined })),
+  );
   const work = kept.filter((line) => !isServiceOptionLine(line));
   const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);
   const lines = pricedLinesOfQuote(emergency ?? work);
@@ -105,11 +117,18 @@ export async function chargeQuoteChoice(
   // Fast-track: on Handy's instant price it is its own line on the work, after the envelope is
   // checked on the work alone.
   const fees = await instantFeeLinesOf(scope, version, charged.lines);
+  // An evening costs the fee the version froze, as a line of its own at the work's VAT rate.
+  const eveningPence = slot === 'evening' ? eveningFeeOf(version.pricing, tier) : 0;
+  const evening: PricedLine[] =
+    eveningPence > 0 && charged.lines.length > 0
+      ? [{ category: 'evening_fee', kind: 'fee', grossPence: eveningPence, ...workRate(charged.lines) }]
+      : [];
   const fastTrack = fees.find(isFastTrackLine);
   return {
     ...charged,
-    lines: [...charged.lines, ...added, ...fees],
+    lines: [...charged.lines, ...added, ...fees, ...evening],
     workCount: charged.lines.length,
+    ...(evening.length ? { eveningPence } : {}),
     ...(fastTrack ? { fastTrackPence: fastTrack.grossPence } : {}),
   };
 }
@@ -182,6 +201,8 @@ export async function steppedCharge(
     /** The payment in progress: its price is honoured as agreed, so the stepped price is judged as that, not as fresh. */
     commitment?: EconomicsCommitment | null;
     extraLines?: Parameters<typeof customerContribution>[4]['extraLines'];
+    /** Only asking whether the choice would pass: a committed price honoured is not recorded. */
+    probe?: boolean;
   } = {},
 ): Promise<{ lines: PricedLine[]; stepPence: number }> {
   const exact = { lines: [...lines], stepPence: 0 };

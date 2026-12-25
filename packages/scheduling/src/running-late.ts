@@ -73,6 +73,8 @@ export async function lateDay(
   const window =
     capacity?.window ?? (await vouchedWeek(scope, contractorPartyId)).publishableDays.get(weekdayOf(day));
   const closes = minuteOfDay(window?.endTime || SLOT_TIMES.full_day.end);
+  // An evening visit runs to the evening's own close, not the daytime one.
+  const closeOf = (slot: string) => (slot === 'evening' ? minuteOfDay(SLOT_TIMES.evening.end) : closes);
 
   const rows = await scope.tx
     .select({ booking: bookings, stage: jobs.stage, closedAt: jobs.closedAt })
@@ -164,7 +166,7 @@ export async function lateDay(
       const due = Math.max(next.start, onTime);
       const begins = Math.max(next.start, free);
       const delay = Math.max(0, begins - due);
-      const fits = delay === 0 || begins + next.minutes <= closes;
+      const fits = delay === 0 || begins + next.minutes <= closeOf(next.slot);
       onTime = due + next.minutes + DRIVE_MINUTES;
       if (fits) free = begins + next.minutes + DRIVE_MINUTES;
       return visit(next, delay, fits);
