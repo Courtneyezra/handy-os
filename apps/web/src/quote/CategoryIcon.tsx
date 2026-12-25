@@ -5,6 +5,7 @@
  */
 import type { JobCategory } from '@handy-os/contracts';
 import {
+  AppWindow,
   Armchair,
   Bath,
   Blinds,
@@ -14,6 +15,7 @@ import {
   Droplet,
   Droplets,
   Fence,
+  Grid2X2,
   Grid3X3,
   Hammer,
   Layers,
@@ -27,6 +29,8 @@ import {
   Sprout,
   Trash2,
   Tv,
+  Warehouse,
+  WashingMachine,
   Wrench,
   type LucideIcon,
 } from 'lucide-react';
@@ -55,6 +59,10 @@ const ICONS: Record<JobCategory, LucideIcon> = {
   shelving: Library,
   furniture_repair: Armchair,
   waste_removal: Trash2,
+  windows: AppWindow,
+  appliances: WashingMachine,
+  paving_decking: Grid2X2,
+  garden_buildings: Warehouse,
   other: Wrench,
 };
 

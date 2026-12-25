@@ -20,7 +20,13 @@ import {
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { openException } from '@handy-os/desk';
 import { PermissionDeniedError } from '@handy-os/identity';
-import { contributionSales, loadVatAccounting, pricedLine } from '@handy-os/money';
+import {
+  contributionSales,
+  JOB_CATEGORY_LINE,
+  loadVatAccounting,
+  pricedLine,
+  pricedLinesOfQuote,
+} from '@handy-os/money';
 import { replayPriceFactors, type PriceFactorBasis } from '@handy-os/domain';
 import { setTypedDay } from '@handy-os/scheduling';
 import { materialsCatalogue, priorAttempt, similarPastQuotes } from './agent-reads';
@@ -332,6 +338,114 @@ describe('the quote agent’s draft', () => {
     // With no card of his own, and none stored for the business, he is paid by EVE's tiers.
     expect((version.pricing as { payTiers?: { version: number } }).payTiers?.version).toBe(1);
     expect((version.pricing as { payRateCard?: unknown }).payRateCard).toBeUndefined();
+  });
+
+  // The sub-categories are meant to decide who is offered the job once matching reads them, so the stored line holds them through an edit.
+  it('stores a line’s sub-categories and keeps them through his change of time and a redraft', async () => {
+    const business = seeded.second;
+    const jobId = await newJob(business);
+    const draft = await draftAgentQuote(
+      t.db,
+      business,
+      draftInput(jobId, {
+        pricedForPartyId: business.parties.contractor,
+        lines: [
+          {
+            lineKey: 'line-1',
+            description: 'Replace one ceiling light fitting',
+            category: 'electrical_minor',
+            subcategories: ['light_fittings'],
+            minutes: 60,
+            materials: [],
+            confidence: 0.9,
+            assumptions: [],
+          },
+        ],
+        openQuestions: [],
+      }),
+    );
+    const stored = () =>
+      withBusiness(t.db, business, (scope) =>
+        scope.tx
+          .select({ category: schema.quoteLines.category, subcategories: schema.quoteLines.subcategories })
+          .from(schema.quoteLines)
+          .where(
+            and(
+              eq(schema.quoteLines.businessId, scope.businessId),
+              eq(schema.quoteLines.quoteVersionId, draft.versionId),
+            ),
+          ),
+      );
+    expect(await stored()).toEqual([{ category: 'electrical_minor', subcategories: ['light_fittings'] }]);
+    const approved = await approveOrEditQuote(t.db, business, {
+      versionId: draft.versionId,
+      byPartyId: business.parties.operator,
+      edit: { lines: [{ lineKey: 'line-1', minutes: 75 }] },
+    });
+    const prior = await withBusiness(t.db, business, (scope) => priorAttempt(scope, jobId));
+    expect(prior?.lines[0]).toMatchObject({
+      category: 'electrical_minor',
+      subcategories: ['light_fittings'],
+    });
+    const edited = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, approved.versionId));
+    expect(edited?.lines.map((line) => line.subcategories)).toEqual([['light_fittings']]);
+  });
+
+  it('reads the moved-over mark on a line only from a cutover quote, so a model flag cannot change its tax basis', async () => {
+    const business = seeded.second;
+    const jobId = await newJob(business);
+    const draft = await draftAgentQuote(
+      t.db,
+      business,
+      draftInput(jobId, {
+        pricedForPartyId: business.parties.contractor,
+        lines: [
+          {
+            lineKey: 'line-1',
+            description: 'Replace a kitchen tap',
+            category: 'plumbing_minor',
+            minutes: 60,
+            materials: [],
+            confidence: 0.9,
+            assumptions: [],
+          },
+        ],
+        openQuestions: [],
+      }),
+    );
+    // A flag written by anything but the cutover import (a model's free-form flag, say) sits on the stored line.
+    await withBusiness(t.db, business, async (scope) => {
+      const [line] = await scope.tx
+        .select({ id: schema.quoteLines.id })
+        .from(schema.quoteLines)
+        .where(
+          and(
+            eq(schema.quoteLines.businessId, scope.businessId),
+            eq(schema.quoteLines.quoteVersionId, draft.versionId),
+          ),
+        );
+      await scope.tx.execute(
+        sql`update quote_lines set flags = array['imported'] where business_id = ${scope.businessId} and id = ${line!.id}`,
+      );
+      await appendEvent(scope, {
+        type: 'quote.line_refiled',
+        actor: systemActor('test-fixture'),
+        subjectId: line!.id,
+        payload: {
+          quoteVersionId: draft.versionId,
+          lineKey: 'line-1',
+          fromCategory: 'plumbing_minor',
+          category: 'plumbing_minor',
+          subcategories: [],
+        },
+        idempotencyKey: `test:flag:${line!.id}`,
+      });
+    });
+    const view = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, draft.versionId));
+    expect(view!.lines[0]!.flags).toEqual([]);
+    expect(pricedLinesOfQuote(view!.lines).map((line) => line.category)).toEqual([
+      JOB_CATEGORY_LINE.plumbing_minor,
+    ]);
   });
 
   // The captain's choice at review: a mount keeps its £120, its cable time is charged on top.

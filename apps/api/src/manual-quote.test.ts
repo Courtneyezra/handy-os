@@ -64,7 +64,10 @@ import {
   createQuoteLink,
   loadQuoteVersion,
   loadQuoteForJob,
+  importedLinesToRefile,
   previewManualQuote,
+  recordImportedQuote,
+  refileImportedLine,
   recordTenantDays,
   QUOTE_LINK_RETRY_DELAY_MS,
   retryApprovedQuoteLink,
@@ -290,6 +293,29 @@ it('previews without writes, rejects a total and money in the words, and sends o
   expect(await startOf(api, jobId)).toMatchObject({ available: true, versionId: created.versionId });
 });
 
+// Intent: Handy does not price gas work, so a job Ben typed for it is refused by name, not priced as the
+// placeholder the card showed while Handy read it.
+it('refuses a typed gas job at the preview and the send, whatever work stands beside it', async () => {
+  await vettedHandyman();
+  const jobId = await newJob();
+  const api = app();
+  const gas = { jobs: [shelves, { ...shelves, lineKey: 'gas', title: 'Service the gas boiler' }] };
+  const { previewKey } = await previewOf(api, jobId, inputs);
+  const before = await t.admin<{ count: number }>('select count(*)::int as count from events');
+  for (const [route, body] of [
+    ['deskManualQuotePreview', gas],
+    ['deskManualQuoteSend', { ...gas, previewKey }],
+  ] as const) {
+    const refused = await api.fetch(request(route, jobId, body));
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({
+      error: 'rejected',
+      reason: '"Service the gas boiler" is gas work, which Handy does not price.',
+    });
+  }
+  expect(await t.admin('select count(*)::int as count from events')).toEqual(before);
+});
+
 // Intent: the approved plan's "If the customer writes while Ben is working, the check step shows the
 // new message before he sends."
 it('refuses a send checked before the customer’s latest message, writing nothing', async () => {
@@ -387,6 +413,121 @@ it('brings a job’s Feed post to the work Ben has just quoted, and back again',
   expect(await posted()).toContain('kitchen tap');
   await send([shelves]);
   expect(await posted()).not.toContain('kitchen tap');
+});
+
+// Intent: the skills Handy filed a job to stay with the same work
+// through Ben's check and send, and go when he moves the job to another category.
+it('keeps the skills a job was filed to through the desk, and drops them when Ben changes its category', async () => {
+  await vettedHandyman();
+  const jobId = await unbookedJob();
+  const api = app();
+  const send = async (jobs: ManualQuoteJob[]) => {
+    const priced = await previewOf(api, jobId, { jobs });
+    const response = await api.fetch(
+      request('deskManualQuoteSend', jobId, { jobs, previewKey: priced.previewKey }),
+    );
+    expect(response.status).toBe(200);
+  };
+  const stored = async () =>
+    (
+      await t.admin<{ line_key: string; category: string; subcategories: string[] }>(
+        `select l.line_key, l.category, l.subcategories from quote_lines l
+         join quote_versions v on v.business_id = l.business_id and v.id = l.quote_version_id
+         join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+         where q.job_id = $1 and v.version_no = (select max(v2.version_no) from quote_versions v2 where v2.business_id = v.business_id and v2.quote_id = v.quote_id)`,
+        [jobId],
+      )
+    ).map((row) => [row.line_key, row.category, row.subcategories]);
+  const filed = { ...shelves, subcategories: ['shelves' as const] };
+  await send([filed]);
+  expect(await stored()).toEqual([['shelves', 'shelving', ['shelves']]]);
+  // Sent back without them (an older page), the same work keeps what it was filed to.
+  await send([{ ...shelves, minutes: 150 }]);
+  expect(await stored()).toEqual([['shelves', 'shelving', ['shelves']]]);
+  // New words on the same key and category are other work: the list sent back unchanged is the form's stale copy.
+  await send([{ ...filed, title: 'Put up a coat rack', minutes: 150 }]);
+  expect(await stored()).toEqual([['shelves', 'shelving', []]]);
+  // A skill of another trade is never taken from the request, whatever the standing line was.
+  await send([{ ...filed, subcategories: ['shelves', 'sockets_switches'] }]);
+  expect(await stored()).toEqual([['shelves', 'shelving', ['shelves']]]);
+  // Moved to another category, a skill of the old one is dropped.
+  await send([{ ...filed, category: 'carpentry', minutes: 150 }]);
+  expect(await stored()).toEqual([['shelves', 'carpentry', []]]);
+});
+
+// Intent: an old two-trade line, re-filed to both its trades, keeps both through preview and send
+// from the desk, and loses them when Ben moves the line to other work.
+it('keeps both trades of a re-filed moved-over line through the desk, and drops them when Ben retitles it', async () => {
+  await vettedHandyman();
+  const jobId = await unbookedJob();
+  const words = 'Replace the electric shower in the bathroom';
+  const imported = await withBusiness(t.db, seeded.first, (scope) =>
+    recordImportedQuote(scope, {
+      jobId,
+      sourceKey: `test:desk-shower:${jobId}`,
+      standing: 'approved',
+      approvedByPartyId: seeded.first.parties.operator,
+      agreedLabourSharePercent: 60,
+      lines: [
+        { description: words, category: 'other', minutes: 120, labourPence: 12000, materialsPence: 3000 },
+      ],
+      depositPence: 0,
+      by: systemActor('test'),
+    }),
+  );
+  const [line] = await withBusiness(t.db, seeded.first, importedLinesToRefile);
+  const kept = await withBusiness(t.db, seeded.first, (scope) =>
+    refileImportedLine(scope, {
+      lineId: line!.lineId,
+      category: 'bathroom_fitting',
+      subcategories: ['shower_screens', 'sockets_switches'],
+      by: systemActor('test'),
+    }),
+  );
+  expect(kept).toBe('refiled');
+  const standing = (await withBusiness(t.db, seeded.first, (scope) =>
+    loadQuoteVersion(scope, imported.versionId),
+  ))!.lines[0]!;
+  expect([standing.category, standing.subcategories]).toEqual([
+    'bathroom_fitting',
+    ['shower_screens', 'sockets_switches'],
+  ]);
+  const api = app();
+  const send = async (jobs: ManualQuoteJob[]) => {
+    const priced = await previewOf(api, jobId, { jobs });
+    const response = await api.fetch(
+      request('deskManualQuoteSend', jobId, { jobs, previewKey: priced.previewKey }),
+    );
+    expect(response.status).toBe(200);
+    return priced;
+  };
+  const stored = async () =>
+    (
+      await t.admin<{ line_key: string; description: string; category: string; subcategories: string[] }>(
+        `select l.line_key, l.description, l.category, l.subcategories from quote_lines l
+         join quote_versions v on v.business_id = l.business_id and v.id = l.quote_version_id
+         join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+         where q.job_id = $1 and v.version_no = (select max(v2.version_no) from quote_versions v2 where v2.business_id = v.business_id and v2.quote_id = v.quote_id)`,
+        [jobId],
+      )
+    ).map((row) => [row.line_key, row.description, row.category, row.subcategories]);
+  const shower = work(standing.lineKey, words, 'bathroom_fitting', 120);
+  // Sent back as an older page would, with no skills: the same work keeps both.
+  await send([shower]);
+  expect(await stored()).toEqual([
+    [standing.lineKey, words, 'bathroom_fitting', ['shower_screens', 'sockets_switches']],
+  ]);
+  // New words under the same key are other work: neither trade stays.
+  await send([
+    {
+      ...shower,
+      title: 'Replace the bathroom extractor fan',
+      subcategories: ['shower_screens', 'sockets_switches'],
+    },
+  ]);
+  expect(await stored()).toEqual([
+    [standing.lineKey, 'Replace the bathroom extractor fan', 'bathroom_fitting', []],
+  ]);
 });
 
 it('says whether the message went, and tries it again when the same quote is sent again', async () => {

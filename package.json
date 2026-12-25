@@ -27,6 +27,7 @@
     "evals:quality": "tsx tools/v1/quality-live.ts",
     "evals:reply-style": "tsx tools/evals/reply-style-live.ts --max-run-gbp 3",
     "evals:call-reply": "tsx tools/v1/call-reply-live.ts",
+    "evals:filing": "tsx tools/v1/filing-live.ts",
     "test:contention": "vitest run tools/v1/contact-contention.test.ts --maxWorkers=2",
     "evals:comms:baseline": "tsx tools/v1/comms-baseline.ts",
     "conversations": "tsx tools/conversations/cli.ts",

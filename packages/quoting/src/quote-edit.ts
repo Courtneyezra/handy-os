@@ -218,6 +218,8 @@ export interface BaseLine {
   notIncluded: string[];
   /** What the work is, step by step; carried to the next version as it stands. */
   scopeSteps?: string[];
+  /** The line's sub-categories; absent is none. */
+  subcategories?: string[];
   unresolved: string | null;
   aiLabourPence: number | null;
   labourPence: number;
@@ -245,6 +247,8 @@ export interface LineFacts {
   notIncluded: string[];
   /** What the work is, step by step, for the customer. Absent is none. */
   scopeSteps?: string[];
+  /** Which skills inside the category the work needs, carried to the next version as they stand. */
+  subcategories?: string[];
   unresolved: string | null;
   aiLabourPence: number | null;
 }
@@ -418,6 +422,7 @@ export async function planEdit(
         assumptions,
         notIncluded,
         scopeSteps,
+        subcategories: line.subcategories ?? [],
         unresolved: line.unresolved,
         aiLabourPence: line.aiLabourPence,
       },

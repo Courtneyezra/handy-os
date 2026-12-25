@@ -3,7 +3,7 @@
  * Matching, day planning, customer picks and the price writer all read it here, so a job is judged
  * by one reading whichever of them asks.
  */
-import { isUuid, type CustomerTimeframe } from '@handy-os/contracts';
+import { holdsTrade, isUuid, type CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { longestPickMinutes, onSiteMinutes, ownPriceOf } from '@handy-os/quoting';
 import { and, desc, eq, ne } from 'drizzle-orm';
@@ -16,6 +16,17 @@ const { jobs, properties, quoteLines, quoteVersions, quotes, tasks } = schema;
 /** A skill or accreditation as it is compared: trimmed and in lower case. */
 export const normaliseSkill = (skill: string): string => skill.trim().toLowerCase();
 
+/**
+ * Whether a handyman's ticked trades cover one skill a job needs. A skill a task names is held only
+ * by its own tick; one read from the quote's categories is also held by the old Other tick when it is
+ * a trade added since, until he answers for it.
+ */
+export const holdsNeededSkill = (
+  needs: Pick<JobNeeds, 'quoteSkills'>,
+  held: readonly string[],
+  skill: string,
+): boolean => (needs.quoteSkills.includes(skill) ? holdsTrade(held, skill) : held.includes(skill));
+
 export class JobNotFoundError extends Error {
   constructor(readonly jobId: string) {
     super(`job ${jobId} is not held by this business`);
@@ -26,6 +37,8 @@ export class JobNotFoundError extends Error {
 export interface JobNeeds {
   customerTimeframe: CustomerTimeframe | null;
   skills: string[];
+  /** The part of `skills` read from the quote's categories: only these may be covered by an old Other tick. */
+  quoteSkills: string[];
   accreditations: string[];
   /** The diary minutes the job takes, as estimated so far: the work, and any materials trip. */
   minutes: number;
@@ -130,6 +143,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
   return {
     customerTimeframe: job.customerTimeframe,
     skills: distinct(unskilled ? categories : work.flatMap((t) => t.requiredSkills)),
+    quoteSkills: unskilled ? distinct(categories) : [],
     accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
     minutes: withCollectionTrip(work.length ? taskMinutes : quoteMinutes, tripMinutes),
     longestMinutes: withCollectionTrip(work.length ? taskMinutes : longestQuoteMinutes, longestTripMinutes),
