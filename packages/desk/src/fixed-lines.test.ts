@@ -36,6 +36,18 @@ describe('the default fixed lines', () => {
     expect(await fixedLine(kind)).toEqual({ kind, text, kbId: null });
   });
 
+  // Rulebook X7 (captain, 17 Dec 2026): the missed-call lines speak as "we", promise no call back and name no time.
+  it.each(['missed_call', 'bridge_ben_missed', 'bridge_customer_missed'] as const)(
+    'says %s as "we", with no promise to ring and no timing word',
+    async (kind) => {
+      const { text } = await fixedLine(kind);
+      expect(text).toMatch(/^Handy Services here\. /);
+      expect(text).toMatch(/\bwe\b/i);
+      expect(text).not.toMatch(/\b(I|I'll|I'm|me|my|Ben)\b/);
+      expect(text).not.toMatch(/ring you back|call you back|call back|shortly|within|soon/i);
+    },
+  );
+
   it('no line names Ben except as the sign-off, and none talks about him, the office or the team', () => {
     for (const [kind, text] of entries) {
       const body = text.replace(SIGN_OFF, '').replace(/\bBen here\b/, '');

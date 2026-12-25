@@ -2,6 +2,8 @@ import {
   BEN_MISSED_YOU_TEMPLATE,
   greetingFirstName,
   HANDYMAN_MISSED_CALL_TEMPLATE,
+  MISSED_CALL_TEMPLATE_V2,
+  MISSED_CALL_TEMPLATE_V3,
 } from '@handy-os/contracts';
 import { isSpamParty } from './spam-tags';
 import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
@@ -2604,7 +2606,7 @@ async function ensureMissedText(
       : handymans
         ? HANDYMAN_MISSED_CALL_TEMPLATE
         : row.direction === 'inbound'
-          ? 'missed_call_utility_v2'
+          ? MISSED_CALL_TEMPLATE_V2
           : null;
     const variables: Record<string, string> = handymans
       ? { '1': handymanNamed(await handymanFirstName(scope, row.contractorPartyId)) }
@@ -2612,7 +2614,14 @@ async function ensureMissedText(
           '1': greetingFirstName(name) ?? '',
           '2': job?.title.trim().slice(0, 60) ?? '',
         };
-    const utility = purpose ? await resolveApprovedTemplate(scope, { id: purpose, variables }) : null;
+    // v2 keeps sending until v3, the "we" wording, is approved and configured.
+    const utilityId =
+      purpose === MISSED_CALL_TEMPLATE_V2
+        ? (await resolveApprovedTemplate(scope, { id: MISSED_CALL_TEMPLATE_V3, variables }))
+          ? MISSED_CALL_TEMPLATE_V3
+          : purpose
+        : purpose;
+    const utility = utilityId ? await resolveApprovedTemplate(scope, { id: utilityId, variables }) : null;
     // A call does not open the window: only the customer's own WhatsApp message does.
     const windowOpen = purpose ? await customerWhatsappWindowOpen(scope, row.customerPartyId, now) : false;
     const sentMedia = row.conversationId
@@ -2637,7 +2646,7 @@ async function ensureMissedText(
       jobId: row.jobId,
       conversationId: row.conversationId,
       purpose,
-      utility: utility && purpose ? { id: purpose, body: utility.body ?? '', variables } : null,
+      utility: utility && utilityId ? { id: utilityId, body: utility.body ?? '', variables } : null,
       body: settings.customerMissedText,
       handymanLine: handymans ? handymanMissedLine(variables['1'] ?? null) : null,
     };
