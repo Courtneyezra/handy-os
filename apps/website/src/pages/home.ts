@@ -11,7 +11,7 @@ import { localBusinessLd, serviceLd } from '../seo/render';
 import { PUBLISHED_TRADES } from '../seo/rollout';
 import { AUDIENCE_PAGES, cityPageTitle, launchedCityPages } from '../seo/site-pages';
 import { formsScript } from '../forms';
-import { offerAtBuild } from '../content/christmas-offer';
+import { offerAtBuild } from '../content/offer-at-build';
 import { type LiveOffer, offerPath } from '../landing/offer';
 import { landingBundle } from './city-landing';
 import { showcaseSlot } from './showcase';
