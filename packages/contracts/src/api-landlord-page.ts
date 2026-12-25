@@ -96,8 +96,10 @@ export const HOME_PAPER_TYPES = ['application/pdf', 'image/jpeg', 'image/png', '
  *
  *   with_handy    reported, and Handy is working out the price or the next step
  *   needs_yes     the price waits for their approval, or finished work waits for their confirmation
- *   booked        paid for, and booked or under way
- *   done          finished and confirmed
+ *   booked        paid for, and booked or under way; also finished work whose confirm or dispute the
+ *                 completion check has not passed yet (`signOff` says which), with no day to show
+ *   done          the completion check passed; only a job with no completion record at all is Done
+ *                 by its finished stage alone, so Done is not proof that a check ran
  */
 export const LANDLORD_REPAIR_STATES = ['needs_yes', 'with_handy', 'booked', 'done'] as const;
 export type LandlordRepairState = (typeof LANDLORD_REPAIR_STATES)[number];
@@ -134,7 +136,18 @@ export const MyRepair = z.object({
   invoicePence: pence.nullable(),
   /** When the landlord confirmed the finished work, or else when it was finished. */
   finishedAt: at.nullable(),
+  /** The landlord confirmed it as fine. A dispute is not a confirm. */
   confirmed: z.boolean(),
+  /**
+   * Where the landlord's answer to finished work stands while the completion check has not passed:
+   * `checking` is a confirm Handy is still checking, `asked` a dispute Handy was asked to look at.
+   * Only `none` can be Done.
+   */
+  signOff: z.enum(['none', 'checking', 'asked']),
+  /** What is still owed on the finished repair's invoice; 0 when paid or not yet billed. */
+  owedPence: pence,
+  /** The invoice's balance pay link, while something is owed and the link exists. */
+  payUrl: z.string().nullable(),
 });
 export type MyRepair = z.infer<typeof MyRepair>;
 

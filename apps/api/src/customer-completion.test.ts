@@ -185,6 +185,11 @@ async function fixture() {
         headers: { authorization: `Bearer ${as}`, [BUSINESS_HEADER]: businessId },
       }),
     publicPost,
+    /** The public quote page as the customer reads it. */
+    pageOf: async () =>
+      QuotePageView.parse(
+        await (await app.request(`${API}${QUOTE_PAGE_ROUTES.view.replace(':token', quoted.token)}`)).json(),
+      ),
     webhook,
   };
 }
@@ -217,7 +222,7 @@ it('requires independent customer confirmation, sends the invoice without Ben an
   const response = await f.publicPost('completion', { verdict: 'happy' });
   expect(response.status).toBe(200);
   const page = QuotePageView.parse(await response.json());
-  expect(page.completion).toEqual({ status: 'passed', customerSigned: true });
+  expect(page.completion).toEqual({ status: 'passed', customerSigned: true, verdict: 'happy' });
   expect(page.booking?.invoiceUrl).toBeTruthy();
   expect(page.booking?.balancePayUrl).toBeTruthy();
   // Paid, she comes back to her own quote page, as from the deposit.
@@ -312,10 +317,12 @@ it('holds a happy sign-off behind another card, refuses a close, and passes by i
   const f = await fixture();
   await holdWithAnotherCard(f);
   expect((await f.command('jobComplete', { nothingToReport: true, verdict: 'happy' })).status).toBe(200);
+  // His own verdict is not the customer's answer, so the public page does not carry it.
+  expect((await f.pageOf()).completion).toMatchObject({ customerSigned: false, verdict: null });
   const response = await f.publicPost('completion', { verdict: 'happy' });
   expect(response.status).toBe(200);
   const page = QuotePageView.parse(await response.json());
-  expect(page.completion?.status).toBe('failed');
+  expect(page.completion).toMatchObject({ status: 'failed', customerSigned: true, verdict: 'happy' });
   expect(page.booking?.balancePayUrl).toBeNull();
   expect(page.booking?.invoiceUrl).toBeNull();
   expect((await deskCardOf(f))?.completion?.otherCard).toEqual({
@@ -341,6 +348,7 @@ it('asks the handyman to put an unhappy job right, and raises the card again onl
   const f = await fixture();
   await f.command('jobComplete', { nothingToReport: true });
   expect((await f.publicPost('completion', unhappy)).status).toBe(200);
+  expect((await f.pageOf()).completion).toMatchObject({ customerSigned: true, verdict: 'not_happy' });
   const card = await deskCardOf(f);
   expect(card?.completion).toMatchObject({
     doneBy: { name: 'Completion Handyman' },

@@ -89,7 +89,7 @@ type Coming = { key: string; sort: string; when: string; words: string; address:
 function comingUp(view: MyLandlordView): Coming[] {
   const rows: Coming[] = [];
   for (const repair of view.repairs)
-    if (repair.state === 'booked')
+    if (repair.state === 'booked' && repair.signOff === 'none')
       rows.push({
         key: repair.jobId,
         sort: repair.booking?.day ?? '9999',
