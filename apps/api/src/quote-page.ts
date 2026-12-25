@@ -301,6 +301,7 @@ import {
   landlordQuoteOf,
   raiseRepairHomeGone,
   recordedServiceOptions,
+  namesAnotherGuaranteePeriod,
 } from '@handy-os/quoting';
 import {
   landlordOwnJobOf,
@@ -805,6 +806,12 @@ async function quoteOnPage(
   const messaging = version.messaging as Partial<QuoteMessaging> | null;
   const words = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() ? value.trim() : null;
+  // The engine's words, held to the one guarantee the page gives: a draft stored while its claims
+  // offered a 90-day guarantee still carries it.
+  const said = (value: unknown): string | null => {
+    const text = words(value);
+    return text && !namesAnotherGuaranteePeriod(text) ? text : null;
+  };
   const kept = version.lines.filter((line) => accepted.includes(line.lineKey));
   const passedOver = declinedOptions(version);
   return {
@@ -828,10 +835,10 @@ async function quoteOnPage(
           options.dates.today ?? false,
         )
       : [],
-    headline: words(messaging?.contextualHeadline),
-    message: words(messaging?.contextualMessage),
+    headline: said(messaging?.contextualHeadline),
+    message: said(messaging?.contextualMessage),
     bullets: (Array.isArray(messaging?.valueBullets) ? messaging.valueBullets : []).filter(
-      (bullet): bullet is string => typeof bullet === 'string' && bullet.trim() !== '',
+      (bullet): bullet is string => said(bullet) !== null,
     ),
     lines: options.gift
       ? [...linesOnPage(version, answers), giftLine(options.gift)]
