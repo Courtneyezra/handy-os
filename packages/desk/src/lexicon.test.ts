@@ -937,6 +937,8 @@ describe('tree work in the customer’s words', () => {
     'Replace the fence panels next to the tree',
     'Clear the garden path and put up a shelf',
     'Tree work: trim my waist-high privet hedge',
+    'Tree work: trim the waist-high privet hedge beside the oak tree',
+    'Trim the waist-high privet hedge beside the oak tree',
     'Tree work: cut the leylandii hedge by the gate, it is waist high',
   ])('does not read %s as tree work', (words) => {
     expect(treeWorkAsked([words])).toBeNull();

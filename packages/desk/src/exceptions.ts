@@ -566,13 +566,13 @@ export async function resolveException(
 }
 
 /**
- * Whether the customer has been sent a price for the job: some version's link went through the
- * outbound gate and was accepted. A version that is only approved, or revised after, has gone
- * nowhere while its send is still queued or refused.
+ * Whether the customer has been sent the price that stands for the job: the newest approved version's
+ * link went through the outbound gate and was accepted. An older version's send does not count while
+ * its replacement is queued or refused, and nothing counts for a version only drafted or revised.
  */
 async function treePriceSent(scope: BusinessScope, jobId: string | null | undefined): Promise<boolean> {
   if (!jobId) return false;
-  const versions = await scope.tx
+  const [standing] = await scope.tx
     .select({ id: schema.quoteVersions.id })
     .from(schema.quoteVersions)
     .innerJoin(
@@ -582,11 +582,17 @@ async function treePriceSent(scope: BusinessScope, jobId: string | null | undefi
         eq(schema.quotes.id, schema.quoteVersions.quoteId),
       ),
     )
-    .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)));
-  const statuses = await sendStatusesByKey(
-    scope,
-    versions.flatMap((v) => quoteLinkSendKeys(v.id)),
-  );
+    .where(
+      and(
+        eq(schema.quotes.businessId, scope.businessId),
+        eq(schema.quotes.jobId, jobId),
+        inArray(schema.quoteVersions.status, ['approved', 'offered']),
+      ),
+    )
+    .orderBy(desc(schema.quoteVersions.versionNo))
+    .limit(1);
+  if (!standing) return false;
+  const statuses = await sendStatusesByKey(scope, quoteLinkSendKeys(standing.id));
   return [...statuses.values()].some((status) => status === 'sent' || status === 'delivered');
 }
 

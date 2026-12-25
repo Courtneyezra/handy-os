@@ -322,10 +322,18 @@ it('places the service property from a marked tree enquiry saved through the cas
     await saveCaseFile(scope, created, { by: BY });
   });
 
-  const [placed] = await t.admin<{ postcode: string; scope: Record<string, unknown> }>(
-    `select p.postcode, j.scope from jobs j join properties p on p.business_id = j.business_id and p.id = j.property_id where j.business_id = $1 and j.id = $2`,
+  const [placed] = await t.admin<{
+    postcode: string;
+    scope: Record<string, unknown>;
+    latitude: number | null;
+    location_source: string | null;
+  }>(
+    `select p.postcode, p.latitude, p.location_source, j.scope from jobs j join properties p on p.business_id = j.business_id and p.id = j.property_id where j.business_id = $1 and j.id = $2`,
     [businesses.first.businessId, jobId],
   );
   expect(placed?.postcode.replace(/\s/g, '')).toBe('NG11AA');
   expect(placed?.scope[TREE_WORK_SCOPE_KEY]).toBe(true);
+  // The point is what matching reads to keep a team out of range off the job.
+  expect(Number(placed?.latitude)).toBeCloseTo(52.9536, 3);
+  expect(placed?.location_source).toBe('district');
 });

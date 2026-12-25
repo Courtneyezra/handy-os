@@ -23,6 +23,7 @@ import {
   ringUsLineText,
   customerVisibleFacts,
   DRAFT_START_HOLD,
+  TREE_WORK_LANDLORD_DAYS_LINE,
   TREE_WORK_LANDLORD_LINE,
   TREE_WORK_LINE,
   TREE_NOTICE,
@@ -2208,6 +2209,7 @@ describe('the lead agent on the desk', () => {
       ['a close-up of a fence with branches behind it'],
       ['the top of the tree, trunk not visible'],
       ['a fence beside the oak'],
+      ['only the lower trunk of a mature oak; the canopy is outside the frame'],
       [null], // not described yet: the desk does not take it for the tree
     ])('does not count a photo of %s as the whole tree', async (said) => {
       const other = [
@@ -2252,6 +2254,23 @@ describe('the lead agent on the desk', () => {
       );
       expect(noticesIn(door)[0]!.body).toContain(TREE_WORK_LANDLORD_LINE);
       expect(noticesIn(door)[0]!.body).not.toContain(TREE_WORK_LINE);
+    });
+
+    /** Intent: K9, a tenant's tree repair is the landlord's to pay for, so the tenant is asked for their days and told who gets the price. */
+    it('asks a tenant for their days and names the landlord as the price’s recipient', async () => {
+      const { door } = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
+        'remove sycamore',
+        {
+          over: {
+            enrich: (_file, c) => ({ ...c, tenantRepair: { priceSentToLandlord: false } }),
+          },
+        },
+      );
+      const said = noticesIn(door)[0]!.body;
+      expect(said).toContain(TREE_WORK_LANDLORD_DAYS_LINE);
+      expect(said).toContain('Which days are you in');
+      expect(said).not.toContain(TREE_WORK_LINE);
     });
 
     it('prices a low hedge trim and work beside a tree as before', async () => {

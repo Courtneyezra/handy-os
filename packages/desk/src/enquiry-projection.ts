@@ -2,12 +2,19 @@
 import { ENDED_JOB_STAGES } from '@handy-os/comms';
 import { PostalAddress, TREE_WORK_SCOPE_KEY, type Actor } from '@handy-os/contracts';
 import { contactOfJob, appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { canonicalHash, liveTenanciesOf, lockProperties, serviceDedupeKey } from '@handy-os/identity';
+import {
+  canonicalHash,
+  handRepairToLandlord,
+  liveTenanciesOf,
+  lockProperties,
+  serviceDedupeKey,
+} from '@handy-os/identity';
 import { and, desc, eq } from 'drizzle-orm';
 import { UNTITLED_ENQUIRY } from './database-store';
 import { formContextProven, isReady, type CaseFile } from './case-file';
 import { heldKindOf } from './hold-reasons';
 import { fullPostcodeIn } from './lexicon';
+import { intakePostcodePoint } from './postcode-locations';
 
 export interface EnquiryLocation {
   latitude: number;
@@ -284,7 +291,7 @@ export async function projectEnquiry(
     job,
     postcode,
     address,
-    location: input.location ?? null,
+    location: input.location ?? (treeWork ? intakePostcodePoint(postcode) : null),
     by: input.by,
     retry: [input.file.id, input.file.facts.length, input.file.turns.length],
   });
@@ -338,6 +345,9 @@ export async function projectEnquiry(
       jobId: job.id,
     });
   }
+  // The draft lane hands a tenant's repair to their landlord before pricing; a tree job has no draft, so
+  // the same proven-tenancy handover runs here, once the home is placed.
+  if (treeWork) await handRepairToLandlord(scope, { jobId: job.id, by: input.by });
 }
 
 /** A full service address must be on record before setting off for the visit or the final invoice. */

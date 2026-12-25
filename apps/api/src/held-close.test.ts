@@ -31,6 +31,7 @@ import {
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { DeskActionError, resolveDeskException } from './actions/exceptions';
+import { approveOrEditQuote, loadQuoteVersion } from '@handy-os/quoting';
 import { seedQuoteFixture } from './quote-fixtures';
 
 let t: TestDatabase;
@@ -227,24 +228,41 @@ it('keeps a tree job held while its approved price is unsent, and releases it on
   expect(await isHeld(fileId, itemId)).toBe(true);
 
   const providers = createFakeProviders();
-  const sent = await sendMessage(
-    t.db,
-    business,
-    {
-      preparedThrough: await withBusiness(t.db, business, (scope) =>
-        customerInputSequence(scope, business.parties.customer),
-      ),
-      sender: 'system.quote',
-      approver: systemActor('quote'),
-      toPartyId: business.parties.customer,
-      channel: 'whatsapp',
-      body: 'Your quote: https://quotes.example.invalid/q/test-token',
-      idempotencyKey: `quote.link:${quoted.versionId}`,
-      jobId: quoted.jobId,
-    },
-    { providers, now: () => AT },
-  );
-  expect(sent.outcome).toBe('sent');
+  const sendLink = async (versionId: string) => {
+    const sent = await sendMessage(
+      t.db,
+      business,
+      {
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, business.parties.customer),
+        ),
+        sender: 'system.quote',
+        approver: systemActor('quote'),
+        toPartyId: business.parties.customer,
+        channel: 'whatsapp',
+        body: 'Your quote: https://quotes.example.invalid/q/test-token',
+        idempotencyKey: `quote.link:${versionId}`,
+        jobId: quoted.jobId,
+      },
+      { providers, now: () => AT },
+    );
+    expect(sent.outcome).toBe('sent');
+  };
+  await sendLink(quoted.versionId);
+
+  // Ben reprices: the first price went, but the one that stands now has not.
+  const lines = (await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId)))!
+    .lines;
+  const replacement = await approveOrEditQuote(t.db, business, {
+    versionId: quoted.versionId,
+    byPartyId: business.parties.operator,
+    edit: { lines: [{ lineKey: lines[0]!.lineKey, minutes: lines[0]!.minutes + 30 }] },
+  });
+  expect(replacement.versionId).not.toBe(quoted.versionId);
+  await expect(resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it')).rejects.toThrow();
+  expect(await isHeld(fileId, itemId)).toBe(true);
+
+  await sendLink(replacement.versionId);
 
   await resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it');
 

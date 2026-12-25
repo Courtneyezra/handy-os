@@ -70,6 +70,7 @@ import {
   windowOf,
   DRAFT_START_HOLD,
   TREE_WORK_LINE,
+  TREE_WORK_LANDLORD_DAYS_LINE,
   TREE_WORK_LANDLORD_LINE,
   heldKindOf,
   treeWorkAsked,
@@ -1701,10 +1702,13 @@ async function leadTurn(
   }
   // The draft is what hands a repair to the landlord, so it is read once the draft has run; a repair
   // nobody can be offered yet is handed over all the same.
-  const drafted = !unstarted && (!undrafted || uncovered);
+  // A tree hold drafts nothing, but a tenant's repair is still the landlord's: their days are asked for
+  // and the price is named as going to the landlord, as on any other repair.
+  const treeHeld = file.held.some(isTreeHold);
+  const drafted = !unstarted && (!undrafted || uncovered || treeHeld);
   const tenant =
     leadCase.tenantRepair ??
-    (readied && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
+    ((readied || treeHeld) && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
       ? { priceSentToLandlord: false }
       : undefined);
   const daysKnown =
@@ -1884,7 +1888,11 @@ async function leadTurn(
       treeLine && !template
         ? [
             withoutQuotePromise(stated).trim(),
-            leadCase.tenantRepair ? TREE_WORK_LANDLORD_LINE : TREE_WORK_LINE,
+            leadCase.tenantRepair
+              ? daysOwed
+                ? TREE_WORK_LANDLORD_DAYS_LINE
+                : TREE_WORK_LANDLORD_LINE
+              : TREE_WORK_LINE,
           ]
             .filter(Boolean)
             .join('\n\n')

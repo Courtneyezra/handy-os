@@ -549,6 +549,10 @@ export const TREE_WORK_LINE =
 export const TREE_WORK_LANDLORD_LINE =
   'Our tree team will look at the photos and send the price to your landlord. Nothing else is needed from you for now.';
 
+/** The landlord line for a tenant who is still asked for their days, so it does not say nothing else is needed. */
+export const TREE_WORK_LANDLORD_DAYS_LINE =
+  'Our tree team will look at the photos and send the price to your landlord.';
+
 /** What either line says in every wording, to read back from the outbound record whether the notice went. */
 export const TREE_NOTICE = /our tree team will look at/i;
 

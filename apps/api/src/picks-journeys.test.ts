@@ -97,6 +97,7 @@ import {
   setHandBackMinutes,
   vetHandyman,
   watchUnsentQuotes,
+  offerGap,
   placeVisit,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
@@ -1504,6 +1505,51 @@ describe('the picks view on the kept jobs', () => {
  */
 describe('a paid instant job keeps its day', () => {
   const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
+
+  /** The job is tree work and every handyman holds the tree surgery accreditation, as the desk and Ben's profile would leave it. */
+  const treeTeam = async (probe: { jobId: string }) => {
+    await scoped(async (scope) => {
+      const profiles = await scope.tx
+        .select()
+        .from(schema.contractorProfiles)
+        .where(eq(schema.contractorProfiles.businessId, scope.businessId));
+      for (const profile of profiles)
+        await setContractorProfile(
+          scope,
+          {
+            partyId: profile.partyId,
+            skills: profile.skills,
+            accreditations: [TREE_WORK_ACCREDITATION],
+            radiusMiles: profile.radiusMiles,
+            base:
+              profile.baseLatitude === null || profile.baseLongitude === null
+                ? null
+                : { latitude: profile.baseLatitude, longitude: profile.baseLongitude },
+            rating: profile.rating,
+            by: BY,
+          },
+          new Date(Date.now() + 1_000),
+        );
+      const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, probe.jobId));
+      const [job] = await scope.tx
+        .select({ scope: schema.jobs.scope, scopeVersion: schema.jobs.scopeVersion })
+        .from(schema.jobs)
+        .where(mine);
+      await scope.tx
+        .update(schema.jobs)
+        .set({ scope: { ...(job!.scope as object), [TREE_WORK_SCOPE_KEY]: true } })
+        .where(mine);
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: probe.jobId,
+        payload: { scopeVersion: job!.scopeVersion },
+        idempotencyKey: `test:tree-marked:${probe.jobId}`,
+        jobId: probe.jobId,
+      });
+    });
+  };
+
   /** The Wednesday she books, her morning on it, and the minute the 20-minute payment window has passed. */
   const DAY_BOOKED = '2026-11-25';
   /** Her one message when a day is booked: the dated confirmation. */
@@ -1791,56 +1837,18 @@ describe('a paid instant job keeps its day', () => {
   }, 300_000);
 
   it('puts a paid tree job up for the vetted tree team and on Ben’s queue, not to the diary holder', async () => {
-    const job = await herJob({
-      beforeSheOpens: async (probe) => {
-        await scoped(async (scope) => {
-          const profiles = await scope.tx
-            .select()
-            .from(schema.contractorProfiles)
-            .where(eq(schema.contractorProfiles.businessId, scope.businessId));
-          for (const profile of profiles)
-            await setContractorProfile(
-              scope,
-              {
-                partyId: profile.partyId,
-                skills: profile.skills,
-                accreditations: [TREE_WORK_ACCREDITATION],
-                radiusMiles: profile.radiusMiles,
-                base:
-                  profile.baseLatitude === null || profile.baseLongitude === null
-                    ? null
-                    : { latitude: profile.baseLatitude, longitude: profile.baseLongitude },
-                rating: profile.rating,
-                by: BY,
-              },
-              new Date(Date.now() + 1_000),
-            );
-          const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, probe.jobId));
-          const [job] = await scope.tx
-            .select({ scope: schema.jobs.scope, scopeVersion: schema.jobs.scopeVersion })
-            .from(schema.jobs)
-            .where(mine);
-          await scope.tx
-            .update(schema.jobs)
-            .set({ scope: { ...(job!.scope as object), [TREE_WORK_SCOPE_KEY]: true } })
-            .where(mine);
-          await appendEvent(scope, {
-            type: 'job.enquiry_projected',
-            actor: BY,
-            subjectId: probe.jobId,
-            payload: { scopeVersion: job!.scopeVersion },
-            idempotencyKey: `test:tree-marked:${probe.jobId}`,
-            jobId: probe.jobId,
-          });
-        });
-      },
-    });
+    const job = await herJob({ beforeSheOpens: treeTeam });
     const reference = await job.settle(await job.book());
     expect(await job.deliver(reference)).toBe('booked');
     await job.runQueue();
 
     expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
     expect(await openCards(job.jobId)).toContain('unassigned');
+
+    // The team is not told to take it and is shown nothing to take.
+    expect(await alertsFor(job.jobId)).toEqual([]);
+    const seen = (await job.feedPost('Dev')).post!.picks!;
+    expect(seen).toMatchObject({ state: 'claimable', action: 'none', gap: null });
 
     // A qualified handyman cannot take it from the Feed: Ben places the tree team.
     expect((await job.claim('Dev')).status).toBe(409);
@@ -2679,6 +2687,46 @@ describe('a paid instant job keeps its day', () => {
         days.push(new Date(at).toISOString().slice(0, 10));
       return days;
     };
+
+    /** Intent: HAO-1716, Ben places tree work after either payment; the Feed's claim, pick and earlier-time routes stay shut. */
+    it('puts a paid flexible tree job on Ben’s queue at once, with nothing for the team to pick or offer', async () => {
+      const job = await herJob({ drafted: true, beforeSheOpens: treeTeam });
+      await job.pay(await job.book(FLEXIBLE));
+      await job.runQueue();
+
+      expect(await openCards(job.jobId)).toContain('unassigned');
+      expect(await alertsFor(job.jobId)).toEqual([]);
+      const seen = await offeredTo(job, 'Dev');
+      expect(seen).toMatchObject({ state: 'claimable', action: 'none', flexible: null, gap: null });
+      const day = seen.day ?? '2026-11-30';
+      expect(await take(job, 'Dev', day)).toBe(409);
+      await expect(
+        scoped((scope) =>
+          offerGap(
+            scope,
+            { jobId: job.jobId, contractorPartyId: job.handymanId('Dev'), day, slot: 'am' },
+            new Date(),
+          ),
+        ),
+      ).rejects.toMatchObject({ refusal: 'not_eligible' });
+
+      await scoped((scope) =>
+        placeVisit(
+          scope,
+          {
+            jobId: job.jobId,
+            contractorPartyId: job.handymanId('Dev'),
+            day: DAY_BOOKED,
+            by: BY,
+            tellCustomer: false,
+          },
+          new Date(),
+        ),
+      );
+      expect(await placesOf(job.jobId)).toEqual([
+        expect.objectContaining({ who: 'Dev', status: 'confirmed' }),
+      ]);
+    }, 300_000);
 
     // Intent: HAO-611 piece 7, the who-books screen counts a paid flexible booking under Let us pick.
     it('shows on the who-books screen as one Let us pick booking, paid', async () => {

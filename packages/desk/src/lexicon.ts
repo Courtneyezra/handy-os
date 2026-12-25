@@ -234,7 +234,15 @@ const RE_TREE_NOUN = /\b(?:tree|stump)s?\b/i;
  */
 const markedForReachableHedge = (text: string): boolean => {
   const asked = text.replace(/^\s*tree work:\s*/i, '');
-  return /\bhedges?\b/i.test(asked) && !RE_TREE_NOUN.test(asked) && treeWorkMatch(asked) === null;
+  // A tree named only as the hedge's place ("beside the oak tree") is not work asked on a tree.
+  const worked = asked.replace(
+    new RegExp(
+      `\\b(?:by|near|next\\s+to|beside|behind|under|against|around)\\s+(?:(?:the|a|an|my|our)\\s+)?(?:[\\w-]+\\s+){0,2}?(?:${TREE_NOUN}|trees?)(?:\\s+trees?)?\\b`,
+      'gi',
+    ),
+    ' ',
+  );
+  return /\bhedges?\b/i.test(worked) && !RE_TREE_NOUN.test(worked) && treeWorkMatch(asked) === null;
 };
 
 /**

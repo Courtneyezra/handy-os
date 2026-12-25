@@ -2757,8 +2757,19 @@ const TREE_SUBJECT =
   /\b(?:trees?|conifers?|leylandii|oaks?|ash(?:es)?|sycamores?|willows?|birch(?:es)?|poplars?|beech(?:es)?|elms?|limes?|cedars?|pines?|firs?|chestnuts?|stumps?|hedges?)\b/gi;
 const TREE_PLACE_BEFORE =
   /\b(?:by|near|next\s+to|beside|behind|beyond|under|against|past|from)\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
-const TREE_PART_ONLY =
-  /\b(?:close[-\s]?up|top\s+of|only\s+(?:part|the\s+(?:top|bottom|base|branches))|part\s+of\s+the|(?:trunk|base|bottom|top|crown)\s+(?:is\s+|are\s+)?(?:not|isn'?t|cut|out)\b|(?:no|without)\s+(?:the\s+)?(?:trunk|base|bottom|top)|cut\s+off|partial\w*|branches\s+only)/i;
+const TREE_PART_ONLY = new RegExp(
+  [
+    '\\bclose[-\\s]?up\\b',
+    '\\bonly\\b',
+    '\\b(?:part|section|half)\\s+of\\b',
+    '\\b(?:top|bottom|base|lower|upper)\\s+(?:of|part|half|section|trunk|branches)\\b',
+    '\\bpartial\\w*|\\bcropped\\b|\\bcut\\s+off\\b',
+    '\\b(?:outside|out\\s+of|beyond|missing\\s+from)\\s+(?:the\\s+)?(?:frame|picture|photo|shot|image)\\b',
+    '\\b(?:canopy|crown|top|trunk|base|bottom|stump|branches)\\b[^.;,]{0,25}\\b(?:not|isn\'?t|aren\'?t|outside|out\\s+of|cut|cropped|missing|hidden|obscured|beyond)\\b',
+    '\\b(?:no|without)\\s+(?:the\\s+)?(?:trunk|base|bottom|top|canopy|crown)\\b',
+  ].join('|'),
+  'i',
+);
 
 /**
  * Whether a photo's description shows the tree itself whole: it names a tree (or its stump or a hedge) as
