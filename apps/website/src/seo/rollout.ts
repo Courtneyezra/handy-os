@@ -20,6 +20,12 @@ export const ROLLOUT = {
    * crawled for link equity, never indexed. Flip only once they carry unique local content.
    */
   T3_INDEXABLE: false,
+  /**
+   * The tree surgeon pages (/tree-surgeon and a page for each town) are written either way. While this is
+   * false they are noindex,follow and stay out of the sitemap, llms.txt and the home page's links. Flip it
+   * only once a qualified, insured tree team is signed and tree enquiries have a way to be priced.
+   */
+  TREE_PUBLISHED: false,
 } as const;
 
 export const PUBLISHED_TRADES: Map<string, Set<string>> = new Map(

@@ -30,11 +30,17 @@ import { showcasePath } from './showcase';
 const LANDING = fileURLToPath(new URL('../landing', import.meta.url));
 
 /** The city pages' script and the landlord offer page's, by the name each is written under. */
-const SCRIPTS = { landing: 'client.tsx', offer: 'offer-client.tsx', strip: 'offer-strip-client.ts' };
+const SCRIPTS = {
+  landing: 'client.tsx',
+  offer: 'offer-client.tsx',
+  strip: 'offer-strip-client.ts',
+  tree: 'tree-client.tsx',
+};
 
 interface Rendering {
   renderLanding: (config: LandingConfig) => string;
   renderOffer: (config: OfferConfig) => string;
+  renderTree: (config: LandingConfig) => string;
 }
 
 export interface LandingBundle extends Rendering {
@@ -63,7 +69,13 @@ async function makeBundle(): Promise<LandingBundle> {
   const sheet = join(LANDING, 'styles.css');
   const pages = fileURLToPath(new URL('.', import.meta.url));
   const tailwind = tailwindcss({
-    content: [join(LANDING, '*.tsx'), join(pages, 'city-landing.ts'), join(pages, 'landlord-offer.ts')],
+    content: [
+      join(LANDING, '*.tsx'),
+      join(pages, 'city-landing.ts'),
+      join(pages, 'landlord-offer.ts'),
+      join(pages, 'tree-surgeon.ts'),
+      join(pages, '..', 'seo', 'tree-town.ts'),
+    ],
     theme,
   });
   const { css } = await postcss([tailwind, autoprefixer]).process(readFileSync(sheet, 'utf8'), {
@@ -106,9 +118,15 @@ async function makeBundle(): Promise<LandingBundle> {
   return {
     files,
     css: sheetFile.text,
-    scriptPaths: { landing: scriptPath('landing'), offer: scriptPath('offer'), strip: scriptPath('strip') },
+    scriptPaths: {
+      landing: scriptPath('landing'),
+      offer: scriptPath('offer'),
+      strip: scriptPath('strip'),
+      tree: scriptPath('tree'),
+    },
     renderLanding: module.exports.renderLanding,
     renderOffer: module.exports.renderOffer,
+    renderTree: module.exports.renderTree,
   };
 }
 

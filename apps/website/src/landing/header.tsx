@@ -24,12 +24,12 @@ export function LandingHeader({
   /** What the bar says before the public read gives a rating; a page whose plan has no such count says only that it has reviews. */
   unrated?: string;
 }) {
-  const { city, offer, brandName, phoneE164, phoneDisplay, whatsappDigits, showcase } = useLanding();
+  const { city, offer, tree, brandName, phoneE164, phoneDisplay, whatsappDigits, showcase } = useLanding();
   const clicked = useCtaClick();
   return (
     <header className="sticky top-0 z-50 bg-slate-800 px-4 lg:px-8 py-3">
       <div className="max-w-7xl mx-auto flex items-center justify-between">
-        <a href={offer ? '/' : `/${city}`} className="flex items-center gap-3">
+        <a href={offer || tree ? '/' : `/${city}`} className="flex items-center gap-3">
           <HandLogo className="w-10 h-10 md:w-12 md:h-12" />
           <span className="text-white font-bold text-lg md:text-xl">{brandName}</span>
         </a>

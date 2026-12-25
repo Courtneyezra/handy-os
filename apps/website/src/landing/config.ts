@@ -24,6 +24,43 @@ export interface LandingConfig {
   year: number;
   /** Set on the landlord offer page only: its header links home to `/` and its visits are counted as its own. */
   offer?: Offer;
+  /** Set on the tree surgeon landing page only: its form marks the enquiry as tree work and its visits are counted as its own. */
+  tree?: TreeContent;
+}
+
+/** The tree surgeon landing page's words, written in `content/tree-work.ts`. */
+export interface TreeContent {
+  /** Starts the message of every enquiry the page sends. */
+  enquiryPrefix: string;
+  hero: {
+    eyebrow: string;
+    town: string;
+    kind: string;
+    services: string;
+    lede: string;
+    call: string;
+    photo: string;
+    trust: string[];
+  };
+  form: {
+    badge: string;
+    heading: string;
+    lead: string;
+    placeholder: string;
+    label: string;
+    postcode: string;
+    phone: string;
+    photo: string;
+    missing: string;
+    button: string;
+    sent: string;
+  };
+  before: { heading: string; lead: string; items: { title: string; text: string }[] };
+  steps: { heading: string; lead: string; steps: { title: string; text: string }[] };
+  work: { heading: string; lead: string; items: { title: string; text: string }[] };
+  areas: { heading: string; lead: string };
+  faq: { heading: string };
+  cta: { headline: string; sub: string; photo: string; call: string };
 }
 
 /** One message of the example repair on the landlord offer page. */
