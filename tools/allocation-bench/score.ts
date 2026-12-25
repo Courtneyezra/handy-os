@@ -4,31 +4,99 @@
  * booked, because today's rules do not see traffic.
  */
 import type { LatLng } from '@handy-os/scheduling';
+import { PEAKS, SLOT_HOURS, walkDay, type Drive, type WalkSlot } from './day-walk';
 import { addDays, weekdayOf } from './scenario';
 
 export const DAY_AIM_PENCE = 20_000;
+/** A handyman who is this many minutes behind the diary is one the app can only tell by his tap. */
+export const LATE_REPORT_MINUTES = 15;
+/** His day ends at 18:00. */
+const DAY_ENDS = 1080;
 export const TRAFFIC_FACTORS = [1, 1.3, 1.6] as const;
-/** Weekdays, in minutes from midnight: 07:30 to 09:30 and 16:00 to 18:30 (the plan's windows). */
-const PEAKS = [
-  [450, 570],
-  [960, 1110],
-] as const;
-const SLOT_HOURS = { am: [540, 780], pm: [840, 1080], full_day: [540, 780] } as const;
-
 export interface Visit {
   handyman: string;
   day: string;
-  slot: keyof typeof SLOT_HOURS;
+  slot: WalkSlot;
   place: LatLng;
   /** The estimate this day holds, and how far past it the work really runs. */
   minutes: number;
   overrun: number;
+  /** Minutes kept at a merchant's counter before this visit; 0 when it needs no parts. */
+  counterDelay: number;
   /** The handyman's pay for this day of the job, its date premium included. */
   payPence: number;
   /** This day's share of the route band the booking charged, as he keeps it: net of its VAT. */
   premiumPence: number;
   jobIndex: number;
 }
+
+/**
+ * What the same-day asks and the day's changes did, counted as they were played. A job index names a
+ * customer; `Scores` turns these into the numbers the engine is judged on.
+ */
+export interface DayChanges {
+  /** Asked for today, or for Priority's soonest day, and what came of it. */
+  sameDayAsked: number;
+  sameDaySold: number;
+  /** A reschedule's new hold that nobody confirmed, and those after which the original stood alone. */
+  lapsedReschedules: number;
+  originalKept: number;
+  /** Date changes confirmed with no fee, and with one. */
+  feeFreeMoves: number;
+  paidMoves: number;
+  /** A booking whose day an illness shut kept its day with another handyman. */
+  qualifiedCoverUsed: number;
+  /** Visits that ended well before the diary said, in the world; whether or not anyone used the time. */
+  earlyFinishes: number;
+  gapsOffered: number;
+  gapsFilled: number;
+  gapFilledJobs: number[];
+  /** Running late, said by the handyman: the jobs, and the messages the customers were sent for them. */
+  tappedJobs: number[];
+  /** The minutes late each tap told, in the order made. */
+  tappedMinutes: number[];
+  arrivalUpdatesSent: number;
+  cancelledByBen: number;
+  /** Cancels whose refund the provider did not confirm: the card stays on Ben's list. */
+  cancelRefundsOnList: number;
+  duplicateCharges: number;
+  doubleHolds: number;
+  /** Bookings whose day or part changed with no word from the customer: the jobs that did, and which were told. */
+  changes: Array<{
+    jobIndex: number;
+    at: number;
+    cause: Cause;
+    dayChanged: boolean;
+    to: { day: string; slot: string };
+    told: boolean;
+  }>;
+  /** What the customer was promised against what Work, Feed and Day show of it. */
+  promiseMismatches: number;
+}
+export type Cause = 'system' | 'customer' | 'illness';
+
+export const noChanges = (): DayChanges => ({
+  sameDayAsked: 0,
+  sameDaySold: 0,
+  lapsedReschedules: 0,
+  originalKept: 0,
+  feeFreeMoves: 0,
+  paidMoves: 0,
+  qualifiedCoverUsed: 0,
+  earlyFinishes: 0,
+  gapsOffered: 0,
+  gapsFilled: 0,
+  gapFilledJobs: [],
+  tappedJobs: [],
+  tappedMinutes: [],
+  arrivalUpdatesSent: 0,
+  cancelledByBen: 0,
+  cancelRefundsOnList: 0,
+  duplicateCharges: 0,
+  doubleHolds: 0,
+  changes: [],
+  promiseMismatches: 0,
+});
 
 export interface Outcome {
   /** Every enquiry that arrived. */
@@ -50,6 +118,9 @@ export interface Outcome {
   handedBackLate: number;
   /** Things the app refused or failed that the bench expected to work. */
   problems: string[];
+  /** Jobs paid for that nobody holds at the end. */
+  unplacedJobs: number[];
+  changes: DayChanges;
   visits: Visit[];
   homes: Record<string, LatLng>;
 }
@@ -71,35 +142,42 @@ export interface Scores {
   jobsPerHandymanLowest: number;
   jobsPerHandymanHighest: number;
   lowestWeeklyPayPounds: number;
+  sameDayAsked: number;
+  sameDaySold: number;
+  sameDayTurnedAway: number;
+  paidPromisesBroken: number;
+  arrivalUpdatesSent: number;
+  lateUnannounced: number;
+  feeFreeMoves: number;
+  paidMoves: number;
+  qualifiedCoverUsed: number;
+  earlyFinishes: number;
+  gapsOffered: number;
+  gapsFilled: number;
+  unsafeGapFills: number;
+  lapsedReschedules: number;
+  originalKeptOnLapse: number;
+  duplicateCharges: number;
+  silentMoves: number;
+  doubleHolds: number;
+  promiseMismatches: number;
+  cancelledByBen: number;
   [atFactor: `driveMinutesPerJob@${number}`]: number | null;
   [arrivalsAtFactor: `lateArrivals@${number}`]: number;
 }
 
-export type Drive = (from: LatLng, to: LatLng) => number;
+export type { Drive } from './day-walk';
 
 /** One handyman's day driven in booking order: its drive, and the arrivals past the part told. */
 export function driveDay(home: LatLng, visits: readonly Visit[], factor: number, drive: Drive) {
-  const ordered = [...visits].sort(
-    (a, b) => SLOT_HOURS[a.slot][0] - SLOT_HOURS[b.slot][0] || a.jobIndex - b.jobIndex,
+  const weekday = ![0, 6].includes(weekdayOf(visits[0]!.day));
+  const { driven, late } = walkDay(
+    home,
+    visits,
+    drive,
+    (from, to, departs) =>
+      drive(from, to) * (weekday && PEAKS.some(([a, b]) => departs >= a && departs < b) ? factor : 1),
   );
-  const weekday = ![0, 6].includes(weekdayOf(ordered[0]!.day));
-  const leg = (from: LatLng, to: LatLng, departs: number) =>
-    drive(from, to) * (weekday && PEAKS.some(([a, b]) => departs >= a && departs < b) ? factor : 1);
-  let driven = 0;
-  let late = 0;
-  let at = home;
-  // The day starts in time to reach the first visit as its part of the day opens.
-  let free = SLOT_HOURS[ordered[0]!.slot][0] - drive(home, ordered[0]!.place);
-  for (const visit of ordered) {
-    const [opens, closes] = SLOT_HOURS[visit.slot];
-    const minutes = leg(at, visit.place, free);
-    const arrives = Math.max(free + minutes, opens);
-    driven += minutes;
-    if (arrives > closes) late += 1;
-    free = arrives + visit.minutes * visit.overrun;
-    at = visit.place;
-  }
-  driven += leg(at, home, free);
   return { driven, late };
 }
 
@@ -141,6 +219,29 @@ export function score(outcome: Outcome, period: { start: string; weeks: number }
     traffic[`lateArrivals@${factor}`] = driven.reduce((sum, d) => sum + d.late, 0);
   }
   const pounds = mean(pay);
+  const changes = outcome.changes;
+  // The real day at no traffic: where a customer is kept waiting past the part told, or he runs late.
+  const walked = [...days.values()].flatMap(
+    (visits) => walkDay(outcome.homes[visits[0]!.handyman]!, visits, drive).walked,
+  );
+  const lateJobs = new Set(
+    walked.filter((w) => w.arrival > SLOT_HOURS[w.visit.slot][1]).map((w) => w.visit.jobIndex),
+  );
+  const unannounced = walked.filter(
+    (w) => w.lateBy >= LATE_REPORT_MINUTES && !changes.tappedJobs.includes(w.visit.jobIndex),
+  );
+  const unsafe = walked.filter(
+    (w) =>
+      changes.gapFilledJobs.includes(w.visit.jobIndex) &&
+      (w.arrival > SLOT_HOURS[w.visit.slot][1] || w.end > DAY_ENDS),
+  );
+  // A customer moved by Handy keeps what she was promised only if she was told: a day or part changed
+  // with no word from her is a promise broken, and any change nobody told her of is a silent move.
+  const broken = new Set<number>([
+    ...outcome.unplacedJobs,
+    ...lateJobs,
+    ...changes.changes.filter((c) => c.cause !== 'customer' && c.dayChanged).map((c) => c.jobIndex),
+  ]);
   return {
     jobsBooked: outcome.booked,
     nobodyCouldTake: outcome.nobodyCouldTake.length,
@@ -158,6 +259,26 @@ export function score(outcome: Outcome, period: { start: string; weeks: number }
     jobsPerHandymanLowest: Math.min(...jobsEach),
     jobsPerHandymanHighest: Math.max(...jobsEach),
     lowestWeeklyPayPounds: round(Math.min(...weekly) / 100)!,
+    sameDayAsked: changes.sameDayAsked,
+    sameDaySold: changes.sameDaySold,
+    sameDayTurnedAway: changes.sameDayAsked - changes.sameDaySold,
+    paidPromisesBroken: broken.size,
+    arrivalUpdatesSent: changes.arrivalUpdatesSent,
+    lateUnannounced: unannounced.length,
+    feeFreeMoves: changes.feeFreeMoves,
+    paidMoves: changes.paidMoves,
+    qualifiedCoverUsed: changes.qualifiedCoverUsed,
+    earlyFinishes: changes.earlyFinishes,
+    gapsOffered: changes.gapsOffered,
+    gapsFilled: changes.gapsFilled,
+    unsafeGapFills: unsafe.length,
+    lapsedReschedules: changes.lapsedReschedules,
+    originalKeptOnLapse: changes.originalKept,
+    duplicateCharges: changes.duplicateCharges,
+    silentMoves: changes.changes.filter((c) => c.cause === 'system' && !c.told).length,
+    doubleHolds: changes.doubleHolds,
+    promiseMismatches: changes.promiseMismatches,
+    cancelledByBen: changes.cancelledByBen,
     ...traffic,
   } as Scores;
 }
