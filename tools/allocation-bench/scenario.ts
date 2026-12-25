@@ -23,6 +23,8 @@ const Handyman = z.strictObject({
   /** The standing week, 0 Sunday to 6 Saturday. */
   weekdays: z.array(z.number().int().min(0).max(6)).default([1, 2, 3, 4, 5]),
   daysOff: z.array(day).default([]),
+  /** Days he is taken ill, in place of those drawn from `events.sickDay`. */
+  illOn: z.array(day).default([]),
   radiusMiles: z.number().positive().default(10),
   rating: z.number().min(1).max(5).nullable().default(null),
 });
@@ -41,6 +43,25 @@ const ListedJob = z.strictObject({
   windowDays: z.number().int().positive().default(14),
   /** Sent a redraft of the quote, not the first draft: see `customers.redraftedShare`. */
   redrafted: z.boolean().default(false),
+  /** The customer asks for today, or for Priority's soonest day, at this time (UK) on the day it arrives. */
+  ask: z.enum(['normal', 'today', 'priority']).default('normal'),
+  askedAt: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .default('09:00'),
+  /** The work needs a stop at a merchant's counter first, which keeps him this many minutes. */
+  counterDelay: z.number().int().min(0).default(0),
+  /** Fixed in place of the drawn factor and chances, so a case can be worked out by hand. */
+  overrun: z.number().positive().optional(),
+  moves: z.boolean().optional(),
+  handsBackLate: z.boolean().optional(),
+  runsLate: z.boolean().optional(),
+  /** When a handyman who finishes early offers this customer his free time: yes, no or no answer. */
+  earlyReply: z.enum(['yes', 'no', 'silence']).default('silence'),
+  /** Holds a new day for a move and never confirms it. */
+  lapsesReschedule: z.boolean().default(false),
+  /** Ben cancels it after it is booked and before the work starts. */
+  benCancels: z.boolean().default(false),
 });
 
 export const Scenario = z.strictObject({
@@ -87,6 +108,24 @@ export const Scenario = z.strictObject({
       overrun: z.tuple([z.number().positive(), z.number().positive()]).default([1, 1]),
       /** That a handyman taps a job they see up for grabs. */
       feedTap: share.default(0.6),
+      /** Of the jobs in `mix`: asked for today (at a time drawn in the working day), or at Priority's price. */
+      todayShare: share.default(0),
+      priorityShare: share.default(0),
+      /** Of the jobs in `mix`: those that need a merchant's counter first, and the minutes it keeps him. */
+      materialsShare: share.default(0),
+      counterDelay: z.tuple([z.number().int().min(0), z.number().int().min(0)]).default([10, 40]),
+      /**
+       * A visit that ends this many minutes before its estimate frees time he could offer a waiting
+       * customer. Today's rules do not notice it: the handyman offers it himself, on this share of days.
+       */
+      earlyFinishMinutes: z.number().int().positive().default(45),
+      handymanAsksShare: share.default(0.5),
+      /** Of the customers asked: the rest do not answer. */
+      earlyYesShare: share.default(0.4),
+      earlyNoShare: share.default(0.3),
+      /** Of the customers who move: that the new day they hold is never confirmed. */
+      rescheduleLapsesShare: share.default(0),
+      benCancelsShare: share.default(0),
     })
     .prefault({}),
 });
@@ -126,6 +165,13 @@ export interface PlayedJob {
   handsBackLate: boolean;
   runsLate: boolean;
   overrun: number;
+  ask: 'normal' | 'today' | 'priority';
+  /** The time asked, in minutes from midnight (UK). */
+  askedAtMinute: number;
+  counterDelay: number;
+  earlyReply: 'yes' | 'no' | 'silence';
+  lapsesReschedule: boolean;
+  benCancels: boolean;
 }
 
 export interface Month {
@@ -134,6 +180,41 @@ export interface Month {
   jobs: PlayedJob[];
   /** Days each handyman, by name, is taken ill. */
   sick: Map<string, Set<string>>;
+}
+
+/** What a mix job is asked for and needs, drawn from an address of its own so older traits stay put. */
+function drawnTraits(scenario: Scenario, seed: number, address: string) {
+  const { events } = scenario;
+  const next = draws(scenario.name, seed, 'traits', address);
+  const roll = next();
+  const ask: PlayedJob['ask'] =
+    roll < events.todayShare
+      ? 'today'
+      : roll < events.todayShare + events.priorityShare
+        ? 'priority'
+        : 'normal';
+  // Quarter hours between 07:00 and 16:30, in the hours people ask for the same day.
+  const asked = 7 * 60 + Math.floor(next() * 38) * 15;
+  const [low, high] = events.counterDelay;
+  return {
+    ask,
+    askedAt: `${String(Math.floor(asked / 60)).padStart(2, '0')}:${String(asked % 60).padStart(2, '0')}`,
+    counterDelay: next() < events.materialsShare ? Math.round(low + next() * (high - low)) : 0,
+  };
+}
+
+/** Traits of the customers, each from its own address, so adding one never moves another's draw. */
+function drawnLater(scenario: Scenario, seed: number, index: number, events: Scenario['events']) {
+  const reply = draws(scenario.name, seed, 'earlyReply', index)();
+  return {
+    earlyReply: (reply < events.earlyYesShare
+      ? 'yes'
+      : reply < events.earlyYesShare + events.earlyNoShare
+        ? 'no'
+        : 'silence') as PlayedJob['earlyReply'],
+    lapsesReschedule: draws(scenario.name, seed, 'lapses', index)() < events.rescheduleLapsesShare,
+    benCancels: draws(scenario.name, seed, 'benCancels', index)() < events.benCancelsShare,
+  };
 }
 
 export function drawMonth(scenario: Scenario, seed: number): Month {
@@ -148,7 +229,21 @@ export function drawMonth(scenario: Scenario, seed: number): Month {
     | 'handsBackLate'
     | 'runsLate'
     | 'overrun'
-  > & { redrafted?: boolean };
+    | 'askedAtMinute'
+    | 'earlyReply'
+    | 'lapsesReschedule'
+    | 'benCancels'
+  > & {
+    redrafted?: boolean;
+    askedAt?: string;
+    overrun?: number;
+    moves?: boolean;
+    handsBackLate?: boolean;
+    runsLate?: boolean;
+    earlyReply?: PlayedJob['earlyReply'];
+    lapsesReschedule?: boolean;
+    benCancels?: boolean;
+  };
   const base: Base[] = scenario.jobs.map((job) => ({ ...job }));
   scenario.mix.forEach((row, r) => {
     for (let week = 0; week < scenario.weeks; week += 1) {
@@ -164,6 +259,7 @@ export function drawMonth(scenario: Scenario, seed: number): Month {
           books: next() < scenario.customers.letUsPickShare ? 'let_us_pick' : 'pick_a_day',
           takesSoonest: next() < scenario.customers.soonestShare,
           windowDays: scenario.customers.windowDays,
+          ...drawnTraits(scenario, seed, `mix/${r}/${week}/${n}`),
         });
       }
     }
@@ -177,14 +273,27 @@ export function drawMonth(scenario: Scenario, seed: number): Month {
     const [low, high] = scenario.events.overrun;
     return {
       ...job,
+      askedAtMinute: Number(job.askedAt!.slice(0, 2)) * 60 + Number(job.askedAt!.slice(3)),
       index,
       latitude: centre.latitude + (next() - 0.5) * spread,
       longitude: centre.longitude + (next() - 0.5) * spread,
       postcode: `${job.district} 9ZZ`,
-      moves: next() < scenario.events.customerMoves,
-      handsBackLate: next() < scenario.events.lateHandBack,
-      runsLate: next() < scenario.events.runningLate,
-      overrun: low + next() * (high - low),
+      ...(({ moves, handsBackLate, runsLate, overrun }) => ({
+        moves: job.moves ?? moves,
+        handsBackLate: job.handsBackLate ?? handsBackLate,
+        runsLate: job.runsLate ?? runsLate,
+        overrun: job.overrun ?? overrun,
+      }))({
+        moves: next() < scenario.events.customerMoves,
+        handsBackLate: next() < scenario.events.lateHandBack,
+        runsLate: next() < scenario.events.runningLate,
+        overrun: low + next() * (high - low),
+      }),
+      ...(({ earlyReply, lapsesReschedule, benCancels }) => ({
+        earlyReply: job.earlyReply ?? earlyReply,
+        lapsesReschedule: job.lapsesReschedule ?? lapsesReschedule,
+        benCancels: job.benCancels ?? benCancels,
+      }))(drawnLater(scenario, seed, index, scenario.events)),
       // A generator of its own, so a month drawn before this trait existed is drawn the same.
       redrafted:
         job.redrafted ?? draws(scenario.name, seed, 'redrafted', index)() < scenario.customers.redraftedShare,
@@ -193,7 +302,7 @@ export function drawMonth(scenario: Scenario, seed: number): Month {
   const sick = new Map(
     scenario.handymen.map((handyman) => {
       const next = draws(scenario.name, seed, 'sick', handyman.name);
-      const days = new Set<string>();
+      const days = new Set<string>(handyman.illOn);
       for (let d = 0; d < scenario.weeks * 7; d += 1) {
         const on = addDays(scenario.start, d);
         if (handyman.weekdays.includes(weekdayOf(on)) && next() < scenario.events.sickDay) days.add(on);
