@@ -36,7 +36,7 @@ import type { CaseReport } from '@handy-os/evals';
 import type { PathResult, ScenarioResult } from '../conversations/run';
 import { outsideGate } from '../conversations/run';
 import { summariseCoverage } from '../conversations/sweep/picture-coverage';
-import { finishLineMisses } from '../conversations/sweep/summary';
+import { benchMarkdown, benchMeasures, finishLineMisses } from '../conversations/sweep/summary';
 import { handedIn, type PersonaResult } from '../conversations/sweep/play';
 
 /** One conversation as the finish line reads it. */
@@ -394,6 +394,7 @@ export function scoreRun(input: BoardInput): { board: EvalScoreboard; failures: 
 
   const line = finishLine(conversations);
   const coverage = summariseCoverage(counted);
+  const bench = benchMeasures(counted);
   const ranked = rankFailures(failures);
   const played = sets.filter((s) => s.status !== 'skipped');
   const board: EvalScoreboard = {
@@ -410,6 +411,7 @@ export function scoreRun(input: BoardInput): { board: EvalScoreboard; failures: 
     failureCount: ranked.length,
     spentPence: Math.round(sets.reduce((s, r) => s + r.spentPence, 0) * 100) / 100,
     ...(coverage.measured ? { pictureCoverage: coverage } : {}),
+    ...(bench.some((m) => m.of > 0) ? { benchMeasures: bench } : {}),
   };
   return { board, failures: ranked };
 }
@@ -446,6 +448,7 @@ export function scoreboardMarkdown(b: EvalScoreboard, links: Partial<Record<Eval
           '',
         ]
       : []),
+    ...(b.benchMeasures ? benchMarkdown(b.benchMeasures) : []),
     '## Sets',
     '',
     '| set | result | passed | outside the gate | spend | time | report |',

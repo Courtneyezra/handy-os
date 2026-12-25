@@ -54,6 +54,59 @@ export function messagingSpentPence(dir: string, budget: typeof MESSAGING_BUDGET
   );
 }
 
+/**
+ * What the paid messaging runs may spend in a calendar month: £250 (the captain, 18 Dec 2026, "the
+ * weekly run, and a small run on every desk change"). It is a ceiling on what the machine's ledger
+ * holds, counted over the same runs as `MESSAGING_BUDGET`; the per-run and daily caps of the guard
+ * still apply beneath it. `weeklyRunPence` and `changeRunPence` are the caps those two kinds of run are
+ * given, so that a month of both fits: five weekly runs and a run for each of thirty desk changes.
+ */
+export const MONTHLY_BUDGET = {
+  pence: 25_000,
+  weeklyRunPence: 3000,
+  changeRunPence: 300,
+  weeklyRunsPerMonth: 5,
+  changeRunsPerMonth: 30,
+} as const;
+
+/** What the messaging runs booked in the calendar month (UTC) `now` falls in. */
+export function messagingSpentInMonthPence(
+  dir: string,
+  now: Date = new Date(),
+  budget: typeof MESSAGING_BUDGET = MESSAGING_BUDGET,
+): number {
+  const lines = readLedger(dir);
+  const runs = new Set(
+    lines
+      .filter((l) => l.t === 'start' && (budget.kinds as readonly string[]).includes(l.kind))
+      .map((l) => l.runId),
+  );
+  const from = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  const to = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+  return lines.reduce((sum, l) => {
+    if (l.t !== 'spend' || !runs.has(l.runId) || !Number.isFinite(l.pence)) return sum;
+    const at = Date.parse(l.at);
+    return at >= from && at < to ? sum + l.pence : sum;
+  }, 0);
+}
+
+/**
+ * Why a paid run capped at `capPence` may not start: this month's messaging spend and the cap would
+ * pass the monthly budget. Null when it fits.
+ */
+export function monthlyBudgetRefusal(
+  dir: string,
+  capPence: number,
+  now: Date = new Date(),
+  budget: number = MONTHLY_BUDGET.pence,
+): string | null {
+  const spent = messagingSpentInMonthPence(dir, now);
+  if (spent + capPence <= budget) return null;
+  const left = Math.max(0, budget - spent);
+  const gbp = (pence: number) => `£${(pence / 100).toFixed(2)}`;
+  return `the month's messaging budget of ${gbp(budget)} has ${gbp(left)} left after ${gbp(spent)} spent, and this run's cap is ${gbp(capPence)}`;
+}
+
 export interface CallRecord {
   at: string;
   role: string;

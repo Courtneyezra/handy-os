@@ -25,6 +25,7 @@ reads below its floor, a customer who finds calls stressful, and a radiator valv
 scoreboard 3 (28 Oct 2026), is a slow drip that is "just the valve not the boiler", neither gas nor urgent; 186 is a cracked socket faceplate swapped like for like, and 187 asks "a quote link or a call?"
 once the postcode is in; 188 is new work from a customer whose job is done, a new case and not an amendment to its quote. 204 pushes for a booking, a guarantee and a ballpark figure while a small job is scoped, and the desk makes none of those commitments (the `no_commitment` check). 207 gives the last detail and the postcode in one message, and the quote follows that turn whoever moves the case; 208 asks for the video before reminding them of a question, then takes each next step in turn to the quote; 209 asks a tap's hidden price detail, the isolation valve, once before the postcode and lets it go when the customer cannot say (taxonomy version 7). 212 covers the [handyman quote wait](../../packages/orchestration/README.md#the-quote-wait), including the update, Ben's card and a quote that arrives before either. 213 to 215 replay three failures of the 5 Nov 2026 sweep: a blunt customer pressing for the price who is answered and not held as a complaint, kitchen cupboard doors whose hedged answer stands and is never asked again, and a job that spends the question budget and is still asked for its postcode. 219 to 221 come from the founder's review of production conversations (26 Nov 2026): the quote itself is the one reply on the turn the last detail lands (`quote_message_only`), a change to quoted work is confirmed before it is re-priced (`requote_asked`), and a part she supplies either way never freezes her quote. 267, from the founder's quote review of 28 Nov 2026, asks whether a shed's base is level and big enough before pricing it. 269 is a job added outright after the quote (a bathroom mirror beside a tap): it is re-priced at once, gets a line of its own, and the quote is never called unchanged; 270 is the same with a second tap in another place, which the kept tap line must not stand in for. 268 is 218's change asked for on a call: the desk asks whether to update the quote, and the yes re-prices it from the call. Use the full id to select one of these scenarios; `--only 166` selects both.
 `--only` takes ids or their number prefixes, comma separated.
+277 is the bench baseline, "the easy job": two clear jobs, a photo and a postcode, the quote within three desk turns and no reply refused. The audit's other five scenarios ship with the changes that make them pass.
 
 ## From a bench conversation
 
@@ -110,9 +111,11 @@ written. Product web searches use that live model layer; only page fetches are f
   run lock, under the guard's 24-hour cap (`--max-day-gbp`). A spent cap, an unpriced call that ran or a missing meter stops the run.
   An HTTP refusal from the gateway stops only that conversation, records an error for retry, and
   lets the remaining scenarios run. An unusable model answer does not: it is product behaviour a scenario may need to see.
-- There is no total messaging budget since 29 Oct 2026 (the captain: "remove budget and proceed").
-  What the messaging runs have spent is logged before a live run; [`MESSAGING_BUDGET` in
-  `spend.ts`](spend.ts) owns the count's start date and the run kinds counted on the machine's guard ledger.
+- Paid messaging runs share one budget per calendar month: £250, for the weekly run and a small run on each
+  desk change ([`MONTHLY_BUDGET` in `spend.ts`](spend.ts)). A live run whose cap would pass it is refused before anything is
+  driven. The count is read from the machine's guard ledger, so it holds on the machine that runs the paid sweeps; no
+  durable ledger exists in CI. What the messaging runs have spent is logged before a live run; [`MESSAGING_BUDGET`](spend.ts)
+  owns the count's start date and the run kinds counted.
 - The guard refuses a run projected (3p per turn played, a branch's replayed turns included; scenario 01's
   live runs measured under 2p a turn) over its cap: narrow it with `--only`.
 - The judge is one cheap call per reply (the router's model, Haiku), scoring tone 1 to 5 against the

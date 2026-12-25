@@ -44,9 +44,33 @@ export const FAULT_TYPES = {
   scope_wrong: 'the job is misunderstood, a job is dropped from a list, or the wrong work is scoped',
   quote_not_reached:
     'the conversation should have reached a quote but did not (stuck scoping, loop, dead end)',
+  contradicts_staff:
+    'a reply, after a message a person on staff typed in the chat, says something that contradicts what staff said (a price, a visit, a promise)',
+  after_quote_ignored:
+    'after the quote link went, the customer asked, added or haggled and the reply ignores it, answers a different question, or restarts scoping from the beginning',
   other: 'anything else wrong',
 } as const;
-export type FaultType = keyof typeof FAULT_TYPES;
+
+/**
+ * The faults only a scripted check names (HAO-952 part 1): counted and ranked with the judge's, never
+ * offered to the judge, so it cannot invent one.
+ */
+export const CHECK_FAULT_TYPES = {
+  quote_before_reply: 'the quote message went before the desk answered what the customer asked',
+  quote_resent: 'the customer was sent more quote messages than the chat needed',
+  quote_backup_words: "a quote message went in the fixed backup words instead of the writer's own",
+  notice_repeated: 'the same availability notice (no day free, or a day opened) went more than once',
+  refused_sends: "the sender refused a reply the lead wrote; the AI's try was wasted",
+  refusal_handover: 'the turn went to Ben only because its replies were refused',
+  save_lost_to_lock: 'a saving call was refused only because a reply was already written',
+  approved_line_repeated: 'the same approved knowledge-base answer went more than once in the chat',
+  no_detail_repeated: 'the line "We don\'t have that detail to hand" went more than once in the chat',
+  ai_after_staff: 'the AI replied after a staff message, before the chat went back to it',
+  follow_up_while_staff: 'an automatic quote follow-up went while staff had the chat',
+  call_line_untrue: 'a call holding line was not followed by a connected call or a plain missed-call line',
+} as const;
+export const FAULT_MEANINGS = { ...FAULT_TYPES, ...CHECK_FAULT_TYPES } as const;
+export type FaultType = keyof typeof FAULT_MEANINGS;
 
 export const SWEEP_JUDGE_SYSTEM = [
   'You audit one WhatsApp conversation between a customer and the desk of Handy, a small Nottingham handyman business. The desk speaks for Handy in the we/us voice, not I/me or Ben in the third person. Business facts come from its knowledge base.',

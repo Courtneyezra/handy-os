@@ -56,7 +56,7 @@ import type { Play } from '../conversations/harness';
 import { unbuildable } from '../conversations/history';
 import { pathsOf, type ScenarioResult } from '../conversations/run';
 import { notRunnable, type Scenario } from '../conversations/scenario';
-import { MESSAGING_BUDGET, messagingSpentPence } from '../conversations/spend';
+import { MESSAGING_BUDGET, messagingSpentPence, monthlyBudgetRefusal } from '../conversations/spend';
 import { playBatch, PROJECTED_PENCE_PER_PERSONA } from '../conversations/sweep/batch';
 import { PERSONAS } from '../conversations/sweep/personas';
 import type { PersonaResult } from '../conversations/sweep/play';
@@ -432,6 +432,11 @@ export async function harnessMain(
     log(
       `messaging runs: ${gbp(messagingSpentPence(runtime.ledgerDir ?? spendDir()))} spent since ${MESSAGING_BUDGET.since}`,
     );
+  const overBudget = live ? monthlyBudgetRefusal(runtime.ledgerDir ?? spendDir(), capPence) : null;
+  if (overBudget) {
+    log(`REFUSED: ${overBudget}. Nothing was driven; lower --max-run-gbp or wait for next month.`);
+    return EXIT_SPEND;
+  }
   // The gate books nothing on the machine: its guard keeps a private ledger and lock.
   const privateDir = live || runtime.guardDir ? null : mkdtempSync(join(tmpdir(), 'harness-gate-'));
   const guard = beginGuard({
