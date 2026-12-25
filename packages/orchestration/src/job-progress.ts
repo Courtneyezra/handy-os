@@ -57,6 +57,7 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   onSiteMinutes,
+  serviceOptionOfLine,
   StaleQuoteVersionError,
   withdrawOfferWithin,
   type QuoteLineView,
@@ -792,7 +793,11 @@ async function offerOf(
     videoId: row.videoId ?? null,
     otherWorkChanged: kept.some((line) => before.get(line.lineKey)?.minutes !== line.minutes),
     version: offered,
-    totalPence: offered.totalPence,
+    // All in: the invoice keeps its fee lines (the evening fee, a window credit, a late fee), which the quote's own total does not carry; the paid page's balance reads the same sum.
+    totalPence:
+      offered.totalPence -
+      (await endedWindowPence(scope, jobId, offered)) +
+      (await invoiceFeePence(scope, jobId)),
     later: place?.kind === 'later' ? { day: place.day, slot: place.slot } : null,
     noDay: place === null,
   };
@@ -883,6 +888,28 @@ export interface PaidJobMoney {
   extended: QuoteVersionView | null;
 }
 
+/** What a version still counts for a paid arrival window the customer has since given up for an evening. */
+async function endedWindowPence(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+): Promise<number> {
+  const [paid] = await scope.tx
+    .select({ arrival: schema.checkouts.arrival })
+    .from(schema.checkouts)
+    .where(
+      and(
+        eq(schema.checkouts.businessId, scope.businessId),
+        eq(schema.checkouts.jobId, jobId),
+        eq(schema.checkouts.status, 'paid'),
+      ),
+    );
+  if (!paid || paid.arrival?.kind === 'window') return 0;
+  return version.lines
+    .filter((line) => line.status !== 'declined' && serviceOptionOfLine(line) === 'arrival_window')
+    .reduce((sum, line) => sum + line.linePence, 0);
+}
+
 /**
  * A paid job's money as the customer's quote page and the desk both state it: what her invoice comes
  * to, what she has paid against it and what is left. Once she has accepted extra work it is the job's
@@ -894,8 +921,10 @@ export async function paidJobMoney(
 ): Promise<PaidJobMoney> {
   const invoice = await invoiceBalance(scope, input.invoiceId);
   const extended = (await hasAcceptedExtraWork(scope, input.jobId)) ? input.standing : null;
+  // A window a move into an evening ended is off the invoice, so a version still carrying it at its sold price is short of it.
+  const endedWindow = extended ? await endedWindowPence(scope, input.jobId, extended) : 0;
   const totalPence = extended
-    ? extended.totalPence + (await invoiceFeePence(scope, input.jobId))
+    ? extended.totalPence - endedWindow + (await invoiceFeePence(scope, input.jobId))
     : invoice.totalGrossPence;
   return {
     totalPence,
@@ -1398,6 +1427,7 @@ export async function acceptExtraWork(
           materialsPence: line.materialsPence,
           adjustmentPence: line.adjustmentPence,
           vatRateBps: line.vatRateBps,
+          option: serviceOptionOfLine(line) ?? undefined,
         })),
       totalPence: offered.totalPence,
       by: actor,

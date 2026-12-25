@@ -68,6 +68,10 @@ export interface ExpressChoice {
   tiers: Tier[];
   calendar: CalendarDay[];
   rows: PriceRow[];
+  /** What an evening visit adds on this quote; null where it offers none. */
+  eveningFeePence: number | null;
+  /** The same booked as Priority; the standard fee on a quote written before it was kept. */
+  eveningPriorityFeePence: number | null;
   adjustments: Quote['adjustments'];
   /** What the rows are made of, and what every checkout of this page carries besides its visit. */
   parts: PriceParts;
@@ -269,11 +273,21 @@ export function useExpressChoice({
     choice.kind === 'day' && tierId === 'pick_a_day'
       ? (liveTier?.days.find((d) => d.day === choice.day)?.band ?? null)
       : null;
-  const banded = Boolean(client.price) && (dayBand?.pence ?? 0) > 0;
-  const bandedDay = banded && choice.kind === 'day' ? choice.day : null;
+  // An evening visit adds the fee the quote froze: the API totals it for the day and slot picked.
+  const eveningDay =
+    client.price && (choice.kind === 'day' || choice.kind === 'priority') && choice.slot === 'evening'
+      ? choice.day
+      : null;
+  const banded = (Boolean(client.price) && (dayBand?.pence ?? 0) > 0) || eveningDay !== null;
+  const bandedDay = banded && choice.kind === 'day' ? choice.day : eveningDay;
   const dayPrice = useQuery({
-    queryKey: [...choiceKey, bandedDay],
-    queryFn: () => client.price!({ ...choiceRequest, ...(bandedDay ? { day: bandedDay } : {}) }),
+    queryKey: [...choiceKey, bandedDay, eveningDay ? 'evening' : null],
+    queryFn: () =>
+      client.price!({
+        ...choiceRequest,
+        ...(bandedDay ? { day: bandedDay } : {}),
+        ...(eveningDay ? { slot: 'evening' as const } : {}),
+      }),
     enabled: banded,
     retry: false,
   });
@@ -358,6 +372,7 @@ export function useExpressChoice({
     : exact
       ? (priceTier?.routeBandPence ?? 0)
       : (priced?.routeBandPence ?? 0);
+  const eveningPence = paying ? (paying.eveningPence ?? 0) : eveningDay ? (priced?.eveningPence ?? 0) : 0;
   // The fast-track booking's own line on Handy's instant price, as the API priced it.
   const fastTrackPence = exact
     ? ((priceTier ? priceTier.fastTrackPence : quote.fastTrackPence) ?? 0)
@@ -393,13 +408,15 @@ export function useExpressChoice({
     discountPence,
     premiumPence,
     routeBandPence,
+    eveningPence,
     fastTrackPence,
     fixedPriceCoverPence,
     stepPence: pricedStepPence,
     tierLabel: paying ? paying.label : (priceTier?.label ?? null),
     giftLabel: activeGift && giftOption ? giftOption.label : null,
   };
-  const shownChoice = paying && view.checkout ? payingChoice(paying.tier, view.checkout) : choice;
+  const shownChoice =
+    paying && view.checkout ? payingChoice(paying.tier, view.checkout, paying.tierUnknown === true) : choice;
   // A paid job, or a payment in progress whose price could not be read back, carries no priced step: it is the gap the rows leave to the total.
   const stepPence =
     pricedStepPence ||
@@ -467,6 +484,8 @@ export function useExpressChoice({
             dates: viewTiers.length ? [] : repriced || banded ? (priced?.dates ?? []) : view.dates,
           },
     choice,
+    eveningFeePence: quote.eveningFeePence ?? null,
+    eveningPriorityFeePence: quote.eveningPriorityFeePence ?? quote.eveningFeePence ?? null,
     choose,
     paymentOption,
     setPaymentOption,

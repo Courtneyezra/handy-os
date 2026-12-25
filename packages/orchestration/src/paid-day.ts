@@ -1,6 +1,8 @@
 /**
  * A paid job with no date: while Ben's `paid_without_date` card is open the customer may pick a day
- * herself, at the price she already paid and with no fee. Booking it clears the card.
+ * herself, with no fee, at the price she already paid; an evening she did not pay for adds its fee once
+ * she has agreed to it; one that ends a paid two-hour window needs her agreeing to the window's credit,
+ * a separate figure. Booking it clears the card.
  *
  * The days are her job's lead handyman's, through the one resolver. A job nobody leads was sold under
  * customer picks, so it offers every eligible handyman's days and books through its claim, as a
@@ -9,9 +11,15 @@
 import { randomUUID } from 'node:crypto';
 import { exceptionKey, isUuid, type Actor, type DiarySlot } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { openException, resolveException, transitionJobStage } from '@handy-os/desk';
+import { jobOffersEvenings, openException, resolveException, transitionJobStage } from '@handy-os/desk';
+import { eveningMoveOf, loadQuoteForJob } from '@handy-os/quoting';
 import {
+  applyEveningMove,
   confirmBooking,
+  DateChangeFeeChangedError,
+  eveningDifference,
+  windowSettlement,
+  offerableWithWindow,
   holdSlot,
   jobNeeds,
   keptToTenantDays,
@@ -129,10 +137,22 @@ async function waiting(scope: BusinessScope, jobId: string, now: Date) {
   const terms = await soldTerms(scope, jobId);
   const lead = await leadOf(scope, jobId);
   if (!lead && !terms.claim) return null;
+  // Evenings are offered wherever the job's quote offers them; one she has not paid for is agreed first.
+  const evenings = await jobOffersEvenings(scope, jobId);
   const diary = lead
-    ? await keptToTenantDays(scope, jobId, await quoteDiary(scope, lead, terms.minutes, now))
-    : await picksDiary(scope, jobId, terms.minutes, now);
-  return { ...terms, lead, dates: diary.dates as Array<{ day: string; slots: DiarySlot[] }> };
+    ? await keptToTenantDays(
+        scope,
+        jobId,
+        await quoteDiary(scope, lead, terms.minutes, now, undefined, evenings),
+      )
+    : await picksDiary(scope, jobId, terms.minutes, now, false, evenings);
+  // A paid window whose credit cannot be settled is not ended by an evening, so none is offered over it:
+  // the picker, the day-on-offer watcher and the booking all read the same days.
+  const dates = offerableWithWindow(
+    diary.dates as Array<{ day: string; slots: DiarySlot[] }>,
+    await windowSettlement(scope, jobId, 'am', 'evening'),
+  );
+  return { ...terms, lead, dates };
 }
 
 /** The stages before a quote is accepted. */
@@ -165,14 +185,32 @@ export async function dayOnOffer(
   return pageOffersDay(scope, jobId, version, now);
 }
 
-/** The days a paid customer with none may pick from. Null when the job is not waiting for her to. */
+/**
+ * The days a paid customer with none may pick from, and what an evening among them does to what she
+ * paid: the fee it adds where she paid for daytime, or the fee a daytime day gives back where she paid
+ * for an evening. Null when the job is not waiting for her to pick.
+ */
 export async function paidDayPicker(
   scope: BusinessScope,
   jobId: string,
   now: Date,
-): Promise<{ dates: Array<{ day: string; slots: DiarySlot[] }> } | null> {
+): Promise<{
+  dates: Array<{ day: string; slots: DiarySlot[] }>;
+  eveningChargePence: number;
+  eveningRefundPence: number;
+  /** What a paid two-hour window comes to, which an evening day would end. */
+  windowPence: number;
+} | null> {
   const open = await waiting(scope, jobId, now);
-  return open && { dates: open.dates };
+  if (!open) return null;
+  const pricing = (await loadQuoteForJob(scope, jobId))?.current?.pricing;
+  const window = await windowSettlement(scope, jobId, 'am', 'evening');
+  return {
+    dates: open.dates,
+    eveningChargePence: eveningMoveOf(pricing, { toEvening: true }).chargePence,
+    eveningRefundPence: eveningMoveOf(pricing, { toEvening: false }).refundPence,
+    windowPence: window.windowPence,
+  };
 }
 
 /**
@@ -186,6 +224,10 @@ export async function pickPaidDay(
     jobId: string;
     day: string;
     slot: DiarySlot;
+    /** The evening fee charged (above 0) or given back (below 0) that she was shown. */
+    acceptedEveningPence?: number;
+    /** What she agreed to give up of a paid two-hour window the evening ends. */
+    acceptedWindowPence?: number;
     by: Actor;
     /** For a job with no claim: what she declined and was given at checkout, as its payment books. */
     declinedLineKeys?: readonly string[];
@@ -205,6 +247,15 @@ export async function pickPaidDay(
   }
   if (!open.dates.some((date) => date.day === day && date.slots.includes(slot)))
     throw new SlotUnavailableError(day, slot);
+  const evening = await eveningDifference(scope, jobId, slot === 'evening' ? 'am' : 'evening', slot);
+  const eveningPence = evening.chargePence - evening.refundPence;
+  // A paid two-hour window is daytime-only: an evening ends it, with her agreement to the amount.
+  const settlement = await windowSettlement(scope, jobId, 'am', slot, day);
+  if (
+    (input.acceptedEveningPence ?? 0) !== eveningPence ||
+    (input.acceptedWindowPence ?? 0) !== settlement.windowPence
+  )
+    throw new DateChangeFeeChangedError(jobId, 0, eveningPence, settlement.windowPence);
 
   const { claim, lead, minutes, earlyStartRequest } = open;
   if (claim) {
@@ -251,6 +302,20 @@ export async function pickPaidDay(
     });
     await tellHandyman(scope, jobId, lead!, held.bookingId, now);
   }
+  // A daytime day gives back the evening she paid for; the same part of the day changes nothing.
+  const booked = (await loadJobBooking(scope, jobId))!;
+  await applyEveningMove(
+    scope,
+    {
+      jobId,
+      changeId: booked.id,
+      toEvening: slot === 'evening',
+      difference: evening,
+      settlement,
+      by,
+    },
+    now,
+  );
   await resolveException(scope, {
     key: exceptionKey.paidWithoutDate(jobId),
     resolution: 'cleared',

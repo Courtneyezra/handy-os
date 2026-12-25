@@ -3284,6 +3284,9 @@ describe('a paid instant job keeps its day', () => {
       expect(await refusalOf(unasked)).toEqual([409, { error: 'early_start_required' }]);
       const dated = await job.book({ ...PRIORITY, day: WITHIN[1], slot: 'am' });
       expect(await refusalOf(dated)).toEqual([409, { error: 'tier_unavailable' }]);
+      // Review of HAO-469: a Priority evening needs a named handyman, so Handy's price sells none.
+      const night = await job.book({ ...PRIORITY, slot: 'evening' });
+      expect(await refusalOf(night)).toEqual([409, { error: 'tier_unavailable' }]);
       expect(await claimsOf(job.jobId)).toEqual([]);
       expect(await placesOf(job.jobId)).toEqual([]);
 

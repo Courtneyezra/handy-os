@@ -377,9 +377,16 @@ export const isFastTrackLine = (line: Pick<PricedLine, 'category'>): boolean =>
 export const isFixedPriceCoverLine = (line: Pick<PricedLine, 'category'>): boolean =>
   line.category === 'fixed_price_cover_fee';
 
-/** A fee line on top of the work: fast-track, or the guarantee a quote paid before it was dropped still carries. */
+/** The evening visit's own charged line. */
+export const isEveningFeeLine = (line: Pick<PricedLine, 'category'>): boolean =>
+  line.category === 'evening_fee';
+
+/**
+ * A fee carried on top of the work, never priced on and never part of it: fast-track, the fixed-price
+ * guarantee or the evening visit.
+ */
 export const isInstantFeeLine = (line: Pick<PricedLine, 'category'>): boolean =>
-  isFastTrackLine(line) || isFixedPriceCoverLine(line);
+  isFastTrackLine(line) || isFixedPriceCoverLine(line) || isEveningFeeLine(line);
 
 /** Whether the version is Handy's own price as customer picks sells it: approved by nobody but the system. */
 const isHandysOwnPrice = (version: Pick<QuoteVersionView, 'approvedBy'>): boolean =>
@@ -408,7 +415,7 @@ export function quotePricedBy(
 }
 
 /** The work's VAT rate: the highest of its lines. */
-const workRate = (work: readonly PricedLine[]): Pick<PricedLine, 'vatRate' | 'vatRateBps'> => {
+export const workRate = (work: readonly PricedLine[]): Pick<PricedLine, 'vatRate' | 'vatRateBps'> => {
   const top = work.reduce((top, line) => (line.vatRateBps > top.vatRateBps ? line : top), work[0]!);
   return { vatRate: top.vatRate, vatRateBps: top.vatRateBps };
 };

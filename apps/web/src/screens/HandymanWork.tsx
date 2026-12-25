@@ -102,7 +102,9 @@ export function AssignedRow({
                     ? 'Afternoon'
                     : visit?.slot === 'full_day'
                       ? 'All day'
-                      : 'Booking time to be confirmed'}
+                      : visit?.slot === 'evening'
+                        ? 'Evening'
+                        : 'Booking time to be confirmed'}
                 {job.area ? ` · ${job.area}` : ''}
               </p>
             )}

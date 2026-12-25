@@ -101,9 +101,11 @@ function rangeWords(first: string, last: string): string {
 
 /** Which halves of a day have Handy work in them. */
 function workHalves(work: ReadonlyArray<Pick<Booking, 'startTime' | 'minutes'>>) {
+  // An evening visit starts where the daytime ends and is in neither half.
+  const daytime = work.filter((job) => minuteOf(job.startTime) < DAY_END);
   return {
-    am: work.some((job) => minuteOf(job.startTime) < MIDDAY),
-    pm: work.some((job) => minuteOf(job.startTime) + job.minutes > MIDDAY),
+    am: daytime.some((job) => minuteOf(job.startTime) < MIDDAY),
+    pm: daytime.some((job) => minuteOf(job.startTime) + job.minutes > MIDDAY),
   };
 }
 

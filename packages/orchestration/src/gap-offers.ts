@@ -89,6 +89,8 @@ export async function gapTimes(
     minutes = own.minutes;
     before = own.firstDay;
   } else if (claim.status !== 'open') return [];
+  // An evening is sold on Pick a day and Priority, never on a flexible job, so no earlier time is for it.
+  if (own?.slot === 'evening') return [];
   const latest = new Date(now.getTime() + GAP_NOTICE_HOURS * HOUR);
   const through = ukDay(latest) < claim.flexThrough ? ukDay(latest) : claim.flexThrough;
   const found = await flexibleDays(

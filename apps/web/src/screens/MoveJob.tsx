@@ -31,6 +31,7 @@ const SLOT_WORDS: Record<JobBookingView['slot'], string> = {
   am: 'morning',
   pm: 'afternoon',
   full_day: 'full day',
+  evening: 'evening',
 };
 
 /** A booked place as Ben reads it: "Tue 10 Nov, morning", or its first and last day when it takes several. */

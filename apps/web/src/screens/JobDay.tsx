@@ -14,7 +14,7 @@ import { FoundWork } from './FoundWork';
 import { ReceiptForm, ReceiptRefusal } from './ReceiptForm';
 import { RunningLate } from './RunningLate';
 
-const VISIT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day' } as const;
+const VISIT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day', evening: 'evening' } as const;
 
 function JobRunningLate({ jobId }: { jobId: string }) {
   const report = usePost('jobRunningLate', { jobId }, ['jobSheet']);

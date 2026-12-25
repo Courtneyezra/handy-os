@@ -1021,8 +1021,17 @@ apply when the customer keeps only part of the scope (`src/commercial-compositio
 Stretch offers Priority at the configured 25–30% (default 25%), £25–£90; Flex/Relax at −5%/−10% when
 busy; ordinary −10%/−15% and quiet −15%/−20% remain. Pick a Day's far route band grows to £40 and an
 actually offered weekend adds its configured service premium (default £10). By the firstmate
-decision, evening premiums are deferred: `eveningPence` remains configured and will apply once
-evening service windows are offered. Current offers and their envelope use only the weekend premium.
+decision, the stretch's evening premium (`eveningPence`) is deferred; offers and their envelope use
+only the weekend premium. An evening visit on a business quote costs its own flat fee instead
+(`quoting.evening_fee_pence`, default £65, set through `setQuotingSetting`), and an evening booked as
+Priority costs `quoting.evening_priority_fee_pence` (default £120) on top of Priority's premium. Each version freezes both
+as `pricing.eveningFeePence` and `pricing.eveningPriorityFeePence` (a version without the second charges its one fee
+under Priority); a booking moved into an evening is charged the standard fee, and one moved out is given back what it was charged; the customer is charged it only when they pick Evening, as its own
+`evening_fee` line at the work's VAT rate, and recording the choice keeps `pricing.eveningChosen` so the handyman is
+paid all of it net of VAT (`dateRoutePayPence`). A paid booking moved between daytime and evening
+charges the fee or gives it back the same way (`recordEveningMove`). Pick a Day and Priority sell evenings; Flex and Let
+us pick refuse one. A Priority evening needs a named handyman: on Handy's price (no handyman yet) Priority stays
+daytime, its tier days carry no evening, and pricing or booking one is refused as `tier_unavailable`.
 The proposer reduces coefficients before advertising, so every exact rounded date outcome fits
 −5%/+10%, £30 initially, or −5%/+20%, £60 at stretch, against the neutral same-scope/date comparator.
 The same envelope is enforced for the lines actually accepted, using neutral labour after its

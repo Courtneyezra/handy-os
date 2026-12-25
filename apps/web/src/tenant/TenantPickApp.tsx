@@ -39,7 +39,12 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'long',
 });
-const SLOT_WORDS: Record<DiarySlot, string> = { am: 'Morning', pm: 'Afternoon', full_day: 'All day' };
+const SLOT_WORDS: Record<DiarySlot, string> = {
+  am: 'Morning',
+  pm: 'Afternoon',
+  full_day: 'All day',
+  evening: 'Evening',
+};
 const dayWords = (day: string): string => DAY.format(noon(day));
 const untilWords = (at: string): string =>
   new Intl.DateTimeFormat('en-GB', {

@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { QuoteApp, quoteTokenOf } from './QuoteApp';
+import { EXPRESS_VIEW } from './express/fixtures';
 import { QuotePage } from './QuotePage';
 import { PaidHero } from './Sections';
 
@@ -478,6 +479,33 @@ describe('the customer’s quote', () => {
     expect(harness.checkouts).toEqual([
       { day: '2026-10-08', slot: 'full_day', paymentOption: 'deposit_then_balance' },
     ]);
+  });
+
+  // Plan (HAO-454): a day that has only an evening is tagged so nobody books one by surprise.
+  it('tags a day open only in the evening, and leaves its tap unselected', async () => {
+    const dates = [
+      { day: '2026-10-07', slots: ['evening' as const] },
+      { day: '2026-10-08', slots: ['am' as const, 'pm' as const] },
+    ];
+    renderQuote([view({ dates, quote: { ...OPEN.quote!, eveningFeePence: 2000 } })]);
+    const evening = await screen.findByRole('button', { name: /Wed 7 Oct/ });
+    expect(evening).toHaveTextContent('Evening');
+    expect(evening).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: /Thu 8 Oct/ })).not.toHaveTextContent('Evening');
+  });
+
+  // Plan (HAO-454): on quotes that offer evenings, Let us pick says it is daytime.
+  it('says Let us pick is a daytime visit on a quote that offers evenings, and not otherwise', async () => {
+    const tiered = { ...OPEN.quote!, dateTiers: EXPRESS_VIEW.quote!.dateTiers };
+    const { unmount } = render(
+      <Holder>
+        <QuotePage client={answering(view({ quote: tiered }))} />
+      </Holder>,
+    );
+    expect(await screen.findByRole('radio', { name: /Relax/ })).not.toHaveTextContent('A daytime visit.');
+    unmount();
+    renderQuote([view({ quote: { ...tiered, eveningFeePence: 2000 } })]);
+    expect(await screen.findByRole('radio', { name: /Relax/ })).toHaveTextContent('A daytime visit.');
   });
 
   it('offers more dates when they ask, and says when none can be offered', async () => {

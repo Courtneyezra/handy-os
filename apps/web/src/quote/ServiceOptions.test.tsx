@@ -222,6 +222,84 @@ describe('the service options on the quote', () => {
     ]);
   });
 
+  // HAO-469, the captain's review choice: the out-of-hours promise follows the days the API offers once
+  // it has priced the customer's choices, on the classic page as on the express one.
+  it('drops the evenings or weekends promise once pricing the choice leaves no evening or weekend day', async () => {
+    const user = userEvent.setup();
+    const promised = QuotePageView.parse({
+      ...OPEN,
+      dates: [{ day: '2026-10-07', slots: ['pm', 'evening'] }],
+      quote: {
+        ...OPEN.quote!,
+        eveningFeePence: 6500,
+        presentation: {
+          ...OPEN.quote!.presentation,
+          fears: 'business',
+          guaranteeOrder: ['out_of_hours_business'],
+        },
+      },
+    });
+    const base = client(promised, fresh());
+    const api: QuoteClient = {
+      ...base,
+      price: async (request) => ({
+        ...(await base.price!(request)),
+        dates: [{ day: '2026-10-07', slots: ['pm'] }],
+      }),
+    };
+    render(<Page page={promised} asked={fresh()} api={api} />);
+    const guarantee = await screen.findByRole('region', { name: 'The Handy Guarantee' });
+    expect(guarantee).toHaveTextContent('We can work evenings or weekends, so you need not close.');
+    await user.click(await screen.findByRole('button', { name: /Add to your visit/ }));
+    await user.click(
+      within(screen.getByRole('list', { name: 'Add to your visit' })).getByRole('checkbox', {
+        name: /Photo report/,
+      }),
+    );
+    await waitFor(() =>
+      expect(guarantee).not.toHaveTextContent('We can work evenings or weekends, so you need not close.'),
+    );
+    // The daytime day repriced onto the page is still there to book.
+    expect(await screen.findByRole('button', { name: 'Wed 7 Oct' })).toBeEnabled();
+  });
+
+  // Review of HAO-469: a choice the API cannot price leaves no confirmed offer on the classic page either.
+  it('drops the evenings or weekends promise when pricing the choice is refused', async () => {
+    const user = userEvent.setup();
+    const promised = QuotePageView.parse({
+      ...OPEN,
+      dates: [{ day: '2026-10-07', slots: ['pm', 'evening'] }],
+      quote: {
+        ...OPEN.quote!,
+        eveningFeePence: 6500,
+        presentation: {
+          ...OPEN.quote!.presentation,
+          fears: 'business',
+          guaranteeOrder: ['out_of_hours_business'],
+        },
+      },
+    });
+    const base = client(promised, fresh());
+    const api: QuoteClient = {
+      ...base,
+      price: async () => {
+        throw new QuoteFailure(200, 'needs_confirmation');
+      },
+    };
+    render(<Page page={promised} asked={fresh()} api={api} />);
+    const guarantee = await screen.findByRole('region', { name: 'The Handy Guarantee' });
+    expect(guarantee).toHaveTextContent('We can work evenings or weekends, so you need not close.');
+    await user.click(await screen.findByRole('button', { name: /Add to your visit/ }));
+    await user.click(
+      within(screen.getByRole('list', { name: 'Add to your visit' })).getByRole('checkbox', {
+        name: /Photo report/,
+      }),
+    );
+    await waitFor(() =>
+      expect(guarantee).not.toHaveTextContent('We can work evenings or weekends, so you need not close.'),
+    );
+  });
+
   it('drops an option the API no longer offers, and says so', async () => {
     const user = userEvent.setup();
     render(<Page page={OPEN} asked={fresh()} refuse />);

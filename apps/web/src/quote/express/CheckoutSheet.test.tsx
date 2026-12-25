@@ -342,6 +342,41 @@ describe('no press does nothing', () => {
     expect(api.walletCheckouts).toEqual([expect.objectContaining({ tier: 'priority' })]);
   });
 
+  // Plan (HAO-454): with Priority on evenings alone, the sheet asks for an evening before the tick it cannot yet show.
+  it('where only Priority is free and only in the evening, asks for an evening before the tick, then books it', async () => {
+    const only = sheetView({
+      dates: [],
+      quote: {
+        ...EXPRESS_VIEW.quote!,
+        eveningFeePence: 2000,
+        dateTiers: EXPRESS_VIEW.quote!.dateTiers.filter((t) => t.tier === 'priority').map((t) => ({
+          ...t,
+          days: [{ day: '2026-10-07', slots: ['evening' as const], reason: null }],
+        })),
+      },
+    });
+    const card = fakeCard();
+    const { user, api } = show(only, { wallet: fakeWallet(null), card });
+    await screen.findByRole('heading', { name: 'Hi Priya,' });
+    await waitFor(() => expect(within(bar()).getByRole('button', { name: 'Book' })).toBeEnabled());
+    await book();
+    expect(priority()).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() => expect(within(sheet()).queryByText('Loading the card fields…')).toBeNull());
+    await user.click(footerButton()!);
+    expect(await within(sheet()).findByText('Choose an evening to book Priority.')).toBeVisible();
+    expect(
+      within(sheet()).getByRole('radio', { name: 'Wed 7 Oct · Evening · 6pm to 9pm · +£20' }),
+    ).toHaveFocus();
+    expect(api.walletCheckouts).toEqual([]);
+    await user.click(within(sheet()).getByRole('radio', { name: 'Wed 7 Oct · Evening · 6pm to 9pm · +£20' }));
+    await user.click(tick());
+    await user.click(footerButton()!);
+    await paidScreen();
+    expect(api.walletCheckouts).toEqual([
+      expect.objectContaining({ tier: 'priority', day: '2026-10-07', slot: 'evening' }),
+    ]);
+  });
+
   it('opens the days and moves to them where no day is chosen yet', async () => {
     const card = fakeCard();
     const { user, api } = show(sheetView({}, {}, { variation: { defaultDay: 'required' } }), {

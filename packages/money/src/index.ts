@@ -53,5 +53,5 @@ export * from './visit-payouts';
 export * from './stripe';
 export * from './balance-notice';
 
-export { addLateDateChangeFee, invoiceFeePence } from './invoices';
+export { addLateDateChangeFee, invoiceFeePence, invoicedWindowPence, moveEveningOnInvoice } from './invoices';
 export * from './home-record-pdf';

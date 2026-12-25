@@ -294,7 +294,7 @@ export async function liveClaimOf(scope: BusinessScope, jobId: string) {
   return claim ?? null;
 }
 
-const SLOT_ORDER: Record<DiarySlot, number> = { am: 0, full_day: 0, pm: 1 };
+const SLOT_ORDER: Record<DiarySlot, number> = { am: 0, full_day: 0, pm: 1, evening: 2 };
 
 const isOpenStage = (stage: string) => (OPEN_STAGES as readonly string[]).includes(stage);
 /** A job its handyman has signed off: from here on it is his to put right, never to give back. */
@@ -382,6 +382,7 @@ export async function alertUnclaimed(
 
 /** More than a half day is whole days; a half day or less keeps the part of the day he chose. */
 function slotFor(slot: DiarySlot, minutes: number): DiarySlot {
+  if (slot === 'evening') return slot;
   if (minutes > 240) return 'full_day';
   return slot === 'full_day' ? 'am' : slot;
 }
@@ -430,7 +431,8 @@ export async function lapseOffer(
  * merged, soonest first, in the shape one handyman's diary has (`quoteDiary`, through the one
  * resolver). The price page's dates and date tiers, and an instant booking, read this. The day the
  * job itself holds is read past, so a customer's own day stays on offer to her; a day that starts
- * while a handyman is barred from claiming is not his to offer.
+ * while a handyman is barred from claiming is not his to offer. `evenings` adds the evening to the
+ * days of a quote that promises it; any other read is daytime only.
  */
 export async function picksDiary(
   scope: BusinessScope,
@@ -439,13 +441,14 @@ export async function picksDiary(
   now: Date,
   /** An emergency on a landlord's plan: every day a diary has, whatever days the tenant gave. */
   anyDay = false,
+  evenings = false,
 ): Promise<{ dates: Array<{ day: string; slots: DiarySlot[] }>; nextWorkingDay: string | null }> {
   const byDay = new Map<string, Set<DiarySlot>>();
   let nextWorkingDay: string | null = null;
   const own = await loadJobBooking(scope, jobId);
   const ignored = own?.status === 'held' ? own.id : undefined;
   for (const handyman of await eligibleHandymen(scope, jobId, now)) {
-    const diary = await quoteDiary(scope, handyman.partyId, Math.max(minutes, 1), now, ignored);
+    const diary = await quoteDiary(scope, handyman.partyId, Math.max(minutes, 1), now, ignored, evenings);
     if (diary.nextWorkingDay && (!nextWorkingDay || diary.nextWorkingDay < nextWorkingDay))
       nextWorkingDay = diary.nextWorkingDay;
     const bar = await barredUntil(scope, handyman.partyId, now);
@@ -990,6 +993,8 @@ export async function startInstantBooking(
     priorityThrough?: string | null;
     /** As on `picksDiary`. */
     anyDay?: boolean;
+    /** The quote offers evenings, so a booking may name one. */
+    evenings?: boolean;
   },
   now: Date,
 ): Promise<{ claimId: string; minutes: number }> {
@@ -1015,7 +1020,7 @@ export async function startInstantBooking(
     const days =
       input.day === ukDay(now)
         ? [await picksToday(scope, input.jobId, minutes, now)].filter((d) => d !== null)
-        : (await picksDiary(scope, input.jobId, minutes, now, input.anyDay)).dates;
+        : (await picksDiary(scope, input.jobId, minutes, now, input.anyDay, input.evenings)).dates;
     const slot = slotFor(input.slot!, minutes);
     if (days.some((d) => d.day === input.day && d.slots.includes(slot))) place = { day: input.day!, slot };
     if (!place) throw new PicksBookRefusal('slot_unavailable');
