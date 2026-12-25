@@ -678,6 +678,14 @@ it('re-prices a change to quoted work on the turn: the same charge keeps the quo
   // The work changed: confirmed first, then the updated quote is the one message on her yes.
   expect(updated!.at(-1)!.heldDetail).toEqual([]);
   expect(updated!.at(-2)!.replies.join('\n')).toMatch(/shall we update your quote\?/);
+  // Nothing is stored before her yes either (the captain chose this check): the one version is written and sent,
+  // so a draft stored early would show as more written than sent.
+  expect(updated!.at(-2)!.checks.find((c) => c.check === 'quote_versions:1')?.detail).toBe(
+    '1 quote versions sent (1 written)',
+  );
+  expect(updated!.at(-1)!.checks.find((c) => c.check === 'quote_versions:2')?.detail).toBe(
+    '2 quote versions sent (2 written)',
+  );
   expect(updated!.at(-1)!.replies.join('\n')).toMatch(/your quote for the \*[^*\n]+\* has been updated/i);
 }, 600_000);
 
@@ -741,7 +749,7 @@ it('holds the change and tells Ben the quote is frozen when the re-price cannot 
 
 // Intent (6 Dec 2026, a tester's conversation): a mirror added after the tap quote was never recorded, the
 // re-price came back with the tap's line alone, and the desk called the quote unchanged and sent the old link.
-it('records a job added after the quote, gives it a line, and re-prices it on her yes', async () => {
+it('records a job added after the quote, gives it a line, and re-prices an outright ask at once', async () => {
   const root = place('added-job');
   const exit = await conversationsMain(['--fake', '--only', '269'], {
     guardDir: join(root, 'guard'),
@@ -751,9 +759,17 @@ it('records a job added after the quote, gives it a line, and re-prices it on he
   const turns = reportIn(root).json.scenarios[0]!.paths[0]!.turns;
   const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
   expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
-  // The ask never says the price stands, and her yes carries the updated quote as its one message.
-  expect(turns.at(-2)!.replies.join('\n')).not.toMatch(/stays exactly as quoted|price stays/i);
+  // An outright ask is re-priced on the turn, with no question: the updated quote is its one message.
+  expect(turns.at(-1)!.replies.join('\n')).not.toMatch(
+    /stays exactly as quoted|price stays|shall we update/i,
+  );
   expect(turns.at(-1)!.replies.join('\n')).toMatch(/has been updated/);
+  // The same link as the first quote, no ask, nothing held, and Ben told by a note that holds nothing.
+  const linkOf = (replies: string[]) => replies.join('\n').match(/https?:\/\/\S+/)?.[0];
+  expect(linkOf(turns.at(-1)!.replies)).toBeTruthy();
+  expect(linkOf(turns.at(-1)!.replies)).toBe(linkOf(turns.at(-2)!.replies));
+  expect(turns.at(-1)!.heldDetail?.filter((line) => line.startsWith('held: '))).toEqual([]);
+  expect(turns.at(-1)!.heldDetail).toEqual(['card: lead_flag {}']);
 }, 600_000);
 
 // Intent (HAO-536 review): a second job of the same kind as a quoted one (an outside tap beside the kitchen

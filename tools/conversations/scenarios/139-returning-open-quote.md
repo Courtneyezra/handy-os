@@ -7,7 +7,7 @@ Already on record: quote sent (hang two internal doors, lines: Hang two internal
 
 Each line of a Ben block is one WhatsApp bubble.
 
-**Customer:** Hi, I've still got your quote for the doors. Could you also put a new handle on the back door while you're here?
+**Customer:** Hi, I've still got your quote for the doors. Would it be much to also put a new handle on the back door while you're here?
 > Course, we can add that to the same visit.
 > The doors and a new back door handle then, shall we update your quote?
 

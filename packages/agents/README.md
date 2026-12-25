@@ -972,8 +972,10 @@ back to the frozen link.
   asked about (`CaseFile.requoteAskedTurnId`); her yes to that question on her next message re-prices
   from the change's own words. Since HAO-846 the ask waits for her yes or no (`pendingSettled`): a
   message about something else leaves it open, and it lapses after `PENDING_UPDATE_DAYS`. Where she
-  asked the change's price, nothing is asked: it is priced onto the open quote at once on stated
-  assumptions and Ben is told with a note that holds nothing (`pricesAtOnce`). The ask never counts
+  asked the change's price, or asked outright for added work (`asksOutright`, "could you also fit a mirror?"; a what-if
+  is still asked about, and so is a message that mixes both, once, for the combined change), nothing is asked: it is priced onto the open quote at once on stated
+  assumptions and Ben is told with a note that holds nothing (`pricesAtOnce`). An outright ask alone is priced
+  at once only on a price Handy set (`reprice.handyPriced`); one a handyman approved is asked about as before. The ask never counts
   against the question limit, which is 5 before the quote and 2 per added job after it. Only a change the host would re-price
   itself is asked about (`reprice.repricesItself`); the rest is held as before. A price that has not
   reached her is not asked about on a message (`reprice.unsent`): the change is re-priced on its turn.
