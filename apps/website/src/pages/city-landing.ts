@@ -23,7 +23,7 @@ import { renderHead } from '../seo/layout';
 import { localBusinessLd, serviceLd } from '../seo/render';
 import { isTradePublished } from '../seo/rollout';
 import { absUrl } from '../seo/site-pages';
-import { offerAtBuild } from '../content/christmas-offer';
+import { offerAtBuild } from '../content/offer-at-build';
 import { offerPath } from '../landing/offer';
 import { showcasePath } from './showcase';
 

@@ -1,9 +1,10 @@
 /** The captain's words for the offer (HAO-723): a closing date that holds, and a page that follows the read. */
 import { CHRISTMAS_OFFER, PublicOfferView, publicOfferOf } from '@handy-os/contracts';
 import { expect, it } from 'vitest';
-import { CHRISTMAS_READ, offerAtBuild } from '../content/christmas-offer';
+import { offerAtBuild } from '../content/offer-at-build';
 import { isLive, readLiveOffer, toLiveOffer } from './offer';
 
+const CHRISTMAS_READ = publicOfferOf(CHRISTMAS_OFFER).offer!;
 const BEFORE_CLOSE = Date.parse('2026-12-20T23:58:00Z');
 const AFTER_CLOSE = Date.parse('2026-12-21T00:00:00Z');
 const BEFORE_START = Date.parse('2026-11-30T12:00:00Z');
@@ -37,10 +38,26 @@ it('sends the read’s own WhatsApp words, so the desk tells the offer’s conta
   expect(toLiveOffer(CHRISTMAS_READ).whatsapp).toBe(CHRISTMAS_READ.whatsappWords);
 });
 
-it('writes the Christmas offer into a build made while it is on and nothing outside its dates', () => {
+it('writes the live offer into a build and, after an offer’s close, writes no offer', () => {
   expect(offerAtBuild(BEFORE_CLOSE)?.key).toBe('christmas-2026');
   expect(offerAtBuild(AFTER_CLOSE)).toBeNull();
   expect(offerAtBuild(BEFORE_START)).toBeNull();
+});
+
+it('picks whichever offer in the list is live when the build runs', () => {
+  const NEW_YEAR = {
+    ...CHRISTMAS_OFFER,
+    key: 'new-year-2027',
+    name: 'New Year fix list',
+    start: '2026-12-28T00:00:00.000Z',
+    end: '2027-01-31T23:59:59.999Z',
+    snow: false,
+  };
+  const list = [CHRISTMAS_OFFER, NEW_YEAR];
+  expect(offerAtBuild(BEFORE_CLOSE, list)?.key).toBe('christmas-2026');
+  expect(offerAtBuild(AFTER_CLOSE, list)).toBeNull();
+  expect(offerAtBuild(Date.parse('2027-01-10T12:00:00Z'), list)?.key).toBe('new-year-2027');
+  expect(offerAtBuild(Date.parse('2027-02-01T00:00:00Z'), list)).toBeNull();
 });
 
 it('writes the date, the minimum and the gift’s size from the read, with no countdown', () => {
