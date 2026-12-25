@@ -221,6 +221,7 @@ export interface PriorAttemptRead {
     insteadOf?: string;
     description: string;
     category: JobCategory;
+    subcategories: string[];
     assumptions: string[];
     notIncluded: string[];
     hours: number;
@@ -279,6 +280,7 @@ export async function priorAttempt(
         ...('insteadOf' in line ? { insteadOf: line.insteadOf as string } : {}),
         description: line.description,
         category: line.category,
+        subcategories: line.subcategories,
         assumptions: line.assumptions as string[],
         notIncluded: line.notIncluded as string[],
         hours: Math.round((line.minutes / 60) * 4) / 4,

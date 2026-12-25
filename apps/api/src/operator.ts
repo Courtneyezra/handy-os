@@ -3,10 +3,11 @@
  * before the environment, so a bad command is refused without a database being opened. Exit codes:
  * 0 done (or a preview), 1 a failure, 2 a refusal, 3 the preflight found unresolved turns.
  */
+import { modelLayer } from '@handy-os/agents';
 import { loadProductionConfig, reportAndExit } from '@handy-os/contracts';
 import { openDatabase } from '@handy-os/db/production';
 import { s3ObjectStore } from '@handy-os/money';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { OperatorRefusal, parseOperatorArgs, runOperator } from './operator-commands';
 
 async function main(): Promise<number> {
@@ -22,9 +23,15 @@ async function main(): Promise<number> {
       // Only the import touches the file store.
       request.command === 'feed-import'
         ? { store: s3ObjectStore(config.objectStorage), readFile: (path) => readFile(path, 'utf8') }
-        : request.command === 'feed-seed'
-          ? { readFile: (path) => readFile(path, 'utf8') }
-          : {},
+        : request.command === 'lines-refile'
+          ? {
+              client: modelLayer(),
+              readFile: (path) => readFile(path, 'utf8'),
+              writeFile: (path, text) => writeFile(path, text, { encoding: 'utf8', mode: 0o600, flag: 'wx' }),
+            }
+          : request.command === 'feed-seed'
+            ? { readFile: (path) => readFile(path, 'utf8') }
+            : {},
     );
   } finally {
     await handle.close();

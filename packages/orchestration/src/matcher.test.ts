@@ -130,6 +130,23 @@ describe('skills', () => {
     expect(await ids(await job({ skills: [skill] }))).toEqual([who]);
   });
 
+  it('offers a quoted job in a trade added later to a handyman holding the old Other tick, never one in an older trade', async () => {
+    const oldOther = await handyman({ skills: ['other'] });
+    const ticked = await handyman({ skills: ['windows'] });
+    expect((await ids(await job({ skills: [], priced: 'windows' }))).sort()).toEqual(
+      [oldOther, ticked].sort(),
+    );
+    expect(await ids(await job({ skills: [], priced: 'plumbing_minor' }))).not.toContain(oldOther);
+  });
+
+  it('keeps a trade a task names to the handyman who ticked it, the old Other tick not covering it', async () => {
+    const oldOther = await handyman({ skills: ['other'] });
+    const ticked = await handyman({ skills: ['windows'] });
+    const named = await ids(await job({ skills: ['windows'], priced: 'windows' }));
+    expect(named).toContain(ticked);
+    expect(named).not.toContain(oldOther);
+  });
+
   it('matches nobody to a job whose tasks name no skill', async () => {
     await handyman({ skills: [newSkill()] });
     expect(await match(await job({ skills: [] }))).toEqual([]);
@@ -141,6 +158,7 @@ describe('skills', () => {
     expect(await inFirst((scope) => jobNeeds(scope, jobId))).toEqual({
       customerTimeframe: null,
       skills: [skill],
+      quoteSkills: [],
       accreditations: [],
       minutes: 90,
       // Either-or booking: tasks leave no choice open, so the most it may come to is what it comes to.

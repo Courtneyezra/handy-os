@@ -145,6 +145,750 @@ describe('the quote agent', () => {
     ]);
   });
 
+  // The AI files each line to a sub-category of its category; matching will read it to decide who is offered the line.
+  it('files a line to the sub-category the model names, and drops one outside its category', () => {
+    const answer = (subcategory: string | null, category = 'electrical_minor') => ({
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          line_key: null,
+          description: 'Replace one ceiling light fitting',
+          category,
+          subcategory,
+          materials: [],
+        },
+      ],
+    });
+    const filed = (output: ReturnType<typeof answer>) =>
+      settleDraft(output, [], null).lines.map((line) => [line.category, line.subcategories]);
+    expect(filed(answer('light_fittings'))).toEqual([['electrical_minor', ['light_fittings']]]);
+    // A plumbing sub-category on an electrical line is not electrical work: the line falls back to its whole category.
+    expect(filed(answer('taps'))).toEqual([['electrical_minor', []]]);
+    expect(filed(answer('not_a_sub_category'))).toEqual([['electrical_minor', []]]);
+    expect(filed(answer(null))).toEqual([['electrical_minor', []]]);
+  });
+
+  it('carries a line’s sub-categories to a redraft only while it is still that work', () => {
+    const quoted = {
+      lineKey: 'line-1',
+      description: 'Replace one ceiling light fitting',
+      category: 'electrical_minor' as const,
+      subcategories: ['light_fittings'],
+      hours: 1,
+      materials: [],
+    };
+    const redrafted = (description: string, category: string | null, subcategory: string | null = null) =>
+      settleDraft(
+        {
+          ...ANSWER,
+          lines: [
+            {
+              ...ANSWER.lines[0]!,
+              line_key: 'line-1',
+              description,
+              category,
+              subcategory,
+              materials: [],
+            },
+          ],
+        },
+        [],
+        { versionNo: 1, lines: [quoted], openQuestions: [], clarification: null },
+      ).lines[0]!;
+    expect(
+      redrafted('Replace one ceiling light fitting in the hall', 'electrical_minor').subcategories,
+    ).toEqual(['light_fittings']);
+    // The same work keeps the skill it was filed to, whatever valid sibling the model now offers.
+    expect(
+      redrafted('Replace one ceiling light fitting in the hall', 'electrical_minor', 'sockets_switches')
+        .subcategories,
+    ).toEqual(['light_fittings']);
+    // A moved-over line keeps every skill it held, across trades, while it is still that work.
+    const mixed = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            line_key: 'line-1',
+            description: 'Fit an electric shower over the bath',
+            category: 'bathroom_fitting',
+            subcategory: 'shower_screens',
+            materials: [],
+          },
+        ],
+      },
+      [],
+      {
+        versionNo: 1,
+        lines: [
+          {
+            ...quoted,
+            description: 'Fit an electric shower over the bath',
+            category: 'bathroom_fitting' as const,
+            subcategories: ['shower_screens', 'sockets_switches'],
+          },
+        ],
+        openQuestions: [],
+        clarification: null,
+      },
+    ).lines[0]!;
+    expect(mixed.subcategories).toEqual(['shower_screens', 'sockets_switches']);
+    // A different job on a reused key with no category named inherits no skill from the old line.
+    expect(redrafted('Fit a glass shower screen on the bath', null).subcategories).toEqual([]);
+    // New work on a reused key is another job: it keeps nothing of the old line.
+    const other = redrafted('Fit a glass shower screen on the bath', 'bathroom_fitting');
+    expect([other.category, other.subcategories]).toEqual(['bathroom_fitting', []]);
+  });
+
+  it('keeps a moved-over line’s several trades only while its category stands, not after a correction', () => {
+    const prior = (category: 'electrical_minor' | 'bathroom_fitting', subcategories: string[]) => ({
+      versionNo: 1,
+      lines: [
+        {
+          lineKey: 'line-1',
+          description: 'Replace smoke alarm',
+          category,
+          subcategories,
+          hours: 1,
+          materials: [],
+        },
+      ],
+      openQuestions: [],
+      clarification: null,
+    });
+    const redraft = (answered: string | null, subcategory: string | null) =>
+      settleDraft(
+        {
+          ...ANSWER,
+          lines: [
+            {
+              ...ANSWER.lines[0]!,
+              line_key: 'line-1',
+              description: 'Replace the battery smoke alarm',
+              category: answered,
+              subcategory,
+              materials: [],
+            },
+          ],
+        },
+        [],
+        prior('electrical_minor', ['mains_alarms_doorbells']),
+      ).lines[0]!;
+    // The words now name a battery alarm, which is no longer electrical work: the mains skill goes with the old category.
+    const corrected = redraft('general_fixing', 'hooks_rails');
+    expect([corrected.category, corrected.subcategories]).toEqual(['general_fixing', ['hooks_rails']]);
+  });
+
+  it('gives a one-line TV mount the skills of the cable work the intake listed beside it', () => {
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            line_key: 'intake-1',
+            description: 'Wall mount 55in TV and hide the cables',
+            category: 'tv_mounting',
+            subcategory: 'tv_bracket',
+            materials: [],
+          },
+        ],
+      },
+      [],
+      null,
+      [
+        {
+          lineKey: 'intake-1',
+          title: 'Wall mount 55in TV',
+          category: 'tv_mounting',
+          subcategories: ['tv_bracket'],
+        },
+        {
+          lineKey: 'intake-2',
+          title: 'Hide the TV cables in trunking',
+          category: 'tv_mounting',
+          subcategories: ['tv_cables'],
+        },
+      ],
+    );
+    expect(settled.lines).toHaveLength(1);
+    expect(settled.lines[0]!.subcategories).toEqual(['tv_bracket', 'tv_cables']);
+  });
+
+  it('gives a one-line TV mount the skills of the mount and cable work whichever key the mount took', () => {
+    const intake = [
+      {
+        lineKey: 'intake-1',
+        title: 'Wall mount 55in TV',
+        category: 'tv_mounting',
+        subcategories: ['tv_bracket'],
+      },
+      {
+        lineKey: 'intake-2',
+        title: 'Hide the TV cables in trunking',
+        category: 'tv_mounting',
+        subcategories: ['tv_cables'],
+      },
+    ];
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            line_key: 'intake-2',
+            description: 'Wall mount 55in TV and hide the TV cables in trunking',
+            category: 'tv_mounting',
+            subcategory: null,
+            materials: [],
+          },
+        ],
+      },
+      [],
+      null,
+      intake,
+    );
+    expect(settled.lines).toHaveLength(1);
+    expect(settled.lines[0]!.subcategories).toEqual(['tv_cables', 'tv_bracket']);
+  });
+
+  it('leaves a gas line’s parts off every other line and refuses a draft of gas work alone', async () => {
+    const gasLine = {
+      ...ANSWER.lines[0]!,
+      line_key: null,
+      description: 'Service the gas boiler',
+      category: null,
+      subcategory: null,
+      materials: [],
+    };
+    const tap = { ...gasLine, description: 'Replace a kitchen tap', category: 'plumbing_minor' };
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [tap, gasLine],
+        no_catalogue_match: [
+          {
+            line: 'Replace a kitchen tap',
+            material: 'tap washer',
+            quantity: 1,
+            estimated_unit_cost_pence: 100,
+          },
+          {
+            line: 'Service the gas boiler',
+            material: 'boiler pump',
+            quantity: 1,
+            estimated_unit_cost_pence: 9000,
+          },
+        ],
+      },
+      [],
+      null,
+    );
+    expect(settled.lines).toHaveLength(1);
+    expect(settled.lines[0]!.allowances.map((a) => a.name)).toEqual(['tap washer']);
+
+    const slots: string[] = [];
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      {
+        ...tools(),
+        suggest_slots: async (_h, _a, tier) => {
+          slots.push(tier);
+          return { tier, days: [] };
+        },
+      },
+      new FakeModelClient({ specialist: () => ({ ...ANSWER, lines: [gasLine], no_catalogue_match: [] }) }),
+    );
+    expect(run.draft).toBeNull();
+    expect(run.error).toMatch(/gas work only/);
+    expect(slots).toEqual([]);
+  });
+
+  const priorLine = (over: Record<string, unknown>) => ({
+    lineKey: 'imported-0',
+    description: 'Replace the electric shower',
+    category: 'bathroom_fitting' as const,
+    hours: 2,
+    materials: [],
+    ...over,
+  });
+  const prior = (...lines: ReturnType<typeof priorLine>[]) => ({
+    versionNo: 1,
+    lines,
+    openQuestions: [],
+    clarification: null,
+  });
+  const showerAnswer = (description: string, lineKey: string | null = null) => ({
+    ...ANSWER,
+    lines: [
+      {
+        ...ANSWER.lines[0]!,
+        line_key: lineKey,
+        description,
+        category: 'bathroom_fitting',
+        subcategory: 'shower_screens',
+        materials: [],
+      },
+    ],
+  });
+
+  it('gives work the model renumbered its own earlier filing, when no other line has those words', () => {
+    const mixed = ['shower_screens', 'sockets_switches'];
+    const renumbered = settleDraft(
+      showerAnswer('Replace the electric shower in the bathroom'),
+      [],
+      prior(priorLine({ subcategories: mixed })),
+    );
+    expect(renumbered.lines[0]!.subcategories).toEqual(mixed);
+    // Two earlier lines with the same words leave no one to take the filing from.
+    const twice = settleDraft(
+      showerAnswer('Replace the electric shower in the bathroom'),
+      [],
+      prior(
+        priorLine({ subcategories: mixed }),
+        priorLine({ lineKey: 'imported-1', subcategories: ['shower_screens', 'plumbing_misc'] }),
+      ),
+    );
+    expect(twice.lines[0]!.subcategories).toEqual(['shower_screens']);
+    // Changed work is filed afresh.
+    const changed = settleDraft(
+      showerAnswer('Replace the bath panel'),
+      [],
+      prior(priorLine({ subcategories: mixed })),
+    );
+    expect(changed.lines[0]!.subcategories).toEqual(['shower_screens']);
+  });
+
+  it('keeps a lone TV mount’s own filing when its intake line names no skill', () => {
+    const mount = (description: string) => ({
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          line_key: 'intake-1',
+          description,
+          category: 'tv_mounting',
+          subcategory: 'tv_bracket',
+          materials: [],
+        },
+      ],
+    });
+    const intake = [{ lineKey: 'intake-1', title: 'Wall mount 55in TV', category: 'tv_mounting' }];
+    const earlier = prior(
+      priorLine({
+        lineKey: 'intake-1',
+        description: 'Wall mount 55in TV',
+        category: 'tv_mounting',
+        subcategories: ['tv_bracket'],
+      }),
+    );
+    expect(settleDraft(mount('Wall mount 55in TV'), [], earlier, intake).lines[0]!.subcategories).toEqual([
+      'tv_bracket',
+    ]);
+    expect(settleDraft(mount('Wall mount 55in TV'), [], null, intake).lines[0]!.subcategories).toEqual([
+      'tv_bracket',
+    ]);
+  });
+
+  it('words a draft for the work kept when a gas line is taken out of it', () => {
+    const gas = {
+      ...ANSWER.lines[0]!,
+      line_key: null,
+      description: 'Service the gas boiler',
+      category: null,
+      subcategory: null,
+      materials: [],
+    };
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [{ ...gas, description: 'Replace a kitchen tap', category: 'plumbing_minor' }, gas],
+        explanation: 'We will service the boiler and replace the tap.',
+        headline: 'Boiler serviced and tap replaced',
+        job_top_line: 'Boiler service and a new tap',
+      },
+      [],
+      null,
+    );
+    expect(`${settled.explanation} ${settled.headline} ${settled.jobTopLine}`).not.toMatch(/boiler|gas/i);
+    expect(settled.explanation).toContain('Replace a kitchen tap');
+  });
+
+  it('keeps the gas flag a model sets when it leaves the boiler out, and searches for no boiler part', async () => {
+    const searched: string[][] = [];
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      {
+        ...tools(),
+        materials_search: async (terms) => {
+          searched.push([...terms]);
+          return [];
+        },
+      },
+      new FakeModelClient({
+        specialist: () => ({
+          ...ANSWER,
+          lines: [
+            { ...ANSWER.lines[0]!, line_key: 'line-1', description: 'Replace a kitchen tap', materials: [] },
+            {
+              ...ANSWER.lines[0]!,
+              line_key: 'line-2',
+              description: 'Service the gas boiler',
+              materials: [],
+            },
+          ],
+          no_catalogue_match: [
+            { line: 'Replace a kitchen tap', material: 'tap washer', quantity: 1 },
+            { line: 'line-2', material: 'boiler heat exchanger', quantity: 1 },
+          ],
+          gas_work: true,
+        }),
+      }),
+    );
+    expect(run.draft!.gasWork).toBe(true);
+    expect(searched.flat().join(' ')).not.toMatch(/boiler|exchanger/i);
+    expect(searched.flat().join(' ')).toMatch(/washer/i);
+    const plain = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      tools(),
+      new FakeModelClient({ specialist: () => ({ ...ANSWER, gas_work: true }) }),
+    );
+    expect(plain.draft!.gasWork).toBe(true);
+  });
+
+  it('prefers the unique earlier line’s full filing to the intake’s own for a renumbered import', () => {
+    const settled = settleDraft(
+      showerAnswer('Replace the electric shower in the bathroom', 'line_1'),
+      [],
+      prior(priorLine({ subcategories: ['shower_screens', 'sockets_switches'] })),
+      [
+        {
+          lineKey: 'line_1',
+          title: 'Replace the electric shower',
+          category: 'bathroom_fitting',
+          subcategories: ['shower_screens'],
+        },
+      ],
+    );
+    expect(settled.lines[0]!.subcategories).toEqual(['shower_screens', 'sockets_switches']);
+  });
+
+  it('words a flagged gas draft and an either-or pair from the work that is priced', () => {
+    const tap = { ...ANSWER.lines[0]!, line_key: 'a', description: 'Replace a kitchen tap', materials: [] };
+    const option = {
+      ...tap,
+      line_key: 'b',
+      description: 'Replace a kitchen tap, chrome',
+      instead_of: 'Replace a kitchen tap',
+    };
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [tap, option],
+        gas_work: true,
+        explanation: 'We will service the boiler and replace the tap.',
+        headline: 'Boiler and tap',
+        job_top_line: 'Boiler serviced and tap replaced',
+      },
+      [],
+      null,
+    );
+    expect(settled.gasWork).toBe(true);
+    expect(`${settled.explanation} ${settled.headline} ${settled.jobTopLine}`).not.toMatch(/boiler|gas/i);
+    expect(settled.jobTopLine).toBe('Replace a kitchen tap or Replace a kitchen tap, chrome');
+  });
+
+  it('refuses a draft that leaves a described job out for a gas line, rather than pricing the gas line as a spare', async () => {
+    const answer = (...lines: QuoteAgentOutput['lines']) => ({ ...ANSWER, lines, no_catalogue_match: [] });
+    const door = { ...ANSWER.lines[0]!, line_key: null, description: 'Rehang the back door', materials: [] };
+    const boiler = { ...door, description: 'Service the gas boiler', category: null };
+    const run = await runQuoteAgent(
+      {
+        brief: {},
+        handyman: 'party:h',
+        address: null,
+        intakeLines: [
+          { lineKey: 'intake-1', title: 'Rehang the back door', category: 'door_fitting' },
+          { lineKey: 'intake-2', title: 'Put up two shelves in the alcove', category: 'shelving' },
+        ],
+      },
+      tools(),
+      new FakeModelClient({ specialist: () => answer(door, boiler) }),
+    );
+    expect(run.draft).toBeNull();
+    expect(run.error).toMatch(/left out a job/);
+  });
+
+  it('does not call a described gas job missing when the model leaves it off and flags it', async () => {
+    const tap = {
+      ...ANSWER.lines[0]!,
+      line_key: 'intake-1',
+      description: 'Replace a dripping tap',
+      materials: [],
+    };
+    const intakeLines = [
+      { lineKey: 'intake-1', title: 'Replace a dripping tap', category: 'plumbing_minor' },
+      { lineKey: 'intake-2', title: 'Service the gas boiler' },
+    ];
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines },
+      tools(),
+      new FakeModelClient({
+        specialist: () => ({ ...ANSWER, lines: [tap], gas_work: true, no_catalogue_match: [] }),
+      }),
+    );
+    expect(run.error).toBeUndefined();
+    expect(run.draft!.lines.map((line) => line.description)).toEqual(['Replace a dripping tap']);
+    expect(run.draft!.gasWork).toBe(true);
+    // Other work missing is still caught beside a gas job the model left off.
+    const lost = await runQuoteAgent(
+      {
+        brief: {},
+        handyman: 'party:h',
+        address: null,
+        intakeLines: [
+          ...intakeLines,
+          { lineKey: 'intake-3', title: 'Put up two shelves in the alcove', category: 'shelving' },
+        ],
+      },
+      tools(),
+      new FakeModelClient({
+        specialist: () => ({ ...ANSWER, lines: [tap], gas_work: true, no_catalogue_match: [] }),
+      }),
+    );
+    expect(lost.error).toMatch(/left out a job/);
+  });
+
+  it('flags a described boiler the model left off unflagged, words the draft without it, and charges the tap none of its parts', async () => {
+    const tap = {
+      ...ANSWER.lines[0]!,
+      line_key: 'intake-1',
+      description: 'Replace a dripping tap',
+      materials: [],
+    };
+    const answer = {
+      ...ANSWER,
+      lines: [tap],
+      gas_work: false,
+      explanation: 'We will service the boiler and replace the tap.',
+      headline: 'Boiler and tap',
+      job_top_line: 'Boiler serviced and tap replaced',
+      no_catalogue_match: [
+        { line: 'intake-2', material: 'boiler pressure valve', quantity: 1, estimated_unit_cost_pence: 4500 },
+        {
+          line: 'Replace a dripping tap',
+          material: 'tap washer',
+          quantity: 1,
+          estimated_unit_cost_pence: 300,
+        },
+      ],
+    };
+    const searched: string[][] = [];
+    const run = await runQuoteAgent(
+      {
+        brief: {},
+        handyman: 'party:h',
+        address: null,
+        intakeLines: [
+          { lineKey: 'intake-1', title: 'Replace a dripping tap', category: 'plumbing_minor' },
+          { lineKey: 'intake-2', title: 'Service the gas boiler' },
+        ],
+      },
+      {
+        ...tools(),
+        materials_search: async (terms: string[]) => {
+          searched.push(terms);
+          return [];
+        },
+      },
+      new FakeModelClient({ specialist: () => answer }),
+    );
+    expect(run.error).toBeUndefined();
+    const draft = run.draft!;
+    expect(draft.gasWork).toBe(true);
+    expect(`${draft.explanation} ${draft.headline} ${draft.jobTopLine}`).not.toMatch(/boiler|gas/i);
+    expect(draft.lines[0]!.allowances.map((a) => a.name)).toEqual(['tap washer']);
+    expect(searched.flat().join(' ')).not.toMatch(/boiler/);
+  });
+
+  it('refuses a boiler-only job as gas work when the model returns no line, and a tap the answer leaves out as missing work', async () => {
+    const ask = (title: string) =>
+      runQuoteAgent(
+        { brief: {}, handyman: 'party:h', address: null, intakeLines: [{ lineKey: 'intake-1', title }] },
+        tools(),
+        new FakeModelClient({ specialist: () => ({ ...ANSWER, lines: [], no_catalogue_match: [] }) }),
+      );
+    expect((await ask('Service the gas boiler')).error).toMatch(/gas work only/);
+    // A named job the answer leaves out is missing work, a different exit from an empty draft.
+    expect((await ask('Replace a dripping tap')).error).toMatch(/left out a job/);
+  });
+
+  it('gives the plain no-lines reason for an empty answer when nothing was described', async () => {
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      tools(),
+      new FakeModelClient({ specialist: () => ({ ...ANSWER, lines: [], no_catalogue_match: [] }) }),
+    );
+    expect(run.draft).toBeNull();
+    expect(run.error).toBe('the draft has no lines');
+  });
+
+  it('never drafts gas work as a line, and marks the draft, whatever category the model gave it', () => {
+    const answer = (description: string, category: string | null) => ({
+      ...ANSWER.lines[0]!,
+      line_key: null,
+      description,
+      category,
+      subcategory: null,
+      materials: [],
+    });
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [answer('Service the gas boiler', null), answer('Replace a kitchen tap', 'plumbing_minor')],
+      },
+      [],
+      null,
+    );
+    expect(settled.lines.map((line) => line.description)).toEqual(['Replace a kitchen tap']);
+    expect(settled.gasWork).toBe(true);
+  });
+
+  it('takes no skills from a withdrawn line', () => {
+    const socket = (lineKey: string | null) => ({
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          line_key: lineKey,
+          description: 'Replace a socket outdoors',
+          category: 'electrical_minor',
+          subcategory: 'outdoor_electrics',
+          materials: [],
+        },
+      ],
+    });
+    const earlier = prior(
+      priorLine({
+        description: 'Replace a socket',
+        category: 'electrical_minor',
+        subcategories: ['sockets_switches'],
+      }),
+    );
+    for (const key of [null, 'imported-0']) {
+      expect(settleDraft(socket(key), [], earlier).lines[0]!.subcategories).toEqual(['sockets_switches']);
+      const withdrawn = settleDraft(socket(key), [], earlier, [], [], [], ['imported-0']);
+      expect(withdrawn.lines[0]!.subcategories).toEqual(['outdoor_electrics']);
+    }
+  });
+
+  it('files a reprice from the work that stands, not a withdrawn earlier line', async () => {
+    const earlier = prior(
+      priorLine({
+        description: 'Replace a socket',
+        category: 'electrical_minor',
+        subcategories: ['sockets_switches'],
+      }),
+    );
+    const answer = {
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          line_key: null,
+          description: 'Replace a socket outdoors',
+          category: 'electrical_minor',
+          subcategory: 'outdoor_electrics',
+          materials: [],
+        },
+      ],
+    };
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, withdrawnKeys: ['imported-0'] },
+      tools(earlier),
+      new FakeModelClient({ specialist: () => answer }),
+    );
+    expect(run.draft!.lines.map((l) => l.subcategories)).toEqual([['outdoor_electrics']]);
+  });
+
+  it('prefers a standing filing, then the intake’s for the same work, to the model’s guess', () => {
+    const light = (lineKey: string) => ({
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          line_key: lineKey,
+          description: 'Replace one ceiling light fitting',
+          category: 'electrical_minor',
+          subcategory: 'sockets_switches',
+          materials: [],
+        },
+      ],
+    });
+    const intake = (lineKey: string) => [
+      {
+        lineKey,
+        title: 'Replace one ceiling light fitting',
+        category: 'electrical_minor',
+        subcategories: ['light_fittings'],
+      },
+    ];
+    // Lines from before filing existed hold an empty list: it gives way to the intake, not to the guess.
+    const empty = (lineKey: string) =>
+      prior(
+        priorLine({
+          lineKey,
+          description: 'Replace one ceiling light fitting',
+          category: 'electrical_minor',
+          subcategories: [],
+        }),
+      );
+    for (const key of ['line_1', 'imported-0'])
+      expect(settleDraft(light(key), [], empty('imported-0'), intake(key)).lines[0]!.subcategories).toEqual([
+        'light_fittings',
+      ]);
+    // A different work under the intake's key takes the model's reading.
+    expect(
+      settleDraft(
+        { ...light('line_1'), lines: [{ ...light('line_1').lines[0]!, description: 'Replace a socket' }] },
+        [],
+        empty('imported-0'),
+        intake('line_1'),
+      ).lines[0]!.subcategories,
+    ).toEqual(['sockets_switches']);
+  });
+
+  it('keeps the skills the intake filed a line to, so the first draft is not refiled from nothing', () => {
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [
+          {
+            ...ANSWER.lines[0]!,
+            line_key: 'intake-1',
+            description: 'Replace one ceiling light fitting',
+            category: 'electrical_minor',
+            subcategory: null,
+            materials: [],
+          },
+        ],
+      },
+      [],
+      null,
+      [
+        {
+          lineKey: 'intake-1',
+          title: 'Replace one ceiling light fitting',
+          category: 'electrical_minor',
+          subcategories: ['light_fittings'],
+        },
+      ],
+    );
+    expect(settled.lines[0]!.subcategories).toEqual(['light_fittings']);
+  });
+
   // The price-first test (the captain, HAO-846): each open question carries the line as it would be under
   // the other answer, priced like an either-or option and never added to the quote.
   it("carries each open question's other answer as a line for the price-first record, and changes no line", async () => {
@@ -1221,6 +1965,40 @@ describe('the pricing rules a draft is settled by', () => {
       notIncluded: ['New sockets'],
       scopeSteps: ['Mount: fix the bracket level and hang the TV', 'Cables: clip the trunking to the wall'],
     });
+  });
+
+  it('gives the TV line the skills of the cable work folded into it', () => {
+    const settled = settleDraft(
+      answer([
+        line('Wall mount 55in TV', 'tv_mounting', 1, { subcategory: 'tv_bracket' }),
+        line('Hide TV cables in trunking', 'tv_mounting', 0.5, { subcategory: 'tv_cables' }),
+      ]),
+      [],
+      null,
+    );
+    expect(settled.lines).toHaveLength(1);
+    expect(settled.lines[0]!.subcategories).toEqual(['tv_bracket', 'tv_cables']);
+    // Folded work that names no skill makes the mount the whole category, the wider reading.
+    const wider = settleDraft(
+      answer([
+        line('Wall mount 55in TV', 'tv_mounting', 1, { subcategory: 'tv_bracket' }),
+        line('Hide TV cables in trunking', 'tv_mounting', 0.5),
+      ]),
+      [],
+      null,
+    );
+    expect(wider.lines[0]!.subcategories).toEqual([]);
+    // Cable work filed to another trade never puts that trade's skill on the mount: the whole category stands.
+    const elsewhere = settleDraft(
+      answer([
+        line('Wall mount 55in TV', 'tv_mounting', 1, { subcategory: 'tv_bracket' }),
+        line('Hide TV cables in trunking', 'electrical_minor', 0.5, { subcategory: 'sockets_switches' }),
+      ]),
+      [],
+      null,
+    );
+    expect(elsewhere.lines).toHaveLength(1);
+    expect(elsewhere.lines[0]!.subcategories).toEqual([]);
   });
 
   // Either-or quote lines: the customer keeps one mount, and the cable work goes whichever it is.

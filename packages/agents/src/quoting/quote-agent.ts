@@ -1,4 +1,5 @@
 import { jobWords, lineCovers } from '../job-coverage';
+import { FILING_GUIDE } from './filing';
 import { PresentationDirectives } from '@handy-os/contracts';
 /**
  * The quote agent (WP5, PRD requirements 13 and 14): one structured-generation step that drafts a
@@ -43,6 +44,8 @@ import {
   JOB_CATEGORIES,
   type JobCategory,
   OPEN_QUESTION_IMPACTS,
+  subcategoriesAcross,
+  subcategoriesFor,
   type AgentTool,
   type FlexTier,
   type OpenQuestionImpact,
@@ -71,7 +74,7 @@ import {
 } from '@handy-os/domain';
 import { z } from 'zod';
 import { QUOTE_MODEL, type ModelClient } from '../models/clients';
-import { namesAsbestos, type ApprovedKnowledge, type ModelCallRecord } from '@handy-os/desk';
+import { namesAsbestos, namesGasWork, type ApprovedKnowledge, type ModelCallRecord } from '@handy-os/desk';
 import { knowledgeReference } from '../tools/lead/business-facts';
 import {
   findProductPrice,
@@ -124,6 +127,7 @@ export interface PriorAttemptLine {
   /** Set on an either-or option: the key of the line the customer may keep it in place of. */
   insteadOf?: string;
   category?: JobCategory;
+  subcategories?: string[];
   assumptions?: string[];
   notIncluded?: string[];
   lineKey: string;
@@ -202,6 +206,8 @@ export interface QuoteAgentInput {
     title: string;
     detail?: string | null;
     category?: string | null;
+    /** The sub-categories the intake filed the line to, where it ran. */
+    subcategories?: string[];
     assumptions?: string[];
     notIncluded?: string[];
     /** How many identical items the customer asked for, where more than one. */
@@ -244,6 +250,8 @@ export interface QuoteAgentInput {
 
 export interface DraftLine {
   category: JobCategory;
+  /** The skills inside the category the work needs; empty is the whole category. */
+  subcategories: string[];
   notIncluded: string[];
   /** The line's identity across the quote's versions. */
   lineKey: string;
@@ -328,7 +336,10 @@ export interface QuoteAgentDraft {
   scopeNote: string;
   /** The job must be seen on site first: its price is checked by a person before it goes. */
   surveyNeeded: boolean;
-  /** On found work: the model read gas work in it. */
+  /**
+   * Gas work was described, from either source: the model flagged it or a line of its answer named it and
+   * was taken out, or the intake alone describes it (the answer may have left it off and set no flag).
+   */
   gasWork?: boolean;
   /** On found work: the model's answer names asbestos, in a question nobody is asked or anywhere else. */
   asbestos?: boolean;
@@ -381,6 +392,8 @@ export const quoteAgentOutputSchema = z.object({
       assumptions: z.array(z.string()),
       /** One of the job categories; any other value falls back to the intake line's category, else other. */
       category: z.string().nullable(),
+      /** One sub-category key of that category, or null when none fits. Optional so an older recorded answer still reads. */
+      subcategory: z.string().nullable().optional(),
       not_included: z.array(z.string()),
       /** What the work is, step by step, for the customer. Optional so an older recorded answer still reads. */
       scope_steps: z.array(z.string()).optional(),
@@ -449,19 +462,17 @@ export const quoteAgentOutputSchema = z.object({
   scope_confidence_reason: z.string().optional(),
   /** Whether someone must see the job on site first. Optional so an older recorded answer still reads. */
   survey_needed: z.boolean().optional(),
-});
-/** Found work's answer. Apart, so a customer's quote is asked for in the shape it always was. */
-const foundWorkOutputSchema = quoteAgentOutputSchema.extend({
-  /** What was shown or said is gas work, which is never priced. */
+  /** The work, or work left out of the lines, is gas work, which is never priced. */
   gas_work: z.boolean().optional(),
 });
-export type QuoteAgentOutput = z.infer<typeof foundWorkOutputSchema>;
+export type QuoteAgentOutput = z.infer<typeof quoteAgentOutputSchema>;
 
 export const QUOTE_AGENT_SYSTEM = [
   'You are the quote agent for a handyman business. You draft the quote for one scoped job; the assigned handyman approves or edits it before the customer sees it.',
   'You never set a price. You are shown no money, and you write none: no figures in pounds, no discounts, no dates. Prices and dates are worked out after you, by the business’s own rules. The one figure you give is the estimated trade cost of a part the catalogue does not hold (no_catalogue_match).',
   'lines: one per kind of work the brief supports. Two different jobs are two lines even on one visit (fence panels and a fence post; patching a wall and repainting it). Write each description as a handyman writes a quote line: a verb, how many, and the thing, in at most eight words ("Replace two fence panels", "Replace kitchen mixer tap"). Name the work by what is fitted, as the catalogue names it ("Replace one concrete fence post"), not by what is wrong with the old one; a repaint of a repaired patch is "Repaint patched area to match". When a new part is fitted the verb is Replace, not Repair. When the customer supplies the item, the description says so ("Fit three customer-supplied shelves"). No sizes, brands or method in the description; they belong in assumptions.',
   'instead_of: when the customer asks for the price of the same work two ways, only one of which will be done (with or without something, one method or the other), write each way as a complete line of its own, and on the second give the first line’s description, word for word. The customer keeps one of the two. Do the same when the brief leaves open which of two ways the work is done, either could be done and they differ in time or materials (an electric or a mixer shower; a bath panel or tiles), or the customer asked which is cheaper or said who supplies a part depends on our price: price both ways as an either-or pair rather than assume one, so the customer picks on their quote. Supply either way is the pair: the first line fits the part the customer supplies (the part listed with customer_supplies true, no charge), the second, with instead_of naming it, supplies and fits it (the part priced from the catalogue or as an allowance). Work that would be done as well as another line is never an option: set null.',
+  'Gas work (anything done to a gas appliance, a boiler, a gas pipe, valve or meter) is never a line and needs a Gas Safe registered engineer: leave it out, set gas_work true, and write the explanation, headline and job_top_line about the remaining work only.',
   'hours: time on site for that line, in quarter hours, as an experienced handyman would quote it, setting up and clearing away included; touching up a small repaired area is about an hour. Judge the time from this job’s own brief and photos; a past quote shows how work is described, never how long it takes.',
   'A TV mount is one line, though its brief names more than one kind of work: fitting its bracket and hiding or tidying its cables are part of that line’s time, materials and steps and never a line of their own; carry any assumption or exclusion of theirs onto it. The one exception: cable or bracket work the prior attempt holds as a line of its own stays a line of its own, under its line_key. On that line set extra_minutes to the minutes of its hours spent on cable work or on taking down an old mount or bracket, 0 when there is none; hanging the TV and fitting its bracket are not extra. On every other line it is null. A new socket, aerial or network cable is separate work.',
   'Identical items (chairs, flat-pack pieces, shelves, doors): when one line covers two or more, set item_count to how many and minutes_each to the minutes one of them takes, setting up included; hours is then item_count times minutes_each. Otherwise both are null.',
@@ -479,8 +490,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'headline: at most six words naming the outcome for this customer\'s job ("Kitchen tap swapped, no more drips"). job_top_line: the work of every line in one natural phrase of at most twelve words, without "and more" or "etc" ("Kitchen tap replaced and three shelves put up"). Neither has a price, a date, a discount or a claim about the business.',
   'Use what the photos and videos show to size the time and the materials and to word the assumptions, but a defect seen only in a photo is never a line of its own.',
   'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts; where it is the same work as a prior attempt’s line, give the prior line’s key. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
-  `category: one of ${JSON.stringify(JOB_CATEGORIES)}, or null if unsure.`,
-  'A battery-powered device (a smoke alarm, a doorbell) is general_fixing, not electrical_minor. Floorboard work is flooring or carpentry.',
+  `category: one of ${JSON.stringify(JOB_CATEGORIES)}, or null if unsure; the category sets the price. subcategory: the one key from that category's list below that names the skill the line needs, or null if none fits; it decides which handymen are offered the job. How to file:\n${FILING_GUIDE}`,
   'Reply with the JSON object only.',
 ].join('\n');
 
@@ -528,6 +538,33 @@ const stillTheWork = (earlier: string, drafted: string): boolean => {
   return wordsOf(earlier).every((word) => kept.has(word));
 };
 
+/**
+ * The words and keys of gas lines, from two independent sources: the answer's own gas lines, and gas work
+ * the intake describes that the answer left off, whether or not it set the flag. A part listed for one of
+ * them goes with it: it is neither priced nor searched for, and never put on another line.
+ */
+const gasLineNames = (
+  lines: readonly { description: string; line_key?: string | null }[],
+  intake: readonly { lineKey?: string | null; title: string }[] = [],
+): Set<string> =>
+  new Set(
+    [
+      ...lines
+        .filter((line) => namesGasWork(line.description))
+        .map((line) => [line.description, line.line_key ?? ''] as const),
+      // A described gas job the model left off still has parts listed for it, under its key or its words.
+      ...intake
+        .map((line, index) => [line.title, line.lineKey ?? `intake-${index + 1}`] as const)
+        .filter(([title]) => namesGasWork(title)),
+    ]
+      .flatMap((names) => names.map((name) => name.trim().toLowerCase()))
+      .filter(Boolean),
+  );
+const intakeNamesGas = (intake: readonly { title: string }[]): boolean =>
+  intake.some((line) => namesGasWork(line.title));
+const gapIsGas = (gap: { line: string }, gone: ReadonlySet<string>): boolean =>
+  gone.has(gap.line.trim().toLowerCase()) || namesGasWork(gap.line);
+
 /** Lines of the prior attempt as a drafter is told them: each by its key and its words. */
 const named = (prior: PriorAttempt | null, keys: readonly string[]): string =>
   (prior?.lines ?? [])
@@ -568,13 +605,16 @@ function droppedJobs(
   lines: QuoteAgentOutput['lines'],
   standingKeys: readonly string[] = [],
 ): Array<{ lineKey: string; title: string }> {
-  const jobs = intake.map((line, index) => ({
-    lineKey: line.lineKey ?? `intake-${index + 1}`,
-    title: line.title,
-    category: line.category ?? '',
-    // A title that names no work ("General repairs") is read with its detail, as `lostLines` reads it.
-    work: jobWords(line.title).size ? line.title : `${line.title} ${line.detail ?? ''}`,
-  }));
+  // A described gas job is never drafted, so its absence is no missing work.
+  const jobs = intake
+    .map((line, index) => ({
+      lineKey: line.lineKey ?? `intake-${index + 1}`,
+      title: line.title,
+      category: line.category ?? '',
+      // A title that names no work ("General repairs") is read with its detail, as `lostLines` reads it.
+      work: jobWords(line.title).size ? line.title : `${line.title} ${line.detail ?? ''}`,
+    }))
+    .filter((job) => !namesGasWork(job.title));
   const keys = new Set(jobs.map((job) => job.lineKey));
   // On a re-price a quoted line kept as it was never names work she added: the kitchen tap's line does
   // not carry a tap in the utility room.
@@ -670,6 +710,20 @@ function userPrompt(
 }
 
 /**
+ * One handyman does the whole mount, so the mount takes the skills of the work folded into it. Skills
+ * that are not the mount's own trade, or none at all, leave the mount the whole category: the wider and
+ * safer reading.
+ */
+function mountTakesSkills(mount: DraftLine, extra: readonly string[]): void {
+  if (!mount.subcategories.length) return;
+  const carried = subcategoriesFor(mount.category, extra);
+  mount.subcategories =
+    carried.length && carried.length === extra.length
+      ? [...new Set([...mount.subcategories, ...carried])]
+      : [];
+}
+
+/**
  * A TV mount's cable work and bracket put on its own line (`tvExtraLines`), under the mount's key.
  * A line of an either-or pair is never folded away: the customer keeps it or the other. A mount's
  * extras go on its either-or option too, so keeping that one keeps them. Extra work kept unchanged,
@@ -706,6 +760,7 @@ function foldTvExtras(lines: DraftLine[], inherited: Set<string>, held: Set<stri
       if (inherited.delete(mount.lineKey)) delete mount.extraMinutes;
       mount.extraMinutes = (mount.extraMinutes ?? 0) + extra.minutes;
     }
+    mountTakesSkills(mount, extra.subcategories);
     mount.foldedKeys = [...(mount.foldedKeys ?? []), extra.lineKey];
     delete mount.unchanged;
     mount.hours = mount.quantity = mount.minutes / 60;
@@ -828,12 +883,13 @@ function sameTimeAndParts(line: DraftLine, was: PriorAttemptLine): boolean {
  * attempt. `leftAlone` names the quoted lines the reading of the thread listed under their own titles.
  */
 export function settleDraft(
-  output: QuoteAgentOutput,
+  answered: QuoteAgentOutput,
   catalogue: readonly CatalogueItem[],
   prior: PriorAttempt | null,
   intakeLines: QuoteAgentInput['intakeLines'] = [],
   agreed: NonNullable<QuoteAgentInput['foundWork']>['agreed'] = [],
   leftAlone: readonly string[] = [],
+  withdrawn: readonly string[] = [],
 ): Pick<
   QuoteAgentDraft,
   | 'lines'
@@ -849,21 +905,35 @@ export function settleDraft(
   | 'surveyNeeded'
   | 'gasWork'
 > {
+  // Gas work is never a line, whatever category or flag the model gave it: the desk's own gas check takes
+  // such a line out and marks the draft, leaving the work beside it to be priced.
+  const gasFree = answered.lines.filter((line) => !namesGasWork(line.description));
+  // A described gas job the model left off is gas work out of the draft all the same, flagged or not.
+  const gasDescribed = intakeNamesGas(intakeLines);
+  const output: QuoteAgentOutput =
+    gasFree.length === answered.lines.length && !gasDescribed
+      ? answered
+      : { ...answered, lines: gasFree, gas_work: true };
+  // Parts the model listed for a line taken out as gas work go with it, never onto another line.
+  const goneLines = gasLineNames(answered.lines, intakeLines);
+  const standingPrior = prior?.lines.filter((l) => !withdrawn.includes(l.lineKey)) ?? [];
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
     string,
     {
       words: string;
       category?: string | null;
+      subcategories?: string[];
       detail?: string | null;
       assumptions?: string[];
       notIncluded?: string[];
     }
   >([
     ...intakeLines.map((l, i) => [l.lineKey ?? `intake-${i + 1}`, { ...l, words: l.title }] as const),
-    ...(prior?.lines.map((l) => [l.lineKey, { ...l, words: l.description }] as const) ?? []),
+    ...standingPrior.map((l) => [l.lineKey, { ...l, words: l.description }] as const),
   ]);
-  const priorKeys = new Set(sourceLines.keys());
+  // A withdrawn line is no source of skills or words, but its key stays taken.
+  const priorKeys = new Set([...sourceLines.keys(), ...(prior?.lines.map((l) => l.lineKey) ?? [])]);
   // The intake's count is read before an earlier draft's: it is of the work as it now stands.
   const counts = new Map<string, number | null | undefined>([
     ...(prior?.lines.map((l) => [l.lineKey, l.quantity] as const) ?? []),
@@ -935,6 +1005,43 @@ export function settleDraft(
       ...new Set([...(!revising ? (source?.assumptions ?? []) : []), ...line.assumptions]),
     ];
     const category = lineCategory(chosen, description, [source?.detail ?? '', ...assumptions]);
+    // An earlier line keeps its skills while it is still that work, whatever sibling the model offers
+    // now; a line the model has changed to other work is filed afresh. Held skills never carry to
+    // other work just because the model named no category.
+    // Several trades' skills stay only while the line keeps the category it was filed under; one corrected
+    // to another category keeps just the skills that belong to it.
+    // Work the model renumbered finds its earlier line by its words: only one that is the single match both
+    // ways, so two similar jobs never take each other's skills.
+    // The earlier line is looked for by its words before the intake's, which only knows the skills the
+    // intake filed it to: a moved-over line's own filing is the full one.
+    const renumbered = standingPrior.filter(
+      (l) => asCategory(l.category) === category && stillTheWork(clamp(l.description, 120), description),
+    );
+    const uniquePrior =
+      renumbered?.length === 1 &&
+      output.lines.filter((other) =>
+        stillTheWork(clamp(renumbered[0]!.description, 120), clamp(other.description, 120)),
+      ).length === 1
+        ? renumbered[0]
+        : undefined;
+    // A standing filing with skills comes first, then the intake's for the same work; an empty filing
+    // (every line from before filing existed) gives way to the intake rather than to a fresh guess.
+    const intakeFiled = intakeLines.find((l, i) => (l.lineKey ?? `intake-${i + 1}`) === lineKey);
+    const keptFrom = (filed: { category?: string | null; subcategories?: string[] } | undefined) =>
+      !filed
+        ? []
+        : asCategory(filed.category) === category
+          ? subcategoriesAcross(filed.subcategories)
+          : subcategoriesFor(category, filed.subcategories);
+    const keptSkills =
+      [
+        uniquePrior,
+        sameWork ? source : undefined,
+        intakeFiled && stillTheWork(clamp(intakeFiled.title, 120), description) ? intakeFiled : undefined,
+      ]
+        .map(keptFrom)
+        .find((skills) => skills.length) ?? [];
+    const subcategories = keptSkills.length ? keptSkills : subcategoriesFor(category, [line.subcategory]);
     // A redraft that says nothing of the extras keeps the ones its line had. The mount itself always
     // takes at least a quarter hour.
     const extraMinutes =
@@ -962,6 +1069,7 @@ export function settleDraft(
       unresolved: unpriced.length ? clamp(`No price-list item for ${unpriced.join(', ')}`, 300) : null,
       confidence: Math.min(1, Math.max(0, line.confidence)),
       category,
+      subcategories,
       assumptions,
       notIncluded: [...new Set([...(!revising ? (source?.notIncluded ?? []) : []), ...line.not_included])],
       scopeSteps: [
@@ -1019,6 +1127,7 @@ export function settleDraft(
       insteadOf: target.lineKey,
       description: clamp(answer.description, 120),
       category,
+      subcategories: [],
       notIncluded: [],
       hours: minutes / 60,
       minutes,
@@ -1047,6 +1156,7 @@ export function settleDraft(
     );
   };
   for (const gap of output.no_catalogue_match) {
+    if (gapIsGas(gap, goneLines)) continue;
     const name = clamp(gap.material, 80);
     const line = lineOf(gap.line);
     if (!name || !line) continue;
@@ -1092,6 +1202,22 @@ export function settleDraft(
     const was = leftAlone.includes(line.lineKey) ? quoted.get(line.lineKey) : undefined;
     if (was && sameTimeAndParts(line, was)) line.unchanged = true;
   }
+  // The prompt makes a TV mount one line, so the mount and cable work the intake listed on its own are
+  // covered by it without a line of their own to fold: the mount takes the skills of all of that work,
+  // whichever of their keys it took.
+  for (const mount of lines.filter((line) => line.category === 'tv_mounting' && mountsTv(line.description)))
+    for (const [index, intake] of intakeLines.entries()) {
+      const key = intake.lineKey ?? `intake-${index + 1}`;
+      if (used.has(key) && key !== mount.lineKey) continue;
+      // The mount's own intake line adds nothing when it names no skill: that is no news of cable work.
+      if (key === mount.lineKey && !intake.subcategories?.length) continue;
+      const coveredCables = tvExtraLines([
+        { category: 'tv_mounting', description: mount.description },
+        { category: intake.category ?? '', description: intake.title },
+      ]).has(1);
+      if (coveredCables || intake.category === 'tv_mounting')
+        mountTakesSkills(mount, intake.subcategories ?? []);
+    }
   // Trade details are settled first: the question asked below quotes a line's words, which are not a
   // question about a trade detail.
   const draft = assumeTradeDetails({
@@ -1115,6 +1241,16 @@ export function settleDraft(
       field: null,
     });
   }
+  // The model's own words may promise the gas work whether it listed a line for it or only flagged it.
+  const gasOut = gasFree.length !== answered.lines.length || !!answered.gas_work || gasDescribed;
+  // What is priced, from the settled lines: either-or choices read as one piece of work with its other way.
+  const primary = draft.lines.filter((line) => !line.insteadOf);
+  const retained = primary
+    .map((line) => {
+      const other = draft.lines.find((option) => option.insteadOf === line.lineKey);
+      return other ? `${line.description} or ${other.description}` : line.description;
+    })
+    .join('; ');
   const off = new Set([...redone, ...(output.removed_lines ?? []).flatMap((ref) => agreedKey(ref) ?? [])]);
   return {
     ...draft,
@@ -1126,9 +1262,10 @@ export function settleDraft(
       other: otherAnswerLine(q.other_answer, index),
       unchanging: q.other_answer === null && q.choice !== true,
     })),
-    explanation: clamp(output.explanation, 600),
-    headline: clamp(output.headline ?? '', 60),
-    jobTopLine: clamp(output.job_top_line ?? '', 120),
+    // Words the model wrote with the gas work in mind are not the customer's to read once it is out.
+    explanation: gasOut ? clamp(`The work: ${retained}.`, 600) : clamp(output.explanation, 600),
+    headline: gasOut ? clamp(primary[0]?.description ?? '', 60) : clamp(output.headline ?? '', 60),
+    jobTopLine: gasOut ? clamp(retained, 120) : clamp(output.job_top_line ?? '', 120),
     removedItems,
     scopeConfident: output.scope_confident ?? null,
     scopeNote: clamp(output.scope_confidence_reason ?? '', 300),
@@ -1199,7 +1336,9 @@ export async function runQuoteAgent(
     // The catalogue the model reads is searched by the words of the job, not the list's first rows.
     const terms = searchTermsOf([
       JSON.stringify(input.brief),
-      ...(input.intakeLines ?? []).map((l) => `${l.title} ${l.detail ?? ''}`),
+      ...(input.intakeLines ?? [])
+        .filter((l) => !namesGasWork(l.title))
+        .map((l) => `${l.title} ${l.detail ?? ''}`),
       input.foundWork?.description ?? '',
     ]);
     const searched = terms.length
@@ -1229,7 +1368,7 @@ export async function runQuoteAgent(
           ? `${QUOTE_AGENT_SYSTEM}\n\n${knowledgeReference(input.knowledge)}`
           : QUOTE_AGENT_SYSTEM,
         user: correction ? `${user}\n\n${correction}` : user,
-        schema: input.foundWork ? foundWorkOutputSchema : quoteAgentOutputSchema,
+        schema: quoteAgentOutputSchema,
         // The cap holds the model's thinking as well as its answer: over the gateway, medium effort
         // gives Claude half of it to think in. An answer cut off at the cap is unreadable and drafts
         // nothing, and a re-price writes every job on the standing quote again.
@@ -1244,16 +1383,25 @@ export async function runQuoteAgent(
     // options. A line break in JSON is \n, which would join the n to the word after it.
     const raisesAsbestos = (answer: QuoteAgentOutput) =>
       !!input.foundWork && namesAsbestos(JSON.stringify(answer).replace(/\\[nrt]/g, ' '));
+    // Gas lines are taken out of the draft, so they neither answer a standing line nor cover a job.
+    const eligible = (output: QuoteAgentOutput) =>
+      output.lines.filter((line) => !namesGasWork(line.description));
     const unanswered = (output: QuoteAgentOutput) =>
-      (input.standingKeys ?? []).filter((key) => !output.lines.some((line) => line.line_key === key));
+      (input.standingKeys ?? []).filter((key) => !eligible(output).some((line) => line.line_key === key));
     // The handyman's clarification may rule work out, and the drafter is told to drop it then.
     const dropped = (output: QuoteAgentOutput) =>
-      prior?.clarification ? [] : droppedJobs(input.intakeLines ?? [], output.lines, input.standingKeys);
+      prior?.clarification ? [] : droppedJobs(input.intakeLines ?? [], eligible(output), input.standingKeys);
     let res = await ask();
     // The parts it could not match are searched by their own names, once; items it has not seen
     // are worth one more ask before a part is left as an allowance.
     const gaps = searchTermsOf(
-      (res.output?.no_catalogue_match ?? []).filter((g) => !g.customer_supplies).map((g) => g.material),
+      (res.output?.no_catalogue_match ?? [])
+        .filter(
+          (g) =>
+            !g.customer_supplies &&
+            !gapIsGas(g, gasLineNames(res.output?.lines ?? [], input.intakeLines ?? [])),
+        )
+        .map((g) => g.material),
     );
     // An answer that raises asbestos is never priced: a second one could leave it out.
     if (res.output && gaps.length && !raisesAsbestos(res.output)) {
@@ -1343,14 +1491,23 @@ export async function runQuoteAgent(
     const asbestos = raisesAsbestos(res.output);
     // Found work may draft no line: it only takes agreed work off, or nothing can be priced until
     // he answers. Once he has, there is no second asking.
+    // Gas lines are taken out when the draft is settled, so an answer of only gas work has none left.
+    const goneLines = gasLineNames(res.output.lines, input.intakeLines ?? []);
+    const gasLines = res.output.lines.filter((line) => namesGasWork(line.description)).length;
+    const gasWork = !!res.output.gas_work || gasLines > 0 || intakeNamesGas(input.intakeLines ?? []);
     const mayDraftNothing =
       input.foundWork &&
-      (res.output.gas_work ||
+      (gasWork ||
         asbestos ||
         res.output.removed_lines?.length ||
         (!input.foundWork.replies && res.output.open_questions.some((q) => q.impact === 'high')));
-    if (!res.output.lines.length && !mayDraftNothing)
-      return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };
+    if (res.output.lines.length === gasLines && !mayDraftNothing)
+      return {
+        draft: null,
+        toolCalls,
+        record: res.record,
+        error: gasWork ? 'the draft is gas work only, which is not priced' : 'the draft has no lines',
+      };
     // A branded part the model allows for is priced from the web, not from its guess: the found price
     // replaces the estimate in the answer itself, so no later step can cost the part at another figure.
     const found = new Map<string, FoundPrice>();
@@ -1359,6 +1516,7 @@ export async function runQuoteAgent(
       for (const gap of res.output.no_catalogue_match) {
         const name = clamp(gap.material, 80);
         if (!name || gap.customer_supplies || priced.size >= PRICE_SEARCHES_PER_DRAFT) continue;
+        if (gapIsGas(gap, goneLines)) continue;
         if (priced.has(name.toLowerCase()) || !priceQueryFor(name)) continue;
         priced.add(name.toLowerCase());
         const price = await findProductPrice(client, name, MAX_ALLOWANCE_UNIT_PENCE);
@@ -1375,6 +1533,7 @@ export async function runQuoteAgent(
       input.intakeLines,
       input.foundWork?.agreed,
       input.standingKeys,
+      input.withdrawnKeys,
     );
     // Ben reads where each figure came from; the customer's page never carries a line of it.
     for (const [name, price] of found)

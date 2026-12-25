@@ -2,7 +2,7 @@
  * Who can take work. Whoever would promise a customer a handyman asks this first, and a job with
  * nobody eligible goes to Ben (the fix asked for on 30 Nov 2026). Invented handymen only.
  */
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type JobCategory } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -114,5 +114,17 @@ describe('eligibleForJob', () => {
 
   it('keeps him, at no distance, for a job whose address is not placed yet', async () => {
     expect(await eligible({ skills: ['plumbing'], location: null })).toEqual([['Last Day', null]]);
+  });
+
+  it('offers a quoted job in a trade added later to a handyman holding the old Other tick, as to one who ticked it', async () => {
+    await handyman('Old Other', { approved: true, insuredUntil: '2026-06-16' }, ['other']);
+    await handyman('Ticked Windows', { approved: true, insuredUntil: '2026-06-16' }, ['windows']);
+    const names = async (priced: JobCategory, skills: string[] = []) =>
+      ((await eligible({ skills, priced, location: null })) as [string, null][]).map(([name]) => name).sort();
+    expect(await names('windows')).toEqual(['Old Other', 'Ticked Windows']);
+    // The old tick covers only the added trades, never an older one.
+    expect(await names('plumbing_minor')).toEqual(['Last Day']);
+    // A trade a task names is held only by its own tick.
+    expect(await names('windows', ['windows'])).toEqual(['Ticked Windows']);
   });
 });

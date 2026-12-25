@@ -78,6 +78,7 @@ type RunDraft = NonNullable<QuoteAgentRun['draft']>;
 /** What the draft leaves for Ben to look at before he sends it. */
 function notesOf(draft: RunDraft, lines: ReturnType<typeof agentDraftLines>): ManualQuoteDraft['notes'] {
   return [
+    ...(draft.gasWork ? [{ lineKey: null, text: 'Handy does not price gas work. Check these jobs.' }] : []),
     ...lines.flatMap((line) =>
       [
         line.unresolved ? `${line.unresolved}. Add it as a part if it is needed.` : null,
@@ -203,7 +204,6 @@ export async function fillQuoteJobsForOperator(
     deps,
     now,
   );
-  const notes: ManualQuoteDraft['notes'] = [];
   if (draft.asbestos || namesAsbestos(input.words))
     return {
       jobs: [],
@@ -211,7 +211,6 @@ export async function fillQuoteJobsForOperator(
       words: null,
       notes: [{ lineKey: null, text: 'This names asbestos, which Handy does not quote.' }],
     };
-  if (draft.gasWork) notes.push({ lineKey: null, text: 'Handy does not price gas work. Check these jobs.' });
   // The card's keys are its own: the agent's names would collide with the jobs already listed.
   const keys = new Map(draft.lines.map((line) => [line.lineKey, randomUUID()]));
   const lines = agentDraftLines(draft.lines, []).map(({ insteadOf, ...line }) => ({
@@ -224,7 +223,7 @@ export async function fillQuoteJobsForOperator(
   return {
     ...written,
     words: lines.length ? wordsOf(draft) : null,
-    notes: [...notes, ...notesOf(draft, lines)],
+    notes: notesOf(draft, lines),
   };
 }
 

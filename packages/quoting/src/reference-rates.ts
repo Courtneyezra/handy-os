@@ -107,6 +107,28 @@ export const CATEGORY_RATES: Readonly<Record<JobCategory, CategoryRate>> = {
     high: 6500,
     source: 'kitchen fitter, several trades',
   },
+  windows: { hourly: 3500, min: 5000, low: 3000, high: 4500, source: 'general handyman average, as other' },
+  appliances: {
+    hourly: 3500,
+    min: 5000,
+    low: 3000,
+    high: 4500,
+    source: 'general handyman average, as other',
+  },
+  paving_decking: {
+    hourly: 3500,
+    min: 5000,
+    low: 3000,
+    high: 4500,
+    source: 'general handyman average, as other',
+  },
+  garden_buildings: {
+    hourly: 3500,
+    min: 5000,
+    low: 3000,
+    high: 4500,
+    source: 'general handyman average, as other',
+  },
   other: { hourly: 3500, min: 5000, low: 3000, high: 4500, source: 'general handyman average' },
 };
 

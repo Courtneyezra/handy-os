@@ -6,7 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadCallSettings, senderIdentityFor } from '@handy-os/comms';
 import { loadPrivacyNotice, loadRetentionPolicy } from '@handy-os/compliance';
-import { partyActor } from '@handy-os/contracts';
+import { HANDYMAN_SKILLS, partyActor } from '@handy-os/contracts';
+import { FakeModelClient, FaultModelClient, type ModelClient } from '@handy-os/agents';
 import { appendEvent, readSettingHistory, schema, withBusiness } from '@handy-os/db';
 import { ensureBusiness } from '@handy-os/db/production';
 import {
@@ -17,7 +18,7 @@ import {
 } from '@handy-os/db/testing';
 import { can, loadPrincipal, resolveLogin } from '@handy-os/identity';
 import { loadIssuer, loadVatAccounting, renderDocument } from '@handy-os/money';
-import { loadCostAssumptions } from '@handy-os/quoting';
+import { loadCostAssumptions, recordImportedQuote } from '@handy-os/quoting';
 import {
   EXIT_UNRESOLVED,
   OPERATOR_ACTOR,
@@ -29,7 +30,7 @@ import {
 import { OPERATOR_SETTINGS } from './operator-settings';
 import { ensureProductionSenders } from './production-senders';
 import { memoryObjectStore } from '@handy-os/money';
-import { postJobToFeed } from '@handy-os/orchestration';
+import { postJobToFeed, setContractorProfile } from '@handy-os/orchestration';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 
 const SID = (digit: string) => `HX${digit.repeat(32)}`;
@@ -922,6 +923,337 @@ describe('feed-tidy', () => {
     const quotedSeed = await t.admin('select 1 from quotes where job_id = $1', [seeded.first.jobId]);
     expect(await status(emptyPost)).toBe(quotedSeed.length ? 'live' : 'taken_down');
     expect(await status(good!.id)).toBe('live');
+  });
+});
+
+// The moved-over lines are filed Other; the command files them by their words and moves no pound.
+describe('lines-refile', () => {
+  it('files moved-over lines by their words, leaves gas and prices alone, and does nothing the second time', async () => {
+    const seededConfig = { ...config, businessId: seeded.first.businessId };
+    const args = ['lines-refile', '--business', seeded.first.businessId, '--decisions', 'decisions.json'];
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Refile Example');
+    const olderTrades = HANDYMAN_SKILLS.filter(
+      (skill) =>
+        skill !== 'other' && !['windows', 'appliances', 'paving_decking', 'garden_buildings'].includes(skill),
+    );
+    const files = new Map<string, string>();
+    // The old app's quote: one line each, all filed Other, as the move-over wrote them.
+    const quoted = await withBusiness(t.db, seeded.first, async (scope) => {
+      await setContractorProfile(scope, {
+        partyId: handyman,
+        skills: olderTrades,
+        radiusMiles: 10,
+        by: OPERATOR_ACTOR,
+      });
+      const objectiveId = randomUUID();
+      await scope.tx.insert(schema.objectives).values({
+        id: objectiveId,
+        businessId: scope.businessId,
+        title: 'Moved-over quote',
+        requestedByPartyId: seeded.first.parties.customer,
+      });
+      await appendEvent(scope, {
+        type: 'objective.created',
+        actor: OPERATOR_ACTOR,
+        subjectId: objectiveId,
+        payload: {},
+        idempotencyKey: `test:objective:${objectiveId}`,
+      });
+      const jobId = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id: jobId,
+        businessId: scope.businessId,
+        objectiveId,
+        customerPartyId: seeded.first.parties.customer,
+        stage: 'scoping',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: OPERATOR_ACTOR,
+        subjectId: jobId,
+        payload: { objectiveId, stage: 'scoping' },
+        idempotencyKey: `test:job:${jobId}`,
+        jobId,
+      });
+      const line = (description: string, labourPence: number) => ({
+        description,
+        category: 'other' as const,
+        minutes: 60,
+        labourPence,
+        materialsPence: 500,
+      });
+      return recordImportedQuote(scope, {
+        jobId,
+        sourceKey: `test:refile:${jobId}`,
+        standing: 'approved',
+        approvedByPartyId: seeded.first.parties.contractor,
+        agreedLabourSharePercent: 60,
+        lines: [
+          line('Replace the kitchen tap', 7000),
+          line('Put up three shelves', 9000),
+          line('Repair the boiler and issue a Gas Safe certificate', 12000),
+        ],
+        depositPence: 0,
+        by: OPERATOR_ACTOR,
+      });
+    });
+    const lines = await t.admin<{ id: string; description: string }>(
+      'select id, description from quote_lines where quote_version_id = $1 order by position',
+      [quoted.versionId],
+    );
+    expect(lines).toHaveLength(3);
+    const money = () =>
+      t.admin(
+        'select id, labour_pence, materials_pence, adjustment_pence, minutes from quote_lines where quote_version_id = $1 order by position',
+        [quoted.versionId],
+      );
+    const moneyBefore = await money();
+    let model = (user: string) =>
+      /tap/i.test(user)
+        ? { gas: false, category: 'plumbing_minor', subcategories: ['taps', 'light_fittings'] }
+        : /shelf|shelves/i.test(user)
+          ? { gas: false, category: 'shelving', subcategories: ['shelves'] }
+          : { gas: true, category: null, subcategories: [] };
+    const client = new FakeModelClient({ specialist: ({ user }) => model(user) });
+    const run = async (extra: string[] = []) => {
+      const out: string[] = [];
+      const code = await runOperator(
+        t.db,
+        seededConfig,
+        parseOperatorArgs([...args, ...extra]),
+        (line) => out.push(line),
+        {
+          client,
+          readFile: async (path) => {
+            const held = files.get(path);
+            if (held === undefined) throw new Error('ENOENT');
+            return held;
+          },
+          writeFile: async (path, text) => void files.set(path, text),
+        },
+      );
+      return { code, text: out.join('\n') };
+    };
+    const filed = () =>
+      t.admin<{ category: string; subcategories: string[] }>(
+        'select category, subcategories from quote_lines where quote_version_id = $1 order by position',
+        [quoted.versionId],
+      );
+
+    const preview = await run();
+    expect(preview.text).toMatch(/Nothing was changed/);
+    expect((await filed()).every((line) => line.category === 'other')).toBe(true);
+
+    // The confirmed run applies what the preview decided, even where the model would now answer otherwise.
+    model = () => ({ gas: false, category: 'carpentry', subcategories: ['skirting_trims'] });
+    const confirmed = await run(['--confirm']);
+    expect(confirmed.code).toBe(0);
+    const after = await filed();
+    expect(
+      after.some(
+        (line) => line.category === 'plumbing_minor' && line.subcategories.join() === 'taps,light_fittings',
+      ),
+    ).toBe(true);
+    expect(
+      after.some((line) => line.category === 'shelving' && line.subcategories.join() === 'shelves'),
+    ).toBe(true);
+    expect(await money()).toEqual(moneyBefore);
+    const events = await t.admin<{ n: number }>(
+      `select count(*)::int as n from events where type = 'quote.line_refiled' and subject_id = any($1)`,
+      [lines.map((line) => line.id)],
+    );
+    expect(events[0]!.n).toBe(2);
+    expect(after.filter((line) => line.category === 'other')).toHaveLength(1);
+    // The gas line is named by its id alone, and the customer's words are in neither the output nor the file.
+    expect(confirmed.text).toMatch(/leaves 1 gas lines as they are:\n\s+[0-9a-f-]{36}\n/);
+    expect(confirmed.text).not.toMatch(/boiler/i);
+    expect([...files.values()].join()).not.toMatch(/boiler|kitchen tap|three shelves/i);
+    // No handyman's trades were rewritten: his old ticks stand until he answers for each new trade.
+    const [profile] = await t.admin<{ skills: string[] }>(
+      'select skills from contractor_profiles where party_id = $1',
+      [handyman],
+    );
+    expect(profile!.skills.slice().sort()).toEqual(olderTrades.slice().sort());
+
+    // The gas line stays unprocessed, and the two filed lines are never read again.
+    model = () => ({ gas: false, category: 'carpentry', subcategories: ['skirting_trims'] });
+    files.clear();
+    const second = await run();
+    expect(second.text).toMatch(/1 moved-over lines are read/);
+    // The desk's own gas check holds the boiler line out though the model now says it is not gas.
+    expect(second.text).toMatch(/re-files 0 lines/);
+    expect(second.text).toMatch(/leaves 1 gas lines/);
+    expect(await filed()).toEqual(after);
+  });
+
+  it('keeps a gas line out even when the model says it is not gas, and fails when the model cannot answer', async () => {
+    const seededConfig = { ...config, businessId: seeded.first.businessId };
+    const movedOver = (description: string, title: string) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const objectiveId = randomUUID();
+        await scope.tx.insert(schema.objectives).values({
+          id: objectiveId,
+          businessId: scope.businessId,
+          title: title,
+          requestedByPartyId: seeded.first.parties.customer,
+        });
+        await appendEvent(scope, {
+          type: 'objective.created',
+          actor: OPERATOR_ACTOR,
+          subjectId: objectiveId,
+          payload: {},
+          idempotencyKey: `test:objective:${objectiveId}`,
+        });
+        const jobId = randomUUID();
+        await scope.tx.insert(schema.jobs).values({
+          id: jobId,
+          businessId: scope.businessId,
+          objectiveId,
+          customerPartyId: seeded.first.parties.customer,
+          stage: 'scoping',
+        });
+        await appendEvent(scope, {
+          type: 'job.created',
+          actor: OPERATOR_ACTOR,
+          subjectId: jobId,
+          payload: { objectiveId, stage: 'scoping' },
+          idempotencyKey: `test:job:${jobId}`,
+          jobId,
+        });
+        return recordImportedQuote(scope, {
+          jobId,
+          sourceKey: `test:refile-gas:${jobId}`,
+          standing: 'approved',
+          approvedByPartyId: seeded.first.parties.contractor,
+          agreedLabourSharePercent: 60,
+          lines: [
+            {
+              description,
+              category: 'other',
+              minutes: 60,
+              labourPence: 9000,
+              materialsPence: 0,
+            },
+          ],
+          depositPence: 0,
+          by: OPERATOR_ACTOR,
+        });
+      });
+    const quoted = await movedOver('Service the gas boiler and its radiators', 'Moved-over gas quote');
+    const files = new Map<string, string>();
+    const run = async (client: ModelClient, extra: string[]) => {
+      const out: string[] = [];
+      const code = await runOperator(
+        t.db,
+        seededConfig,
+        parseOperatorArgs([
+          'lines-refile',
+          '--business',
+          seeded.first.businessId,
+          '--decisions',
+          'd.json',
+          ...extra,
+        ]),
+        (line) => out.push(line),
+        {
+          client,
+          readFile: async (path) => {
+            const held = files.get(path);
+            if (held === undefined) throw new Error('ENOENT');
+            return held;
+          },
+          writeFile: async (path, text) => void files.set(path, text),
+        },
+      );
+      return { code, text: out.join('\n') };
+    };
+    const wrong = await run(
+      new FakeModelClient({
+        specialist: () => ({ gas: false, category: 'plumbing_minor', subcategories: ['radiators_valves'] }),
+      }),
+      ['--limit', '50'],
+    );
+    expect(wrong.text).toMatch(/leaves \d+ gas lines/);
+    expect(wrong.text).not.toMatch(/boiler/i);
+    await run(
+      new FakeModelClient({
+        specialist: () => ({ gas: false, category: 'plumbing_minor', subcategories: [] }),
+      }),
+      ['--confirm'],
+    );
+    expect(
+      await t.admin('select category from quote_lines where quote_version_id = $1', [quoted.versionId]),
+    ).toEqual([{ category: 'other' }]);
+
+    // A reviewed file that calls the gas line not gas still cannot move it: the stored words are checked.
+    const [gasRow] = await t.admin<{ id: string }>('select id from quote_lines where quote_version_id = $1', [
+      quoted.versionId,
+    ]);
+    files.set(
+      'd.json',
+      JSON.stringify({
+        lines: [
+          {
+            lineId: gasRow!.id,
+            gas: false,
+            category: 'plumbing_minor',
+            subcategories: ['radiators_valves'],
+            failure: null,
+          },
+        ],
+      }),
+    );
+    const forged = await run(new FakeModelClient({}), ['--confirm']);
+    expect(forged.text).toMatch(new RegExp(`leaves 1 gas lines as they are:\\n\\s+${gasRow!.id}`));
+    expect(
+      await t.admin('select category from quote_lines where quote_version_id = $1', [quoted.versionId]),
+    ).toEqual([{ category: 'other' }]);
+    // A file that names a line twice is refused before anything is written.
+    const twice = { lineId: gasRow!.id, gas: false, category: 'other', subcategories: [], failure: null };
+    files.set('d.json', JSON.stringify({ lines: [twice, twice] }));
+    await expect(run(new FakeModelClient({}), ['--confirm'])).rejects.toThrow(/names a line twice/);
+    // A preview never writes over a file that is there.
+    await expect(run(new FakeModelClient({}), [])).rejects.toThrow(/already exists/);
+
+    // A preview limited to the first line says how many it left unread, and does not claim nothing is left to do.
+    // Two lines are waiting, and the first read is a gas line, so the preview has a line it did not examine.
+    await movedOver('Hang a mirror in the hall', 'Moved-over mirror quote');
+    const allGas = new FakeModelClient({
+      specialist: () => ({ gas: true, category: null, subcategories: [] }),
+    });
+    files.clear();
+    const everyLine = await run(allGas, ['--limit', '100000']);
+    const waiting = Number(/leaves (\d+) gas lines/.exec(everyLine.text)![1]);
+    expect(waiting).toBeGreaterThanOrEqual(2);
+    files.clear();
+    const limited = await run(allGas, ['--limit', '1']);
+    expect(limited.text).toContain(`${waiting - 1} more lines were not read because of --limit`);
+    expect(limited.text).not.toMatch(/^Nothing to change\.$/m);
+
+    files.clear();
+    const down = await run(new FaultModelClient(new FakeModelClient({}), () => 'provider'), []);
+    expect(down.code).toBe(1);
+    expect(down.text).toMatch(/could not read \d+ lines/);
+    expect(down.text).not.toMatch(/Done|Nothing was changed/);
+  });
+});
+
+describe('lines-refile arguments', () => {
+  const parse = (...more: string[]) =>
+    parseOperatorArgs([
+      'lines-refile',
+      '--business',
+      seeded.first.businessId,
+      '--decisions',
+      'd.json',
+      ...more,
+    ]);
+
+  it('takes a whole number of lines for the preview, and refuses any other count or one on a confirmed run', () => {
+    expect(parse('--limit', '25')).toMatchObject({ limit: 25 });
+    for (const bad of ['0', '-3', '2.5', 'Infinity', 'many', '1e9'])
+      expect(() => parse('--limit', bad)).toThrow(/whole number/);
+    expect(() => parse('--limit', '5', '--confirm')).toThrow(/applies to the preview/);
   });
 });
 
