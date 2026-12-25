@@ -54,6 +54,9 @@ const refusal = (promise: Promise<unknown>) =>
     (error: unknown) => (error instanceof KnowledgeBaseRefusedError ? error.code : String(error)),
   );
 
+const NEW_YEAR_ENTRY =
+  "Yes, we've got an offer on at the moment. New Year fix list: Book a job over £100 and pick one small job on us, done on the same visit. Start the year with the draughts, drips and damp sorted. It runs until 11:59 pm on Sunday 31 January, and it's one small job of up to 45 minutes from our small-jobs list, once per booking, on a booking of £100 or more.";
+
 describe('the knowledge base store', () => {
   it('keeps a draft from the agents until it is approved, then hands them its words', async () => {
     const entry = await inFirst((scope) =>
@@ -524,6 +527,16 @@ describe('the knowledge base store', () => {
       (await inSecond((scope) => knowledgeTokenValues(scope, new Date('2026-12-21T10:00:00Z'))))
         .current_offer,
     ).toBeNull();
+    // HAO-1707: the same approved entry says the New Year offer from 28 December, from the default calendar.
+    const january = (
+      await inSecond((scope) => approvedKnowledge(scope, new Date('2027-01-10T10:00:00Z')))
+    ).find((e) => e.key === 'current_offer_on');
+    expect(january?.words).toBe(NEW_YEAR_ENTRY);
+    expect(
+      (await inSecond((scope) => approvedKnowledge(scope, new Date('2027-02-01T00:00:00Z')))).map(
+        (e) => e.key,
+      ),
+    ).not.toContain('current_offer_on');
   });
 
   it('fills an entry’s tokens from the current values, and keeps it from the agents while one has none', async () => {

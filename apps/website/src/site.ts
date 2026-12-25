@@ -16,7 +16,8 @@ import { renderNotFound } from './pages/not-found';
 import { renderPrivacy } from './pages/privacy';
 import { renderTreeSurgeon } from './pages/tree-surgeon';
 import { TREE_PATH } from './content/tree-work';
-import { siteRoutes, VARIANTS_FOLDER } from './routes';
+import { NO_OFFER_FOLDER, siteRoutes, VARIANTS_FOLDER } from './routes';
+import { offerAtBuild } from './content/offer-at-build';
 import type { WebsitePageTest } from '@handy-os/contracts';
 import { content } from './seo/content';
 import { renderLlmsFullTxt, renderLlmsTxt } from './seo/llms';
@@ -41,8 +42,24 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
     files.set(`${VARIANTS_FOLDER}/price-first/${path === '' ? 'index.html' : `${path}/index.html`}`, html);
   };
 
-  page('', await renderHome());
-  variant('home', '', await renderHome('price-first'));
+  // A page built while an offer is live is also written with no offer, which the web service sends once
+  // the offer's advertised close has passed, so a page built during an offer never shows it after.
+  const builtOffer = offerAtBuild();
+  const noOfferPages: string[] = [];
+  const noOffer = (version: 'standard' | 'price-first', path: string, html: string): void => {
+    if (version === 'standard') noOfferPages.push(`/${path}`);
+    files.set(
+      `${VARIANTS_FOLDER}/${NO_OFFER_FOLDER}/${version}/${path === '' ? 'index.html' : `${path}/index.html`}`,
+      html,
+    );
+  };
+
+  page('', await renderHome(undefined, builtOffer));
+  variant('home', '', await renderHome('price-first', builtOffer));
+  if (builtOffer) {
+    noOffer('standard', '', await renderHome(undefined, null));
+    noOffer('price-first', '', await renderHome('price-first', null));
+  }
   page('privacy', renderPrivacy());
   for (const landing of [businesses, cleaning, seasonalGuide]) page(landing.path, renderLanding(landing));
   // The offer page is at its own address for referrals, and the old address serves the same page.
@@ -84,10 +101,14 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
   page(TREE_PATH, tree.landing);
   for (const [slug, html] of tree.towns) page(`${TREE_PATH}/${slug}`, html);
 
-  const landings = await renderCityLandings();
-  for (const { path, html, priceFirst } of landings.pages) {
+  const landings = await renderCityLandings(builtOffer);
+  for (const { path, html, priceFirst, noOffer: noOffer_ } of landings.pages) {
     page(path, html);
     variant('city', path, priceFirst);
+    if (noOffer_) {
+      noOffer('standard', path, noOffer_.html);
+      noOffer('price-first', path, noOffer_.priceFirst);
+    }
   }
   for (const [path, body] of landings.files) files.set(path, body);
 
@@ -118,6 +139,16 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
   files.set('llms-full.txt', renderLlmsFullTxt(PUBLISHED_TRADES));
   files.set('logo.svg', LOGO_SVG);
   files.set('404.html', renderNotFound());
-  files.set('_routes.json', JSON.stringify(siteRoutes(tested), null, 2));
+  files.set(
+    '_routes.json',
+    JSON.stringify(
+      siteRoutes(
+        tested,
+        builtOffer ? { endsAt: builtOffer.endsAt, folder: NO_OFFER_FOLDER, pages: noOfferPages } : undefined,
+      ),
+      null,
+      2,
+    ),
+  );
   return files;
 }

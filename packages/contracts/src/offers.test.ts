@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHRISTMAS_OFFER,
   DEFAULT_OFFERS,
+  NEW_YEAR_OFFER,
   liveOffer,
   offerCloseDay,
   offerDeskWords,
@@ -124,6 +125,7 @@ describe('the public read', () => {
     expect(Object.keys(view.offer!).sort()).toEqual(
       [
         'end',
+        'excludeQuotedCategories',
         'key',
         'maxMinutes',
         'minQuotePence',
@@ -145,5 +147,37 @@ describe('the desk words follow the offer’s own closing time (HAO-723)', () =>
     expect(offerDeskWords(CHRISTMAS_OFFER)).toContain('until 11:59 pm on Sunday 20 December');
     const earlier = { ...CHRISTMAS_OFFER, end: '2026-12-20T17:30:00.000Z' };
     expect(offerDeskWords(earlier)).toContain('until 5:30 pm on Sunday 20 December');
+  });
+});
+
+describe('the New Year offer a business holds until it sets its own', () => {
+  it.each([
+    ['the Christmas offer has ended', '2026-12-21T00:00:00Z', null],
+    ['no offer between the two', '2026-12-27T23:59:59Z', null],
+    ['the first moment, Monday 28 December, 00:00 UK time', '2026-12-28T00:00:00Z', 'new-year-2027'],
+    ['the evening of the closing day', '2027-01-31T23:58:00Z', 'new-year-2027'],
+    ['after 11:59 pm on 31 January', '2027-02-01T00:00:00Z', null],
+  ])('%s: %s', (_when, moment, key) => {
+    expect(liveOffer(DEFAULT_OFFERS, at(moment))?.key ?? null).toBe(key);
+  });
+
+  it('says its close and its gift to the desk, with no snow', () => {
+    expect(NEW_YEAR_OFFER.snow).toBe(false);
+    expect(offerCloseDay(NEW_YEAR_OFFER)).toBe('Sunday 31 January');
+    expect(offerDeskWords(NEW_YEAR_OFFER)).toContain('until 11:59 pm on Sunday 31 January');
+    expect(offerDeskWords(NEW_YEAR_OFFER)).toContain('£100');
+    expect(offerDeskWords(NEW_YEAR_OFFER)).toContain('45 minutes');
+  });
+
+  it('keeps the Christmas offer’s quotes honoured to its own close, not the New Year’s', () => {
+    expect(offerHonoursQuote(CHRISTMAS_OFFER, at('2026-12-19T09:00:00Z'), at('2026-12-28T09:00:00Z'))).toBe(
+      false,
+    );
+  });
+});
+
+describe('the setting holding both default offers', () => {
+  it('is a valid setting: the two offers do not overlap', () => {
+    expect(OffersSetting.safeParse(DEFAULT_OFFERS).success).toBe(true);
   });
 });

@@ -176,7 +176,7 @@ export function LeadForm() {
           </p>
           {currentOffer && (
             <p className="mt-3 text-sm font-semibold text-amber-300">
-              ❄ The {currentOffer.name} goes with this request
+              {currentOffer.snow ? '❄ ' : ''}The {currentOffer.name} goes with this request
             </p>
           )}
         </div>

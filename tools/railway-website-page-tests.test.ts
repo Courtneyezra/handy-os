@@ -76,9 +76,12 @@ const asBrowser = (cookie = ''): Record<string, string> => ({
   ...(cookie ? { cookie } : {}),
 });
 
+// A day with no offer live, so the pages asserted here are the standard ones.
+const NO_OFFER_DAY = new Date('2027-02-15T10:00:00Z');
+
 beforeAll(async () => {
   useSiteConfig(CONFIG);
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-05T10:00:00Z') });
+  vi.useFakeTimers({ toFake: ['Date'], now: NO_OFFER_DAY });
   try {
     files = await buildSite();
   } finally {

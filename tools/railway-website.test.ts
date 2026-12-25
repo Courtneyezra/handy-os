@@ -57,11 +57,14 @@ function get(host: string, path: string, method = 'GET'): Promise<Reply> {
 
 const site = (path: string, method?: string): Promise<Reply> => get(CONFIG.host, path, method);
 
+// A day with no offer live, so the pages asserted here are the standard ones.
+const NO_OFFER_DAY = new Date('2027-02-15T10:00:00Z');
+
 beforeAll(async () => {
   useSiteConfig(CONFIG);
   // Built after the Christmas offer closes, so these pages are the ones the site serves with no offer on;
   // the offer's own pages are covered in apps/website/src/site.test.ts.
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-05T10:00:00Z') });
+  vi.useFakeTimers({ toFake: ['Date'], now: NO_OFFER_DAY });
   try {
     files = await buildSite();
   } finally {

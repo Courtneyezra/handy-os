@@ -235,6 +235,8 @@ export function startWeb({
       api,
       // A build from before page tests has none.
       pageTests = { read: '', variants: '_v', pages: {} },
+      // A build that wrote no offer into its pages has none.
+      offerClose,
     } = await routes();
     if (api.some((prefix) => pathname.startsWith(prefix))) {
       const proxy = forward(res, new URL(pathname + search, upstream), {
@@ -278,6 +280,13 @@ export function startWeb({
     const test = pageTests.pages[bare];
     let placed = null;
     if (test) placed = await versionFor(req, test, pageTests);
+    // A page built with an offer is sent in its no-offer version once the offer's advertised close has
+    // passed, so it never shows the offer after the close, with or without a new deploy. The page is
+    // named by its folder, so `/nottingham/index.html` is the same page as `/nottingham`. It is read from
+    // the resolved file path, so an encoded or repeated-slash address is the page it serves.
+    const offerPage = wanted.slice(base.length).replace(/\/index\.html$/, '') || '/';
+    const carriesOffer = offerClose !== undefined && offerClose.pages.includes(offerPage);
+    const closed = carriesOffer && Date.now() >= Date.parse(offerClose.endsAt);
     // A page is a folder's index.html; `_routes.json` is the service's own and is never served.
     for (const candidate of [wanted, wanted + '/index.html']) {
       if (
@@ -286,6 +295,23 @@ export function startWeb({
         candidate.startsWith(variants + '/')
       )
         continue;
+      if (closed && candidate.endsWith('/index.html')) {
+        // Never falls back to the page as built: that is the one that carries the ended offer.
+        const version = placed?.version === 'price-first' ? 'price-first' : 'standard';
+        const noOffer = `${variants}/${offerClose.folder}/${version}${offerPage === '/' ? '' : offerPage}/index.html`;
+        try {
+          entry =
+            placed && version === 'standard'
+              ? await loadTagged(noOffer, `${test}-standard`)
+              : await load(noOffer);
+        } catch {
+          res.writeHead(503, { 'cache-control': 'no-store' });
+          res.end();
+          return;
+        }
+        file = candidate;
+        break;
+      }
       if (placed && candidate.endsWith('/index.html')) {
         try {
           const token = `${test}-${placed.version}`;
@@ -318,7 +344,12 @@ export function startWeb({
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
       'content-length': body.length,
       // A page that differs by visitor is never kept for the next one.
-      'cache-control': placed ? 'private, no-store' : status === 200 ? 'public, max-age=300' : 'no-cache',
+      // A page that carries an offer is never kept past the offer's close, by a browser or a shared cache.
+      'cache-control': placed
+        ? 'private, no-store'
+        : status === 200
+          ? `public, max-age=${carriesOffer && !closed ? Math.max(0, Math.min(300, Math.floor((Date.parse(offerClose.endsAt) - Date.now()) / 1000))) : 300}`
+          : 'no-cache',
       ...(entry.gzipped ? { vary: placed ? 'accept-encoding, cookie' : 'accept-encoding' } : {}),
       ...(placed?.cookie ? { 'set-cookie': placed.cookie } : {}),
       ...(zipped ? { 'content-encoding': 'gzip' } : {}),

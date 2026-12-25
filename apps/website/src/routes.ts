@@ -23,6 +23,12 @@ export interface SiteRoutes {
    * served by its own address).
    */
   pageTests: { read: string; variants: string; pages: Record<string, WebsitePageTest> };
+  /**
+   * Present only when the build wrote an offer into its pages: the offer's advertised close, the pages
+   * that carry it and the folder (under `pageTests.variants`) holding each page again with no offer, as
+   * `<folder>/standard/…` and `<folder>/price-first/…`. The service sends those once the close has passed.
+   */
+  offerClose?: { endsAt: string; folder: string; pages: string[] };
 }
 
 export const PASSTHROUGH = [
@@ -59,7 +65,13 @@ export const PASSTHROUGH = [
 /** The folder of the built versions: the service picks a file from it, no visitor asks for it by address. */
 export const VARIANTS_FOLDER = '_v';
 
-export function siteRoutes(testedPages: Record<string, WebsitePageTest> = {}): SiteRoutes {
+/** The folder, under {@link VARIANTS_FOLDER}, of the pages written again without the offer they were built with. */
+export const NO_OFFER_FOLDER = 'no-offer';
+
+export function siteRoutes(
+  testedPages: Record<string, WebsitePageTest> = {},
+  offerClose?: SiteRoutes['offerClose'],
+): SiteRoutes {
   const env = process.env.WEBSITE_LEGACY_ORIGIN?.trim();
   return {
     legacyOrigin: (env || `https://www.${site().host}`).replace(/\/+$/, ''),
@@ -83,5 +95,6 @@ export function siteRoutes(testedPages: Record<string, WebsitePageTest> = {}): S
       variants: VARIANTS_FOLDER,
       pages: testedPages,
     },
+    ...(offerClose ? { offerClose } : {}),
   };
 }

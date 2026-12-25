@@ -11,7 +11,6 @@ import { localBusinessLd, serviceLd } from '../seo/render';
 import { PUBLISHED_TRADES } from '../seo/rollout';
 import { audiencePages, cityPageTitle, launchedCityPages } from '../seo/site-pages';
 import { formsScript } from '../forms';
-import { offerAtBuild } from '../content/offer-at-build';
 import { type LiveOffer, offerPath } from '../landing/offer';
 import { landingBundle } from './city-landing';
 import { showcaseSlot } from './showcase';
@@ -27,9 +26,12 @@ function offerStrip(built: LiveOffer | null): string {
   return `<p class="offer-strip" id="offer-strip" data-path="${escapeHtml(offerPath(site().businessId))}"${data}${built ? '' : ' hidden'} style="margin:0 0 20px"><a href="#quote" style="display:inline-block;background:#f5a623;color:#1b2a4a;font-weight:700;border-radius:999px;padding:8px 16px;text-decoration:none">${text}</a></p>`;
 }
 
-export async function renderHome(version?: WebsitePageVersion): Promise<string> {
+/** `built` is the build's one offer snapshot: `null` writes the page with none, as the service sends it after the close. */
+export async function renderHome(
+  version: WebsitePageVersion | undefined,
+  built: LiveOffer | null,
+): Promise<string> {
   const { scriptPaths } = await landingBundle();
-  const built = offerAtBuild();
   const wa = whatsappUrl();
   const tel = `tel:${BRAND_FACTS.phoneE164}`;
   const priceFirst = version === 'price-first';

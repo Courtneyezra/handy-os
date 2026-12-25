@@ -17,6 +17,8 @@ export interface PublicOffer {
   snow: boolean;
   minQuotePence: number;
   maxMinutes: number;
+  /** The gift is a different kind of work from the job booked. */
+  excludeQuotedCategories: boolean;
 }
 
 /** What the hero, the strip and the buttons say, all written from one {@link PublicOffer}. */
@@ -68,8 +70,8 @@ export function toLiveOffer(offer: PublicOffer): LiveOffer {
     headline: 'Send us your list. One more small job is on us.',
     lede: offer.pageWords,
     datePill: `Book by ${long}`,
-    terms: `A job over ${minimum}, booked with its deposit paid by 11:59 pm on ${long}. Pick one job of up to ${offer.maxMinutes} minutes from our small-jobs list, done on the same visit. One per booking.`,
-    strip: `❄ ${offer.name}: book a job over ${minimum} by ${short} and pick one small job on us.`,
+    terms: `A job over ${minimum}, booked with its deposit paid by 11:59 pm on ${long}. Pick one job of up to ${offer.maxMinutes} minutes from our small-jobs list${offer.excludeQuotedCategories ? ', in a different kind of work from the job you book,' : ','} done on the same visit. One per booking.`,
+    strip: `${offer.snow ? '❄ ' : ''}${offer.name}: book a job over ${minimum} by ${short} and pick one small job on us.`,
     whatsapp: offer.whatsappWords,
     endsAt: offer.end,
     snow: offer.snow,
@@ -88,7 +90,11 @@ export function readLiveOffer(answer: unknown, now: number = Date.now()): LiveOf
   if (!Number.isFinite(Date.parse(read.start as string)) || !Number.isFinite(Date.parse(read.end as string)))
     return null;
   if (now < Date.parse(read.start as string)) return null;
-  const live = toLiveOffer({ ...read, snow: read.snow === true } as unknown as PublicOffer);
+  const live = toLiveOffer({
+    ...read,
+    snow: read.snow === true,
+    excludeQuotedCategories: read.excludeQuotedCategories === true,
+  } as unknown as PublicOffer);
   return isLive(live, now) ? live : null;
 }
 
