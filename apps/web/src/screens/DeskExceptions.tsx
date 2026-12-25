@@ -857,8 +857,8 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         return {
           happened: (
             <p>
-              A customer asked for tree work. Handy has priced nothing and sent no price. The conversation
-              shows whether the customer has been told our tree team will look at their photos.
+              A customer asked for tree work, which the desk does not price. It waits for you to price it by
+              hand on the quote card and place the tree team.
             </p>
           ),
           stopped: 'The customer has no price until you set one and the tree team takes the job.',

@@ -2,7 +2,7 @@
  * Ben's placing of a tree job (HAO-1716, plan answer "subcontracted qualified tree surgeon"): it skips
  * the matcher, so the qualification has to be checked where he places the job.
  */
-import { TREE_WORK_ACCREDITATION, TREE_WORK_SCOPE_KEY } from '@handy-os/contracts';
+import { systemActor, TREE_WORK_ACCREDITATION, TREE_WORK_SCOPE_KEY } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -13,6 +13,7 @@ import {
 import { loadPrincipal } from '@handy-os/identity';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { assignByOperator } from './assignments';
+import { vetHandyman } from './picks';
 import { addTestHandyman, addTestJob } from './testing';
 
 let t: TestDatabase;
@@ -23,6 +24,7 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
+const BY = systemActor('test');
 const NOW = new Date('2026-10-06T09:00:00Z');
 
 const place = (jobId: string, contractorPartyId: string) =>
@@ -38,6 +40,18 @@ it('places a tree job only with a handyman holding the tree surgery accreditatio
     accreditations: [TREE_WORK_ACCREDITATION],
     now: NOW,
   });
+  const unvetted = await addTestHandyman(t.db, seeded.first, {
+    skills: ['tree'],
+    accreditations: [TREE_WORK_ACCREDITATION],
+    now: NOW,
+  });
+  const vet = (partyId: string, approved: boolean) =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      vetHandyman(scope, { partyId, approved, insuredUntil: '2027-10-01', by: BY }, NOW),
+    );
+  await vet(plain, true);
+  await vet(tree, true);
+  await vet(unvetted, false);
   const jobId = await addTestJob(t.db, seeded.first, {
     customerPartyId: seeded.first.parties.customer,
     skills: ['tree'],
@@ -45,6 +59,7 @@ it('places a tree job only with a handyman holding the tree surgery accreditatio
   });
 
   await expect(place(jobId, plain)).rejects.toThrow(/tree surgery/);
+  await expect(place(jobId, unvetted)).rejects.toThrow(/vetted/);
   await expect(place(jobId, tree)).resolves.toHaveProperty('assignmentId');
 });
 

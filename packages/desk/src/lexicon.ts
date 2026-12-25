@@ -199,10 +199,11 @@ export const RE_TREE_WORK = new RegExp(
     // Branches or a crown cut back on a named tree: "cut back the branches of my oak".
     `\\b(?:cut(?:ting)?\\s+back|trim(?:ming)?|reduc\\w*|thin(?:ning)?|shorten\\w*|lower(?:ing)?)\\s+(?:(?:the|some|my|our|these|those|all)\\s+)?(?:branches|limbs|boughs|canopy|crown)\\b[^.?!]{0,40}\\b${TREE_NOUN}\\b`,
     `\\b${TREE_NOUN}(?:'s)?\\s+(?:branches|limbs|boughs|canopy|crown)\\b[^.?!]{0,30}\\b(?:cut|trim\\w*|reduc\\w*|shorten\\w*|overhang\\w*|taking\\s+down)`,
-    // A hedge out of reach: it says so (a ladder, a cherry picker, scaffolding), or gives its height as 3 m / 10 ft or more.
-    // A length or width ("12 ft long") is not a height.
+    // A hedge out of reach: it says so (a ladder, a cherry picker, scaffolding), or gives its height as 3 m / 10 ft or
+    // more. Only a measure tied to height counts: "12 ft along the drive" or "12 ft long" is a length.
     '\\bhedges?\\b[^.?!]{0,60}\\b(?:ladder|cherry\\s+picker|scaffold\\w*|out\\s+of\\s+reach|beyond\\s+reach|too\\s+high\\s+to\\s+reach)\\b',
-    `\\bhedges?\\b[^.?!]{0,40}\\b${TALL_METRES}(?!\\s+(?:long|wide|deep|across|thick)\\b)`,
+    `\\bhedges?\\b[^.?!]{0,40}\\b${TALL_METRES}\\s+(?:high|tall)\\b`,
+    `\\bhedges?\\b[^.?!]{0,40}\\bheight\\s+(?:of|is)\\s+(?:about\\s+|around\\s+)?${TALL_METRES}`,
     `\\b${TALL_METRES}\\s+(?:high|tall)\\b[^.?!]{0,20}\\bhedges?\\b`,
     `\\b${TALL_METRES}\\s+hedges?\\b`,
     '\\bhedges?\\b[^.?!]{0,40}\\btaller\\s+than\\s+(?:the\\s+)?(?:house|bungalow|garage|roof)\\b',

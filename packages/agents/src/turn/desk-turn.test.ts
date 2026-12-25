@@ -2038,7 +2038,13 @@ describe('the lead agent on the desk', () => {
         mime: 'image/jpeg',
         path: null,
         url: null,
-        description: null,
+        description: {
+          kind: 'image' as const,
+          description: 'a large sycamore tree seen from the base to the top',
+          confidence: 'high' as const,
+          model: 'test',
+          at: '2026-10-20T10:00:00Z',
+        },
       },
     ];
     const briefStep = (jobType: string, access = true, ordinary = false) => ({
@@ -2163,7 +2169,7 @@ describe('the lead agent on the desk', () => {
       expect(noAccess.onReady).not.toHaveBeenCalled();
     });
 
-    it('holds a marked form that later supplies the photo and the way in, and tells the customer once', async () => {
+    it('holds a marked WhatsApp enquiry that later supplies the photo and the way in, and tells the customer once', async () => {
       const first = await run('Tree work: take down my ash, NG2 6AB', 'take down ash', {
         media: [],
         access: false,
@@ -2196,21 +2202,19 @@ describe('the lead agent on the desk', () => {
       expect(first.onReady).not.toHaveBeenCalled();
     });
 
-    it('does not count an earlier photo of something else as the whole tree', async () => {
-      const leak = [
+    it.each([
+      ['a leaking tap under a kitchen sink'],
+      ['a garden fence only'],
+      [null], // not described yet: the desk does not take it for the tree
+    ])('does not count a photo of %s as the whole tree', async (said) => {
+      const other = [
         {
           ...photo[0]!,
-          description: {
-            kind: 'image' as const,
-            description: 'a leaking tap under a kitchen sink',
-            confidence: 'high' as const,
-            model: 'test',
-            at: '2026-10-20T10:00:00Z',
-          },
+          description: said ? { ...photo[0]!.description, description: said } : null,
         },
       ];
       const { file, onReady } = await run('Please take down the ash tree, NG2 6AB', 'take down ash', {
-        media: leak,
+        media: other,
         reply: 'Could you send a photo of the whole tree?',
       });
       expect(file.stage).not.toBe('ready');

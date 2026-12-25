@@ -929,6 +929,7 @@ describe('tree work in the customer’s words', () => {
     'The hedge is over two feet tall, can you trim it',
     'Remove the fence by the tree',
     'The hedge is 12 ft long and waist high, can you trim it',
+    'The hedge runs 12 ft along our drive and is waist high',
     'Trim my 15 metre long hedge',
     'Replace the fence panels next to the tree',
     'Clear the garden path and put up a shelf',

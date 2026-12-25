@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { systemActor, TREE_WORK_SCOPE_KEY } from '@handy-os/contracts';
+import { schema, withBusiness } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
   seedTestBusinesses,
   type TestDatabase,
   type SeededBusinesses,
 } from '@handy-os/db/testing';
-import { recordFact } from './case-file';
+import { holdItem, recordFact } from './case-file';
 import { openEnquiryJob } from './database-store';
 import {
   projectedWork,
@@ -17,6 +18,7 @@ import {
   serviceAddressNeed,
   serviceAddressOf,
 } from './enquiry-projection';
+import { missingFor } from './hold-reasons';
 import { openConversation } from './testing';
 
 const BY = systemActor('test');
@@ -253,4 +255,34 @@ it('writes the sub-categories the intake filed a line to onto the job scope, and
   ]);
   expect(lines[0]).toMatchObject({ subcategories: ['light_fittings'] });
   expect(lines[1]).not.toHaveProperty('subcategories');
+});
+
+it('marks the job as tree work as soon as the tree hold is on the case, before it reads as ready', async () => {
+  const { file } = openConversation(
+    { personId: businesses.first.parties.customer, text: 'Tree work: please take down my ash' },
+    { newId: () => randomUUID() },
+  );
+  const held = holdItem(file, {
+    approver: { kind: 'human', id: 'ben' },
+    asked: 'Tree work: please take down my ash',
+    reason: 'tree_work_priced_by_hand: the enquiry is marked as tree work',
+    missing: missingFor('tree_work_priced_by_hand'),
+  });
+  if (!held.ok) throw new Error(held.reason);
+  const { jobId } = await withBusiness(t.db, businesses.first, (scope) =>
+    openEnquiryJob(scope, { customerPartyId: businesses.first.parties.customer, by: BY }),
+  );
+  const scopeOf = () =>
+    withBusiness(t.db, businesses.first, async (scope) => {
+      const [job] = await scope.tx
+        .select({ scope: schema.jobs.scope })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      return job!.scope as Record<string, unknown> | null;
+    });
+  expect((await scopeOf())?.[TREE_WORK_SCOPE_KEY]).toBeUndefined();
+
+  await withBusiness(t.db, businesses.first, (scope) => projectEnquiry(scope, { jobId, file, by: BY }));
+
+  expect((await scopeOf())?.[TREE_WORK_SCOPE_KEY]).toBe(true);
 });

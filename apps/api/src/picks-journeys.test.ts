@@ -45,6 +45,8 @@ import {
   type PicksCustomerNoticeKind,
   type QueueJobPayload,
   type QuoteAvailabilityNotice,
+  TREE_WORK_ACCREDITATION,
+  TREE_WORK_SCOPE_KEY,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
@@ -1786,6 +1788,59 @@ describe('a paid instant job keeps its day', () => {
     await job.runQueue();
     expect(await alertsFor(job.jobId)).toEqual([]);
     expect(await openCards(job.jobId)).not.toContain('unassigned');
+  }, 300_000);
+
+  it('puts a paid tree job up for the vetted tree team and on Ben’s queue, not to the diary holder', async () => {
+    const job = await herJob({
+      beforeSheOpens: async (probe) => {
+        await scoped(async (scope) => {
+          const profiles = await scope.tx
+            .select()
+            .from(schema.contractorProfiles)
+            .where(eq(schema.contractorProfiles.businessId, scope.businessId));
+          for (const profile of profiles)
+            await setContractorProfile(
+              scope,
+              {
+                partyId: profile.partyId,
+                skills: profile.skills,
+                accreditations: [TREE_WORK_ACCREDITATION],
+                radiusMiles: profile.radiusMiles,
+                base:
+                  profile.baseLatitude === null || profile.baseLongitude === null
+                    ? null
+                    : { latitude: profile.baseLatitude, longitude: profile.baseLongitude },
+                rating: profile.rating,
+                by: BY,
+              },
+              new Date(Date.now() + 1_000),
+            );
+          const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, probe.jobId));
+          const [job] = await scope.tx
+            .select({ scope: schema.jobs.scope, scopeVersion: schema.jobs.scopeVersion })
+            .from(schema.jobs)
+            .where(mine);
+          await scope.tx
+            .update(schema.jobs)
+            .set({ scope: { ...(job!.scope as object), [TREE_WORK_SCOPE_KEY]: true } })
+            .where(mine);
+          await appendEvent(scope, {
+            type: 'job.enquiry_projected',
+            actor: BY,
+            subjectId: probe.jobId,
+            payload: { scopeVersion: job!.scopeVersion },
+            idempotencyKey: `test:tree-marked:${probe.jobId}`,
+            jobId: probe.jobId,
+          });
+        });
+      },
+    });
+    const reference = await job.settle(await job.book());
+    expect(await job.deliver(reference)).toBe('booked');
+    await job.runQueue();
+
+    expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+    expect(await openCards(job.jobId)).toContain('unassigned');
   }, 300_000);
 
   it('books the next diary with room where the holder’s day went before her payment landed', async () => {

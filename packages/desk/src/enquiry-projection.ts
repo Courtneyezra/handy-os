@@ -241,6 +241,22 @@ export async function projectEnquiry(
   // close a deadlock.
   const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('no key update');
   if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job.stage)) return;
+  const treeWork = input.file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand');
+  // The restriction is written with the hold itself: a tree brief has no job-type fact, so the case may
+  // never read as ready, and the marker must not wait for the property to be placed.
+  if (treeWork && (job.scope as Record<string, unknown> | null)?.[TREE_WORK_SCOPE_KEY] !== true) {
+    const marked = { ...(job.scope as Record<string, unknown> | null), [TREE_WORK_SCOPE_KEY]: true };
+    await scope.tx.update(schema.jobs).set({ scope: marked }).where(mine);
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: input.by,
+      subjectId: job.id,
+      payload: { scopeVersion: job.scopeVersion },
+      idempotencyKey: `job.enquiry_projected:${job.id}:tree-work:${await lastEventOn(scope, 'jobs', job.id)}`,
+      jobId: job.id,
+    });
+    job.scope = marked;
+  }
   const locationFact = input.file.facts.findLast((fact) => fact.key === 'location');
   const postcode =
     locationFact && formContextProven(input.file, locationFact) ? fullPostcodeIn(locationFact.value) : null;
@@ -304,7 +320,6 @@ export async function projectEnquiry(
       jobId: job.id,
     });
   }
-  const treeWork = input.file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand');
   const marked = projected
     ? { ...(job.scope as Record<string, unknown>), summary: projected.summary, lines: projected.lines }
     : (job.scope as Record<string, unknown>);

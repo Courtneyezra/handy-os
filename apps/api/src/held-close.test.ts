@@ -29,6 +29,7 @@ import {
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { DeskActionError, resolveDeskException } from './actions/exceptions';
+import { seedQuoteFixture } from './quote-fixtures';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -169,18 +170,19 @@ it('refuses a reply on a decline, which closes with nothing sent', async () => {
   ).rejects.toBeInstanceOf(DeskActionError);
 });
 
-it('releases the case file item when Ben closes a tree job priced by hand, and does not raise it again', async () => {
+/** A tree enquiry held for Ben's hand price on the job given, its card on his queue. */
+async function treeHold(jobId: string | null) {
   const { file } = openConversation(
     { personId: business.parties.customer, text: 'Tree work: please take down the sycamore at the back' },
     { newId: () => randomUUID() },
   );
   const reason = 'tree_work_priced_by_hand: the enquiry is marked as tree work; Ben prices it by hand';
-  const { stored, itemId } = await withBusiness(t.db, business, async (scope) => {
+  return withBusiness(t.db, business, async (scope) => {
     const created = await createCaseFile(scope, {
       file,
       conversationId: business.conversationId,
       partyId: business.parties.customer,
-      jobId: null,
+      jobId,
       by: BY,
     });
     const held = holdItem(file, {
@@ -191,15 +193,37 @@ it('releases the case file item when Ben closes a tree job priced by hand, and d
     });
     if (!held.ok) throw new Error(held.reason);
     await saveCaseFile(scope, created, { by: BY });
-    return { stored: created, itemId: held.value.id };
+    return {
+      fileId: created.file.id,
+      itemId: held.value.id,
+      key: `held:tree_work_priced_by_hand:${held.value.id}`,
+    };
   });
-  const key = `held:tree_work_priced_by_hand:${itemId}`;
+}
+
+const isHeld = async (fileId: string, itemId: string) =>
+  (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, fileId)))!.file.held.some(
+    (item) => item.id === itemId,
+  );
+
+it('keeps a tree job on Ben’s queue when he closes it before any price has gone out', async () => {
+  const { fileId, itemId, key } = await treeHold(null);
+
+  await expect(resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it')).rejects.toThrow();
+
+  expect(await isHeld(fileId, itemId)).toBe(true);
+  expect(await withBusiness(t.db, business, (scope) => openException(scope, key))).not.toBeNull();
+});
+
+it('releases the case file item when Ben closes a tree job whose price has gone out, and does not raise it again', async () => {
+  const quoted = await seedQuoteFixture(t.db, business, { handyman: business.parties.contractor });
+  const { fileId, itemId, key } = await treeHold(quoted.jobId);
   expect(await withBusiness(t.db, business, (scope) => openException(scope, key))).not.toBeNull();
 
   await resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it');
 
-  const read = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, stored.file.id));
-  expect(read!.file.held.some((item) => item.id === itemId)).toBe(false);
+  expect(await isHeld(fileId, itemId)).toBe(false);
+  const read = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, fileId));
   await withBusiness(t.db, business, (scope) => saveCaseFile(scope, read!, { by: BY }));
   expect(await withBusiness(t.db, business, (scope) => openException(scope, key))).toBeNull();
 });

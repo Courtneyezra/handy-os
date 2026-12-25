@@ -2754,12 +2754,12 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
 };
 
 const RE_TREE_PICTURE =
-  /\b(tree|trunk|branch|bough|stump|hedge|conifer|leylandii|oak|ash|garden|canopy|crown|foliage|timber)/i;
+  /\b(trees?|trunks?|branch(?:es)?|boughs?|stumps?|hedges?|conifers?|leylandii|oaks?|sycamores?|willows?|birch|poplars?|canopy|foliage)\b/i;
 
 /**
- * Tree work asked on this case (rule K9), and whether the customer has sent a picture of it. A picture
- * the describer did not call a tree or garden scene does not count, so a photo of the leak they sent
- * earlier is not the whole tree; one not yet described is taken as theirs.
+ * Tree work asked on this case (rule K9), and whether the customer has sent a picture of it. Only a
+ * picture the describer named as a tree, its trunk, branches or a hedge counts: a photo of the leak they
+ * sent earlier, a fence beside the tree or one not yet described is not the whole tree, so the desk asks.
  */
 function treeWorkOf(c: LeadCase): { photographed: boolean } | null {
   const customer = c.thread.filter((m) => m.from === 'customer');
@@ -2772,7 +2772,7 @@ function treeWorkOf(c: LeadCase): { photographed: boolean } | null {
     return null;
   return {
     photographed: customer.some((m) =>
-      m.media.some((pic) => pic.description === null || RE_TREE_PICTURE.test(pic.description)),
+      m.media.some((pic) => pic.description !== null && RE_TREE_PICTURE.test(pic.description)),
     ),
   };
 }

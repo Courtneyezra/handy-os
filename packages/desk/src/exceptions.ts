@@ -490,6 +490,14 @@ export async function resolveException(
           item.approver.id.replace(/^party:/, '') !== input.by.slice('party:'.length))
       )
         throw new TypeError('the held item still needs its named approver');
+      // Ben's close ends the tree hold only once a price has gone out through the quote card: until then
+      // the card is the only task that holds the job for him.
+      if (toOpen(open).kind === 'held' && (toOpen(open) as OpenException<'held'>).context.treeHold) {
+        if (!(await treePriceSent(scope, open.jobId ?? stored.jobId)))
+          throw new TypeError(
+            'price the tree job on the quote card first: nothing has been sent to the customer',
+          );
+      }
       if (closure && input.resolution === 'approved') {
         if (!stored.jobId) throw new TypeError('a closure proposal needs a job');
         await transitionJobStage(scope, {
@@ -554,6 +562,30 @@ export async function resolveException(
   if (open.jobId && open.reason !== COMPLETION_CARD)
     await recheckCompletionOnceClear(scope, open.jobId, open.id, at);
   return toOpen(open);
+}
+
+/** Whether the job has a price out with the customer: offered, approved or being revised. */
+async function treePriceSent(scope: BusinessScope, jobId: string | null | undefined): Promise<boolean> {
+  if (!jobId) return false;
+  const [sent] = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .innerJoin(
+      schema.quotes,
+      and(
+        eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+        eq(schema.quotes.id, schema.quoteVersions.quoteId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.quotes.businessId, scope.businessId),
+        eq(schema.quotes.jobId, jobId),
+        inArray(schema.quoteVersions.status, ['offered', 'approved', 'revision']),
+      ),
+    )
+    .limit(1);
+  return !!sent;
 }
 
 /** Queue the completion check again once nothing else holds a job whose check is still on a card. */

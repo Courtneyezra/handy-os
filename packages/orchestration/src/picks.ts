@@ -62,6 +62,7 @@ import {
   JOB_UNCLAIMED_ALERT_MINUTES,
   partyActor,
   systemActor,
+  TREE_WORK_ACCREDITATION,
   type Actor,
   type DiarySlot,
   type FeedPicksView,
@@ -1289,6 +1290,13 @@ async function openFlexible(scope: BusinessScope, claim: ClaimRow, now: Date): P
 export async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: Date): Promise<boolean> {
   const { jobId } = claim;
   const contractorPartyId = (await loadJobBooking(scope, jobId))!.contractorPartyId;
+  // Tree work is placed by Ben (HAO-1716): the paid job goes up for the vetted tree team and onto his
+  // queue, never to whoever's diary held the day.
+  if ((await jobNeeds(scope, jobId)).accreditations.includes(TREE_WORK_ACCREDITATION)) {
+    await openPaid(scope, claim, 'booked_instant', now);
+    await raiseUnassigned(scope, { jobId, reason: 'ben_owns', by: PICKS, at: now });
+    return true;
+  }
   if (await barredUntil(scope, contractorPartyId, now)) {
     await openPaid(scope, claim, 'booked_instant', now);
     return true;
