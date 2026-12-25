@@ -4,15 +4,41 @@
  * while they pay for it, a home only while it names them, and a tenant's number only while the tenant
  * still lives there.
  */
-import { LANDLORD_REPAIR_STATES, quotePagePath, type JobStage, type MyRepair } from '@handy-os/contracts';
+import {
+  LANDLORD_REPAIR_STATES,
+  quotePagePath,
+  systemActor,
+  type JobStage,
+  type MyRepair,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { refundsOfJobs } from '@handy-os/desk';
 import { addressLine, homesOf, phonesOfParties, repairLandlordStands } from '@handy-os/identity';
-import { findQuoteLinkForJob, lastSentQuote, quoteLinkStandingOf, shownPrice } from '@handy-os/quoting';
-import { and, asc, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import {
+  createQuoteLink,
+  findQuoteLinkForJob,
+  loadQuoteVersion,
+  quoteLinkStandingOf,
+  shownPrice,
+} from '@handy-os/quoting';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray } from 'drizzle-orm';
 
-const { bookings, invoices, jobCompletions, jobs, landlords, objectives, parties, payments, tenancies } =
-  schema;
+const {
+  bookings,
+  homeIssues,
+  invoices,
+  jobCompletions,
+  jobs,
+  landlords,
+  objectives,
+  parties,
+  payments,
+  quoteVersions,
+  quotes,
+  tenancies,
+} = schema;
+
+const LINK_MAKER = systemActor('landlord_page');
 
 export type Landlord = typeof landlords.$inferSelect;
 
@@ -99,10 +125,22 @@ export async function repairOf(
   now: Date,
 ): Promise<MyRepair | null> {
   if (!(await repairLandlordStands(scope, job.id))) return null;
-  const link = await findQuoteLinkForJob(scope, job.id);
-  const sent = link ? await lastSentQuote(scope, link.quoteId) : null;
-  // A landlord writing to Handy opens a record of their own: it is a repair once it has a price.
-  if (!job.tenantPartyId && UNPAID.includes(job.stage) && !sent) return null;
+  // Handy's approved price is what makes it a repair, whether or not the message carrying it went.
+  const approved = await approvedVersionOf(scope, job.id);
+  const [asked] = await scope.tx
+    .select({ id: homeIssues.id })
+    .from(homeIssues)
+    .where(and(eq(homeIssues.businessId, scope.businessId), eq(homeIssues.jobId, job.id)))
+    .limit(1);
+  // A landlord writing to Handy opens a record of their own: it is a repair once it has an approved
+  // price, and a draft Ben holds for review stays out of sight. One asked for from the home's list
+  // shows at once, as waiting for its price.
+  if (!job.tenantPartyId && !asked && UNPAID.includes(job.stage) && !approved) return null;
+  let link = await findQuoteLinkForJob(scope, job.id);
+  if (!link && approved) {
+    const made = await createQuoteLink(scope, { quoteId: approved.quoteId, by: LINK_MAKER });
+    link = { linkId: made.linkId, quoteId: made.quoteId, jobId: made.jobId, token: made.token };
+  }
   const [completion] = await scope.tx
     .select()
     .from(jobCompletions)
@@ -115,11 +153,15 @@ export async function repairOf(
   const unpaid = !done && !toConfirm && UNPAID.includes(job.stage);
 
   let price: MyRepair['price'] = null;
-  if (unpaid && sent) {
+  if (unpaid && approved) {
     const { standing, versionId } = await quoteLinkStandingOf(scope, job.id, now);
-    if ((standing === 'open' || standing === 'expired') && versionId === sent.id)
+    const version =
+      (standing === 'open' || standing === 'expired') && versionId === approved.id
+        ? await loadQuoteVersion(scope, approved.id)
+        : null;
+    if (version)
       price = {
-        totalPence: (await shownPrice(scope, sent)).totalPence,
+        totalPence: (await shownPrice(scope, version)).totalPence,
         days: job.tenantDays ?? [],
         lapsed: standing === 'expired',
       };
@@ -181,7 +223,7 @@ export async function repairOf(
       : null,
     reportedAt: job.createdAt.toISOString(),
     price,
-    quotePath: link && sent && !done ? quotePagePath(link.token) : null,
+    quotePath: link && approved && !done ? quotePagePath(link.token) : null,
     toConfirm,
     booking,
     paidPence,
@@ -191,6 +233,28 @@ export async function repairOf(
       : (completion?.completedAt.toISOString() ?? null),
     confirmed,
   };
+}
+
+/** The job's newest version a person approved, or null while Handy's price has not been approved. */
+async function approvedVersionOf(scope: BusinessScope, jobId: string) {
+  const [version] = await scope.tx
+    .select({ id: quoteVersions.id, quoteId: quoteVersions.quoteId })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quotes.jobId, jobId),
+        eq(quoteVersions.status, 'approved'),
+        isNotNull(quoteVersions.approvedBy),
+      ),
+    )
+    .orderBy(desc(quoteVersions.versionNo))
+    .limit(1);
+  return version ?? null;
 }
 
 export async function invoiceOf(scope: BusinessScope, jobId: string) {
