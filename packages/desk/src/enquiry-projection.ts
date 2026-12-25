@@ -138,10 +138,19 @@ export async function placeServiceProperty(
     const rented = (await liveTenanciesOf(scope, contactOfJob(input.job))).filter(
       (tenancy) => tenancy.postcode === postcode,
     );
-    const known =
-      rented.find((tenancy) => canonicalHash(tenancy.address) === canonicalHash(address)) ??
-      rented.find((tenancy) => sameDoor(tenancy.address as Record<string, string>, address));
-    if (known) address = known.address as Record<string, string>;
+    // The service key is the one case-insensitive identity of an address; an abbreviation is accepted
+    // only when it names one rental. Two rentals it could mean leave the home unnamed, so the payer is
+    // asked for, never guessed.
+    const key = serviceDedupeKey(postcode, address);
+    const exact = rented.filter(
+      (tenancy) => serviceDedupeKey(postcode, tenancy.address as Record<string, string>) === key,
+    );
+    const alike = exact.length
+      ? exact
+      : rented.filter((tenancy) => sameDoor(tenancy.address as Record<string, string>, address));
+    const homes = new Set(alike.map((tenancy) => tenancy.propertyId));
+    if (homes.size === 1) address = alike[0]!.address as Record<string, string>;
+    else if (homes.size > 1) address = {};
   }
   const dedupeKey = Object.keys(address).length
     ? serviceDedupeKey(postcode, address)

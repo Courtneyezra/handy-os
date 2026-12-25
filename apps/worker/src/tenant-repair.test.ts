@@ -1059,6 +1059,84 @@ describe("a tenant's tree repair", () => {
     expect(job).toMatchObject({ customerPartyId: repair.tenantPartyId, tenantPartyId: null });
   }, 120_000);
 
+  // Intent: K9 (HAO-1716), the payer is the landlord of the home the tenant named: an exact address in other capitals is that rental, and an abbreviation two rentals could mean leaves the home unnamed, so nothing is sent on a guess.
+  it.each([
+    ['OTHER ROAD', 'the first rental'],
+    ['Other Rd.', 'neither rental'],
+  ])(
+    'reads %s as %s when a tenant rents it under two spellings',
+    async (written, who) => {
+      goTo(Date.parse('2027-06-06T10:00:00Z'));
+      const repair = await aReportedRepair('Can you take down the sycamore at the back?');
+      const house = serial++;
+      const homes = await withBusiness(t.db, business, async (scope) => {
+        const made: { propertyId: string; landlordPartyId: string }[] = [];
+        for (const [n, spelling] of [
+          ['Jon', 'Road'],
+          ['Kit', 'Rd'],
+        ] as const) {
+          const landlord = await addLandlord(scope, {
+            ...writing,
+            name: `${n} Example`,
+            phone: `+447700900${serial++}`,
+            kind: 'landlord',
+          });
+          const { propertyId } = await addHome(scope, {
+            ...writing,
+            landlordId: landlord.landlordId,
+            address: `${house} Other ${spelling}, Beeston, NG7 1AA`,
+            tenants: [{ name: 'Maya Example', phone: repair.tenantPhone }],
+          });
+          made.push({ propertyId, landlordPartyId: landlord.partyId });
+        }
+        return made;
+      });
+      const stored = await withBusiness(t.db, business, (scope) =>
+        openCaseFileOf(scope, repair.tenantPartyId),
+      );
+      const turnId = stored!.file.turns[0]!.id;
+      for (const [key, value] of [
+        ['location', 'NG7 1AA'],
+        [
+          'service_address',
+          JSON.stringify({ line1: `${house} ${written}`, town: 'Beeston', postcode: 'NG7 1AA' }),
+        ],
+      ] as const) {
+        const fact = recordFact(stored!.file, {
+          key,
+          value,
+          source: { kind: 'thread', turnId },
+          by: 'scoping',
+        });
+        if (!fact.ok) throw new Error(fact.reason);
+      }
+      const held = holdItem(stored!.file, {
+        approver: { kind: 'human', id: 'ben' },
+        asked: 'Can you take down the sycamore at the back?',
+        reason: 'tree_work_priced_by_hand: tree work',
+        missing: missingFor('tree_work_priced_by_hand'),
+      });
+      if (!held.ok) throw new Error(held.reason);
+      const ports = leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never);
+
+      const handed = await ports.tenantsRepair!();
+      if (who === 'the first rental') {
+        expect(handed).toBe(true);
+        expect(await jobOf(repair.jobId)).toMatchObject({
+          propertyId: homes[0]!.propertyId,
+          customerPartyId: homes[0]!.landlordPartyId,
+          tenantPartyId: repair.tenantPartyId,
+        });
+      } else {
+        expect(handed).toBe(false);
+        expect(await ports.homeUnproven!()).toBe(true);
+        expect(await jobOf(repair.jobId)).toMatchObject({ customerPartyId: repair.tenantPartyId });
+        await expect(handPrice(repair.jobId)).rejects.toThrow(/more than one home/);
+      }
+    },
+    120_000,
+  );
+
   /** Ben's quote card: the price previewed, then sent with the preview's key. */
   const handPrice = async (jobId: string) => {
     const request = {
