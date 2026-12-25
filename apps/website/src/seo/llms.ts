@@ -13,7 +13,7 @@
 import { BRAND_FACTS, BRAND_CITIES, brandSummary } from '../facts';
 import { SEO_BRAND, type SeoCity, type SeoServiceContent } from './contract';
 import { firstSentence, pageFaqs, subst } from './render';
-import { AUDIENCE_PAGES, absUrl, cityPageTitle, launchedCityPages, type CityPages } from './site-pages';
+import { audiencePages, absUrl, cityPageTitle, launchedCityPages, type CityPages } from './site-pages';
 import { whatsappUrl as businessWhatsAppUrl } from '../facts';
 
 const home = (): string => absUrl('');
@@ -79,7 +79,7 @@ export function renderLlmsTxt(publishedByCity?: Map<string, Set<string>>): strin
   ];
   for (const cp of cities) out.push(...cityLinkSection(cp), '');
   out.push('## For landlords and businesses', '');
-  for (const p of AUDIENCE_PAGES) out.push(`- [${p.title}](${absUrl(p.path)}): ${p.summary}`);
+  for (const p of audiencePages()) out.push(`- [${p.title}](${absUrl(p.path)}): ${p.summary}`);
   out.push('', '## Contact and quotes', '', ...contactLines(), '');
   out.push(
     '## Optional',
@@ -150,6 +150,6 @@ export function renderLlmsFullTxt(publishedByCity?: Map<string, Set<string>>): s
     );
     for (const sp of cp.services) out.push(...servicePageText(cp, sp.service));
   }
-  for (const p of AUDIENCE_PAGES) out.push(`## ${p.title}`, '', `URL: ${absUrl(p.path)}`, '', p.body, '');
+  for (const p of audiencePages()) out.push(`## ${p.title}`, '', `URL: ${absUrl(p.path)}`, '', p.body, '');
   return out.join('\n');
 }

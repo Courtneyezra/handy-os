@@ -9,6 +9,8 @@
 import { BRAND_FACTS, landingTitle, type BrandCitySlug } from '../facts';
 import { content } from './content';
 import { SEO_BRAND, type SeoCity, type SeoServiceContent } from './contract';
+import { TREE_DESCRIPTION, TREE_PATH, TREE_TOWNS } from '../content/tree-work';
+import { ROLLOUT } from './rollout';
 
 export function absUrl(path: string): string {
   return `${SEO_BRAND.url.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
@@ -92,6 +94,26 @@ export const AUDIENCE_PAGES: readonly AudiencePage[] = [
   },
 ];
 
+/** The tree surgeon landing page, listed only while the publish switch in rollout.ts is on. */
+const TREE_AUDIENCE_PAGE: AudiencePage = {
+  path: TREE_PATH,
+  title: 'Tree surgeon',
+  summary: TREE_DESCRIPTION,
+  get body() {
+    return `${BRAND_FACTS.name} sends a qualified tree team for tree removal, stump grinding, pruning, crown reduction and hedge cutting across Nottingham and nearby towns. Send a photo of the tree on WhatsApp: we check whether it has a tree protection order or stands in a conservation area, then send one fixed price that includes taking everything away.`;
+  },
+};
+
+/** The audience pages that are public now: the tree page joins them once it is published. */
+export function audiencePages(): readonly AudiencePage[] {
+  return ROLLOUT.TREE_PUBLISHED ? [...AUDIENCE_PAGES, TREE_AUDIENCE_PAGE] : AUDIENCE_PAGES;
+}
+
+/** The tree town pages that are public now, none while the tree pages are hidden. */
+export function treeTownPaths(): string[] {
+  return ROLLOUT.TREE_PUBLISHED ? TREE_TOWNS.map((t) => `${TREE_PATH}/${t.slug}`) : [];
+}
+
 /** One published service page for one city (a T2 page, /:city/:service). */
 export interface ServicePage {
   city: SeoCity;
@@ -142,7 +164,8 @@ export function sitePagePaths(
   opts?: { includeSuburbs?: boolean },
 ): string[] {
   const paths: string[] = [''];
-  for (const p of AUDIENCE_PAGES) paths.push(p.path);
+  for (const p of audiencePages()) paths.push(p.path);
+  paths.push(...treeTownPaths());
   for (const cp of launchedCityPages(publishedByCity)) {
     paths.push(cp.hubPath);
     const suburbs = opts?.includeSuburbs ? content.getSuburbs(cp.city.slug) : [];
