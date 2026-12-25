@@ -417,7 +417,7 @@ function ScreenRoutes({
         </Gate>
       </Route>
       <Route path="/desk/review">
-        <Gate me={me} route="opsReview" founder>
+        <Gate me={me} route="opsReview">
           <OpsReview />
         </Gate>
       </Route>

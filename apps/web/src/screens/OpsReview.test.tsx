@@ -111,3 +111,71 @@ it('says when there is nothing to review yet', async () => {
   });
   expect(await screen.findByText('No threads to review yet')).toBeInTheDocument();
 });
+
+it('lets the founder pull up unreviewed threads of one action', async () => {
+  const more: ReviewSampleView = {
+    sample: 100,
+    threads: [{ ...sample.threads[0]!, segment: 'fencing', decisions: 2 }],
+  };
+  const { calls } = renderApp({
+    at: '/desk/review',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsReview', { sample: 50, threads: [] }),
+      ...answer('opsLadder', {
+        rungs: [
+          {
+            action: 'propose_close',
+            segment: null,
+            level: 'approve',
+            launchLevel: 'approve',
+            decisions: 3,
+            reviewed: 1,
+            agreementRate: null,
+            uneditedRate: null,
+            editRate: null,
+            rejectRate: null,
+            approvalMinutesMedian: null,
+            highSeverityFailures: 0,
+            toward: { reviewed: 1, of: 100, scope: 'pooled' },
+            promotion: { holds: false, reason: '1 of 100 consecutive reviewed cases' },
+            canPromote: false,
+            canDemote: true,
+          },
+          {
+            action: 'quote.auto_send',
+            segment: null,
+            level: 'approve',
+            launchLevel: 'approve',
+            decisions: 5,
+            reviewed: 5,
+            agreementRate: null,
+            uneditedRate: null,
+            editRate: null,
+            rejectRate: null,
+            approvalMinutesMedian: null,
+            highSeverityFailures: 0,
+            promotion: { holds: false, reason: 'Promoted one catalogue item at a time' },
+            canPromote: false,
+            canDemote: true,
+          },
+        ],
+      }),
+      ...answer('opsReviewAction', more, { action: 'propose_close' }),
+    },
+  });
+  // An action whose all-categories row has no pooled count (catalogue auto-send) is not offered.
+  expect(await screen.findByRole('option', { name: 'propose_close' })).toBeVisible();
+  expect(screen.queryByRole('option', { name: 'quote.auto_send' })).toBeNull();
+  await userEvent.selectOptions(await screen.findByLabelText('Action'), 'propose_close');
+  expect(await screen.findByRole('button', { name: /fencing · 0 of 2 reviewed/ })).toBeVisible();
+  expect(calls.some((call) => call.path.includes('/v1/ops/review/action/propose_close'))).toBe(true);
+});
+
+it("lets Ben's operator open Review without the founder's other tools", async () => {
+  renderApp({
+    at: '/desk/review',
+    answers: { ...answer('me', meAs('operator')), ...answer('opsReview', sample) },
+  });
+  expect(await screen.findByRole('button', { name: /plumbing_minor · 0 of 1 reviewed/ })).toBeVisible();
+});
