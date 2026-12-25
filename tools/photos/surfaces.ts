@@ -172,6 +172,9 @@ const repairAt = (
   invoicePence: null,
   finishedAt: null,
   confirmed: false,
+  signOff: 'none',
+  owedPence: 0,
+  payUrl: null,
   ...rest,
 });
 const visitAt = (home: MyHome, n: number, open: Partial<NonNullable<MyVisit['open']>>): MyVisit => ({
