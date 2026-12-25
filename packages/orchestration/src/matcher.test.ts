@@ -10,7 +10,7 @@ import { subcategoriesOf, systemActor } from '@handy-os/contracts';
 import { openEnquiryJob } from '@handy-os/desk';
 import { draftQuoteFromIntake, loadQuoteVersion, onSiteMinutes } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
-import { partyActor } from '@handy-os/contracts';
+import { partyActor, TREE_WORK_ACCREDITATION, TREE_WORK_SCOPE_KEY } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -123,6 +123,14 @@ describe('skills', () => {
     expect(await ids(await job({ skills: [tiling, plastering], accreditations: ['part_p'] }))).toEqual([
       certified,
     ]);
+  });
+
+  it('offers a job marked as tree work only to a handyman holding the tree surgery accreditation', async () => {
+    const skill = newSkill();
+    await handyman({ skills: [skill] });
+    const tree = await handyman({ skills: [skill], accreditations: [TREE_WORK_ACCREDITATION] });
+
+    expect(await ids(await job({ skills: [skill], scope: { [TREE_WORK_SCOPE_KEY]: true } }))).toEqual([tree]);
   });
 
   it('compares skills as written loosely: case and stray spaces do not hide a match', async () => {

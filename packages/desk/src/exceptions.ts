@@ -2170,6 +2170,13 @@ export async function raiseConversationHolds(
         by: input.by,
         at: input.at,
       });
+    if (released.itemId && released.reason.startsWith('tree_work_priced_by_hand'))
+      await resolveException(scope, {
+        key: `held:tree_work_priced_by_hand:${released.itemId}`,
+        resolution: 'cleared',
+        by: input.by,
+        at: input.at,
+      });
     if (released.itemId)
       await resolveException(scope, {
         key: exceptionKey.escalation(released.itemId),
@@ -2240,6 +2247,20 @@ export async function raiseConversationHolds(
             input.at,
           );
       }
+      continue;
+    }
+    // Tree work is a price for Ben to set (rule K9), not a reply that failed to go: its own card, with the price route.
+    if (item.reason?.startsWith('tree_work_priced_by_hand')) {
+      await raiseException(scope, {
+        kind: 'held',
+        key: `held:tree_work_priced_by_hand:${item.id}`,
+        reason: 'tree_work_priced_by_hand',
+        jobId: input.jobId,
+        conversationId: input.conversationId,
+        by: input.by,
+        at: item.since ? new Date(item.since) : input.at,
+        context: {},
+      });
       continue;
     }
     const escalations = escalationsInHold(item.reason);

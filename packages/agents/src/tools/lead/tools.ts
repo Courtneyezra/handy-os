@@ -53,6 +53,7 @@ import {
   unacceptedHandymanNamed,
   withoutEmergencyNumbers,
   withoutImmediateAction,
+  treeWorkAsked,
 } from '@handy-os/desk';
 import {
   acceptedFields,
@@ -2685,6 +2686,25 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
             ? `the customer has not answered ${listed(open)}, and the question budget is spent, so it is let go, never asked again: record what their messages say of it, or its detail as "${NOT_KNOWN}" at confidence 0.9 from the customer's latest message, and mark it with update_brief settled_questions; then move to ready`
             : `the customer has not answered ${listed(open)}: the case is not ready while a question is open. If their messages answer it or make it moot, mark it with update_brief settled_questions; otherwise ask it as a reminder`,
         );
+      // Tree work is priced by hand by the tree team, who need the whole tree in photos and the way in
+      // before Ben prices it (rule K9): the gate has no tree category yet, so the case asks for them here.
+      if (
+        treeWorkAsked(
+          c.thread.filter((m) => m.from === 'customer').map((m) => m.text),
+          [String(c.brief.fields.job_type?.value ?? ''), c.jobType ?? ''],
+        )
+      ) {
+        const needs = [
+          ...(c.thread.some((m) => m.from === 'customer' && m.media.length)
+            ? []
+            : ['photos of the whole tree']),
+          ...(c.brief.notes?.tree_access ? [] : ['how the tree is reached']),
+        ];
+        if (needs.length)
+          return refuse(
+            `tree work is not ready yet: our tree team still needs ${needs.join(' and ')}. Ask for it, one question, unless their messages give it: photos of the whole tree, from the base to the top, with something nearby for scale, and whether there is a gate, side passage or other way in for the team and their equipment. Record the way in with update_brief as a typed note with the fact tree_access ("not known" when they cannot say). Promise no price and no time.`,
+          );
+      }
       if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
       const gate = ctx.ports.gate(c.brief, c);
       if (!gate.pass)

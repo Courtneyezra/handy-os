@@ -24,6 +24,7 @@ import {
   customerVisibleFacts,
   DRAFT_START_HOLD,
   TREE_WORK_LINE,
+  TREE_NOTICE,
   treeWorkMatch,
   type CaseFile,
 } from '@handy-os/desk';
@@ -2028,7 +2029,17 @@ describe('the lead agent on the desk', () => {
 
   // Rule K9 (captain, 25 Dec 2026, HAO-1716): tree work is held for Ben's hand price, never priced by the price card.
   describe('tree work (rule K9)', () => {
-    const readyBrief = (jobType: string) => ({
+    const photo = [
+      {
+        id: 'tree-photo',
+        kind: 'image' as const,
+        mime: 'image/jpeg',
+        path: null,
+        url: null,
+        description: null,
+      },
+    ];
+    const briefStep = (jobType: string, access = true) => ({
       name: 'update_brief',
       input: {
         // The gate has no tree category yet, so the nearest outdoor-sized one carries its fields.
@@ -2039,51 +2050,113 @@ describe('the lead agent on the desk', () => {
           { key: 'work_size', value: 'large', confidence: 0.9, evidence_message: 1 },
           { key: 'customer_supplies_materials', value: 'no', confidence: 0.9, evidence_message: 1 },
         ],
+        typed_notes: access
+          ? [{ fact: 'tree_access', value: 'side gate', confidence: 0.9, evidence_message: 1 }]
+          : [],
       },
     });
-    const run = async (text: string, jobType: string, over: Partial<LeadDeskDeps> = {}) => {
+    const run = async (
+      text: string,
+      jobType: string,
+      opts: { media?: typeof photo; access?: boolean; extra?: Step[]; reply?: string } = {},
+    ) => {
       const onReady = vi.fn(async () => ({ versionId: 'v1', openQuestions: [], awaitingAnswers: false }));
       const { door } = leadDoor(
         [
           {
             tools: [
-              readyBrief(jobType),
+              briefStep(jobType, opts.access ?? true),
               { name: 'transition', input: { to_stage: 'ready' } },
-              { name: 'send_message', input: { text: 'Thanks, your price is on its way.', template: null } },
+              {
+                name: 'send_message',
+                input: { text: opts.reply ?? 'Thanks, your price is on its way.', template: null },
+              },
             ],
           },
           final(),
+          ...(opts.extra ?? []),
         ],
-        { onReady, ...over },
+        { onReady },
       );
-      const out = await door.message({ from: DRAMA_PHONE, text });
+      const out = await door.message({ from: DRAMA_PHONE, text, media: opts.media ?? photo });
       return { ...out, onReady, door };
     };
+    const noticesIn = (door: StubDoor) => door.gate.sent.filter((m) => TREE_NOTICE.test(m.body));
 
-    it('holds a tree removal for Ben, prices nothing and tells the customer once that the tree team will send a price', async () => {
+    it('holds a tree removal for Ben, prices nothing and tells the customer once that the tree team will look and a price follows', async () => {
       const { file, onReady, door } = await run(
-        'Can you take down the large sycamore tree at the back? NG2 6AB. Photos to follow.',
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
         'remove sycamore tree',
       );
       expect(onReady).not.toHaveBeenCalled();
       expect(file.held.map((h) => h.reason)).toEqual([expect.stringMatching(/^tree_work_priced_by_hand: /)]);
-      const sent = door.gate.sent.map((m) => m.body).join('\n');
-      expect(sent).toContain(TREE_WORK_LINE);
-      expect(sent).not.toMatch(/on its way/i);
+      expect(noticesIn(door).map((m) => m.body)).toHaveLength(1);
+      expect(noticesIn(door)[0]!.body).toContain(TREE_WORK_LINE);
+      expect(door.gate.sent.map((m) => m.body).join('\n')).not.toMatch(/on its way/i);
     });
 
-    it('holds an enquiry that came through a tree-surgeon page whatever the words say', async () => {
-      const { file, onReady } = await run('Hi, I need some work done in the garden, NG2 6AB', 'garden work', {
-        enrich: (_file, c) => ({ ...c, treeEnquiry: true }),
-      });
+    it('says it once across turns, keeps later replies from promising a price, and raises one hold', async () => {
+      const first = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
+        'remove sycamore tree',
+        {
+          extra: [
+            {
+              tools: [
+                {
+                  name: 'send_message',
+                  input: { text: 'Lovely, your price is on its way.', template: null },
+                },
+              ],
+            },
+            final(),
+          ],
+        },
+      );
+      await first.door.message({ from: DRAMA_PHONE, text: 'Thanks, any idea how long?' });
+      expect(noticesIn(first.door)).toHaveLength(1);
+      expect(first.door.gate.sent.map((m) => m.body).join('\n')).not.toMatch(/on its way/i);
+      expect(first.file.held.filter((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toHaveLength(1);
+      expect(first.onReady).not.toHaveBeenCalled();
+    });
+
+    it('holds an enquiry the tree pages marked as tree work whatever the rest says', async () => {
+      const { file, onReady } = await run('Tree work: some garden work, NG2 6AB', 'garden work');
       expect(onReady).not.toHaveBeenCalled();
       expect(file.held).toHaveLength(1);
     });
 
-    it('prices a low hedge trim as before', async () => {
-      const { file, onReady } = await run('Please trim my front hedge, NG2 6AB', 'trim front hedge');
-      expect(onReady).toHaveBeenCalledTimes(1);
-      expect(file.held).toEqual([]);
+    it('does not move tree work to ready without photos of the whole tree and the way in', async () => {
+      const noPhoto = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
+        'remove sycamore tree',
+        {
+          media: [],
+        },
+      );
+      expect(noPhoto.file.stage).not.toBe('ready');
+      expect(noPhoto.file.held.some((h) => h.reason.startsWith('tree_work_priced_by_hand'))).toBe(false);
+      expect(noPhoto.onReady).not.toHaveBeenCalled();
+      const noAccess = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
+        'remove sycamore tree',
+        {
+          access: false,
+        },
+      );
+      expect(noAccess.file.stage).not.toBe('ready');
+      expect(noAccess.onReady).not.toHaveBeenCalled();
+    });
+
+    it('prices a low hedge trim and work beside a tree as before', async () => {
+      for (const [text, job] of [
+        ['Please trim my front hedge, NG2 6AB', 'trim front hedge'],
+        ['Please replace the fence panel next to the tree, NG2 6AB', 'replace fence panel'],
+      ] as const) {
+        const { file, onReady } = await run(text, job, { media: [] });
+        expect(onReady).toHaveBeenCalledTimes(1);
+        expect(file.held).toEqual([]);
+      }
     });
 
     it('gives a tree leaning on the house the safety line before anything about the tree', async () => {
@@ -2091,10 +2164,9 @@ describe('the lead agent on the desk', () => {
       expect(safetyEmergencyIn(text)?.kind).toBe('structural');
       expect(treeWorkMatch(text)).not.toBeNull();
       const { file, door, onReady } = await run(text, 'remove tree');
-      const first = door.gate.sent[0]!.body;
-      expect(first).toContain(SAFETY_LINES.structural);
+      expect(door.gate.sent[0]!.body).toContain(SAFETY_LINES.structural);
       // The emergency path answers first and offers Ben's call; the tree hold waits for the turn that scopes it.
-      expect(door.gate.sent[0]!.body).not.toContain(TREE_WORK_LINE);
+      expect(noticesIn(door)).toHaveLength(0);
       expect(onReady).not.toHaveBeenCalled();
       expect(file.held.map((h) => h.reason)).toEqual([expect.stringMatching(/^emergency \(structural\)/)]);
     });

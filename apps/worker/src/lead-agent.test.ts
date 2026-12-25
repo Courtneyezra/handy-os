@@ -22,7 +22,7 @@ import {
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
 import { eraseParty } from '@handy-os/compliance';
-import { addHome, addLandlord, partyForTypedPhone, recordFirstTouch, recordOptOut } from '@handy-os/identity';
+import { addHome, addLandlord, partyForTypedPhone, recordOptOut } from '@handy-os/identity';
 import {
   conversationOf,
   receiveEmail,
@@ -1251,42 +1251,6 @@ describe('lead service boundaries', () => {
     expect((await runLeadTool('offer_call', { when: 'now' }, ['offer_call'], ctx)).refused).toMatch(
       /already been offered in this conversation/,
     );
-  });
-});
-
-describe('an enquiry from a tree-surgeon page (rule K9)', () => {
-  it.each([
-    ['/tree-surgeon/beeston', true],
-    ['/nottingham', false],
-  ])('reads the first touch %s as tree work: %s', async (page, tree) => {
-    const phone = mobile();
-    const client = new FakeModelClient({
-      router: callRepliesRead({}, readsEveryTurn),
-      lead: ({ messages }) =>
-        messages?.at(-1)?.role === 'tool_results'
-          ? final
-          : { tools: [{ name: 'send_message', input: { text: 'Thanks, one moment.', template: null } }] },
-    });
-    await writesIn(phone, 'Hello, I need some garden work done');
-    later(QUIET_MS);
-    await workDeskQueue(t.db, business, worker(client));
-    const id = await openCaseOf(phone);
-    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, id));
-    await withBusiness(t.db, business, (scope) =>
-      recordFirstTouch(scope, {
-        partyId: stored!.partyId,
-        touch: { page },
-        via: 'whatsapp',
-        by: systemActor('test'),
-        at: now(),
-      }),
-    );
-    const read = leadCaseOf(stored!.file, stored!.file.turns.at(-1)!, stored!.file.parties[0]!, {
-      now: now(),
-      jobId: stored!.jobId,
-    });
-    const enriched = await leadAgentFor(t.db, business, now).enrich!(stored!.file, read);
-    expect(enriched.treeEnquiry).toBe(tree ? true : undefined);
   });
 });
 

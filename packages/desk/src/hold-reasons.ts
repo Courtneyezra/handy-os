@@ -543,7 +543,14 @@ export const CHASE_TOPIC_FOR: Record<HeldKind, string> = {
  * no figure, no time, and no promise beyond a person looking at the photos.
  */
 export const TREE_WORK_LINE =
-  'Our tree team will look at your photos and send you a price. Nothing else is needed from you for now.';
+  'Our tree team will look at your photos and a price follows. Nothing else is needed from you for now.';
+
+/** The same, to a tenant whose landlord pays for the repair: the price goes to the landlord, not to them. */
+export const TREE_WORK_LANDLORD_LINE =
+  'Our tree team will look at the photos and send the price to your landlord. Nothing else is needed from you for now.';
+
+/** What either line says in every wording, to read back from the outbound record whether the notice went. */
+export const TREE_NOTICE = /our tree team will look at/i;
 
 /** How a priced quote's held item opens when Ben priced it and the delivery did not go (quoting/deliver-quote.ts). */
 export const priceHold = (slug: string) => `quote ${slug} priced;`;

@@ -7,8 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import {
-  TREE_WORK_PAGE,
-  treeWorkMatch,
+  treeMarked,
+  treeWorkAsked,
   isUnsureStopReply,
   angerMatch,
   angerAtUsMatch,
@@ -903,32 +903,36 @@ describe('a landlord telling us about their home', () => {
   });
 });
 
-// Rule K9 (captain, 25 Dec 2026, HAO-1716): tree work is the tree team's; a hedge within reach is not.
+// Rule K9 (captain, 25 Dec 2026, HAO-1716): tree work is the tree team's; garden work within reach is not.
 describe('tree work in the customer’s words', () => {
   it.each([
     'Can you take down the large sycamore tree at the back of the house?',
     'I need a tree removed, it is dead',
+    'An old conifer needs felling',
     'Two conifers need felling and the stumps grinding out',
     'Looking for a tree surgeon in West Bridgford',
     'The oak needs a crown reduction',
-    'Our leylandii hedge is out of control',
-    'The hedge is over 3m so we would need a ladder',
+    'The hedge is about 4m high so we would need a ladder',
+    'Our leylandii hedge is 12 ft tall',
+    'Tree work: take down the ash by the fence',
   ])('reads %s as tree work', (words) => {
-    expect(treeWorkMatch(words)).not.toBeNull();
+    expect(treeWorkAsked([words])).not.toBeNull();
   });
 
   it.each([
     'Please trim my front hedge',
     'Can you cut the privet hedge by the gate, it is waist high',
+    'The leylandii hedge is waist high, can you trim it',
+    'The hedge is over two feet tall, can you trim it',
+    'Remove the fence by the tree',
     'Replace the fence panels next to the tree',
     'Clear the garden path and put up a shelf',
   ])('does not read %s as tree work', (words) => {
-    expect(treeWorkMatch(words)).toBeNull();
+    expect(treeWorkAsked([words])).toBeNull();
   });
 
-  it('knows the tree pages by their path', () => {
-    expect(TREE_WORK_PAGE.test('/tree-surgeon')).toBe(true);
-    expect(TREE_WORK_PAGE.test('/tree-surgeon/west-bridgford')).toBe(true);
-    expect(TREE_WORK_PAGE.test('/nottingham/tree-surgeon-supplies')).toBe(false);
+  it('knows the website’s marker only at the start of a message', () => {
+    expect(treeMarked('Tree work: take down the ash')).toBe(true);
+    expect(treeMarked('Hello, I need tree work: the ash')).toBe(false);
   });
 });

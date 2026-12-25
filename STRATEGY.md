@@ -32,7 +32,7 @@ Where the desk suggests a visit instead of an instant price, the customer can bo
 An unsure scope is sold at the same fixed price as a sure one, with a photo check before anyone goes.
 Work found on the day is priced by Handy from the handyman's video, and the customer agrees it before it starts.
 A dated offer may add a small job as a gift; once it starts, its days and gift hold for everyone promised them.
-Until a handover plan exists, AI quoting prices every job, complex jobs and property managers included.
+Until a handover plan exists, AI quoting prices every job, complex jobs and property managers included, except tree work: until tree scoping is in the scoping skill, Ben prices a tree job by hand (desk rulebook K9).
 No quote goes out below the contribution floor.
 
 ### The desk keeps people moving

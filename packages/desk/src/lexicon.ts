@@ -171,20 +171,63 @@ export function regulatedNotGasMatch(text: string): string | null {
 }
 
 /**
- * Tree work the desk does not price (docs/desk-rulebook.md, rule K9): felling or removing a tree,
- * stump grinding, tree surgery, pruning or crown work, and a hedge too tall for a handyman to reach.
- * A hedge trimmed within reach is garden work and is priced as ever.
+ * Tree work the desk does not price (docs/desk-rulebook.md, rule K9): a request to fell, remove, prune or
+ * reduce a tree, to grind a stump, for a tree surgeon, or to cut a hedge that cannot be reached from
+ * the ground. The match follows the work asked for: a tree named only as a place ("the fence by the
+ * tree"), a hedge trimmed within reach and a hedge of some height with no sign it is out of reach are
+ * garden work and priced as ever.
  */
-export const RE_TREE_WORK =
-  /\b(?:tree[\s-]+(?:surgeon|surgery|removal|felling|work|service|cutting|lopping)s?|(?:fell(?:ing)?|remov(?:e|ing)|cut(?:ting)?\s+down|tak(?:e|ing)\s+down|chop(?:ping)?\s+down|lopp(?:ing|ed)?|prun(?:e|ing)|top(?:ping)?)\s+(?:(?:a|an|the|my|our|this|that|these|those|some|two|three|\d+)\s+)?(?:[\w-]+\s+){0,3}trees?|stumps?\s+(?:grind\w*|removal|out)|grind\w*\s+(?:out\s+)?(?:a\s+|the\s+|my\s+|this\s+)?(?:[\w-]+\s+)?stumps?|crown\s+(?:reduc\w*|lift\w*|thin\w*)|leylandii|(?:tall|high|huge|giant|massive|overgrown|towering|enormous)\s+(?:[\w-]+\s+)?hedges?|hedges?\s+(?:(?:is|are)\s+)?(?:over|above|taller\s+than)\s+\d+\s?(?:m|ft|feet|foot|metres?|meters?)|trees?\s+(?:(?:needs?|to be|is|are|has to be)\s+)*(?:removed|felled|cut\s+down|taken\s+down|chopped\s+down|pruned|lopped)|hedges?\s+(?:[\w-]+\s+){0,3}(?:ladder|cherry\s+picker|scaffold\w*))\b/i;
+const TREE_NOUN =
+  '(?:trees?|conifers?|leylandii|oaks?|ash(?:es)?|sycamores?|willows?|birch(?:es)?|poplars?|beech(?:es)?|elms?|limes?|cedars?|pines?|firs?|chestnuts?|cherry\\s+trees?|apple\\s+trees?)';
+const TREE_ACT =
+  '(?:fell(?:ed|ing)?|remov(?:e|ed|ing|al)|cut(?:ting)?\\s+down|tak(?:e|en|ing)\\s+down|chop(?:ped|ping)?\\s+down|dismantl\\w*|lopp(?:ed|ing)?|prun(?:e|ed|ing)|topp(?:ed|ing)?|top)';
+const NOT_A_QUALIFIER =
+  '(?!(?:by|near|next|beside|behind|under|from|to|in|on|at|with|of|and|around|against|over|the|a|an)\\b)';
+export const RE_TREE_WORK = new RegExp(
+  [
+    // A tree surgeon, tree surgery, or tree removal, felling and the like by name.
+    '\\btree[\\s-]+(?:surgeon|surgery|removal|felling|service|cutting|lopping)s?\\b',
+    // "take down the old oak", "remove two dead trees": the act, then the tree itself (not a place beside it).
+    `\\b${TREE_ACT}\\s+(?:(?:a|an|the|my|our|this|that|these|those|some|two|three|\\d+)\\s+)?(?:${NOT_A_QUALIFIER}[\\w-]+\\s+){0,2}${TREE_NOUN}\\b`,
+    // "an old conifer needs felling", "the tree has to be removed".
+    `\\b${TREE_NOUN}\\s+(?:${NOT_A_QUALIFIER}[\\w-]+\\s+){0,3}${TREE_ACT}\\b`,
+    '\\bstumps?\\s+(?:grind\\w*|removal)\\b',
+    '\\bgrind\\w*\\s+(?:out\\s+)?(?:a\\s+|the\\s+|my\\s+|this\\s+)?(?:[\\w-]+\\s+)?stumps?\\b',
+    '\\bcrown\\s+(?:reduc\\w*|lift\\w*|thin\\w*)\\b',
+    // A hedge out of reach: it says so (a ladder, a cherry picker, scaffolding) or gives a height of 3 m / 10 ft or more.
+    '\\bhedges?\\b[^.?!]{0,60}\\b(?:ladder|cherry\\s+picker|scaffold\\w*|out\\s+of\\s+reach|beyond\\s+reach|too\\s+high\\s+to\\s+reach)\\b',
+    '\\bhedges?\\b[^.?!]{0,40}\\b(?:[3-9]|[1-9]\\d)(?:\\.\\d+)?\\s?(?:m|metres?|meters?)\\b',
+    '\\bhedges?\\b[^.?!]{0,40}\\b(?:1\\d|[2-9]\\d)\\s?(?:ft|feet|foot)\\b',
+    '\\bhedges?\\b[^.?!]{0,40}\\btaller\\s+than\\s+(?:the\\s+)?(?:house|bungalow|garage|roof)\\b',
+  ].join('|'),
+  'i',
+);
 
 export function treeWorkMatch(text: string): string | null {
   const m = RE_TREE_WORK.exec(text);
   return m ? m[0] : null;
 }
 
-/** The pages of the tree-surgeon section of the website: an enquiry whose first touch is one is tree work. */
-export const TREE_WORK_PAGE = /^\/tree-surgeon(?:\/|$)/;
+/**
+ * How the website marks an enquiry from a tree-surgeon page: its form and every WhatsApp link there
+ * start the message with these words (apps/website content/tree-work.ts).
+ */
+export const TREE_ENQUIRY_PREFIX = 'Tree work: ';
+
+/** Whether a customer's message is marked as tree work by the tree pages' form or WhatsApp link. */
+export const treeMarked = (text: string): boolean => /^\s*tree work:\s/i.test(text);
+
+/**
+ * What a case asks for as tree work, from the customer's messages and the job as the agent recorded it:
+ * the marker on a message, else the words of the work. Null when it is not tree work.
+ */
+export function treeWorkAsked(
+  customerMessages: readonly string[],
+  jobWords: readonly string[] = [],
+): string | null {
+  if (customerMessages.some(treeMarked)) return 'marked as tree work';
+  return treeWorkMatch([...customerMessages, ...jobWords].join('\n'));
+}
 
 /**
  * The R13 belts (the page's `§nets` R13; answers 212 and 238): a complaint, a refund request, a trust

@@ -1,11 +1,12 @@
 /** Confirmed enquiry facts become the job's service property and work, before pricing queues offers. */
 import { ENDED_JOB_STAGES } from '@handy-os/comms';
-import { PostalAddress, type Actor } from '@handy-os/contracts';
+import { PostalAddress, TREE_WORK_SCOPE_KEY, type Actor } from '@handy-os/contracts';
 import { contactOfJob, appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { canonicalHash, liveTenanciesOf, lockProperties, serviceDedupeKey } from '@handy-os/identity';
 import { and, desc, eq } from 'drizzle-orm';
 import { UNTITLED_ENQUIRY } from './database-store';
 import { formContextProven, isReady, type CaseFile } from './case-file';
+import { heldKindOf } from './hold-reasons';
 import { fullPostcodeIn } from './lexicon';
 
 export interface EnquiryLocation {
@@ -303,9 +304,12 @@ export async function projectEnquiry(
       jobId: job.id,
     });
   }
-  const projectedScope = projected
+  const treeWork = input.file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand');
+  const marked = projected
     ? { ...(job.scope as Record<string, unknown>), summary: projected.summary, lines: projected.lines }
-    : job.scope;
+    : (job.scope as Record<string, unknown>);
+  // Ben's hand price on tree work books only to a handyman holding the tree accreditation (`jobNeeds`).
+  const projectedScope = treeWork ? { ...marked, [TREE_WORK_SCOPE_KEY]: true } : marked;
   if (job.propertyId !== propertyId || canonicalHash(job.scope) !== canonicalHash(projectedScope)) {
     await scope.tx.update(schema.jobs).set({ propertyId, scope: projectedScope }).where(mine);
     await appendEvent(scope, {

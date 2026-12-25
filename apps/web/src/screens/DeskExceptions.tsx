@@ -853,6 +853,17 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           stopped: 'The repair is not booked until you price it from the video and book it in working hours.',
           options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
         };
+      if (item.reason === 'tree_work_priced_by_hand')
+        return {
+          happened: (
+            <p>
+              A customer asked for tree work. Handy has told them our tree team will look at their photos and
+              a price follows, and has priced nothing.
+            </p>
+          ),
+          stopped: 'The customer has no price until you set one and the tree team takes the job.',
+          options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
+        };
       if (item.reason === 'visit_finding_unpriced')
         return {
           happened: (
