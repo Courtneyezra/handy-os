@@ -4,7 +4,12 @@
  * wrong), whether it was a high-severity failure, and tags from a fixed list. Each verdict goes to
  * the decision log; a wrong or high-severity one demotes that action on the ladder.
  */
-import { REVIEW_TAGS, type ReviewDecisionView, type ReviewTag } from '@handy-os/contracts';
+import {
+  REVIEW_TAGS,
+  type ReviewDecisionView,
+  type ReviewSampleView,
+  type ReviewTag,
+} from '@handy-os/contracts';
 import { Button, Chip } from '@handy-os/ui';
 import { useState } from 'react';
 import { usePost, useRoute } from '../api/hooks';
@@ -30,6 +35,7 @@ const tagWords = (tag: ReviewTag) => tag.split('_').join(' ');
 function DecisionReview({ decision }: { decision: ReviewDecisionView }) {
   const review = usePost('opsReviewDecision', { eventId: decision.eventId }, [
     'opsReview',
+    'opsReviewAction',
     'opsReviewCase',
     'opsLadder',
   ]);
@@ -103,9 +109,76 @@ function ReviewCase({ caseFileId }: { caseFileId: string }) {
   );
 }
 
+function ThreadList({ threads }: { threads: ReviewSampleView['threads'] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <ol className="hs-stack">
+      {threads.map((thread) => (
+        <li key={thread.caseFileId} className="hs-stack">
+          <Button
+            variant="ghost"
+            block={false}
+            aria-expanded={open === thread.caseFileId}
+            onClick={() => setOpen(open === thread.caseFileId ? null : thread.caseFileId)}
+          >
+            {thread.segment ?? 'No category yet'} · {thread.reviewed} of {thread.decisions} reviewed
+            {thread.failures ? ` · ${thread.failures} wrong` : ''}
+          </Button>
+          {open === thread.caseFileId ? <ReviewCase caseFileId={thread.caseFileId} /> : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Threads of one action nobody has reviewed yet, so a rare action can build its 100 cases. */
+function MoreOfAction({ action }: { action: string }) {
+  const more = useRoute('opsReviewAction', { action });
+  if (more.isPending) return <Loading label="Loading threads of this action" />;
+  if (more.isError) return <Failed what="threads of this action" onRetry={() => void more.refetch()} />;
+  return more.data.threads.length ? (
+    <Section title="Not yet reviewed" count={more.data.threads.length}>
+      <ThreadList threads={more.data.threads} />
+    </Section>
+  ) : (
+    <Empty title="Nothing left to review for this action" />
+  );
+}
+
+function ReviewMore() {
+  const ladder = useRoute('opsLadder');
+  const [action, setAction] = useState('');
+  const actions = [
+    ...new Set(
+      (ladder.data?.rungs ?? [])
+        .filter((r) => r.segment === null && r.toward?.scope === 'pooled' && r.decisions > 0)
+        .map((r) => r.action),
+    ),
+  ];
+  if (!actions.length) return null;
+  return (
+    <Section
+      title="Review more of one action"
+      about="Pull up threads nobody has reviewed yet, to reach the 100 reviewed cases a promotion needs."
+    >
+      <label className="hs-tiny">
+        Action{' '}
+        <select value={action} onChange={(event) => setAction(event.target.value)}>
+          <option value="">Choose an action</option>
+          {actions.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+      </label>
+      {action ? <MoreOfAction action={action} /> : null}
+    </Section>
+  );
+}
+
 export function OpsReview() {
   const sample = useRoute('opsReview');
-  const [open, setOpen] = useState<string | null>(null);
   if (sample.isPending) return <Loading label="Loading threads to review" />;
   if (sample.isError) return <Failed what="threads to review" onRetry={() => void sample.refetch()} />;
   const { threads } = sample.data;
@@ -118,26 +191,12 @@ export function OpsReview() {
       />
       {threads.length ? (
         <Section title="Threads" count={threads.length} about={`${done} fully reviewed`}>
-          <ol className="hs-stack">
-            {threads.map((thread) => (
-              <li key={thread.caseFileId} className="hs-stack">
-                <Button
-                  variant="ghost"
-                  block={false}
-                  aria-expanded={open === thread.caseFileId}
-                  onClick={() => setOpen(open === thread.caseFileId ? null : thread.caseFileId)}
-                >
-                  {thread.segment ?? 'No category yet'} · {thread.reviewed} of {thread.decisions} reviewed
-                  {thread.failures ? ` · ${thread.failures} wrong` : ''}
-                </Button>
-                {open === thread.caseFileId ? <ReviewCase caseFileId={thread.caseFileId} /> : null}
-              </li>
-            ))}
-          </ol>
+          <ThreadList threads={threads} />
         </Section>
       ) : (
         <Empty title="No threads to review yet" />
       )}
+      <ReviewMore />
     </div>
   );
 }

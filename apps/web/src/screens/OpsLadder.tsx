@@ -23,12 +23,30 @@ const REFUSAL_WORDS: Record<string, string> = {
   promotion_not_held: 'Promotion does not hold over the decision log yet.',
   already_there: 'It is already there.',
   capped_by_global: 'Capped by the business-wide level.',
-  not_a_segment: 'Above its starting level an action is promoted one segment at a time.',
+  not_a_segment: 'This action is promoted one segment at a time.',
 };
 
 /** What the business-wide step down does, in Ben's words: hold for approval, then stop altogether. */
 const demoteWords = (level: LadderRungView['level']) =>
   level === 'auto' ? 'Hold every one for approval' : 'Stop for every segment';
+
+const SOURCE_WORDS: Record<NonNullable<LadderRungView['levelSource']>, string> = {
+  category: 'Set for this category',
+  pooled: 'Pooled across categories',
+  business_wide: 'Set business-wide',
+  launch: 'Starting level',
+};
+
+/** The count toward promotion, said with whose cases it counts. */
+const SCOPE_WORDS: Record<NonNullable<LadderRungView['toward']>['scope'], string> = {
+  pooled: 'across categories',
+  category: 'in this category',
+  catalogue_item: 'for this catalogue item',
+};
+
+/** The count toward promotion, said with whose cases it counts. */
+const towardWords = (toward: NonNullable<LadderRungView['toward']>) =>
+  `${toward.reviewed} of ${toward.of} reviewed ${SCOPE_WORDS[toward.scope]} toward promotion`;
 
 const percent = (rate: number | null) => (rate === null ? '–' : `${Math.round(rate * 100)}%`);
 
@@ -58,6 +76,13 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
         {rung.approvalMinutesMedian === null ? '–' : `${Math.round(rung.approvalMinutesMedian)} min`}
         {rung.highSeverityFailures ? ` · ${rung.highSeverityFailures} high severity` : ''}
       </Muted>
+      {rung.levelSource || rung.toward ? (
+        <Muted>
+          {[rung.levelSource && SOURCE_WORDS[rung.levelSource], rung.toward && towardWords(rung.toward)]
+            .filter(Boolean)
+            .join(' · ')}
+        </Muted>
+      ) : null}
       <Muted>Promotion: {rung.promotion.reason}</Muted>
       {canChange && (rung.segment !== null || rung.canPromote || rung.canDemote) ? (
         <div className="hs-row">
@@ -98,7 +123,7 @@ export function OpsLadder() {
     <div className="hs-stack hs-span">
       <PageTitle
         title="Autonomy"
-        about="Recorded levels govern the lead agent’s actions. Promotion needs 90% unedited: catalogue quote auto-send uses its configured window (50 by default); other actions use 100."
+        about="Recorded levels govern the lead agent’s actions. Promotion needs 90% unedited: catalogue quote auto-send uses its configured window (50 by default); other actions use 100, per category or, for a rare action, pooled across every category. A category that has its own level keeps it, and its first rejection demotes it at once."
       />
       {canChange && ladder.data.skuAutoSend && <SkuAutoSendPolicy policy={ladder.data.skuAutoSend} />}
       {byAction.size ? (
