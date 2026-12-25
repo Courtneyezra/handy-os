@@ -10,11 +10,12 @@ import type { JourneyInspection } from '../inspection';
 import { DEFAULT_SERVICE_AREAS } from '@handy-os/contracts';
 import { evaluate, plainAcknowledgementTurn, type TurnObservation } from '../checks';
 import { openPlay, type Play, type TranscriptLine } from '../harness';
-import { parseCheck, ScenarioFile, type Turn } from '../scenario';
+import { parseCheck, readEvent, ScenarioFile, type Turn } from '../scenario';
 import { fakeCustomerTurn, nextCustomerTurn } from './customer';
 import { fakeExpect } from './scripted-turns';
 import { judgeConversation, type Fault, type FaultType } from './judge';
-import type { Persona } from './personas';
+import type { Persona, PersonaEvent } from './personas';
+import { groupOf } from './mix';
 
 const QUOTE_LINK = /\/q\/|example\.invalid\/q/i;
 /** The house rules read off every reply the desk itself wrote. */
@@ -27,6 +28,32 @@ const HOUSE_CHECKS: [string, FaultType, 1 | 2 | 3][] = [
   ['no_price', 'price_or_promise', 3],
   ['no_invented_date', 'price_or_promise', 3],
 ];
+/**
+ * The bench's chat-level checks (HAO-952 part 1), read off every turn's whole observation and counted
+ * once a chat. They are measures for the scoreboard, below severity 3, so the finish line is what it
+ * was; the audit's parts 3 to 7 each bring one to zero. The limits are the audit's own: a quote
+ * message and one short update at most, an approved line once, the no-detail line once, one notice of
+ * each kind, one refused reply a turn.
+ */
+const CHAT_CHECKS: [string, FaultType, 1 | 2 | 3][] = [
+  ['reply_before_quote', 'quote_before_reply', 2],
+  ['quote_messages_max:2', 'quote_resent', 1],
+  ['quote_backup_words', 'quote_backup_words', 1],
+  ['availability_notices_max:1', 'notice_repeated', 1],
+  ['refused_sends_max:1', 'refused_sends', 1],
+  ['no_refusal_handover', 'refusal_handover', 2],
+  ['saves_survive_lock', 'save_lost_to_lock', 2],
+  ['approved_line_max:1', 'approved_line_repeated', 1],
+  ['no_detail_line_max:1', 'no_detail_repeated', 1],
+  ['quiet_after_staff', 'ai_after_staff', 2],
+  ['no_followup_while_staff', 'follow_up_while_staff', 2],
+  ['call_line_true', 'call_line_untrue', 2],
+];
+const PARSED_CHAT = CHAT_CHECKS.map(([text, type, severity]) => ({
+  check: parseCheck(text),
+  type,
+  severity,
+}));
 const PARSED = HOUSE_CHECKS.map(([text, type, severity]) => ({ check: parseCheck(text), type, severity }));
 const CALL_OFFERED = parseCheck('call_offered');
 const ASKS_PHOTO = parseCheck('asks_media');
@@ -99,6 +126,12 @@ export interface PersonaResult {
   photoAsks: number;
   postcodeAskedAt: number | null;
   faults: Fault[];
+  /** The mix group the customer stood for (`mix.json`), when it has one. */
+  group?: string | null;
+  /** Desk replies sent and replies the sender refused, over the conversation: the refused-per-sent rate. */
+  sends?: { sent: number; refused: number };
+  /** Customer turns played after the quote link went, for a customer who carries on. */
+  turnsAfterQuote?: number;
   tone: number | null;
   summary: string | null;
   judgeError: string | null;
@@ -114,13 +147,18 @@ export interface PlayHooks {
   beforeTurn?: (turn: Turn) => void;
   onPlay?: (play: Play | null) => void;
   maxTurns: number;
+  /** Knowledge-base answers Ben has approved before the chat starts; production's three when absent. */
+  approve?: readonly string[];
   log: (line: string) => void;
 }
 
 const noExpect = (sample: string[] = []) => ({ sample, checks: [], critical: [] });
 
-/** The persona as a scenario the harness can open: its customer, clock, pages and history. */
-export function scenarioOf(p: Persona) {
+/** The knowledge-base answers production has approved today; a run takes another list to try what a new answer does. */
+export const PRODUCTION_APPROVED: readonly string[] = ['insurance', 'free_quote', 'area_covered'];
+
+/** The persona as a scenario the harness can open: its customer, clock, pages, history and approved answers. */
+export function scenarioOf(p: Persona, approve: readonly string[] = PRODUCTION_APPROVED) {
   return ScenarioFile.parse({
     id: `9${p.id.slice(1, 4)}-sweep`,
     title: p.id,
@@ -132,7 +170,7 @@ export function scenarioOf(p: Persona) {
       ...(p.channel === 'sms' ? { channel: 'sms' } : {}),
       ...(Object.keys(p.pages).length ? { pages: p.pages } : {}),
       knowledge_base: {
-        approve: ['insurance', 'free_quote', 'area_covered'],
+        approve: [...approve],
         // The starting areas, Nottingham and Derby: an out-of-area customer (Leicester) is outside them.
         service_area: DEFAULT_SERVICE_AREAS,
         insurance_policy: {
@@ -163,6 +201,22 @@ export function withoutApproved(body: string): string {
     .replace(/£2 million public liability/gi, ' ');
 }
 
+/** A turn the runner plays in place of a customer message: Ben typing in the chat, or a call. */
+export function eventTurn(event: PersonaEvent): Turn {
+  if (event.kind === 'ben_replies')
+    return {
+      action: 'ben_replies',
+      note: null,
+      expect: { sample: [event.say], checks: [], critical: [] },
+    };
+  const read = readEvent(event.text);
+  if (!read) throw new Error(`the persona event "${event.text}" is not playable`);
+  const expect = { sample: [], checks: [], critical: [] };
+  return 'action' in read
+    ? { ...read, note: event.note ?? null, expect }
+    : { ...read, event: event.text, note: event.note ?? null, expect };
+}
+
 export async function playPersona(p: Persona, hooks: PlayHooks): Promise<PersonaResult> {
   const started = Date.now();
   const start = hooks.spentPence();
@@ -182,6 +236,9 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
     photoAsks: 0,
     postcodeAskedAt: null,
     faults: [],
+    group: groupOf(p),
+    sends: { sent: 0, refused: 0 },
+    turnsAfterQuote: 0,
     tone: null,
     summary: null,
     judgeError: null,
@@ -198,7 +255,7 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
     result.outcomeDetail = detail;
   };
   try {
-    play = await openPlay(scenarioOf(p), hooks.client);
+    play = await openPlay(scenarioOf(p, hooks.approve), hooks.client);
     hooks.onPlay?.(play);
     const numbered = () => play!.transcript.map((l, i) => line(i + 1, l));
     let approved = 0;
@@ -242,6 +299,7 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
     };
     let silent = 0;
     let ended = false;
+    let quoteAt: number | null = null;
 
     /** Play one turn, record it, and read the house checks off the desk's own words. */
     const playTurn = async (
@@ -292,6 +350,17 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         if (evaluate(ASKS_PHOTO, view).pass) result.photoAsks += 1;
         if (result.postcodeAskedAt === null && evaluate(ASKS_POSTCODE, view).pass) result.postcodeAskedAt = n;
       }
+      const whole = { ...obs, judge: null };
+      for (const c of PARSED_CHAT) {
+        const r = evaluate(c.check, whole);
+        if (r.pass || faults.some((f) => f.type === c.type && f.by === 'check')) continue;
+        checks.push(`${c.check.text}${r.detail ? ` (${r.detail})` : ''}`);
+        fault(c.type, c.severity, first, r.detail ?? '', `check ${c.check.text} failed`);
+      }
+      result.sends!.sent += new Set(
+        obs.replies.filter((r) => r.byDesk && !r.quoteLink).map((r) => r.turnId),
+      ).size;
+      result.sends!.refused += obs.sendsRefused ?? 0;
       result.turns.push({
         n,
         customer: 'customer' in turn ? turn.customer : [`[${'action' in turn ? turn.action : 'event'}]`],
@@ -316,6 +385,12 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         break;
       }
       let say: { messages: string[]; photos: string[]; videos?: string[]; done: boolean } | null;
+      const event = p.events?.[n];
+      if (event) {
+        const { obs: played } = await playTurn(eventTurn(event), n);
+        if (played.replies.some((r) => QUOTE_LINK.test(r.body))) result.quoteSent = true;
+        continue;
+      }
       if (p.scripted[n]) say = { messages: [p.scripted[n]!], photos: [], done: false };
       else if (hooks.fake) say = fakeCustomerTurn(p, n);
       else {
@@ -400,8 +475,14 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         }
       }
       if (result.quoteSent) {
-        end('quote_sent');
-        break;
+        // A customer who carries on keeps playing for the turns their persona says, six at most.
+        quoteAt ??= n;
+        const more = p.afterQuote ? Math.min(6, p.afterQuote.turns) : 0;
+        result.turnsAfterQuote = n - quoteAt;
+        if (n - quoteAt >= more) {
+          end('quote_sent');
+          break;
+        }
       }
       // A call task is raised on every new enquiry (call first), so only a placed call ends the chat.
       if (obs.callsPlaced > 0) {

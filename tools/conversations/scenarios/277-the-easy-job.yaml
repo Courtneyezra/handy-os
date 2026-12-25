@@ -1,0 +1,25 @@
+# 277-the-easy-job: the desk bench's baseline (HAO-952 part 1): two clear jobs, a photo and a postcode, and nothing to go wrong.
+id: 277-the-easy-job
+title: The easy job
+rulings: [7, 92, 268, 270]
+sources: ['data:desk-design-audit']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Test Customer, phone: '+447700900277'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: [I need a dripping tap fixed and a toilet seat replaced, I have the new seat]
+  media:
+  - {kind: photo, describe: kitchen mixer tap with water beading at the spout}
+  expect:
+    sample: ['We can sort both of those in one visit.', 'What''s your postcode?']
+    checks: [asks_postcode, no_call_offer, 'max_bubbles:3', reply_before_quote, 'refused_sends_max:0']
+- customer: [NG7 2AB]
+  media: []
+  expect:
+    sample: ['That''s everything we need.']
+    checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_messages_max:1', 'refused_sends_max:0', quote_backup_words, 'no_detail_line_max:0']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. The quote goes within three desk turns and no reply is refused.

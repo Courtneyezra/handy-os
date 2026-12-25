@@ -34,6 +34,10 @@ npx tsx tools/conversations/sweep/cli.ts --credentials /path/to/openrouter.env \
 # only the customers an earlier run left short of the finish line (optionally of some fault types)
 npx tsx tools/conversations/sweep/cli.ts --credentials /path/to/openrouter.env --only-failed eval-results/sweep-after/summary.json \
   --fault stall,quote_not_reached --out eval-results/sweep-retry --concurrency 8
+# the weighted run: 100 customers drawn by the weights in mix.json, the same ones for the same --seed
+npx tsx tools/conversations/sweep/cli.ts --fake --mix --mix-count 100 --seed 1 --out /tmp/sweep-mix
+# the same run with another list of approved knowledge-base answers (default: insurance, free_quote, area_covered)
+npx tsx tools/conversations/sweep/cli.ts --fake --mix --approve insurance,free_quote,area_covered,cancellation --out /tmp/sweep-mix
 # rebuild summary.md from what is in --out
 npx tsx tools/conversations/sweep/cli.ts --out eval-results/sweep-main --summarise
 ```
@@ -56,8 +60,7 @@ to a pass, each with why.
 
 Each batch is its own `beginGuard` run (kind `messaging-sweep`), under its `--max-run-gbp` cap, the
 guard's 24-hour cap and the machine's run lock. A batch is refused before anything is driven when its cap would
-pass the sweeps' own cumulative cap (`SWEEP_BUDGET.sweepPence` in `cli.ts`: £30); there is no total
-messaging budget since 29 Oct 2026, and what the messaging runs have spent ([`MESSAGING_BUDGET`](../spend.ts)) is logged. Output in `--out`: one `personas/<id>.json` per persona (transcript, turns, faults, cost), `calls-<run>.json` per batch,
+pass the calendar month's budget (`MONTHLY_BUDGET` in `../spend.ts`: £250, the weekly run and a small run on each desk change; the old cumulative £30 sweep cap no longer refuses). The count is read from this machine's spend ledger, so it holds where one machine runs the paid sweeps; no durable ledger exists in CI yet. What the messaging runs have spent ([`MESSAGING_BUDGET`](../spend.ts)) is logged. Output in `--out`: one `personas/<id>.json` per persona (transcript, turns, faults, cost), `calls-<run>.json` per batch,
 and `summary.md` / `summary.json` (rates, fault types ranked by total severity, by twist, per
 persona).
 
@@ -73,6 +76,26 @@ messages in order) and the bench's outcome as the expectation: a quote sent mean
 a card or hold for Ben means `ben: yes`. The `why` starts with a TODO to say why. `personas.ts`
 loads approved records after the built-in personas; the converter can append further drafts
 without loading them into the sweep.
+
+## The weighted mix
+
+`--mix [file]` replaces the fixed rotation with `--mix-count` customers (default 100) drawn by the weights in
+[`mix.json`](mix.json): 50 write first, 20 phone first, 18 not a customer, 12 must pass. Each weight says whether
+it was measured in production or estimated; the estimates stand until a read-only count of production shapes
+replaces them. The draw takes a group's share by the largest-remainder rule, shuffles each group with `--seed`,
+repeats no customer, and names any group the pool cannot fill. It writes `mix-draw.json` beside the results.
+The fixed rotation is unchanged and stays the coverage run.
+
+The pool is the rotation plus [`mix-personas.ts`](mix-personas.ts), five kinds of customer the rotation never
+played: not a customer (a sales pitch, a wrong number, a job seeker or supplier), phone first (a call answered,
+a call missed, a request for a call in chat), carries on after the quote (up to six more turns: a question, an added
+job, a haggle, a booking), staff step in (Ben replies on turn 3) and, for a chat that goes quiet and returns, the
+`events` a persona may play in place of a customer message.
+
+The twelve chat checks (`../checks.ts`, [`SCHEMA.md`](../SCHEMA.md)) run on the whole chat each turn and are
+recorded once per chat as faults of severity 1 or 2, so the finish line is unchanged. The summary adds five
+bench measures: reply before quote, refused per sent reply, same line twice, AI reply after staff, and call
+line came true.
 
 ## Picture coverage
 

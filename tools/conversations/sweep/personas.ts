@@ -49,9 +49,25 @@ export interface Persona {
   quoteExpected: boolean;
   /** Customer turns scripted by the runner, by customer turn number from 1. */
   scripted: Record<number, string>;
+  /**
+   * The mix group (`mix.json`) this customer stands for; absent, the group of its twist (`mix.ts`).
+   * Set on the customers the weighted run adds (`mix-personas.ts`).
+   */
+  mix?: string;
+  /** Turns the runner plays as something other than a message, by customer turn number from 1. */
+  events?: Record<number, PersonaEvent>;
+  /**
+   * The customer carries on after the quote link goes (HAO-952 part 1): what they do next, for at most
+   * `turns` more customer turns (never above six). `fake` is what the scripted customer sends.
+   */
+  afterQuote?: { say: string; fake: string[]; turns: number };
 }
 
-interface Job {
+/** A turn the runner plays in place of a customer message. */
+export type PersonaEvent =
+  { kind: 'ben_replies'; say: string } | { kind: 'event'; text: string; note?: string };
+
+export interface Job {
   key: string;
   goal: string;
   facts: string[];
@@ -62,7 +78,7 @@ interface Job {
   plumbing?: boolean;
 }
 
-const JOBS: Job[] = [
+export const JOBS: Job[] = [
   {
     key: 'kitchen-tap-drip',
     goal: 'get the dripping kitchen mixer tap fixed',
@@ -419,7 +435,7 @@ const JOBS: Job[] = [
   },
 ];
 
-const NAMES = [
+export const NAMES = [
   'Amira Testwell',
   'Bob Madeup',
   'Cara Fictive',
@@ -452,7 +468,7 @@ const NAMES = [
   'Dina Trialson',
 ];
 
-const STYLES = [
+export const STYLES = [
   'Terse: two to six words a message, lower case, no greetings.',
   'Chatty: friendly, long messages with side detail about your week, but you answer what is asked.',
   'Polite and a bit formal, full sentences, says please and thank you.',
@@ -463,7 +479,7 @@ const STYLES = [
   'Blunt and impatient: wants a price, does not like many questions.',
 ];
 
-const IN_AREA = [
+export const IN_AREA = [
   'NG7 2AB',
   'NG5 4FP',
   'NG3 6EL',
@@ -475,7 +491,7 @@ const IN_AREA = [
   'NG16 1AA',
   'DE7 5QL',
 ];
-const CLOCK = '2026-10-27T10:15:00+00:00';
+export const CLOCK = '2026-10-27T10:15:00+00:00';
 const EVENING = '2026-10-27T20:40:00+00:00';
 const SATURDAY = '2026-10-31T11:05:00+00:00';
 

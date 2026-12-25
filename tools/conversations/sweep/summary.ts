@@ -2,9 +2,13 @@
  * The sweep summed up: overall rates, then the fault types ranked by how often they happen times how
  * bad they are, each with a few short excerpts from the transcripts.
  */
-import { FAULT_TYPES, type FaultType } from './judge';
+import { CALL_HOLDING_LINE, EMERGENCY_HOLDING_LINE } from '@handy-os/desk';
+import type { EvalBenchMeasure } from '@handy-os/contracts';
+import { FAULT_MEANINGS, type FaultType } from './judge';
 import { coverageMarkdown, pictureCoverage, summariseCoverage } from './picture-coverage';
 import { handedIn, type PersonaResult } from './play';
+
+const HOLDING_LINES = [CALL_HOLDING_LINE, EMERGENCY_HOLDING_LINE];
 
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : '-');
 
@@ -84,6 +88,80 @@ export function scoreboard(results: PersonaResult[]) {
   return { rows, pass: rows.every((r) => r.pass) };
 }
 
+/** The sends a persona's chat held that a holding line for a call started, read from its desk replies. */
+const sentHoldingLine = (r: PersonaResult) =>
+  r.turns.some((t) => t.replies.some((x) => HOLDING_LINES.some((line) => x.body.includes(line))));
+const staffWrote = (r: PersonaResult) =>
+  Object.values(r.persona.events ?? {}).some((e) => e.kind === 'ben_replies');
+const hasFault = (r: PersonaResult, ...types: FaultType[]) => r.faults.some((f) => types.includes(f.type));
+
+/**
+ * The bench measures of HAO-952 part 1, over a run's customers: reply before quote, refused per sent
+ * reply, the same line twice, an AI reply after staff, and a call line that came true. Each is a count
+ * over the customers it applies to, so a run that played none of them says so (`of` is 0).
+ */
+export function benchMeasures(results: PersonaResult[]): EvalBenchMeasure[] {
+  const row = (
+    id: EvalBenchMeasure['id'],
+    label: string,
+    n: number,
+    of: number,
+    higherIsBetter = false,
+  ): EvalBenchMeasure => ({ id, label, n, of, rate: of ? n / of : null, higherIsBetter });
+  const quoted = results.filter((r) => r.quoteSent);
+  const sends = results.reduce(
+    (sum, r) => ({
+      sent: sum.sent + (r.sends?.sent ?? 0),
+      refused: sum.refused + (r.sends?.refused ?? 0),
+    }),
+    { sent: 0, refused: 0 },
+  );
+  const staffChats = results.filter(staffWrote);
+  const holding = results.filter(sentHoldingLine);
+  return [
+    row(
+      'reply_before_quote',
+      'quote message sent before the desk answered (customers who got a quote)',
+      quoted.filter((r) => hasFault(r, 'quote_before_reply')).length,
+      quoted.length,
+    ),
+    row('refused_per_sent', 'replies the sender refused, per reply sent', sends.refused, sends.sent),
+    row(
+      'same_line_twice',
+      'a line sent twice in the chat (repeated phrase, approved answer or no-detail line)',
+      results.filter((r) => hasFault(r, 'repeated_phrase', 'approved_line_repeated', 'no_detail_repeated'))
+        .length,
+      results.length,
+    ),
+    row(
+      'ai_after_staff',
+      'AI replied while staff had the chat (customers staff wrote to)',
+      staffChats.filter((r) => hasFault(r, 'ai_after_staff')).length,
+      staffChats.length,
+    ),
+    row(
+      'call_line_true',
+      'a call holding line followed by a connected call or a plain missed-call line',
+      holding.filter((r) => !hasFault(r, 'call_line_untrue')).length,
+      holding.length,
+      true,
+    ),
+  ];
+}
+
+/** The bench measures as a table; none when the run had no customer they apply to. */
+export function benchMarkdown(measures: EvalBenchMeasure[]): string[] {
+  if (!measures.some((m) => m.of > 0)) return [];
+  return [
+    '## Bench measures (not bars)',
+    '',
+    '| measure | count | rate |',
+    '| --- | --- | --- |',
+    ...measures.map((m) => `| ${m.label} | ${m.n}/${m.of} | ${pct(m.n, m.of)} |`),
+    '',
+  ];
+}
+
 export function summarise(results: PersonaResult[]) {
   const n = results.length;
   const count = (f: (r: PersonaResult) => boolean) => results.filter(f).length;
@@ -140,7 +218,7 @@ export function summarise(results: PersonaResult[]) {
   const ranked = [...byType.entries()]
     .map(([type, e]) => ({
       type,
-      meaning: FAULT_TYPES[type],
+      meaning: FAULT_MEANINGS[type],
       personas: e.personas.size,
       instances: e.instances,
       meanSeverity: Math.round((e.severity / e.instances) * 10) / 10,
@@ -190,6 +268,7 @@ export function summarise(results: PersonaResult[]) {
       .map(([k, v]) => `${k} ${v}`)
       .join(', ')}`,
     '',
+    ...benchMarkdown(benchMeasures(results)),
     ...coverageMarkdown(results),
     '## Fault types, ranked by frequency x severity',
     '',
@@ -234,6 +313,7 @@ export function summarise(results: PersonaResult[]) {
       scoreboard: board,
       rates,
       pictureCoverage: summariseCoverage(results),
+      benchMeasures: benchMeasures(results),
       outcomes,
       ranked,
       byTwist,
