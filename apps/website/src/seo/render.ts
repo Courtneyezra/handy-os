@@ -495,6 +495,20 @@ function breadcrumbLd(trail: { name: string; url: string }[]): Record<string, un
   };
 }
 
+/** What the thin-content guard measures on a page's body, and whether it fails the guard. */
+export function isThinContent(
+  bodyHtml: string,
+  faqCount: number,
+): { thin: boolean; words: number; faqs: number; links: number } {
+  const words = visibleWordCount(bodyHtml);
+  const links = internalLinkCount(bodyHtml);
+  const thin =
+    words < SEO_THIN_CONTENT.minVisibleWords ||
+    faqCount < SEO_THIN_CONTENT.minFaqItems ||
+    links < SEO_THIN_CONTENT.minInternalLinks;
+  return { thin, words, faqs: faqCount, links };
+}
+
 /** Assemble the final RenderResult, applying the thin-content guard. */
 function finalize(
   parts: {
@@ -512,12 +526,7 @@ function finalize(
   },
   faqCount: number,
 ): RenderResult {
-  const words = visibleWordCount(parts.bodyHtml);
-  const links = internalLinkCount(parts.bodyHtml);
-  const thin =
-    words < SEO_THIN_CONTENT.minVisibleWords ||
-    faqCount < SEO_THIN_CONTENT.minFaqItems ||
-    links < SEO_THIN_CONTENT.minInternalLinks;
+  const thin = isThinContent(parts.bodyHtml, faqCount).thin;
   const noindex = thin || parts.forceNoindex === true;
 
   // Point the in-body "Get a free quote" buttons (hero + CTA band) at the

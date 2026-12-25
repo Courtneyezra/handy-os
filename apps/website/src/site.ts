@@ -14,6 +14,8 @@ import { renderLanding } from './pages/landing';
 import { renderLandlordOffer } from './pages/landlord-offer';
 import { renderNotFound } from './pages/not-found';
 import { renderPrivacy } from './pages/privacy';
+import { renderTreeSurgeon } from './pages/tree-surgeon';
+import { TREE_PATH } from './content/tree-work';
 import { siteRoutes, VARIANTS_FOLDER } from './routes';
 import type { WebsitePageTest } from '@handy-os/contracts';
 import { content } from './seo/content';
@@ -76,6 +78,11 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
         whatsappText: `Hi, here is my video: ${video.h1}`,
       }),
     );
+
+  // Written whether or not the tree pages are published: the switch in rollout.ts decides whether they are indexable and listed.
+  const tree = await renderTreeSurgeon();
+  page(TREE_PATH, tree.landing);
+  for (const [slug, html] of tree.towns) page(`${TREE_PATH}/${slug}`, html);
 
   const landings = await renderCityLandings();
   for (const { path, html, priceFirst } of landings.pages) {

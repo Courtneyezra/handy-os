@@ -9,7 +9,7 @@ import { SEO_BRAND } from '../seo/contract';
 import { renderLayout } from '../seo/layout';
 import { localBusinessLd, serviceLd } from '../seo/render';
 import { PUBLISHED_TRADES } from '../seo/rollout';
-import { AUDIENCE_PAGES, cityPageTitle, launchedCityPages } from '../seo/site-pages';
+import { audiencePages, cityPageTitle, launchedCityPages } from '../seo/site-pages';
 import { formsScript } from '../forms';
 import { offerAtBuild } from '../content/christmas-offer';
 import { type LiveOffer, offerPath } from '../landing/offer';
@@ -45,7 +45,9 @@ export async function renderHome(version?: WebsitePageVersion): Promise<string> 
     )
     .join('');
   const servicesBlock = `<section class="block"><div class="container"><h2>Services</h2>${services}</div></section>`;
-  const audience = `<section class="block soft"><div class="container"><h2>Also for</h2><ul class="linkgrid">${AUDIENCE_PAGES.map((p) => `<li><a href="/${escapeHtml(p.path)}">${escapeHtml(p.title)}</a></li>`).join('')}</ul></div></section>`;
+  const audience = `<section class="block soft"><div class="container"><h2>Also for</h2><ul class="linkgrid">${audiencePages()
+    .map((p) => `<li><a href="/${escapeHtml(p.path)}">${escapeHtml(p.title)}</a></li>`)
+    .join('')}</ul></div></section>`;
   const where = `<section class="block"><div class="container prose"><h2>Where we work</h2><p>${escapeHtml(BRAND_CITIES.map((c) => `${c.name} and surrounding ${c.county} (${c.postcodeArea} postcodes)`).join('; '))}.</p></div></section>`;
   const city = content.getCity('nottingham')!;
   const origin = site().origin;

@@ -106,10 +106,12 @@ export const landingTags = (city: City): Record<string, string> => ({
 
 export const OFFER_TAGS: Record<string, string> = { variant: 'landlords' };
 
+export const TREE_TAGS: Record<string, string> = { variant: 'tree-surgeon' };
+
 /** Count a press of one of the page's contact buttons. */
 export function useCtaClick(): (source: string) => void {
-  const { city, offer, currentOffer } = useLanding();
-  const tags = offer ? OFFER_TAGS : landingTags(city);
+  const { city, offer, tree, currentOffer } = useLanding();
+  const tags = offer ? OFFER_TAGS : tree ? TREE_TAGS : landingTags(city);
   const seasonal: Record<string, string> = currentOffer ? { offer: currentOffer.key } : {};
   return (source) => visitCounter()?.capture('landing_cta_click', { ...tags, ...seasonal, source });
 }

@@ -27,7 +27,8 @@ function jobFromLink(search: string): string {
 }
 
 export function LeadForm() {
-  const { phoneE164, phoneDisplay, whatsappDigits, enquiryPath, currentOffer } = useLanding();
+  const { phoneE164, phoneDisplay, whatsappDigits, enquiryPath, currentOffer, tree } = useLanding();
+  const words = tree?.form;
   const [job, setJob] = useState('');
   const [postcode, setPostcode] = useState('');
   const [phone, setPhone] = useState('');
@@ -55,7 +56,7 @@ export function LeadForm() {
     if (!job.trim() || !phone.trim() || !postcode.trim()) {
       setNotice({
         title: 'Missing details',
-        text: 'Please describe your job, enter your postcode, and provide a phone number.',
+        text: words?.missing ?? 'Please describe your job, enter your postcode, and provide a phone number.',
         bad: true,
       });
       return;
@@ -70,7 +71,7 @@ export function LeadForm() {
         headers: { accept: 'application/json', 'content-type': 'application/json' },
         body: JSON.stringify({
           submissionId: submission.current,
-          message: isPostcode ? job.trim() : `${job.trim()}\nAddress: ${place}`,
+          message: `${tree?.enquiryPrefix ?? ''}${isPostcode ? job.trim() : `${job.trim()}\nAddress: ${place}`}`,
           phone: phone.trim(),
           ...(isPostcode ? { postcode: place } : {}),
           ...(trap ? { honeypot: trap } : {}),
@@ -140,7 +141,7 @@ export function LeadForm() {
           </div>
           <h3 className="text-2xl font-bold text-white">Request Received!</h3>
           <p className="text-slate-300">
-            Thanks! One of our team will review your request and contact you at{' '}
+            {words?.sent ?? 'Thanks! One of our team will review your request and contact you at'}{' '}
             <span className="text-emerald-400 font-mono">{phone}</span> shortly.
           </p>
           <button
@@ -163,11 +164,15 @@ export function LeadForm() {
         <div className="mb-6 relative z-10">
           <div className="flex items-center gap-2 mb-2">
             <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="text-emerald-400 text-xs font-bold uppercase tracking-wider">Available Now</span>
+            <span className="text-emerald-400 text-xs font-bold uppercase tracking-wider">
+              {words?.badge ?? 'Available Now'}
+            </span>
           </div>
-          <h3 className="text-2xl font-bold text-white mb-2">Get a Fixed Price Quote</h3>
+          <h3 className="text-2xl font-bold text-white mb-2">
+            {words?.heading ?? 'Get a Fixed Price Quote'}
+          </h3>
           <p className="text-slate-300 text-sm">
-            Enter your details. We'll verify availability and call you back with a price.
+            {words?.lead ?? "Enter your details. We'll verify availability and call you back with a price."}
           </p>
           {currentOffer && (
             <p className="mt-3 text-sm font-semibold text-amber-300">
@@ -179,8 +184,8 @@ export function LeadForm() {
         <form onSubmit={submit} className="space-y-4 relative z-10">
           <div>
             <textarea
-              aria-label="What needs doing?"
-              placeholder="What needs doing? (e.g. leaking tap, TV mounting...)"
+              aria-label={words?.label ?? 'What needs doing?'}
+              placeholder={words?.placeholder ?? 'What needs doing? (e.g. leaking tap, TV mounting...)'}
               className={`${FIELD} min-h-[100px] resize-none`}
               value={job}
               onChange={(event) => setJob(event.target.value)}
@@ -193,7 +198,7 @@ export function LeadForm() {
             <input
               type="text"
               aria-label="Postcode or address"
-              placeholder="Postcode / Address"
+              placeholder={words?.postcode ?? 'Postcode / Address'}
               autoComplete="postal-code"
               className={`${FIELD} h-12`}
               value={postcode}
@@ -227,7 +232,12 @@ export function LeadForm() {
 
           {/* The enquiry form takes no files, so a photo goes where the desk does take one: WhatsApp. */}
           <a
-            href={whatsappUrl(whatsappDigits, 'Hi, here is a photo of the job')}
+            href={whatsappUrl(
+              whatsappDigits,
+              tree
+                ? `${tree.enquiryPrefix.trim()} here is a photo of the tree`
+                : 'Hi, here is a photo of the job',
+            )}
             target="_blank"
             rel="noopener noreferrer"
             className="group flex items-center gap-2 w-fit"
@@ -235,7 +245,9 @@ export function LeadForm() {
             <span className="w-14 h-14 rounded-xl bg-slate-800/50 border border-dashed border-slate-600 flex items-center justify-center text-slate-400 group-hover:text-emerald-400 group-hover:border-emerald-500 transition-colors">
               <Camera className="w-5 h-5" />
             </span>
-            <span className="text-sm text-slate-400">Add a photo on WhatsApp (optional)</span>
+            <span className="text-sm text-slate-400">
+              {words?.photo ?? 'Add a photo on WhatsApp (optional)'}
+            </span>
           </a>
 
           <button
@@ -243,7 +255,7 @@ export function LeadForm() {
             disabled={sending}
             className={`${SUBMIT_BUTTON} w-full text-xl font-bold rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-900 shadow-lg shadow-amber-400/20`}
           >
-            {sending ? <Loader2 className="animate-spin" /> : 'Request Call Back'}
+            {sending ? <Loader2 className="animate-spin" /> : (words?.button ?? 'Request Call Back')}
           </button>
 
           <div className="text-center pt-4 border-t border-white/5 mt-4">
