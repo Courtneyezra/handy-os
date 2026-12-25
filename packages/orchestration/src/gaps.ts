@@ -49,6 +49,7 @@ import {
   pendingGapOf,
   type GapOfferRow,
 } from './gap-offers';
+import { isTreeJob } from './assignments';
 import {
   barredUntil,
   eligibleHandymen,
@@ -220,6 +221,7 @@ export async function answerGap(
     (unpicked
       ? !(await leadOf(scope, offer.jobId)) &&
         !(await barredUntil(scope, handyman, now)) &&
+        !(await isTreeJob(scope, offer.jobId)) &&
         (await eligibleHandymen(scope, offer.jobId, now)).some((h) => h.partyId === handyman)
       : claim.status === 'claimed' && claim.contractorPartyId === handyman);
   if (stands) {

@@ -10,7 +10,7 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { holdItem, recordFact } from './case-file';
-import { openEnquiryJob } from './database-store';
+import { createCaseFile, openEnquiryJob, saveCaseFile } from './database-store';
 import {
   projectedWork,
   projectEnquiry,
@@ -285,4 +285,47 @@ it('marks the job as tree work as soon as the tree hold is on the case, before i
   await withBusiness(t.db, businesses.first, (scope) => projectEnquiry(scope, { jobId, file, by: BY }));
 
   expect((await scopeOf())?.[TREE_WORK_SCOPE_KEY]).toBe(true);
+});
+
+/** Intent: a marked tree enquiry has no job-type fact, yet its confirmed postcode reaches the property before Ben places a team. */
+it('places the service property from a marked tree enquiry saved through the case store, with no job type', async () => {
+  const { file, turn } = openConversation(
+    { personId: businesses.first.parties.customer, text: 'Tree work: take down the ash at the back' },
+    { newId: () => randomUUID() },
+  );
+  const fact = recordFact(file, {
+    key: 'location',
+    value: 'NG1 1AA',
+    source: { kind: 'thread', turnId: turn.id },
+    by: 'scoping',
+  });
+  if (!fact.ok) throw new Error(fact.reason);
+  const held = holdItem(file, {
+    approver: { kind: 'human', id: 'ben' },
+    asked: 'Tree work: take down the ash at the back',
+    reason: 'tree_work_priced_by_hand: the enquiry is marked as tree work',
+    missing: missingFor('tree_work_priced_by_hand'),
+  });
+  if (!held.ok) throw new Error(held.reason);
+  const { jobId } = await withBusiness(t.db, businesses.first, (scope) =>
+    openEnquiryJob(scope, { customerPartyId: businesses.first.parties.customer, by: BY }),
+  );
+
+  await withBusiness(t.db, businesses.first, async (scope) => {
+    const created = await createCaseFile(scope, {
+      file,
+      conversationId: businesses.first.conversationId,
+      partyId: businesses.first.parties.customer,
+      jobId,
+      by: BY,
+    });
+    await saveCaseFile(scope, created, { by: BY });
+  });
+
+  const [placed] = await t.admin<{ postcode: string; scope: Record<string, unknown> }>(
+    `select p.postcode, j.scope from jobs j join properties p on p.business_id = j.business_id and p.id = j.property_id where j.business_id = $1 and j.id = $2`,
+    [businesses.first.businessId, jobId],
+  );
+  expect(placed?.postcode.replace(/\s/g, '')).toBe('NG11AA');
+  expect(placed?.scope[TREE_WORK_SCOPE_KEY]).toBe(true);
 });

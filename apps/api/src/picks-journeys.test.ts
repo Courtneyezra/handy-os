@@ -1841,6 +1841,26 @@ describe('a paid instant job keeps its day', () => {
 
     expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
     expect(await openCards(job.jobId)).toContain('unassigned');
+
+    // A qualified handyman cannot take it from the Feed: Ben places the tree team.
+    expect((await job.claim('Dev')).status).toBe(409);
+    expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+    expect(await openCards(job.jobId)).toContain('unassigned');
+
+    await scoped((scope) =>
+      placeVisit(
+        scope,
+        {
+          jobId: job.jobId,
+          contractorPartyId: job.handymanId('Dev'),
+          day: DAY_BOOKED,
+          by: BY,
+          tellCustomer: false,
+        },
+        new Date(),
+      ),
+    );
+    expect(await placesOf(job.jobId)).toEqual([expect.objectContaining({ who: 'Dev', status: 'confirmed' })]);
   }, 300_000);
 
   it('books the next diary with room where the holder’s day went before her payment landed', async () => {

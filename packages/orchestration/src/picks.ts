@@ -62,7 +62,6 @@ import {
   JOB_UNCLAIMED_ALERT_MINUTES,
   partyActor,
   systemActor,
-  TREE_WORK_ACCREDITATION,
   type Actor,
   type DiarySlot,
   type FeedPicksView,
@@ -120,7 +119,7 @@ import {
 } from '@handy-os/scheduling';
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne } from 'drizzle-orm';
-import { assignLead, bookPaidDay, releaseLead, stillToSchedule } from './assignments';
+import { assignLead, bookPaidDay, isTreeJob, releaseLead, stillToSchedule } from './assignments';
 import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from './flexible';
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { clearProgress } from './job-progress';
@@ -1292,7 +1291,7 @@ export async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: 
   const contractorPartyId = (await loadJobBooking(scope, jobId))!.contractorPartyId;
   // Tree work is placed by Ben (HAO-1716): the paid job goes up for the vetted tree team and onto his
   // queue, never to whoever's diary held the day.
-  if ((await jobNeeds(scope, jobId)).accreditations.includes(TREE_WORK_ACCREDITATION)) {
+  if (await isTreeJob(scope, jobId)) {
     await openPaid(scope, claim, 'booked_instant', now);
     await raiseUnassigned(scope, { jobId, reason: 'ben_owns', by: PICKS, at: now });
     return true;
@@ -1459,6 +1458,8 @@ export async function claimJob(
   // Ben placed it by hand meanwhile: someone holds it.
   if (await leadOf(scope, input.jobId)) throw new PicksRefusal('taken');
   if (await barredUntil(scope, input.contractorPartyId, now)) throw new PicksRefusal('barred');
+  // Tree work is placed by Ben, never claimed from the Feed or by an accepted earlier time.
+  if (await isTreeJob(scope, input.jobId)) throw new PicksRefusal('not_eligible');
   const eligible = await eligibleHandymen(scope, input.jobId, now);
   if (!eligible.some((h) => h.partyId === input.contractorPartyId)) throw new PicksRefusal('not_eligible');
   const by = partyActor(input.contractorPartyId);

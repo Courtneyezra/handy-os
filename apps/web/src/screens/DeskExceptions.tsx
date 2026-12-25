@@ -861,7 +861,8 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
               hand on the quote card and place the tree team.
             </p>
           ),
-          stopped: 'The customer has no price until you set one and the tree team takes the job.',
+          stopped:
+            'The desk does not price tree work: pricing it and placing the tree team are two steps, both yours.',
           options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
         };
       if (item.reason === 'visit_finding_unpriced')

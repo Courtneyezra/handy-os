@@ -918,6 +918,9 @@ describe('tree work in the customer’s words', () => {
     'Please cut back the branches of my oak',
     'The oak branches overhang the road and need cutting',
     'The hedge is 12 ft long and 12 ft high',
+    'Tree work: trim the hedge, it needs a ladder',
+    'Tree work: the hedge and the ash tree',
+    'Tree work: please call me about a quote',
   ])('reads %s as tree work', (words) => {
     expect(treeWorkAsked([words])).not.toBeNull();
   });
@@ -933,6 +936,8 @@ describe('tree work in the customer’s words', () => {
     'Trim my 15 metre long hedge',
     'Replace the fence panels next to the tree',
     'Clear the garden path and put up a shelf',
+    'Tree work: trim my waist-high privet hedge',
+    'Tree work: cut the leylandii hedge by the gate, it is waist high',
   ])('does not read %s as tree work', (words) => {
     expect(treeWorkAsked([words])).toBeNull();
   });

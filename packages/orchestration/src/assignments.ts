@@ -410,6 +410,27 @@ async function isNightVisitJob(scope: BusinessScope, jobId: string): Promise<boo
   return !!visit;
 }
 
+/** Whether the job is tree work, which only Ben places and only with the tree team. */
+export async function isTreeJob(scope: BusinessScope, jobId: string): Promise<boolean> {
+  return (await jobNeeds(scope, jobId)).accreditations.includes(TREE_WORK_ACCREDITATION);
+}
+
+/**
+ * Whether he may be placed on the job by Ben: any handyman for ordinary work; for tree work only one
+ * vetted today (approved, insured) who holds the accreditation. The one check every operator placing
+ * entry point asks, because they skip the matcher.
+ */
+export async function mayBePlacedOnTreeWork(
+  scope: BusinessScope,
+  jobId: string,
+  contractorPartyId: string,
+  now: Date,
+): Promise<boolean> {
+  if (!(await isTreeJob(scope, jobId))) return true;
+  const vetted = (await vettedHandymen(scope, now)).find((who) => who.partyId === contractorPartyId);
+  return !!vetted?.accreditations.includes(TREE_WORK_ACCREDITATION);
+}
+
 /** Ben places a job with a handyman himself: from his unassigned card, or any open job nobody holds. */
 export async function assignByOperator(
   scope: BusinessScope,
@@ -429,15 +450,10 @@ export async function assignByOperator(
   const contractor = await loadPrincipal(scope, input.contractorPartyId);
   if (!contractor || !can(contractor, 'jobs.view_assigned'))
     throw new TypeError(`party ${input.contractorPartyId} is not a handyman of this business`);
-  // Ben's placing skips the matcher, so the tree team's qualification is checked here against the same
-  // vetting the matcher reads: approved, insured today and holding the accreditation.
-  if ((await jobNeeds(scope, job.id)).accreditations.includes(TREE_WORK_ACCREDITATION)) {
-    const vetted = (await vettedHandymen(scope, now)).find((who) => who.partyId === contractor.partyId);
-    if (!vetted?.accreditations.includes(TREE_WORK_ACCREDITATION))
-      throw new TypeError(
-        `party ${contractor.partyId} is not a vetted handyman holding the ${TREE_WORK_ACCREDITATION} accreditation`,
-      );
-  }
+  if (!(await mayBePlacedOnTreeWork(scope, job.id, contractor.partyId, now)))
+    throw new TypeError(
+      `party ${contractor.partyId} is not a vetted handyman holding the ${TREE_WORK_ACCREDITATION} accreditation`,
+    );
   const by = partyActor(input.by.partyId);
   const [claim] = await scope.tx
     .select()

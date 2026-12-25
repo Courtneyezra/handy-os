@@ -28,6 +28,7 @@ import {
   lockJobRow,
   releaseLead,
   stillToSchedule,
+  mayBePlacedOnTreeWork,
 } from './assignments';
 import { setClaim } from './picks';
 
@@ -36,7 +37,7 @@ const { bookings, jobClaims, jobs, objectives, parties, properties } = schema;
 const PLACEABLE: readonly JobStage[] = ['accepted', 'scheduled', 'in_progress'];
 
 export type PlacementRefusal =
-  'past_day' | 'job_over' | 'not_booked' | 'started' | 'night_visit' | 'already_recorded';
+  'past_day' | 'job_over' | 'not_booked' | 'started' | 'night_visit' | 'already_recorded' | 'not_tree_team';
 
 export class OperatorPlacementError extends Error {
   constructor(readonly reason: PlacementRefusal) {
@@ -95,6 +96,9 @@ export async function placeVisit(
     );
   // Taken only by the handyman accepting it, which charges the landlord's card first.
   if (night) throw new OperatorPlacementError('night_visit');
+  // Before any booking or lead changes: an unqualified replacement leaves the current visit alone.
+  if (!(await mayBePlacedOnTreeWork(scope, job.id, contractorPartyId, now)))
+    throw new OperatorPlacementError('not_tree_team');
 
   const standing = await loadJobBooking(scope, job.id);
   const [claim] = await scope.tx

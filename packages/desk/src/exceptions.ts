@@ -44,8 +44,9 @@ import {
   type RefundReason,
   type Escalation,
   type UnassignedReason,
+  quoteLinkSendKeys,
 } from '@handy-os/contracts';
-import { ensureConversation } from '@handy-os/comms';
+import { ensureConversation, sendStatusesByKey } from '@handy-os/comms';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import {
   and,
@@ -564,10 +565,14 @@ export async function resolveException(
   return toOpen(open);
 }
 
-/** Whether the job has a price out with the customer: offered, approved or being revised. */
+/**
+ * Whether the customer has been sent a price for the job: some version's link went through the
+ * outbound gate and was accepted. A version that is only approved, or revised after, has gone
+ * nowhere while its send is still queued or refused.
+ */
 async function treePriceSent(scope: BusinessScope, jobId: string | null | undefined): Promise<boolean> {
   if (!jobId) return false;
-  const [sent] = await scope.tx
+  const versions = await scope.tx
     .select({ id: schema.quoteVersions.id })
     .from(schema.quoteVersions)
     .innerJoin(
@@ -577,15 +582,12 @@ async function treePriceSent(scope: BusinessScope, jobId: string | null | undefi
         eq(schema.quotes.id, schema.quoteVersions.quoteId),
       ),
     )
-    .where(
-      and(
-        eq(schema.quotes.businessId, scope.businessId),
-        eq(schema.quotes.jobId, jobId),
-        inArray(schema.quoteVersions.status, ['offered', 'approved', 'revision']),
-      ),
-    )
-    .limit(1);
-  return !!sent;
+    .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)));
+  const statuses = await sendStatusesByKey(
+    scope,
+    versions.flatMap((v) => quoteLinkSendKeys(v.id)),
+  );
+  return [...statuses.values()].some((status) => status === 'sent' || status === 'delivered');
 }
 
 /** Queue the completion check again once nothing else holds a job whose check is still on a card. */

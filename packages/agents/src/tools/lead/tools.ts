@@ -2753,13 +2753,29 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
   },
 };
 
-const RE_TREE_PICTURE =
-  /\b(trees?|trunks?|branch(?:es)?|boughs?|stumps?|hedges?|conifers?|leylandii|oaks?|sycamores?|willows?|birch|poplars?|canopy|foliage)\b/i;
+const TREE_SUBJECT =
+  /\b(?:trees?|conifers?|leylandii|oaks?|ash(?:es)?|sycamores?|willows?|birch(?:es)?|poplars?|beech(?:es)?|elms?|limes?|cedars?|pines?|firs?|chestnuts?|stumps?|hedges?)\b/gi;
+const TREE_PLACE_BEFORE =
+  /\b(?:by|near|next\s+to|beside|behind|beyond|under|against|past|from)\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
+const TREE_PART_ONLY =
+  /\b(?:close[-\s]?up|top\s+of|only\s+(?:part|the\s+(?:top|bottom|base|branches))|part\s+of\s+the|(?:trunk|base|bottom|top|crown)\s+(?:is\s+|are\s+)?(?:not|isn'?t|cut|out)\b|(?:no|without)\s+(?:the\s+)?(?:trunk|base|bottom|top)|cut\s+off|partial\w*|branches\s+only)/i;
+
+/**
+ * Whether a photo's description shows the tree itself whole: it names a tree (or its stump or a hedge) as
+ * the subject, not a place beside it ("a fence by the oak") and not a part of it ("the top of the tree,
+ * trunk not visible", "a close-up of a fence with branches behind it").
+ */
+export function showsWholeTree(description: string): boolean {
+  if (TREE_PART_ONLY.test(description)) return false;
+  for (const m of description.matchAll(TREE_SUBJECT))
+    if (!TREE_PLACE_BEFORE.test(description.slice(0, m.index))) return true;
+  return false;
+}
 
 /**
  * Tree work asked on this case (rule K9), and whether the customer has sent a picture of it. Only a
- * picture the describer named as a tree, its trunk, branches or a hedge counts: a photo of the leak they
- * sent earlier, a fence beside the tree or one not yet described is not the whole tree, so the desk asks.
+ * picture the describer showed as the whole tree (or stump, or hedge) counts: a photo of the leak they
+ * sent earlier, a fence beside the tree, a part of it or one not yet described is not, so the desk asks.
  */
 function treeWorkOf(c: LeadCase): { photographed: boolean } | null {
   const customer = c.thread.filter((m) => m.from === 'customer');
@@ -2772,7 +2788,7 @@ function treeWorkOf(c: LeadCase): { photographed: boolean } | null {
     return null;
   return {
     photographed: customer.some((m) =>
-      m.media.some((pic) => pic.description !== null && RE_TREE_PICTURE.test(pic.description)),
+      m.media.some((pic) => pic.description !== null && showsWholeTree(pic.description)),
     ),
   };
 }

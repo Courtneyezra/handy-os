@@ -35,6 +35,7 @@ import {
   quoteLinkPath,
   QuoteCheckoutStarted,
   QuotePageView,
+  TREE_WORK_SCOPE_KEY,
   systemActor,
   type MoveJobRequest,
   type QueueJobPayload,
@@ -1334,6 +1335,41 @@ describe('the operator moves a visit and books an offline job', () => {
     ]);
     expect(await customerMessagesQueued()).toBe(queued);
     await expect(operate([...offline(keiron, TODAY), '--confirm'])).rejects.toThrow(/already/);
+  });
+
+  /** Intent: tree work is placed only with the tree team, on a visit move too (HAO-1716). */
+  it('refuses to move a tree job to a handyman without the tree surgery accreditation, leaving its booking alone', async () => {
+    const job = await booked();
+    await inside(async (scope) => {
+      const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId));
+      const [row] = await scope.tx
+        .select({ scope: schema.jobs.scope, scopeVersion: schema.jobs.scopeVersion })
+        .from(schema.jobs)
+        .where(mine);
+      await scope.tx
+        .update(schema.jobs)
+        .set({ scope: { ...(row!.scope as object), [TREE_WORK_SCOPE_KEY]: true } })
+        .where(mine);
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: systemActor('test'),
+        subjectId: job.jobId,
+        payload: { scopeVersion: row!.scopeVersion },
+        idempotencyKey: `test:tree-marked:${job.jobId}`,
+        jobId: job.jobId,
+      });
+    });
+    const keiron = await handyman('Kei Example');
+    const before = await bookingOf(job.jobId);
+    const events = await lastSeq();
+
+    await expect(
+      operate(['visit-move', '--job', job.jobId, '--handyman', keiron, '--day', '2026-10-09', '--confirm']),
+    ).rejects.toThrow(/tree surgery/);
+
+    expect(await bookingOf(job.jobId)).toEqual(before);
+    expect((await leadOf(job.jobId))?.contractor_party_id).toBe(job.sam);
+    expect(await lastSeq()).toBe(events);
   });
 
   it('refuses a day gone by', async () => {

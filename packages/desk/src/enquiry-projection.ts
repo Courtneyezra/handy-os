@@ -260,7 +260,9 @@ export async function projectEnquiry(
   const locationFact = input.file.facts.findLast((fact) => fact.key === 'location');
   const postcode =
     locationFact && formContextProven(input.file, locationFact) ? fullPostcodeIn(locationFact.value) : null;
-  if (!postcode || (!isReady(input.file) && !input.file.job.quoteRef)) return;
+  // A tree brief has no job-type fact and is never priced here, so it never reads as ready: the
+  // postcode she confirmed still has to reach the property before Ben places the team.
+  if (!postcode || (!treeWork && !isReady(input.file) && !input.file.job.quoteRef)) return;
 
   const addressFact = input.file.facts.findLast((fact) => fact.key === 'service_address');
   let address: Record<string, string> = {};
@@ -302,7 +304,7 @@ export async function projectEnquiry(
   const title = projected
     ? projected.title
     : objective!.title === UNTITLED_ENQUIRY
-      ? input.file.job.type!
+      ? (input.file.job.type ?? 'Tree work')
       : objective!.title;
   if (objective!.title !== title || objective!.propertyId !== propertyId) {
     await scope.tx

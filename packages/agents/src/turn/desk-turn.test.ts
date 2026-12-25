@@ -2205,6 +2205,9 @@ describe('the lead agent on the desk', () => {
     it.each([
       ['a leaking tap under a kitchen sink'],
       ['a garden fence only'],
+      ['a close-up of a fence with branches behind it'],
+      ['the top of the tree, trunk not visible'],
+      ['a fence beside the oak'],
       [null], // not described yet: the desk does not take it for the tree
     ])('does not count a photo of %s as the whole tree', async (said) => {
       const other = [

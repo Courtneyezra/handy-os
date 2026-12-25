@@ -8,6 +8,8 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { customerInputSequence, sendMessage } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
@@ -215,10 +217,34 @@ it('keeps a tree job on Ben’s queue when he closes it before any price has gon
   expect(await withBusiness(t.db, business, (scope) => openException(scope, key))).not.toBeNull();
 });
 
-it('releases the case file item when Ben closes a tree job whose price has gone out, and does not raise it again', async () => {
+/** Intent: Ben's close ends the tree hold only once the customer has the price (a send the gate accepted). */
+it('keeps a tree job held while its approved price is unsent, and releases it once the link has gone', async () => {
   const quoted = await seedQuoteFixture(t.db, business, { handyman: business.parties.contractor });
   const { fileId, itemId, key } = await treeHold(quoted.jobId);
   expect(await withBusiness(t.db, business, (scope) => openException(scope, key))).not.toBeNull();
+
+  await expect(resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it')).rejects.toThrow();
+  expect(await isHeld(fileId, itemId)).toBe(true);
+
+  const providers = createFakeProviders();
+  const sent = await sendMessage(
+    t.db,
+    business,
+    {
+      preparedThrough: await withBusiness(t.db, business, (scope) =>
+        customerInputSequence(scope, business.parties.customer),
+      ),
+      sender: 'system.quote',
+      approver: systemActor('quote'),
+      toPartyId: business.parties.customer,
+      channel: 'whatsapp',
+      body: 'Your quote: https://quotes.example.invalid/q/test-token',
+      idempotencyKey: `quote.link:${quoted.versionId}`,
+      jobId: quoted.jobId,
+    },
+    { providers, now: () => AT },
+  );
+  expect(sent.outcome).toBe('sent');
 
   await resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it');
 

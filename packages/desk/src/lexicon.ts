@@ -225,6 +225,18 @@ export const TREE_ENQUIRY_PREFIX = 'Tree work: ';
 /** Whether a customer's message is marked as tree work by the tree pages' form or WhatsApp link. */
 export const treeMarked = (text: string): boolean => /^\s*tree work:\s/i.test(text);
 
+const RE_TREE_NOUN = /\b(?:tree|stump)s?\b/i;
+
+/**
+ * A marked message that asks only for a hedge within reach: it names a hedge, names no tree or stump,
+ * and nothing in it reads as tree work (a ladder, a height of 3 m). The page's marker does not turn
+ * that into tree work; one that names no work at all still does.
+ */
+const markedForReachableHedge = (text: string): boolean => {
+  const asked = text.replace(/^\s*tree work:\s*/i, '');
+  return /\bhedges?\b/i.test(asked) && !RE_TREE_NOUN.test(asked) && treeWorkMatch(asked) === null;
+};
+
 /**
  * What a case asks for as tree work, from the customer's messages and the job as the agent recorded it:
  * the marker on a message, else the words of the work. Null when it is not tree work.
@@ -233,7 +245,8 @@ export function treeWorkAsked(
   customerMessages: readonly string[],
   jobWords: readonly string[] = [],
 ): string | null {
-  if (customerMessages.some(treeMarked)) return 'marked as tree work';
+  if (customerMessages.some((text) => treeMarked(text) && !markedForReachableHedge(text)))
+    return 'marked as tree work';
   return treeWorkMatch([...customerMessages, ...jobWords].join('\n'));
 }
 
