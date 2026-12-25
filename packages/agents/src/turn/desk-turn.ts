@@ -607,6 +607,14 @@ const briefWords = (leadCase: LeadCase, key: string): string | null => {
   return typeof value === 'string' && value.trim() ? value : null;
 };
 
+/** What makes this case tree work (rule K9): the tree pages' marker on a customer message, or their words. */
+const treeWorkIn = (leadCase: LeadCase): string | null =>
+  treeWorkAsked(
+    leadCase.thread.filter((m) => m.from === 'customer').map((m) => m.text),
+    [briefWords(leadCase, 'job_type') ?? '', leadCase.jobType ?? ''],
+  );
+const isTreeCase = (leadCase: LeadCase): boolean => treeWorkIn(leadCase) !== null;
+
 function applyEffect(
   file: CaseFile,
   effect: LeadEffect,
@@ -648,7 +656,7 @@ function applyEffect(
         return true;
       }
       // The job and where it is, as the brief holds them, are the record's job and location.
-      file.job.type ??= briefWords(leadCase, 'job_type');
+      file.job.type ??= briefWords(leadCase, 'job_type') ?? (isTreeCase(leadCase) ? 'tree work' : null);
       file.job.location ??= briefWords(leadCase, 'postcode') ?? briefWords(leadCase, 'location');
       // A first contact is scoped before it is ready: the stages walk forward one at a time.
       if (file.stage === 'first_contact')
@@ -1465,12 +1473,11 @@ async function leadTurn(
   const isTreeHold = (item: Parameters<typeof heldKindOf>[0]) =>
     heldKindOf(item) === 'tree_work_priced_by_hand';
   const holdTreeWork = (c: LeadCase): boolean => {
-    const asked = treeWorkAsked(
-      c.thread.filter((m) => m.from === 'customer').map((m) => m.text),
-      [briefWords(c, 'job_type') ?? '', c.jobType ?? ''],
-    );
+    const asked = treeWorkIn(c);
     if (!asked) return false;
     if (file.held.some(isTreeHold)) return true;
+    // Ben released this hold when he priced the job: a later message does not hold it again.
+    if (file.releases.some((r) => r.reason?.startsWith('tree_work_priced_by_hand'))) return false;
     file.job.type ??= briefWords(c, 'job_type') ?? 'tree work';
     hooks.hold(
       'tree_work_priced_by_hand',

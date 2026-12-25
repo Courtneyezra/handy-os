@@ -183,6 +183,8 @@ const TREE_ACT =
   '(?:fell(?:ed|ing)?|remov(?:e|ed|ing|al)|cut(?:ting)?\\s+down|tak(?:e|en|ing)\\s+down|chop(?:ped|ping)?\\s+down|dismantl\\w*|lopp(?:ed|ing)?|prun(?:e|ed|ing)|topp(?:ed|ing)?|top)';
 const NOT_A_QUALIFIER =
   '(?!(?:by|near|next|beside|behind|under|from|to|in|on|at|with|of|and|around|against|over|the|a|an)\\b)';
+const TALL_METRES =
+  '(?:(?:[3-9]|[1-9]\\d)(?:\\.\\d+)?\\s?(?:m|metres?|meters?)|(?:1\\d|[2-9]\\d)\\s?(?:ft|feet|foot))';
 export const RE_TREE_WORK = new RegExp(
   [
     // A tree surgeon, tree surgery, or tree removal, felling and the like by name.
@@ -194,10 +196,15 @@ export const RE_TREE_WORK = new RegExp(
     '\\bstumps?\\s+(?:grind\\w*|removal)\\b',
     '\\bgrind\\w*\\s+(?:out\\s+)?(?:a\\s+|the\\s+|my\\s+|this\\s+)?(?:[\\w-]+\\s+)?stumps?\\b',
     '\\bcrown\\s+(?:reduc\\w*|lift\\w*|thin\\w*)\\b',
-    // A hedge out of reach: it says so (a ladder, a cherry picker, scaffolding) or gives a height of 3 m / 10 ft or more.
+    // Branches or a crown cut back on a named tree: "cut back the branches of my oak".
+    `\\b(?:cut(?:ting)?\\s+back|trim(?:ming)?|reduc\\w*|thin(?:ning)?|shorten\\w*|lower(?:ing)?)\\s+(?:(?:the|some|my|our|these|those|all)\\s+)?(?:branches|limbs|boughs|canopy|crown)\\b[^.?!]{0,40}\\b${TREE_NOUN}\\b`,
+    `\\b${TREE_NOUN}(?:'s)?\\s+(?:branches|limbs|boughs|canopy|crown)\\b[^.?!]{0,30}\\b(?:cut|trim\\w*|reduc\\w*|shorten\\w*|overhang\\w*|taking\\s+down)`,
+    // A hedge out of reach: it says so (a ladder, a cherry picker, scaffolding), or gives its height as 3 m / 10 ft or more.
+    // A length or width ("12 ft long") is not a height.
     '\\bhedges?\\b[^.?!]{0,60}\\b(?:ladder|cherry\\s+picker|scaffold\\w*|out\\s+of\\s+reach|beyond\\s+reach|too\\s+high\\s+to\\s+reach)\\b',
-    '\\bhedges?\\b[^.?!]{0,40}\\b(?:[3-9]|[1-9]\\d)(?:\\.\\d+)?\\s?(?:m|metres?|meters?)\\b',
-    '\\bhedges?\\b[^.?!]{0,40}\\b(?:1\\d|[2-9]\\d)\\s?(?:ft|feet|foot)\\b',
+    `\\bhedges?\\b[^.?!]{0,40}\\b${TALL_METRES}(?!\\s+(?:long|wide|deep|across|thick)\\b)`,
+    `\\b${TALL_METRES}\\s+(?:high|tall)\\b[^.?!]{0,20}\\bhedges?\\b`,
+    `\\b${TALL_METRES}\\s+hedges?\\b`,
     '\\bhedges?\\b[^.?!]{0,40}\\btaller\\s+than\\s+(?:the\\s+)?(?:house|bungalow|garage|roof)\\b',
   ].join('|'),
   'i',

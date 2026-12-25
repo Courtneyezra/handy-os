@@ -464,7 +464,8 @@ export async function resolveException(
     open.kind === 'escalation'
       ? (toOpen(open) as OpenException<'escalation'>).context
       : open.kind === 'held'
-        ? (toOpen(open) as OpenException<'held'>).context.recovery
+        ? ((toOpen(open) as OpenException<'held'>).context.recovery ??
+          (toOpen(open) as OpenException<'held'>).context.treeHold)
         : undefined;
   if (link?.caseFileId && link.itemId && !input.keepHold) {
     const stored = await loadCaseFile(scope, link.caseFileId);
@@ -476,6 +477,7 @@ export async function resolveException(
       item &&
       (open.kind === 'escalation' ||
         closure ||
+        (open.kind === 'held' && !!(toOpen(open) as OpenException<'held'>).context.treeHold) ||
         (open.kind === 'held' &&
           (toOpen(open) as OpenException<'held'>).context.recovery?.failureKind === 'unresolved_hold' &&
           !(toOpen(open) as OpenException<'held'>).context.recovery?.communicationReview &&
@@ -2259,7 +2261,7 @@ export async function raiseConversationHolds(
         conversationId: input.conversationId,
         by: input.by,
         at: item.since ? new Date(item.since) : input.at,
-        context: {},
+        context: input.caseFileId ? { treeHold: { caseFileId: input.caseFileId, itemId: item.id } } : {},
       });
       continue;
     }

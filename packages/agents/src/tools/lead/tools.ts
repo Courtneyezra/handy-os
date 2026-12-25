@@ -2243,6 +2243,7 @@ const stageReply: (
       return refuse(
         'the call offer goes on its own: ask for a photo or video only once they turn the call down or leave it',
       );
+    const treePhotoNeeded = treeWorkOf(c)?.photographed === false;
     if (media && (await callStillToCome(ctx)))
       return refuse(
         'this case gets the call first (ruling 289): no photo or video ask before the call is offered; offer the call, then ask for photos only if they turn it down or leave it',
@@ -2257,14 +2258,19 @@ const stageReply: (
       return refuse(
         'never ask for a photo or video in your first reply: answer them and ask the one question that matters most; ask for the video on a later turn, once they have described the job, in a reply that asks nothing else',
       );
-    if (media && !mediaAsks && evidenceAskSpent(c))
+    if (media && !mediaAsks && !treePhotoNeeded && evidenceAskSpent(c))
       return refuse(
         'a first photo ask now would hold up the quote: the postcode is in and what they did not answer is quoted from their description; carry on to the quote',
       );
     // A photo or video they sent unasked is the evidence: a first ask after it asks for what is on the
     // thread (batch 5's live re-play, 30 Oct 2026: golden 109 turn 2 asked for a video of the tile
     // they had sent a photo of, and 120 turn 4 for a video of the wall straight after their photo).
-    if (media && !mediaAsks && c.thread.some((m) => m.from === 'customer' && m.media.length > 0))
+    if (
+      media &&
+      !mediaAsks &&
+      !treePhotoNeeded &&
+      c.thread.some((m) => m.from === 'customer' && m.media.length > 0)
+    )
       return refuse(
         'they have sent a photo or video already: carry on with what scoping still needs, then the postcode',
       );
@@ -2498,7 +2504,7 @@ const stageReply: (
     }
     // The price is promised only when nothing is open: the gate too, whatever the questions asked so far.
     const unscoped =
-      c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && RE_QUOTE_PROMISE.test(text)
+      c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && RE_QUOTE_PROMISE.test(text) && !treeWorkOf(c)
         ? ctx.ports.gate?.(c.brief, c)
         : undefined;
     if (unscoped && !unscoped.pass)
@@ -2687,17 +2693,13 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
             : `the customer has not answered ${listed(open)}: the case is not ready while a question is open. If their messages answer it or make it moot, mark it with update_brief settled_questions; otherwise ask it as a reminder`,
         );
       // Tree work is priced by hand by the tree team, who need the whole tree in photos and the way in
-      // before Ben prices it (rule K9): the gate has no tree category yet, so the case asks for them here.
-      if (
-        treeWorkAsked(
-          c.thread.filter((m) => m.from === 'customer').map((m) => m.text),
-          [String(c.brief.fields.job_type?.value ?? ''), c.jobType ?? ''],
-        )
-      ) {
+      // before Ben prices it (rule K9). The price card has no tree category, so its gate is not asked:
+      // the case needs the tree's photos, its way in, the job and the postcode, and the safety and
+      // service-area checks above and in the turn still run.
+      const tree = treeWorkOf(c);
+      if (tree) {
         const needs = [
-          ...(c.thread.some((m) => m.from === 'customer' && m.media.length)
-            ? []
-            : ['photos of the whole tree']),
+          ...(tree.photographed ? [] : ['photos of the whole tree']),
           ...(c.brief.notes?.tree_access ? [] : ['how the tree is reached']),
         ];
         if (needs.length)
@@ -2705,25 +2707,27 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
             `tree work is not ready yet: our tree team still needs ${needs.join(' and ')}. Ask for it, one question, unless their messages give it: photos of the whole tree, from the base to the top, with something nearby for scale, and whether there is a gate, side passage or other way in for the team and their equipment. Record the way in with update_brief as a typed note with the fact tree_access ("not known" when they cannot say). Promise no price and no time.`,
           );
       }
-      if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
-      const gate = ctx.ports.gate(c.brief, c);
-      if (!gate.pass)
-        return refuse(
-          `the gate does not pass yet: missing ${missingWhy(c, gate.missing) || 'fields'}${
-            questionAfterPostcode(c)?.answered
-              ? `. Your one question after the postcode is answered (ruling 268): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
-              : c.questionsAsked >= caseQuestionBudget(c, ctx.config)
-                ? !briefHasPostcode(c)
-                  ? `. The question budget is spent, but the postcode is still required: record missing job details as "${NOT_KNOWN}" with update_brief, then ask for the postcode on its own; if already asked, remind them ("Just checking, what's the postcode for the job?"), never settle it without an answer`
-                  : `. The question budget is spent: record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
-                : c.brief.reopened?.fields.length
-                  ? `. Those are the quoter's questions: ask the one that matters most, once; one the customer has already said they cannot tell, record as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
-                  : `. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready`
-          }`,
-        );
+      if (!tree) {
+        if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
+        const gate = ctx.ports.gate(c.brief, c);
+        if (!gate.pass)
+          return refuse(
+            `the gate does not pass yet: missing ${missingWhy(c, gate.missing) || 'fields'}${
+              questionAfterPostcode(c)?.answered
+                ? `. Your one question after the postcode is answered (ruling 268): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
+                : c.questionsAsked >= caseQuestionBudget(c, ctx.config)
+                  ? !briefHasPostcode(c)
+                    ? `. The question budget is spent, but the postcode is still required: record missing job details as "${NOT_KNOWN}" with update_brief, then ask for the postcode on its own; if already asked, remind them ("Just checking, what's the postcode for the job?"), never settle it without an answer`
+                    : `. The question budget is spent: record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
+                  : c.brief.reopened?.fields.length
+                    ? `. Those are the quoter's questions: ask the one that matters most, once; one the customer has already said they cannot tell, record as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
+                    : `. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready`
+            }`,
+          );
+      }
       const words = (value: unknown) => typeof value === 'string' && value.trim() !== '';
       const missing = [
-        ...(!words(c.brief.fields.job_type?.value) && !words(c.jobType) ? ['job type'] : []),
+        ...(!tree && !words(c.brief.fields.job_type?.value) && !words(c.jobType) ? ['job type'] : []),
         ...(!words(c.brief.fields.postcode?.value) &&
         !words(c.brief.fields.location?.value) &&
         !words(c.location)
@@ -2748,6 +2752,30 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
     );
   },
 };
+
+const RE_TREE_PICTURE =
+  /\b(tree|trunk|branch|bough|stump|hedge|conifer|leylandii|oak|ash|garden|canopy|crown|foliage|timber)/i;
+
+/**
+ * Tree work asked on this case (rule K9), and whether the customer has sent a picture of it. A picture
+ * the describer did not call a tree or garden scene does not count, so a photo of the leak they sent
+ * earlier is not the whole tree; one not yet described is taken as theirs.
+ */
+function treeWorkOf(c: LeadCase): { photographed: boolean } | null {
+  const customer = c.thread.filter((m) => m.from === 'customer');
+  if (
+    !treeWorkAsked(
+      customer.map((m) => m.text),
+      [String(c.brief.fields.job_type?.value ?? ''), c.jobType ?? ''],
+    )
+  )
+    return null;
+  return {
+    photographed: customer.some((m) =>
+      m.media.some((pic) => pic.description === null || RE_TREE_PICTURE.test(pic.description)),
+    ),
+  };
+}
 
 const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
   name: 'read_quote',

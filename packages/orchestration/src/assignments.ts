@@ -16,6 +16,7 @@ import {
   exceptionKey,
   isUuid,
   partyActor,
+  TREE_WORK_ACCREDITATION,
   type Actor,
   type DiarySlot,
   type JobStage,
@@ -41,6 +42,7 @@ import { loadQuoteForJob, loadQuoteVersion, priceDraft } from '@handy-os/quoting
 import {
   confirmBooking,
   holdSlot,
+  jobNeeds,
   loadJobBooking,
   lockDiary,
   SlotUnavailableError,
@@ -426,6 +428,23 @@ export async function assignByOperator(
   const contractor = await loadPrincipal(scope, input.contractorPartyId);
   if (!contractor || !can(contractor, 'jobs.view_assigned'))
     throw new TypeError(`party ${input.contractorPartyId} is not a handyman of this business`);
+  // Ben's placing skips the matcher, so the tree team's qualification is checked here: tree work
+  // is priced by hand and then placed, and the placing is where it could reach an unqualified handyman.
+  if ((await jobNeeds(scope, job.id)).accreditations.includes(TREE_WORK_ACCREDITATION)) {
+    const [profile] = await scope.tx
+      .select({ accreditations: schema.contractorProfiles.accreditations })
+      .from(schema.contractorProfiles)
+      .where(
+        and(
+          eq(schema.contractorProfiles.businessId, scope.businessId),
+          eq(schema.contractorProfiles.partyId, contractor.partyId),
+        ),
+      );
+    if (!profile?.accreditations.includes(TREE_WORK_ACCREDITATION))
+      throw new TypeError(
+        `party ${contractor.partyId} does not hold the ${TREE_WORK_ACCREDITATION} accreditation`,
+      );
+  }
   const by = partyActor(input.by.partyId);
   const [claim] = await scope.tx
     .select()

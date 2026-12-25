@@ -23,10 +23,12 @@ import {
   ringUsLineText,
   customerVisibleFacts,
   DRAFT_START_HOLD,
+  TREE_WORK_LANDLORD_LINE,
   TREE_WORK_LINE,
   TREE_NOTICE,
   treeWorkMatch,
   type CaseFile,
+  type TurnMedia,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, openConversation } from '@handy-os/desk/testing';
 import { StubDoor, callRepliesRead, routerReading, scopingReading, type StubDoorOptions } from '../testing';
@@ -2039,16 +2041,20 @@ describe('the lead agent on the desk', () => {
         description: null,
       },
     ];
-    const briefStep = (jobType: string, access = true) => ({
+    const briefStep = (jobType: string, access = true, ordinary = false) => ({
       name: 'update_brief',
       input: {
-        // The gate has no tree category yet, so the nearest outdoor-sized one carries its fields.
-        category: 'carpentry_joinery',
+        // The price card has no tree category: a tree brief names only the job and the postcode.
+        category: ordinary ? 'carpentry_joinery' : null,
         fields: [
           { key: 'job_type', value: jobType, confidence: 0.9, evidence_message: 1 },
           { key: 'postcode', value: 'NG2 6AB', confidence: 0.95, evidence_message: 1 },
-          { key: 'work_size', value: 'large', confidence: 0.9, evidence_message: 1 },
-          { key: 'customer_supplies_materials', value: 'no', confidence: 0.9, evidence_message: 1 },
+          ...(ordinary
+            ? [
+                { key: 'work_size', value: 'large', confidence: 0.9, evidence_message: 1 },
+                { key: 'customer_supplies_materials', value: 'no', confidence: 0.9, evidence_message: 1 },
+              ]
+            : []),
         ],
         typed_notes: access
           ? [{ fact: 'tree_access', value: 'side gate', confidence: 0.9, evidence_message: 1 }]
@@ -2058,14 +2064,22 @@ describe('the lead agent on the desk', () => {
     const run = async (
       text: string,
       jobType: string,
-      opts: { media?: typeof photo; access?: boolean; extra?: Step[]; reply?: string } = {},
+      opts: {
+        media?: TurnMedia[];
+        access?: boolean;
+        ordinary?: boolean;
+        refuse?: string;
+        over?: Partial<LeadDeskDeps>;
+        extra?: Step[];
+        reply?: string;
+      } = {},
     ) => {
       const onReady = vi.fn(async () => ({ versionId: 'v1', openQuestions: [], awaitingAnswers: false }));
       const { door } = leadDoor(
         [
           {
             tools: [
-              briefStep(jobType, opts.access ?? true),
+              briefStep(jobType, opts.access ?? true, opts.ordinary),
               { name: 'transition', input: { to_stage: 'ready' } },
               {
                 name: 'send_message',
@@ -2076,8 +2090,9 @@ describe('the lead agent on the desk', () => {
           final(),
           ...(opts.extra ?? []),
         ],
-        { onReady },
+        { onReady, ...opts.over },
       );
+      if (opts.refuse) door.gate.refuseWith = opts.refuse;
       const out = await door.message({ from: DRAMA_PHONE, text, media: opts.media ?? photo });
       return { ...out, onReady, door };
     };
@@ -2148,12 +2163,96 @@ describe('the lead agent on the desk', () => {
       expect(noAccess.onReady).not.toHaveBeenCalled();
     });
 
+    it('holds a marked form that later supplies the photo and the way in, and tells the customer once', async () => {
+      const first = await run('Tree work: take down my ash, NG2 6AB', 'take down ash', {
+        media: [],
+        access: false,
+        reply: 'Is there a side gate or passage into the garden?',
+        extra: [
+          {
+            tools: [
+              {
+                ...briefStep('take down ash'),
+                input: { ...briefStep('take down ash').input, settled_questions: ['q2.1'] },
+              },
+              { name: 'transition', input: { to_stage: 'ready' } },
+              { name: 'send_message', input: { text: 'Thanks, that helps.', template: null } },
+            ],
+          },
+          final(),
+        ],
+      });
+      expect(first.file.held).toEqual([]);
+      expect(noticesIn(first.door)).toHaveLength(0);
+      const second = await first.door.message({
+        from: DRAMA_PHONE,
+        text: 'There is a side gate, photo attached',
+        media: photo,
+      });
+      expect(second.file.held.map((h) => h.reason)).toEqual([
+        expect.stringMatching(/^tree_work_priced_by_hand: /),
+      ]);
+      expect(noticesIn(first.door)).toHaveLength(1);
+      expect(first.onReady).not.toHaveBeenCalled();
+    });
+
+    it('does not count an earlier photo of something else as the whole tree', async () => {
+      const leak = [
+        {
+          ...photo[0]!,
+          description: {
+            kind: 'image' as const,
+            description: 'a leaking tap under a kitchen sink',
+            confidence: 'high' as const,
+            model: 'test',
+            at: '2026-10-20T10:00:00Z',
+          },
+        },
+      ];
+      const { file, onReady } = await run('Please take down the ash tree, NG2 6AB', 'take down ash', {
+        media: leak,
+        reply: 'Could you send a photo of the whole tree?',
+      });
+      expect(file.stage).not.toBe('ready');
+      expect(onReady).not.toHaveBeenCalled();
+    });
+
+    it('sends the tree notice on the next turn when the first could not go', async () => {
+      const first = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
+        'remove sycamore',
+        {
+          refuse: 'window_closed',
+          extra: [
+            { tools: [{ name: 'send_message', input: { text: 'Thanks for that.', template: null } }] },
+            final(),
+          ],
+        },
+      );
+      expect(noticesIn(first.door)).toHaveLength(0);
+      first.door.gate.refuseWith = null;
+      await first.door.message({ from: DRAMA_PHONE, text: 'Any news?' });
+      expect(noticesIn(first.door)).toHaveLength(1);
+    });
+
+    it('tells a tenant the price goes to their landlord, never to them', async () => {
+      const { door } = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
+        'remove sycamore',
+        {
+          over: { enrich: (_file, c) => ({ ...c, tenantRepair: { priceSentToLandlord: true } }) },
+        },
+      );
+      expect(noticesIn(door)[0]!.body).toContain(TREE_WORK_LANDLORD_LINE);
+      expect(noticesIn(door)[0]!.body).not.toContain(TREE_WORK_LINE);
+    });
+
     it('prices a low hedge trim and work beside a tree as before', async () => {
       for (const [text, job] of [
         ['Please trim my front hedge, NG2 6AB', 'trim front hedge'],
         ['Please replace the fence panel next to the tree, NG2 6AB', 'replace fence panel'],
       ] as const) {
-        const { file, onReady } = await run(text, job, { media: [] });
+        const { file, onReady } = await run(text, job, { media: [], ordinary: true });
         expect(onReady).toHaveBeenCalledTimes(1);
         expect(file.held).toEqual([]);
       }

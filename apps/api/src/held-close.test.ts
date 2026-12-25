@@ -168,3 +168,38 @@ it('refuses a reply on a decline, which closes with nothing sent', async () => {
     ),
   ).rejects.toBeInstanceOf(DeskActionError);
 });
+
+it('releases the case file item when Ben closes a tree job priced by hand, and does not raise it again', async () => {
+  const { file } = openConversation(
+    { personId: business.parties.customer, text: 'Tree work: please take down the sycamore at the back' },
+    { newId: () => randomUUID() },
+  );
+  const reason = 'tree_work_priced_by_hand: the enquiry is marked as tree work; Ben prices it by hand';
+  const { stored, itemId } = await withBusiness(t.db, business, async (scope) => {
+    const created = await createCaseFile(scope, {
+      file,
+      conversationId: business.conversationId,
+      partyId: business.parties.customer,
+      jobId: null,
+      by: BY,
+    });
+    const held = holdItem(file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Tree work: please take down the sycamore at the back',
+      reason,
+      missing: missingFor('tree_work_priced_by_hand'),
+    });
+    if (!held.ok) throw new Error(held.reason);
+    await saveCaseFile(scope, created, { by: BY });
+    return { stored: created, itemId: held.value.id };
+  });
+  const key = `held:tree_work_priced_by_hand:${itemId}`;
+  expect(await withBusiness(t.db, business, (scope) => openException(scope, key))).not.toBeNull();
+
+  await resolveDeskException(t.db, principal(), key, 'cleared', AT, 'Priced it');
+
+  const read = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, stored.file.id));
+  expect(read!.file.held.some((item) => item.id === itemId)).toBe(false);
+  await withBusiness(t.db, business, (scope) => saveCaseFile(scope, read!, { by: BY }));
+  expect(await withBusiness(t.db, business, (scope) => openException(scope, key))).toBeNull();
+});
