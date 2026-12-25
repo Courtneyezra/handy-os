@@ -191,6 +191,10 @@ describe('price at once and the pending question', () => {
     ]);
     expect(pricesAtOnce({ added: ['two signs'] })).toBeNull();
     expect(pricesAtOnce({ askedPrice: true })).toBeNull();
+    // Captain 17 Dec 2026 (rules A5, A6): "could you also fit a mirror?" is priced at once; a what-if is not.
+    expect(pricesAtOnce({ added: ['fit a mirror'], asksOutright: true })).toEqual(['fit a mirror']);
+    expect(pricesAtOnce({ added: ['fit a mirror'], asksOutright: false })).toBeNull();
+    expect(pricesAtOnce({ asksOutright: true })).toBeNull();
     expect(pricesAtOnce(undefined)).toBeNull();
   });
 
