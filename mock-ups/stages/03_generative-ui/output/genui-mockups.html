@@ -1,0 +1,1008 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Generative UI screens</title>
+    <style>
+      @font-face {
+        font-family: Poppins;
+        font-weight: 400;
+        src: url(file:///home/handyos/.config/infinitary/worktrees/2f78629e/node_modules/.pnpm/@fontsource+poppins@5.3.0/node_modules/@fontsource/poppins/files/poppins-latin-400-normal.woff2);
+      }
+      @font-face {
+        font-family: Poppins;
+        font-weight: 500;
+        src: url(file:///home/handyos/.config/infinitary/worktrees/2f78629e/node_modules/.pnpm/@fontsource+poppins@5.3.0/node_modules/@fontsource/poppins/files/poppins-latin-500-normal.woff2);
+      }
+      @font-face {
+        font-family: Poppins;
+        font-weight: 600;
+        src: url(file:///home/handyos/.config/infinitary/worktrees/2f78629e/node_modules/.pnpm/@fontsource+poppins@5.3.0/node_modules/@fontsource/poppins/files/poppins-latin-600-normal.woff2);
+      }
+      @font-face {
+        font-family: Poppins;
+        font-weight: 700;
+        src: url(file:///home/handyos/.config/infinitary/worktrees/2f78629e/node_modules/.pnpm/@fontsource+poppins@5.3.0/node_modules/@fontsource/poppins/files/poppins-latin-700-normal.woff2);
+      }
+      @font-face {
+        font-family: Poppins;
+        font-weight: 800;
+        src: url(file:///home/handyos/.config/infinitary/worktrees/2f78629e/node_modules/.pnpm/@fontsource+poppins@5.3.0/node_modules/@fontsource/poppins/files/poppins-latin-800-normal.woff2);
+      }
+      :root {
+        --s950: #020617;
+        --s900: #0f172a;
+        --s800: #1e293b;
+        --s700: #334155;
+        --s600: #475569;
+        --s500: #64748b;
+        --s400: #94a3b8;
+        --s300: #cbd5e1;
+        --s200: #e2e8f0;
+        --s100: #f1f5f9;
+        --s50: #f8fafc;
+        --a400: #fbbf24;
+        --a700: #b45309;
+        --g600: #16a34a;
+        --cyan: #7fdcff;
+        --note: #c026d3;
+        --later: #64748b;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family: Poppins, system-ui, sans-serif;
+        background: #e5e7eb;
+        color: var(--s900);
+        padding: 24px;
+        -webkit-font-smoothing: antialiased;
+      }
+      .screen {
+        background: var(--s50);
+        border: 1px solid #9aa3b5;
+        border-radius: 18px;
+        overflow: hidden;
+        position: relative;
+        margin: 0 0 40px;
+      }
+      .wide {
+        width: 1280px;
+      }
+      .phone {
+        width: 390px;
+      }
+      .bar {
+        background: #0a0e18;
+        color: #e9eef8;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0 24px;
+        height: 52px;
+        font-size: 15px;
+        font-weight: 500;
+        border-bottom: 1px solid #26304a;
+      }
+      .bar .r {
+        color: #98a4bd;
+        font-size: 14px;
+      }
+      .band {
+        background: var(--s900);
+        color: #fff;
+        padding: 26px 48px 120px;
+      }
+      .phone .band {
+        padding: 22px 20px 84px;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        border: 1px solid #334155;
+        background: #172033;
+        border-radius: 999px;
+        padding: 6px 14px 6px 8px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+      .pill i {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--a400);
+        display: inline-block;
+        position: relative;
+      }
+      .pill i:after {
+        content: '';
+        position: absolute;
+        inset: 5px;
+        border-radius: 50%;
+        background: var(--s900);
+      }
+      h1 {
+        font-size: 54px;
+        font-weight: 800;
+        line-height: 1.08;
+        letter-spacing: -0.01em;
+        margin-top: 18px;
+      }
+      .phone h1 {
+        font-size: 34px;
+      }
+      h1 em {
+        font-style: normal;
+        color: var(--a400);
+      }
+      .sub {
+        color: var(--s300);
+        font-size: 17px;
+        margin-top: 10px;
+        max-width: 760px;
+      }
+      .phone .sub {
+        font-size: 14px;
+      }
+      .canvas {
+        padding: 0 48px 32px;
+        margin-top: -96px;
+        position: relative;
+      }
+      .phone .canvas {
+        padding: 0 16px 20px;
+        margin-top: -64px;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid var(--s200);
+        border-radius: 22px;
+        box-shadow: 0 6px 0 rgba(15, 23, 42, 0.05);
+        padding: 24px 28px;
+        position: relative;
+      }
+      .phone .card {
+        padding: 18px 18px;
+        border-radius: 20px;
+      }
+      .card h2 {
+        font-size: 21px;
+        font-weight: 700;
+      }
+      .phone .card h2 {
+        font-size: 18px;
+      }
+      .muted {
+        color: var(--s500);
+        font-size: 14px;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: 1px solid var(--s300);
+        border-radius: 999px;
+        padding: 4px 12px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--s800);
+      }
+      .chip b {
+        color: var(--a700);
+      }
+      .btn {
+        white-space: nowrap;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        background: var(--a400);
+        color: var(--s900);
+        font-weight: 700;
+        font-size: 16px;
+        border-radius: 999px;
+        height: 52px;
+        padding: 0 30px;
+      }
+      .btn.ghost {
+        background: #fff;
+        border: 1.5px solid var(--s400);
+        color: var(--s800);
+        font-weight: 600;
+      }
+      .btn.dim {
+        background: #fde68a;
+        color: #78716c;
+      }
+      .eyebrow {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--a700);
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: 110px 1fr;
+        gap: 10px 16px;
+        margin-top: 14px;
+        font-size: 14.5px;
+      }
+      .kv .k {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        color: var(--a700);
+        padding-top: 3px;
+      }
+      .note {
+        outline: 2.5px dashed var(--note);
+        outline-offset: 6px;
+      }
+      .note > .tag,
+      .later > .tag {
+        position: absolute;
+        top: -17px;
+        right: 14px;
+        background: var(--note);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        border-radius: 6px;
+        padding: 3px 8px;
+        z-index: 3;
+        white-space: nowrap;
+      }
+      .later {
+        outline: 2.5px dashed var(--later);
+        outline-offset: 6px;
+      }
+      .later > .tag {
+        background: var(--later);
+      }
+      .rel {
+        position: relative;
+      }
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+      }
+      .tile {
+        background: #fff;
+        border: 1px solid var(--s200);
+        border-radius: 18px;
+        padding: 16px 18px;
+      }
+      .tile .n {
+        font-size: 34px;
+        font-weight: 800;
+        line-height: 1;
+      }
+      .tile .n.z {
+        color: var(--s400);
+      }
+      .tile .l {
+        font-size: 13px;
+        color: var(--s600);
+        margin-top: 6px;
+      }
+      ul.list {
+        list-style: none;
+        margin-top: 12px;
+      }
+      ul.list li {
+        display: flex;
+        gap: 10px;
+        font-size: 14.5px;
+        padding: 7px 0;
+        border-top: 1px solid var(--s100);
+      }
+      ul.list li:first-child {
+        border-top: 0;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--a400);
+        margin-top: 8px;
+        flex: none;
+      }
+      .photos {
+        display: flex;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .ph {
+        width: 118px;
+        height: 84px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #cbd5e1, #94a3b8);
+        position: relative;
+        overflow: hidden;
+      }
+      .ph span {
+        position: absolute;
+        left: 8px;
+        bottom: 6px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #fff;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+      }
+      .ph.b {
+        background: linear-gradient(135deg, #bfdbfe, #64748b);
+      }
+      .row {
+        display: flex;
+        gap: 24px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 14px;
+        margin-top: 14px;
+      }
+      th {
+        text-align: left;
+        font-size: 11px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--s500);
+        font-weight: 700;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--s200);
+      }
+      td {
+        padding: 11px 10px;
+        border-bottom: 1px solid var(--s100);
+      }
+      td a {
+        color: var(--s900);
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .ask {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        background: #fff;
+        border-radius: 999px;
+        padding: 8px 8px 8px 22px;
+        margin-top: 22px;
+        max-width: 980px;
+      }
+      .ask .q {
+        flex: 1;
+        font-size: 16px;
+        color: var(--s800);
+      }
+      .ask .lbl {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--s500);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      .ask .btn {
+        height: 44px;
+        padding: 0 22px;
+        font-size: 15px;
+      }
+      .filters {
+        display: flex;
+        gap: 8px;
+        margin: 18px 0 12px;
+      }
+      .f {
+        border: 1.5px solid var(--s300);
+        border-radius: 999px;
+        padding: 6px 16px;
+        font-size: 13.5px;
+        font-weight: 600;
+        background: #fff;
+      }
+      .f.on {
+        background: var(--s900);
+        color: #fff;
+        border-color: var(--s900);
+      }
+      .status {
+        font-size: 12.5px;
+        font-weight: 700;
+        border-radius: 999px;
+        padding: 4px 12px;
+      }
+      .st-ok {
+        background: #dcfce7;
+        color: #166534;
+      }
+      .st-wait {
+        background: #fef3c7;
+        color: #92400e;
+      }
+      .st-run {
+        background: #e0f2fe;
+        color: #075985;
+      }
+      .obl {
+        display: grid;
+        grid-template-columns: 24px 1fr auto;
+        gap: 12px;
+        align-items: center;
+        padding: 12px 0;
+        border-top: 1px solid var(--s100);
+        font-size: 14.5px;
+      }
+      .obl:first-of-type {
+        border-top: 0;
+      }
+      .num {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: var(--s900);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .line {
+        display: grid;
+        grid-template-columns: 1fr 104px 80px;
+        gap: 10px;
+        padding: 10px 0;
+        border-top: 1px solid var(--s100);
+        font-size: 14px;
+        align-items: center;
+      }
+      .src {
+        white-space: nowrap;
+        font-size: 11px;
+        font-weight: 700;
+        border-radius: 6px;
+        padding: 2px 7px;
+        background: var(--s100);
+        color: var(--s600);
+        justify-self: start;
+      }
+      .src.ben {
+        background: #fef3c7;
+        color: #92400e;
+      }
+      .amt {
+        text-align: right;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .recalc {
+        color: #075985;
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+      .big {
+        font-size: 84px;
+        font-weight: 800;
+        color: var(--a400);
+        line-height: 1;
+        letter-spacing: -0.02em;
+      }
+      .tabs {
+        display: flex;
+        justify-content: space-around;
+        background: #0a0e18;
+        color: #98a4bd;
+        font-size: 13px;
+        padding: 14px 0 18px;
+        position: relative;
+      }
+      .tabs .on {
+        color: var(--cyan);
+        position: relative;
+      }
+      .tabs .on:before {
+        content: '';
+        position: absolute;
+        top: -14px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 36px;
+        height: 3px;
+        background: var(--cyan);
+        border-radius: 2px;
+      }
+      .check {
+        display: flex;
+        gap: 10px;
+        padding: 9px 0;
+        border-top: 1px solid var(--s100);
+        font-size: 14px;
+      }
+      .check:first-of-type {
+        border-top: 0;
+      }
+      .box {
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        border: 1.5px solid var(--s400);
+        flex: none;
+        margin-top: 1px;
+      }
+      .slot {
+        flex: 1;
+        height: 70px;
+        border: 1.5px dashed var(--s400);
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--s600);
+        text-align: center;
+      }
+      .link {
+        font-weight: 700;
+        font-size: 15px;
+        margin-top: 14px;
+        display: block;
+      }
+      /* website */
+      .site .hero {
+        background: var(--s900);
+        color: #fff;
+        padding: 22px 20px 30px;
+      }
+      .site .logo {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-weight: 800;
+        font-size: 15px;
+        margin-bottom: 22px;
+      }
+      .site .logo span {
+        color: var(--a400);
+      }
+      .site h1 {
+        font-size: 31px;
+        margin-top: 14px;
+      }
+      .wa {
+        background: #16a34a;
+        color: #fff;
+      }
+      .site .sec {
+        padding: 20px 16px 4px;
+        position: relative;
+      }
+      .site .sec h3 {
+        font-size: 19px;
+        font-weight: 700;
+        margin: 4px 0 10px;
+      }
+      .step {
+        display: flex;
+        gap: 12px;
+        background: #fff;
+        border: 1px solid var(--s200);
+        border-radius: 18px;
+        padding: 14px;
+        margin-bottom: 10px;
+        font-size: 14px;
+      }
+      .step .num {
+        background: var(--a400);
+        color: var(--s900);
+        flex: none;
+      }
+      .job {
+        background: #fff;
+        border: 1px solid var(--s200);
+        border-radius: 18px;
+        padding: 12px;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin-bottom: 10px;
+        font-size: 13.5px;
+      }
+      .job .ph {
+        width: 72px;
+        height: 56px;
+        flex: none;
+      }
+      .legend {
+        font-size: 13px;
+        color: var(--s600);
+        padding: 12px 20px 16px;
+        border-top: 1px solid var(--s200);
+        background: #fff;
+        display: flex;
+        gap: 22px;
+        align-items: center;
+      }
+      .lg {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .lg i {
+        width: 22px;
+        height: 14px;
+        border: 2.5px dashed var(--note);
+        border-radius: 3px;
+        display: inline-block;
+      }
+      .lg i.l {
+        border-color: var(--later);
+      }
+    </style>
+  </head>
+  <body>
+    <!-- 1 · Desk Operate -->
+    <div class="screen wide" id="desk-operate">
+      <div class="bar"><span>Desk / Operate</span><span class="r">Oversee ›</span></div>
+      <div class="band">
+        <div class="rel note" style="display: inline-block; padding-right: 8px">
+          <span class="tag">Handy writes the line · counts from the record</span>
+          <span class="pill"><i></i>8am brief · Wednesday</span>
+          <h1>2 things <em>need you.</em></h1>
+          <p class="sub">Handy handled 14 jobs since yesterday. One call and the weekly pay run are yours.</p>
+        </div>
+      </div>
+      <div class="canvas">
+        <div class="row">
+          <div style="flex: 1.7">
+            <div class="card note">
+              <span class="tag">Handy composes this card from the catalogue</span>
+              <div class="eyebrow">Call · 1 of 2</div>
+              <h2 style="margin-top: 6px">Call Dana back about the dripping tap</h2>
+              <div class="muted">14 Elm Road, NG5 · asked for a call at 08:12</div>
+              <div class="chips">
+                <span class="chip"><b>✓</b> Fitted Mon · Joel</span
+                ><span class="chip"><b>✓</b> Return booked Thu 10:00</span
+                ><span class="chip"><b>✓</b> Guarantee applies</span>
+              </div>
+              <div class="kv">
+                <div class="k">HANDY'S READ</div>
+                <div>
+                  The tap drips again since last night. Handy booked Joel back under the guarantee. Dana wants
+                  to know if she can use the sink until Thursday.
+                </div>
+                <div class="k">EVIDENCE</div>
+                <div>
+                  <div class="photos" style="margin-top: 0">
+                    <div class="ph"><span>Her photo · 07:58</span></div>
+                    <div class="ph b"><span>Joel's finish · Mon</span></div>
+                  </div>
+                </div>
+              </div>
+              <div style="display: flex; gap: 12px; margin-top: 20px; align-items: center">
+                <span class="btn">Return call →</span><span class="btn ghost">Handled another way</span
+                ><span class="muted" style="margin-left: 6px">The call stays on the job.</span>
+              </div>
+            </div>
+            <div
+              class="card"
+              style="
+                margin-top: 14px;
+                padding: 16px 28px;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+              "
+            >
+              <div>
+                <div class="eyebrow">Next · 2 of 2</div>
+                <div style="font-weight: 600; margin-top: 2px">Sign the weekly pay run · 6 handymen</div>
+              </div>
+              <span class="muted">After this call ›</span>
+            </div>
+          </div>
+          <div style="flex: 1">
+            <div class="tiles">
+              <div class="tile">
+                <div class="n">1</div>
+                <div class="l">Calls</div>
+              </div>
+              <div class="tile">
+                <div class="n z">0</div>
+                <div class="l">Complaints</div>
+              </div>
+              <div class="tile">
+                <div class="n">1</div>
+                <div class="l">Sign-offs</div>
+              </div>
+            </div>
+            <div class="card note" style="margin-top: 22px">
+              <span class="tag">Handy picks what to show · numbers from the decision record</span>
+              <div class="eyebrow">Since 8am yesterday</div>
+              <ul class="list">
+                <li>
+                  <span class="dot"></span><span><b>6 quotes</b> sent, 4 paid</span>
+                </li>
+                <li>
+                  <span class="dot"></span><span><b>3 payments</b> chased, 2 paid</span>
+                </li>
+                <li>
+                  <span class="dot"></span><span><b>1 guarantee return</b> booked: Dana's tap</span>
+                </li>
+              </ul>
+              <span class="link">See all 14 in Oversee ›</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="legend">
+        <span class="lg"><i></i>Handy composes from the block catalogue</span
+        ><span>No outline: fixed screen part</span><span>Invented people, sample numbers</span>
+      </div>
+    </div>
+
+    <!-- 2 · Desk Oversee with Ask the desk -->
+    <div class="screen wide" id="desk-oversee">
+      <div class="bar"><span>Desk / Oversee</span><span class="r">‹ Operate</span></div>
+      <div class="band" style="padding-bottom: 110px">
+        <span class="pill"><i></i>Oversee</span>
+        <h1>All jobs, <em>with the proof.</em></h1>
+        <div class="ask">
+          <span class="lbl">Ask the desk</span
+          ><span class="q">Which booked jobs this week are still waiting on parts?</span
+          ><span class="btn">Ask</span>
+        </div>
+      </div>
+      <div class="canvas" style="margin-top: -80px">
+        <div class="card note">
+          <span class="tag">Handy composes the answer · read-only · every row opens its job</span>
+          <div class="eyebrow">Answer · from the record at 09:14</div>
+          <h2 style="margin-top: 6px">3 booked jobs are waiting on parts. None is late yet.</h2>
+          <table>
+            <tr>
+              <th>Job</th>
+              <th>Home</th>
+              <th>Day</th>
+              <th>Handyman</th>
+              <th>Parts list</th>
+              <th></th>
+            </tr>
+            <tr>
+              <td><a>Replace tap cartridge</a></td>
+              <td>14 Elm Road</td>
+              <td>Thu 10:00</td>
+              <td>Joel</td>
+              <td>1 merchant</td>
+              <td><a>Open ›</a></td>
+            </tr>
+            <tr>
+              <td><a>Fit curtain pole</a></td>
+              <td>3 Birch Lane</td>
+              <td>Thu 14:00</td>
+              <td>Sam</td>
+              <td>2 merchants</td>
+              <td><a>Open ›</a></td>
+            </tr>
+            <tr>
+              <td><a>Hang bathroom cabinet</a></td>
+              <td>22 Oak Street</td>
+              <td>Fri 09:00</td>
+              <td>Joel</td>
+              <td>1 merchant</td>
+              <td><a>Open ›</a></td>
+            </tr>
+          </table>
+        </div>
+        <div class="filters">
+          <span class="f on">All</span><span class="f">Booked</span><span class="f">Waiting</span
+          ><span class="f">Finished</span><span class="f">By skill</span>
+        </div>
+        <div class="card" style="padding: 18px 28px">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <h2 style="font-size: 18px">Leaking kitchen tap</h2>
+            <span class="status st-ok">Booked</span>
+          </div>
+          <div class="kv" style="grid-template-columns: 110px 1fr 110px 1fr">
+            <div class="k">OWNER</div>
+            <div>Booking skill</div>
+            <div class="k">DECISION</div>
+            <div>Booked the paid day</div>
+            <div class="k">NEXT</div>
+            <div>Joel attends Thu 10:00</div>
+            <div class="k">PROOF</div>
+            <div>Booking saved · notice delivered</div>
+          </div>
+        </div>
+      </div>
+      <div class="legend">
+        <span class="lg"><i></i>Handy composes from the block catalogue</span
+        ><span>No outline: fixed screen part</span><span>Invented people, sample numbers</span>
+      </div>
+    </div>
+
+    <!-- 3 · Desk job page, later blocks -->
+    <div class="screen wide" id="desk-job">
+      <div class="bar"><span>Desk / Oversee / 14 Elm Road</span><span class="r">‹ All jobs</span></div>
+      <div class="band">
+        <span class="pill"><i></i>Job · 14 Elm Road</span>
+        <h1>4 jobs, <em>one visit.</em></h1>
+        <p class="sub">Handy is working on three at once. The TV mount waits on a photo of the wall.</p>
+      </div>
+      <div class="canvas">
+        <div class="row">
+          <div class="card later" style="flex: 1">
+            <span class="tag">Later · plan block, when the obligation record exists (R17 S1)</span>
+            <div class="eyebrow">Handy's plan</div>
+            <div style="margin-top: 8px">
+              <div class="obl">
+                <span class="num">1</span><span>Hang mirror<br /><span class="muted">In quote v3</span></span
+                ><span class="status st-ok">Priced</span>
+              </div>
+              <div class="obl">
+                <span class="num">2</span
+                ><span>Fit curtain pole<br /><span class="muted">In quote v3 · Ben edited</span></span
+                ><span class="status st-ok">Priced</span>
+              </div>
+              <div class="obl">
+                <span class="num">3</span
+                ><span>Mount TV<br /><span class="muted">Photo asked 09:02 · due 14:00</span></span
+                ><span class="status st-wait">Waiting</span>
+              </div>
+              <div class="obl">
+                <span class="num">4</span
+                ><span>Tap washer<br /><span class="muted">Shared travel changed</span></span
+                ><span class="status st-run">Recalculating</span>
+              </div>
+            </div>
+          </div>
+          <div class="card later" style="flex: 1.15">
+            <span class="tag">Later · shared draft, when versioned lines exist (R16 D09, S2)</span>
+            <div style="display: flex; justify-content: space-between">
+              <div class="eyebrow">Quote draft v3 · shared</div>
+              <span class="muted">sample amounts</span>
+            </div>
+            <div style="margin-top: 8px">
+              <div class="line">
+                <span>Hang mirror</span><span class="src">Handy</span><span class="amt">£45</span>
+              </div>
+              <div class="line">
+                <span>Fit curtain pole</span><span class="src ben">Ben</span><span class="amt">£55</span>
+              </div>
+              <div class="line">
+                <span>Tap washer</span><span class="src">Handy</span><span class="amt recalc">updating</span>
+              </div>
+              <div class="line">
+                <span>Travel and setup, counted once</span><span class="src">Price card</span
+                ><span class="amt">£30</span>
+              </div>
+            </div>
+            <div style="display: flex; gap: 12px; margin-top: 16px; align-items: center">
+              <span class="btn dim">Send v3</span
+              ><span class="muted">Waits until line 3 is updated. An approval of v2 no longer counts.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="legend">
+        <span class="lg"><i class="l"></i>Later: drawn now, built when the programme supplies the record</span
+        ><span>Invented people, sample numbers</span>
+      </div>
+    </div>
+
+    <!-- 4 · Handyman job sheet -->
+    <div class="screen phone" id="handyman-job">
+      <div class="bar" style="padding: 0 18px">
+        <span>Handyman / Today</span><span class="r">Thursday</span>
+      </div>
+      <div class="band">
+        <span class="pill"><i></i>Your next stop</span>
+        <div style="display: flex; align-items: flex-end; gap: 12px; margin-top: 14px">
+          <span class="big" style="font-size: 64px">10:00</span
+          ><span style="font-weight: 700; font-size: 17px; padding-bottom: 8px"
+            >to 12:00<br /><span style="font-size: 11px; letter-spacing: 0.16em; color: var(--s300)"
+              >BOOKED</span
+            ></span
+          >
+        </div>
+        <div style="font-size: 20px; font-weight: 700; margin-top: 10px">Leaking kitchen tap</div>
+        <div style="color: var(--s300); font-size: 14px">14 Elm Road, NG5 · guarantee return</div>
+      </div>
+      <div class="canvas">
+        <div class="card">
+          <div class="kv" style="grid-template-columns: 70px 1fr; margin-top: 0">
+            <div class="k">WORK</div>
+            <div>Replace tap cartridge</div>
+            <div class="k">BRING</div>
+            <div>35mm ceramic cartridge, PTFE tape</div>
+          </div>
+        </div>
+        <div class="card note" style="margin-top: 22px">
+          <span class="tag">Handy composes from photos and scope</span>
+          <div class="eyebrow">For this job</div>
+          <div style="margin-top: 8px">
+            <div class="check">
+              <span class="box"></span><span>Isolation valve is under the sink, on the left (her photo)</span>
+            </div>
+            <div class="check">
+              <span class="box"></span><span>Mixer tap with a ceramic cartridge, fitted Monday</span>
+            </div>
+            <div class="check"><span class="box"></span><span>Drive is free to park on (she said)</span></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top: 14px">
+          <div class="eyebrow">Proof to finish</div>
+          <div style="display: flex; gap: 8px; margin-top: 10px">
+            <span class="slot">Before</span><span class="slot">After</span
+            ><span class="slot">Water<br />running</span>
+          </div>
+        </div>
+        <div style="margin-top: 16px"><span class="btn" style="width: 100%">Start job →</span></div>
+        <span class="link" style="font-size: 14px">Found more work? Film it ›</span>
+      </div>
+      <div class="tabs">
+        <span>Feed</span><span>Work</span><span class="on">Today</span><span>Messages</span><span>Me</span>
+      </div>
+    </div>
+
+    <!-- 5 · Website page record -->
+    <div class="screen phone site" id="website-page">
+      <div class="hero">
+        <div class="logo">
+          <span style="color: #fff">Handy<span style="color: var(--a400)">Services</span></span
+          ><span style="color: #fff; font-weight: 600; font-size: 13px">Menu</span>
+        </div>
+        <div class="rel note" style="padding: 2px; margin-top: 30px">
+          <span class="tag" style="right: 4px">Drafted by the growth skill · approved by you</span>
+          <span class="pill"><i></i>Beeston · NG9</span>
+          <h1>Dripping tap? <em>Fixed price, fixed day.</em></h1>
+          <p class="sub">Send a photo on WhatsApp. We price it and book a named handyman.</p>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 18px">
+          <span class="btn">Get a fixed price →</span><span class="btn wa">Message us on WhatsApp</span>
+        </div>
+      </div>
+      <div class="sec note" style="margin: 22px 12px 0; padding: 14px 6px 4px">
+        <span class="tag" style="right: 4px">Picked section · facts from paid jobs</span>
+        <div class="eyebrow">Recent work near you</div>
+        <h3>Taps we fixed in NG9</h3>
+        <div class="job">
+          <div class="ph"></div>
+          <div><b>Tap cartridge replaced</b><br /><span class="muted">Beeston · November</span></div>
+        </div>
+        <div class="job">
+          <div class="ph b"></div>
+          <div><b>Outside tap fitted</b><br /><span class="muted">Chilwell · October</span></div>
+        </div>
+      </div>
+      <div class="sec" style="padding-top: 18px">
+        <div class="eyebrow">How it works</div>
+        <h3>Three steps</h3>
+        <div class="step"><span class="num">1</span><span>Send a photo or a video of the tap.</span></div>
+        <div class="step">
+          <span class="num">2</span><span>Get one fixed price, with what it covers.</span>
+        </div>
+        <div class="step"><span class="num">3</span><span>Pick a day and a named handyman comes.</span></div>
+      </div>
+      <div class="legend" style="font-size: 12px; gap: 12px; flex-wrap: wrap">
+        <span class="lg"><i></i>Composed from the website's sections</span><span>Served as static HTML</span
+        ><span>Invented page</span>
+      </div>
+    </div>
+  </body>
+</html>

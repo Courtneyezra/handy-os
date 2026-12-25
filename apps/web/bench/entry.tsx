@@ -4,6 +4,7 @@ import '@fontsource/poppins/latin-700.css';
 import '@fontsource/poppins/latin-800.css';
 import '@handy-os/ui/tokens.css';
 import '@handy-os/ui/components.css';
+import '@handy-os/ui/band.css';
 import '../src/styles.css';
 import { createRoot } from 'react-dom/client';
 import { App } from '../src/app';

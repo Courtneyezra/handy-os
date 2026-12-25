@@ -1,0 +1,549 @@
+/* The Headline band kit (band.tsx). Every class is prefixed bk- so no screen that exists today is
+   restyled. The frame is a size container: the same markup draws as a phone or a wide screen by the
+   width it is given, not by the window's. */
+.bk-frame {
+  --bk-pad: 48px;
+  container-type: inline-size;
+  background: var(--slate-50);
+  color: var(--slate-900);
+  font-family: var(--font-sans);
+  border-radius: 18px;
+  /* A locked window: the frame takes the height it is given and never scrolls. What does not fit is
+     cut, so a screen is composed to fit, not to be scrolled. */
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+.bk-frame *,
+.bk-frame *::before,
+.bk-frame *::after {
+  box-sizing: border-box;
+}
+.bk-band {
+  background: var(--slate-900);
+  color: #fff;
+  flex: none;
+  padding: 26px var(--bk-pad) 120px;
+}
+.bk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--slate-700);
+  background: #172033;
+  border-radius: 999px;
+  padding: 6px 14px 6px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.bk-pill i {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--amber-400);
+}
+.bk-pill i::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: var(--slate-900);
+}
+.bk-headline {
+  margin: 18px 0 0;
+  font-size: 54px;
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+}
+.bk-headline em {
+  font-style: normal;
+  color: var(--amber-400);
+}
+.bk-sub {
+  margin: 10px 0 0;
+  max-width: 760px;
+  font-size: 17px;
+  color: var(--slate-300);
+}
+.bk-canvas {
+  position: relative;
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  align-content: start;
+  gap: 14px;
+  padding: 0 var(--bk-pad) 32px;
+  margin-top: -96px;
+}
+.bk-card {
+  position: relative;
+  background: #fff;
+  border: 1px solid var(--slate-200);
+  border-radius: 22px;
+  box-shadow: 0 6px 0 rgba(15, 23, 42, 0.05);
+  padding: 24px 28px;
+}
+.bk-card.bk-plain {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.bk-eyebrow,
+.bk-key,
+.bk-kv dt,
+.bk-obligation dt {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--amber-700);
+}
+.bk-title {
+  margin: 6px 0 0;
+  font-size: 21px;
+  font-weight: 700;
+}
+.bk-body,
+.bk-card p {
+  margin: 8px 0 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+.bk-muted {
+  color: var(--slate-500);
+  font-size: 13.5px;
+}
+.bk-line2 {
+  display: block;
+}
+.bk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 52px;
+  padding: 0 30px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.bk-btn:disabled {
+  background: var(--amber-100);
+  color: var(--slate-500);
+  cursor: default;
+}
+.bk-btn-ghost {
+  background: #fff;
+  border: 1.5px solid var(--slate-400);
+  color: var(--slate-800);
+  font-weight: 600;
+}
+.bk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+.bk-chips,
+.bk-photos,
+.bk-slots,
+.bk-tiles,
+.bk-bars,
+.bk-steps,
+.bk-checks,
+.bk-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.bk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.bk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--slate-300);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--slate-800);
+}
+.bk-chip b {
+  color: var(--amber-700);
+}
+.bk-kv {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  font-size: 14.5px;
+}
+.bk-kv > div,
+.bk-obligation > div {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 16px;
+}
+.bk-kv dt,
+.bk-obligation dt {
+  padding-top: 3px;
+}
+.bk-kv dd,
+.bk-obligation dd {
+  margin: 0;
+}
+.bk-obligation {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--slate-100);
+  font-size: 13px;
+  color: var(--slate-600);
+}
+.bk-quote {
+  margin: 0;
+  padding-left: 16px;
+  border-left: 3px solid var(--amber-400);
+}
+.bk-quote p {
+  margin: 0;
+  font-size: 16px;
+}
+.bk-quote footer {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--slate-500);
+}
+.bk-photos,
+.bk-slots {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.bk-photo {
+  position: relative;
+  width: 118px;
+  height: 84px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--slate-300), var(--slate-400));
+  overflow: hidden;
+}
+.bk-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.bk-photo span {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.bk-slot {
+  position: relative;
+  flex: 1;
+  height: 70px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed var(--slate-400);
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--slate-600);
+  text-align: center;
+  overflow: hidden;
+}
+.bk-slot-full {
+  border-style: solid;
+  color: #fff;
+}
+.bk-slot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bk-slot-full span {
+  position: relative;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+.bk-scroll {
+  overflow: hidden;
+}
+.bk-table {
+  width: 100%;
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.bk-table th {
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--slate-500);
+  border-bottom: 1px solid var(--slate-200);
+  white-space: nowrap;
+}
+.bk-table td {
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--slate-100);
+}
+.bk-table td:first-child {
+  font-weight: 600;
+}
+.bk-open {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bk-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.bk-tile {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--slate-200);
+  border-radius: 18px;
+  padding: 16px 18px;
+}
+.bk-n {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+}
+.bk-zero {
+  color: var(--slate-400);
+}
+.bk-tile-label {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--slate-600);
+}
+.bk-bars {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.bk-bars li {
+  display: grid;
+  grid-template-columns: minmax(80px, 160px) 1fr 32px;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.bk-bar {
+  display: block;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--slate-100);
+  position: relative;
+}
+.bk-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--bk-share);
+  border-radius: 999px;
+  background: var(--amber-400);
+}
+.bk-bars b {
+  text-align: right;
+}
+.bk-steps li {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--slate-100);
+  font-size: 14.5px;
+}
+.bk-steps li:first-child {
+  border-top: 0;
+}
+.bk-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--slate-900);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.bk-status {
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.bk-done {
+  background: #dcfce7;
+  color: #166534;
+}
+.bk-waiting {
+  background: #fef3c7;
+  color: #92400e;
+}
+.bk-running {
+  background: #e0f2fe;
+  color: #075985;
+}
+.bk-next {
+  background: var(--slate-100);
+  color: var(--slate-600);
+}
+.bk-checks li {
+  display: flex;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--slate-100);
+  font-size: 14px;
+}
+.bk-checks li:first-child {
+  border-top: 0;
+}
+.bk-box {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 1.5px solid var(--slate-400);
+  border-radius: 6px;
+}
+.bk-box-on {
+  background: var(--amber-400);
+  border-color: var(--amber-400);
+}
+.bk-merchant + .bk-merchant {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--slate-100);
+}
+.bk-merchant-name {
+  font-weight: 700;
+}
+.bk-lines {
+  margin-top: 6px;
+}
+.bk-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 14px;
+}
+.bk-tabs {
+  position: relative;
+  flex: none;
+  display: flex;
+  justify-content: space-around;
+  padding: 14px 0 18px;
+  background: var(--desk-bg-1, #0a0e18);
+  color: var(--desk-fg-2, #98a4bd);
+  font-size: 13px;
+}
+.bk-tab {
+  position: relative;
+}
+.bk-tab[aria-current='page'] {
+  color: var(--desk-accent, #7fdcff);
+}
+.bk-tab[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  width: 36px;
+  height: 3px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--desk-accent, #7fdcff);
+}
+@container (max-width: 640px) {
+  .bk-frame {
+    --bk-pad: 20px;
+  }
+  .bk-band {
+    padding: 18px var(--bk-pad) 66px;
+  }
+  .bk-headline {
+    font-size: 34px;
+  }
+  .bk-sub {
+    font-size: 14px;
+  }
+  .bk-canvas {
+    margin-top: -50px;
+    padding-bottom: 12px;
+    gap: 10px;
+  }
+  .bk-card {
+    padding: 18px;
+    border-radius: 20px;
+  }
+  .bk-title {
+    font-size: 18px;
+  }
+  .bk-kv > div,
+  .bk-obligation > div {
+    grid-template-columns: 84px 1fr;
+    gap: 10px;
+  }
+  .bk-obligation {
+    margin-top: 10px;
+    padding-top: 8px;
+    gap: 2px;
+  }
+  .bk-btn {
+    height: 44px;
+    padding: 0 20px;
+    font-size: 15px;
+  }
+  .bk-bars li {
+    grid-template-columns: 96px 1fr 24px;
+    gap: 8px;
+  }
+  .bk-tiles {
+    gap: 8px;
+  }
+  .bk-tile {
+    padding: 12px;
+  }
+  .bk-photos {
+    flex-wrap: wrap;
+  }
+}
