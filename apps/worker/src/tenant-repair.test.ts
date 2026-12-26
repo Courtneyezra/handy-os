@@ -1288,10 +1288,12 @@ describe("a tenant's tree repair", () => {
     ['Rd', true, false, false, false],
     ['Road', true, false, true, false],
     ['Road', false, true, false, true],
+    ['Road', true, true, false, true],
   ] as const)(
     "tree enquiry typed %s, another landlord's matching home %s, first tenancy ended %s, tenant names the second home %s, restates the same door another way %s: only a correction moves the repair",
     async (street, rival, ends, corrects, restates) => {
-      const house = 40 + (restates ? 5 : corrects ? 4 : rival ? (ends ? 2 : 3) : street === 'Rd' ? 1 : 0);
+      const house =
+        40 + (restates ? (rival ? 6 : 5) : corrects ? 4 : rival ? (ends ? 2 : 3) : street === 'Rd' ? 1 : 0);
       goTo(Date.parse('2027-06-08T10:00:00Z'));
       const repair = await aReportedRepair('Can you take down the sycamore at the back?');
       await withBusiness(t.db, business, async (scope) => {
@@ -1360,7 +1362,7 @@ describe("a tenant's tree repair", () => {
       if (restates) {
         const restated = recordFact(stored!.file, {
           key: 'service_address',
-          value: JSON.stringify({ line1: `${house} Fifth Rd`, town: 'Beeston', postcode: 'NG7 1AA' }),
+          value: JSON.stringify({ line1: `${house} Fifth Rd.`, town: 'Beeston', postcode: 'NG7 1AA' }),
           source: { kind: 'thread', turnId },
           by: 'scoping',
         });

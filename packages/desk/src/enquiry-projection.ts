@@ -165,17 +165,19 @@ export async function placeServiceProperty(
       ? exact
       : rented.filter((tenancy) => sameDoor(tenancy.address as Record<string, string>, address));
     const homes = new Set(alike.map((tenancy) => tenancy.propertyId));
-    if (homes.size === 1) address = alike[0]!.address as Record<string, string>;
-    else if (homes.size > 1 && input.holdAmbiguousHome) address = {};
-    // No rental the customer holds matches the restated door: it is the earlier home written another way,
-    // so it keeps that property rather than becoming a new one.
-    else if (
-      homes.size === 0 &&
+    // The door this enquiry already sits at, restated another way after the customer's tenancy there
+    // ended: with no exact rental named, a rival that merely abbreviates to it does not displace the
+    // proven home, and no rental matching keeps it from becoming a new property.
+    if (
+      !exact.length &&
       previous?.postcode === postcode &&
+      !rented.some((tenancy) => tenancy.propertyId === previous.id) &&
       Object.keys(previous.address as object).length &&
       sameDoor(previous.address as Record<string, string>, address)
     )
       address = previous.address as Record<string, string>;
+    else if (homes.size === 1) address = alike[0]!.address as Record<string, string>;
+    else if (homes.size > 1 && input.holdAmbiguousHome) address = {};
   }
   const dedupeKey = Object.keys(address).length
     ? serviceDedupeKey(postcode, address)
