@@ -1203,6 +1203,66 @@ describe("a tenant's tree repair", () => {
     return startManualQuote(t.db, business, { jobId, byPartyId, request, previewKey: preview.previewKey });
   };
 
+  // Intent: K9 (HAO-1716), a confirmed address that is not the tenant's rental is their own work: correcting a handed-over, unpriced tree enquiry to it makes the requester the payer again, and the landlord is not asked for days or sent the price.
+  it('gives a handed-over tree enquiry back to its requester when it is corrected to an address they do not rent', async () => {
+    goTo(Date.parse('2027-06-07T10:00:00Z'));
+    const repair = await aReportedRepair('Can you take down the sycamore at the back?');
+    const landlordPartyId = await withBusiness(t.db, business, async (scope) => {
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Noor Example',
+        phone: `+447700900${serial++}`,
+        kind: 'landlord',
+      });
+      await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '12 Fourth Road, Beeston, NG7 1AA',
+        tenants: [{ name: 'Maya Example', phone: repair.tenantPhone }],
+      });
+      return landlord.partyId;
+    });
+    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, repair.tenantPartyId));
+    const turnId = stored!.file.turns[0]!.id;
+    const say = (key: string, value: string) => {
+      const fact = recordFact(stored!.file, {
+        key,
+        value,
+        source: { kind: 'thread', turnId },
+        by: 'scoping',
+      });
+      if (!fact.ok) throw new Error(fact.reason);
+    };
+    say('location', 'NG7 1AA');
+    say('service_address', JSON.stringify({ line1: '12 Fourth Road', town: 'Beeston', postcode: 'NG7 1AA' }));
+    const held = holdItem(stored!.file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Can you take down the sycamore at the back?',
+      reason: 'tree_work_priced_by_hand: tree work',
+      missing: missingFor('tree_work_priced_by_hand'),
+    });
+    if (!held.ok) throw new Error(held.reason);
+    const ports = leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never);
+    expect(await ports.tenantsRepair!()).toBe(true);
+    expect(await jobOf(repair.jobId)).toMatchObject({
+      customerPartyId: landlordPartyId,
+      tenantPartyId: repair.tenantPartyId,
+    });
+
+    say(
+      'service_address',
+      JSON.stringify({ line1: '7 Elsewhere Lane', town: 'Beeston', postcode: 'NG7 1AA' }),
+    );
+    const again = leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never);
+    expect(await again.tenantsRepair!()).toBe(false);
+    expect(await jobOf(repair.jobId)).toMatchObject({
+      customerPartyId: repair.tenantPartyId,
+      tenantPartyId: null,
+    });
+    await expect(handPrice(repair.jobId)).resolves.toMatchObject({ created: true });
+    expect(await jobOf(repair.jobId)).toMatchObject({ customerPartyId: repair.tenantPartyId });
+  }, 120_000);
+
   // Intent: K9 (HAO-1716), a tenant of two homes who gives only a postcode has not proven which home: the payer is not guessed, and the desk asks.
   it('is not handed to a landlord on a postcode alone when the tenant has two homes, and the home stays to be asked for', async () => {
     goTo(Date.parse('2027-06-03T10:00:00Z'));

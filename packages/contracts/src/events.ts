@@ -702,6 +702,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
   },
+  /** An unpriced repair handed to a landlord was corrected to a home that is not a rental: its requester pays again. */
+  'job.returned_to_requester': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ requesterPartyId: id, formerPayerPartyId: id, propertyId: id }),
+  },
   /** A landlord's own job at a let home was booked, so its tenant is now the one visited. */
   'job.tenant_noted': {
     subject: 'jobs',

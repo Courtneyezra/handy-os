@@ -5,6 +5,7 @@ import { contactOfJob, appendEvent, schema, type BusinessScope } from '@handy-os
 import {
   canonicalHash,
   handRepairToLandlord,
+  returnRepairToRequester,
   liveTenanciesOf,
   lockProperties,
   serviceDedupeKey,
@@ -388,7 +389,10 @@ export async function projectEnquiry(
   }
   // The draft lane hands a tenant's repair to their landlord before pricing; a tree job has no draft, so
   // the same proven-tenancy handover runs here, once the home is placed.
-  if (treeWork) await handRepairToLandlord(scope, { jobId: job.id, by: input.by });
+  if (treeWork) {
+    await returnRepairToRequester(scope, { jobId: job.id, by: input.by });
+    await handRepairToLandlord(scope, { jobId: job.id, by: input.by });
+  }
 }
 
 /** A full service address must be on record before setting off for the visit or the final invoice. */

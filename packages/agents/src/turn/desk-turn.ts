@@ -495,6 +495,23 @@ export function withoutQuotePromise(text: string): string {
     .join('\n\n');
 }
 
+/** A sentence that asks a tenant for their days or names who the price goes to: both wait for the home. */
+const RE_PAYER_OR_DAYS =
+  /\blandlords?\b|\bwhich\s+days?\b|\bwhat\s+days?\b|\bdays?\b.*\b(?:you(?:'re|\u2019re| are)|free|in)\b|\bavailab/i;
+
+/** The reply with the sentences that ask for the tenant's days or name the payer taken out. */
+export function withoutPayerOrDays(text: string): string {
+  return text
+    .split(/\n\s*\n/)
+    .map((bubble) =>
+      sentencesOf(bubble)
+        .filter((sentence) => !RE_PAYER_OR_DAYS.test(sentence))
+        .join(' '),
+    )
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 /** The reply with every sentence that says when the quote is coming taken out. */
 export function withoutQuoteTiming(text: string): string {
   return text
@@ -1710,12 +1727,19 @@ async function leadTurn(
   // A tenant of several homes who has not shown which one is meant: the notice waits, the payer unknown.
   // Read afresh even where the case already carries a handed-over repair: a correction can unname the home.
   const whichHome = treeHeld && drafted && (await lead.ports(file, leadCase).homeUnproven?.()) === true;
+  // A held tree job is read afresh where the port can: a correction to the tenant's own address takes the landlord off it.
+  const treeFresh =
+    treeHeld && !whichHome && drafted ? await lead.ports(file, leadCase).tenantsRepair?.() : undefined;
   const tenant = whichHome
     ? undefined
-    : (leadCase.tenantRepair ??
-      ((readied || treeHeld) && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
-        ? { priceSentToLandlord: false }
-        : undefined));
+    : treeFresh !== undefined
+      ? treeFresh
+        ? { priceSentToLandlord: leadCase.tenantRepair?.priceSentToLandlord ?? false }
+        : undefined
+      : (leadCase.tenantRepair ??
+        ((readied || treeHeld) && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
+          ? { priceSentToLandlord: false }
+          : undefined));
   if (whichHome) treeLine = false;
   const daysKnown =
     hasTenantDays(leadCase.brief.notes) ||
@@ -1892,7 +1916,9 @@ async function leadTurn(
     // after the reply with any promise of a time taken out of it (rule K9).
     const text =
       whichHome && !template
-        ? [withoutQuotePromise(stated).trim(), TREE_WORK_WHICH_HOME_LINE].filter(Boolean).join('\n\n')
+        ? [withoutPayerOrDays(withoutQuotePromise(stated)).trim(), TREE_WORK_WHICH_HOME_LINE]
+            .filter(Boolean)
+            .join('\n\n')
         : treeLine && !template
           ? [
               withoutQuotePromise(stated).trim(),
