@@ -2585,14 +2585,21 @@ describe('the lead agent on the desk', () => {
     });
 
     /** Intent: K9, a repair the agent staged landlord wording for, corrected to the requester's own address, says nothing of a landlord or days. */
-    it('drops staged landlord wording once the corrected address is the requester’s own', async () => {
+    it.each([
+      ['on the correction turn', true],
+      ['on a later turn', false],
+    ])('drops staged landlord wording %s once the address is the requester’s own', async (_when, cached) => {
       const { door } = await run(
         'Can you take down the large sycamore tree at the back? NG2 6AB',
         'remove sycamore',
         {
           reply: 'Thanks for the photos. Your landlord will hear from us about the days you are in.',
           over: {
-            enrich: (_file, c) => ({ ...c, tenantRepair: { priceSentToLandlord: false } }),
+            ...(cached
+              ? ({
+                  enrich: (_file, c) => ({ ...c, tenantRepair: { priceSentToLandlord: false } }),
+                } satisfies Partial<LeadDeskDeps>)
+              : {}),
             ports: () => ({
               knowledge: () => [],
               tenantsRepair: async () => false,

@@ -154,6 +154,15 @@ export async function placeServiceProperty(
     const homes = new Set(alike.map((tenancy) => tenancy.propertyId));
     if (homes.size === 1) address = alike[0]!.address as Record<string, string>;
     else if (homes.size > 1 && input.holdAmbiguousHome) address = {};
+    // The door this enquiry already sits at, written with an abbreviation: unchanged evidence keeps the
+    // earlier resolution, so a tenancy that has since ended does not make the same door a new property.
+    else if (
+      homes.size === 0 &&
+      previous?.postcode === postcode &&
+      Object.keys(previous.address as object).length &&
+      sameDoor(previous.address as Record<string, string>, address)
+    )
+      address = previous.address as Record<string, string>;
   }
   const dedupeKey = Object.keys(address).length
     ? serviceDedupeKey(postcode, address)

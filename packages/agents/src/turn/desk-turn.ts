@@ -1741,8 +1741,9 @@ async function leadTurn(
           ? { priceSentToLandlord: false }
           : undefined));
   if (whichHome) treeLine = false;
-  // A correction took the landlord off a repair the agent staged its words for: no landlord or days remain.
-  const selfPaidNow = treeHeld && !whichHome && !tenant && !!leadCase.tenantRepair;
+  // A tree enquiry the requester pays for says nothing of a landlord or days, on the turn a correction
+  // took the landlord off it and on every later one: the model still sees the requester's other rentals.
+  const selfPaidNow = treeHeld && !whichHome && !tenant;
   const daysKnown =
     hasTenantDays(leadCase.brief.notes) ||
     !!result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes));
