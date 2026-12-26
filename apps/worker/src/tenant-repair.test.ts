@@ -1282,14 +1282,15 @@ describe("a tenant's tree repair", () => {
 
   // Intent: K9 (HAO-1716), a tenancy that ends at the same home is no correction: the repair stays handed over, and the former tenant is sent no price link.
   it.each([
-    ['Road', false, true],
-    ['Rd', false, true],
-    ['Rd', true, true],
-    ['Rd', true, false],
+    ['Road', false, true, false],
+    ['Rd', false, true, false],
+    ['Rd', true, true, false],
+    ['Rd', true, false, false],
+    ['Road', true, false, true],
   ] as const)(
-    "tree enquiry spelled %s, another landlord's matching home %s, first tenancy ended %s: only a tenancy that ends leaves the repair with its landlord",
-    async (street, rival, ends) => {
-      const house = 40 + (rival ? (ends ? 2 : 3) : street === 'Rd' ? 1 : 0);
+    "tree enquiry typed %s, another landlord's matching home %s, first tenancy ended %s, tenant names the second home %s: only a correction moves the repair",
+    async (street, rival, ends, corrects) => {
+      const house = 40 + (corrects ? 4 : rival ? (ends ? 2 : 3) : street === 'Rd' ? 1 : 0);
       goTo(Date.parse('2027-06-08T10:00:00Z'));
       const repair = await aReportedRepair('Can you take down the sycamore at the back?');
       await withBusiness(t.db, business, async (scope) => {
@@ -1357,8 +1358,17 @@ describe("a tenant's tree repair", () => {
       });
       const again = leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never);
       await again.tenantsRepair!();
-      if (!ends) {
-        // A newly named exact rental, with both tenancies live, is a correction: the payer follows the home.
+      if (corrects) {
+        // The tenant now names the second landlord's exact home: the payer follows the home they proved.
+        const named = recordFact(stored!.file, {
+          key: 'service_address',
+          value: JSON.stringify({ line1: `${house} Fifth Rd`, town: 'Beeston', postcode: 'NG7 1AA' }),
+          source: { kind: 'thread', turnId },
+          by: 'scoping',
+        });
+        if (!named.ok) throw new Error(named.reason);
+        await leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never)
+          .tenantsRepair!();
         const corrected = await jobOf(repair.jobId);
         expect(corrected.propertyId).not.toBe(handed.propertyId);
         expect(corrected.customerPartyId).not.toBe(handed.customerPartyId);
@@ -1370,6 +1380,7 @@ describe("a tenant's tree repair", () => {
         customerPartyId: handed.customerPartyId,
         tenantPartyId: repair.tenantPartyId,
       });
+      if (!ends) return;
       await treeTeam();
       await handPrice(repair.jobId);
       await watchUnsentQuotes(t.db, business, { now: now() });
