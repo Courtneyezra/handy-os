@@ -55,9 +55,15 @@ describe('withHandyAnswer', () => {
       ...base,
       asks: [{ ...base.asks![0]!, placeholder: asked }],
     } as QuoteDraft;
-    const filed = { jobs: [job({ title: asked.title, category: 'carpentry' })], notes: [], partNames: {} };
+    const filed = {
+      jobs: [job({ title: asked.title, category: 'carpentry', extraMinutes: 45, unitCount: 2 })],
+      notes: [],
+      partNames: {},
+    };
     const merged = withHandyAnswer(late, 'ask', filed as unknown as ManualQuoteDraft).jobs[0]!;
     expect(merged.category).toBe('garden_maintenance');
     expect(merged.subcategories).toEqual(['hedges_shrubs']);
+    expect(merged).not.toHaveProperty('extraMinutes');
+    expect(merged).not.toHaveProperty('unitCount');
   });
 });

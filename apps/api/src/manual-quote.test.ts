@@ -459,10 +459,9 @@ it('keeps the skills a job was filed to through the desk, and drops them when Be
   expect(await stored()).toEqual([['shelves', 'carpentry', []]]);
 });
 
-// Intent (review of the tree hold, HAO-1740): a hand-priced pruning line Ben files under Hedges and
-// shrubs through the desk is offered to an accredited, vetted specialist who answered only that, and
-// Ben can clear the skill again, which puts the whole kind of work back.
-it('sends a tree pruning line filed to hedges and shrubs to the accredited specialist, and clears the skill again', async () => {
+// Intent: a hand-priced tree pruning line Ben files under Hedges and shrubs reaches the accredited, vetted
+// specialist who answered only that skill; clearing the skill puts the whole kind of work back.
+it('makes a tree pruning line filed to hedges and shrubs eligible for the accredited specialist, and not once the skill is cleared', async () => {
   const specialist = await addTestHandyman(t.db, seeded.first, {
     skills: ['garden_maintenance'],
     accreditations: [TREE_WORK_ACCREDITATION],
