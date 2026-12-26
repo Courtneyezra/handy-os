@@ -201,6 +201,23 @@ describe('skills', () => {
       expect(await ids(await job({ skills: [], priced: 'tiling' }))).toContain(unanswered);
     });
 
+    it('offers a hand-priced pruning line filed to hedges and shrubs to an accredited specialist who answered only that, and not when the line names no skill', async () => {
+      const treeScope = { [TREE_WORK_SCOPE_KEY]: true };
+      const specialist = await handyman({
+        skills: ['garden_maintenance'],
+        accreditations: [TREE_WORK_ACCREDITATION],
+      });
+      await answer(specialist, 'hedges_shrubs', 'yes');
+      const filed = await job({
+        skills: [],
+        scope: treeScope,
+        priced: { category: 'garden_maintenance', subcategories: ['hedges_shrubs'] },
+      });
+      const unfiled = await job({ skills: [], scope: treeScope, priced: 'garden_maintenance' });
+      expect(await ids(filed)).toContain(specialist);
+      expect(await ids(unfiled)).not.toContain(specialist);
+    });
+
     it('reads the sub-categories a quoted job needs from its lines', async () => {
       const jobId = await job({
         skills: [],

@@ -4,6 +4,7 @@ import {
   MAX_LINE_MINUTES,
   MAX_MATERIAL_QUANTITY,
   MAX_TITLE_LENGTH,
+  subcategoriesOf,
   type ManualQuoteJob,
   type ManualQuoteMaterial,
   type ManualQuotePreview,
@@ -177,6 +178,40 @@ function TypedPart({ onAdd }: { onAdd: (part: ManualQuoteMaterial) => void }) {
   );
 }
 
+/**
+ * The skills a job needs inside its kind of work. None ticked is the whole kind, which a specialist
+ * for one part of it (a tree surgeon for hedges and shrubs) cannot meet.
+ */
+function Skills({ job, onChange }: { job: ManualQuoteJob; onChange: (next: ManualQuoteJob) => void }) {
+  const entries = subcategoriesOf(job.category);
+  if (entries.length < 2) return null;
+  const ticked = job.subcategories ?? [];
+  return (
+    <fieldset className="hq-field">
+      <legend>Skills it needs</legend>
+      {entries.map((entry) => (
+        <label key={entry.key}>
+          <input
+            type="checkbox"
+            checked={ticked.includes(entry.key)}
+            onChange={(event) => {
+              const keys = event.target.checked
+                ? [...ticked, entry.key]
+                : ticked.filter((key) => key !== entry.key);
+              const next = { ...job };
+              if (keys.length) next.subcategories = keys;
+              else delete next.subcategories;
+              onChange(next);
+            }}
+          />{' '}
+          {entry.label}
+        </label>
+      ))}
+      <small>Leave all unticked for the whole kind of work.</small>
+    </fieldset>
+  );
+}
+
 function Details({
   job,
   names,
@@ -234,6 +269,7 @@ function Details({
           ))}
         </select>
       </label>
+      <Skills job={job} onChange={onChange} />
       <MaterialPicker
         label="Parts"
         chosen={chosen}
