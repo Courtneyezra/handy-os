@@ -191,7 +191,7 @@ function pageConfig(
       .listServices()
       .filter(({ slug }) => slug !== 'handyman' && isTradePublished(city.slug, slug))
       .sort((a, b) => place(a.slug) - place(b.slug))
-      .map(({ slug, label }) => ({ slug, label }))
+      .map(({ slug, label }): LandingConfig['services'][number] => ({ slug, label }))
       .concat(
         city.slug === 'nottingham' && ROLLOUT.TREE_PUBLISHED
           ? [{ slug: TREE_PATH, label: 'Tree surgeon', href: `/${TREE_PATH}` }]
