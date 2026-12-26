@@ -497,7 +497,7 @@ export function withoutQuotePromise(text: string): string {
 
 /** A sentence that asks a tenant for their days or names who the price goes to: both wait for the home. */
 const RE_PAYER_OR_DAYS =
-  /\blandlords?\b|\bwhich\s+days?\b|\bwhat\s+days?\b|\bdays?\b.*\b(?:you(?:'re|\u2019re| are)|free|in)\b|\byou(?:'re|\u2019re| are)?\s+availab|\bavailability\b/i;
+  /\blandlords?\b|\bwhich\s+days?\b|\bwhat\s+days?\b|\bdays?\b.*\b(?:you(?:'re|\u2019re| are)|free|in)\b|\byou(?:r|(?:'re|\u2019re| are))?\s+availab|\bwhen\b.*\bavailab/i;
 
 /** The reply with the sentences that ask for the tenant's days or name the payer taken out. */
 export function withoutPayerOrDays(text: string): string {

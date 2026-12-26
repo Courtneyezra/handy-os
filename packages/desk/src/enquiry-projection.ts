@@ -161,10 +161,15 @@ export async function placeServiceProperty(
       ? exact
       : rented.filter((tenancy) => sameDoor(tenancy.address as Record<string, string>, address));
     const homes = new Set(alike.map((tenancy) => tenancy.propertyId));
-    if (previous && !homes.has(previous.id) && sameSpot(previous, postcode, address))
+    if (
+      previous &&
+      !rented.some((tenancy) => tenancy.propertyId === previous.id) &&
+      sameSpot(previous, postcode, address)
+    )
       // The door this enquiry already sits at, written with an abbreviation: unchanged evidence keeps the
       // earlier proven home, so neither an ended tenancy nor another landlord's matching "Rd" record
-      // moves the repair. A home the customer still rents is judged by the rentals above.
+      // moves the repair. A home the customer still rents is judged by the rentals above, so an exact
+      // rental they now name while both tenancies are live is a correction.
       address = previous.address as Record<string, string>;
     else if (homes.size === 1) address = alike[0]!.address as Record<string, string>;
     else if (homes.size > 1 && input.holdAmbiguousHome) address = {};

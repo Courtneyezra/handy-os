@@ -2635,6 +2635,42 @@ describe('the lead agent on the desk', () => {
       expect(said).not.toMatch(/landlord|days you are in/i);
     });
 
+    /** Intent: K9, ordinary access scoping stays on the next turn: an acknowledgement of the driveway's availability is not a request for the tenant's days. */
+    it('keeps a later access acknowledgement that names availability', async () => {
+      const first = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
+        'remove sycamore',
+        {
+          over: {
+            ports: () => ({
+              knowledge: () => [],
+              tenantsRepair: async () => false,
+              homeUnproven: async () => false,
+            }),
+          },
+          extra: [
+            {
+              tools: [
+                {
+                  name: 'send_message',
+                  input: {
+                    text: 'Thanks for confirming the availability of the shared driveway.',
+                    template: null,
+                  },
+                },
+              ],
+            },
+            final(),
+          ],
+        },
+      );
+      await first.door.message({ from: DRAMA_PHONE, text: 'The driveway is shared with next door' });
+      expect(noticesIn(first.door)).toHaveLength(1);
+      expect(first.door.gate.sent.map((m) => m.body).join('\n')).toContain(
+        'Thanks for confirming the availability of the shared driveway.',
+      );
+    });
+
     it('prices a low hedge trim and work beside a tree as before', async () => {
       for (const [text, job] of [
         ['Please trim my front hedge, NG2 6AB', 'trim front hedge'],

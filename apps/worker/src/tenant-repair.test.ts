@@ -1282,13 +1282,14 @@ describe("a tenant's tree repair", () => {
 
   // Intent: K9 (HAO-1716), a tenancy that ends at the same home is no correction: the repair stays handed over, and the former tenant is sent no price link.
   it.each([
-    ['Road', false],
-    ['Rd', false],
-    ['Rd', true],
+    ['Road', false, true],
+    ['Rd', false, true],
+    ['Rd', true, true],
+    ['Rd', true, false],
   ] as const)(
-    "keeps a handed-over tree enquiry spelled %s with its landlord when only the tenancy ends (another landlord's matching home: %s)",
-    async (street, rival) => {
-      const house = 40 + (rival ? 2 : street === 'Rd' ? 1 : 0);
+    "tree enquiry spelled %s, another landlord's matching home %s, first tenancy ended %s: only a tenancy that ends leaves the repair with its landlord",
+    async (street, rival, ends) => {
+      const house = 40 + (rival ? (ends ? 2 : 3) : street === 'Rd' ? 1 : 0);
       goTo(Date.parse('2027-06-08T10:00:00Z'));
       const repair = await aReportedRepair('Can you take down the sycamore at the back?');
       await withBusiness(t.db, business, async (scope) => {
@@ -1352,10 +1353,18 @@ describe("a tenant's tree repair", () => {
         }
         const tenancies = await liveTenanciesOf(scope, repair.tenantPartyId);
         const first = tenancies.find((tenancy) => tenancy.propertyId === handed.propertyId);
-        await endTenancy(scope, { tenancyId: first!.tenancyId, by });
+        if (ends) await endTenancy(scope, { tenancyId: first!.tenancyId, by });
       });
       const again = leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never);
       await again.tenantsRepair!();
+      if (!ends) {
+        // A newly named exact rental, with both tenancies live, is a correction: the payer follows the home.
+        const corrected = await jobOf(repair.jobId);
+        expect(corrected.propertyId).not.toBe(handed.propertyId);
+        expect(corrected.customerPartyId).not.toBe(handed.customerPartyId);
+        expect(corrected.tenantPartyId).toBe(repair.tenantPartyId);
+        return;
+      }
       expect(await jobOf(repair.jobId)).toMatchObject({
         propertyId: handed.propertyId,
         customerPartyId: handed.customerPartyId,
