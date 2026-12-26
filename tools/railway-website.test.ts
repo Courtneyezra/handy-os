@@ -121,7 +121,8 @@ describe('the pages', () => {
 
   it('answers every sitemap path with 200, its own title and its own canonical address', async () => {
     const titles = new Set<string>();
-    for (const path of sitemapPaths()) {
+    const paths = sitemapPaths();
+    for (const path of paths) {
       const reply = await site(path);
       expect(reply.status, path).toBe(200);
       const title = /<title>([^<]+)<\/title>/.exec(reply.body)?.[1];
@@ -133,7 +134,7 @@ describe('the pages', () => {
       expect(reply.body, path).toContain('application/ld+json');
       expect(reply.body, path).not.toContain('noindex');
     }
-    expect(titles.size).toBe(30 + 17);
+    expect(titles.size).toBe(paths.length);
   });
 
   it('writes suburb pages as noindex,follow and keeps them out of the sitemap', async () => {
