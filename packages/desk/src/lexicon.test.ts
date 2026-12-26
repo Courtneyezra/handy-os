@@ -7,6 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import {
+  treeMarked,
+  treeWorkAsked,
   isUnsureStopReply,
   angerMatch,
   angerAtUsMatch,
@@ -898,5 +900,68 @@ describe('a landlord telling us about their home', () => {
     "Here's the gas certificate, can you renew it?",
   ])('still asks for gas work: %s', (words) => {
     expect(regulatedMatch(withoutGasRecordAsk(words))).not.toBeNull();
+  });
+});
+
+// Rule K9 (captain, 25 Dec 2026, HAO-1716): tree work is the tree team's; garden work within reach is not.
+describe('tree work in the customer’s words', () => {
+  it.each([
+    'Can you take down the large sycamore tree at the back of the house?',
+    'I need a tree removed, it is dead',
+    'An old conifer needs felling',
+    'Two conifers need felling and the stumps grinding out',
+    'Looking for a tree surgeon in West Bridgford',
+    'The oak needs a crown reduction',
+    'The hedge is about 4m high so we would need a ladder',
+    'Our leylandii hedge is 12 ft tall',
+    'Tree work: take down the ash by the fence',
+    'Please cut back the branches of my oak',
+    'Please remove the trunk of my oak',
+    'The oak branches overhang the road and need cutting',
+    'The hedge is 12 ft long and 12 ft high',
+    'Tree work: trim the hedge, it needs a ladder',
+    'Tree work: the hedge and the ash tree',
+    'Tree work: the hedge is too tall for us to reach',
+    'Tree work: the hedge is not within reach, it needs a trim',
+    'Tree work: my hedge isn\u2019t within reach',
+    'The back hedge is not within easy reach and needs cutting',
+    'The hedge is too high for me to reach, can you cut it?',
+    'Tree work: please call me about a quote',
+  ])('reads %s as tree work', (words) => {
+    expect(treeWorkAsked([words])).not.toBeNull();
+  });
+
+  it.each([
+    'Please trim my front hedge',
+    'Can you cut the privet hedge by the gate, it is waist high',
+    'The leylandii hedge is waist high, can you trim it',
+    'The hedge is over two feet tall, can you trim it',
+    'Remove the fence by the tree',
+    'Remove the trunk of the shed by the oak',
+    'The hedge is 12 ft long and waist high, can you trim it',
+    'The hedge runs 12 ft along our drive and is waist high',
+    'Trim my 15 metre long hedge',
+    'Replace the fence panels next to the tree',
+    'Clear the garden path and put up a shelf',
+    'Tree work: trim my waist-high privet hedge',
+    'Tree work: trim the waist-high privet hedge beside the oak tree',
+    'Trim the waist-high privet hedge beside the oak tree',
+    'Tree work: cut the leylandii hedge by the gate, it is waist high',
+    'Tree work: mow the lawn',
+    'Tree work: trim the low hedge, no ladder needed',
+    'Tree work: trim the hedge, there is no need for a cherry picker',
+    'Tree work: the hedge is not out of reach, just needs a trim',
+    'Tree work: trim the low hedge, a ladder is not needed',
+    'Tree work: trim the low hedge, a ladder isn\u2019t needed',
+    "Tree work: trim the hedge, a cherry picker isn't required",
+    'Tree work: the hedge is within reach, please trim it',
+    'Tree work: fix the shed door by the oak tree',
+  ])('does not read %s as tree work', (words) => {
+    expect(treeWorkAsked([words])).toBeNull();
+  });
+
+  it('knows the website’s marker only at the start of a message', () => {
+    expect(treeMarked('Tree work: take down the ash')).toBe(true);
+    expect(treeMarked('Hello, I need tree work: the ash')).toBe(false);
   });
 });

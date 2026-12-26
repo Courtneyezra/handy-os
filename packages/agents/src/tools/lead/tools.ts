@@ -53,6 +53,7 @@ import {
   unacceptedHandymanNamed,
   withoutEmergencyNumbers,
   withoutImmediateAction,
+  treeWorkAsked,
 } from '@handy-os/desk';
 import {
   acceptedFields,
@@ -2242,6 +2243,7 @@ const stageReply: (
       return refuse(
         'the call offer goes on its own: ask for a photo or video only once they turn the call down or leave it',
       );
+    const treePhotoNeeded = treeWorkOf(c)?.photographed === false;
     if (media && (await callStillToCome(ctx)))
       return refuse(
         'this case gets the call first (ruling 289): no photo or video ask before the call is offered; offer the call, then ask for photos only if they turn it down or leave it',
@@ -2252,18 +2254,24 @@ const stageReply: (
     // Never in the first reply (rulings 265, 282): the one media ask follows the job's description,
     // so the first reply asks the one question that matters (the live golden 03, 27 Oct 2026: "How
     // many doors need planing?" and the video ask together, and nothing left to ask on the next turn).
-    if (media && !weHaveReplied(c))
+    // Tree work is the one case where the first reply is the photo ask: scoping starts from the whole tree.
+    if (media && !weHaveReplied(c) && !treePhotoNeeded)
       return refuse(
         'never ask for a photo or video in your first reply: answer them and ask the one question that matters most; ask for the video on a later turn, once they have described the job, in a reply that asks nothing else',
       );
-    if (media && !mediaAsks && evidenceAskSpent(c))
+    if (media && !mediaAsks && !treePhotoNeeded && evidenceAskSpent(c))
       return refuse(
         'a first photo ask now would hold up the quote: the postcode is in and what they did not answer is quoted from their description; carry on to the quote',
       );
     // A photo or video they sent unasked is the evidence: a first ask after it asks for what is on the
     // thread (batch 5's live re-play, 30 Oct 2026: golden 109 turn 2 asked for a video of the tile
     // they had sent a photo of, and 120 turn 4 for a video of the wall straight after their photo).
-    if (media && !mediaAsks && c.thread.some((m) => m.from === 'customer' && m.media.length > 0))
+    if (
+      media &&
+      !mediaAsks &&
+      !treePhotoNeeded &&
+      c.thread.some((m) => m.from === 'customer' && m.media.length > 0)
+    )
       return refuse(
         'they have sent a photo or video already: carry on with what scoping still needs, then the postcode',
       );
@@ -2497,7 +2505,7 @@ const stageReply: (
     }
     // The price is promised only when nothing is open: the gate too, whatever the questions asked so far.
     const unscoped =
-      c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && RE_QUOTE_PROMISE.test(text)
+      c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && RE_QUOTE_PROMISE.test(text) && !treeWorkOf(c)
         ? ctx.ports.gate?.(c.brief, c)
         : undefined;
     if (unscoped && !unscoped.pass)
@@ -2685,25 +2693,42 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
             ? `the customer has not answered ${listed(open)}, and the question budget is spent, so it is let go, never asked again: record what their messages say of it, or its detail as "${NOT_KNOWN}" at confidence 0.9 from the customer's latest message, and mark it with update_brief settled_questions; then move to ready`
             : `the customer has not answered ${listed(open)}: the case is not ready while a question is open. If their messages answer it or make it moot, mark it with update_brief settled_questions; otherwise ask it as a reminder`,
         );
-      if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
-      const gate = ctx.ports.gate(c.brief, c);
-      if (!gate.pass)
-        return refuse(
-          `the gate does not pass yet: missing ${missingWhy(c, gate.missing) || 'fields'}${
-            questionAfterPostcode(c)?.answered
-              ? `. Your one question after the postcode is answered (ruling 268): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
-              : c.questionsAsked >= caseQuestionBudget(c, ctx.config)
-                ? !briefHasPostcode(c)
-                  ? `. The question budget is spent, but the postcode is still required: record missing job details as "${NOT_KNOWN}" with update_brief, then ask for the postcode on its own; if already asked, remind them ("Just checking, what's the postcode for the job?"), never settle it without an answer`
-                  : `. The question budget is spent: record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
-                : c.brief.reopened?.fields.length
-                  ? `. Those are the quoter's questions: ask the one that matters most, once; one the customer has already said they cannot tell, record as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
-                  : `. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready`
-          }`,
-        );
+      // Tree work is priced by hand by the tree team, who need the whole tree in photos and the way in
+      // before Ben prices it (rule K9). The price card has no tree category, so its gate is not asked:
+      // the case needs the tree's photos, its way in, the job and the postcode, and the safety and
+      // service-area checks above and in the turn still run.
+      const tree = treeWorkOf(c);
+      if (tree) {
+        const needs = [
+          ...(tree.photographed ? [] : ['photos of the whole tree']),
+          ...(c.brief.notes?.tree_access ? [] : ['how the tree is reached']),
+        ];
+        if (needs.length)
+          return refuse(
+            `tree work is not ready yet: our tree team still needs ${needs.join(' and ')}. Ask for it, one question, unless their messages give it: photos of the whole tree, from the base to the top, with something nearby for scale, and whether there is a gate, side passage or other way in for the team and their equipment. Record the way in with update_brief as a typed note with the fact tree_access ("not known" when they cannot say). Promise no price and no time.`,
+          );
+      }
+      if (!tree) {
+        if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
+        const gate = ctx.ports.gate(c.brief, c);
+        if (!gate.pass)
+          return refuse(
+            `the gate does not pass yet: missing ${missingWhy(c, gate.missing) || 'fields'}${
+              questionAfterPostcode(c)?.answered
+                ? `. Your one question after the postcode is answered (ruling 268): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
+                : c.questionsAsked >= caseQuestionBudget(c, ctx.config)
+                  ? !briefHasPostcode(c)
+                    ? `. The question budget is spent, but the postcode is still required: record missing job details as "${NOT_KNOWN}" with update_brief, then ask for the postcode on its own; if already asked, remind them ("Just checking, what's the postcode for the job?"), never settle it without an answer`
+                    : `. The question budget is spent: record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
+                  : c.brief.reopened?.fields.length
+                    ? `. Those are the quoter's questions: ask the one that matters most, once; one the customer has already said they cannot tell, record as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
+                    : `. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready`
+            }`,
+          );
+      }
       const words = (value: unknown) => typeof value === 'string' && value.trim() !== '';
       const missing = [
-        ...(!words(c.brief.fields.job_type?.value) && !words(c.jobType) ? ['job type'] : []),
+        ...(!tree && !words(c.brief.fields.job_type?.value) && !words(c.jobType) ? ['job type'] : []),
         ...(!words(c.brief.fields.postcode?.value) &&
         !words(c.brief.fields.location?.value) &&
         !words(c.location)
@@ -2728,6 +2753,111 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
     );
   },
 };
+
+const TREE_SUBJECT =
+  /\b(?:trees?|conifers?|leylandii|oaks?|ash(?:es)?|sycamores?|willows?|birch(?:es)?|poplars?|beech(?:es)?|elms?|limes?|cedars?|pines?|firs?|chestnuts?|stumps?|hedges?)\b/gi;
+const TREE_PLACE_BEFORE =
+  /\b(?:by|near|next\s+to|beside|behind|beyond|under|against|past|from|over|overhanging|touching|opposite|in\s+front\s+of)\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
+/** A tree named as what a part belongs to: "the stump of an old tree" is the stump. */
+const TREE_PART_OF =
+  /\b(?:stumps?|trunks?|branch(?:es)?|tops?|bases?|canopy|crown|leaves)\s+of\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
+/** The same for a request: the stump of an old tree is the stump, but "the trunk of my oak" or "its branches" is work on the oak. */
+const TREE_STRUCTURE_OF = /\b(?:stumps?)\s+of\s+(?:(?:the|a|an|this|that|my|our)\s+)?(?:[\w-]+\s+){0,2}$/i;
+const TREE_PART_ONLY = new RegExp(
+  [
+    '\\bclose[-\\s]?up\\b',
+    '\\bonly\\b',
+    '\\b(?:part|section|half)\\s+of\\b',
+    '\\b(?:top|bottom|base|lower|upper)\\s+(?:of|part|half|section|trunk|branches)\\b',
+    '\\bpartial\\w*|\\bcropped\\b|\\bcut\\s+off\\b',
+    '\\b(?:outside|out\\s+of|beyond|missing\\s+from)\\s+(?:the\\s+)?(?:frame|picture|photo|shot|image)\\b',
+    "\\b(?:canopy|crown|top|trunk|base|bottom|stump|branches)\\b[^.;,]{0,25}\\b(?:not|isn'?t|aren'?t|outside|out\\s+of|cut|cropped|missing|hidden|obscured|beyond)\\b",
+    '\\b(?:no|without)\\s+(?:the\\s+)?(?:trunk|base|bottom|top|canopy|crown)\\b',
+  ].join('|'),
+  'i',
+);
+
+/** What a description says when it shows the subject whole: naming a tree is not enough ("an oak trunk and some branches"). */
+const TREE_WHOLE_CUE =
+  /\b(?:whole|entire|full|complete|all\s+of)\b|\bin\s+full\b|\b(?:base|roots?|ground|bottom)\s+(?:to|up\s+to|through\s+to)\s+(?:the\s+)?(?:top|crown|canopy|tip)\b/i;
+
+/** A tree named in passing: "a tree in the background". */
+const TREE_INCIDENTAL = /\b(?:in\s+the\s+)?(?:background|distance|foreground)\b|\bbehind\b|\bbeyond\b/i;
+/** A stump named as a lead-in to something else ("a view of the shed and a stump"). */
+const TREE_NOT_SUBJECT_LEAD =
+  /\b(?:shed|fence|garage|house|wall|patio|lawn|gate|car|tap|sink|roof|window|door)\b/i;
+/** Another thing the cue's own clause is about: "a full view of the shed, with a tree". */
+const TREE_OTHER_SUBJECT = TREE_NOT_SUBJECT_LEAD;
+
+type TreeKind = 'tree' | 'stump' | 'hedge';
+
+const kindOf = (noun: string): TreeKind =>
+  /^stumps?$/i.test(noun) ? 'stump' : /^hedges?$/i.test(noun) ? 'hedge' : 'tree';
+
+/** What the customer asked work on: a tree, its stump, a hedge. Words naming none of them leave the choice open. */
+function treeKindsAsked(texts: readonly string[]): ReadonlySet<TreeKind> {
+  const asked = new Set<TreeKind>();
+  for (const text of texts)
+    for (const m of text.matchAll(TREE_SUBJECT)) {
+      // The work is on what is named, not on what it stands beside: "remove the oak by the hedge" is the oak.
+      const before = text.slice(0, m.index ?? 0);
+      if (!TREE_PLACE_BEFORE.test(before) && !TREE_STRUCTURE_OF.test(before)) asked.add(kindOf(m[0]));
+    }
+  return asked.size ? asked : new Set<TreeKind>(['tree', 'stump', 'hedge']);
+}
+
+/**
+ * Whether a photo's description shows what was asked about whole, whether tree, stump or hedge: it names that
+ * subject with a cue that it is all in the picture, not a place beside it ("a fence by the oak"), not a part
+ * of it ("the top of the tree, trunk not visible", "from the base up to the first branches") and not another
+ * subject's whole (a hedge for an oak, a shed with a tree behind it).
+ */
+export function showsWholeTree(
+  description: string,
+  asked: ReadonlySet<TreeKind> = new Set<TreeKind>(['tree', 'stump', 'hedge']),
+): boolean {
+  if (TREE_PART_ONLY.test(description)) return false;
+  for (const m of description.matchAll(TREE_SUBJECT)) {
+    if (!asked.has(kindOf(m[0]))) continue;
+    const at = m.index ?? 0;
+    if (TREE_PLACE_BEFORE.test(description.slice(0, at)) || TREE_PART_OF.test(description.slice(0, at)))
+      continue;
+    const after = description.slice(at + m[0].length).split(/[.;,]/)[0] ?? '';
+    // A tree only in the background or distance is not the subject, whatever else the picture shows whole.
+    if (TREE_INCIDENTAL.test(after.slice(0, 40))) continue;
+    // The cue must sit in the same clause as the subject it vouches for: "a full view of the shed, with a tree" is the shed.
+    const before = (description.slice(0, at).split(/[.;,]/).pop() ?? '').slice(-40);
+    if (TREE_WHOLE_CUE.test(before + m[0] + after.slice(0, 40)) && !TREE_OTHER_SUBJECT.test(before))
+      return true;
+  }
+  return false;
+}
+
+/**
+ * Tree work asked on this case (rule K9), and whether the customer has sent a picture of it. Only a
+ * picture the describer showed as the whole tree (or stump, or hedge) counts: a photo of the leak they
+ * sent earlier, a fence beside the tree, a part of it or one not yet described is not, so the desk asks.
+ */
+function treeWorkOf(c: LeadCase): { photographed: boolean } | null {
+  const customer = c.thread.filter((m) => m.from === 'customer');
+  if (
+    !treeWorkAsked(
+      customer.map((m) => m.text),
+      [String(c.brief.fields.job_type?.value ?? ''), c.jobType ?? ''],
+    )
+  )
+    return null;
+  const asked = treeKindsAsked([
+    ...customer.map((m) => m.text.replace(/^\s*tree work:\s*/i, '')),
+    String(c.brief.fields.job_type?.value ?? ''),
+    c.jobType ?? '',
+  ]);
+  return {
+    photographed: customer.some((m) =>
+      m.media.some((pic) => pic.description !== null && showsWholeTree(pic.description, asked)),
+    ),
+  };
+}
 
 const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
   name: 'read_quote',

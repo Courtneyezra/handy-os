@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { systemActor, TREE_WORK_SCOPE_KEY } from '@handy-os/contracts';
+import { schema, withBusiness } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
   seedTestBusinesses,
   type TestDatabase,
   type SeededBusinesses,
 } from '@handy-os/db/testing';
-import { recordFact } from './case-file';
-import { openEnquiryJob } from './database-store';
+import { holdItem, recordFact } from './case-file';
+import { createCaseFile, openEnquiryJob, saveCaseFile } from './database-store';
 import {
   projectedWork,
   projectEnquiry,
@@ -17,6 +18,7 @@ import {
   serviceAddressNeed,
   serviceAddressOf,
 } from './enquiry-projection';
+import { missingFor } from './hold-reasons';
 import { openConversation } from './testing';
 
 const BY = systemActor('test');
@@ -253,4 +255,106 @@ it('writes the sub-categories the intake filed a line to onto the job scope, and
   ]);
   expect(lines[0]).toMatchObject({ subcategories: ['light_fittings'] });
   expect(lines[1]).not.toHaveProperty('subcategories');
+});
+
+it('marks the job as tree work as soon as the tree hold is on the case, before it reads as ready', async () => {
+  const { file } = openConversation(
+    { personId: businesses.first.parties.customer, text: 'Tree work: please take down my ash' },
+    { newId: () => randomUUID() },
+  );
+  const held = holdItem(file, {
+    approver: { kind: 'human', id: 'ben' },
+    asked: 'Tree work: please take down my ash',
+    reason: 'tree_work_priced_by_hand: the enquiry is marked as tree work',
+    missing: missingFor('tree_work_priced_by_hand'),
+  });
+  if (!held.ok) throw new Error(held.reason);
+  const { jobId } = await withBusiness(t.db, businesses.first, (scope) =>
+    openEnquiryJob(scope, { customerPartyId: businesses.first.parties.customer, by: BY }),
+  );
+  const scopeOf = () =>
+    withBusiness(t.db, businesses.first, async (scope) => {
+      const [job] = await scope.tx
+        .select({ scope: schema.jobs.scope })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      return job!.scope as Record<string, unknown> | null;
+    });
+  expect((await scopeOf())?.[TREE_WORK_SCOPE_KEY]).toBeUndefined();
+
+  await withBusiness(t.db, businesses.first, (scope) => projectEnquiry(scope, { jobId, file, by: BY }));
+
+  expect((await scopeOf())?.[TREE_WORK_SCOPE_KEY]).toBe(true);
+});
+
+/** Intent: K9, the tree pages' marker does not make a plainly named ordinary job tree work. */
+it.each([
+  'Tree work: mow the lawn at the back',
+  'Tree work: trim the low hedge, no ladder needed',
+  'Tree work: trim the low hedge, a ladder is not needed',
+])('does not mark a job as tree work when the marked message names an ordinary job: %s', async (text) => {
+  const { file } = openConversation(
+    { personId: businesses.first.parties.customer, text },
+    { newId: () => randomUUID() },
+  );
+  const { jobId } = await withBusiness(t.db, businesses.first, (scope) =>
+    openEnquiryJob(scope, { customerPartyId: businesses.first.parties.customer, by: BY }),
+  );
+  await withBusiness(t.db, businesses.first, (scope) => projectEnquiry(scope, { jobId, file, by: BY }));
+  const [row] = await t.admin<{ scope: Record<string, unknown> | null }>(
+    'select scope from jobs where business_id = $1 and id = $2',
+    [businesses.first.businessId, jobId],
+  );
+  expect(row?.scope?.[TREE_WORK_SCOPE_KEY]).toBeUndefined();
+});
+
+/** Intent: a marked tree enquiry has no job-type fact, yet its confirmed postcode reaches the property before Ben places a team. */
+it('places the service property from a marked tree enquiry saved through the case store, with no job type', async () => {
+  const { file, turn } = openConversation(
+    { personId: businesses.first.parties.customer, text: 'Tree work: take down the ash at the back' },
+    { newId: () => randomUUID() },
+  );
+  const fact = recordFact(file, {
+    key: 'location',
+    value: 'NG1 1AA',
+    source: { kind: 'thread', turnId: turn.id },
+    by: 'scoping',
+  });
+  if (!fact.ok) throw new Error(fact.reason);
+  const held = holdItem(file, {
+    approver: { kind: 'human', id: 'ben' },
+    asked: 'Tree work: take down the ash at the back',
+    reason: 'tree_work_priced_by_hand: the enquiry is marked as tree work',
+    missing: missingFor('tree_work_priced_by_hand'),
+  });
+  if (!held.ok) throw new Error(held.reason);
+  const { jobId } = await withBusiness(t.db, businesses.first, (scope) =>
+    openEnquiryJob(scope, { customerPartyId: businesses.first.parties.customer, by: BY }),
+  );
+
+  await withBusiness(t.db, businesses.first, async (scope) => {
+    const created = await createCaseFile(scope, {
+      file,
+      conversationId: businesses.first.conversationId,
+      partyId: businesses.first.parties.customer,
+      jobId,
+      by: BY,
+    });
+    await saveCaseFile(scope, created, { by: BY });
+  });
+
+  const [placed] = await t.admin<{
+    postcode: string;
+    scope: Record<string, unknown>;
+    latitude: number | null;
+    location_source: string | null;
+  }>(
+    `select p.postcode, p.latitude, p.location_source, j.scope from jobs j join properties p on p.business_id = j.business_id and p.id = j.property_id where j.business_id = $1 and j.id = $2`,
+    [businesses.first.businessId, jobId],
+  );
+  expect(placed?.postcode.replace(/\s/g, '')).toBe('NG11AA');
+  expect(placed?.scope[TREE_WORK_SCOPE_KEY]).toBe(true);
+  // The point is what matching reads to keep a team out of range off the job.
+  expect(Number(placed?.latitude)).toBeCloseTo(52.9536, 3);
+  expect(placed?.location_source).toBe('district');
 });

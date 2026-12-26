@@ -45,6 +45,8 @@ import {
   type PicksCustomerNoticeKind,
   type QueueJobPayload,
   type QuoteAvailabilityNotice,
+  TREE_WORK_ACCREDITATION,
+  TREE_WORK_SCOPE_KEY,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
@@ -79,6 +81,7 @@ import {
   alertUnclaimed,
   assignByOperator,
   bookUnpickedFlexible,
+  holdsOrMayTake,
   barredUntil,
   choosePicksAlerts,
   closeInstantCheckout,
@@ -95,6 +98,7 @@ import {
   setHandBackMinutes,
   vetHandyman,
   watchUnsentQuotes,
+  offerGap,
   placeVisit,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
@@ -1502,6 +1506,100 @@ describe('the picks view on the kept jobs', () => {
  */
 describe('a paid instant job keeps its day', () => {
   const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
+
+  /** The job is tree work and every handyman holds the tree surgery accreditation, as the desk and Ben's profile would leave it. */
+  const treeTeam = async (probe: { jobId: string }) => {
+    await scoped(async (scope) => {
+      const profiles = await scope.tx
+        .select()
+        .from(schema.contractorProfiles)
+        .where(eq(schema.contractorProfiles.businessId, scope.businessId));
+      for (const profile of profiles)
+        await setContractorProfile(
+          scope,
+          {
+            partyId: profile.partyId,
+            skills: profile.skills,
+            accreditations: [TREE_WORK_ACCREDITATION],
+            radiusMiles: profile.radiusMiles,
+            base:
+              profile.baseLatitude === null || profile.baseLongitude === null
+                ? null
+                : { latitude: profile.baseLatitude, longitude: profile.baseLongitude },
+            rating: profile.rating,
+            by: BY,
+          },
+          new Date(Date.now() + 1_000),
+        );
+      const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, probe.jobId));
+      const [job] = await scope.tx
+        .select({ scope: schema.jobs.scope, scopeVersion: schema.jobs.scopeVersion })
+        .from(schema.jobs)
+        .where(mine);
+      await scope.tx
+        .update(schema.jobs)
+        .set({ scope: { ...(job!.scope as object), [TREE_WORK_SCOPE_KEY]: true } })
+        .where(mine);
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: probe.jobId,
+        payload: { scopeVersion: job!.scopeVersion },
+        idempotencyKey: `test:tree-marked:${probe.jobId}`,
+        jobId: probe.jobId,
+      });
+    });
+  };
+
+  /** Tree work whose customer has sent one photo of the tree, so the Feed's post carries media to hide or show. */
+  const treeTeamWithPhoto = async (probe: { jobId: string }) => {
+    await treeTeam(probe);
+    await scoped(async (scope) => {
+      const [job] = await scope.tx
+        .select({ party: schema.jobs.customerPartyId })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, probe.jobId)));
+      const documentId = randomUUID();
+      await scope.tx.insert(schema.documents).values({
+        id: documentId,
+        businessId: scope.businessId,
+        jobId: probe.jobId,
+        partyId: job!.party,
+        kind: 'customer_photo',
+        storageKey: `synthetic/tree-${documentId}.png`,
+        durability: 'local_only',
+        retentionClass: 'job_record',
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: BY,
+        subjectId: documentId,
+        jobId: probe.jobId,
+        payload: { kind: 'customer_photo' },
+        idempotencyKey: `test:tree-photo:${documentId}`,
+      });
+      // The Feed's post was made with the quote, before this photo: it carries it now, as the post of a job whose customer sent one.
+      const [post] = await scope.tx
+        .select({ id: schema.feedPosts.id, parts: schema.feedPosts.parts })
+        .from(schema.feedPosts)
+        .where(
+          and(eq(schema.feedPosts.businessId, scope.businessId), eq(schema.feedPosts.jobId, probe.jobId)),
+        );
+      await scope.tx
+        .update(schema.feedPosts)
+        .set({ media: [{ documentId, media: 'photo' as const }] })
+        .where(and(eq(schema.feedPosts.businessId, scope.businessId), eq(schema.feedPosts.id, post!.id)));
+      await appendEvent(scope, {
+        type: 'feed_post.revised',
+        actor: BY,
+        subjectId: post!.id,
+        payload: { parts: (post!.parts as unknown[]).length },
+        idempotencyKey: `test:tree-photo-post:${documentId}`,
+        jobId: probe.jobId,
+      });
+    });
+  };
+
   /** The Wednesday she books, her morning on it, and the minute the 20-minute payment window has passed. */
   const DAY_BOOKED = '2026-11-25';
   /** Her one message when a day is booked: the dated confirmation. */
@@ -1785,6 +1883,167 @@ describe('a paid instant job keeps its day', () => {
     wait(31);
     await job.runQueue();
     expect(await alertsFor(job.jobId)).toEqual([]);
+    expect(await openCards(job.jobId)).not.toContain('unassigned');
+  }, 300_000);
+
+  it('puts a paid tree job up for the vetted tree team and on Ben’s queue, not to the diary holder', async () => {
+    const job = await herJob({ beforeSheOpens: treeTeamWithPhoto });
+    const reference = await job.settle(await job.book());
+    expect(await job.deliver(reference)).toBe('booked');
+    await job.runQueue();
+
+    expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+    expect(await openCards(job.jobId)).toContain('unassigned');
+
+    // The customer is told the tree team will confirm, not that a handyman will take the job.
+    const told = job.toHer().join('\n');
+    expect(told).toContain(
+      "You're booked and paid. Our qualified tree team will confirm who is coming and the day.",
+    );
+    expect(told).not.toMatch(/takes the job|get your job done by/);
+
+    // The team is not told to take it and is shown nothing to take.
+    expect(await alertsFor(job.jobId)).toEqual([]);
+    const seen = (await job.feedPost('Dev')).post!.picks!;
+    expect(seen).toMatchObject({ state: 'claimable', action: 'none', gap: null });
+
+    // A qualified handyman cannot take it from the Feed: Ben places the tree team.
+    expect((await job.claim('Dev')).status).toBe(409);
+    expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+    expect(await openCards(job.jobId)).toContain('unassigned');
+
+    // Customer photos go only to the team Ben places: an eligible reader of the open post sees none yet.
+    const mayTake = (name: string) =>
+      scoped((scope) => holdsOrMayTake(scope, job.jobId, job.handymanId(name), new Date()));
+    expect(await mayTake('Dev')).toBe(false);
+    expect((await job.feedPost('Dev')).post!.media).toEqual([]);
+
+    // Offering it round again would report a reoffer nobody can take.
+    const round = await job.desk(
+      'reassignException',
+      { exceptionId: await unassignedCard(job.jobId) },
+      { reoffer: true },
+    );
+    expect(round.status).toBe(400);
+    expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+
+    await scoped((scope) =>
+      placeVisit(
+        scope,
+        {
+          jobId: job.jobId,
+          contractorPartyId: job.handymanId('Dev'),
+          day: DAY_BOOKED,
+          by: BY,
+          tellCustomer: false,
+        },
+        new Date(),
+      ),
+    );
+    expect(await placesOf(job.jobId)).toEqual([expect.objectContaining({ who: 'Dev', status: 'confirmed' })]);
+    expect(await mayTake('Dev')).toBe(true);
+    expect((await job.feedPost('Dev')).post!.media).toHaveLength(1);
+    expect(await mayTake('Tariq')).toBe(false);
+    expect((await job.feedPost('Tariq')).post!.media).toEqual([]);
+  }, 300_000);
+
+  // Intent: HAO-1716, a paid tree job whose held day is lost is Ben's to place: his card books the team on a day of
+  // theirs, and the paid customer is never asked to pick a day the team has no say in.
+  it('lets Ben book the tree team when no diary can keep the paid day', async () => {
+    const job = await herJob({ beforeSheOpens: treeTeam });
+    const reference = await job.settle(await job.book());
+    expect(await job.deliver(reference)).toBe('booked');
+    await job.runQueue();
+    const [held] = await placesOf(job.jobId);
+    for (const name of ['Joel', 'Tariq', 'Callum', 'Dev']) {
+      const shut = await job.desk(
+        'setHandymanAvailability',
+        { partyId: job.handymanId(name) },
+        { days: [{ day: held!.day, isAvailable: false }], clashes: 'move' },
+      );
+      expect(shut.status).toBe(200);
+    }
+    await job.runQueue();
+
+    expect(await claimsOf(job.jobId)).toEqual([{ status: 'cancelled', urgent: false, booking: null }]);
+    expect(await placesOf(job.jobId)).toEqual([]);
+    const cards = await openCards(job.jobId);
+    expect(cards).toContain('unassigned');
+    expect(cards).not.toContain('paid_without_date');
+
+    // A later attempt that was never paid also left a cancelled claim, on longer terms: placing books the paid one's.
+    const [paidClaim] = await t.admin<{ minutes: number; checkout: string; claim: string }>(
+      `select minutes, checkout_id as checkout, id as claim from job_claims where business_id = $1 and job_id = $2`,
+      [business.businessId, job.jobId],
+    );
+    await scoped(async (scope) => {
+      const [paid] = await scope.tx
+        .select()
+        .from(schema.checkouts)
+        .where(
+          and(
+            eq(schema.checkouts.businessId, scope.businessId),
+            eq(schema.checkouts.id, paidClaim!.checkout),
+          ),
+        );
+      const [claim] = await scope.tx
+        .select()
+        .from(schema.jobClaims)
+        .where(
+          and(eq(schema.jobClaims.businessId, scope.businessId), eq(schema.jobClaims.id, paidClaim!.claim)),
+        );
+      const checkoutId = randomUUID();
+      const claimId = randomUUID();
+      await scope.tx.insert(schema.checkouts).values({
+        ...paid!,
+        id: checkoutId,
+        status: 'expired',
+        provider: null,
+        providerReference: null,
+        payUrl: null,
+        paymentId: null,
+        invoiceId: null,
+        paidAt: null,
+        closedAt: new Date(),
+      });
+      await appendEvent(scope, {
+        type: 'checkout.closed',
+        actor: BY,
+        subjectId: checkoutId,
+        payload: { status: 'expired' },
+        idempotencyKey: `picks-journey:decoy-checkout:${checkoutId}`,
+        jobId: job.jobId,
+      });
+      await scope.tx.insert(schema.jobClaims).values({
+        ...claim!,
+        id: claimId,
+        checkoutId,
+        minutes: claim!.minutes + 120,
+        createdAt: new Date(Date.now() + 60_000),
+      });
+      await appendEvent(scope, {
+        type: 'job_claim.changed',
+        actor: BY,
+        subjectId: claimId,
+        payload: { status: 'cancelled', contractorPartyId: null, bookingId: null, barsUntil: null },
+        idempotencyKey: `picks-journey:decoy-claim:${claimId}`,
+        jobId: job.jobId,
+      });
+    });
+
+    const placed = await job.assign('Dev');
+    expect(placed.status).toBe(200);
+    await job.runQueue();
+    expect(await placesOf(job.jobId)).toEqual([expect.objectContaining({ who: 'Dev', status: 'confirmed' })]);
+    expect((await placesOf(job.jobId))[0]!.day).not.toBe(held!.day);
+    const claims = await t.admin<{ status: string; minutes: number }>(
+      `select status, minutes from job_claims where business_id = $1 and job_id = $2 order by created_at`,
+      [business.businessId, job.jobId],
+    );
+    expect(claims).toEqual([
+      { status: 'claimed', minutes: paidClaim!.minutes },
+      { status: 'cancelled', minutes: paidClaim!.minutes + 120 },
+    ]);
     expect(await openCards(job.jobId)).not.toContain('unassigned');
   }, 300_000);
 
@@ -2604,6 +2863,86 @@ describe('a paid instant job keeps its day', () => {
         days.push(new Date(at).toISOString().slice(0, 10));
       return days;
     };
+
+    /** Intent: HAO-1716, Ben places tree work after either payment; the Feed's claim, pick and earlier-time routes stay shut. */
+    it('puts a paid flexible tree job on Ben’s queue at once, with nothing for the team to pick or offer', async () => {
+      const job = await herJob({ drafted: true, beforeSheOpens: treeTeam });
+      await job.pay(await job.book(FLEXIBLE));
+      await job.runQueue();
+
+      expect(await openCards(job.jobId)).toContain('unassigned');
+      expect(await alertsFor(job.jobId)).toEqual([]);
+      const toldFlexible = job.toHer().join('\n');
+      expect(toldFlexible).toContain('Our qualified tree team will confirm who is coming and the day.');
+      expect(toldFlexible).not.toMatch(/get your job done by|takes the job/);
+      const seen = await offeredTo(job, 'Dev');
+      expect(seen).toMatchObject({ state: 'claimable', action: 'none', flexible: null, gap: null });
+      const day = seen.day ?? '2026-11-30';
+      expect(await take(job, 'Dev', day)).toBe(409);
+      await expect(
+        scoped((scope) =>
+          offerGap(
+            scope,
+            { jobId: job.jobId, contractorPartyId: job.handymanId('Dev'), day, slot: 'am' },
+            new Date(),
+          ),
+        ),
+      ).rejects.toMatchObject({ refusal: 'not_eligible' });
+
+      // A diary closure moves the held day, and no clock then books it for the holder.
+      const [held] = await placesOf(job.jobId);
+      // Every diary shuts the held day, so the claim itself moves to another day; the queue then runs the move.
+      const claimDay = () =>
+        t.admin<{ day: string }>(
+          "select to_char(day, 'YYYY-MM-DD') as day from job_claims where business_id = $1 and job_id = $2 and status = 'open'",
+          [business.businessId, job.jobId],
+        );
+      const [dayBefore] = await claimDay();
+      for (const name of ['Joel', 'Tariq', 'Callum', 'Dev']) {
+        const shut = await job.desk(
+          'setHandymanAvailability',
+          { partyId: job.handymanId(name) },
+          { days: [{ day: held!.day, isAvailable: false }], clashes: 'move' },
+        );
+        expect(shut.status).toBe(200);
+      }
+      await job.runQueue();
+      expect((await claimDay())[0]!.day).not.toBe(dayBefore!.day);
+      const clock = () =>
+        t.admin<{ n: number }>(
+          "select count(*)::int as n from queue.jobs where type = 'picks.flex_due' and business_id = $1",
+          [business.businessId],
+        );
+      expect((await clock())[0]!.n).toBe(0);
+      const [claim] = await claimsOf(job.jobId);
+      const [open] = await t.admin<{ id: string }>(
+        "select id from job_claims where business_id = $1 and job_id = $2 and status = 'open'",
+        [business.businessId, job.jobId],
+      );
+      expect(claim).toMatchObject({ status: 'open' });
+      await expect(
+        scoped((scope) => bookUnpickedFlexible(scope, open!.id, new Date('2027-06-01T09:00:00Z'))),
+      ).resolves.toBe('skipped');
+      expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+      expect(await stageOf(job.jobId)).not.toBe('scheduled');
+
+      await scoped((scope) =>
+        placeVisit(
+          scope,
+          {
+            jobId: job.jobId,
+            contractorPartyId: job.handymanId('Dev'),
+            day: DAY_BOOKED,
+            by: BY,
+            tellCustomer: false,
+          },
+          new Date(),
+        ),
+      );
+      expect(await placesOf(job.jobId)).toEqual([
+        expect.objectContaining({ who: 'Dev', status: 'confirmed' }),
+      ]);
+    }, 300_000);
 
     // Intent: HAO-611 piece 7, the who-books screen counts a paid flexible booking under Let us pick.
     it('shows on the who-books screen as one Let us pick booking, paid', async () => {

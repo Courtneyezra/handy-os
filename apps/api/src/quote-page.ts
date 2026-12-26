@@ -202,6 +202,8 @@ import {
   startInstantBooking,
   paidDayPicker,
   openTenantPicks,
+  recordTenantPicksChosen,
+  tenantPicksChosenOn,
   PaidDayUnavailableError,
   pickPaidDay,
 } from '@handy-os/orchestration';
@@ -2257,11 +2259,17 @@ async function openPickerIfBought(
   scope: BusinessScope,
   jobId: string,
   versionId: string,
+  checkoutId: string,
   now: Date,
+  dated: boolean,
 ): Promise<void> {
   const version = await loadQuoteVersion(scope, versionId);
-  if (!version || !recordedServiceOptions(version).includes('tenant_liaison')) return;
-  await openTenantPicks(scope, { jobId, by: PROVIDER_ACTOR }, now);
+  const bought = !!version && recordedServiceOptions(version).includes('tenant_liaison');
+  // A saved card's late answer carries the choice made on its own checkout, which no extra records.
+  if (!bought && !(await tenantPicksChosenOn(scope, checkoutId))) return;
+  // With no day held yet (tree work waits for Ben's placing), the choice is kept until one is.
+  await recordTenantPicksChosen(scope, { jobId, checkoutId, by: PROVIDER_ACTOR }, now);
+  if (dated) await openTenantPicks(scope, { jobId, by: PROVIDER_ACTOR }, now);
 }
 
 /** Move a job forward to a stage on a payment. A job already there, or past it, is left where it is. */
@@ -3329,8 +3337,16 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (place?.dated) {
           await noteBookedWithinLimit(scope, settled.checkoutId, now);
           await noteAccessTenant(scope, { jobId: settled.jobId, by: PROVIDER_ACTOR, at: now });
-          await openPickerIfBought(scope, settled.jobId, settled.quoteVersionId, now);
         }
+        if (place)
+          await openPickerIfBought(
+            scope,
+            settled.jobId,
+            settled.quoteVersionId,
+            settled.checkoutId,
+            now,
+            place.dated,
+          );
         await noteNightVisitPaid(scope, settled.checkoutId, now);
         return place && !place.dated ? 'paid_without_date' : 'booked';
       }

@@ -75,6 +75,7 @@ import {
   JobNotOpenError,
   instantPageWhen,
   noteUndeliverable,
+  isTreeJob,
   putBackOnFeed,
   raiseIfNothingToBook,
   refuseUncheckedGasCard,
@@ -955,6 +956,10 @@ export async function reassignDeskException(
     const jobId = open.jobId;
     // A night visit is taken only by an on-call handyman accepting it, which charges the card first.
     if (open.reason === 'night_visit') throw new DeskActionError(400, 'bad_request');
+    // Tree work is never on the Feed for anyone to take: only Ben places it, so offering it round
+    // would report a reoffer nobody can accept.
+    if (await withBusiness(db, principal, (scope) => isTreeJob(scope, jobId)))
+      throw new DeskActionError(400, 'bad_request');
     // Ben offers it round: a paid job nobody holds, booked or still waiting for a claim, goes back up
     // on the Feed, urgent. A job still open for offers is on the Feed already, so it stays with him.
     const posted = await withBusiness(db, principal, (scope) =>

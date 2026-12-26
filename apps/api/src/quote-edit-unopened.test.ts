@@ -1,6 +1,7 @@
 // Intent (the founder, 7 Dec 2026): Ben raises the price of a quote the customer has not opened, and saves
 // it without sending a second message; the link shows one consistent price; and no cheaper choice offers
 // a day Priority charges extra for (HAO-579: reproduced; HAO-577: the fix).
+import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
@@ -28,6 +29,9 @@ import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/mo
 import { memoryObjectStore, setContractorProfile, vetHandyman } from '@handy-os/orchestration';
 import { addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { loadQuoteVersion, recordQuoteOpened, retryApprovedQuoteLink } from '@handy-os/quoting';
+import { createCaseFile, holdItem, loadCaseFile, missingFor, saveCaseFile } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
+import { resolveDeskException } from './actions/exceptions';
 import { createApp } from './app';
 import { seedFixtureHandyman, useEachTaskMinimum } from './quote-fixtures';
 
@@ -68,6 +72,35 @@ const newJob = () =>
     skills: ['general'],
     postcode: 'NG1 1AA',
   });
+/** A tree enquiry held for Ben's hand price on the job, with its card on his queue. */
+async function treeHoldOn(jobId: string) {
+  const { file } = openConversation(
+    { personId: seeded.first.parties.customer, text: 'Tree work: please take down the sycamore at the back' },
+    { newId: () => randomUUID() },
+  );
+  return withBusiness(t.db, seeded.first, async (scope) => {
+    const created = await createCaseFile(scope, {
+      file,
+      conversationId: seeded.first.conversationId,
+      partyId: seeded.first.parties.customer,
+      jobId,
+      by: systemActor('test'),
+    });
+    const held = holdItem(file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Tree work: please take down the sycamore at the back',
+      reason: 'tree_work_priced_by_hand: the enquiry is marked as tree work; Ben prices it by hand',
+      missing: missingFor('tree_work_priced_by_hand'),
+    });
+    if (!held.ok) throw new Error(held.reason);
+    await saveCaseFile(scope, created, { by: systemActor('test') });
+    return {
+      fileId: created.file.id,
+      itemId: held.value.id,
+      key: `held:tree_work_priced_by_hand:${held.value.id}`,
+    };
+  });
+}
 const files = memoryObjectStore({ durability: 'stored' });
 function app(handyman?: string, extras: Partial<Parameters<typeof createApp>[0]> = {}, clock = () => NOW) {
   return createApp({
@@ -269,6 +302,25 @@ it('saving a raised price of an unopened quote sends nothing again, prices the l
   expect(sent2.saved).toBe(true);
   expect(sent2.delivery).toBeNull();
   show('send 2', sent2);
+  // A saved price queues no send of its own: a tree hold's close reads this to tell it from a send that failed.
+  expect(
+    await t.admin(`select count(*)::int as n from queue.jobs where business_id = $1 and dedupe_key like $2`, [
+      seeded.first.businessId,
+      `quote.send_link:${sent2.versionId}%`,
+    ]),
+  ).toEqual([{ n: 0 }]);
+  // Pressing Save again returns the same version and leaves one record of it: a repeat cannot fail on the record.
+  const again2 = await api.fetch(
+    request('deskManualQuoteSend', jobId, { jobs: raised, previewKey: p2.previewKey, save: true }),
+  );
+  expect(again2.status).toBe(200);
+  expect(ManualQuoteSent.parse(await again2.json()).versionId).toBe(sent2.versionId);
+  expect(
+    await t.admin(`select count(*)::int as n from events where business_id = $1 and idempotency_key = $2`, [
+      seeded.first.businessId,
+      `quote.version_saved_under_link:${sent2.versionId}`,
+    ]),
+  ).toEqual([{ n: 1 }]);
   await deliver(sent2.versionId);
   show('links on the quote', await linkOf());
   show(
@@ -419,4 +471,24 @@ it('saving a raised price of an unopened quote sends nothing again, prices the l
     request('deskManualQuoteSend', jobId, { jobs: raised, previewKey: again.previewKey, save: true }),
   );
   expect(late.status).toBe(409);
+  // Last, because marking the job as tree work takes its instant days off the page.
+  // The enquiry was a tree job held for Ben's hand price. Saving under the delivered link is the price going out: the real close releases the hold.
+  const hold = await treeHoldOn(jobId);
+  await resolveDeskException(
+    t.db,
+    {
+      businessId: seeded.first.businessId,
+      partyId: seeded.first.parties.operator,
+      roles: ['operator' as const],
+    },
+    hold.key,
+    'cleared',
+    NOW,
+    'Priced it',
+  );
+  expect(
+    (await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, hold.fileId)))!.file.held.some(
+      (item) => item.id === hold.itemId,
+    ),
+  ).toBe(false);
 }, 120_000);

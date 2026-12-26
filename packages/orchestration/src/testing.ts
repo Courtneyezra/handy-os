@@ -90,6 +90,8 @@ export interface TestJob {
   priced?: boolean | JobCategory | { category: JobCategory; subcategories: string[] };
   skills: readonly string[];
   accreditations?: readonly string[];
+  /** The job's scope record, as the enquiry projection writes it. */
+  scope?: Record<string, unknown>;
   /** What the job is called; "Test job" unless given. */
   title?: string;
   /** The work in minutes; an hour unless given. */
@@ -145,6 +147,7 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
       propertyId,
       customerPartyId: job.customerPartyId,
       stage: 'scoping',
+      ...(job.scope ? { scope: job.scope } : {}),
     });
     await appendEvent(scope, {
       type: 'job.created',

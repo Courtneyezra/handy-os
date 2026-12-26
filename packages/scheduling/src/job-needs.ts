@@ -8,6 +8,8 @@ import {
   isUuid,
   subcategoriesFor,
   subcategoriesOf,
+  TREE_WORK_ACCREDITATION,
+  TREE_WORK_SCOPE_KEY,
   type CustomerTimeframe,
   type JobCategory,
 } from '@handy-os/contracts';
@@ -86,6 +88,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
       longitude: properties.longitude,
       locationSource: properties.locationSource,
       customerTimeframe: jobs.customerTimeframe,
+      scope: jobs.scope,
     })
     .from(jobs)
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
@@ -168,7 +171,12 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
     customerTimeframe: job.customerTimeframe,
     skills: distinct(unskilled ? categories : work.flatMap((t) => t.requiredSkills)),
     quoteSkills: unskilled ? distinct(categories) : [],
-    accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
+    accreditations: distinct([
+      ...work.flatMap((t) => t.requiredAccreditations),
+      ...((job.scope as Record<string, unknown> | null)?.[TREE_WORK_SCOPE_KEY] === true
+        ? [TREE_WORK_ACCREDITATION]
+        : []),
+    ]),
     subcategories: [...needed].sort(),
     subcategorySkills: [...neededSkills].sort(),
     minutes: withCollectionTrip(work.length ? taskMinutes : quoteMinutes, tripMinutes),

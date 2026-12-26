@@ -66,7 +66,7 @@ import {
   type ProductionConfig,
 } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
-import { postcodeDirectory } from '@handy-os/desk';
+import { postcodeDirectory, useIntakePostcodeDirectory } from '@handy-os/desk';
 import { migrationsFolder, openDatabase, openSystemPool } from '@handy-os/db/production';
 import { closeUnraisedHandoffs } from '@handy-os/desk';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
@@ -259,6 +259,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const confidenceThreshold = communicationThreshold();
   const config = loadProductionConfig(env);
   const locatePostcode = postcodeDirectory(env.HANDY_POSTCODE_LOCATIONS);
+  useIntakePostcodeDirectory(locatePostcode);
   const handle = openDatabase(config.databaseUrl);
   const system = openSystemPool(config.databaseUrl);
   const { providers, push, bridge, media, voiceNotes, files, scoping, payments, handlers, materialsImport } =

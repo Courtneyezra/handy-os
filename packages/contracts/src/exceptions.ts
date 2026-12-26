@@ -545,6 +545,12 @@ export const EXCEPTION_CONTEXT = {
     /** The time the customer asked on a call to be rung, in their words: a note, never booked (`call_fit_uncertain`). */
     ringNote: z.string().min(1).max(120).optional(),
     /**
+     * The case file's held item a tree job's card stands for (`tree_work_priced_by_hand`), so closing
+     * the card once Ben has priced the job releases that item. Not a communication recovery: the card
+     * is a pricing decision, not a reply that failed to go.
+     */
+    treeHold: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }).optional(),
+    /**
      * The desk's models are refusing every call for a reason no retry cures (reason
      * `desk_model_unavailable`): the HTTP status of the refusal (402 out of credit, 401 or 403 a bad
      * key) and how many conversations have a customer waiting on it. Numbers only.

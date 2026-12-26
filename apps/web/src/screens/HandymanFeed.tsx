@@ -1,8 +1,9 @@
 /**
  * The Feed: his jobs, one to a screen, each the job card (`feed/JobCard.tsx`). It carries a job a
  * payment has just booked to him ("Booked for you"), the paid jobs up for grabs and his flexible
- * jobs he could do sooner, and nothing to price or time (the captain, December 2026). With none, it
- * says he is up to date.
+ * jobs he could do sooner, and nothing to price or time (the captain, December 2026). A paid tree job
+ * Ben has yet to place shows as a read-only note with no media and no action. With none, it says he is
+ * up to date.
  */
 import type { FeedPostView } from '@handy-os/contracts';
 import { useInfiniteQuery } from '@tanstack/react-query';
@@ -21,9 +22,27 @@ import './feed.css';
 /** How far down he pulls, at the top of the Feed, to read it again. */
 const PULL_PX = 90;
 
+/**
+ * A paid job nobody may claim: tree work, which Ben places with the tree team himself. The Feed sends it
+ * with no action and no customer media, so he sees only that it exists and is not his to take.
+ */
+const awaitingPlacing = (post: FeedPostView): boolean =>
+  post.kind === 'job' && post.picks?.state === 'claimable' && post.picks.action === 'none';
+
+function PlacedByBen({ post }: { post: FeedPostView }) {
+  return (
+    <section className="hf-post hf-waiting" aria-label={`${post.title}, waiting to be placed`}>
+      <h2>{post.title}</h2>
+      {post.district && <p>{post.district}</p>}
+      <p>Ben places this job with the tree team. There is nothing for you to do on it here.</p>
+    </section>
+  );
+}
+
 /** A job on his Feed, kept on screen while its claim plays even once the Feed says it has gone. */
 function OpenJob({ post, now }: { post: FeedPostView; now: Date }) {
   const [held, setHeld] = useState(false);
+  if (awaitingPlacing(post)) return <PlacedByBen post={post} />;
   if (!post.picks || !(held || jobToAct(post, now))) return null;
   return <JobCard post={post} onHold={setHeld} />;
 }
@@ -156,7 +175,7 @@ export function HandymanFeed() {
       </Notice>
     );
   const posts = feed.data.pages.flatMap((page) => page.posts);
-  const waiting = !hasNextPage && !posts.some((post) => jobToAct(post, now));
+  const waiting = !hasNextPage && !posts.some((post) => jobToAct(post, now) || awaitingPlacing(post));
   return (
     <div
       className="hf-feed"

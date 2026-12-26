@@ -1129,3 +1129,11 @@ export type CallAlertKind = (typeof CALL_ALERT_KINDS)[number];
 /** The prepaid services whose balance the watch reads, and whose low balance has a push backup. */
 export const BALANCE_SERVICES = ['OpenRouter', 'Twilio', 'Deepgram'] as const;
 export type BalanceService = (typeof BALANCE_SERVICES)[number];
+
+/**
+ * Tree work: the key the desk writes on a job's scope when it holds the job for Ben's hand price
+ * (docs/desk-rulebook.md, rule K9), and the accreditation a handyman must hold before the job can be
+ * offered or booked to him. Only the tree team holds it, so Ben's manual price cannot book the job to anyone else.
+ */
+export const TREE_WORK_SCOPE_KEY = 'treeWork';
+export const TREE_WORK_ACCREDITATION = 'tree surgery';

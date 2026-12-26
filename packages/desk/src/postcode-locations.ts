@@ -64,3 +64,18 @@ export function postcodeDirectory(json: string | undefined): PostcodeDirectory {
   const exact = listed ? postcodeLocations(json) : () => null;
   return Object.assign((postcode: string) => exact(postcode) ?? districtCentre(postcode), { listed });
 }
+
+let intakeDirectory: ((postcode: string) => EnquiryLocation | null) | null = null;
+
+/**
+ * The process's directory, for a case saved before any price draft names a point: a marked tree job
+ * is never drafted, so its postcode must be placed when the case is saved or matching skips coverage.
+ * Set once by the process that holds `HANDY_POSTCODE_LOCATIONS`.
+ */
+export function useIntakePostcodeDirectory(directory: ((postcode: string) => EnquiryLocation | null) | null) {
+  intakeDirectory = directory;
+}
+
+/** The point a saved case's postcode is placed at: the process's directory, else its district centre. */
+export const intakePostcodePoint = (postcode: string): EnquiryLocation | null =>
+  intakeDirectory?.(postcode) ?? districtCentre(postcode);

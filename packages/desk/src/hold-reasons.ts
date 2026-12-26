@@ -316,6 +316,7 @@ export type HeldKind =
   | 'not_serviceable_proposed'
   | 'send_proposed'
   | 'quote_response'
+  | 'tree_work_priced_by_hand'
   | 'ready_to_quote';
 
 /**
@@ -439,6 +440,10 @@ export const MISSING_FOR: Record<HeldKind, Missing> = {
     kind: 'rule',
     name: 'PRD.md section 8: the autonomy ladder has this send at approve level, so Ben approves it before it goes',
   },
+  tree_work_priced_by_hand: {
+    kind: 'rule',
+    name: "docs/desk-rulebook.md K9: tree work is not priced by the price card; Ben prices it by hand and assigns the tree team until tree scoping is in the new build's scoping skill",
+  },
   ready_to_quote: { kind: 'lane', name: 'the quote agent (WP5), which drafts a case that passed the gate' },
   quote_response: {
     kind: 'rule',
@@ -529,8 +534,31 @@ export const CHASE_TOPIC_FOR: Record<HeldKind, string> = {
   not_serviceable_proposed: 'a case the desk proposes closing as work we do not do',
   send_proposed: 'a reply the desk wrote that waits for your approval',
   quote_response: 'what a customer said in chat about their quote',
+  tree_work_priced_by_hand: 'tree work waiting for your price',
   ready_to_quote: 'a case ready to quote',
 };
+
+/**
+ * What the desk tells a customer whose enquiry is tree work, once, instead of a price on its way:
+ * no figure, no time, and no promise beyond a person looking at the photos.
+ */
+export const TREE_WORK_LINE =
+  'Our tree team will look at your photos and a price follows. Nothing else is needed from you for now.';
+
+/** The same, to a tenant whose landlord pays for the repair: the price goes to the landlord, not to them. */
+export const TREE_WORK_LANDLORD_LINE =
+  'Our tree team will look at the photos and send the price to your landlord. Nothing else is needed from you for now.';
+
+/** The landlord line for a tenant who is still asked for their days, so it does not say nothing else is needed. */
+export const TREE_WORK_LANDLORD_DAYS_LINE =
+  'Our tree team will look at the photos and send the price to your landlord.';
+
+/** A tenant of several homes who has not yet shown which one needs the tree work: the payer is not known until they do. */
+export const TREE_WORK_WHICH_HOME_LINE =
+  'Which of your homes is the tree at? Please send the full address, so our tree team can look at the photos for the right one.';
+
+/** What either line says in every wording, to read back from the outbound record whether the notice went. */
+export const TREE_NOTICE = /our tree team will look at/i;
 
 /** How a priced quote's held item opens when Ben priced it and the delivery did not go (quoting/deliver-quote.ts). */
 export const priceHold = (slug: string) => `quote ${slug} priced;`;

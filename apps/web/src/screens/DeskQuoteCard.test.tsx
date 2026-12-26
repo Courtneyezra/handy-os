@@ -516,6 +516,36 @@ describe('making a quote', () => {
     expect(screen.getByRole('listitem', { name: 'Hang two shelves' })).toBeInTheDocument();
   });
 
+  it('lets Ben file a pruning line under the hedges and shrubs skill, and takes it off again', async () => {
+    const pruning: ManualQuoteJob = {
+      lineKey: 'pruning',
+      title: 'Reduce the crown of the beech tree',
+      category: 'garden_maintenance',
+      minutes: 240,
+      materials: [],
+      steps: [],
+      assumptions: [],
+      notIncluded: [],
+    };
+    const view = renderApp({
+      at: quotePath,
+      answers: desk(startOf({ jobs: [pruning] })),
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Details of Reduce the crown of the beech tree' }),
+    );
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Hedges and shrubs' }));
+    await waitFor(() =>
+      expect(bodies(view.calls, '/preview').at(-1)).toEqual({
+        jobs: [{ ...pruning, subcategories: ['hedges_shrubs'] }],
+      }),
+    );
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Hedges and shrubs' }));
+    await waitFor(() =>
+      expect(bodies(view.calls, '/preview').at(-1)).toEqual({ jobs: [{ ...pruning, subcategories: [] }] }),
+    );
+  });
+
   it('keeps half-made work on this computer after the card is closed', async () => {
     const view = renderApp({ at: quotePath, answers: desk() });
     await userEvent.click(await screen.findByRole('button', { name: 'More time for Hang two shelves' }));

@@ -63,6 +63,7 @@ import { accountBalance, invoiceBalance, paidAndNotRefunded } from '@handy-os/mo
 import { and, count, desc, eq, inArray, isNotNull, isNull, like, lt, max, ne, sql } from 'drizzle-orm';
 import {
   foundWorkForOperator,
+  isTreeJob,
   readUnsentQuotes,
   signDocumentRead,
   type FoundWorkForOperator,
@@ -520,6 +521,9 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       row.reason === 'no_bookable_dates' && row.jobId && payers.has(row.jobId) ? [row.key] : [],
     ),
   );
+  const treeCards = new Set<string>();
+  for (const row of open)
+    if (row.kind === 'unassigned' && row.jobId && (await isTreeJob(scope, row.jobId))) treeCards.add(row.key);
   return open
     .flatMap((row) => {
       const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
@@ -589,7 +593,9 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
           ? { ...item, ...foundCard(found.get(item.id), names) }
           : item.kind === 'outside_guardrails' && markedLines.has(item.id)
             ? { ...item, lines: markedLines.get(item.id) }
-            : item,
+            : item.kind === 'unassigned' && treeCards.has(item.id)
+              ? { ...item, treeWork: true }
+              : item,
     )
     .map((item) => {
       const payerName = item.job ? payers.get(item.job.jobId) : undefined;

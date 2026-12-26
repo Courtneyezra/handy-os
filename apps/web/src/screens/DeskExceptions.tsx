@@ -130,6 +130,13 @@ function headWait(since: Date, now: Date): string {
 function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
   switch (item.kind) {
     case 'unassigned':
+      // Whatever sent a paid tree job here, only Ben's placing of a qualified team takes it: no reason's offer-round words apply.
+      if (item.treeWork)
+        return {
+          happened: <p>Tree work the customer has paid for. Only a qualified tree team can take it.</p>,
+          stopped: `It came to you ${timeLabel(item.since, now)}. Nobody can claim it: assign the tree team by hand.`,
+          options: ['Assign a handyman by hand'],
+        };
       if (item.reason === 'awaiting_handyman_days') {
         const held = item.offers.find((offer) => offer.awaitingDays && offer.response === null);
         const who = held?.contractorName ?? 'a handyman';
@@ -853,6 +860,18 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           stopped: 'The repair is not booked until you price it from the video and book it in working hours.',
           options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
         };
+      if (item.reason === 'tree_work_priced_by_hand')
+        return {
+          happened: (
+            <p>
+              A customer asked for tree work, which the desk does not price. It waits for you to price it by
+              hand on the quote card and place the tree team.
+            </p>
+          ),
+          stopped:
+            'The desk does not price tree work: pricing it and placing the tree team are two steps, both yours.',
+          options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
+        };
       if (item.reason === 'visit_finding_unpriced')
         return {
           happened: (
@@ -1341,6 +1360,8 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   if (item.kind === 'held' && item.reason === 'quote_not_sent') return unsentQuoteChoices(item.unsentQuote);
   if (item.kind === 'unassigned' && item.reason === 'night_visit')
     return [{ ...done(item), label: 'Close, it is sorted' }];
+  if (item.kind === 'unassigned' && item.treeWork)
+    return [{ label: 'Give it to this handyman', key: 'reassignException', body: {}, needs: 'handyman' }];
   if (item.kind === 'unassigned')
     return [
       { label: 'Give it to this handyman', key: 'reassignException', body: {}, needs: 'handyman' },

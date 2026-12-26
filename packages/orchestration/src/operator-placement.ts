@@ -24,19 +24,29 @@ import {
   assignLead,
   giftTask,
   isJobOpen,
+  isTreeJob,
   liveLead,
   lockJobRow,
   releaseLead,
   stillToSchedule,
+  mayBePlacedOnTreeWork,
 } from './assignments';
 import { setClaim } from './picks';
+import { insideTenantWindow, openChosenTenantPicks } from './tenant-picks';
 
 const { bookings, jobClaims, jobs, objectives, parties, properties } = schema;
 
 const PLACEABLE: readonly JobStage[] = ['accepted', 'scheduled', 'in_progress'];
 
 export type PlacementRefusal =
-  'past_day' | 'job_over' | 'not_booked' | 'started' | 'night_visit' | 'already_recorded';
+  | 'past_day'
+  | 'job_over'
+  | 'not_booked'
+  | 'started'
+  | 'night_visit'
+  | 'already_recorded'
+  | 'not_tree_team'
+  | 'tenant_window';
 
 export class OperatorPlacementError extends Error {
   constructor(readonly reason: PlacementRefusal) {
@@ -95,6 +105,12 @@ export async function placeVisit(
     );
   // Taken only by the handyman accepting it, which charges the landlord's card first.
   if (night) throw new OperatorPlacementError('night_visit');
+  // Before any booking or lead changes: an unqualified replacement leaves the current visit alone.
+  if (!(await mayBePlacedOnTreeWork(scope, job.id, contractorPartyId, now)))
+    throw new OperatorPlacementError('not_tree_team');
+
+  // A day left to the tenant keeps their window until their link is open: a nearer day is refused before anything moves.
+  if (await insideTenantWindow(scope, job.id, day, now)) throw new OperatorPlacementError('tenant_window');
 
   const standing = await loadJobBooking(scope, job.id);
   const [claim] = await scope.tx
@@ -205,6 +221,8 @@ export async function placeVisit(
       evidence: `booking:${placed.bookingId}`,
       at: now,
     });
+  // A landlord who paid for their tenant to pick the day waited for the team to hold one: the link goes now.
+  if (await isTreeJob(scope, job.id)) await openChosenTenantPicks(scope, { jobId: job.id, by }, now);
   return {
     bookingId: placed.bookingId,
     before: was,

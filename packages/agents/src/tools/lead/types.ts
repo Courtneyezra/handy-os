@@ -477,6 +477,12 @@ export interface LeadPorts {
   /** Whether the job is a tenant's repair on the record now: drafting its quote hands it to the landlord. */
   tenantsRepair?(): Promise<boolean>;
   /**
+   * Whether the customer has several homes of their own on record and the job is at none of them: who
+   * pays for a tree repair there is not known until they say which home. Read before `tenantsRepair`,
+   * which a held tree job then reads against the same placed home.
+   */
+  homeUnproven?(): Promise<boolean>;
+  /**
    * Sends the job's approved quote whose link has not gone, now, as this turn's reply (the founder,
    * 26 Nov 2026: the quote message is the lead's own reply on the turn it goes, composed to the
    * framework, and nothing else is sent beside it). `answer` is what the lead had written on the
