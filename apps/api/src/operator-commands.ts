@@ -50,7 +50,7 @@ import {
 } from '@handy-os/contracts';
 import { retireSenderIdentity, senderIdentityFor } from '@handy-os/comms';
 import { enqueueJob, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
-import { unresolvedAttributionPreflight } from '@handy-os/desk';
+import { fullPostcodeIn, unresolvedAttributionPreflight } from '@handy-os/desk';
 import { parseTypedAddress, type TypedAddress } from '@handy-os/domain';
 import {
   assignRole,
@@ -422,7 +422,13 @@ export type OperatorConfig = Pick<
   | 'stagingAllowlist'
   | 'twilioFromNumber'
   | 'resendFromEmail'
->;
+> & {
+  /**
+   * The operator's own postcode directory (`HANDY_POSTCODE_LOCATIONS`, read by `postcodeLocations`):
+   * the point a handyman's base takes where its district has none. Absent, a base needs a district point.
+   */
+  postcodeLocations?: (postcode: string) => { latitude: number; longitude: number } | null;
+};
 
 /** Thrown inside a preview's transaction so that everything it did is rolled back. */
 class PreviewOnly extends Error {}
@@ -532,9 +538,12 @@ async function handymanAdd(
   config: OperatorConfig,
   say: (line: string) => void,
 ): Promise<boolean> {
+  const postcode = fullPostcodeIn(request.details.basePostcode);
+  const listed = postcode && config.postcodeLocations ? config.postcodeLocations(postcode) : null;
+  const details = listed ? { ...request.details, basePoint: listed } : request.details;
   let made;
   try {
-    made = await addHandymanForOperator(scope, request.details, OPERATOR_ACTOR, {
+    made = await addHandymanForOperator(scope, details, OPERATOR_ACTOR, {
       ...(config.stagingAllowlist ? { stagingAllowlist: config.stagingAllowlist } : {}),
     });
   } catch (error) {

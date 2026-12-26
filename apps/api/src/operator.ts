@@ -5,6 +5,7 @@
  */
 import { modelLayer } from '@handy-os/agents';
 import { loadProductionConfig, reportAndExit } from '@handy-os/contracts';
+import { postcodeLocations } from '@handy-os/desk';
 import { openDatabase } from '@handy-os/db/production';
 import { s3ObjectStore } from '@handy-os/money';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -12,7 +13,10 @@ import { OperatorRefusal, parseOperatorArgs, runOperator } from './operator-comm
 
 async function main(): Promise<number> {
   const request = parseOperatorArgs(process.argv.slice(2));
-  const config = loadProductionConfig(process.env);
+  const config = {
+    ...loadProductionConfig(process.env),
+    postcodeLocations: postcodeLocations(process.env.HANDY_POSTCODE_LOCATIONS),
+  };
   const handle = openDatabase(config.databaseUrl);
   try {
     return await runOperator(
