@@ -65,6 +65,9 @@ function mergedJob(mine: ManualQuoteJob, typed: ManualQuoteJob, handys: ManualQu
   if (mine.category !== typed.category || mine.title !== typed.title) delete merged.subcategories;
   for (const key of Object.keys(mine) as (keyof ManualQuoteJob)[])
     if (JSON.stringify(mine[key]) !== JSON.stringify(typed[key])) merged[key] = mine[key];
+  // A skill Ben ticked belongs to the kind of work he ticked it under, which Handy's answer may have changed.
+  if (JSON.stringify(mine.subcategories) !== JSON.stringify(typed.subcategories))
+    merged.category = mine.category;
   return merged as ManualQuoteJob;
 }
 

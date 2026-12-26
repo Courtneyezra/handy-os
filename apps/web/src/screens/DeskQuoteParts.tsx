@@ -198,10 +198,8 @@ function Skills({ job, onChange }: { job: ManualQuoteJob; onChange: (next: Manua
               const keys = event.target.checked
                 ? [...ticked, entry.key]
                 : ticked.filter((key) => key !== entry.key);
-              const next = { ...job };
-              if (keys.length) next.subcategories = keys;
-              else delete next.subcategories;
-              onChange(next);
+              // An empty list, not omission: a saved line keeps its standing skills unless told none.
+              onChange({ ...job, subcategories: keys });
             }}
           />{' '}
           {entry.label}

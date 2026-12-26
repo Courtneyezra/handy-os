@@ -47,4 +47,17 @@ describe('withHandyAnswer', () => {
     expect(merged.title).toBe('Replace a double socket');
     expect(merged.subcategories).toBeUndefined();
   });
+  it('keeps the kind of work a skill Ben ticked meanwhile belongs to, when Handy files the work elsewhere', () => {
+    const asked = job({ title: 'Reduce the beech crown', category: 'garden_maintenance' });
+    const ticked = { ...asked, subcategories: ['hedges_shrubs' as const] };
+    const base = draft(ticked);
+    const late = {
+      ...base,
+      asks: [{ ...base.asks![0]!, placeholder: asked }],
+    } as QuoteDraft;
+    const filed = { jobs: [job({ title: asked.title, category: 'carpentry' })], notes: [], partNames: {} };
+    const merged = withHandyAnswer(late, 'ask', filed as unknown as ManualQuoteDraft).jobs[0]!;
+    expect(merged.category).toBe('garden_maintenance');
+    expect(merged.subcategories).toEqual(['hedges_shrubs']);
+  });
 });

@@ -541,7 +541,9 @@ describe('making a quote', () => {
       }),
     );
     await userEvent.click(screen.getByRole('checkbox', { name: 'Hedges and shrubs' }));
-    await waitFor(() => expect(bodies(view.calls, '/preview').at(-1)).toEqual({ jobs: [pruning] }));
+    await waitFor(() =>
+      expect(bodies(view.calls, '/preview').at(-1)).toEqual({ jobs: [{ ...pruning, subcategories: [] }] }),
+    );
   });
 
   it('keeps half-made work on this computer after the card is closed', async () => {
