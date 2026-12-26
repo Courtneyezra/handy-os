@@ -2540,6 +2540,28 @@ describe('the lead agent on the desk', () => {
       expect(door.gate.sent.map((m) => m.body).join('\n')).toContain(TREE_WORK_WHICH_HOME_LINE);
     });
 
+    /** Intent: K9, a repair already handed to the landlord whose home is then unnamed by a correction asks which home again, never its days or the landlord as recipient. */
+    it('asks which home again when a handed-over repair’s home is no longer named', async () => {
+      const { door } = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
+        'remove sycamore',
+        {
+          over: {
+            enrich: (_file, c) => ({ ...c, tenantRepair: { priceSentToLandlord: false } }),
+            ports: () => ({
+              knowledge: () => [],
+              tenantsRepair: async () => true,
+              homeUnproven: async () => true,
+            }),
+          },
+        },
+      );
+      expect(noticesIn(door)).toHaveLength(0);
+      const said = door.gate.sent.map((m) => m.body).join('\n');
+      expect(said).toContain(TREE_WORK_WHICH_HOME_LINE);
+      expect(said).not.toContain(TREE_WORK_LANDLORD_DAYS_LINE);
+    });
+
     it('prices a low hedge trim and work beside a tree as before', async () => {
       for (const [text, job] of [
         ['Please trim my front hedge, NG2 6AB', 'trim front hedge'],

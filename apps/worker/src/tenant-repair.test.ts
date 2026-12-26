@@ -55,6 +55,7 @@ import {
   holdItem,
   missingFor,
   recordFact,
+  recordServiceAddress,
 } from '@handy-os/desk';
 import { emergencyNote, type QuoteAgentOutput } from '@handy-os/agents';
 import { noteEmergency } from './call-case-routing';
@@ -1063,6 +1064,8 @@ describe("a tenant's tree repair", () => {
   it.each([
     ['OTHER ROAD', 'the first rental'],
     ['Other Rd.', 'neither rental'],
+    ['Other Rd.', 'neither rental once handed over'],
+    ['Other Rd.', 'the address a customer saves from the quote page'],
   ])(
     'reads %s as %s when a tenant rents it under two spellings',
     async (written, who) => {
@@ -1071,9 +1074,10 @@ describe("a tenant's tree repair", () => {
       const house = serial++;
       const homes = await withBusiness(t.db, business, async (scope) => {
         const made: { propertyId: string; landlordPartyId: string }[] = [];
-        for (const [n, spelling] of [
-          ['Jon', 'Road'],
-          ['Kit', 'Rd'],
+        // The abbreviation's tenancy is the newest, so a first-match lookup would reach it before the exact one.
+        for (const [n, spelling, started] of [
+          ['Jon', 'Road', '2027-05-01T00:00:00Z'],
+          ['Kit', 'Rd', '2027-05-02T00:00:00Z'],
         ] as const) {
           const landlord = await addLandlord(scope, {
             ...writing,
@@ -1086,6 +1090,7 @@ describe("a tenant's tree repair", () => {
             landlordId: landlord.landlordId,
             address: `${house} Other ${spelling}, Beeston, NG7 1AA`,
             tenants: [{ name: 'Maya Example', phone: repair.tenantPhone }],
+            at: new Date(started),
           });
           made.push({ propertyId, landlordPartyId: landlord.partyId });
         }
@@ -1099,7 +1104,11 @@ describe("a tenant's tree repair", () => {
         ['location', 'NG7 1AA'],
         [
           'service_address',
-          JSON.stringify({ line1: `${house} ${written}`, town: 'Beeston', postcode: 'NG7 1AA' }),
+          JSON.stringify({
+            line1: `${house} ${who.includes('handed over') ? 'Other Road' : written}`,
+            town: 'Beeston',
+            postcode: 'NG7 1AA',
+          }),
         ],
       ] as const) {
         const fact = recordFact(stored!.file, {
@@ -1127,6 +1136,42 @@ describe("a tenant's tree repair", () => {
           customerPartyId: homes[0]!.landlordPartyId,
           tenantPartyId: repair.tenantPartyId,
         });
+      } else if (who.includes('quote page')) {
+        // A checkout saving a full address keeps what was typed, whichever rental it might be.
+        const saved = await withBusiness(t.db, business, (scope) =>
+          recordServiceAddress(scope, {
+            jobId: repair.jobId,
+            address: { line1: `${house} ${written}`, town: 'Beeston', postcode: 'NG7 1AA' },
+            by: systemActor('lead'),
+            paid: true,
+          }),
+        );
+        expect(saved).toEqual({ recorded: true });
+        const placedAt = (await jobOf(repair.jobId)).propertyId!;
+        const [home] = await withBusiness(t.db, business, async (scope) =>
+          scope.tx
+            .select({ address: schema.properties.address })
+            .from(schema.properties)
+            .where(
+              and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, placedAt)),
+            ),
+        );
+        expect(home!.address).toMatchObject({ line1: `${house} ${written}` });
+      } else if (who.includes('handed over')) {
+        expect(handed).toBe(true);
+        expect(await jobOf(repair.jobId)).toMatchObject({ tenantPartyId: repair.tenantPartyId });
+        const fixed = recordFact(stored!.file, {
+          key: 'service_address',
+          value: JSON.stringify({ line1: `${house} ${written}`, town: 'Beeston', postcode: 'NG7 1AA' }),
+          source: { kind: 'thread', turnId },
+          by: 'scoping',
+        });
+        if (!fixed.ok) throw new Error(fixed.reason);
+        const again = leadAgentFor(t.db, business, now).ports(stored!.file, {
+          jobId: repair.jobId,
+        } as never);
+        expect(await again.homeUnproven!()).toBe(true);
+        await expect(handPrice(repair.jobId)).rejects.toThrow(/more than one home/);
       } else {
         expect(handed).toBe(false);
         expect(await ports.homeUnproven!()).toBe(true);

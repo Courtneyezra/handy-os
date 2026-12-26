@@ -720,7 +720,8 @@ export async function homeUnproven(scope: BusinessScope, jobId: string): Promise
     .select()
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  if (!job || job.closedAt || job.tenantPartyId) return false;
+  if (!job || job.closedAt) return false;
+  // A handed-over repair is the tenant's home still: a correction to an unnamed one asks again.
   const rented = await liveTenanciesOf(scope, contactOfJob(job));
   if (rented.length < 2 || rented.some((tenancy) => tenancy.propertyId === job.propertyId)) return false;
   const [home] = job.propertyId

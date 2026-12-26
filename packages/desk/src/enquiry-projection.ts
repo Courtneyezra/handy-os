@@ -111,6 +111,8 @@ export async function placeServiceProperty(
     location: EnquiryLocation | null;
     by: Actor;
     retry: readonly unknown[];
+    /** Tree intake only: an address that two of the customer's rentals could be leaves the home unnamed so the payer is asked for. A checkout saving a full address keeps what was given. */
+    holdAmbiguousHome?: boolean;
   },
 ): Promise<string> {
   const { postcode } = input;
@@ -150,7 +152,7 @@ export async function placeServiceProperty(
       : rented.filter((tenancy) => sameDoor(tenancy.address as Record<string, string>, address));
     const homes = new Set(alike.map((tenancy) => tenancy.propertyId));
     if (homes.size === 1) address = alike[0]!.address as Record<string, string>;
-    else if (homes.size > 1) address = {};
+    else if (homes.size > 1 && input.holdAmbiguousHome) address = {};
   }
   const dedupeKey = Object.keys(address).length
     ? serviceDedupeKey(postcode, address)
@@ -332,6 +334,7 @@ export async function projectEnquiry(
     location: input.location ?? (treeWork ? intakePostcodePoint(postcode) : null),
     by: input.by,
     retry: [input.file.id, input.file.facts.length, input.file.turns.length],
+    holdAmbiguousHome: treeWork,
   });
   const [objective] = await scope.tx
     .select()

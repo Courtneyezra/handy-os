@@ -894,7 +894,15 @@ export function leadAgentFor(
             return isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id));
           }),
         homeUnproven: async () =>
-          !!c.jobId && withBusiness(db, context, (scope) => homeUnprovenOf(scope, c.jobId!)),
+          !!c.jobId &&
+          withBusiness(db, context, async (scope) => {
+            // Read against the home this turn names, which is saved only after the reply.
+            if (file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand')) {
+              await assertCurrent?.(scope);
+              await projectEnquiry(scope, { jobId: c.jobId!, file, by: systemActor('lead') });
+            }
+            return homeUnprovenOf(scope, c.jobId!);
+          }),
         // The approved quote that has not gone, sent now as the turn's reply through the one
         // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
         ...(quoteDelivery

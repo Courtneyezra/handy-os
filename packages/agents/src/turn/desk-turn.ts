@@ -1707,14 +1707,15 @@ async function leadTurn(
   // and the price is named as going to the landlord, as on any other repair.
   const treeHeld = file.held.some(isTreeHold);
   const drafted = !unstarted && (!undrafted || uncovered || treeHeld);
-  const tenant =
-    leadCase.tenantRepair ??
-    ((readied || treeHeld) && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
-      ? { priceSentToLandlord: false }
-      : undefined);
   // A tenant of several homes who has not shown which one is meant: the notice waits, the payer unknown.
-  const whichHome =
-    treeHeld && !tenant && drafted && (await lead.ports(file, leadCase).homeUnproven?.()) === true;
+  // Read afresh even where the case already carries a handed-over repair: a correction can unname the home.
+  const whichHome = treeHeld && drafted && (await lead.ports(file, leadCase).homeUnproven?.()) === true;
+  const tenant = whichHome
+    ? undefined
+    : (leadCase.tenantRepair ??
+      ((readied || treeHeld) && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
+        ? { priceSentToLandlord: false }
+        : undefined));
   if (whichHome) treeLine = false;
   const daysKnown =
     hasTenantDays(leadCase.brief.notes) ||
