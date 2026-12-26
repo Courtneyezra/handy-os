@@ -22,7 +22,7 @@ export function CityServices() {
           {services.map((service) => (
             <a
               key={service.slug}
-              href={`/${city}/${service.slug}`}
+              href={service.href ?? `/${city}/${service.slug}`}
               className="group flex items-center justify-between gap-2 rounded-xl bg-white border border-slate-200 px-4 py-3.5 font-semibold text-slate-800 shadow-sm transition-all hover:border-amber-400 hover:shadow-md hover:-translate-y-0.5"
             >
               <span>

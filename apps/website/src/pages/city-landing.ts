@@ -21,7 +21,8 @@ import { theme } from '../landing/tailwind';
 import { content } from '../seo/content';
 import { renderHead } from '../seo/layout';
 import { localBusinessLd, serviceLd } from '../seo/render';
-import { isTradePublished } from '../seo/rollout';
+import { isTradePublished, ROLLOUT } from '../seo/rollout';
+import { TREE_PATH } from '../content/tree-work';
 import { absUrl } from '../seo/site-pages';
 import { type LiveOffer, offerPath } from '../landing/offer';
 import { showcasePath } from './showcase';
@@ -190,7 +191,12 @@ function pageConfig(
       .listServices()
       .filter(({ slug }) => slug !== 'handyman' && isTradePublished(city.slug, slug))
       .sort((a, b) => place(a.slug) - place(b.slug))
-      .map(({ slug, label }) => ({ slug, label })),
+      .map(({ slug, label }) => ({ slug, label }))
+      .concat(
+        city.slug === 'nottingham' && ROLLOUT.TREE_PUBLISHED
+          ? [{ slug: TREE_PATH, label: 'Tree surgeon', href: `/${TREE_PATH}` }]
+          : [],
+      ),
   };
 }
 

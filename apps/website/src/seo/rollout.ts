@@ -22,10 +22,11 @@ export const ROLLOUT = {
   T3_INDEXABLE: false,
   /**
    * The tree surgeon pages (/tree-surgeon and a page for each town) are written either way. While this is
-   * false they are noindex,follow and stay out of the sitemap, llms.txt and the home page's links. Flip it
-   * only once a qualified, insured tree team is signed and tree enquiries have a way to be priced.
+   * false they are noindex,follow and stay out of the sitemap, llms.txt and the home page's links. On since
+   * the desk holds tree enquiries for Ben's hand price; the team and insurance claims stay empty in
+   * TREE_CLAIMS until their papers are in hand.
    */
-  TREE_PUBLISHED: false,
+  TREE_PUBLISHED: true,
 } as const;
 
 export const PUBLISHED_TRADES: Map<string, Set<string>> = new Map(

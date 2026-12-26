@@ -1,6 +1,7 @@
 /**
- * The tree surgeon pages (HAO-1716, part tree-pages): written at build time and hidden until the one switch in
- * seo/rollout.ts is on; they state no price, rate or AI, and none of the claims the business cannot yet back.
+ * The tree surgeon pages (HAO-1716, parts tree-pages and publish-tree-pages): written at build time, listed and
+ * indexable while the one switch in seo/rollout.ts is on; they state no price, rate or AI, and only claims that
+ * hold a recorded value.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { site, useSiteConfig } from './config';
@@ -32,7 +33,19 @@ const visibleText = (html: string): string =>
     .replace(/&#39;|&#x27;/g, "'")
     .replace(/\s+/g, ' ');
 
-it('writes the landing page and a page for each of the 16 towns, all noindex,follow while the switch is off', async () => {
+/** The hidden state the switch still gives when turned off. */
+const withSwitch = async <T>(on: boolean, run: () => Promise<T>): Promise<T> => {
+  const rollout = ROLLOUT as { TREE_PUBLISHED: boolean };
+  const was = rollout.TREE_PUBLISHED;
+  rollout.TREE_PUBLISHED = on;
+  try {
+    return await run();
+  } finally {
+    rollout.TREE_PUBLISHED = was;
+  }
+};
+
+it('writes the landing page and a page for each of the 16 towns', async () => {
   const files = await built();
   const pages = treePages(files);
 
@@ -40,22 +53,13 @@ it('writes the landing page and a page for each of the 16 towns, all noindex,fol
   expect(pages.map(([path]) => path).sort()).toEqual(
     [`${TREE_PATH}/index.html`, ...TREE_TOWNS.map((t) => `${TREE_PATH}/${t.slug}/index.html`)].sort(),
   );
-  for (const [path, html] of pages)
-    expect(html, path).toContain('<meta name="robots" content="noindex,follow">');
   expect(String(files.get(`${TREE_PATH}/index.html`))).toContain(
     '<title>Tree Surgeon and Tree Removal in Nottingham</title>',
   );
 });
 
-it('keeps the hidden pages out of the sitemap, llms.txt, llms-full.txt and the home page', async () => {
-  const files = await built();
-  for (const name of ['sitemap.xml', 'llms.txt', 'llms-full.txt', 'index.html'])
-    expect(String(files.get(name)), name).not.toContain(TREE_PATH);
-});
-
-it('lists the pages once the switch is on, and lets a town page that clears the guard be indexed', async () => {
-  const rollout = ROLLOUT as { TREE_PUBLISHED: boolean };
-  rollout.TREE_PUBLISHED = true;
+it('publishes the pages: listed in the sitemap and llms.txt, and indexable once the site is', async () => {
+  expect(ROLLOUT.TREE_PUBLISHED).toBe(true);
   useSiteConfig({ ...site(), indexable: true });
   try {
     const files = await built();
@@ -63,16 +67,37 @@ it('lists the pages once the switch is on, and lets a town page that clears the 
     expect(sitemap).toContain('https://handy.example.invalid/tree-surgeon</loc>');
     for (const town of TREE_TOWNS)
       expect(sitemap).toContain(`https://handy.example.invalid/tree-surgeon/${town.slug}</loc>`);
-    expect(String(files.get('llms.txt'))).toContain('/tree-surgeon');
-    expect(String(files.get('index.html'))).toContain('href="/tree-surgeon"');
+    for (const name of ['llms.txt', 'llms-full.txt']) {
+      const llms = String(files.get(name));
+      expect(llms, name).toContain('https://handy.example.invalid/tree-surgeon');
+    }
     for (const [path, html] of treePages(files))
       expect(html, path).toContain('<meta name="robots" content="index,follow">');
     expect(sitePagePaths()).toContain(`${TREE_PATH}/west-bridgford`);
     expect(audiencePages().map((p) => p.path)).toContain(TREE_PATH);
   } finally {
-    rollout.TREE_PUBLISHED = false;
     useSiteConfig(null);
   }
+});
+
+it('links the tree page from the home page services block and the Nottingham landing page service list', async () => {
+  const files = await built();
+  const home = String(files.get('index.html'));
+  expect(home).toMatch(/<h2>Services<\/h2>[\s\S]*<a href="\/tree-surgeon">Tree surgeon in Nottingham<\/a>/);
+  const nottingham = String(files.get('nottingham/index.html'));
+  expect(nottingham).toContain('href="/tree-surgeon"');
+  expect(nottingham.replace(/<!-- -->/g, '')).toContain('Tree surgeon in Nottingham');
+  expect(String(files.get('derby/index.html'))).not.toContain('/tree-surgeon');
+});
+
+it('stays hidden, out of the sitemap, llms.txt and every link, while the switch is off', async () => {
+  await withSwitch(false, async () => {
+    const files = await built();
+    for (const [path, html] of treePages(files))
+      expect(html, path).toContain('<meta name="robots" content="noindex,follow">');
+    for (const name of ['sitemap.xml', 'llms.txt', 'llms-full.txt', 'index.html', 'nottingham/index.html'])
+      expect(String(files.get(name)), name).not.toContain(TREE_PATH);
+  });
 });
 
 it('states no pound figure, rate, AI, or claim the business cannot back yet, on any tree page', async () => {
@@ -86,10 +111,30 @@ it('states no pound figure, rate, AI, or claim the business cannot back yet, on 
   }
 });
 
-it('leaves the team and insurance claims off every page while their tokens are empty', async () => {
-  expect(TREE_CLAIMS).toEqual({ team: '', insurance: '' });
-  for (const [path, html] of treePages(await built()))
-    expect(visibleText(html), path).not.toMatch(/qualified|accredited|insured|certificate/i);
+it('shows a team or insurance claim on every tree page exactly when it holds a recorded value', async () => {
+  const claims = TREE_CLAIMS as { team: string; insurance: string };
+  const saved = { ...claims };
+  try {
+    for (const [key, value] of Object.entries(claims) as [keyof typeof claims, string][]) {
+      expect(value, `${key} is typed text, never a placeholder`).not.toMatch(/\{\{|undefined|TODO|xxx/i);
+      expect(value, key).toBe(value.trim());
+    }
+    // With no papers in hand both stay empty and no page names a qualification or insurance.
+    expect(claims).toEqual({ team: '', insurance: '' });
+    for (const [path, html] of treePages(await built()))
+      expect(visibleText(html), path).not.toMatch(/qualified|accredited|insured|certificate/i);
+    // A recorded value shows on the town pages, which the test's own renderer draws from the same record.
+    claims.team = 'Chainsaw certificates held for felling';
+    const { landingBundle } = await import('./pages/city-landing');
+    const { renderTreeTown } = await import('./seo/tree-town');
+    const { css } = await landingBundle();
+    for (const town of TREE_TOWNS)
+      expect(visibleText(renderTreeTown(town.slug, css).html), town.slug).toContain(
+        'Chainsaw certificates held for felling',
+      );
+  } finally {
+    Object.assign(claims, saved);
+  }
 });
 
 it('gives each town page its council, how its records are checked, and enough content to clear the guard', async () => {
