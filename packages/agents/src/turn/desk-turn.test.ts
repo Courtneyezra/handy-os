@@ -2584,6 +2584,28 @@ describe('the lead agent on the desk', () => {
       expect(said).not.toMatch(/which days|landlord/i);
     });
 
+    /** Intent: K9, a repair the agent staged landlord wording for, corrected to the requester's own address, says nothing of a landlord or days. */
+    it('drops staged landlord wording once the corrected address is the requester’s own', async () => {
+      const { door } = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
+        'remove sycamore',
+        {
+          reply: 'Thanks for the photos. Your landlord will hear from us about the days you are in.',
+          over: {
+            enrich: (_file, c) => ({ ...c, tenantRepair: { priceSentToLandlord: false } }),
+            ports: () => ({
+              knowledge: () => [],
+              tenantsRepair: async () => false,
+              homeUnproven: async () => false,
+            }),
+          },
+        },
+      );
+      const said = door.gate.sent.map((m) => m.body).join('\n');
+      expect(said).toContain(TREE_WORK_LINE);
+      expect(said).not.toMatch(/landlord|which days|days you are in/i);
+    });
+
     it('prices a low hedge trim and work beside a tree as before', async () => {
       for (const [text, job] of [
         ['Please trim my front hedge, NG2 6AB', 'trim front hedge'],

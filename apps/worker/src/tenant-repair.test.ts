@@ -34,6 +34,7 @@ import {
   LANDLORD_PRICE_TEMPLATE,
   QUOTE_READY_TEMPLATE,
   QUOTE_WAIT_NO_HANDYMAN_LINE,
+  TREE_WORK_ACCREDITATION,
   partyActor,
   queueMaxAttempts,
   systemActor,
@@ -292,6 +293,18 @@ const jobOf = async (jobId: string) => {
   return job!;
 };
 
+/** A vetted handyman holding the tree accreditation, so a tree price has a team to be offered to. */
+const treeTeam = async () => {
+  const partyId = await addTestHandyman(t.db, business, {
+    skills: ['general_fixing'],
+    accreditations: [TREE_WORK_ACCREDITATION],
+    now: now(),
+  });
+  await withBusiness(t.db, business, (scope) =>
+    vetHandyman(scope, { partyId, approved: true, insuredUntil: '2028-01-01', by }, now()),
+  );
+};
+const QUOTE_LINK = /https:\/\/quotes\.example\.invalid\/q\//;
 const sentTo = (phone: string) =>
   providers.messaging.sent.filter((message) => message.to.endsWith(phone)).map((message) => message.body);
 
@@ -1259,8 +1272,72 @@ describe("a tenant's tree repair", () => {
       customerPartyId: repair.tenantPartyId,
       tenantPartyId: null,
     });
+    await treeTeam();
     await expect(handPrice(repair.jobId)).resolves.toMatchObject({ created: true });
     expect(await jobOf(repair.jobId)).toMatchObject({ customerPartyId: repair.tenantPartyId });
+    await watchUnsentQuotes(t.db, business, { now: now() });
+    await runUntil(new Date(Date.now() + 30 * 60_000));
+    expect(sentTo(repair.tenantPhone).filter((body) => QUOTE_LINK.test(body))).toHaveLength(1);
+  }, 120_000);
+
+  // Intent: K9 (HAO-1716), a tenancy that ends at the same home is no correction: the repair stays handed over, and the former tenant is sent no price link.
+  it('keeps a handed-over tree enquiry with its landlord when only the tenancy ends', async () => {
+    goTo(Date.parse('2027-06-08T10:00:00Z'));
+    const repair = await aReportedRepair('Can you take down the sycamore at the back?');
+    await withBusiness(t.db, business, async (scope) => {
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Olu Example',
+        phone: `+447700900${serial++}`,
+        kind: 'landlord',
+      });
+      await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '14 Fifth Road, Beeston, NG7 1AA',
+        tenants: [{ name: 'Maya Example', phone: repair.tenantPhone }],
+      });
+    });
+    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, repair.tenantPartyId));
+    const turnId = stored!.file.turns[0]!.id;
+    for (const [key, value] of [
+      ['location', 'NG7 1AA'],
+      ['service_address', JSON.stringify({ line1: '14 Fifth Road', town: 'Beeston', postcode: 'NG7 1AA' })],
+    ] as const) {
+      const fact = recordFact(stored!.file, {
+        key,
+        value,
+        source: { kind: 'thread', turnId },
+        by: 'scoping',
+      });
+      if (!fact.ok) throw new Error(fact.reason);
+    }
+    const held = holdItem(stored!.file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Can you take down the sycamore at the back?',
+      reason: 'tree_work_priced_by_hand: tree work',
+      missing: missingFor('tree_work_priced_by_hand'),
+    });
+    if (!held.ok) throw new Error(held.reason);
+    const ports = leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never);
+    expect(await ports.tenantsRepair!()).toBe(true);
+    const handed = await jobOf(repair.jobId);
+
+    await withBusiness(t.db, business, async (scope) => {
+      const [tenancy] = await liveTenanciesOf(scope, repair.tenantPartyId);
+      await endTenancy(scope, { tenancyId: tenancy!.tenancyId, by });
+    });
+    const again = leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never);
+    await again.tenantsRepair!();
+    expect(await jobOf(repair.jobId)).toMatchObject({
+      customerPartyId: handed.customerPartyId,
+      tenantPartyId: repair.tenantPartyId,
+    });
+    await treeTeam();
+    await handPrice(repair.jobId);
+    await watchUnsentQuotes(t.db, business, { now: now() });
+    await runUntil(new Date(Date.now() + 30 * 60_000));
+    expect(sentTo(repair.tenantPhone).filter((body) => QUOTE_LINK.test(body))).toEqual([]);
   }, 120_000);
 
   // Intent: K9 (HAO-1716), a tenant of two homes who gives only a postcode has not proven which home: the payer is not guessed, and the desk asks.

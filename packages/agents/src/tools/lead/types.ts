@@ -478,7 +478,8 @@ export interface LeadPorts {
   tenantsRepair?(): Promise<boolean>;
   /**
    * Whether the customer has several homes of their own on record and the job is at none of them: who
-   * pays for a tree repair there is not known until they say which home. Read after `tenantsRepair`.
+   * pays for a tree repair there is not known until they say which home. Read before `tenantsRepair`,
+   * which a held tree job then reads against the same placed home.
    */
   homeUnproven?(): Promise<boolean>;
   /**

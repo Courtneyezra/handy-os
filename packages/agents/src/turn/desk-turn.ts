@@ -1741,6 +1741,8 @@ async function leadTurn(
           ? { priceSentToLandlord: false }
           : undefined));
   if (whichHome) treeLine = false;
+  // A correction took the landlord off a repair the agent staged its words for: no landlord or days remain.
+  const selfPaidNow = treeHeld && !whichHome && !tenant && !!leadCase.tenantRepair;
   const daysKnown =
     hasTenantDays(leadCase.brief.notes) ||
     !!result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes));
@@ -1914,7 +1916,7 @@ async function leadTurn(
             : corrected;
     // Tree work is held for Ben's hand price: the desk's own line is the one thing said of the price,
     // after the reply with any promise of a time taken out of it (rule K9).
-    const text =
+    const composed =
       whichHome && !template
         ? [withoutPayerOrDays(withoutQuotePromise(stated)).trim(), TREE_WORK_WHICH_HOME_LINE]
             .filter(Boolean)
@@ -1927,6 +1929,7 @@ async function leadTurn(
               .filter(Boolean)
               .join('\n\n')
           : stated;
+    const text = selfPaidNow && !template ? withoutPayerOrDays(composed).trim() : composed;
     if (!template && !text) {
       // The draft's own item says what happened, and decides when Ben hears of it.
       if (unstarted)

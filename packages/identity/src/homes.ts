@@ -730,6 +730,21 @@ export async function returnRepairToRequester(
     .from(properties)
     .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, job.propertyId)));
   if (!home || !Object.keys(home.address as object).length) return false;
+  // Only a different confirmed home is a correction: a tenancy that has ended at the same home leaves
+  // the repair with its landlord, and delivery's own refusal for a former tenant stands.
+  const [handover] = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, job.id),
+        eq(events.type, 'job.handed_to_landlord'),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(1);
+  if (!handover || (handover.payload as { propertyId?: string }).propertyId === job.propertyId) return false;
   const [priced] = await scope.tx
     .select({ id: quoteVersions.id })
     .from(quoteVersions)

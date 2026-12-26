@@ -134,7 +134,6 @@ import {
 } from '@handy-os/scheduling';
 import {
   confirmPartyName,
-  handRepairToLandlord,
   homeUnproven as homeUnprovenOf,
   issueLandlordLink,
   knownLandlordOf,
@@ -561,6 +560,26 @@ export function leadAgentFor(
   /** How a landlord's papers are fetched and read. */
   papers: LandlordChatDeps = {},
 ): LeadDeskDeps {
+  // A held tree job drafts nothing, so its home and payer are placed here, once for the case as it
+  // stands: the payer reads of one reply share that projection, which also makes the landlord handover.
+  // The turn that proves the home saves it only after the reply, so it is placed before the one notice.
+  const placed = new WeakMap<object, { key: string; done: Promise<void> }>();
+  const placeTreeHome = (
+    file: Parameters<typeof projectEnquiry>[1]['file'],
+    jobId: string,
+  ): Promise<void> => {
+    if (!file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand')) return Promise.resolve();
+    const key = `${jobId}:${file.facts.length}:${file.turns.length}:${file.held.length}`;
+    const seen = placed.get(file);
+    if (seen?.key === key) return seen.done;
+    const done = withBusiness(db, context, async (scope) => {
+      await assertCurrent?.(scope);
+      await projectEnquiry(scope, { jobId, file, by: systemActor('lead') });
+    });
+    placed.set(file, { key, done });
+    done.catch(() => placed.delete(file));
+    return done;
+  };
   return {
     ...(links
       ? {
@@ -879,30 +898,18 @@ export function leadAgentFor(
                   : quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
               )
             : null,
-        tenantsRepair: async () =>
-          !!c.jobId &&
-          withBusiness(db, context, async (scope) => {
-            // A tree hold drafts nothing, so the handover to the landlord that the draft makes is made here:
-            // a turn that has just proven the address names the payer before its one notice goes.
-            if (file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand')) {
-              await assertCurrent?.(scope);
-              // The turn that proves the home saves it only after this reply: place it first, or a tenant
-              // with several tenancies would hear the owner's one notice before the payer is known.
-              await projectEnquiry(scope, { jobId: c.jobId!, file, by: systemActor('lead') });
-              await handRepairToLandlord(scope, { jobId: c.jobId!, by: systemActor('lead') });
-            }
-            return isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id));
-          }),
-        homeUnproven: async () =>
-          !!c.jobId &&
-          withBusiness(db, context, async (scope) => {
-            // Read against the home this turn names, which is saved only after the reply.
-            if (file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand')) {
-              await assertCurrent?.(scope);
-              await projectEnquiry(scope, { jobId: c.jobId!, file, by: systemActor('lead') });
-            }
-            return homeUnprovenOf(scope, c.jobId!);
-          }),
+        tenantsRepair: async () => {
+          if (!c.jobId) return false;
+          await placeTreeHome(file, c.jobId);
+          return withBusiness(db, context, async (scope) =>
+            isTenantsRepair(scope, c.jobId!, await partyOfCase(scope, file.id)),
+          );
+        },
+        homeUnproven: async () => {
+          if (!c.jobId) return false;
+          await placeTreeHome(file, c.jobId);
+          return withBusiness(db, context, async (scope) => homeUnprovenOf(scope, c.jobId!));
+        },
         // The approved quote that has not gone, sent now as the turn's reply through the one
         // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
         ...(quoteDelivery
