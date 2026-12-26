@@ -308,12 +308,12 @@ const QUOTE_LINK = /https:\/\/quotes\.example\.invalid\/q\//;
 const sentTo = (phone: string) =>
   providers.messaging.sent.filter((message) => message.to.endsWith(phone)).map((message) => message.body);
 
-let serial = 800;
+let serial = 100;
 /** A landlord's home with one tenant, who has written in about the back door. */
 async function aReportedRepair(words = "The back door won't close. It catches at the top.") {
   const n = serial++;
   const landlordPhone = `+447700900${n}`;
-  const tenantPhone = `+447700900${n + 100}`;
+  const tenantPhone = `+447700900${n + 300}`;
   const address = `${n} Test Road, Beeston, NG9 2AB`;
   const home = await withBusiness(t.db, business, async (scope) => {
     const landlord = await addLandlord(scope, {
@@ -1282,15 +1282,16 @@ describe("a tenant's tree repair", () => {
 
   // Intent: K9 (HAO-1716), a tenancy that ends at the same home is no correction: the repair stays handed over, and the former tenant is sent no price link.
   it.each([
-    ['Road', false, true, false],
-    ['Rd', false, true, false],
-    ['Rd', true, true, false],
-    ['Rd', true, false, false],
-    ['Road', true, false, true],
+    ['Road', false, true, false, false],
+    ['Rd', false, true, false, false],
+    ['Rd', true, true, false, false],
+    ['Rd', true, false, false, false],
+    ['Road', true, false, true, false],
+    ['Road', false, true, false, true],
   ] as const)(
-    "tree enquiry typed %s, another landlord's matching home %s, first tenancy ended %s, tenant names the second home %s: only a correction moves the repair",
-    async (street, rival, ends, corrects) => {
-      const house = 40 + (corrects ? 4 : rival ? (ends ? 2 : 3) : street === 'Rd' ? 1 : 0);
+    "tree enquiry typed %s, another landlord's matching home %s, first tenancy ended %s, tenant names the second home %s, restates the same door another way %s: only a correction moves the repair",
+    async (street, rival, ends, corrects, restates) => {
+      const house = 40 + (restates ? 5 : corrects ? 4 : rival ? (ends ? 2 : 3) : street === 'Rd' ? 1 : 0);
       goTo(Date.parse('2027-06-08T10:00:00Z'));
       const repair = await aReportedRepair('Can you take down the sycamore at the back?');
       await withBusiness(t.db, business, async (scope) => {
@@ -1356,6 +1357,15 @@ describe("a tenant's tree repair", () => {
         const first = tenancies.find((tenancy) => tenancy.propertyId === handed.propertyId);
         if (ends) await endTenancy(scope, { tenancyId: first!.tenancyId, by });
       });
+      if (restates) {
+        const restated = recordFact(stored!.file, {
+          key: 'service_address',
+          value: JSON.stringify({ line1: `${house} Fifth Rd`, town: 'Beeston', postcode: 'NG7 1AA' }),
+          source: { kind: 'thread', turnId },
+          by: 'scoping',
+        });
+        if (!restated.ok) throw new Error(restated.reason);
+      }
       const again = leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never);
       await again.tenantsRepair!();
       if (corrects) {
