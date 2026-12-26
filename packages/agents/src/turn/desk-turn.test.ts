@@ -2613,6 +2613,28 @@ describe('the lead agent on the desk', () => {
       expect(said).not.toMatch(/landlord|which days|days you are in/i);
     });
 
+    /** Intent: K9, ordinary access scoping stays: a later self-paid reply keeps the access sentence and drops only the stale landlord and days wording. */
+    it('keeps an access sentence while dropping stale landlord wording on a self-paid reply', async () => {
+      const { door } = await run(
+        'Can you take down the large sycamore tree at the back? NG2 6AB',
+        'remove sycamore',
+        {
+          reply:
+            'The side gate is available for access. Your landlord will hear from us about the days you are in.',
+          over: {
+            ports: () => ({
+              knowledge: () => [],
+              tenantsRepair: async () => false,
+              homeUnproven: async () => false,
+            }),
+          },
+        },
+      );
+      const said = door.gate.sent.map((m) => m.body).join('\n');
+      expect(said).toContain('The side gate is available for access.');
+      expect(said).not.toMatch(/landlord|days you are in/i);
+    });
+
     it('prices a low hedge trim and work beside a tree as before', async () => {
       for (const [text, job] of [
         ['Please trim my front hedge, NG2 6AB', 'trim front hedge'],

@@ -1281,17 +1281,21 @@ describe("a tenant's tree repair", () => {
   }, 120_000);
 
   // Intent: K9 (HAO-1716), a tenancy that ends at the same home is no correction: the repair stays handed over, and the former tenant is sent no price link.
-  it.each(['Road', 'Rd'])(
-    'keeps a handed-over tree enquiry spelled %s with its landlord when only the tenancy ends',
-    async (street) => {
-      const house = 40 + ['Road', 'Rd'].indexOf(street);
+  it.each([
+    ['Road', false],
+    ['Rd', false],
+    ['Rd', true],
+  ] as const)(
+    "keeps a handed-over tree enquiry spelled %s with its landlord when only the tenancy ends (another landlord's matching home: %s)",
+    async (street, rival) => {
+      const house = 40 + (rival ? 2 : street === 'Rd' ? 1 : 0);
       goTo(Date.parse('2027-06-08T10:00:00Z'));
       const repair = await aReportedRepair('Can you take down the sycamore at the back?');
       await withBusiness(t.db, business, async (scope) => {
         const landlord = await addLandlord(scope, {
           ...writing,
           name: 'Olu Example',
-          phone: `+447700900${serial++}`,
+          phone: `+447700900${500 + house}`,
           kind: 'landlord',
         });
         await addHome(scope, {
@@ -1332,12 +1336,28 @@ describe("a tenant's tree repair", () => {
       const handed = await jobOf(repair.jobId);
 
       await withBusiness(t.db, business, async (scope) => {
-        const [tenancy] = await liveTenanciesOf(scope, repair.tenantPartyId);
-        await endTenancy(scope, { tenancyId: tenancy!.tenancyId, by });
+        if (rival) {
+          const other = await addLandlord(scope, {
+            ...writing,
+            name: 'Pat Example',
+            phone: `+447700900${600 + house}`,
+            kind: 'landlord',
+          });
+          await addHome(scope, {
+            ...writing,
+            landlordId: other.landlordId,
+            address: `${house} Fifth Rd, Beeston, NG7 1AA`,
+            tenants: [{ name: 'Maya Example', phone: repair.tenantPhone }],
+          });
+        }
+        const tenancies = await liveTenanciesOf(scope, repair.tenantPartyId);
+        const first = tenancies.find((tenancy) => tenancy.propertyId === handed.propertyId);
+        await endTenancy(scope, { tenancyId: first!.tenancyId, by });
       });
       const again = leadAgentFor(t.db, business, now).ports(stored!.file, { jobId: repair.jobId } as never);
       await again.tenantsRepair!();
       expect(await jobOf(repair.jobId)).toMatchObject({
+        propertyId: handed.propertyId,
         customerPartyId: handed.customerPartyId,
         tenantPartyId: repair.tenantPartyId,
       });

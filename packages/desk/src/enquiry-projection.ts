@@ -98,6 +98,15 @@ export async function lastEventOn(
   return last?.id ?? 'none';
 }
 
+const sameSpot = (
+  previous: { postcode: string | null; address: unknown },
+  postcode: string,
+  address: Record<string, string>,
+): boolean =>
+  previous.postcode === postcode &&
+  Object.keys(previous.address as object).length > 0 &&
+  sameDoor(previous.address as Record<string, string>, address);
+
 /**
  * The job's service property for a postcode and the address given with it (empty when only the
  * postcode is known): the one place a service property is created or completed, with its events.
@@ -152,17 +161,13 @@ export async function placeServiceProperty(
       ? exact
       : rented.filter((tenancy) => sameDoor(tenancy.address as Record<string, string>, address));
     const homes = new Set(alike.map((tenancy) => tenancy.propertyId));
-    if (homes.size === 1) address = alike[0]!.address as Record<string, string>;
-    else if (homes.size > 1 && input.holdAmbiguousHome) address = {};
-    // The door this enquiry already sits at, written with an abbreviation: unchanged evidence keeps the
-    // earlier resolution, so a tenancy that has since ended does not make the same door a new property.
-    else if (
-      homes.size === 0 &&
-      previous?.postcode === postcode &&
-      Object.keys(previous.address as object).length &&
-      sameDoor(previous.address as Record<string, string>, address)
-    )
+    if (previous && !homes.has(previous.id) && sameSpot(previous, postcode, address))
+      // The door this enquiry already sits at, written with an abbreviation: unchanged evidence keeps the
+      // earlier proven home, so neither an ended tenancy nor another landlord's matching "Rd" record
+      // moves the repair. A home the customer still rents is judged by the rentals above.
       address = previous.address as Record<string, string>;
+    else if (homes.size === 1) address = alike[0]!.address as Record<string, string>;
+    else if (homes.size > 1 && input.holdAmbiguousHome) address = {};
   }
   const dedupeKey = Object.keys(address).length
     ? serviceDedupeKey(postcode, address)
