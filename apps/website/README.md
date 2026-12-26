@@ -26,16 +26,19 @@ code to scan on a computer, a texted link instead, and carries on into the app o
 ## The tree surgeon pages
 
 `/tree-surgeon` and a page for each of 16 towns (`/tree-surgeon/west-bridgford` and the rest, `TREE_TOWNS` in
-`src/content/tree-work.ts`) are written at every build, hidden: `noindex,follow`, out of the sitemap, `llms.txt`
-and the home page's links. `ROLLOUT.TREE_PUBLISHED` in `src/seo/rollout.ts` is the one switch that lists and
-indexes them; flip it only once a qualified, insured tree team is signed and tree enquiries can be priced.
+`src/content/tree-work.ts`) are written at every build. `ROLLOUT.TREE_PUBLISHED` in `src/seo/rollout.ts` is the one switch, now on: it
+controls discovery: the sitemap lists all 17 URLs, `llms.txt` and `llms-full.txt` list the landing page only,
+and the landing page is linked from the home page's services block and the Nottingham landing page's service list.
+Off, they are `noindex,follow` and unlisted, though still reachable by address. Whether a page is indexed also
+depends on the site being indexable and, for a town page, on its thin-content guard. While on, the shared
+insurance, guarantee and vetting lines in the crawler exports are labelled handyman service information; the tree pages state nothing about tree cover.
 
 The landing page is drawn from the same parts and build as `/landlords` with its own sections
 (`src/landing/tree-sections.tsx`) and script, and its words are in `src/content/tree-work.ts`. The town pages are
 drawn by the SEO renderer (`src/seo/tree-town.ts`) in the landing page's stylesheet, and each names the council
 that keeps its protected-tree records and whether those are checked on its map or by asking. No tree page types
-a price, a rate or the guarantee. `TREE_CLAIMS` holds the team and insurance claims, empty until the publish step
-has the papers behind them; an empty claim is left off every page.
+a price, a rate or the guarantee. `TREE_CLAIMS` holds the team and insurance claims, empty until their papers
+(certificates, cover schedule, waste carrier registration) are in hand; an empty claim is left off every page.
 
 The form and every WhatsApp link mark the enquiry as tree work by starting its message with `Tree work: `
 (`TREE_ENQUIRY_PREFIX`), which is what the desk can read; the visit counter groups the page under `tree-surgeon`.

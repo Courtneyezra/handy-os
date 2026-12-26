@@ -111,16 +111,18 @@ const sitemapPaths = (): string[] =>
   [...written('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]!).pathname);
 
 describe('the pages', () => {
-  it('lists the 30 pages of the old sitemap, on the website address', () => {
+  it('lists the 30 pages of the old sitemap and the 17 tree pages, on the website address', () => {
     const paths = sitemapPaths();
-    expect(paths).toHaveLength(30);
+    expect(paths.filter((p) => !p.startsWith('/tree-surgeon'))).toHaveLength(30);
+    expect(paths.filter((p) => p.startsWith('/tree-surgeon'))).toHaveLength(17);
     expect(written('sitemap.xml')).toContain(`https://${CONFIG.host}/nottingham/handyman`);
     expect(written('sitemap.xml').replace('http://www.sitemaps.org', '')).not.toContain('www.');
   });
 
   it('answers every sitemap path with 200, its own title and its own canonical address', async () => {
     const titles = new Set<string>();
-    for (const path of sitemapPaths()) {
+    const paths = sitemapPaths();
+    for (const path of paths) {
       const reply = await site(path);
       expect(reply.status, path).toBe(200);
       const title = /<title>([^<]+)<\/title>/.exec(reply.body)?.[1];
@@ -132,7 +134,7 @@ describe('the pages', () => {
       expect(reply.body, path).toContain('application/ld+json');
       expect(reply.body, path).not.toContain('noindex');
     }
-    expect(titles.size).toBe(30);
+    expect(titles.size).toBe(paths.length);
   });
 
   it('writes suburb pages as noindex,follow and keeps them out of the sitemap', async () => {
