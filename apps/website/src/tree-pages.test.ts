@@ -139,7 +139,7 @@ it('makes no team, insurance or booking claim in any built tree output while the
   for (const name of ['llms.txt', 'llms-full.txt']) {
     const text = String(files.get(name));
     for (const label of ['Insurance', 'Guarantee', 'Team'])
-      expect(text, name).toMatch(new RegExp(`- ${label}: .*not tree work`));
+      expect(text, name).toMatch(new RegExp(`- ${label}: .*handyman service information`));
   }
   const nottingham = sectionAround(String(files.get('nottingham/index.html')), 'trade services across');
   expect(nottingham).not.toContain('One trusted local team for the lot');

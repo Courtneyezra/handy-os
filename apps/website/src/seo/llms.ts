@@ -29,9 +29,8 @@ function cityHubLine(city: SeoCity): string {
   return `Local handyman in ${city.name}${near}: trusted, vetted handymen for repairs, painting, gutters and home improvements. ${SEO_BRAND.insured}. Free fixed quote.`;
 }
 
-/** The insurance, guarantee and vetting facts describe handyman and trades work; the tree pages claim none of them. */
-const TREE_EXCLUDED = (): string =>
-  ROLLOUT.TREE_PUBLISHED ? ' (handyman and trades work, not tree work)' : '';
+/** The insurance, guarantee and vetting facts describe the handyman service; the tree pages claim none of them and say nothing of tree cover. */
+const TREE_EXCLUDED = (): string => (ROLLOUT.TREE_PUBLISHED ? ' (handyman service information)' : '');
 
 function factLines(): string[] {
   const cities = BRAND_CITIES.map((c) => `${c.name} (${c.county}, ${c.postcodeArea} postcodes)`).join('; ');

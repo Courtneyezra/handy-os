@@ -31,7 +31,7 @@ controls discovery: the sitemap lists all 17 URLs, `llms.txt` and `llms-full.txt
 and the landing page is linked from the home page's services block and the Nottingham landing page's service list.
 Off, they are `noindex,follow` and unlisted, though still reachable by address. Whether a page is indexed also
 depends on the site being indexable and, for a town page, on its thin-content guard. While on, the shared
-insurance, guarantee and vetting lines in the crawler exports say they cover handyman and trades work, not tree work.
+insurance, guarantee and vetting lines in the crawler exports are labelled handyman service information; the tree pages state nothing about tree cover.
 
 The landing page is drawn from the same parts and build as `/landlords` with its own sections
 (`src/landing/tree-sections.tsx`) and script, and its words are in `src/content/tree-work.ts`. The town pages are
