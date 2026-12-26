@@ -56,8 +56,11 @@ export function wordsFor(draft: Pick<QuoteDraft, 'jobs' | 'words'>): ManualQuote
 /** Handy's job laid under what Ben has changed on the one he typed since he added it. */
 function mergedJob(mine: ManualQuoteJob, typed: ManualQuoteJob, handys: ManualQuoteJob): ManualQuoteJob {
   const merged: Record<string, unknown> = { ...handys, lineKey: mine.lineKey };
+  // A skill Ben ticked belongs to the kind of work he ticked it under, which Handy's answer may have changed.
+  if (JSON.stringify(mine.subcategories) !== JSON.stringify(typed.subcategories))
+    merged.category = mine.category;
   // The time on extras and the count belong to Handy's kind of work, not to one Ben has chosen.
-  if (mine.category !== typed.category) {
+  if (mine.category !== typed.category || merged.category !== handys.category) {
     delete merged.extraMinutes;
     delete merged.unitCount;
   }

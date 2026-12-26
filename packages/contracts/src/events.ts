@@ -702,6 +702,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
   },
+  /** An unpriced repair handed to a landlord was corrected to a home that is not a rental: its requester pays again. */
+  'job.returned_to_requester': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ requesterPartyId: id, formerPayerPartyId: id, propertyId: id }),
+  },
   /** A landlord's own job at a let home was booked, so its tenant is now the one visited. */
   'job.tenant_noted': {
     subject: 'jobs',
@@ -727,6 +733,11 @@ export const EVENT_REGISTRY = {
   'job.tenant_days_recorded': { subject: 'jobs', version: 1, payload: none },
   /** The landlord paid and left the day to the tenant: their link is made and the named day stands until they pick. */
   'job.tenant_picks_opened': { subject: 'jobs', version: 1, payload: none },
+  /**
+   * The landlord left the day to the tenant on this checkout, but no handyman held a day yet: the link
+   * opens once one does, and only if this checkout is the one that was paid.
+   */
+  'job.tenant_picks_chosen': { subject: 'jobs', version: 1, payload: z.strictObject({ checkoutId: id }) },
   /**
    * The job moved to a stage the state machine allows (`transition` in @handy-os/domain, the write in
    * @handy-os/desk). `evidence` names the row or event that justified the move, ids only. Version 2
@@ -2217,6 +2228,8 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ quoteId: id, versionNo }),
   },
   /** A price already promised is honoured though it is under the contribution floor. Once a version. */
+  /** Ben's "Save without resending": the version's price stands under the link the customer already holds, and no send follows. */
+  'quote.version_saved_under_link': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },
   'quote.below_floor_honoured': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },
   /** The customer's price page had no day to offer, and later had one again. */
   'quote.no_dates_found': { subject: 'quote_versions', version: 1, payload: z.strictObject({}) },

@@ -131,7 +131,7 @@ export async function sendManualQuote(
   const made = await startManualQuote(db, context, {
     ...input,
     ...(input.save
-      ? { linkDelayMs: null }
+      ? { linkDelayMs: null, savedUnderLink: true }
       : input.delivery
         ? { linkDelayMs: QUOTE_LINK_RETRY_DELAY_MS }
         : {}),

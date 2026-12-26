@@ -121,6 +121,30 @@ describe('the handyman Feed', () => {
     expect(screen.queryByRole('slider')).toBeNull();
   });
 
+  // Intent: HAO-1716, paid tree work is placed by Ben; the team sees it as read-only, with no photos and nothing to claim.
+  it('shows paid tree work waiting for Ben as a read-only note, not as being up to date', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...feedOf(
+          post(1, {
+            title: 'Fell an oak',
+            district: 'NG2',
+            media: [],
+            picks: feedPicks({ state: 'claimable', action: 'none', day: null, slot: null }),
+          }),
+        ),
+      },
+      at: '/feed',
+    });
+    const note = await screen.findByRole('region', { name: 'Fell an oak, waiting to be placed' });
+    expect(note).toHaveTextContent('Ben places this job with the tree team.');
+    expect(note).toHaveTextContent('NG2');
+    expect(within(note).queryByRole('button')).toBeNull();
+    expect(note.querySelector('img, video')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Waiting for jobs' })).toBeNull();
+  });
+
   it('is not a screen for the desk', async () => {
     renderApp({ answers: { ...answer('me', meAs('operator')) }, at: '/feed' });
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();

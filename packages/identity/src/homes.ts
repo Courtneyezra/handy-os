@@ -710,6 +710,108 @@ export async function handRepairToLandlord(
   return true;
 }
 
+/**
+ * An unpriced repair handed to a landlord whose home was then corrected to a full address the tenant
+ * does not rent is their own work: the requester is its customer again (rule K9). A priced or paid
+ * job keeps its payer; one whose home is unnamed is `homeUnproven`'s.
+ */
+export async function returnRepairToRequester(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor },
+): Promise<boolean> {
+  const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+  const [job] = await scope.tx.select().from(jobs).where(mine).for('no key update');
+  if (!job || job.closedAt || !job.tenantPartyId || !job.propertyId || !UNPAID_STAGES.includes(job.stage))
+    return false;
+  if ((await liveTenanciesOf(scope, job.tenantPartyId)).some((t) => t.propertyId === job.propertyId))
+    return false;
+  const [home] = await scope.tx
+    .select({ address: properties.address })
+    .from(properties)
+    .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, job.propertyId)));
+  if (!home || !Object.keys(home.address as object).length) return false;
+  // Only a different confirmed home is a correction: a tenancy that has ended at the same home leaves
+  // the repair with its landlord, and delivery's own refusal for a former tenant stands.
+  const [handover] = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, job.id),
+        eq(events.type, 'job.handed_to_landlord'),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(1);
+  if (!handover || (handover.payload as { propertyId?: string }).propertyId === job.propertyId) return false;
+  const [priced] = await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quotes.jobId, job.id),
+        isNotNull(quoteVersions.approvedAt),
+      ),
+    )
+    .limit(1);
+  if (priced) return false;
+  await scope.tx.update(jobs).set({ customerPartyId: job.tenantPartyId, tenantPartyId: null }).where(mine);
+  await appendEvent(scope, {
+    type: 'job.returned_to_requester',
+    actor: input.by,
+    subjectId: job.id,
+    payload: {
+      requesterPartyId: job.tenantPartyId,
+      formerPayerPartyId: job.customerPartyId,
+      propertyId: job.propertyId,
+    },
+    // A repair can be handed over and corrected back more than once, so each return is its own event.
+    idempotencyKey: `job.returned_to_requester:${job.id}:${job.propertyId}:${job.customerPartyId}:${new Date().toISOString()}`,
+    jobId: job.id,
+  });
+  return true;
+}
+
+/**
+ * Whether the job's payer cannot yet be told: its customer rents more than one home and the job sits at
+ * none of them, on an address that is only a postcode so far. A full address elsewhere is proven (the
+ * customer commissioning work of their own), and a handed-over repair has its payer.
+ */
+export async function homeUnproven(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job || job.closedAt) return false;
+  // A handed-over repair is the tenant's home still: a correction to an unnamed one asks again.
+  const rented = await liveTenanciesOf(scope, contactOfJob(job));
+  if (rented.length < 2 || rented.some((tenancy) => tenancy.propertyId === job.propertyId)) return false;
+  const [home] = job.propertyId
+    ? await scope.tx
+        .select({ address: properties.address })
+        .from(properties)
+        .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, job.propertyId)))
+    : [];
+  return !home || !Object.keys(home.address as object).length;
+}
+
+/** `homeUnproven` for a job marked as tree work: a price waits until they have named the home. */
+export async function treeHomeUnproven(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ scope: jobs.scope })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return (
+    (job?.scope as Record<string, unknown> | undefined)?.['treeWork'] === true && homeUnproven(scope, jobId)
+  );
+}
+
 export interface HomeRepair {
   jobId: string;
   propertyId: string;

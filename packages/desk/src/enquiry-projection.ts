@@ -1,12 +1,21 @@
 /** Confirmed enquiry facts become the job's service property and work, before pricing queues offers. */
 import { ENDED_JOB_STAGES } from '@handy-os/comms';
-import { PostalAddress, type Actor } from '@handy-os/contracts';
+import { PostalAddress, TREE_WORK_SCOPE_KEY, type Actor } from '@handy-os/contracts';
 import { contactOfJob, appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { canonicalHash, liveTenanciesOf, lockProperties, serviceDedupeKey } from '@handy-os/identity';
+import {
+  canonicalHash,
+  handRepairToLandlord,
+  returnRepairToRequester,
+  liveTenanciesOf,
+  lockProperties,
+  serviceDedupeKey,
+} from '@handy-os/identity';
 import { and, desc, eq } from 'drizzle-orm';
 import { UNTITLED_ENQUIRY } from './database-store';
 import { formContextProven, isReady, type CaseFile } from './case-file';
+import { heldKindOf } from './hold-reasons';
 import { fullPostcodeIn } from './lexicon';
+import { intakePostcodePoint } from './postcode-locations';
 
 export interface EnquiryLocation {
   latitude: number;
@@ -28,16 +37,39 @@ export interface EnquiryWork {
   assumptions?: readonly string[];
   notIncluded?: readonly string[];
 }
+const STREET_WORDS: Readonly<Record<string, string>> = {
+  rd: 'road',
+  st: 'street',
+  ave: 'avenue',
+  av: 'avenue',
+  ln: 'lane',
+  dr: 'drive',
+  ct: 'court',
+  cl: 'close',
+  pl: 'place',
+  gdns: 'gardens',
+  cres: 'crescent',
+  sq: 'square',
+  ter: 'terrace',
+  pk: 'park',
+  gr: 'grove',
+};
+
 /**
- * Whether two writings of an address in one postcode name one door, by their numbers: a tenant who
- * types "Rd" for the "Road" their landlord typed still means their own home.
+ * Whether two writings of an address in one postcode name one door: the same number, unit and street,
+ * where only a common abbreviation ("Rd" for "Road") may differ. A tenant who types "Rd" for the "Road"
+ * their landlord typed still means their own home; "Flat 2, Cedar Court" is not "Flat 2, Rowan Court".
  */
 function sameDoor(a: Record<string, string>, b: Record<string, string>): boolean {
-  const numbers = (address: Record<string, string>) =>
-    (`${address.line1 ?? ''} ${address.line2 ?? ''}`.toLowerCase().match(/\d+[a-z]?\b/g) ?? [])
-      .sort()
+  const lines = (address: Record<string, string>) =>
+    `${address.line1 ?? ''} ${address.line2 ?? ''}`
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => STREET_WORDS[word] ?? word)
       .join(' ');
-  return numbers(a) !== '' && numbers(a) === numbers(b);
+  return lines(a) !== '' && lines(a) === lines(b);
 }
 
 /**
@@ -66,6 +98,9 @@ export async function lastEventOn(
   return last?.id ?? 'none';
 }
 
+/** The key of the address a tree enquiry was last placed from, kept on the job's scope. */
+const TREE_TYPED_ADDRESS_KEY = 'treeTypedAddress';
+
 /**
  * The job's service property for a postcode and the address given with it (empty when only the
  * postcode is known): the one place a service property is created or completed, with its events.
@@ -80,6 +115,10 @@ export async function placeServiceProperty(
     location: EnquiryLocation | null;
     by: Actor;
     retry: readonly unknown[];
+    /** Tree intake only: an address that two of the customer's rentals could be leaves the home unnamed so the payer is asked for. A checkout saving a full address keeps what was given. */
+    holdAmbiguousHome?: boolean;
+    /** Tree intake only: the address typed is the one the home was last placed from. */
+    unchangedAddress?: boolean;
   },
 ): Promise<string> {
   const { postcode } = input;
@@ -99,13 +138,47 @@ export async function placeServiceProperty(
     : [];
   // Full addresses share a property. A postcode alone is provisional for this enquiry, never
   // permission to attach somebody else's door. A different door cannot rewrite an earlier visit.
-  if (
-    previous?.postcode === postcode &&
-    (!Object.keys(address).length ||
-      (sameDoor(previous.address as Record<string, string>, address) &&
-        (await liveTenanciesOf(scope, contactOfJob(input.job))).some((t) => t.propertyId === previous.id)))
-  )
+  if (previous?.postcode === postcode && !Object.keys(address).length) {
     address = previous.address as Record<string, string>;
+  } else if (
+    input.unchangedAddress &&
+    previous?.postcode === postcode &&
+    Object.keys(previous.address as object).length
+  ) {
+    // The same address text as when the home was last placed: the customer proved nothing new, so a
+    // tenancy that has since ended, or another landlord's matching record, does not move the repair.
+    address = previous.address as Record<string, string>;
+  } else if (Object.keys(address).length) {
+    // The customer's own rental, whatever its spelling: "9 Other Rd" is the "9 Other Road" they rent,
+    // among however many rentals they have, not a second home to quote at.
+    const rented = (await liveTenanciesOf(scope, contactOfJob(input.job))).filter(
+      (tenancy) => tenancy.postcode === postcode,
+    );
+    // The service key is the one case-insensitive identity of an address; an abbreviation is accepted
+    // only when it names one rental. Two rentals it could mean leave the home unnamed, so the payer is
+    // asked for, never guessed.
+    const key = serviceDedupeKey(postcode, address);
+    const exact = rented.filter(
+      (tenancy) => serviceDedupeKey(postcode, tenancy.address as Record<string, string>) === key,
+    );
+    const alike = exact.length
+      ? exact
+      : rented.filter((tenancy) => sameDoor(tenancy.address as Record<string, string>, address));
+    const homes = new Set(alike.map((tenancy) => tenancy.propertyId));
+    // The door this enquiry already sits at, restated another way after the customer's tenancy there
+    // ended: with no exact rental named, a rival that merely abbreviates to it does not displace the
+    // proven home, and no rental matching keeps it from becoming a new property.
+    if (
+      !exact.length &&
+      previous?.postcode === postcode &&
+      !rented.some((tenancy) => tenancy.propertyId === previous.id) &&
+      Object.keys(previous.address as object).length &&
+      sameDoor(previous.address as Record<string, string>, address)
+    )
+      address = previous.address as Record<string, string>;
+    else if (homes.size === 1) address = alike[0]!.address as Record<string, string>;
+    else if (homes.size > 1 && input.holdAmbiguousHome) address = {};
+  }
   const dedupeKey = Object.keys(address).length
     ? serviceDedupeKey(postcode, address)
     : `enquiry:${input.job.id}:${canonicalHash(postcode)}`;
@@ -240,10 +313,28 @@ export async function projectEnquiry(
   // close a deadlock.
   const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('no key update');
   if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job.stage)) return;
+  const treeWork = input.file.held.some((item) => heldKindOf(item) === 'tree_work_priced_by_hand');
+  // The restriction is written with the hold itself: a tree brief has no job-type fact, so the case may
+  // never read as ready, and the marker must not wait for the property to be placed.
+  if (treeWork && (job.scope as Record<string, unknown> | null)?.[TREE_WORK_SCOPE_KEY] !== true) {
+    const marked = { ...(job.scope as Record<string, unknown> | null), [TREE_WORK_SCOPE_KEY]: true };
+    await scope.tx.update(schema.jobs).set({ scope: marked }).where(mine);
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: input.by,
+      subjectId: job.id,
+      payload: { scopeVersion: job.scopeVersion },
+      idempotencyKey: `job.enquiry_projected:${job.id}:tree-work:${await lastEventOn(scope, 'jobs', job.id)}`,
+      jobId: job.id,
+    });
+    job.scope = marked;
+  }
   const locationFact = input.file.facts.findLast((fact) => fact.key === 'location');
   const postcode =
     locationFact && formContextProven(input.file, locationFact) ? fullPostcodeIn(locationFact.value) : null;
-  if (!postcode || (!isReady(input.file) && !input.file.job.quoteRef)) return;
+  // A tree brief has no job-type fact and is never priced here, so it never reads as ready: the
+  // postcode she confirmed still has to reach the property before Ben places the team.
+  if (!postcode || (!treeWork && !isReady(input.file) && !input.file.job.quoteRef)) return;
 
   const addressFact = input.file.facts.findLast((fact) => fact.key === 'service_address');
   let address: Record<string, string> = {};
@@ -261,13 +352,20 @@ export async function projectEnquiry(
       /* A malformed address remains on the case file for Ben; it is never guessed. */
     }
   }
+  // What was typed, before any rental resolves it: the job remembers it, so a replay of the same words
+  // is told from a correction naming another home.
+  const typedKey = treeWork && Object.keys(address).length ? serviceDedupeKey(postcode, address) : null;
+  const unchangedAddress =
+    typedKey !== null && (job.scope as Record<string, unknown> | null)?.[TREE_TYPED_ADDRESS_KEY] === typedKey;
   const propertyId = await placeServiceProperty(scope, {
     job,
     postcode,
     address,
-    location: input.location ?? null,
+    location: input.location ?? (treeWork ? intakePostcodePoint(postcode) : null),
     by: input.by,
     retry: [input.file.id, input.file.facts.length, input.file.turns.length],
+    holdAmbiguousHome: treeWork,
+    unchangedAddress,
   });
   const [objective] = await scope.tx
     .select()
@@ -285,7 +383,7 @@ export async function projectEnquiry(
   const title = projected
     ? projected.title
     : objective!.title === UNTITLED_ENQUIRY
-      ? input.file.job.type!
+      ? (input.file.job.type ?? 'Tree work')
       : objective!.title;
   if (objective!.title !== title || objective!.propertyId !== propertyId) {
     await scope.tx
@@ -303,9 +401,13 @@ export async function projectEnquiry(
       jobId: job.id,
     });
   }
-  const projectedScope = projected
+  const marked = projected
     ? { ...(job.scope as Record<string, unknown>), summary: projected.summary, lines: projected.lines }
-    : job.scope;
+    : (job.scope as Record<string, unknown>);
+  // Ben's hand price on tree work books only to a handyman holding the tree accreditation (`jobNeeds`).
+  const projectedScope = treeWork
+    ? { ...marked, [TREE_WORK_SCOPE_KEY]: true, ...(typedKey ? { [TREE_TYPED_ADDRESS_KEY]: typedKey } : {}) }
+    : marked;
   if (job.propertyId !== propertyId || canonicalHash(job.scope) !== canonicalHash(projectedScope)) {
     await scope.tx.update(schema.jobs).set({ propertyId, scope: projectedScope }).where(mine);
     await appendEvent(scope, {
@@ -316,6 +418,12 @@ export async function projectEnquiry(
       idempotencyKey: `job.enquiry_projected:${job.id}:${canonicalHash([input.file.facts.length, input.file.turns.length, propertyId, projectedScope, await lastEventOn(scope, 'jobs', job.id)])}`,
       jobId: job.id,
     });
+  }
+  // The draft lane hands a tenant's repair to their landlord before pricing; a tree job has no draft, so
+  // the same proven-tenancy handover runs here, once the home is placed.
+  if (treeWork) {
+    await returnRepairToRequester(scope, { jobId: job.id, by: input.by });
+    await handRepairToLandlord(scope, { jobId: job.id, by: input.by });
   }
 }
 

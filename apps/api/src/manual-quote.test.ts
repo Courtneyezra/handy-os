@@ -20,6 +20,8 @@ import {
   QUOTE_READY_TEMPLATE,
   partyActor,
   systemActor,
+  TREE_WORK_ACCREDITATION,
+  TREE_WORK_SCOPE_KEY,
   type ManualQuoteJob,
   type ManualQuoteRequest,
 } from '@handy-os/contracts';
@@ -55,7 +57,9 @@ import {
   reportProgress,
   proposeExtraWork,
   pendingExtraWork,
+  matchJob,
 } from '@handy-os/orchestration';
+import { answerAbility } from '@handy-os/scheduling';
 import { addTestHandyman, addTestJob, milesNorth, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
   approveOrEditQuote,
@@ -453,6 +457,83 @@ it('keeps the skills a job was filed to through the desk, and drops them when Be
   // Moved to another category, a skill of the old one is dropped.
   await send([{ ...filed, category: 'carpentry', minutes: 150 }]);
   expect(await stored()).toEqual([['shelves', 'carpentry', []]]);
+});
+
+// Intent: a hand-priced tree pruning line Ben files under Hedges and shrubs reaches the accredited, vetted
+// specialist who answered only that skill; clearing the skill puts the whole kind of work back.
+it('makes a tree pruning line filed to hedges and shrubs eligible for the accredited specialist, and not once the skill is cleared', async () => {
+  const specialist = await addTestHandyman(t.db, seeded.first, {
+    skills: ['garden_maintenance'],
+    accreditations: [TREE_WORK_ACCREDITATION],
+    now: NOW,
+  });
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await vetHandyman(
+      scope,
+      { partyId: specialist, approved: true, insuredUntil: '2027-11-01', by: systemActor('test') },
+      NOW,
+    );
+    await answerAbility(
+      scope,
+      {
+        partyId: specialist,
+        subcategory: 'hedges_shrubs',
+        answer: 'yes',
+        by: 'desk',
+        actor: systemActor('test'),
+      },
+      NOW,
+    );
+  });
+  const jobId = await unbookedJob();
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ scope: { [TREE_WORK_SCOPE_KEY]: true } })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: systemActor('test'),
+      subjectId: jobId,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `test:tree-mark:${jobId}`,
+      jobId,
+    });
+    await scope.tx
+      .update(schema.properties)
+      .set({ latitude: TEST_CENTRE.latitude, longitude: TEST_CENTRE.longitude, locationSource: 'postcode' })
+      .where(
+        and(
+          eq(schema.properties.businessId, scope.businessId),
+          eq(schema.properties.id, seeded.first.propertyId),
+        ),
+      );
+    await appendEvent(scope, {
+      type: 'property.address_recorded',
+      actor: systemActor('test'),
+      subjectId: seeded.first.propertyId,
+      payload: {},
+      idempotencyKey: `test:tree-located:${jobId}`,
+    });
+  });
+  const api = app();
+  const send = async (jobs: ManualQuoteJob[]) => {
+    const priced = await previewOf(api, jobId, { jobs });
+    const response = await api.fetch(
+      request('deskManualQuoteSend', jobId, { jobs, previewKey: priced.previewKey }),
+    );
+    expect(response.status).toBe(200);
+  };
+  const eligible = () =>
+    withBusiness(t.db, seeded.first, async (scope) =>
+      (await matchJob(scope, { jobId }, NOW)).map((candidate) => candidate.contractorPartyId),
+    );
+  const pruning = work('pruning', 'Reduce the crown of the beech', 'garden_maintenance', 240);
+  await send([{ ...pruning, subcategories: ['hedges_shrubs'] }]);
+  expect(await eligible()).toContain(specialist);
+  // Cleared with an explicit empty list, the standing skill does not come back: the whole kind is needed.
+  await send([{ ...pruning, minutes: 300, subcategories: [] }]);
+  expect(await eligible()).not.toContain(specialist);
 });
 
 // Intent: an old two-trade line, re-filed to both its trades, keeps both through preview and send

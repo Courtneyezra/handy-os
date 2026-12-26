@@ -25,6 +25,7 @@ import {
   FLEXIBLE_DAY_NOTICE_HOURS,
   LANDLORD_BOOKED_PAID_WORDS,
   systemActor,
+  TREE_WORK_SCOPE_KEY,
   type PicksCustomerNoticeKind,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
@@ -55,6 +56,14 @@ export const BOOKED_WITH_A_HANDYMAN_WORDS = "You're booked and paid.";
 export const LANDLORD_BOOKED_WORDS = LANDLORD_BOOKED_PAID_WORDS;
 export const TENANT_APPROVED_WORDS =
   "Your landlord has approved the repair. We'll tell you who's coming as soon as one of our handymen takes the job.";
+
+/** Paid tree work no team holds yet: Ben places a qualified tree team, so no handyman "takes" it and no day is promised. */
+export const TREE_BOOKED_WORDS =
+  "You're booked and paid. Our qualified tree team will confirm who is coming and the day.";
+export const TREE_LANDLORD_BOOKED_WORDS =
+  "You're booked and paid. Our qualified tree team will confirm who is coming and the day with your tenant.";
+export const TREE_TENANT_APPROVED_WORDS =
+  'Your landlord has approved the repair. Our qualified tree team will confirm who is coming and the day.';
 
 /** How the customer's messages around the quote are signed. */
 export const CUSTOMER_SIGN_OFF = 'Handy Services';
@@ -90,12 +99,21 @@ async function noticeWords(
   input: { jobId: string; kind: PicksCustomerNoticeKind; subjectId: string },
 ): Promise<string> {
   if (await heldByAHandyman(scope, input.jobId)) return BOOKED_WITH_A_HANDYMAN_WORDS;
+  if (await isTreeWorkJob(scope, input.jobId)) return TREE_BOOKED_WORDS;
   if (input.kind !== 'booked_flexible') return PICKS_CUSTOMER_WORDS.booked_instant;
   const [claim] = await scope.tx
     .select({ through: schema.jobClaims.flexThrough })
     .from(schema.jobClaims)
     .where(and(eq(schema.jobClaims.businessId, scope.businessId), eq(schema.jobClaims.id, input.subjectId)));
   return claim?.through ? bookedFlexibleWords(claim.through) : BOOKED_WITH_A_HANDYMAN_WORDS;
+}
+
+async function isTreeWorkJob(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ scope: schema.jobs.scope })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  return (job?.scope as Record<string, unknown> | undefined)?.[TREE_WORK_SCOPE_KEY] === true;
 }
 
 /** Whether a handyman already holds the job. */
@@ -180,9 +198,14 @@ export async function sendPicksCustomerNotice(
     return result;
   };
   // With a handyman holding the job, the booking's own confirmation is the tenant's news.
-  if (prepared.tenant && prepared.body === PICKS_CUSTOMER_WORDS.booked_instant) {
-    await tell(prepared.tenant, TENANT_APPROVED_WORDS, `${key}:tenant`);
-    return tell(prepared, LANDLORD_BOOKED_WORDS, key);
+  const forTree = prepared.body === TREE_BOOKED_WORDS;
+  if (prepared.tenant && (forTree || prepared.body === PICKS_CUSTOMER_WORDS.booked_instant)) {
+    await tell(
+      prepared.tenant,
+      forTree ? TREE_TENANT_APPROVED_WORDS : TENANT_APPROVED_WORDS,
+      `${key}:tenant`,
+    );
+    return tell(prepared, forTree ? TREE_LANDLORD_BOOKED_WORDS : LANDLORD_BOOKED_WORDS, key);
   }
   return tell(prepared, prepared.body, key);
 }

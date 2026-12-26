@@ -14,7 +14,8 @@
  *                 (`picks.unclaimed`). A checkout that closes unpaid cancels its claim and frees
  *                 the day (`closeInstantCheckout`). A paid day no diary can hold is Ben's, as a job
  *                 paid with no date (`paid_without_date`), and nothing goes up to claim; while that
- *                 card is open she may pick another day herself (`./paid-day`).
+ *                 card is open she may pick another day herself (`./paid-day`). Tree work has
+ *                 no such card: it is Ben's placement card (`raiseNoDay`).
  *   TODAY         Handy's price also sells the parts of today an eligible handyman can still reach
  *                 and finish the work in (`picksToday`): only as Priority, at its price, with the
  *                 part of the day picked. Paying books it as any picked day is booked.
@@ -119,7 +120,7 @@ import {
 } from '@handy-os/scheduling';
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne } from 'drizzle-orm';
-import { assignLead, bookPaidDay, releaseLead, stillToSchedule } from './assignments';
+import { assignLead, bookPaidDay, isTreeJob, releaseLead, stillToSchedule } from './assignments';
 import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from './flexible';
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { clearProgress } from './job-progress';
@@ -224,6 +225,8 @@ export async function holdsOrMayTake(
   if (!job || job.closedAt || (await jobAwaitsReview(scope, jobId))) return false;
   const claim = await liveClaimOf(scope, jobId);
   if (claim?.status !== 'open' || (await barredUntil(scope, partyId, now))) return false;
+  // Nobody may take unplaced tree work: Ben places the team, so the customer's media stays unseen until then.
+  if (await isTreeJob(scope, jobId)) return false;
   return (await eligibleHandymen(scope, jobId, now)).some((handyman) => handyman.partyId === partyId);
 }
 
@@ -962,7 +965,17 @@ export async function rehomeClaimHold(
 async function undate(scope: BusinessScope, claim: ClaimRow, now: Date): Promise<void> {
   await setClaim(scope, claim, { status: 'cancelled', closedAt: now }, PICKS, now);
   await releaseClaimDay(scope, claim.jobId, 'slot_taken', PICKS, now);
-  await raisePaidWithoutDate(scope, { jobId: claim.jobId, by: PICKS, at: now });
+  await raiseNoDay(scope, claim.jobId, now);
+}
+
+/**
+ * A paid job with no day is Ben's. For tree work his card is the placement card, which books the qualified
+ * team on a day of theirs: the paid customer is never asked to pick a day nobody on the team may take.
+ */
+async function raiseNoDay(scope: BusinessScope, jobId: string, now: Date): Promise<void> {
+  if (await isTreeJob(scope, jobId))
+    await raiseUnassigned(scope, { jobId, reason: 'ben_owns', by: PICKS, at: now });
+  else await raisePaidWithoutDate(scope, { jobId, by: PICKS, at: now });
 }
 
 /**
@@ -1242,7 +1255,7 @@ export async function instantBookingPaid(
         now,
       );
     if (!lead) await releaseClaimDay(scope, input.jobId, 'slot_taken', PICKS, now);
-    await raisePaidWithoutDate(scope, { jobId: input.jobId, by: PICKS, at: now });
+    await raiseNoDay(scope, input.jobId, now);
   }
   return { claimId: claim.id, dated };
 }
@@ -1265,6 +1278,8 @@ async function openPaid(
 ): Promise<void> {
   const open = await setClaim(scope, claim, { status: 'open', openedAt: now, closedAt: null }, PICKS, now);
   await afterOpened(scope, open, now);
+  if (await isTreeJob(scope, claim.jobId))
+    await raiseUnassigned(scope, { jobId: claim.jobId, reason: 'ben_owns', by: PICKS, at: now });
   await enqueueJob(
     scope,
     {
@@ -1289,6 +1304,12 @@ async function openFlexible(scope: BusinessScope, claim: ClaimRow, now: Date): P
 export async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: Date): Promise<boolean> {
   const { jobId } = claim;
   const contractorPartyId = (await loadJobBooking(scope, jobId))!.contractorPartyId;
+  // Tree work is placed by Ben (HAO-1716): the paid job goes up for the vetted tree team and onto his
+  // queue, never to whoever's diary held the day.
+  if (await isTreeJob(scope, jobId)) {
+    await openPaid(scope, claim, 'booked_instant', now);
+    return true;
+  }
   if (await barredUntil(scope, contractorPartyId, now)) {
     await openPaid(scope, claim, 'booked_instant', now);
     return true;
@@ -1368,7 +1389,9 @@ export async function bookForLead(
 /** When a flexible job nobody has picked is booked to the handyman holding its place. */
 const flexDueAt = (day: string): Date => ukInstant(addDays(day, -FLEXIBLE_BOOK_HOLDER_DAYS), '09:00');
 
-async function queueFlexDue(scope: BusinessScope, claim: Pick<ClaimRow, 'id' | 'day'>, now: Date) {
+async function queueFlexDue(scope: BusinessScope, claim: Pick<ClaimRow, 'id' | 'day' | 'jobId'>, now: Date) {
+  // A tree job's held day is moved by a diary closure too, but no clock books it for the holder.
+  if (await isTreeJob(scope, claim.jobId)) return;
   await enqueueJob(
     scope,
     {
@@ -1383,6 +1406,8 @@ async function queueFlexDue(scope: BusinessScope, claim: Pick<ClaimRow, 'id' | '
 }
 
 async function afterOpened(scope: BusinessScope, claim: ClaimRow, now: Date) {
+  // Tree work is Ben's to place: nothing tells the team to take it, and no clock books it for a diary.
+  if (await isTreeJob(scope, claim.jobId)) return;
   // A paid job to claim always alerts every eligible handyman, whether first posted or reposted.
   await enqueueAlert(scope, { jobId: claim.jobId, kind: 'claimable', subjectId: claim.id }, now);
   // A flexible job has days to be picked in; Ben hears of it only if its place cannot be booked.
@@ -1417,6 +1442,8 @@ export async function bookUnpickedFlexible(
   const job = await lockJob(scope, found.jobId);
   const [claim] = await scope.tx.select().from(jobClaims).where(named);
   if (!job || job.closedAt || !claim?.flexThrough || claim.status !== 'open') return 'skipped';
+  // A clock queued before the job was tree work, or by a move, must not book a diary holder.
+  if (await isTreeJob(scope, claim.jobId)) return 'skipped';
   if (now < flexDueAt(claim.day) || (await leadOf(scope, claim.jobId))) return 'skipped';
   const held = await holdPaidDay(scope, claim, PICKS, now);
   if (!held) {
@@ -1451,6 +1478,8 @@ export async function claimJob(
   // Ben placed it by hand meanwhile: someone holds it.
   if (await leadOf(scope, input.jobId)) throw new PicksRefusal('taken');
   if (await barredUntil(scope, input.contractorPartyId, now)) throw new PicksRefusal('barred');
+  // Tree work is placed by Ben, never claimed from the Feed or by an accepted earlier time.
+  if (await isTreeJob(scope, input.jobId)) throw new PicksRefusal('not_eligible');
   const eligible = await eligibleHandymen(scope, input.jobId, now);
   if (!eligible.some((h) => h.partyId === input.contractorPartyId)) throw new PicksRefusal('not_eligible');
   const by = partyActor(input.contractorPartyId);
@@ -1746,6 +1775,8 @@ export async function feedPicksOf(
   const claim = await liveClaimOf(scope, jobId);
   const open = !job.closedAt && isOpenStage(job.stage) && !claim && !(await leadOf(scope, jobId));
   const claimable = claim?.status === 'open';
+  // A tree job's open claim is Ben's to place: the team sees it, with nothing to take or offer.
+  const treeJob = claimable && (await isTreeJob(scope, jobId));
   if (!open && !claimable && claim?.status !== 'claimed') return null;
 
   const guide = await guideRangeOf(scope, jobId);
@@ -1784,6 +1815,8 @@ export async function feedPicksOf(
     } else if (bar) {
       state = 'unavailable';
       why = 'barred';
+    } else if (treeJob) {
+      action = 'none';
     } else if (claim.flexThrough) {
       const terms = { ...claim, flexThrough: claim.flexThrough };
       const days = (await pickableDays(scope, terms, reader.partyId, now, true)).map(
@@ -1810,7 +1843,7 @@ export async function feedPicksOf(
 
   // An earlier time: for a flexible job they may take, or one booked to them for a later day.
   const gap =
-    claim && ((claimable && eligible && !bar) || yourClaim)
+    claim && ((claimable && !treeJob && eligible && !bar) || yourClaim)
       ? await gapViewFor(scope, claim, reader.partyId, now)
       : null;
 

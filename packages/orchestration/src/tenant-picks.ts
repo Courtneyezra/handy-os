@@ -26,6 +26,7 @@ import {
   type Database,
   type BusinessScope,
 } from '@handy-os/db';
+import { noteAccessTenant } from '@handy-os/identity';
 import { newQuoteLinkToken, publicSiteOriginOf } from '@handy-os/quoting';
 import {
   bookedVisit,
@@ -41,6 +42,8 @@ import {
   sendVisitWords,
   ukDateWords,
   weekdayOf,
+  addDays,
+  ukDay,
 } from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
 
@@ -116,6 +119,93 @@ export async function openTenantPicks(
     now,
   );
   return { token };
+}
+
+/**
+ * The landlord paid for the tenant to pick the day, and no handyman held a day to name yet (tree work
+ * waits for Ben to place the team). Safe to repeat.
+ */
+export async function recordTenantPicksChosen(
+  scope: BusinessScope,
+  input: { jobId: string; checkoutId: string; by: Actor },
+  now: Date,
+): Promise<void> {
+  if (await tenantPicksChosenOn(scope, input.checkoutId)) return;
+  await appendEvent(scope, {
+    type: 'job.tenant_picks_chosen',
+    actor: input.by,
+    subjectId: input.jobId,
+    payload: { checkoutId: input.checkoutId },
+    idempotencyKey: `job.tenant_picks_chosen:${input.checkoutId}`,
+    occurredAt: now,
+    jobId: input.jobId,
+  });
+}
+
+/**
+ * Open the tenant's link for a job whose landlord chose it at payment, once a handyman holds the day; the
+ * tenant at a let home is noted first, as a dated payment would have.
+ * Nothing where no choice was recorded. Safe to repeat: `openTenantPicks` makes the link once.
+ */
+export async function openChosenTenantPicks(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor },
+  now: Date,
+): Promise<{ token: string } | null> {
+  // A payment that lost its held day skipped noting the tenant at a home the landlord lets: do it now the team holds one.
+  await noteAccessTenant(scope, { jobId: input.jobId, by: input.by, at: now });
+  return (await tenantPicksChosenOnPaid(scope, input.jobId)) ? openTenantPicks(scope, input, now) : null;
+}
+
+/** Whether a checkout of the job that was paid carries the landlord's choice: one failed or replaced leaves nothing to open. */
+async function tenantPicksChosenOnPaid(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const paidIds = await scope.tx
+    .select({ id: schema.checkouts.id })
+    .from(schema.checkouts)
+    .where(
+      and(
+        eq(schema.checkouts.businessId, scope.businessId),
+        eq(schema.checkouts.jobId, jobId),
+        eq(schema.checkouts.status, 'paid'),
+      ),
+    );
+  for (const { id } of paidIds) if (await tenantPicksChosenOn(scope, id)) return true;
+  return false;
+}
+
+/**
+ * Whether a visit may not yet be confirmed on `day`: the landlord left the day to the tenant and the
+ * link is not open, so the day booked for them must still leave the tenant their window, a weekday
+ * `TENANT_PICK_FIRST_DAY_AHEAD` days out. A link already open is left as it is.
+ */
+export async function insideTenantWindow(
+  scope: BusinessScope,
+  jobId: string,
+  day: string,
+  now: Date,
+): Promise<boolean> {
+  if (day >= addDays(ukDay(now), TENANT_PICK_FIRST_DAY_AHEAD) && isWeekday(day)) return false;
+  const [job] = await scope.tx
+    .select({ token: jobs.tenantPickToken })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return !job?.token && (await tenantPicksChosenOnPaid(scope, jobId));
+}
+
+/** Whether the landlord left the day to the tenant on this checkout. */
+export async function tenantPicksChosenOn(scope: BusinessScope, checkoutId: string): Promise<boolean> {
+  const [chosen] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'job.tenant_picks_chosen'),
+        eq(schema.events.idempotencyKey, `job.tenant_picks_chosen:${checkoutId}`),
+      ),
+    )
+    .limit(1);
+  return !!chosen;
 }
 
 async function jobOfToken(scope: BusinessScope, token: string) {

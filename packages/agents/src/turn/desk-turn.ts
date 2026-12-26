@@ -69,6 +69,13 @@ import {
   unacceptedHandymanNamed,
   windowOf,
   DRAFT_START_HOLD,
+  TREE_WORK_LINE,
+  TREE_WORK_LANDLORD_DAYS_LINE,
+  TREE_WORK_WHICH_HOME_LINE,
+  TREE_WORK_LANDLORD_LINE,
+  heldKindOf,
+  treeWorkAsked,
+  TREE_NOTICE,
   LEAD_TURN_FAILED_HOLD,
   QUOTE_PROMISE_REMOVED_HOLD,
   isModelRetry,
@@ -488,6 +495,23 @@ export function withoutQuotePromise(text: string): string {
     .join('\n\n');
 }
 
+/** A sentence that asks a tenant for their days or names who the price goes to: both wait for the home. */
+const RE_PAYER_OR_DAYS =
+  /\blandlords?\b|\bwhich\s+days?\b|\bwhat\s+days?\b|\bdays?\b.*\b(?:you(?:'re|\u2019re| are)|free|in)\b|\byou(?:r|(?:'re|\u2019re| are))?\s+availab|\bwhen\b.*\bavailab/i;
+
+/** The reply with the sentences that ask for the tenant's days or name the payer taken out. */
+export function withoutPayerOrDays(text: string): string {
+  return text
+    .split(/\n\s*\n/)
+    .map((bubble) =>
+      sentencesOf(bubble)
+        .filter((sentence) => !RE_PAYER_OR_DAYS.test(sentence))
+        .join(' '),
+    )
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 /** The reply with every sentence that says when the quote is coming taken out. */
 export function withoutQuoteTiming(text: string): string {
   return text
@@ -602,6 +626,14 @@ const briefWords = (leadCase: LeadCase, key: string): string | null => {
   return typeof value === 'string' && value.trim() ? value : null;
 };
 
+/** What makes this case tree work (rule K9): the tree pages' marker on a customer message, or their words. */
+const treeWorkIn = (leadCase: LeadCase): string | null =>
+  treeWorkAsked(
+    leadCase.thread.filter((m) => m.from === 'customer').map((m) => m.text),
+    [briefWords(leadCase, 'job_type') ?? '', leadCase.jobType ?? ''],
+  );
+const isTreeCase = (leadCase: LeadCase): boolean => treeWorkIn(leadCase) !== null;
+
 function applyEffect(
   file: CaseFile,
   effect: LeadEffect,
@@ -643,7 +675,7 @@ function applyEffect(
         return true;
       }
       // The job and where it is, as the brief holds them, are the record's job and location.
-      file.job.type ??= briefWords(leadCase, 'job_type');
+      file.job.type ??= briefWords(leadCase, 'job_type') ?? (isTreeCase(leadCase) ? 'tree work' : null);
       file.job.location ??= briefWords(leadCase, 'postcode') ?? briefWords(leadCase, 'location');
       // A first contact is scoped before it is ready: the stages walk forward one at a time.
       if (file.stage === 'first_contact')
@@ -658,7 +690,8 @@ function applyEffect(
         hooks.hold('lead_turn_failed', `the case did not move to ready: ${moved.reason}`, true);
         return true;
       }
-      // A ready case never reaches Ben (the founder's decision of 18 Nov 2026): the quoter drafts it. With no quoter wired
+      // A ready case never reaches Ben (the founder's decision of 18 Nov 2026): the quoter drafts it, but tree work
+      // (rule K9), which `startDraft` holds for Ben's hand price. With no quoter wired
       // the fault is the host's, logged for engineering, and the conversation goes on.
       if (!ready) hooks.log('lead agent: the case is ready to quote and no quote agent is wired');
       return false;
@@ -1452,8 +1485,29 @@ async function leadTurn(
     return startDraft(c, held);
   };
 
+  /**
+   * Tree work is not priced by the price card (rule K9): the case is held for Ben's hand price. The
+   * work is what this enquiry asks for: the tree pages' marker on a customer message, or their words.
+   */
+  const isTreeHold = (item: Parameters<typeof heldKindOf>[0]) =>
+    heldKindOf(item) === 'tree_work_priced_by_hand';
+  const holdTreeWork = (c: LeadCase): boolean => {
+    const asked = treeWorkIn(c);
+    if (!asked) return false;
+    if (file.held.some(isTreeHold)) return true;
+    // Ben released this hold when he priced the job: a later message does not hold it again.
+    if (file.releases.some((r) => r.reason?.startsWith('tree_work_priced_by_hand'))) return false;
+    file.job.type ??= briefWords(c, 'job_type') ?? 'tree work';
+    hooks.hold(
+      'tree_work_priced_by_hand',
+      `tree_work_priced_by_hand: the enquiry is ${asked === 'marked as tree work' ? asked : `tree work ("${asked}")`}; Ben prices it by hand on the quote card and assigns the tree team`,
+    );
+    return true;
+  };
+
   const startDraft = async (c: LeadCase, held: boolean): Promise<Applied> => {
     recordGate({ kind: 'verdict', result: gate(GATE_TAXONOMY, gateBriefOf(c)) });
+    if (holdTreeWork(c)) return { held: true, reopened: false, undrafted: true };
     if (!lead.onReady) return { held, reopened: false, undrafted: false };
     let drafted: ReadyDraft | void;
     try {
@@ -1523,6 +1577,13 @@ async function leadTurn(
   const first = hooks.redraft ? await startDraft(leadCase, false) : await apply(result, leadCase);
   let held = first.held;
   let undrafted = first.undrafted;
+  // While Ben's hand price is open no reply promises one on its way, and the customer hears of the tree
+  // team once: it is said again until a reply carrying it has gone (the outbound record), never twice.
+  let treeLine = false;
+  if (file.held.some(isTreeHold)) {
+    undrafted = true;
+    treeLine = !file.turns.some((t) => t.direction === 'outbound' && TREE_NOTICE.test(t.body));
+  }
   let unstarted = first.unstarted;
   // Stress or anger in the customer's own words is Ben's to see (ruling 238), on an item beside the
   // reply, whether or not the agent escalated it (the live golden 153: "I'm panicking" was scoped
@@ -1659,12 +1720,30 @@ async function leadTurn(
   }
   // The draft is what hands a repair to the landlord, so it is read once the draft has run; a repair
   // nobody can be offered yet is handed over all the same.
-  const drafted = !unstarted && (!undrafted || uncovered);
-  const tenant =
-    leadCase.tenantRepair ??
-    (readied && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
-      ? { priceSentToLandlord: false }
-      : undefined);
+  // A tree hold drafts nothing, but a tenant's repair is still the landlord's: their days are asked for
+  // and the price is named as going to the landlord, as on any other repair.
+  const treeHeld = file.held.some(isTreeHold);
+  const drafted = !unstarted && (!undrafted || uncovered || treeHeld);
+  // A tenant of several homes who has not shown which one is meant: the notice waits, the payer unknown.
+  // Read afresh even where the case already carries a handed-over repair: a correction can unname the home.
+  const whichHome = treeHeld && drafted && (await lead.ports(file, leadCase).homeUnproven?.()) === true;
+  // A held tree job is read afresh where the port can: a correction to the tenant's own address takes the landlord off it.
+  const treeFresh =
+    treeHeld && !whichHome && drafted ? await lead.ports(file, leadCase).tenantsRepair?.() : undefined;
+  const tenant = whichHome
+    ? undefined
+    : treeFresh !== undefined
+      ? treeFresh
+        ? { priceSentToLandlord: leadCase.tenantRepair?.priceSentToLandlord ?? false }
+        : undefined
+      : (leadCase.tenantRepair ??
+        ((readied || treeHeld) && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
+          ? { priceSentToLandlord: false }
+          : undefined));
+  if (whichHome) treeLine = false;
+  // A tree enquiry the requester pays for says nothing of a landlord or days, on the turn a correction
+  // took the landlord off it and on every later one: the model still sees the requester's other rentals.
+  const selfPaidNow = treeHeld && !whichHome && !tenant;
   const daysKnown =
     hasTenantDays(leadCase.brief.notes) ||
     !!result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes));
@@ -1724,6 +1803,9 @@ async function leadTurn(
   };
 
   const answer = async (): Promise<LeadDeskOutcome> => {
+    // The customer is told once that the tree team will price it, even when the pass staged no reply.
+    if ((treeLine || whichHome) && !result.reply)
+      result = { ...result, reply: { text: '', template: null }, replyAutonomy: 'auto' };
     if (!result.reply) {
       const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
       if (refused) {
@@ -1751,7 +1833,7 @@ async function leadTurn(
     const channel: ReplyChannel = leadReplyChannel(turn.channel, party);
     const window = windowOf(party, channel, hooks.now);
     const template =
-      !undrafted && result.reply.template
+      (!undrafted || treeLine) && result.reply.template
         ? {
             id: result.reply.template,
             variables: {
@@ -1825,7 +1907,7 @@ async function leadTurn(
     // A customer whose job nobody can be offered is told so, and any promise of the price is put off
     // in the business's voice (ruling 269). A tenant's own lines have already done both, and were
     // fitted to the channel as the last words.
-    const text =
+    const stated =
       waited?.promise === 'review' && withWait !== null
         ? withWait
         : uncovered && !forTenant
@@ -1833,6 +1915,22 @@ async function leadTurn(
           : waited && withWait !== null
             ? withWait
             : corrected;
+    // Tree work is held for Ben's hand price: the desk's own line is the one thing said of the price,
+    // after the reply with any promise of a time taken out of it (rule K9).
+    const composed =
+      whichHome && !template
+        ? [withoutPayerOrDays(withoutQuotePromise(stated)).trim(), TREE_WORK_WHICH_HOME_LINE]
+            .filter(Boolean)
+            .join('\n\n')
+        : treeLine && !template
+          ? [
+              withoutQuotePromise(stated).trim(),
+              tenant ? (daysOwed ? TREE_WORK_LANDLORD_DAYS_LINE : TREE_WORK_LANDLORD_LINE) : TREE_WORK_LINE,
+            ]
+              .filter(Boolean)
+              .join('\n\n')
+          : stated;
+    const text = selfPaidNow && !template ? withoutPayerOrDays(composed).trim() : composed;
     if (!template && !text) {
       // The draft's own item says what happened, and decides when Ben hears of it.
       if (unstarted)

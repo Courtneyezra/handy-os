@@ -307,6 +307,32 @@ describe('the ops console kinds (WP9; PRD section 6 requirement 26)', () => {
     expect(await keysOf()).not.toContain(`escalation:${itemId}`);
   });
 
+  it('raises tree work held for a hand price as its own card, and resolves it when the hold is released', async () => {
+    const itemId = `held_${randomUUID()}`;
+    const reason = 'tree_work_priced_by_hand: the enquiry is for felling an oak';
+    const project = (extra: object) =>
+      inFirst((scope) =>
+        raiseConversationHolds(scope, {
+          jobId: seeded.first.jobId,
+          conversationId: seeded.first.conversationId,
+          held: [],
+          by: BY,
+          ...extra,
+        }),
+      );
+    await project({ held: [{ id: itemId, exception: null, asked: 'words', reason }] });
+    expect(await keysOf()).toContain(`held:tree_work_priced_by_hand:${itemId}`);
+    const open = (await inFirst(listOpenExceptions)).find(
+      (row) => row.key === `held:tree_work_priced_by_hand:${itemId}`,
+    );
+    expect({ kind: open?.kind, reason: open?.reason }).toEqual({
+      kind: 'held',
+      reason: 'tree_work_priced_by_hand',
+    });
+    await project({ released: [{ itemId, reason }] });
+    expect(await keysOf()).not.toContain(`held:tree_work_priced_by_hand:${itemId}`);
+  });
+
   it.each([
     ['to ben, complaint: the fence was left half done', 'complaint', 88],
     ['to ben, legal: asks about their rights', 'legal', 88],

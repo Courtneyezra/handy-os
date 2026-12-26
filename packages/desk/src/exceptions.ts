@@ -44,8 +44,9 @@ import {
   type RefundReason,
   type Escalation,
   type UnassignedReason,
+  quoteLinkSendKeys,
 } from '@handy-os/contracts';
-import { ensureConversation } from '@handy-os/comms';
+import { ensureConversation, sendStatusesByKey } from '@handy-os/comms';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import {
   and,
@@ -464,7 +465,8 @@ export async function resolveException(
     open.kind === 'escalation'
       ? (toOpen(open) as OpenException<'escalation'>).context
       : open.kind === 'held'
-        ? (toOpen(open) as OpenException<'held'>).context.recovery
+        ? ((toOpen(open) as OpenException<'held'>).context.recovery ??
+          (toOpen(open) as OpenException<'held'>).context.treeHold)
         : undefined;
   if (link?.caseFileId && link.itemId && !input.keepHold) {
     const stored = await loadCaseFile(scope, link.caseFileId);
@@ -476,6 +478,7 @@ export async function resolveException(
       item &&
       (open.kind === 'escalation' ||
         closure ||
+        (open.kind === 'held' && !!(toOpen(open) as OpenException<'held'>).context.treeHold) ||
         (open.kind === 'held' &&
           (toOpen(open) as OpenException<'held'>).context.recovery?.failureKind === 'unresolved_hold' &&
           !(toOpen(open) as OpenException<'held'>).context.recovery?.communicationReview &&
@@ -488,6 +491,14 @@ export async function resolveException(
           item.approver.id.replace(/^party:/, '') !== input.by.slice('party:'.length))
       )
         throw new TypeError('the held item still needs its named approver');
+      // Ben's close ends the tree hold only once a price has gone out through the quote card: until then
+      // the card is the only task that holds the job for him.
+      if (toOpen(open).kind === 'held' && (toOpen(open) as OpenException<'held'>).context.treeHold) {
+        if (!(await treePriceSent(scope, open.jobId ?? stored.jobId)))
+          throw new TypeError(
+            'price the tree job on the quote card first: nothing has been sent to the customer',
+          );
+      }
       if (closure && input.resolution === 'approved') {
         if (!stored.jobId) throw new TypeError('a closure proposal needs a job');
         await transitionJobStage(scope, {
@@ -552,6 +563,54 @@ export async function resolveException(
   if (open.jobId && open.reason !== COMPLETION_CARD)
     await recheckCompletionOnceClear(scope, open.jobId, open.id, at);
   return toOpen(open);
+}
+
+/**
+ * Whether the customer has been sent the price that stands for the job: the newest approved version's
+ * link went through the outbound gate and was accepted. An older version's send does not count while
+ * its replacement is queued or refused, and nothing counts for a version only drafted or revised.
+ */
+async function treePriceSent(scope: BusinessScope, jobId: string | null | undefined): Promise<boolean> {
+  if (!jobId) return false;
+  const [standing] = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .innerJoin(
+      schema.quotes,
+      and(
+        eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+        eq(schema.quotes.id, schema.quoteVersions.quoteId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.quotes.businessId, scope.businessId),
+        eq(schema.quotes.jobId, jobId),
+        inArray(schema.quoteVersions.status, ['approved', 'offered']),
+      ),
+    )
+    .orderBy(desc(schema.quoteVersions.versionNo))
+    .limit(1);
+  if (!standing) return false;
+  const wentOut = async (versionIds: string[]) =>
+    [...(await sendStatusesByKey(scope, versionIds.flatMap(quoteLinkSendKeys))).values()].some(
+      (status) => status === 'sent' || status === 'delivered',
+    );
+  if (await wentOut([standing.id])) return true;
+  // Ben's "Save without resending" puts the new price under the link the customer already holds and
+  // queues no send of its own: only the record he left says the price stands there.
+  const [saved] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote.version_saved_under_link'),
+        eq(events.subjectId, standing.id),
+      ),
+    )
+    .limit(1);
+  return Boolean(saved);
 }
 
 /** Queue the completion check again once nothing else holds a job whose check is still on a card. */
@@ -2170,6 +2229,13 @@ export async function raiseConversationHolds(
         by: input.by,
         at: input.at,
       });
+    if (released.itemId && released.reason.startsWith('tree_work_priced_by_hand'))
+      await resolveException(scope, {
+        key: `held:tree_work_priced_by_hand:${released.itemId}`,
+        resolution: 'cleared',
+        by: input.by,
+        at: input.at,
+      });
     if (released.itemId)
       await resolveException(scope, {
         key: exceptionKey.escalation(released.itemId),
@@ -2240,6 +2306,20 @@ export async function raiseConversationHolds(
             input.at,
           );
       }
+      continue;
+    }
+    // Tree work is a price for Ben to set (rule K9), not a reply that failed to go: its own card, with the price route.
+    if (item.reason?.startsWith('tree_work_priced_by_hand')) {
+      await raiseException(scope, {
+        kind: 'held',
+        key: `held:tree_work_priced_by_hand:${item.id}`,
+        reason: 'tree_work_priced_by_hand',
+        jobId: input.jobId,
+        conversationId: input.conversationId,
+        by: input.by,
+        at: item.since ? new Date(item.since) : input.at,
+        context: input.caseFileId ? { treeHold: { caseFileId: input.caseFileId, itemId: item.id } } : {},
+      });
       continue;
     }
     const escalations = escalationsInHold(item.reason);

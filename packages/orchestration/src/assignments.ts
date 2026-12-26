@@ -16,6 +16,7 @@ import {
   exceptionKey,
   isUuid,
   partyActor,
+  TREE_WORK_ACCREDITATION,
   type Actor,
   type DiarySlot,
   type JobStage,
@@ -32,6 +33,7 @@ import {
 import {
   can,
   loadPrincipal,
+  noteAccessTenant,
   PermissionDeniedError,
   requireCapability,
   type Principal,
@@ -41,15 +43,18 @@ import { loadQuoteForJob, loadQuoteVersion, priceDraft } from '@handy-os/quoting
 import {
   confirmBooking,
   holdSlot,
+  jobNeeds,
   loadJobBooking,
   lockDiary,
   SlotUnavailableError,
   transferBooking,
+  vettedHandymen,
   ukDay,
   type ExtraTask,
 } from '@handy-os/scheduling';
-import { and, eq, isNull, inArray } from 'drizzle-orm';
-import { pickableDays } from './flexible';
+import { and, desc, eq, isNull, inArray } from 'drizzle-orm';
+import { flexibleThrough, pickableDays } from './flexible';
+import { insideTenantWindow, openChosenTenantPicks } from './tenant-picks';
 import { JobNotFoundError } from './matcher';
 
 const { assignments, jobClaims, jobs } = schema;
@@ -391,7 +396,11 @@ async function placedDay(
   now: Date,
 ): Promise<{ day: string; slot: DiarySlot }> {
   await lockDiary(scope, contractorPartyId);
-  const days = await pickableDays(scope, claim, contractorPartyId, now, false);
+  // A day left to the tenant keeps the tenant's window: no day inside it is booked.
+  const open = await pickableDays(scope, claim, contractorPartyId, now, false);
+  const days: typeof open = [];
+  for (const offered of open)
+    if (!(await insideTenantWindow(scope, claim.jobId, offered.day, now))) days.push(offered);
   const choice = days.find((offered) => offered.day === claim.day) ?? days[0];
   if (!choice) throw new SlotUnavailableError(claim.day, claim.slot);
   return { day: choice.day, slot: choice.slot };
@@ -405,6 +414,64 @@ async function isNightVisitJob(scope: BusinessScope, jobId: string): Promise<boo
       and(eq(schema.nightVisits.businessId, scope.businessId), eq(schema.nightVisits.visitJobId, jobId)),
     );
   return !!visit;
+}
+
+/** Whether the job is tree work, which only Ben places and only with the tree team. */
+export async function isTreeJob(scope: BusinessScope, jobId: string): Promise<boolean> {
+  return (await jobNeeds(scope, jobId)).accreditations.includes(TREE_WORK_ACCREDITATION);
+}
+
+/**
+ * Whether he may be placed on the job by Ben: any handyman for ordinary work; for tree work only one
+ * vetted today (approved, insured) who holds the accreditation. The one check every operator placing
+ * entry point asks, because they skip the matcher.
+ */
+export async function mayBePlacedOnTreeWork(
+  scope: BusinessScope,
+  jobId: string,
+  contractorPartyId: string,
+  now: Date,
+): Promise<boolean> {
+  if (!(await isTreeJob(scope, jobId))) return true;
+  const vetted = (await vettedHandymen(scope, now)).find((who) => who.partyId === contractorPartyId);
+  return !!vetted?.accreditations.includes(TREE_WORK_ACCREDITATION);
+}
+
+/**
+ * The claim of the checkout that was paid, for a tree job that lost its day: nothing stands to claim and
+ * nobody holds the job. A newer attempt's cancelled claim is never the one the customer paid for.
+ */
+async function lostDayClaim(scope: BusinessScope, jobId: string) {
+  if (!(await isTreeJob(scope, jobId)) || (await loadJobBooking(scope, jobId))?.status === 'confirmed')
+    return;
+  const paid = await scope.tx
+    .select({ id: schema.checkouts.id })
+    .from(schema.checkouts)
+    .where(
+      and(
+        eq(schema.checkouts.businessId, scope.businessId),
+        eq(schema.checkouts.jobId, jobId),
+        eq(schema.checkouts.status, 'paid'),
+      ),
+    );
+  if (!paid.length) return;
+  const [latest] = await scope.tx
+    .select()
+    .from(jobClaims)
+    .where(
+      and(
+        eq(jobClaims.businessId, scope.businessId),
+        eq(jobClaims.jobId, jobId),
+        eq(jobClaims.status, 'cancelled'),
+        inArray(
+          jobClaims.checkoutId,
+          paid.map(({ id }) => id),
+        ),
+      ),
+    )
+    .orderBy(desc(jobClaims.createdAt))
+    .limit(1);
+  return latest;
 }
 
 /** Ben places a job with a handyman himself: from his unassigned card, or any open job nobody holds. */
@@ -426,8 +493,12 @@ export async function assignByOperator(
   const contractor = await loadPrincipal(scope, input.contractorPartyId);
   if (!contractor || !can(contractor, 'jobs.view_assigned'))
     throw new TypeError(`party ${input.contractorPartyId} is not a handyman of this business`);
+  if (!(await mayBePlacedOnTreeWork(scope, job.id, contractor.partyId, now)))
+    throw new TypeError(
+      `party ${contractor.partyId} is not a vetted handyman holding the ${TREE_WORK_ACCREDITATION} accreditation`,
+    );
   const by = partyActor(input.by.partyId);
-  const [claim] = await scope.tx
+  const [openClaim] = await scope.tx
     .select()
     .from(jobClaims)
     .where(
@@ -437,6 +508,12 @@ export async function assignByOperator(
         eq(jobClaims.status, 'open'),
       ),
     );
+  // A paid tree job whose held day was lost has no claim left to take, but it is still paid for: Ben books the
+  // team on a day of theirs from the terms it was sold on.
+  const lostDay = openClaim ? undefined : await lostDayClaim(scope, job.id);
+  const claim = openClaim ?? lostDay;
+  // The tenant is the job's contact before the lead is placed, which sets up the customer's messaging.
+  if (lostDay) await noteAccessTenant(scope, { jobId: job.id, by, at: now });
   // As a claim does: the customer hears his name once, from the booking's confirmation when this
   // placing books her day, otherwise from the notice for any handyman taking her job (ruling 276).
   const booksDay = !!claim && (await loadJobBooking(scope, job.id))?.status !== 'confirmed';
@@ -449,8 +526,12 @@ export async function assignByOperator(
   // A paid job up on the Feed is his now: its day is booked for him, as a claim books it, and the
   // claim closes as claimed by him. A flexible job has no day she was told: it takes one of his.
   if (claim) {
-    const picked = claim.flexThrough
-      ? await placedDay(scope, { ...claim, flexThrough: claim.flexThrough }, contractor.partyId, now)
+    // A held day that has come inside the tenant's window is moved to the team's next open day outside it.
+    const tooSoon = await insideTenantWindow(scope, job.id, claim.day, now);
+    const through =
+      claim.flexThrough ?? (lostDay || tooSoon ? await flexibleThrough(scope, job.id, now) : null);
+    const picked = through
+      ? await placedDay(scope, { ...claim, flexThrough: through }, contractor.partyId, now)
       : null;
     const bookingId = await bookPaidDay(
       scope,
@@ -459,7 +540,14 @@ export async function assignByOperator(
     );
     await scope.tx
       .update(jobClaims)
-      .set({ status: 'claimed', contractorPartyId: contractor.partyId, claimedAt: now, bookingId, ...picked })
+      .set({
+        status: 'claimed',
+        contractorPartyId: contractor.partyId,
+        claimedAt: now,
+        bookingId,
+        ...picked,
+        ...(lostDay ? { closedAt: null, openedAt: lostDay.openedAt ?? now } : {}),
+      })
       .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claim.id)));
     await appendEvent(scope, {
       type: 'job_claim.changed',
@@ -484,5 +572,8 @@ export async function assignByOperator(
   // under the contribution floor stays a draft for its economics card.
   const standing = (await loadQuoteForJob(scope, job.id))?.current;
   if (standing?.status === 'draft') await priceDraft(scope, job.id, standing.id, now);
+  // A landlord who paid for their tenant to pick the day waited for the team to hold one: the link goes now.
+  if (claim && (await isTreeJob(scope, job.id)))
+    await openChosenTenantPicks(scope, { jobId: job.id, by }, now);
   return { assignmentId };
 }
