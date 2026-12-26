@@ -750,6 +750,45 @@ describe('handyman-add', () => {
     // The same mobile again is somebody else's.
     await expect(operate([...dummy, '--confirm'])).rejects.toThrow(/mobile_taken/);
   });
+
+  it('places a base whose district has no point from the operator postcode list', async () => {
+    // NG23 has no district point, so only the operator's own list can place this base (its point
+    // is the public directory's for NG23 5JJ).
+    const point = { latitude: 52.980886, longitude: -0.851695 };
+    const listed: OperatorConfig = {
+      ...config,
+      postcodeLocations: (postcode) => (postcode === 'NG23 5JJ' ? point : null),
+    };
+    const args = [
+      'handyman-add',
+      ...business,
+      '--name',
+      'Nia Placed',
+      '--mobile',
+      '07700 900322',
+      '--base',
+      'NG23 5JJ',
+      '--skills',
+      'garden_maintenance',
+      '--radius',
+      '15',
+    ];
+    await expect(operate(args)).rejects.toThrow(/base_unplaced/);
+
+    const preview = await operate(args, listed);
+    expect(preview.code).toBe(0);
+    expect(preview.text).toContain('creates the handyman "Nia Placed" with the contractor role');
+
+    const done = await operate([...args, '--confirm'], listed);
+    expect(done.code).toBe(0);
+    const [profile] = await t.admin<{ latitude: number; longitude: number }>(
+      `select p.base_latitude::float8 as latitude, p.base_longitude::float8 as longitude
+         from contractor_profiles p join parties y on y.id = p.party_id and y.business_id = p.business_id
+        where p.business_id = $1 and y.display_name = 'Nia Placed'`,
+      [config.businessId],
+    );
+    expect(profile).toEqual(point);
+  });
 });
 
 describe('feed-backfill', () => {
