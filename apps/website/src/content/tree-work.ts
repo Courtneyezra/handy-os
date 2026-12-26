@@ -296,10 +296,14 @@ export function commonQuestions(place: string, brand: string): { q: string; a: s
       q: 'Can you cut trees in spring and summer?',
       a: 'Yes, after checking for nesting birds. If a nest is active, the work waits until the birds have gone.',
     },
-    {
-      q: 'Who does the work?',
-      a: `Tree surgeons working for ${brand}. Our name is on your quote and we stand behind the job.${who}`,
-    },
+    ...(TREE_CLAIMS.team
+      ? [
+          {
+            q: 'Who does the work?',
+            a: `Tree surgeons working for ${brand}. Our name is on your quote.${who}`,
+          },
+        ]
+      : []),
   ];
 }
 
@@ -317,7 +321,7 @@ export const treeWork: TreeContent = {
     trust: ['Protection orders checked', 'Waste taken away', 'Fixed price before work'],
   },
   form: {
-    badge: 'Tree team taking bookings',
+    badge: 'Send us your tree',
     heading: 'Get a fixed price for your tree',
     lead: 'Tell us about the tree. We check your council’s records, then call you back with a price.',
     placeholder: 'What needs doing? (e.g. take down a conifer by the fence, grind a stump)',
@@ -327,7 +331,7 @@ export const treeWork: TreeContent = {
     photo: 'Add photos of the whole tree on WhatsApp',
     missing: 'Please describe the tree, enter your postcode, and provide a phone number.',
     button: 'Request a price',
-    sent: 'Thanks! One of our team will check your tree and contact you at',
+    sent: 'Thanks! We will check your tree and contact you at',
   },
   before: {
     heading: 'Before anyone cuts',

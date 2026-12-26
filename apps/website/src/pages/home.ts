@@ -8,7 +8,8 @@ import { content } from '../seo/content';
 import { SEO_BRAND } from '../seo/contract';
 import { renderLayout } from '../seo/layout';
 import { localBusinessLd, serviceLd } from '../seo/render';
-import { PUBLISHED_TRADES } from '../seo/rollout';
+import { PUBLISHED_TRADES, ROLLOUT } from '../seo/rollout';
+import { TREE_PATH } from '../content/tree-work';
 import { audiencePages, cityPageTitle, launchedCityPages } from '../seo/site-pages';
 import { formsScript } from '../forms';
 import { type LiveOffer, offerPath } from '../landing/offer';
@@ -43,7 +44,7 @@ export async function renderHome(
   const services = launchedCityPages(PUBLISHED_TRADES)
     .map(
       (cp) =>
-        `<h3>${escapeHtml(cp.city.name)}, ${escapeHtml(cp.city.county)}</h3><ul class="linkgrid"><li><a href="/${escapeHtml(cp.hubPath)}">${escapeHtml(cityPageTitle(cp.city))}</a></li>${cp.services.map((sp) => `<li><a href="/${escapeHtml(sp.path)}">${escapeHtml(sp.service.label)} in ${escapeHtml(cp.city.name)}</a></li>`).join('')}</ul>`,
+        `<h3>${escapeHtml(cp.city.name)}, ${escapeHtml(cp.city.county)}</h3><ul class="linkgrid"><li><a href="/${escapeHtml(cp.hubPath)}">${escapeHtml(cityPageTitle(cp.city))}</a></li>${cp.services.map((sp) => `<li><a href="/${escapeHtml(sp.path)}">${escapeHtml(sp.service.label)} in ${escapeHtml(cp.city.name)}</a></li>`).join('')}${cp.city.slug === 'nottingham' && ROLLOUT.TREE_PUBLISHED ? `<li><a href="/${TREE_PATH}">Tree surgeon in ${escapeHtml(cp.city.name)}</a></li>` : ''}</ul>`,
     )
     .join('');
   const servicesBlock = `<section class="block"><div class="container"><h2>Services</h2>${services}</div></section>`;

@@ -17,7 +17,8 @@ export interface LandingConfig {
   offerPath: string;
   /** The offer live when the page was built, so the first paint and a page with no script show it. */
   liveOffer?: LiveOffer;
-  services: { slug: string; label: string }[];
+  /** A service links to its page under the city unless it names its own `href`, as the tree surgeon page does. */
+  services: { slug: string; label: string; href?: string }[];
   /** Set on the price-first version of a city page: its opening leads with the fixed price. */
   version?: 'price-first';
   /** The year the page was built, so the page and its script write the same one. */
