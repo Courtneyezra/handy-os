@@ -80,24 +80,35 @@ it('publishes the pages: listed in the sitemap and llms.txt, and indexable once 
   }
 });
 
+const sectionAround = (html: string, marker: string): string => {
+  const at = html.indexOf(marker);
+  expect(at, `${marker} is on the page`).toBeGreaterThan(-1);
+  return html.slice(html.lastIndexOf('<section', at), html.indexOf('</section>', at));
+};
+
 it('links the tree page from the home page services block and the Nottingham landing page service list', async () => {
   const files = await built();
-  const home = String(files.get('index.html'));
-  expect(home).toMatch(/<h2>Services<\/h2>[\s\S]*<a href="\/tree-surgeon">Tree surgeon in Nottingham<\/a>/);
-  const nottingham = String(files.get('nottingham/index.html'));
-  expect(nottingham).toContain('href="/tree-surgeon"');
-  expect(nottingham.replace(/<!-- -->/g, '')).toContain('Tree surgeon in Nottingham');
+  const services = sectionAround(String(files.get('index.html')), '<h2>Services</h2>');
+  expect(services).toContain('<a href="/tree-surgeon">Tree surgeon in Nottingham</a>');
+  const list = sectionAround(String(files.get('nottingham/index.html')), 'trade services across');
+  expect(list).toContain('href="/tree-surgeon"');
+  expect(list.replace(/<!-- -->/g, '')).toContain('Tree surgeon in Nottingham');
   expect(String(files.get('derby/index.html'))).not.toContain('/tree-surgeon');
 });
 
-it('stays hidden, out of the sitemap, llms.txt and every link, while the switch is off', async () => {
-  await withSwitch(false, async () => {
-    const files = await built();
-    for (const [path, html] of treePages(files))
-      expect(html, path).toContain('<meta name="robots" content="noindex,follow">');
-    for (const name of ['sitemap.xml', 'llms.txt', 'llms-full.txt', 'index.html', 'nottingham/index.html'])
-      expect(String(files.get(name)), name).not.toContain(TREE_PATH);
-  });
+it('stays noindex and unlisted while the switch is off, even on an indexable site', async () => {
+  useSiteConfig({ ...site(), indexable: true });
+  try {
+    await withSwitch(false, async () => {
+      const files = await built();
+      for (const [path, html] of treePages(files))
+        expect(html, path).toContain('<meta name="robots" content="noindex,follow">');
+      for (const name of ['sitemap.xml', 'llms.txt', 'llms-full.txt', 'index.html', 'nottingham/index.html'])
+        expect(String(files.get(name)), name).not.toContain(TREE_PATH);
+    });
+  } finally {
+    useSiteConfig(null);
+  }
 });
 
 it('states no pound figure, rate, AI, or claim the business cannot back yet, on any tree page', async () => {
@@ -111,30 +122,27 @@ it('states no pound figure, rate, AI, or claim the business cannot back yet, on 
   }
 });
 
-it('shows a team or insurance claim on every tree page exactly when it holds a recorded value', async () => {
-  const claims = TREE_CLAIMS as { team: string; insurance: string };
-  const saved = { ...claims };
-  try {
-    for (const [key, value] of Object.entries(claims) as [keyof typeof claims, string][]) {
-      expect(value, `${key} is typed text, never a placeholder`).not.toMatch(/\{\{|undefined|TODO|xxx/i);
-      expect(value, key).toBe(value.trim());
-    }
-    // With no papers in hand both stay empty and no page names a qualification or insurance.
-    expect(claims).toEqual({ team: '', insurance: '' });
-    for (const [path, html] of treePages(await built()))
-      expect(visibleText(html), path).not.toMatch(/qualified|accredited|insured|certificate/i);
-    // A recorded value shows on the town pages, which the test's own renderer draws from the same record.
-    claims.team = 'Chainsaw certificates held for felling';
-    const { landingBundle } = await import('./pages/city-landing');
-    const { renderTreeTown } = await import('./seo/tree-town');
-    const { css } = await landingBundle();
-    for (const town of TREE_TOWNS)
-      expect(visibleText(renderTreeTown(town.slug, css).html), town.slug).toContain(
-        'Chainsaw certificates held for felling',
-      );
-  } finally {
-    Object.assign(claims, saved);
+it('makes no team, insurance or booking claim in any built tree output while the claims are empty', async () => {
+  expect(TREE_CLAIMS).toEqual({ team: '', insurance: '' });
+  const files = await built();
+  const claim =
+    /qualified|accredited|insured|certificate|taking bookings|who does the work|stand behind|vetted/i;
+  // Raw HTML, so the FAQ structured data is read as well as the visible words.
+  for (const [path, html] of treePages(files)) expect(html, path).not.toMatch(claim);
+  const llmsFull = String(files.get('llms-full.txt'));
+  const treeEntry = llmsFull.slice(
+    llmsFull.indexOf('## Tree surgeon'),
+    llmsFull.indexOf('\n## ', llmsFull.indexOf('## Tree surgeon') + 1),
+  );
+  expect(treeEntry).toContain('/tree-surgeon');
+  expect(treeEntry).not.toMatch(claim);
+  for (const name of ['llms.txt', 'llms-full.txt']) {
+    const text = String(files.get(name));
+    for (const label of ['Insurance', 'Guarantee', 'Team'])
+      expect(text, name).toMatch(new RegExp(`- ${label}: .*not tree work`));
   }
+  const nottingham = sectionAround(String(files.get('nottingham/index.html')), 'trade services across');
+  expect(nottingham).not.toContain('One trusted local team for the lot');
 });
 
 it('gives each town page its council, how its records are checked, and enough content to clear the guard', async () => {

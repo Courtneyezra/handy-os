@@ -106,7 +106,7 @@ ${buttons('justify-center')}
   return { html, faqs };
 }
 
-/** One town's page. `css` is the landing pages' stylesheet; the page is noindex,follow until the publish switch is on, and whatever the switch says when the guard fails. */
+/** One town's page. `css` is the landing pages' stylesheet; the page is noindex,follow while the publish switch is off or the thin-content guard fails; the layout also keeps the whole site noindex while the site is not indexable. */
 export function renderTreeTown(slug: string, css: string): TreeTownPage {
   const town = treeTown(slug);
   if (!town) throw new Error(`no tree page for ${slug}`);

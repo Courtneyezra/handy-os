@@ -14,7 +14,9 @@ export function CityServices() {
             Handyman &amp; trade services across {cityName}
           </h2>
           <p className="text-slate-600 text-lg font-medium">
-            One trusted local team for the lot. Tap a service to see how it works in {cityName}.
+            {services.some((s) => s.href)
+              ? `Handyman and trades work comes from our vetted local team. Tree enquiries have their own page. Tap a service to see how it works in ${cityName}.`
+              : `One trusted local team for the lot. Tap a service to see how it works in ${cityName}.`}
           </p>
         </div>
 

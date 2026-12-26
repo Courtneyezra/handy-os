@@ -100,7 +100,7 @@ const TREE_AUDIENCE_PAGE: AudiencePage = {
   title: 'Tree surgeon',
   summary: TREE_DESCRIPTION,
   get body() {
-    return `${BRAND_FACTS.name} sends a qualified tree team for tree removal, stump grinding, pruning, crown reduction and hedge cutting across Nottingham and nearby towns. Send a photo of the tree on WhatsApp: we check whether it has a tree protection order or stands in a conservation area, then send one fixed price that includes taking everything away.`;
+    return `${BRAND_FACTS.name} takes enquiries for tree removal, stump grinding, pruning, crown reduction and hedge cutting across Nottingham and nearby towns. Send a photo of the tree on WhatsApp: we check whether it has a tree protection order or stands in a conservation area, then send one fixed price that includes taking everything away.`;
   },
 };
 

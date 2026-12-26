@@ -13,6 +13,7 @@
 import { BRAND_FACTS, BRAND_CITIES, brandSummary } from '../facts';
 import { SEO_BRAND, type SeoCity, type SeoServiceContent } from './contract';
 import { firstSentence, pageFaqs, subst } from './render';
+import { ROLLOUT } from './rollout';
 import { audiencePages, absUrl, cityPageTitle, launchedCityPages, type CityPages } from './site-pages';
 import { whatsappUrl as businessWhatsAppUrl } from '../facts';
 
@@ -28,14 +29,18 @@ function cityHubLine(city: SeoCity): string {
   return `Local handyman in ${city.name}${near}: trusted, vetted handymen for repairs, painting, gutters and home improvements. ${SEO_BRAND.insured}. Free fixed quote.`;
 }
 
+/** The insurance, guarantee and vetting facts describe handyman and trades work; the tree pages claim none of them. */
+const TREE_EXCLUDED = (): string =>
+  ROLLOUT.TREE_PUBLISHED ? ' (handyman and trades work, not tree work)' : '';
+
 function factLines(): string[] {
   const cities = BRAND_CITIES.map((c) => `${c.name} (${c.county}, ${c.postcodeArea} postcodes)`).join('; ');
   return [
     `- Brand: ${BRAND_FACTS.name}`,
     `- Cities served: ${cities}`,
-    `- Insurance: ${BRAND_FACTS.insuredAmount + ' public-liability insurance'}`,
-    `- Guarantee: ${BRAND_FACTS.guarantee}`,
-    `- Team: ${BRAND_FACTS.vetting}`,
+    `- Insurance: ${BRAND_FACTS.insuredAmount + ' public-liability insurance'}${TREE_EXCLUDED()}`,
+    `- Guarantee: ${BRAND_FACTS.guarantee}${TREE_EXCLUDED()}`,
+    `- Team: ${BRAND_FACTS.vetting}${TREE_EXCLUDED()}`,
     `- Quotes: fixed price agreed in writing before work starts, no call-out charge; photos of the finished job`,
     `- Website: ${BRAND_FACTS.url}`,
   ];
@@ -72,7 +77,7 @@ export function renderLlmsTxt(publishedByCity?: Map<string, Set<string>>): strin
     '',
     `> ${brandSummary()}`,
     '',
-    `${BRAND_FACTS.name} is a local, professional handyman and trades company covering ${BRAND_CITIES.map((c) => `${c.name} (${c.county})`).join(' and ')}. Every job is delivered by ${BRAND_FACTS.vetting.replace(/^Vetted/, 'vetted')}, priced from a photo or video before anyone visits, and backed by a ${BRAND_FACTS.guaranteeShort}. The fuller text of every page below is in [llms-full.txt](${absUrl('llms-full.txt')}).`,
+    `${BRAND_FACTS.name} is a local, professional handyman and trades company covering ${BRAND_CITIES.map((c) => `${c.name} (${c.county})`).join(' and ')}. Every ${ROLLOUT.TREE_PUBLISHED ? 'handyman and trades ' : ''}job is delivered by ${BRAND_FACTS.vetting.replace(/^Vetted/, 'vetted')}, priced from a photo or video before anyone visits, and backed by a ${BRAND_FACTS.guaranteeShort}. The fuller text of every page below is in [llms-full.txt](${absUrl('llms-full.txt')}).`,
     '',
     ...factLines(),
     '',

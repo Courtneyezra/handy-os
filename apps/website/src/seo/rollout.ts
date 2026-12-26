@@ -22,7 +22,8 @@ export const ROLLOUT = {
   T3_INDEXABLE: false,
   /**
    * The tree surgeon pages (/tree-surgeon and a page for each town) are written either way. While this is
-   * false they are noindex,follow and stay out of the sitemap, llms.txt and the home page's links. On since
+   * false they are noindex,follow and stay out of the sitemap, llms.txt, the home page's Services block and the
+   * Nottingham landing page's service list. On since
    * the desk holds tree enquiries for Ben's hand price; the team and insurance claims stay empty in
    * TREE_CLAIMS until their papers are in hand.
    */
