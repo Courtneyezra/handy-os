@@ -1,9 +1,10 @@
 /**
  * A refund the payment provider has confirmed went back: one Ben chose to give (the founder, past the
- * business's refund limit on the job), or one the Handy Guarantee owes because the desk cancelled the
- * job, which nobody approves. Money leaves as one ledger adjustment: income already taken is reversed
- * first, then anything still held unallocated. The invoice is not voided or reissued. A retry of the
- * same key posts nothing again.
+ * business's refund limit on the job), one the Handy Guarantee owes because the desk cancelled the
+ * job, which nobody approves, or a night visit's charge that bought nothing, given back from what it
+ * holds unallocated. Money leaves as one ledger adjustment: income already taken is reversed first,
+ * then anything still held unallocated. The invoice is not voided or reissued. A retry of the same key
+ * posts nothing again.
  */
 import type { Actor } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -25,6 +26,11 @@ export interface CustomerRefund {
   at: Date;
   /** The same when the same refund is retried. */
   idempotencyKey: string;
+  /**
+   * `unallocated` gives back only money held unallocated, a payment that bought nothing: what the job
+   * sold, and the VAT in it, stays. Refused, writing nothing, when the job holds less than that.
+   */
+  from?: 'unallocated';
 }
 
 const entryKey = (key: string) => `ledger.entry_posted:${customerRefundEntryKey(key)}`;
@@ -120,7 +126,8 @@ export async function paidAndNotRefunded(scope: BusinessScope, jobId: string): P
 
 /**
  * Reverse `amountPence` of what this job has received. Sales (and the VAT due in them) go first, then
- * the collected part of a cutover opening balance; unallocated receipts cover the rest. More than both is refused, and nothing is written.
+ * the collected part of a cutover opening balance; unallocated receipts cover the rest, or all of it
+ * with `from: 'unallocated'`. More than the job holds is refused, and nothing is written.
  */
 export async function refundCustomer(
   scope: BusinessScope,
@@ -138,10 +145,14 @@ export async function refundCustomer(
     .limit(1);
   if (prior) return { entryId: prior.entryId, recorded: false };
 
-  const { sales, opening, vat } = await assertRefundable(scope, input.jobId, input.amountPence);
+  const { sales, opening, vat, unallocated } = await assertRefundable(scope, input.jobId, input.amountPence);
   const amount = input.amountPence;
+  if (input.from === 'unallocated' && amount > unallocated)
+    throw new MoneyRuleError(
+      `a refund of ${amount} pence is more than the ${unallocated} pence this job holds unallocated`,
+    );
   const income = sales + opening + vat;
-  const fromSales = Math.min(amount, income);
+  const fromSales = input.from === 'unallocated' ? 0 : Math.min(amount, income);
   const fromUnallocated = amount - fromSales;
   const vatReversed =
     fromSales === 0 || vat === 0

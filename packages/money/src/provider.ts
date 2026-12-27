@@ -282,6 +282,8 @@ export interface FakePaymentProvider extends PaymentProvider {
   declineCards(reason: CardDeclineReason | null): void;
   /** Every charge of a saved card that took money, in order. */
   cardCharges(): { reference: string; about: SavedCardAbout; amountPence: number }[];
+  /** Every refund of a saved card's charge, or of a card page's payment, that went back, in order. */
+  cardRefunds(): { reference: string; amountPence: number }[];
   /** The customer pays. Refused after the payment's expiry, as a real provider refuses it. */
   settlePayment(reference: string, at: Date): ProviderPayment;
   /** The provider reports the fee it kept on a payment, as Stripe does with the charge. */
@@ -422,6 +424,8 @@ export function createFakePaymentProvider(
     CardPageOutcome & { amountPence: number; customerRef: string | null; expiresAt: Date }
   >();
   const charges: { reference: string; about: SavedCardAbout; amountPence: number; at: Date }[] = [];
+  /** What `cards.refund` gave back: the charge's reference, not the refund's own. */
+  const cardRefunds: { reference: string; amountPence: number }[] = [];
   let cardsDecline: CardDeclineReason | null = null;
   const bankChecks = new Set<string>();
   let payoutsFail = false;
@@ -511,6 +515,7 @@ export function createFakePaymentProvider(
       if (!refundsFail) {
         refunds.set(reference, refund);
         byKey.set(`refund:${request.idempotencyKey}`, reference);
+        cardRefunds.push({ reference: request.reference, amountPence: refund.amountPence });
       }
       return { ...refund };
     },
@@ -561,6 +566,7 @@ export function createFakePaymentProvider(
     },
     cardCharges: () =>
       charges.map(({ reference, about, amountPence }) => ({ reference, about, amountPence })),
+    cardRefunds: () => cardRefunds.map((refund) => ({ ...refund })),
     ...(options.walletPublishableKey
       ? {
           wallet: {

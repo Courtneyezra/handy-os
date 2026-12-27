@@ -13,7 +13,9 @@
  *              accept; the notice repeats until he answers and gives no address.
  *   accept     only now is the visit priced and the card charged. The handyman becomes the visit
  *              job's lead, gives his arrival time, and the tenant and the landlord are told his name
- *              and that time. A declined card ends the visit.
+ *              and that time. A declined card ends the visit. A charge answered after the clock let
+ *              his hold go bought nothing: he is told his time ran out, the money goes back to the
+ *              landlord's card, and the visit stays free for the next handyman.
  *   reach      he marks that he is there; make safe: he has filed a before and an after photo.
  *   off        nobody accepted, or the card was declined: the visit job is cancelled and the repair's
  *              own booking runs as it always did.
@@ -49,6 +51,7 @@ import {
   transitionJobStage,
 } from '@handy-os/desk';
 import {
+  accountBalance,
   cancelCheckout,
   jobWithinCis,
   MoneyRuleError,
@@ -56,9 +59,12 @@ import {
   payoutTerms,
   pricedLinesOfQuote,
   recordPaymentRequested,
+  refundCustomer,
   settleCheckout,
   writePayout,
+  type CheckoutPayment,
   type PlanMoney,
+  type SettledCheckout,
 } from '@handy-os/money';
 import {
   customerContribution,
@@ -866,18 +872,161 @@ export async function acceptNightVisit(
       { checkoutId: checkout.id, ...payment, payUrl: '/my-homes/plan' },
       now,
     );
-    if (result.status === 'pending') return 'waiting' as const;
-    const settled = await settleCheckout(scope, {
-      ...payment,
-      amountPence: checkout.amountPence,
-      receivedAt: result.at,
-    });
-    if (!settled || settled.outcome === 'unallocated') return 'waiting' as const;
+    // Told when the charge no longer holds the visit: another handyman holds or took it, or his time ran out.
+    const lost = [row!.pendingBy, row!.handymanPartyId].some((other) => other && other !== input.partyId)
+      ? ('taken' as const)
+      : ('too_late' as const);
+    // A charge still being taken once its hold has gone is too late for him. Its reference, recorded
+    // above, is how the provider's later word finds it, to give it back.
+    if (result.status === 'pending') return chargeHoldsVisit(row!, checkout.id) ? ('waiting' as const) : lost;
+    const settled = await settleVisitCharge(
+      scope,
+      row!,
+      checkout.id,
+      { ...payment, amountPence: checkout.amountPence, receivedAt: result.at },
+      now,
+    );
+    if (settled?.outcome !== 'paid') return lost;
     await takenAfterPayment(scope, visit.id, now);
     return 'accepted' as const;
   });
   if (settled === 'declined') throw new NightVisitRefused('card_declined');
+  if (settled === 'taken' || settled === 'too_late') throw new NightVisitRefused(settled);
   return settled;
+}
+
+/**
+ * Whether a charge of this checkout is the visit's: its handyman's hold on the visit while it is
+ * answered, or the visit he took with it. Once the clock has let that hold go, the charge is not.
+ */
+const chargeHoldsVisit = (visit: NightVisitRow, checkoutId: string) =>
+  visit.checkoutId === checkoutId && (visit.pendingBy !== null || visit.handymanPartyId !== null);
+
+/**
+ * Settle a night visit's charge, with the visit locked: the provider has taken the money. A charge
+ * that holds the visit settles as any checkout's. One the clock let go while it was answered bought
+ * nothing, so its money is held unallocated and nothing is invoiced, which leaves the visit's job free
+ * for the next handyman's charge. Money held unallocated, for that or because it was taken after its
+ * window, goes back to the landlord's card (`refundNightVisitCharge`), and a hold it kept is let go.
+ */
+async function settleVisitCharge(
+  scope: BusinessScope,
+  visit: NightVisitRow,
+  checkoutId: string,
+  payment: CheckoutPayment,
+  now: Date,
+): Promise<SettledCheckout | null> {
+  const settled = await settleCheckout(
+    scope,
+    chargeHoldsVisit(visit, checkoutId) ? payment : { ...payment, stands: false },
+  );
+  if (settled?.outcome !== 'unallocated' || !settled.recorded) return settled;
+  await enqueueJob(
+    scope,
+    {
+      type: 'night_visit.refund_charge',
+      payload: { checkoutId },
+      dedupeKey: `night_visit.refund_charge:${checkoutId}`,
+      runAt: now,
+    },
+    now,
+  );
+  if (visit.checkoutId === checkoutId && visit.pendingBy) await clearCharge(scope, visit, now);
+  return settled;
+}
+
+/**
+ * The provider's later word that a checkout's payment went through, settled as `settleCheckout` does,
+ * except that a night visit's charge is settled with its visit locked first, as the clock takes it,
+ * and one the clock let go while it was answered is held and given back (`settleVisitCharge`).
+ */
+export async function settleCheckoutPayment(
+  scope: BusinessScope,
+  payment: CheckoutPayment,
+  now: Date,
+): Promise<SettledCheckout | null> {
+  const [checkout] = await scope.tx
+    .select({ id: checkouts.id, jobId: checkouts.jobId })
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.provider, payment.provider),
+        eq(checkouts.providerReference, payment.providerReference),
+      ),
+    );
+  const found = checkout ? await nightVisitByJob(scope, checkout.jobId) : null;
+  if (!checkout || !found) return settleCheckout(scope, payment);
+  // Only a visit still open to a charge can change under this one, so only that is locked. A visit
+  // taken or over is read as it stands: the desk's cancel takes its job before it, and must not wait here.
+  const open = found.status === 'offered' || found.status === 'with_ben';
+  const [visit] = open
+    ? await scope.tx
+        .select()
+        .from(nightVisits)
+        .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, found.id)))
+        .for('update')
+    : [found];
+  return settleVisitCharge(scope, visit!, checkout.id, payment, now);
+}
+
+/**
+ * Give the landlord back a night visit's charge that bought nothing: the money held unallocated on its
+ * checkout (`settleVisitCharge`). The provider gives back that charge itself, and only its
+ * confirmation is posted, from what the job holds unallocated, and closes the card the money raised.
+ * A refund the provider refuses leaves that card on Ben's list; one it has not confirmed yet is thrown,
+ * so the queue asks after it again. Nothing is asked once that money has gone back by another way.
+ * Safe to repeat: the provider and the ledger each answer a retry with the first refund.
+ */
+export async function refundNightVisitCharge(
+  money: PlanMoney,
+  input: { checkoutId: string },
+  now: Date,
+): Promise<'refunded' | 'refused' | 'nothing'> {
+  const cards = money.provider.cards;
+  if (!cards) throw new Error("a night visit's charge is given back through the provider's saved cards");
+  const held = await withBusiness(money.db, money.context, async (scope) => {
+    const [checkout] = await scope.tx
+      .select()
+      .from(checkouts)
+      .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, input.checkoutId)));
+    if (!checkout?.unallocatedEntryId || !checkout.providerReference) return null;
+    if (checkout.provider !== money.provider.name) return null;
+    const unallocated = await accountBalance(scope, 'unallocated_receipts', { jobId: checkout.jobId });
+    if (unallocated < checkout.amountPence) return null;
+    return {
+      jobId: checkout.jobId,
+      reference: checkout.providerReference,
+      amountPence: checkout.amountPence,
+    };
+  });
+  if (!held) return 'nothing';
+  const refund = await cards.refund({
+    idempotencyKey: `night-visit-refund:${input.checkoutId}`,
+    businessId: money.context.businessId,
+    reference: held.reference,
+    amountPence: held.amountPence,
+  });
+  if (refund.status === 'pending')
+    throw new Error("the provider has not confirmed a night visit's refund yet");
+  if (refund.status !== 'succeeded') return 'refused';
+  await withBusiness(money.db, money.context, async (scope) => {
+    await refundCustomer(scope, {
+      jobId: held.jobId,
+      amountPence: refund.amountPence,
+      by: NIGHT,
+      at: refund.succeededAt ?? now,
+      idempotencyKey: `night_visit_charge:${input.checkoutId}`,
+      from: 'unallocated',
+    });
+    await resolveException(scope, {
+      key: exceptionKey.unallocatedPayment(input.checkoutId),
+      resolution: 'refunded',
+      by: NIGHT,
+      at: now,
+    });
+  });
+  return 'refunded';
 }
 
 /** Everything that follows the charge settling, whichever way the settlement arrived. */
@@ -887,7 +1036,7 @@ async function takenAfterPayment(scope: BusinessScope, visitId: string, now: Dat
     .from(nightVisits)
     .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visitId)))
     .for('update');
-  // An ended visit stays ended: a charge that settles late is the provider's to refund, not a booking.
+  // An ended visit stays ended: a charge that no longer held it was held and given back, not booked.
   if (!visit || visit.handymanPartyId || !visit.pendingBy || !visit.pendingArrivalAt) return;
   if (visit.status !== 'offered' && visit.status !== 'with_ben') return;
   const partyId = visit.pendingBy;

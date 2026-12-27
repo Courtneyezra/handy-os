@@ -87,6 +87,8 @@ import {
   setContractorTaxProfile,
   setMoneySetting,
   setPlanLimits,
+  type CardChargeRequest,
+  type CardChargeResult,
 } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import {
@@ -103,6 +105,7 @@ import {
   readUnsentQuotes,
   sendNightVisitNotices,
   setNightAcceptMinutes,
+  settleCheckoutPayment,
   vetHandyman,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
@@ -2395,6 +2398,7 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       property_id: string;
       pending_by: string | null;
       checkout_id: string | null;
+      handyman_party_id: string | null;
     }>('select * from night_visits where business_id = $1 and job_id = $2', [
       business.businessId,
       repairJobId,
@@ -2836,6 +2840,174 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
     await runUntil(new Date(Date.now() + 6 * MIN));
     expect((await visitOf(repair.jobId))?.offered_to).toBe(next);
   }, 120_000);
+
+  /**
+   * A provider that takes the money on the landlord's card at once and answers only when the test
+   * lets it: as succeeded, or as a charge it is still taking.
+   */
+  function answeredLate(answer: 'succeeded' | 'pending') {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const asked = new Promise<void>((resolve) => (reached = resolve));
+    const provider = {
+      ...payments,
+      cards: {
+        ...payments.cards!,
+        charge: async (request: CardChargeRequest): Promise<CardChargeResult> => {
+          const taken = await payments.cards!.charge(request);
+          reached();
+          await released;
+          return taken.status === 'succeeded' && answer === 'pending'
+            ? { status: 'pending', reference: taken.reference }
+            : taken;
+        },
+      },
+    };
+    return { provider, asked, release };
+  }
+
+  /**
+   * The handyman offered the visit presses accept, and the provider takes the money at once; its
+   * answer is held back while the clock runs past the charge's thirty minutes, which lets his hold go
+   * and asks the next handyman. Then the answer comes, and his press is settled.
+   */
+  async function aChargeAnsweredAfterTheClock(answer: 'succeeded' | 'pending') {
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    const handyman = visit.offered_to!;
+    const next = onCall.find((partyId) => partyId !== handyman)!;
+    const slow = answeredLate(answer);
+    const pressedAt = now();
+    const press = acceptNightVisit(
+      { db: t.db, context: business, provider: slow.provider },
+      {
+        visitJobId: visit.visit_job_id,
+        partyId: handyman,
+        arrivalAt: new Date(pressedAt.getTime() + 45 * MIN),
+      },
+      pressedAt,
+    ).then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    await slow.asked;
+    await runUntil(new Date(pressedAt.getTime() + 31 * MIN));
+    expect(await visitOf(repair.jobId)).toMatchObject({ offered_to: next, pending_by: null });
+    slow.release();
+    const [taken] = chargesFor(visit.visit_job_id);
+    return { repair, visit, next, pressed: await press, taken: taken! };
+  }
+
+  /** What the visit's job holds on one account of the ledger: its debits less its credits, in pence. */
+  const balanceOn = async (jobId: string, account: 'provider_clearing' | 'unallocated_receipts' | 'sales') =>
+    (
+      await t.admin<{ pence: number }>(
+        `select coalesce(sum(case when direction = 'debit' then amount_pence else -amount_pence end), 0)::int as pence
+          from ledger_postings where business_id = $1 and job_id = $2 and account = $3`,
+        [business.businessId, jobId, account],
+      )
+    )[0]!.pence;
+  const invoicesOf = (jobId: string) =>
+    t.admin<{ id: string }>('select id from invoices where business_id = $1 and job_id = $2', [
+      business.businessId,
+      jobId,
+    ]);
+  /** Ben's cards about money that arrived for the visit's job and is on no job yet, and how each ended. */
+  const moneyCardsOf = (jobId: string) =>
+    t.admin<{ resolution: string | null }>(
+      "select resolution from exceptions where business_id = $1 and job_id = $2 and kind = 'unallocated_payment'",
+      [business.businessId, jobId],
+    );
+  /** What the provider gave back of this charge. */
+  const refundsOf = (reference: string) =>
+    payments.cardRefunds().filter((refund) => refund.reference === reference);
+  const takeIt = (visitJobId: string, partyId: string) =>
+    acceptNightVisit(plan(), { visitJobId, partyId, arrivalAt: new Date(Date.now() + 30 * MIN) }, now());
+
+  // Intent: HAO-1790, a defect found while fixing HAO-1789. A charge the provider took inside its
+  // thirty minutes, answered only after the clock let the handyman's hold go and asked the next
+  // handyman, was settled as the visit's, with an invoice: he was told he had the visit, the next
+  // handyman's accept was refused, and nothing gave the landlord's money back.
+  it('gives back a charge answered after the clock passed the visit on, tells him his time ran out, and lets the next handyman take it', async () => {
+    goTo(Date.parse('2027-08-26T21:30:00Z'));
+    await mark('2027-08-26');
+    const { repair, visit, next, pressed, taken } = await aChargeAnsweredAfterTheClock('succeeded');
+
+    expect(pressed).toEqual({ error: expect.objectContaining({ refusal: 'too_late' }) });
+    expect(await invoicesOf(visit.visit_job_id)).toEqual([]);
+
+    // The next handyman takes it before the first charge has gone back: his is the visit's sale.
+    expect(await takeIt(visit.visit_job_id, next)).toBe('accepted');
+    expect(await visitOf(repair.jobId)).toMatchObject({ status: 'accepted', handyman_party_id: next });
+    expect(chargesFor(visit.visit_job_id).map((charge) => charge.amountPence)).toEqual([9_000, 9_000]);
+    expect(await invoicesOf(visit.visit_job_id)).toHaveLength(1);
+    const sold = await balanceOn(visit.visit_job_id, 'sales');
+    expect(sold).toBeLessThan(0);
+
+    await runUntil(new Date(Date.now() + MIN));
+    expect(refundsOf(taken.reference)).toEqual([{ reference: taken.reference, amountPence: 9_000 }]);
+    expect(await balanceOn(visit.visit_job_id, 'unallocated_receipts')).toBe(0);
+    expect(await balanceOn(visit.visit_job_id, 'provider_clearing')).toBe(9_000);
+    expect(await balanceOn(visit.visit_job_id, 'sales')).toBe(sold);
+    expect(await moneyCardsOf(visit.visit_job_id)).toEqual([{ resolution: 'refunded' }]);
+  }, 180_000);
+
+  // Intent: HAO-1790, as above, where the provider first answers that it is still taking the charge,
+  // after the clock let the hold go, and says later, through its webhook, that the money was taken
+  // inside the thirty minutes: that was settled as the visit's too, and moved its job on to accepted.
+  it('gives back a charge the provider confirms after the clock let its hold go, and books nothing on the visit', async () => {
+    goTo(Date.parse('2027-08-31T21:30:00Z'));
+    await mark('2027-08-31');
+    const { repair, visit, next, pressed, taken } = await aChargeAnsweredAfterTheClock('pending');
+    expect(pressed).toEqual({ error: expect.objectContaining({ refusal: 'too_late' }) });
+    const [before] = await t.admin<{ stage: string }>('select stage from jobs where id = $1', [
+      visit.visit_job_id,
+    ]);
+
+    // What the provider's webhook does with its word that the money was taken, when it was taken.
+    const paid = (await payments.getPayment(taken.reference))!;
+    const settled = await withBusiness(t.db, business, (scope) =>
+      settleCheckoutPayment(
+        scope,
+        {
+          provider: payments.name,
+          providerReference: taken.reference,
+          amountPence: paid.amountPence,
+          receivedAt: paid.succeededAt!,
+          by,
+        },
+        now(),
+      ),
+    );
+    expect(settled).toMatchObject({ outcome: 'unallocated', recorded: true });
+    expect(await invoicesOf(visit.visit_job_id)).toEqual([]);
+    expect(await t.admin('select stage from jobs where id = $1', [visit.visit_job_id])).toEqual([before]);
+    await runUntil(new Date(Date.now() + MIN));
+    expect(refundsOf(taken.reference)).toEqual([{ reference: taken.reference, amountPence: 9_000 }]);
+    expect(await balanceOn(visit.visit_job_id, 'unallocated_receipts')).toBe(0);
+
+    expect(await takeIt(visit.visit_job_id, next)).toBe('accepted');
+    expect(await visitOf(repair.jobId)).toMatchObject({ status: 'accepted', handyman_party_id: next });
+  }, 180_000);
+
+  // Intent: HAO-1790, with the project's rule that a refund the provider does not confirm stays on
+  // Ben's list (AGENTS.md): nothing is posted as given back, and his card about the money stays open.
+  it('leaves the money and Ben’s card as they are when the provider refuses to give the charge back', async () => {
+    goTo(Date.parse('2027-09-01T21:30:00Z'));
+    await mark('2027-09-01');
+    const { visit, taken } = await aChargeAnsweredAfterTheClock('succeeded');
+    payments.failRefunds('insufficient_funds');
+    try {
+      await runUntil(new Date(Date.now() + MIN));
+    } finally {
+      payments.failRefunds(null);
+    }
+    expect(refundsOf(taken.reference)).toEqual([]);
+    expect(await balanceOn(visit.visit_job_id, 'unallocated_receipts')).toBe(-9_000);
+    expect(await moneyCardsOf(visit.visit_job_id)).toEqual([{ resolution: null }]);
+  }, 180_000);
 
   it('ends the visit and runs today’s path when the landlord’s card is declined', async () => {
     goTo(Date.parse('2027-05-15T21:30:00Z'));
