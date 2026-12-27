@@ -367,6 +367,7 @@ export const RULE_SKILL = {
   'night_visit.tick': 'job_day',
   'night_visit.price_rest': 'job_day',
   'night_visit.told': 'job_day',
+  'night_visit.refund_charge': 'job_day',
   'night_visit.alert_ben': 'job_day',
   'landlord.join': 'landlord',
   'landlord.price_reminder': 'landlord',

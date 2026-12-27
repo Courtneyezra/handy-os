@@ -19,6 +19,8 @@ describe('what counts as a rule having acted', () => {
     ['a call whose caller was already gone', 'gone'],
     ['a night offer that was stale', 'stale'],
     ['a weekly question with nobody to send it to', 'not_sendable'],
+    ['a night visit charge with nothing held to give back', 'nothing'],
+    ['a night visit refund the provider refused', 'refused'],
   ])('does not count %s', (_what, answer) => {
     expect(ruleActed(answer)).toBe(false);
   });
@@ -27,6 +29,7 @@ describe('what counts as a rule having acted', () => {
     ['a reminder that sent two notices', { sent: 2, skipped: null }],
     ['a Feed alert that told three handymen', { alerted: 3, outcomes: { sent: 3 } }],
     ['an expired checkout', 'expired'],
+    ['a night visit charge given back', 'refunded'],
     ['a recovery that raised its card', 'raised'],
     ['a call that rang', 'rang'],
     ['a night offer that passed to the next handyman', 'passed'],

@@ -20,6 +20,7 @@ const DID_NOTHING = new Set([
   'stale',
   'not_sendable',
   'no_app_origin',
+  'nothing',
 ]);
 
 export function ruleActed(result: unknown): boolean {

@@ -75,6 +75,7 @@ async function job(
     link?: boolean;
     attributedAt?: number;
     attribute?: boolean;
+    writer?: boolean;
   } = {},
 ) {
   sam ??= await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', startPlus(1));
