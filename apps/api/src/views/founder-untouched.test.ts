@@ -427,6 +427,27 @@ describe('the founder’s untouched share, job by job', () => {
     expect(after.untouched.denominator - before.untouched.denominator).toBe(1);
   });
 
+  // The call bridge links a chat to a job with no turn attributed. Otherwise identical paid jobs differ
+  // only in whether that first link came before or after the final payment.
+  it('counts a complaint for a chat-only link made before the final payment, and not for one made after it', async () => {
+    const before = await figures();
+    vi.setSystemTime(startPlus(0));
+    const linkedBefore = await job('Fix a boiler', { attribute: false, linkedAt: 8 });
+    const linkedAfter = await job('Fix a cistern', { attribute: false, linkedAt: 250 });
+    vi.setSystemTime(startPlus(300));
+    for (const each of [linkedBefore, linkedAfter]) {
+      await complaintOnChat(each.conversationId, startPlus(5));
+      await invoiceAndPay(each.jobId, startPlus(180));
+    }
+    const after = await figures();
+    expect(touchesOf(after.touched, 'Fix a boiler')).toEqual([
+      [{ by: 'card', why: 'complaint', reason: 'complaint' }],
+    ]);
+    expect(titles(after.untouched.jobs)).toContain('Fix a cistern');
+    expect(titles(after.touched)).not.toContain('Fix a cistern');
+    expect(after.untouched.denominator - before.untouched.denominator).toBe(2);
+  });
+
   // Nothing made after the closed week reaches into it: a chat first tied to the paid job once the week
   // is over has no evidence from the week, so an old card on it is no touch of that job.
   it('ignores a first link to the paid job made after the week', async () => {
