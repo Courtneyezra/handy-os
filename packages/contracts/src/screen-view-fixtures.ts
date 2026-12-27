@@ -1,0 +1,462 @@
+/**
+ * The fixture adapter of the screen contract: one `ScreenView` of invented data for each moment of
+ * the approved Revision 15 preview (mock-ups stage 04), and a layout proposal to draw each from. It
+ * reads no table and touches no screen; each wiring part maps these values to its surface. People,
+ * homes and amounts are made up. A fact the moment does not show is left out, never set to zero.
+ * Business ids are fixed so a test can show another business's subject refused.
+ */
+import type { Role } from './roles';
+import type {
+  ScreenObligation,
+  ScreenSubject,
+  ScreenSurface,
+  ScreenView,
+  TrustedProjection,
+  ViewSpec,
+} from './screen-view';
+import { SCREEN_FACT_NAMES, isPriceFact, NO_PRICE_ROLES } from './screen-view';
+
+export const FIXTURE_BUSINESS = 'biz-demo-handy';
+export const FIXTURE_OTHER_BUSINESS = 'biz-demo-other';
+
+/** Every moment of the preview, by the screen it belongs to. */
+export const SCREEN_MOMENTS = {
+  'desk-operate': ['open', 'taken', 'held'],
+  'desk-case': ['waiting', 'arrived'],
+  'desk-oversee': ['all', 'needs-a-person', 'waiting-on-others'],
+  handycam: ['record', 'waiting', 'approved', 'declined', 'offline'],
+  homes: ['on', 'extra', 'paused'],
+  founder: ['shadow', 'goodwill'],
+} as const;
+
+export type ScreenId = keyof typeof SCREEN_MOMENTS;
+export type ScreenMoment = {
+  [S in ScreenId]: { screen: S; moment: (typeof SCREEN_MOMENTS)[S][number] };
+}[ScreenId];
+
+const SURFACE_OF: Record<ScreenId, { surface: ScreenSurface; role: Role; title: string }> = {
+  'desk-operate': { surface: 'desk', role: 'operator', title: 'Operate' },
+  'desk-case': { surface: 'desk', role: 'operator', title: 'One chat, two jobs' },
+  'desk-oversee': { surface: 'desk', role: 'operator', title: 'Oversee' },
+  handycam: { surface: 'handyman', role: 'contractor', title: 'HandyCam' },
+  homes: { surface: 'homes', role: 'landlord', title: 'Your homes' },
+  founder: { surface: 'founder', role: 'owner', title: 'Controls' },
+};
+
+// The preview's week: Wednesday 14, Thursday 15 and Friday 16 April 2027, UK summer time.
+const at = (day: 14 | 15 | 16, hhmm: string) => `2027-04-${day}T${hhmm}:00+01:00`;
+const ref = (id: string) => ({ business: FIXTURE_BUSINESS, id });
+
+const subject = (
+  id: string,
+  kind: ScreenSubject['kind'],
+  label: string,
+  facts: ScreenSubject['facts'],
+): ScreenSubject => ({ business: FIXTURE_BUSINESS, id, kind, label, facts });
+
+const obligation = (
+  subjects: string[],
+  role: Role,
+  state: ScreenObligation['state'],
+  rest: Partial<ScreenObligation> = {},
+): ScreenObligation => ({
+  subjects: subjects.map(ref),
+  accountableRole: role,
+  holder: null,
+  acknowledgement: { state: 'none' },
+  state,
+  ...rest,
+});
+
+const ben = { kind: 'party', id: 'party-demo-ben' } as const;
+const desk = { kind: 'agent', id: 'agent:desk' } as const;
+type Body = Pick<ScreenView, 'subjects' | 'obligations'>;
+
+/** Wednesday 22:02, 22:14 and Thursday 12:52: the night report, then Dana's chat. */
+function operate(moment: 'open' | 'taken' | 'held'): Body {
+  if (moment === 'held') {
+    const complaint = subject('complaint-demo-dana', 'complaint', 'Marks by the TV bracket after a visit', {
+      duty: {
+        current_owner: ben.id,
+        human_ack: 'ack-demo-dana',
+        original_due_s: 1800,
+        durable_count: 1,
+        visible: true,
+        closing_evidence: null,
+      },
+      messages: { purpose: 'ask when to call', question_count: 1 },
+    });
+    return {
+      subjects: [complaint],
+      obligations: [
+        obligation([complaint.id], 'operator', 'held', {
+          holder: ben,
+          acknowledgement: { state: 'acknowledged', by: ben, at: at(15, '12:50') },
+          dueAt: at(15, '13:20'),
+          nextAction: { id: 'ask-when-to-call', label: 'Ask Dana when to call' },
+          closingEvidence: 'Your recorded decision, then Dana’s reply',
+        }),
+      ],
+    };
+  }
+  const taken = moment === 'taken';
+  const leak = subject('urgent-demo-leak', 'urgent', 'Water through the kitchen ceiling, Flat 3', {
+    urgent: {
+      status: taken ? 'accepted' : 'unacknowledged',
+      current_holder: taken ? ben.id : null,
+      human_ack: taken ? 'ack-demo-leak' : null,
+      disposition: null,
+      original_due_s: 1860,
+      elapsed_s: taken ? 840 : 120,
+      last_confirmed_progress_s: taken ? 840 : null,
+      next_due_s: taken ? 2700 : 1860,
+      visible: true,
+    },
+    visit: { id: null, status: 'none' },
+  });
+  return {
+    subjects: [leak],
+    obligations: [
+      obligation([leak.id], 'operator', taken ? 'taken' : 'open', {
+        holder: taken ? ben : null,
+        acknowledgement: taken ? { state: 'acknowledged', by: ben, at: at(14, '22:14') } : { state: 'none' },
+        dueAt: at(14, taken ? '22:45' : '22:31'),
+        nextAction: taken
+          ? { id: 'book-make-safe', label: 'Book a make-safe visit' }
+          : { id: 'accept-report', label: 'Accept the report' },
+        closingEvidence: 'A qualified person’s outcome; a visit ending does not close it',
+      }),
+    ],
+  };
+}
+
+/** Friday 14:01 and 15:15: Jo's chat, filed under a tap quote and a door booking. */
+function oneChatTwoJobs(moment: 'waiting' | 'arrived'): Body {
+  const arrived = moment === 'arrived';
+  const chat = subject('chat-demo-jo', 'chat', 'Jo Lambert', {
+    messages: { purpose: 'file each message under its job', question_count: 0 },
+  });
+  const tap = subject('quote-demo-tap', 'quote', 'Leaking kitchen tap', {
+    tv: {
+      status: arrived ? 'quote_resumed' : 'awaiting_photo',
+      attachment_count: arrived ? 1 : 0,
+      photo: arrived ? 'photo-demo-tap' : null,
+      reminder_state: arrived ? 'retired' : 'active',
+      original_update_due_s: 7200,
+    },
+  });
+  const door = subject('booking-demo-door', 'booking', 'Sticking back door', {
+    booking: {
+      current_starts_at: at(16, '10:00'),
+      current_ends_at: at(16, '12:00'),
+      monday_is_preference_only: true,
+      terms_id: 'terms-demo-door',
+      version: 1,
+    },
+  });
+  return {
+    subjects: [chat, tap, door],
+    obligations: [
+      obligation([tap.id], 'operator', arrived ? 'arrived' : 'waiting', {
+        holder: desk,
+        dueAt: at(16, '16:00'),
+        nextAction: arrived
+          ? { id: 'wait-for-jo', label: 'Wait for Jo’s reply; Jo asked not to be chased' }
+          : { id: 'remind-photo', label: 'Remind Jo about the photo at 14:30' },
+        closingEvidence: 'Quote delivered to Jo',
+      }),
+      obligation([door.id], 'operator', 'waiting', {
+        holder: desk,
+        dueAt: at(15, '18:00'),
+        nextAction: { id: 'wait-for-pick', label: 'Monday 10:00 is offered; Friday stays until Jo confirms' },
+        closingEvidence: 'Jo confirms a day on the picker',
+      }),
+    ],
+  };
+}
+
+type Record_ = [
+  id: string,
+  kind: ScreenSubject['kind'],
+  label: string,
+  state: ScreenObligation['state'],
+  owner: string,
+  closes: string,
+  facts: ScreenSubject['facts'],
+];
+
+/** Every promise with its proof: the oversee table's rows. */
+const OVERSEE_ROWS: Record_[] = [
+  [
+    'finance-demo-balance',
+    'finance',
+    'Customer balance',
+    'closed',
+    'agent:money',
+    'Provider confirmed the refund against the payment',
+    { finance: { owner: 'agent:money', status: 'matched' } },
+  ],
+  [
+    'finance-demo-pay',
+    'finance',
+    'Handyman pay',
+    'closed',
+    'agent:money',
+    'Transfer reconciled',
+    { finance: { owner: 'agent:money', status: 'paid' } },
+  ],
+  [
+    'repair-demo-wall',
+    'repair',
+    'Wall damage',
+    'held',
+    'party-demo-ben',
+    'Ben’s decision and Dana’s reply',
+    { repair: { status: 'open' } },
+  ],
+  [
+    'visit-demo-access',
+    'visit',
+    'Another handyman',
+    'waiting',
+    'agent:bookings',
+    'Dana confirms a visit',
+    { visit: { id: null, status: 'awaiting_access' } },
+  ],
+  [
+    'finance-demo-credit',
+    'finance',
+    'Supplier credit',
+    'waiting',
+    'agent:finance',
+    'The actual credit is matched',
+    { finance: { owner: 'agent:finance', status: 'pending' } },
+  ],
+  [
+    'callback-demo-review',
+    'callback',
+    'Review invitation',
+    'paused',
+    'agent:desk',
+    'The dispute closes',
+    { callback: { current_owner: 'agent:desk', status: 'on_hold', original_due_s: 1800, outcome: null } },
+  ],
+  [
+    'urgent-demo-night',
+    'urgent',
+    'Night report, Flat 3',
+    'held',
+    'party-demo-ben',
+    'A qualified person’s outcome',
+    { urgent: { status: 'accepted', current_holder: 'party-demo-ben', visible: true } },
+  ],
+  [
+    'visit-demo-makesafe',
+    'visit',
+    'Make-safe visit',
+    'waiting',
+    'party-demo-priya',
+    'Visit outcome recorded',
+    { visit: { id: 'visit-demo-makesafe', status: 'booked' } },
+  ],
+];
+
+function oversee(moment: 'all' | 'needs-a-person' | 'waiting-on-others'): Body {
+  const rows = OVERSEE_ROWS.filter(([, , , state]) =>
+    moment === 'needs-a-person'
+      ? state === 'held'
+      : moment === 'waiting-on-others'
+        ? state === 'waiting' || state === 'paused'
+        : true,
+  );
+  return {
+    subjects: rows.map(([id, kind, label, , , , facts]) => subject(id, kind, label, facts)),
+    obligations: rows.map(([id, , , state, owner, closes]) =>
+      obligation([id], 'operator', state, {
+        holder: { kind: owner.startsWith('party') ? 'party' : 'agent', id: owner },
+        closingEvidence: closes,
+      }),
+    ),
+  };
+}
+
+const HANDYCAM = {
+  record: { status: 'recording', revision: 1, state: 'open' },
+  waiting: { status: 'waiting', revision: 2, state: 'waiting' },
+  approved: { status: 'approved', revision: 2, state: 'approved' },
+  declined: { status: 'declined', revision: 2, state: 'declined' },
+  offline: { status: 'offline', revision: 2, state: 'offline' },
+} as const;
+
+/** Job 1248, bathroom at 27 Elm Road: a handyman's view, with no price anywhere. */
+function handycam(moment: keyof typeof HANDYCAM): Body {
+  const m = HANDYCAM[moment];
+  const scope = subject('scope-demo-1248', 'scope', 'Job 1248, 27 Elm Road bathroom', {
+    handycam: {
+      status: m.status,
+      scope_revision: m.revision,
+      answers: { mirror: 'skip', shelves: 2 },
+      evidence: moment === 'record' ? ['voice-note-demo'] : ['voice-note-demo', 'scope-demo-v2'],
+      ...(moment === 'offline' ? { drafts_pending: 1 } : {}),
+    },
+  });
+  const handyman = { kind: 'party', id: 'party-demo-priya' } as const;
+  const next = {
+    record: { id: 'confirm-scope', label: 'Confirm scope' },
+    waiting: undefined,
+    approved: { id: 'continue-job', label: 'Continue job' },
+    declined: { id: 'continue-job', label: 'Continue job' },
+    offline: undefined,
+  }[moment];
+  return {
+    subjects: [scope],
+    obligations: [
+      obligation([scope.id], 'contractor', m.state, {
+        holder: moment === 'waiting' ? { kind: 'party', id: 'party-demo-payer' } : handyman,
+        acknowledgement:
+          moment === 'approved'
+            ? { state: 'acknowledged', by: handyman, at: at(14, '12:49') }
+            : { state: 'none' },
+        ...(next ? { nextAction: next } : {}),
+        closingEvidence: 'The payer decides on the changed items',
+      }),
+    ],
+  };
+}
+
+/** Mrs Osei's 30 homes in Nottingham, from the payer's side. */
+function homes(moment: 'on' | 'extra' | 'paused'): Body {
+  const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', {
+    payer: {
+      spending_limit_pence: 20000,
+      emergency_limit_pence: 25000,
+      budget_pence: 500000,
+      budget_spent_pence: 43000,
+      budget_reserved_pence: 25000,
+    },
+  });
+  const owner = { kind: 'party', id: 'party-demo-osei' } as const;
+  if (moment === 'on')
+    return { subjects: [home], obligations: [obligation([home.id], 'landlord', 'open', { holder: owner })] };
+  if (moment === 'extra') {
+    const handle = subject('booking-demo-flat4', 'booking', 'Flat 4, add a second door handle', {
+      quote: { old_pence: 18500, old_version: 1, preview_pence: 21500 },
+    });
+    return {
+      subjects: [home, handle],
+      obligations: [
+        obligation([handle.id], 'landlord', 'waiting', {
+          holder: owner,
+          nextAction: { id: 'approve-extra', label: 'Approve £215' },
+          closingEvidence: 'You approve the extra or keep the £185 repair',
+        }),
+      ],
+    };
+  }
+  const tap = subject('quote-demo-flat2', 'quote', 'Flat 2, dripping tap', {
+    quote: { preview_pence: 18000 },
+  });
+  const door = subject('quote-demo-flat9', 'quote', 'Flat 9, internal door', {
+    quote: { preview_pence: 12500 },
+  });
+  return {
+    subjects: [home, tap, door],
+    obligations: [
+      obligation([home.id], 'landlord', 'paused', {
+        holder: owner,
+        nextAction: { id: 'resume-auto-approval', label: 'Resume auto-approval' },
+      }),
+      obligation([tap.id, door.id], 'landlord', 'waiting', {
+        holder: owner,
+        nextAction: { id: 'choose-approvals', label: 'Choose what to approve' },
+        closingEvidence: 'You approve or decline each repair',
+      }),
+    ],
+  };
+}
+
+/** The founder's money powers: Handy only suggests, then goodwill on with a limit. */
+function founder(moment: 'shadow' | 'goodwill'): Body {
+  const goodwill = moment === 'goodwill';
+  const money = subject('founder-demo-money', 'founder_money', 'What Handy may do with money', {
+    founder: goodwill
+      ? { shadow: false, goodwill_pence: 2500, goodwill_month_pence: 20000 }
+      : { shadow: true },
+  });
+  return {
+    subjects: [money],
+    obligations: [
+      obligation([money.id], 'owner', 'open', {
+        holder: { kind: 'party', id: 'party-demo-founder' },
+        dueAt: goodwill ? '2027-03-31T09:00:00+01:00' : undefined,
+        nextAction: goodwill
+          ? { id: 'pause-goodwill', label: 'Pause goodwill' }
+          : { id: 'preview-goodwill', label: 'Preview a goodwill limit' },
+      }),
+    ],
+  };
+}
+
+/** The contract value for one moment of the approved preview. */
+export function screenViewFixture(m: ScreenMoment): ScreenView {
+  const { surface, role } = SURFACE_OF[m.screen];
+  const body = ((): Body => {
+    switch (m.screen) {
+      case 'desk-operate':
+        return operate(m.moment);
+      case 'desk-case':
+        return oneChatTwoJobs(m.moment);
+      case 'desk-oversee':
+        return oversee(m.moment);
+      case 'handycam':
+        return handycam(m.moment);
+      case 'homes':
+        return homes(m.moment);
+      case 'founder':
+        return founder(m.moment);
+    }
+  })();
+  return { surface, role, business: FIXTURE_BUSINESS, ...body };
+}
+
+export function allScreenMoments(): ScreenMoment[] {
+  return (Object.keys(SCREEN_MOMENTS) as ScreenId[]).flatMap((screen) =>
+    SCREEN_MOMENTS[screen].map((moment) => ({ screen, moment }) as ScreenMoment),
+  );
+}
+
+/** What the owner's projection would say for the fixture's viewer: their role and the subjects of the view. */
+export function fixtureProjection(m: ScreenMoment): TrustedProjection {
+  const view = screenViewFixture(m);
+  return {
+    business: view.business,
+    role: view.role,
+    readable: view.subjects.map((s) => ({ business: s.business, id: s.id })),
+  };
+}
+
+/** The price facts a view carries, by name. */
+function priceFactsOf(view: ScreenView): string[] {
+  const names = new Set<string>();
+  for (const s of view.subjects)
+    for (const [family, facts] of Object.entries(s.facts))
+      for (const field of Object.keys(facts ?? {}))
+        if (isPriceFact(`${family}.${field}`) && SCREEN_FACT_NAMES.includes(`${family}.${field}`))
+          names.add(`${family}.${field}`);
+  return [...names];
+}
+
+/** A layout proposal for a moment: the approved headline, then the blocks that read the view's subjects. It holds no value, and no price block for a handyman or tenant. */
+export function viewSpecFixture(m: ScreenMoment): ViewSpec {
+  const view = screenViewFixture(m);
+  const subjects = view.subjects.map((s) => ({ business: s.business, id: s.id }));
+  const priced = priceFactsOf(view);
+  const blocks: ViewSpec['blocks'] = [
+    { block: 'headline', label: SURFACE_OF[m.screen].title },
+    { block: 'step_timeline', subjects },
+    { block: 'options', subjects },
+  ];
+  if (priced.length && !NO_PRICE_ROLES.includes(view.role))
+    blocks.push({ block: 'price_summary', bind: priced as [string, ...string[]], subjects });
+  return { surface: view.surface, role: view.role, subjects, version: 1, blocks };
+}

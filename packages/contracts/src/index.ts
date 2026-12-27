@@ -79,3 +79,6 @@ export * from './customer-picture';
 export * from './customer-character';
 
 export * from './quote-link-keys';
+
+export * from './screen-view';
+export * from './screen-view-fixtures';
