@@ -1,0 +1,248 @@
+/* Revision 15 Desk screens (HAO-1755). Classes are r15d-; the band kit's bk- classes draw the band,
+   cards, eyebrows and pill buttons. The frame is a container, so phone width is decided by the width
+   the screen is given. */
+.r15d-frame {
+  height: 100%;
+  min-height: 100%;
+}
+.r15d-frame .bk-frame {
+  height: auto;
+  min-height: 100%;
+}
+.r15d-frame .bk-canvas {
+  overflow: visible;
+  align-content: start;
+}
+.r15d-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--slate-500);
+  padding: 0 0 2px;
+}
+.r15d-top b {
+  color: var(--slate-900);
+}
+.r15d-canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 14px;
+  align-items: start;
+}
+.r15d-main,
+.r15d-side,
+.r15d-subjects,
+.r15d-case {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.r15d-subjects {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.r15d-card .bk-title {
+  margin-top: 4px;
+}
+.r15d-meta {
+  color: var(--slate-500);
+  font-size: 13.5px;
+}
+.r15d-quote {
+  margin: 10px 0 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--amber-400);
+  font-size: 15px;
+}
+.r15d-note {
+  color: var(--slate-600);
+  font-size: 13.5px;
+}
+.r15d-chips {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.r15d-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--slate-300);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--slate-800);
+}
+.r15d-ok b {
+  color: #15803d;
+}
+.r15d-bad b {
+  color: #b91c1c;
+}
+.r15d-warn b {
+  color: var(--amber-700);
+}
+.r15d-ob {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--slate-100);
+  font-size: 14px;
+}
+.r15d-ob > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 16px;
+}
+.r15d-ob dt {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--amber-700);
+  padding-top: 3px;
+}
+.r15d-ob dd {
+  margin: 0;
+}
+.r15d-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+.r15d-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding-top: 16px;
+  padding-bottom: 16px;
+}
+.r15d-line-title {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.r15d-go {
+  color: var(--amber-700);
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.r15d-tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.r15d-tile {
+  display: grid;
+  background: #fff;
+  border: 1px solid var(--slate-200);
+  border-radius: 18px;
+  padding: 12px;
+  font-size: 12.5px;
+  color: var(--slate-600);
+}
+.r15d-tile b {
+  font-size: 26px;
+  color: var(--slate-900);
+}
+.r15d-lit {
+  border-color: var(--amber-400);
+}
+.r15d-list {
+  margin: 8px 0 12px;
+  padding-left: 18px;
+  font-size: 14px;
+}
+.r15d-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.r15d-state {
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--amber-100);
+  color: var(--amber-800);
+}
+.r15d-state-closed,
+.r15d-state-held {
+  background: #dcfce7;
+  color: #166534;
+}
+.r15d-chat {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+.r15d-msg {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+}
+.r15d-msg time {
+  color: var(--slate-500);
+  font-size: 12.5px;
+}
+.r15d-tag {
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.r15d-tag-0 {
+  background: #e0f2fe;
+  color: #075985;
+}
+.r15d-tag-1 {
+  background: var(--amber-100);
+  color: var(--amber-800);
+}
+@container (max-width: 760px) {
+  .r15d-canvas,
+  .r15d-subjects {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 640px) {
+  .r15d-ob > div {
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .r15d-ob dt {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+  }
+  .r15d-msg {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .r15d-tag {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .r15d-head {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+  }
+  .r15d-line {
+    align-items: flex-start;
+  }
+}
