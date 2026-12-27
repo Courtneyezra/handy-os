@@ -72,11 +72,11 @@ export function listen(dir, { host = PREVIEW_HOST, port = PREVIEW_PORT } = {}) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const dist = fileURLToPath(new URL('./dist', import.meta.url));
+  const dist = process.env.PREVIEW_DIST ?? fileURLToPath(new URL('./dist', import.meta.url));
   if (!fs.existsSync(path.join(dist, 'index.html'))) {
     console.error('No build found: run pnpm preview:build first.');
     process.exit(1);
   }
-  await listen(process.env.PREVIEW_DIST ?? dist);
+  await listen(dist);
   console.log(`Revision 15 preview at http://${PREVIEW_HOST}:${PREVIEW_PORT}/`);
 }
