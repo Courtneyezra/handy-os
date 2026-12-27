@@ -17,6 +17,8 @@ import {
   checkScreenView,
   checkViewSpec,
   fixtureProjection,
+  handycamPayerFixture,
+  payerProjection,
   screenViewFixture,
   viewSpecFixture,
   type TrustedProjection,
@@ -111,6 +113,7 @@ const ctx = (role: TrustedProjection['role'], readable = ['job-1']): TrustedProj
   business: FIXTURE_BUSINESS,
   role,
   readable: readable.map((id) => ({ business: FIXTURE_BUSINESS, id })),
+  approvedCopy: ['Job table', 'Visit'],
 });
 const subj = { business: FIXTURE_BUSINESS, id: 'job-1' };
 const spec = (role: string, blocks: unknown[], subjects: unknown[] = [subj]) => ({
@@ -120,6 +123,7 @@ const spec = (role: string, blocks: unknown[], subjects: unknown[] = [subj]) => 
   version: 1,
   blocks,
 });
+const bindTo = (fact: string, id = 'job-1') => ({ subject: { business: FIXTURE_BUSINESS, id }, fact });
 const timeline = { block: 'step_timeline', subjects: [subj] };
 
 describe('fact names and values', () => {
@@ -199,13 +203,59 @@ describe('the fixture adapter', () => {
     });
   });
 
-  it('invents no zero price or zero limit in any moment', () => {
-    for (const m of allScreenMoments())
-      for (const s of screenViewFixture(m).subjects)
-        for (const facts of Object.values(s.facts))
-          for (const [field, value] of Object.entries(facts ?? {}))
-            if (field.endsWith('_pence'))
-              expect(value, `${m.screen} ${m.moment} ${field}`).toBeGreaterThan(0);
+  it('omits an absent price: no layout holds a price block unless its view carries a price fact', () => {
+    for (const m of allScreenMoments()) {
+      const view = screenViewFixture(m);
+      const hasPrice = view.subjects.some((s) =>
+        Object.entries(s.facts).some(([family, facts]) =>
+          Object.keys(facts ?? {}).some((f) => f.endsWith('_pence') || `${family}.${f}` === 'quote.preview'),
+        ),
+      );
+      const priceBlocks = viewSpecFixture(m).blocks.filter((b) => b.block === 'price_summary');
+      expect(priceBlocks.length > 0, `${m.screen} ${m.moment}`).toBe(
+        hasPrice && view.role !== 'contractor' && view.role !== 'tenant',
+      );
+    }
+    // The night report, the founder's controls and HandyCam have no owner price, so no layout prices them.
+    expect(
+      viewSpecFixture({ screen: 'desk-operate', moment: 'open' }).blocks.map((b) => b.block),
+    ).not.toContain('price_summary');
+    expect(viewSpecFixture({ screen: 'founder', moment: 'shadow' }).blocks.map((b) => b.block)).not.toContain(
+      'price_summary',
+    );
+  });
+
+  it('shows Your homes with the approved budget and decision for each state', () => {
+    const free = (moment: 'on' | 'extra' | 'paused') => {
+      const p = screenViewFixture({ screen: 'homes', moment }).subjects.find((s) => s.kind === 'home')!.facts
+        .payer!;
+      return p.budget_pence! - p.budget_spent_pence! - (p.budget_reserved_pence ?? 0);
+    };
+    expect(free('on')).toBe(7000);
+    expect(free('paused')).toBe(25000);
+    const on = screenViewFixture({ screen: 'homes', moment: 'on' });
+    expect(on.subjects.find((s) => s.id === 'quote-demo-flat9')?.facts.quote?.preview_pence).toBe(12500);
+    expect(on.obligations[0]?.nextAction?.id).toBe('approve-anyway');
+    const paused = screenViewFixture({ screen: 'homes', moment: 'paused' });
+    expect(paused.obligations.map((o) => o.state)).toEqual(['paused', 'waiting']);
+    expect(
+      paused.subjects.filter((s) => s.kind === 'quote').map((s) => s.facts.quote?.preview_pence),
+    ).toEqual([18000, 12500]);
+  });
+
+  it('gives the payer a side of HandyCam of their own, with the price the handyman never sees', () => {
+    for (const moment of SCREEN_MOMENTS.handycam) {
+      const payer = handycamPayerFixture(moment);
+      expect(payer.role).toBe('landlord');
+      expect(checkScreenView(payer, payerProjection(moment))).toMatchObject({ ok: true });
+      expect(checkScreenView(payer, { ...payerProjection(moment), role: 'contractor' }).ok).toBe(false);
+    }
+    expect(handycamPayerFixture('waiting').subjects[0]?.facts.quote).toMatchObject({
+      old_pence: 26500,
+      preview_pence: 30700,
+    });
+    expect(handycamPayerFixture('waiting').obligations[0]?.nextAction?.label).toBe('Approve £307 total');
+    expect(handycamPayerFixture('record').subjects[0]?.facts.quote).toBeUndefined();
   });
 
   it('shows a handyman no price in any HandyCam moment', () => {
@@ -235,9 +285,9 @@ describe('the ViewSpec check', () => {
   it.each(['contractor', 'tenant'] as const)(
     'refuses a price block or bound price fact in a %s view',
     (role) => {
-      const priceBlock = { block: 'price_summary', bind: ['booking.charge_pence'], subjects: [subj] };
-      const boundFact = { block: 'facts', bind: ['quote.preview_pence'] };
-      const tile = { block: 'count_tiles', tiles: [{ label: 'Open', fact: 'payer.budget_pence' }] };
+      const priceBlock = { block: 'price_summary', bind: [bindTo('booking.charge_pence')], subjects: [subj] };
+      const boundFact = { block: 'facts', bind: [bindTo('quote.preview_pence')] };
+      const tile = { block: 'count_tiles', tiles: [{ label: 'Visit', bind: bindTo('payer.budget_pence') }] };
       for (const block of [priceBlock, boundFact, tile])
         expect(checkViewSpec(spec(role, [block]), ctx(role))).toMatchObject({
           ok: false,
@@ -247,12 +297,12 @@ describe('the ViewSpec check', () => {
   );
 
   it('shows a payer a price', () => {
-    const block = { block: 'price_summary', bind: ['booking.charge_pence'], subjects: [subj] };
+    const block = { block: 'price_summary', bind: [bindTo('booking.charge_pence')], subjects: [subj] };
     expect(checkViewSpec(spec('landlord', [block]), ctx('landlord')).ok).toBe(true);
   });
 
   it('takes the role from the projection, not from the spec', () => {
-    const priceBlock = { block: 'price_summary', bind: ['booking.charge_pence'], subjects: [subj] };
+    const priceBlock = { block: 'price_summary', bind: [bindTo('booking.charge_pence')], subjects: [subj] };
     const r = checkViewSpec(spec('landlord', [priceBlock]), ctx('contractor'));
     expect(!r.ok && r.issues.map((i) => i.code).sort()).toEqual(['price_in_role_view', 'role_mismatch']);
   });
@@ -339,5 +389,99 @@ describe('the view check', () => {
         ['unlisted_subject', 'obligations[0].subjects[0]'],
       ]),
     );
+  });
+
+  it('refuses a visit id the viewer cannot read', () => {
+    const base = screenViewFixture({ screen: 'desk-oversee', moment: 'all' });
+    const proj = fixtureProjection({ screen: 'desk-oversee', moment: 'all' });
+    const row = base.subjects.find((s) => s.id === 'visit-demo-makesafe')!;
+    const bad = {
+      ...base,
+      subjects: base.subjects.map((s) =>
+        s === row ? { ...s, facts: { visit: { id: 'visit-of-another-job', status: 'booked' } } } : s,
+      ),
+    };
+    expect(checkScreenView(bad, proj)).toMatchObject({
+      ok: false,
+      issues: [{ code: 'unreadable_subject', at: expect.stringContaining('facts.visit.id') }],
+    });
+  });
+
+  it.each(['contractor', 'tenant'] as const)('refuses display copy a %s was not approved to see', (role) => {
+    const base = screenViewFixture({ screen: 'handycam', moment: 'record' });
+    const proj = { ...fixtureProjection({ screen: 'handycam', moment: 'record' }), role };
+    const view = { ...base, role };
+    const s0 = view.subjects[0]!;
+    const priced = [
+      { ...view, subjects: [{ ...s0, label: 'Skip the mirror, save £65' }] },
+      { ...view, obligations: [{ ...view.obligations[0]!, closingEvidence: 'Fixed price £307' }] },
+      { ...view, obligations: [{ ...view.obligations[0]!, nextAction: { id: 'x', label: 'Approve £307' } }] },
+      {
+        ...view,
+        subjects: [
+          { ...s0, facts: { handycam: { ...s0.facts.handycam!, answers: { shelves: 'two for £95' } } } },
+        ],
+      },
+    ];
+    for (const v of priced)
+      expect(checkScreenView(v, proj)).toMatchObject({
+        ok: false,
+        issues: [{ code: 'unapproved_copy' }],
+      });
+    expect(checkScreenView(view, proj)).toMatchObject({ ok: true });
+  });
+});
+
+describe('copy and bindings in a layout', () => {
+  it.each(['contractor', 'tenant'] as const)(
+    'refuses unapproved headings, labels and notes for a %s',
+    (role) => {
+      const heading = { block: 'headline', label: 'Visit', sub: 'The visit costs £85' };
+      const note = { block: 'options', note: 'Pay £20 now', subjects: [subj] };
+      const label = { block: 'count_tiles', tiles: [{ label: 'Saved £10', bind: bindTo('tv.status') }] };
+      for (const block of [heading, note, label])
+        expect(checkViewSpec(spec(role, [block]), ctx(role))).toMatchObject({
+          ok: false,
+          issues: [{ code: 'unapproved_copy', at: 'blocks[0]' }],
+        });
+      expect(checkViewSpec(spec(role, [{ block: 'headline', label: 'Visit' }]), ctx(role)).ok).toBe(true);
+    },
+  );
+
+  it('binds each fact to one subject that is listed and readable', () => {
+    const other = { business: FIXTURE_BUSINESS, id: 'job-2' };
+    const block = {
+      block: 'key_values',
+      items: [{ label: 'Charge', bind: bindTo('booking.charge_pence', 'job-2') }],
+    };
+    const r = checkViewSpec(spec('landlord', [block]), ctx('landlord'));
+    expect(!r.ok && r.issues.map((i) => [i.code, i.at])).toEqual(
+      expect.arrayContaining([
+        ['unreadable_subject', 'blocks[0].bind[0].subject'],
+        ['unlisted_subject', 'blocks[0].bind[0].subject'],
+      ]),
+    );
+    expect(
+      checkViewSpec(spec('landlord', [block], [subj, other]), ctx('landlord', ['job-1', 'job-2'])).ok,
+    ).toBe(true);
+    expect(
+      checkViewSpec(
+        spec('landlord', [{ block: 'facts', bind: [{ fact: 'booking.charge_pence' }] }]),
+        ctx('landlord'),
+      ).ok,
+    ).toBe(false);
+  });
+
+  it('lets a two-job screen tell which job a price belongs to', () => {
+    const view = viewSpecFixture({ screen: 'homes', moment: 'paused' });
+    const price = view.blocks.find((b) => b.block === 'price_summary');
+    expect(price && 'bind' in price ? price.bind.map((b) => [b.subject.id, b.fact]) : []).toEqual([
+      ['home-demo-nottingham', 'payer.spending_limit_pence'],
+      ['home-demo-nottingham', 'payer.emergency_limit_pence'],
+      ['home-demo-nottingham', 'payer.budget_pence'],
+      ['home-demo-nottingham', 'payer.budget_spent_pence'],
+      ['quote-demo-flat2', 'quote.preview_pence'],
+      ['quote-demo-flat9', 'quote.preview_pence'],
+    ]);
   });
 });

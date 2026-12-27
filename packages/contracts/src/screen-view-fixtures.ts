@@ -14,7 +14,7 @@ import type {
   TrustedProjection,
   ViewSpec,
 } from './screen-view';
-import { SCREEN_FACT_NAMES, isPriceFact, NO_PRICE_ROLES } from './screen-view';
+import { NO_PRICE_ROLES, isPriceFact, specCopyOf, viewCopyOf, type FactBinding } from './screen-view';
 
 export const FIXTURE_BUSINESS = 'biz-demo-handy';
 export const FIXTURE_OTHER_BUSINESS = 'biz-demo-other';
@@ -324,21 +324,40 @@ function handycam(moment: keyof typeof HANDYCAM): Body {
   };
 }
 
-/** Mrs Osei's 30 homes in Nottingham, from the payer's side. */
+/**
+ * Mrs Osei's 30 homes in Nottingham, from the payer's side. The sample year's budget leaves £250
+ * free; the repair she is asked about reserves some of it, so each moment shows what is free then.
+ */
 function homes(moment: 'on' | 'extra' | 'paused'): Body {
-  const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', {
+  const payer = (reserved?: number): ScreenSubject['facts'] => ({
     payer: {
       spending_limit_pence: 20000,
       emergency_limit_pence: 25000,
-      budget_pence: 500000,
+      budget_pence: 68000,
       budget_spent_pence: 43000,
-      budget_reserved_pence: 25000,
+      ...(reserved ? { budget_reserved_pence: reserved } : {}),
     },
   });
   const owner = { kind: 'party', id: 'party-demo-osei' } as const;
-  if (moment === 'on')
-    return { subjects: [home], obligations: [obligation([home.id], 'landlord', 'open', { holder: owner })] };
+  if (moment === 'on') {
+    // Flat 2's £180 tap is reserved, so Flat 9's £125 door is within the £200 rule but not the budget.
+    const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', payer(18000));
+    const door = subject('quote-demo-flat9', 'quote', 'Flat 9, internal door will not close', {
+      quote: { preview_pence: 12500 },
+    });
+    return {
+      subjects: [home, door],
+      obligations: [
+        obligation([door.id], 'landlord', 'waiting', {
+          holder: owner,
+          nextAction: { id: 'approve-anyway', label: 'Approve £125 anyway' },
+          closingEvidence: 'You approve it anyway or wait for budget',
+        }),
+      ],
+    };
+  }
   if (moment === 'extra') {
+    const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', payer(18500));
     const handle = subject('booking-demo-flat4', 'booking', 'Flat 4, add a second door handle', {
       quote: { old_pence: 18500, old_version: 1, preview_pence: 21500 },
     });
@@ -353,6 +372,8 @@ function homes(moment: 'on' | 'extra' | 'paused'): Body {
       ],
     };
   }
+  // Auto-approval is paused: nothing is reserved, and the two repairs together are £55 more than is free.
+  const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', payer());
   const tap = subject('quote-demo-flat2', 'quote', 'Flat 2, dripping tap', {
     quote: { preview_pence: 18000 },
   });
@@ -364,6 +385,7 @@ function homes(moment: 'on' | 'extra' | 'paused'): Body {
     obligations: [
       obligation([home.id], 'landlord', 'paused', {
         holder: owner,
+        acknowledgement: { state: 'acknowledged', by: owner, at: at(14, '09:12') },
         nextAction: { id: 'resume-auto-approval', label: 'Resume auto-approval' },
       }),
       obligation([tap.id, door.id], 'landlord', 'waiting', {
@@ -425,38 +447,96 @@ export function allScreenMoments(): ScreenMoment[] {
   );
 }
 
-/** What the owner's projection would say for the fixture's viewer: their role and the subjects of the view. */
+/**
+ * The payer's side of HandyCam for job 1248: the same scope the handyman sees, with the agreed total
+ * and the change in pounds that only the payer reads (`role` landlord).
+ */
+export function handycamPayerFixture(moment: keyof typeof HANDYCAM): ScreenView {
+  const m = HANDYCAM[moment];
+  const waiting = moment === 'waiting';
+  const decided = moment === 'approved' || moment === 'declined';
+  const scope = subject('scope-demo-1248', 'scope', 'Job 1248, 27 Elm Road bathroom', {
+    handycam: {
+      status: m.status,
+      scope_revision: m.revision,
+      answers: { mirror: 'skip', shelves: 2 },
+      evidence: ['scope-demo-v2'],
+    },
+    ...(waiting || decided
+      ? {
+          quote: {
+            old_pence: 26500,
+            old_version: 1,
+            ...(moment === 'declined' ? {} : { preview_pence: 30700 }),
+          },
+        }
+      : {}),
+  });
+  const payer = { kind: 'party', id: 'party-demo-osei' } as const;
+  return {
+    surface: 'handyman',
+    role: 'landlord',
+    business: FIXTURE_BUSINESS,
+    subjects: [scope],
+    obligations: [
+      obligation([scope.id], 'landlord', waiting ? 'waiting' : decided ? m.state : 'open', {
+        holder: payer,
+        acknowledgement:
+          moment === 'approved'
+            ? { state: 'acknowledged', by: payer, at: at(14, '12:49') }
+            : { state: 'none' },
+        ...(waiting ? { nextAction: { id: 'approve-change', label: 'Approve £307 total' } } : {}),
+        ...(waiting || decided ? { closingEvidence: 'You approve the change or keep the original job' } : {}),
+      }),
+    ],
+  };
+}
+
+/** What the owner's projection would say for the fixture's viewer: role, readable subjects and the copy approved for that role. */
 export function fixtureProjection(m: ScreenMoment): TrustedProjection {
   const view = screenViewFixture(m);
+  return projectionOf(view, viewSpecFixture(m));
+}
+
+/** The same for the payer's side of a HandyCam moment. */
+export function payerProjection(moment: keyof typeof HANDYCAM): TrustedProjection {
+  return projectionOf(handycamPayerFixture(moment));
+}
+
+function projectionOf(view: ScreenView, spec?: ViewSpec): TrustedProjection {
   return {
     business: view.business,
     role: view.role,
     readable: view.subjects.map((s) => ({ business: s.business, id: s.id })),
+    approvedCopy: [...viewCopyOf(view), ...(spec?.blocks.flatMap(specCopyOf) ?? [])],
   };
 }
 
-/** The price facts a view carries, by name. */
-function priceFactsOf(view: ScreenView): string[] {
-  const names = new Set<string>();
-  for (const s of view.subjects)
-    for (const [family, facts] of Object.entries(s.facts))
-      for (const field of Object.keys(facts ?? {}))
-        if (isPriceFact(`${family}.${field}`) && SCREEN_FACT_NAMES.includes(`${family}.${field}`))
-          names.add(`${family}.${field}`);
-  return [...names];
+/** The price facts a view carries, each bound to the subject that owns it. */
+function priceBindingsOf(view: ScreenView): FactBinding[] {
+  return view.subjects.flatMap((s) =>
+    Object.entries(s.facts).flatMap(([family, facts]) =>
+      Object.keys(facts ?? {})
+        .filter((field) => isPriceFact(`${family}.${field}`))
+        .map((field) => ({
+          subject: { business: s.business, id: s.id },
+          fact: `${family}.${field}`,
+        })),
+    ),
+  );
 }
 
-/** A layout proposal for a moment: the approved headline, then the blocks that read the view's subjects. It holds no value, and no price block for a handyman or tenant. */
+/** A layout proposal for a moment: the approved headline, then the blocks that read the view's subjects. It holds no value, and a price block only where an owner price exists and the role may see it. */
 export function viewSpecFixture(m: ScreenMoment): ViewSpec {
   const view = screenViewFixture(m);
   const subjects = view.subjects.map((s) => ({ business: s.business, id: s.id }));
-  const priced = priceFactsOf(view);
+  const priced = priceBindingsOf(view);
   const blocks: ViewSpec['blocks'] = [
     { block: 'headline', label: SURFACE_OF[m.screen].title },
     { block: 'step_timeline', subjects },
     { block: 'options', subjects },
   ];
   if (priced.length && !NO_PRICE_ROLES.includes(view.role))
-    blocks.push({ block: 'price_summary', bind: priced as [string, ...string[]], subjects });
+    blocks.push({ block: 'price_summary', bind: priced as [FactBinding, ...FactBinding[]], subjects });
   return { surface: view.surface, role: view.role, subjects, version: 1, blocks };
 }

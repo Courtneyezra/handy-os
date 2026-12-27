@@ -236,12 +236,15 @@ export type ScreenView = z.infer<typeof ScreenView>;
 /* ---- the block catalogue ---- */
 
 const factName = z.enum(SCREEN_FACT_NAMES);
-const bind = z.array(factName).min(1);
+/** A fact is always read from one named subject, so one job's value cannot appear on another's. */
+export const FactBinding = z.strictObject({ subject: SubjectRef, fact: factName });
+export type FactBinding = z.infer<typeof FactBinding>;
+const bind = z.array(FactBinding).min(1);
 const subjectRefs = z.array(SubjectRef).min(1);
 const label = text;
 
 /**
- * A block proposes where to draw and what to name, never a value: `bind` names the facts it reads and
+ * A block proposes where to draw and what to name, never a value: `bind` names the facts it reads, each from one subject, and
  * `subjects` the subjects whose obligations, evidence or messages it reads. Titles and column
  * labels are static copy.
  */
@@ -259,7 +262,7 @@ export const BLOCK_SCHEMAS = {
   facts: block('facts', { title: text.optional(), bind }),
   key_values: block('key_values', {
     title: text.optional(),
-    items: z.array(z.strictObject({ label, fact: factName })).min(1),
+    items: z.array(z.strictObject({ label, bind: FactBinding })).min(1),
   }),
   read_note: block('read_note', { by: text, bind }),
   evidence: block('evidence', { bind }),
@@ -271,10 +274,10 @@ export const BLOCK_SCHEMAS = {
     subjects: subjectRefs,
   }),
   count_tiles: block('count_tiles', {
-    tiles: z.array(z.strictObject({ label, fact: factName })).min(1),
+    tiles: z.array(z.strictObject({ label, bind: FactBinding })).min(1),
   }),
   bar_counts: block('bar_counts', {
-    bars: z.array(z.strictObject({ label, fact: factName })).min(1),
+    bars: z.array(z.strictObject({ label, bind: FactBinding })).min(1),
   }),
   step_timeline: block('step_timeline', { subjects: subjectRefs }),
   checklist: block('checklist', { subjects: subjectRefs }),
@@ -316,6 +319,11 @@ export interface TrustedProjection {
   business: string;
   role: Role;
   readable: readonly SubjectRef[];
+  /**
+   * The display copy the owner approved for this role. A role that never sees a price is shown only
+   * copy listed here, so a price cannot ride in a label, note or answer.
+   */
+  approvedCopy: readonly string[];
 }
 
 /** Roles whose view never shows a price: Found Work's rule that only the payer sees one. */
@@ -333,7 +341,8 @@ export type ViewIssueCode =
   | 'role_mismatch'
   | 'foreign_subject'
   | 'unreadable_subject'
-  | 'unlisted_subject';
+  | 'unlisted_subject'
+  | 'unapproved_copy';
 
 export interface ViewIssue {
   code: ViewIssueCode;
@@ -379,6 +388,44 @@ class Refs {
   }
 }
 
+function bindingsOf(b: ScreenBlock): FactBinding[] {
+  return [
+    ...('bind' in b && Array.isArray(b.bind) ? b.bind : []),
+    ...('items' in b ? b.items.map((x) => x.bind) : []),
+    ...('tiles' in b ? b.tiles.map((x) => x.bind) : []),
+    ...('bars' in b ? b.bars.map((x) => x.bind) : []),
+  ];
+}
+
+/** The static display strings of a block: everything but its name, subjects and bindings. */
+export function specCopyOf(b: ScreenBlock): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown) => {
+    if (typeof v === 'string') out.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object')
+      for (const [k, x] of Object.entries(v)) if (!['block', 'bind', 'subjects'].includes(k)) walk(x);
+  };
+  walk(b);
+  return out;
+}
+
+/** The display strings of a view: labels, obligation copy, HandyCam answers and the free words of facts. */
+export function viewCopyOf(view: ScreenView): string[] {
+  const out: string[] = [];
+  for (const s of view.subjects) {
+    out.push(s.label);
+    for (const [k, v] of Object.entries(s.facts.handycam?.answers ?? {})) out.push(k, String(v));
+    if (s.facts.messages?.purpose) out.push(s.facts.messages.purpose);
+    out.push(...(s.facts.quote?.missing_fields ?? []));
+  }
+  for (const o of view.obligations) {
+    if (o.nextAction) out.push(o.nextAction.label);
+    if (o.closingEvidence) out.push(o.closingEvidence);
+  }
+  return out;
+}
+
 /**
  * The one check on a layout proposal before anything draws it. The role and the readable subjects
  * are the projection's, so a spec that claims another role, names a subject the viewer cannot read
@@ -415,31 +462,35 @@ export function checkViewSpec(input: unknown, projection: TrustedProjection): Vi
   const listed = new Set(spec.subjects.map(refKey));
   spec.subjects.forEach((ref, i) => refs.check(ref, `subjects[${i}]`));
   const restricted = NO_PRICE_ROLES.includes(projection.role);
+  const approved = new Set(projection.approvedCopy);
   spec.blocks.forEach((b, i) => {
     const at = `blocks[${i}]`;
-    if ('subjects' in b)
-      b.subjects.forEach((ref, j) => {
-        refs.check(ref, `${at}.subjects[${j}]`);
-        if (ref.business === projection.business && !listed.has(refKey(ref)))
-          issues.push({
-            code: 'unlisted_subject',
-            at: `${at}.subjects[${j}]`,
-            message: `subject ${ref.id} is not among the spec's subjects`,
-          });
-      });
+    const listedCheck = (ref: SubjectRef, where: string) => {
+      refs.check(ref, where);
+      if (ref.business === projection.business && !listed.has(refKey(ref)))
+        issues.push({
+          code: 'unlisted_subject',
+          at: where,
+          message: `subject ${ref.id} is not among the spec's subjects`,
+        });
+    };
+    if ('subjects' in b) b.subjects.forEach((ref, j) => listedCheck(ref, `${at}.subjects[${j}]`));
+    const bindings = bindingsOf(b);
+    bindings.forEach((x, j) => listedCheck(x.subject, `${at}.bind[${j}].subject`));
     if (!restricted) return;
-    const bound: string[] = [
-      ...('bind' in b ? b.bind : []),
-      ...('items' in b ? b.items.map((x) => x.fact) : []),
-      ...('tiles' in b ? b.tiles.map((x) => x.fact) : []),
-      ...('bars' in b ? b.bars.map((x) => x.fact) : []),
-    ];
-    if (b.block === 'price_summary' || bound.some(isPriceFact))
+    if (b.block === 'price_summary' || bindings.some((x) => isPriceFact(x.fact)))
       issues.push({
         code: 'price_in_role_view',
         at,
         message: `a ${projection.role} view never shows a price`,
       });
+    for (const copy of specCopyOf(b))
+      if (!approved.has(copy))
+        issues.push({
+          code: 'unapproved_copy',
+          at,
+          message: `copy "${copy}" is not approved for ${projection.role}`,
+        });
   });
   issues.push(...refs.issues);
   return issues.length ? { ok: false, issues } : { ok: true, spec };
@@ -465,10 +516,21 @@ export function checkScreenView(input: unknown, projection: TrustedProjection): 
     });
   const restricted = NO_PRICE_ROLES.includes(projection.role);
   const listed = new Set(view.subjects.map(refKey));
+  if (restricted) {
+    const approved = new Set(projection.approvedCopy);
+    for (const copy of viewCopyOf(view))
+      if (!approved.has(copy))
+        issues.push({
+          code: 'unapproved_copy',
+          at: 'view',
+          message: `copy "${copy}" is not approved for ${projection.role}`,
+        });
+  }
   view.subjects.forEach((subject, i) => {
     const at = `subjects[${i}]`;
     refs.check(subject, at);
     subject.facts.view?.subjects?.forEach((sid, j) => refs.checkId(sid, `${at}.facts.view.subjects[${j}]`));
+    if (subject.facts.visit?.id) refs.checkId(subject.facts.visit.id, `${at}.facts.visit.id`);
     if (subject.facts.picker?.visible_subject)
       refs.checkId(subject.facts.picker.visible_subject, `${at}.facts.picker.visible_subject`);
     if (!restricted) return;
