@@ -144,6 +144,23 @@ The same `CLERK_PUBLISHABLE_KEY` is passed into the web build, as `VITE_CLERK_PU
 
 Analytics are optional. `railway.ts` gives the `web` service `VITE_POSTHOG_KEY` from the shared `WEBSITE_POSTHOG_KEY` (the one PostHog project the website uses) and `VITE_POSTHOG_HOST` with the website's host; do not set them by hand, because a variable that is not in the file is shown for removal by the next plan. They are build arguments, so redeploy after changing the shared key. Staging sets neither. With no key the app loads and sends nothing. It sends a page view named by its route with ids left out, never a quote token, name, address or message; recordings stay off unless the person agrees.
 
+### Production's keys need a person's yes
+
+The Railway command line on a computer that deploys is signed in to the account that owns production, so anything that runs a shell there could read every key above. A coding agent working in this repository asks a person first. `.claude/settings.json` runs [`.claude/hooks/railway-production-guard.mjs`](../.claude/hooks/railway-production-guard.mjs) before each shell command, file read and search, and the hook answers "ask", which holds the call until a person says yes, when the call would reach variables:
+
+- Railway's `variables`, `run`, `shell`, `ssh`, `connect` and `up`; `config` plan, pull and apply; `environment config`; and `bucket credentials`.
+- `railway api`, `mcp` and `agent`, which act for the whole account, whatever environment they name.
+- The Railway connection's `list_variables`, `set_variables` and `add_reference_variable`, called through `infinitary-integrations-axi`.
+- The sign-in file, `~/.railway/config.json`, a search from the home folder or above, and Railway's API.
+
+It finds the call after `&&`, in a pipe or a `$( )`, in `bash -c` or `python3 -c` code, in a here-document a shell or interpreter reads, and in a script the command runs.
+
+A staging call goes ahead when it names its environment, as `railway variables -e staging -s worker --kv` or `railway config plan --file deploy/railway/staging/railway.ts --environment staging` does. A call that names no environment uses the linked one, so it waits. `railway logs`, `deployment`, `status` and `link` never wait, so the [error sweep](error-sweep.md) reads as before. `railway ssh --service api --environment production`, which [the operator program](#the-operator-program) needs, waits for a yes each time.
+
+Where the agent's tools ask before they run a project's hooks, a person turns this one on, and turns it on again after any change to the file. The connection's own rules are kept where the connection is set up, not here: set its variable actions to ask there too, since this hook covers only work in this repository.
+
+The hook reads what a command says, and a program that hides its call gets past it: it stops an agent reading keys by accident, not a hostile one. The firm guarantee is a sealed variable. Railway never returns a sealed value, not to the command line, its API or its dashboard, and a sealed variable cannot be unsealed.
+
 ## What is ready, and what is not
 
 Handyman notices use session text while WhatsApp is open. The proposed `handy_handyman_notice`
