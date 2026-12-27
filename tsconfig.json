@@ -25,5 +25,12 @@
     "checkJs": false
   },
   "include": ["apps/*/src", "packages/*/src", "packages/*/*.ts", "tools", "*.ts", "*.mjs"],
-  "exclude": ["**/node_modules", "**/dist", "apps/web", "apps/website/src/landing", "packages/ui"]
+  "exclude": [
+    "**/node_modules",
+    "**/dist",
+    "apps/web",
+    "tools/preview",
+    "apps/website/src/landing",
+    "packages/ui"
+  ]
 }
