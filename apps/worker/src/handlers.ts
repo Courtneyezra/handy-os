@@ -68,6 +68,7 @@ import {
   bookWithinLandlordLimit,
   escalateNightVisitRest,
   openNightMakeSafe,
+  refundNightVisitCharge,
   retellCustomerOfCancel,
   runNightTick,
   sendNightVisitNotices,
@@ -282,6 +283,12 @@ export function queueHandlers({
       checkMissedCall(db, { businessId: work.businessId }, work.payload.bridgeId, { now: () => now }),
     'night_visit.alert_ben': (work, now) =>
       sendNightVisitAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'night_visit.refund_charge': (work, now) =>
+      refundNightVisitCharge(
+        { db, context: { businessId: work.businessId }, provider: payments },
+        work.payload,
+        now,
+      ),
     'night_visit.tick': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, async (scope) => {
         await work.claim?.assertCurrent(scope);

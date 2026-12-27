@@ -494,6 +494,8 @@ export const QUEUE_REGISTRY = {
   'night_visit.told': { payload: z.strictObject({ visitId: id, phase: z.enum(['accepted', 'safe']) }) },
   /** Push Ben: nobody on call took a night make-safe visit. */
   'night_visit.alert_ben': { payload: z.strictObject({ visitId: id }) },
+  /** Give the landlord back a night visit's charge that bought nothing (orchestration `night-make-safe.ts`). */
+  'night_visit.refund_charge': { payload: z.strictObject({ checkoutId: id }) },
   /** Tell a landlord a repair was booked within their limit and its deposit taken. */
   'landlord_plan.booked_notice': {
     payload: z.strictObject({ jobId: id, depositPence: z.number().int().positive() }),

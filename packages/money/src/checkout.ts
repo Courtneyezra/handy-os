@@ -474,6 +474,12 @@ export interface CheckoutPayment {
   amountPence: number;
   receivedAt: Date;
   by: Actor;
+  /**
+   * False when the caller knows that what the checkout was for has gone since, whatever its window
+   * says: a night visit passed to another handyman while its charge was answered. The money is held
+   * unallocated, as for a checkout that no longer stood. A payment already settled is answered as it was.
+   */
+  stands?: boolean;
 }
 
 interface SettledAbout {
@@ -574,7 +580,8 @@ const standsUntil = (checkout: CheckoutRow): Date =>
 
 /**
  * The money for a checkout has arrived. When the checkout still stands (the provider received it
- * before the checkout closed or its payment window ended, and the job is not yet paid for), the
+ * before the checkout closed or its payment window ended, the job is not yet paid for, and the caller
+ * has not said what it was for is gone: `CheckoutPayment.stands`), the
  * customer has accepted the version they paid for, even if a later one has replaced it since: the
  * invoice is issued from the lines they saw, under the terms they saw, and the payment recorded
  * against it, which is the tax point and the posting to the one ledger. Otherwise the money is held
@@ -613,6 +620,7 @@ export async function settleCheckout(
     )
       return holdUnallocated(scope, checkout, input, true);
     const stands =
+      input.stands !== false &&
       checkout.status !== 'failed' &&
       input.receivedAt < standsUntil(checkout) &&
       !(await liveInvoiceOf(scope, checkout.jobId));

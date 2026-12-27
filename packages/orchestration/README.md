@@ -451,6 +451,14 @@ plan's emergency limit.
   job is cancelled, nothing was charged and the repair's own booking runs as it always did.
 - **Accepting charges the saved card** at the quoted price (no pay-in-full discount), then makes him the
   lead and tells the tenant and the landlord who is coming and the time he gave. No arrival is promised.
+- **A charge answered after his hold went bought nothing.** The provider can take the money inside the
+  charge's thirty minutes and answer only after the clock has let his hold go and asked the next
+  handyman. That money is held unallocated with no invoice, so the next handyman can still take the
+  visit; he is told his time ran out (or that someone else has it); and a queued job
+  (`night_visit.refund_charge`) gives that charge back to the landlord's card. Only the provider's
+  confirmation is posted, from what the job holds unallocated, and it closes Ben's card about the money,
+  which stays open when the provider refuses. A charge the provider confirms later through its webhook
+  is settled the same way (`settleCheckoutPayment`).
 - **Safe needs a before and an after photo.** The visit, its times and photos are the home's record
   (`nightVisitsOfHome`). Marking it safe writes the handyman's call-out pay. With no video of what is left, the repair's booking
   runs in working hours, priced as it always was and charged separately; with one, Handy prices what is left from the

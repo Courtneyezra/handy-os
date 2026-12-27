@@ -307,7 +307,9 @@ keeps every request it was asked. It refuses to exist on the production host.
   (`refundCustomer`): income already taken is reversed first, then anything still held unallocated.
   A refund the provider refuses, or has not yet confirmed, posts nothing.
   The invoice is not voided or reissued. Money that arrives for a checkout already closed is held
-  unallocated and raised to the desk; deciding on it is still a person's, and this refund is how.
+  unallocated and raised to the desk; deciding on it is still a person's, and this refund is how,
+  except a night make-safe visit's charge that bought nothing, which orchestration gives back at once
+  from what the job holds unallocated (`from: 'unallocated'`), so a sale made on the job since stands.
 - No record of a vetted substitute's checks: the agreement gives the right; recording its use is a
   later change.
 - No reduced-rate declaration for mobility work, and no quarterly Making Tax Digital file.

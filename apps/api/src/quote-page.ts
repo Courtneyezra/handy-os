@@ -188,6 +188,7 @@ import {
   cancelledJob,
   closeUnallocatedRefunded,
   noteNightVisitPaid,
+  settleCheckoutPayment,
   PicksBookRefusal,
   picksDiary,
   picksToday,
@@ -229,7 +230,6 @@ import {
   readMoneySetting,
   ServiceAddressRequiredError,
   recordPaymentRequested,
-  settleCheckout,
   recordProviderFee,
   settleBalancePayment,
   refundCustomer,
@@ -3297,11 +3297,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         }
         return failed ? 'failed' : 'nothing_to_do';
       }
-      const settled = await settleCheckout(scope, {
-        ...payment,
-        amountPence: event.amountPence,
-        receivedAt: event.occurredAt,
-      });
+      // A night visit's charge the clock let go while it was answered is held and given back here.
+      const settled = await settleCheckoutPayment(
+        scope,
+        { ...payment, amountPence: event.amountPence, receivedAt: event.occurredAt },
+        now,
+      );
       if (!settled) return null;
       // Money for a checkout that no longer stood books nothing: it waits for the desk's refund decision.
       if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
