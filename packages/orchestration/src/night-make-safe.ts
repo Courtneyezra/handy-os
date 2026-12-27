@@ -22,7 +22,8 @@
  *              video of what is left, Handy prices it as a new price on the repair first
  *              (`night_visit.price_rest`), and Ben has a card only when it cannot.
  *
- * Proved by the night describe of apps/worker/src/tenant-repair.test.ts, which also plays the journey night-make-safe.
+ * Proved by the night describe of apps/worker/src/tenant-repair.test.ts, which also plays the journey night-make-safe,
+ * and, for the clock and a declined charge at the same moment, by night-make-safe-contention.test.ts.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -822,13 +823,18 @@ export async function acceptNightVisit(
   });
   const settled = await withBusiness(money.db, money.context, async (scope) => {
     if (result.status === 'declined') {
-      await cancelCheckout(scope, { checkoutId: checkout.id, by: NIGHT }, now);
+      // The visit before its checkout, as the clock takes them (`runNightTick`): the other way round,
+      // a decline answered while the clock lapses this checkout has each wait for the other.
       const [row] = await scope.tx
         .select()
         .from(nightVisits)
         .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visit.id)))
         .for('update');
-      await endVisit(scope, row!, now);
+      await cancelCheckout(scope, { checkoutId: checkout.id, by: NIGHT }, now);
+      // The clock may have passed it on or ended it while the card was charged: a visit still on
+      // offer is ended, as the declined card would decline the next handyman too; an ended one is not
+      // ended twice, and one another handyman has taken is his.
+      if (row!.status === 'offered' || row!.status === 'with_ben') await endVisit(scope, row!, now);
       // Returned, not thrown here: a throw would roll back the ending of the visit with it.
       return 'declined' as const;
     }
