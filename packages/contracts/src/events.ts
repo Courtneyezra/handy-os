@@ -986,6 +986,16 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id, partyId: id, checkoutId: id }),
   },
+  /**
+   * The hold of the handyman whose charge was being taken ended without it settling: it lapsed never
+   * sent to the provider, the provider refused it, or the card was declined. `checkoutId` is that
+   * charge's, set whenever a hold is.
+   */
+  'night_visit.hold_cleared': {
+    subject: 'night_visits',
+    version: 1,
+    payload: z.strictObject({ jobId: id, partyId: id, checkoutId: id.nullable() }),
+  },
   'night_visit.ended': {
     subject: 'night_visits',
     version: 1,
