@@ -21,7 +21,8 @@ import {
   sendMessage,
 } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { appendEvent, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -99,6 +100,8 @@ async function job(
   });
   // The desk attributes a turn after it arrives, and the test may say how long after.
   if (options.attributedAt !== undefined) vi.setSystemTime(startPlus(options.attributedAt));
+  // A transaction's clock is fixed when it opens, so the writer's link time is set before it.
+  if (options.writer) vi.setSystemTime(startPlus(options.linkedAt ?? 0));
   await withBusiness(t.db, seeded.first, async (scope) => {
     // The call bridge links a chat to a job without attributing any turn, so a job may be link-only.
     if (options.attribute !== false)
@@ -109,6 +112,15 @@ async function job(
         selected: !!options.chat,
       });
     if (options.link === false) return;
+    // The production writer stamps the link with the database's clock, which follows the test's clock.
+    if (options.writer) {
+      await linkConversationJob(scope, {
+        conversationId: arrived.conversationId,
+        jobId: quote.jobId,
+        by: TEST,
+      });
+      return;
+    }
     // The desk's link of the chat to the job, at the moment the test says the job began.
     await appendEvent(scope, {
       type: 'conversation.job_linked',
@@ -432,9 +444,26 @@ describe('the founder’s untouched share, job by job', () => {
   it('counts a complaint for a chat-only link made before the final payment, and not for one made after it', async () => {
     const before = await figures();
     vi.setSystemTime(startPlus(0));
-    const linkedBefore = await job('Fix a boiler', { attribute: false, linkedAt: 8 });
-    const linkedAfter = await job('Fix a cistern', { attribute: false, linkedAt: 250 });
+    const linkedBefore = await job('Fix a boiler', { attribute: false, writer: true, linkedAt: 8 });
+    const linkedAfter = await job('Fix a cistern', { attribute: false, writer: true, linkedAt: 250 });
     vi.setSystemTime(startPlus(300));
+    const linkTime = async (conversationId: string) =>
+      (
+        await withBusiness(t.db, seeded.first, (scope) =>
+          scope.tx
+            .select({ at: schema.events.occurredAt })
+            .from(schema.events)
+            .where(
+              and(
+                eq(schema.events.type, 'conversation.job_linked'),
+                eq(schema.events.subjectId, conversationId),
+              ),
+            ),
+        )
+      )[0]?.at;
+    // The link times as stored, against the payment at minute 180.
+    expect(await linkTime(linkedBefore.conversationId)).toEqual(startPlus(8));
+    expect(await linkTime(linkedAfter.conversationId)).toEqual(startPlus(250));
     for (const each of [linkedBefore, linkedAfter]) {
       await complaintOnChat(each.conversationId, startPlus(5));
       await invoiceAndPay(each.jobId, startPlus(180));
