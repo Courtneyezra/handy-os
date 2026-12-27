@@ -1,5 +1,6 @@
 /** Intent: the preview serves only its own built files, to GET, and never binds to the production dev ports or every interface. */
 import fs from 'node:fs';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listen, PREVIEW_HOST, PREVIEW_PORT } from './serve.mjs';
 
 let dir: string;
-let server: import('node:http').Server;
+let server: Server;
 let base: string;
 
 beforeAll(async () => {
