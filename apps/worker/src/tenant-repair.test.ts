@@ -2714,7 +2714,7 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
   }, 120_000);
 
   const holdsClearedOf = (visitId: string) =>
-    t.admin<{ payload: { partyId: string; checkoutId: string } }>(
+    t.admin<{ payload: { partyId: string; checkoutId: string | null } }>(
       "select payload from events where business_id = $1 and subject_id = $2 and type = 'night_visit.hold_cleared' order by seq",
       [business.businessId, visitId],
     );
