@@ -394,7 +394,7 @@ function homes(moment: 'on' | 'extra' | 'paused'): Body {
       ],
     };
   }
-  // Auto-approval is paused: nothing is reserved, and the two repairs together are £55 more than is free.
+  // Auto-approval is paused: £250 stays reserved and free, and the two repairs waiting for approval (£305 together) are £55 more than is free.
   const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', payer(25000));
   const tap = subject('quote-demo-flat2', 'quote', 'Flat 2, dripping tap', {
     quote: { preview_pence: 18000 },
@@ -477,42 +477,43 @@ export function handycamPayerFixture(moment: keyof typeof HANDYCAM): ScreenView 
   const m = HANDYCAM[moment];
   const waiting = moment === 'waiting';
   const decided = moment === 'approved' || moment === 'declined';
-  // Until a scope is sent the payer has nothing to check: no draft answers, evidence or status.
-  const scope = subject(
-    'scope-demo-1248',
-    'scope',
-    'Job 1248, 27 Elm Road bathroom',
-    waiting || decided
-      ? {
-          handycam: {
-            status: m.status,
-            scope_revision: m.revision,
-            answers: { mirror: 'skip', shelves: 2 },
-            evidence: ['scope-demo-v2'],
-          },
-          quote: {
-            old_pence: 26500,
-            old_version: 1,
-            ...(moment === 'declined' ? {} : { preview_pence: 30700 }),
-          },
-        }
-      : {},
-  );
   const payer = { kind: 'party', id: 'party-demo-osei' } as const;
+  // Until a scope is sent the payer has nothing to check: no scope subject, no obligation, no draft.
+  if (!waiting && !decided)
+    return {
+      surface: 'handyman',
+      role: 'landlord',
+      business: FIXTURE_BUSINESS,
+      subjects: [],
+      obligations: [],
+    };
+  const scope = subject('scope-demo-1248', 'scope', 'Job 1248, 27 Elm Road bathroom', {
+    handycam: {
+      status: m.status,
+      scope_revision: m.revision,
+      answers: { mirror: 'skip', shelves: 2 },
+      evidence: ['scope-demo-v2'],
+    },
+    quote: {
+      old_pence: 26500,
+      old_version: 1,
+      ...(moment === 'declined' ? {} : { preview_pence: 30700 }),
+    },
+  });
   return {
     surface: 'handyman',
     role: 'landlord',
     business: FIXTURE_BUSINESS,
     subjects: [scope],
     obligations: [
-      obligation([scope.id], 'landlord', waiting ? 'waiting' : decided ? m.state : 'open', {
+      obligation([scope.id], 'landlord', waiting ? 'waiting' : m.state, {
         holder: payer,
         acknowledgement:
           moment === 'approved'
             ? { state: 'acknowledged', by: payer, at: at(14, '12:49') }
             : { state: 'none' },
         ...(waiting ? { nextAction: { id: 'approve-change', label: 'Approve £307 total' } } : {}),
-        ...(waiting || decided ? { closingEvidence: 'You approve the change or keep the original job' } : {}),
+        closingEvidence: 'You approve the change or keep the original job',
       }),
     ],
   };

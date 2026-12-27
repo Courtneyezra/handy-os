@@ -445,8 +445,9 @@ function viewCopies(view: ScreenView): Located[] {
       } else if (Array.isArray(v)) v.forEach((x, j) => walk(x, `${path}[${j}]`, field));
       else if (v && typeof v === 'object')
         for (const [k, x] of Object.entries(v)) {
-          if (field === 'answers') out.push({ path: `${path}.${k}`, copy: k });
-          walk(x, `${path}.${k}`, field === 'answers' ? field : k);
+          // An answer's key is owner words too, but a refusal names the answers object, never the key.
+          if (field === 'answers') out.push({ path, copy: k });
+          walk(x, field === 'answers' ? path : `${path}.${k}`, field === 'answers' ? field : k);
         }
     };
     walk(s.facts, `${at}.facts`, '');

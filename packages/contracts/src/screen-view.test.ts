@@ -258,7 +258,7 @@ describe('the fixture adapter', () => {
     });
     expect(handycamPayerFixture('waiting').obligations[0]?.nextAction?.label).toBe('Approve £307 total');
     for (const moment of ['record', 'offline'] as const)
-      expect(handycamPayerFixture(moment).subjects[0]?.facts, moment).toEqual({});
+      expect(handycamPayerFixture(moment), moment).toMatchObject({ subjects: [], obligations: [] });
   });
 
   it('shows a handyman no price in any HandyCam moment', () => {
@@ -447,6 +447,24 @@ describe('free-text facts for a restricted role', () => {
     const r = checkScreenView(view, proj);
     expect(r).toMatchObject({ ok: false, issues: [{ code: 'unapproved_copy' }] });
     expect(JSON.stringify(r)).not.toMatch(/£/);
+  });
+
+  it('refuses an unapproved answer key and names the answers object, not the key', () => {
+    const base = screenViewFixture({ screen: 'handycam', moment: 'record' });
+    const proj = fixtureProjection({ screen: 'handycam', moment: 'record' });
+    const s0 = base.subjects[0]!;
+    const view = {
+      ...base,
+      subjects: [
+        { ...s0, facts: { handycam: { ...s0.facts.handycam!, answers: { 'extra shelf £95': 'skip' } } } },
+      ],
+    };
+    const r = checkScreenView(view, proj);
+    expect(r).toMatchObject({
+      ok: false,
+      issues: [{ code: 'unapproved_copy', at: 'subjects[0].facts.handycam.answers' }],
+    });
+    expect(JSON.stringify(r)).not.toMatch(/shelf|£/);
   });
 
   it('takes approval from the owner, not from the view being checked', () => {
