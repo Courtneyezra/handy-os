@@ -6,6 +6,7 @@ const projects = [
   'tsconfig.json',
   'packages/ui/tsconfig.json',
   'apps/web/tsconfig.json',
+  'tools/preview/tsconfig.json',
   'apps/website/src/landing/tsconfig.json',
 ];
 for (const project of projects) {
