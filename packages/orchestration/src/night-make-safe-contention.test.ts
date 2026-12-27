@@ -1,11 +1,14 @@
 /**
- * A night make-safe visit's clock and a declined charge of the landlord's card, at the same moment,
- * on a private real PostgreSQL: both settle, neither is aborted as a deadlock, and a visit whose card
- * was declined ends once and is not left on offer to another handyman.
+ * A night make-safe visit's clock and the answer to a charge of the landlord's card, at the same
+ * moment, on a private real PostgreSQL: both settle and neither is aborted as a deadlock. A visit
+ * whose card was declined ends once and is not left on offer to another handyman; a charge that
+ * succeeds is on the checkout and the ledger whichever goes first; a charge the provider has not
+ * answered yet keeps the handyman's hold.
  *
- * Intent (a reported defect, found by tracing the locks): the clock locks the visit and then
- * cancels its lapsed checkout, while a declined charge cancelled that checkout first and then locked
- * the visit, so each could wait on the other and one was aborted with the handyman still waiting.
+ * Intent (reported defects, found by tracing the locks): the clock locks the visit and then cancels
+ * its lapsed checkout, while the answer to a charge took that checkout first and then the visit, so
+ * each could wait on the other and one was aborted: after a decline with the handyman still waiting,
+ * after a success with the landlord's card charged and nothing recorded.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
@@ -28,6 +31,7 @@ import {
   setContractorTaxProfile,
   setMoneySetting,
   type CardChargeRequest,
+  type CardChargeResult,
 } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import { setQuotingSetting } from '@handy-os/quoting';
@@ -252,13 +256,21 @@ const outcomeOf = <T>(work: Promise<T>) =>
     (error: unknown) => ({ error }),
   );
 
+/** The fake provider's charge of the card for this checkout: what it took, under its reference. */
+const takenCharge = async (request: CardChargeRequest) => {
+  const taken = await payments.cards!.charge(request);
+  if (taken.status !== 'succeeded') throw new Error(`the fake provider answered ${taken.status}`);
+  return taken;
+};
+
 /**
  * The handyman presses accept and the landlord's card is charged; the provider answers only when
- * the test says, and then declines it.
+ * the test says, and as it says.
  */
 function aPress(visit: { visit_job_id: string }, partyId: string, at: Date) {
   const asked = latch();
   const answer = latch();
+  let answering = (request: CardChargeRequest): Promise<CardChargeResult> => payments.cards!.charge(request);
   const provider = {
     ...payments,
     cards: {
@@ -266,7 +278,7 @@ function aPress(visit: { visit_job_id: string }, partyId: string, at: Date) {
       charge: async (request: CardChargeRequest) => {
         asked.release();
         await answer.promise;
-        return payments.cards!.charge(request);
+        return answering(request);
       },
     },
   };
@@ -284,8 +296,75 @@ function aPress(visit: { visit_job_id: string }, partyId: string, at: Date) {
       payments.declineCards('insufficient_funds');
       answer.release();
     },
+    /** The provider took the money at `takenAt`, which can be long before its answer arrives. */
+    succeed: (takenAt: Date) => {
+      answering = async (request) => ({ ...(await takenCharge(request)), at: takenAt });
+      answer.release();
+    },
+    /** The provider has the charge under its reference and no answer yet. */
+    pend: () => {
+      answering = async (request) => ({
+        status: 'pending',
+        reference: (await takenCharge(request)).reference,
+      });
+      answer.release();
+    },
   };
 }
+
+/** What the provider took for this checkout, read from the provider. */
+const chargesOf = (checkoutId: string) =>
+  payments
+    .cardCharges()
+    .filter((charge) => 'checkoutId' in charge.about && charge.about.checkoutId === checkoutId);
+
+/**
+ * The provider's one charge for this checkout is recorded: its reference on the checkout, and its
+ * money on the ledger once, whether it settled the visit's price or is held for a refund.
+ */
+async function expectChargeRecorded(visitJobId: string, checkoutId: string) {
+  const charges = chargesOf(checkoutId);
+  expect(charges).toHaveLength(1);
+  const [{ reference, amountPence }] = charges as [(typeof charges)[number]];
+  expect(
+    await t.admin('select provider_reference from checkouts where business_id = $1 and id = $2', [
+      business.businessId,
+      checkoutId,
+    ]),
+  ).toEqual([{ provider_reference: reference }]);
+  expect(
+    await t.admin(
+      `select coalesce(sum(amount_pence), 0)::int as pence from ledger_postings
+        where business_id = $1 and job_id = $2 and account = 'provider_clearing' and direction = 'debit'`,
+      [business.businessId, visitJobId],
+    ),
+  ).toEqual([{ pence: amountPence }]);
+}
+
+/**
+ * Holds one row as a transaction of the test's own, until the returned release: the next operation
+ * to ask for it in a conflicting mode waits there with whatever it has already locked.
+ */
+async function holdRow(query: string, id: string) {
+  const client = await t.pool.connect();
+  await client.query('begin');
+  await client.query(query, [business.businessId, id]);
+  return async () => {
+    await client.query('rollback');
+    client.release();
+  };
+}
+
+/**
+ * Holds the visit's job the way a payment's settlement takes it (`settleCheckout`): a succeeded
+ * charge's answer waits there after it has recorded the provider's reference on the checkout.
+ */
+const holdSettlementOf = (visitJobId: string) =>
+  holdRow('select id from jobs where business_id = $1 and id = $2 for no key update', visitJobId);
+
+/** Holds the checkout itself: a charge's answer waits there before it has recorded anything. */
+const holdCheckout = (checkoutId: string) =>
+  holdRow('select id from checkouts where business_id = $1 and id = $2 for update', checkoutId);
 
 /**
  * Holds whichever transaction cancels this checkout first at the point where it queues the payment's
@@ -413,4 +492,105 @@ it('answers the declined charge without ending again a visit Ben had that the cl
   expect(await press.pressed).toEqual({ error: expect.objectContaining({ refusal: 'card_declined' }) });
   expect(await offeredTo(visit.id)).toEqual([first, second]);
   await expectEndedOnce(visit.id, repairJobId, checkoutId!);
+});
+
+it('records a charge that succeeds as the clock lapses its checkout, and gives him the visit, when the answer takes them first', async () => {
+  const visit = await anOpenNightVisit();
+  const { repairJobId } = visit;
+  const handyman = visit.offered_to!;
+  const pressAt = later(2);
+  const press = aPress(visit, handyman, pressAt);
+  await press.asked;
+  const { checkout_id: checkoutId } = (await visitOf(repairJobId))!;
+
+  const release = await holdSettlementOf(visit.visit_job_id);
+  let clock: ReturnType<typeof tick>;
+  try {
+    // The bank took the money at once; the answer comes back only as the checkout runs out.
+    press.succeed(later(1, pressAt));
+    await expect.poll(blockedSessions, { timeout: 10_000 }).toBe(1);
+    clock = tick(visit.id, handyman, later(31, pressAt));
+    await expect.poll(blockedSessions, { timeout: 10_000 }).toBe(2);
+  } finally {
+    await release();
+  }
+
+  expect(await press.pressed).toEqual({ value: 'accepted' });
+  expect(await clock).toEqual({ value: 'stale' });
+  expect(await visitOf(repairJobId)).toMatchObject({
+    status: 'accepted',
+    handyman_party_id: handyman,
+    pending_by: null,
+  });
+  expect(await offeredTo(visit.id)).toEqual([handyman]);
+  await expectChargeRecorded(visit.visit_job_id, checkoutId!);
+});
+
+it('records a charge that succeeds after the clock has lapsed its checkout and passed the visit on', async () => {
+  const visit = await anOpenNightVisit();
+  const { repairJobId } = visit;
+  const handyman = visit.offered_to!;
+  const next = onCall.find((partyId) => partyId !== handyman)!;
+  const pressAt = later(2);
+  const press = aPress(visit, handyman, pressAt);
+  await press.asked;
+  const { checkout_id: checkoutId } = (await visitOf(repairJobId))!;
+
+  const release = await holdWithdrawalOf(checkoutId!);
+  const clock = tick(visit.id, handyman, later(31, pressAt));
+  try {
+    await expect.poll(blockedSessions, { timeout: 10_000 }).toBe(1);
+    press.succeed(later(1, pressAt));
+    await expect.poll(blockedSessions, { timeout: 10_000 }).toBe(2);
+  } finally {
+    await release();
+  }
+
+  expect(await clock).toEqual({ value: 'passed' });
+  expect(await press.pressed).not.toHaveProperty('error');
+  expect(await offeredTo(visit.id)).toEqual([handyman, next]);
+  expect(await visitOf(repairJobId)).toMatchObject({
+    status: 'offered',
+    offered_to: next,
+    pending_by: null,
+    handyman_party_id: null,
+  });
+  await expectChargeRecorded(visit.visit_job_id, checkoutId!);
+});
+
+it('keeps the hold of a charge the provider has not answered when its reference is recorded as the clock would lapse it', async () => {
+  const visit = await anOpenNightVisit();
+  const { repairJobId } = visit;
+  const handyman = visit.offered_to!;
+  const pressAt = later(2);
+  const press = aPress(visit, handyman, pressAt);
+  await press.asked;
+  const { checkout_id: checkoutId } = (await visitOf(repairJobId))!;
+
+  const release = await holdCheckout(checkoutId!);
+  let clock: ReturnType<typeof tick>;
+  try {
+    press.pend();
+    await expect.poll(blockedSessions, { timeout: 10_000 }).toBe(1);
+    clock = tick(visit.id, handyman, later(31, pressAt));
+    await expect.poll(blockedSessions, { timeout: 10_000 }).toBe(2);
+  } finally {
+    await release();
+  }
+
+  expect(await press.pressed).toEqual({ value: 'waiting' });
+  expect(await clock).toEqual({ value: 'stale' });
+  const [charge] = chargesOf(checkoutId!);
+  expect(
+    await t.admin('select status, provider_reference from checkouts where business_id = $1 and id = $2', [
+      business.businessId,
+      checkoutId,
+    ]),
+  ).toEqual([{ status: 'open', provider_reference: charge!.reference }]);
+  expect(await visitOf(repairJobId)).toMatchObject({
+    status: 'offered',
+    offered_to: handyman,
+    pending_by: handyman,
+  });
+  expect(await offeredTo(visit.id)).toEqual([handyman]);
 });
