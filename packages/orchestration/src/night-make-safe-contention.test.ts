@@ -2,8 +2,9 @@
  * A night make-safe visit's clock and the answer to a charge of the landlord's card, at the same
  * moment, on a private real PostgreSQL: both settle and neither is aborted as a deadlock. A visit
  * whose card was declined ends once and is not left on offer to another handyman; a charge that
- * succeeds is on the checkout and the ledger whichever goes first; a charge the provider has not
- * answered yet keeps the handyman's hold.
+ * succeeds is on the checkout and the ledger whichever goes first, and the handyman has the visit only
+ * when it reached his hold first; a charge the provider has not answered yet keeps his hold. What
+ * becomes of a charge answered after its hold was let go is proved in apps/worker's tenant-repair test.
  *
  * Intent (reported defects, found by tracing the locks): the clock locks the visit and then cancels
  * its lapsed checkout, while the answer to a charge took that checkout first and then the visit, so
@@ -526,7 +527,7 @@ it('records a charge that succeeds as the clock lapses its checkout, and gives h
   await expectChargeRecorded(visit.visit_job_id, checkoutId!);
 });
 
-it('records a charge that succeeds after the clock has lapsed its checkout and passed the visit on', async () => {
+it('records a charge that succeeds after the clock has lapsed its checkout and passed the visit on, and tells him his time ran out', async () => {
   const visit = await anOpenNightVisit();
   const { repairJobId } = visit;
   const handyman = visit.offered_to!;
@@ -547,7 +548,7 @@ it('records a charge that succeeds after the clock has lapsed its checkout and p
   }
 
   expect(await clock).toEqual({ value: 'passed' });
-  expect(await press.pressed).not.toHaveProperty('error');
+  expect(await press.pressed).toEqual({ error: expect.objectContaining({ refusal: 'too_late' }) });
   expect(await offeredTo(visit.id)).toEqual([handyman, next]);
   expect(await visitOf(repairJobId)).toMatchObject({
     status: 'offered',
