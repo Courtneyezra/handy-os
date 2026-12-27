@@ -4,8 +4,8 @@
  * Railway does not read this file during a deploy. A person applies it, from a checkout linked to
  * the staging project:
  *
- *   railway config plan  --file deploy/railway/staging/railway.ts   # read-only: what would change
- *   railway config apply --file deploy/railway/staging/railway.ts   # asks before it changes anything
+ *   railway config plan  --file deploy/railway/staging/railway.ts --environment staging   # read-only: what would change
+ *   railway config apply --file deploy/railway/staging/railway.ts --environment staging   # asks before it changes anything
  *
  * It replaces staging's retired per-service files (see docs/staging.md for the cutover),
  * and declares what they did: the four services, and how each is built, started, checked,
