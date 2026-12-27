@@ -360,7 +360,13 @@ const refKey = (ref: SubjectRef) => `${ref.business}\u0000${ref.id}`;
 function shapeIssues(error: z.ZodError, skip: ReadonlySet<number> = new Set()): ViewIssue[] {
   return error.issues
     .filter((i) => !(i.path[0] === 'blocks' && typeof i.path[1] === 'number' && skip.has(i.path[1])))
-    .map((i) => ({ code: 'bad_shape' as const, at: i.path.join('.') || 'value', message: i.message }));
+    .map((i) => {
+      // Answer keys are the payer's own words, so a shape error reports the answers object, never a key under it; strict-object messages name the rejected keys, so they are replaced.
+      const answers = i.path.indexOf('answers');
+      const path = answers >= 0 ? i.path.slice(0, answers + 1) : i.path;
+      const message = i.code === 'unrecognized_keys' ? 'undeclared field' : i.message;
+      return { code: 'bad_shape' as const, at: path.join('.') || 'value', message };
+    });
 }
 
 class Refs {

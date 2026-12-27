@@ -467,6 +467,32 @@ describe('free-text facts for a restricted role', () => {
     expect(JSON.stringify(r)).not.toMatch(/shelf|£/);
   });
 
+  it('reports a malformed answer under an unapproved key at the answers object only', () => {
+    const base = screenViewFixture({ screen: 'handycam', moment: 'record' });
+    const proj = fixtureProjection({ screen: 'handycam', moment: 'record' });
+    const s0 = base.subjects[0]!;
+    const view = {
+      ...base,
+      subjects: [
+        { ...s0, facts: { handycam: { ...s0.facts.handycam!, answers: { 'extra shelf £95': true } } } },
+      ],
+    };
+    const r = checkScreenView(view, proj);
+    expect(r).toMatchObject({
+      ok: false,
+      issues: [{ code: 'bad_shape', at: 'subjects.0.facts.handycam.answers' }],
+    });
+    expect(JSON.stringify(r)).not.toMatch(/shelf|£/);
+  });
+
+  it('does not name a rejected property in an undeclared-field message', () => {
+    const base = screenViewFixture({ screen: 'handycam', moment: 'record' });
+    const proj = fixtureProjection({ screen: 'handycam', moment: 'record' });
+    const r = checkScreenView({ ...base, 'secret £9 key': 1 }, proj);
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).not.toMatch(/secret|£/);
+  });
+
   it('takes approval from the owner, not from the view being checked', () => {
     const view = screenViewFixture({ screen: 'handycam', moment: 'record' });
     const proj = fixtureProjection({ screen: 'handycam', moment: 'record' });

@@ -394,7 +394,7 @@ function homes(moment: 'on' | 'extra' | 'paused'): Body {
       ],
     };
   }
-  // Auto-approval is paused: £250 stays reserved and free, and the two repairs waiting for approval (£305 together) are £55 more than is free.
+  // Auto-approval is paused: £250 is already committed to repairs approved earlier, and a separate £250 is left to spend; the two repairs waiting for approval (£305 together) are £55 more than that.
   const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', payer(25000));
   const tap = subject('quote-demo-flat2', 'quote', 'Flat 2, dripping tap', {
     quote: { preview_pence: 18000 },
