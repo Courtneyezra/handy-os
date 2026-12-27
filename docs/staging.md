@@ -67,7 +67,7 @@ Run these in order, with the Railway CLI (5.42.1 or newer), from a checkout of t
 3. Plan. This is read-only and changes nothing:
 
    ```sh
-   railway config plan --file deploy/railway/staging/railway.ts
+   railway config plan --file deploy/railway/staging/railway.ts --environment staging
    ```
 
 4. Read the plan, every line, against `railway.ts`. Check that it names the `staging` environment. **It must show nothing removed:** no service, no variable, no domain, no bucket. It must keep the three GitHub sources on `main` and the API staging seed. The changes to expect are settings moving from the retired files into Railway (start command, health check, pre-deploy command and timeout, restart rule, the worker's drain and overlap), `HANDY_HOST`, `PORT` and `API_INTERNAL_URL` where they were not already set to the same value, and a `vroom` service created if staging never had one.
@@ -75,7 +75,7 @@ Run these in order, with the Railway CLI (5.42.1 or newer), from a checkout of t
 6. Apply. It prints the plan again and asks before it changes anything. Answer yes only if it is the plan read in step 4. Never pass `--yes` or `--confirm-destructive`.
 
    ```sh
-   railway config apply --file deploy/railway/staging/railway.ts
+   railway config apply --file deploy/railway/staging/railway.ts --environment staging
    ```
 
 7. Deploy API, then worker, then web, as in step 8 of [Configure and deploy](#configure-and-deploy), and confirm `/ready` and `/worker/ready` on the web address.
