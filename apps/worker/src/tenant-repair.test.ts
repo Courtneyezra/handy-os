@@ -81,6 +81,7 @@ import {
 import {
   acceptContractorAgreement,
   createFakePaymentProvider,
+  failCheckout,
   leavePlan,
   runLandlordPlanClock,
   setContractorTaxProfile,
@@ -97,9 +98,11 @@ import {
   nightVisitForHandyman,
   nightVisitsOfHome,
   reachNightVisit,
+  readNightAcceptMinutes,
   readUnsentQuote,
   readUnsentQuotes,
   sendNightVisitNotices,
+  setNightAcceptMinutes,
   vetHandyman,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
@@ -2390,6 +2393,8 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       price_pence: number;
       pay_pence: number;
       property_id: string;
+      pending_by: string | null;
+      checkout_id: string | null;
     }>('select * from night_visits where business_id = $1 and job_id = $2', [
       business.businessId,
       repairJobId,
@@ -2706,6 +2711,104 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
     expect(held.status).toBe('offered');
     expect(held.offered_to).toBe(handyman);
     expect(await ask(slow)).toBe('waiting');
+  }, 120_000);
+
+  const holdsClearedOf = (visitId: string) =>
+    t.admin<{ payload: { partyId: string; checkoutId: string } }>(
+      "select payload from events where business_id = $1 and subject_id = $2 and type = 'night_visit.hold_cleared' order by seq",
+      [business.businessId, visitId],
+    );
+
+  // Intent: HAO-1420, a defect found by tracing the clock. A charge that never reached the provider
+  // lapses after its thirty minutes and the clock clears the handyman's hold; while his own minutes
+  // still ran it recorded nothing on the visit, so the database refused the whole tick and the visit
+  // stayed his, with nobody else asked.
+  it('clears the hold of a charge that never reached the provider once its thirty minutes are up, and keeps asking him', async () => {
+    goTo(Date.parse('2027-08-23T21:30:00Z'));
+    await mark('2027-08-23');
+    const before = await withBusiness(t.db, business, readNightAcceptMinutes);
+    // The founder may give each ask up to an hour, longer than a charge is held for.
+    await withBusiness(t.db, business, (scope) => setNightAcceptMinutes(scope, 45, by));
+    try {
+      const repair = await reported();
+      await priceAtNight(repair);
+      const visit = (await visitOf(repair.jobId))!;
+      const handyman = visit.offered_to!;
+      const unreachable = {
+        ...payments,
+        cards: {
+          ...payments.cards!,
+          charge: () => Promise.reject(new Error('the card provider could not be reached')),
+        },
+      };
+      const press = (provider: typeof payments) =>
+        acceptNightVisit(
+          { db: t.db, context: business, provider },
+          { visitJobId: visit.visit_job_id, partyId: handyman, arrivalAt: new Date(Date.now() + 45 * MIN) },
+          now(),
+        );
+      await expect(press(unreachable)).rejects.toThrow('could not be reached');
+      const unsent = (await visitOf(repair.jobId))!;
+      expect(unsent.pending_by).toBe(handyman);
+
+      await runUntil(new Date(Date.now() + 31 * MIN));
+      expect(await visitOf(repair.jobId)).toMatchObject({
+        status: 'offered',
+        offered_to: handyman,
+        pending_by: null,
+      });
+      expect(await holdsClearedOf(visit.id)).toEqual([
+        { payload: expect.objectContaining({ partyId: handyman, checkoutId: unsent.checkout_id }) },
+      ]);
+      // His forty-five minutes are not up: he is still the one asked, and his next press is charged.
+      expect(await press(payments)).toBe('accepted');
+      expect(chargesFor(visit.visit_job_id)).toHaveLength(1);
+    } finally {
+      await withBusiness(t.db, business, (scope) => setNightAcceptMinutes(scope, before, by));
+    }
+  }, 120_000);
+
+  // Intent: HAO-1420, the same defect when the provider refuses a charge it was still taking: the clock
+  // cleared the hold inside the handyman's ten minutes and recorded nothing on the visit.
+  it('clears the hold once the provider refuses a charge it was taking, and asks the next handyman after his ten minutes', async () => {
+    goTo(Date.parse('2027-08-24T21:30:00Z'));
+    await mark('2027-08-24');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    const handyman = visit.offered_to!;
+    const next = onCall.find((partyId) => partyId !== handyman)!;
+    const reference = `pending-night-${visit.id}`;
+    const slow = {
+      ...payments,
+      cards: { ...payments.cards!, charge: async () => ({ status: 'pending' as const, reference }) },
+    };
+    expect(
+      await acceptNightVisit(
+        { db: t.db, context: business, provider: slow },
+        { visitJobId: visit.visit_job_id, partyId: handyman, arrivalAt: new Date(Date.now() + 45 * MIN) },
+        now(),
+      ),
+    ).toBe('waiting');
+    const { checkout_id: refused } = (await visitOf(repair.jobId))!;
+
+    await runUntil(new Date(Date.now() + 3 * MIN));
+    // What the provider's word that the payment failed does to the checkout.
+    await withBusiness(t.db, business, (scope) =>
+      failCheckout(scope, { provider: payments.name, providerReference: reference, by }, now()),
+    );
+    await runUntil(new Date(Date.now() + 3 * MIN));
+    expect(await visitOf(repair.jobId)).toMatchObject({
+      status: 'offered',
+      offered_to: handyman,
+      pending_by: null,
+    });
+    expect(await holdsClearedOf(visit.id)).toEqual([
+      { payload: expect.objectContaining({ partyId: handyman, checkoutId: refused }) },
+    ]);
+
+    await runUntil(new Date(Date.now() + 6 * MIN));
+    expect((await visitOf(repair.jobId))?.offered_to).toBe(next);
   }, 120_000);
 
   it('ends the visit and runs today’s path when the landlord’s card is declined', async () => {

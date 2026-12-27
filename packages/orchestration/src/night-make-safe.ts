@@ -534,7 +534,10 @@ async function holdWhileCharging(scope: BusinessScope, visit: NightVisitRow, now
   return false;
 }
 
-/** Cancel the visit's open checkout, if any, and clear the handyman's hold on it. */
+/**
+ * Cancel the visit's open checkout, if any, and clear the handyman's hold on it with its event: the
+ * clock may go on with no other change to the visit, and the database takes none without an event.
+ */
 async function clearCharge(scope: BusinessScope, visit: NightVisitRow, now: Date): Promise<void> {
   const open = await scope.tx
     .select({ id: checkouts.id })
@@ -547,11 +550,28 @@ async function clearCharge(scope: BusinessScope, visit: NightVisitRow, now: Date
       ),
     );
   for (const checkout of open) await cancelCheckout(scope, { checkoutId: checkout.id, by: NIGHT }, now);
-  if (visit.pendingBy)
-    await scope.tx
-      .update(nightVisits)
-      .set({ pendingBy: null, pendingArrivalAt: null })
-      .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visit.id)));
+  // Read again, not taken from `visit`: the clock clears a lapsed hold and then ends the visit with the
+  // row it read first, and a hold already cleared has its event.
+  const [held] = await scope.tx
+    .select({ pendingBy: nightVisits.pendingBy, checkoutId: nightVisits.checkoutId })
+    .from(nightVisits)
+    .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visit.id)));
+  if (!held?.pendingBy) return;
+  await scope.tx
+    .update(nightVisits)
+    .set({ pendingBy: null, pendingArrivalAt: null })
+    .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visit.id)));
+  await appendEvent(scope, {
+    type: 'night_visit.hold_cleared',
+    actor: NIGHT,
+    subjectId: visit.id,
+    payload: { jobId: visit.jobId, partyId: held.pendingBy, checkoutId: held.checkoutId },
+    // One hold to each checkout: a handyman who presses again after his hold cleared opens another.
+    idempotencyKey: `night_visit.hold_cleared:${visit.id}:${held.checkoutId}`,
+    occurredAt: now,
+    jobId: visit.jobId,
+    partyId: held.pendingBy,
+  });
 }
 
 /** The visit is off: nobody goes, nobody is told he is coming, and he no longer sees the address. */
