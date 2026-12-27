@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["node", "vite/client"],
+    "paths": {
+      "react": ["../../apps/web/node_modules/@types/react"],
+      "react/*": ["../../apps/web/node_modules/@types/react/*"],
+      "react-dom": ["../../apps/web/node_modules/@types/react-dom"],
+      "react-dom/*": ["../../apps/web/node_modules/@types/react-dom/*"]
+    }
+  },
+  "include": ["src", "vite.config.ts", "serve.mjs", "serve.test.ts"],
+  "exclude": ["node_modules", "dist"]
+}

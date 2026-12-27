@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Revision 15 screens</title><style>:root{--page:#f1f3f8}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--page:#0b1020}}:root[data-theme="dark"]{--page:#0b1020}body{margin:0;padding:16px;background:var(--page)}.r15p .legend{color:#64748b}</style></head><body>
+<style>
+@font-face{font-family:'R15 Poppins';src:url('fonts/poppins-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal}
+@font-face{font-family:'R15 Poppins';src:url('fonts/poppins-latin-500-normal.woff2') format('woff2');font-weight:500;font-style:normal}
+@font-face{font-family:'R15 Poppins';src:url('fonts/poppins-latin-600-normal.woff2') format('woff2');font-weight:600;font-style:normal}
+@font-face{font-family:'R15 Poppins';src:url('fonts/poppins-latin-700-normal.woff2') format('woff2');font-weight:700;font-style:normal}
+@font-face{font-family:'R15 Poppins';src:url('fonts/poppins-latin-800-normal.woff2') format('woff2');font-weight:800;font-style:normal}
+.r15p{--s9:#0f172a;--s8:#1e293b;--s7:#334155;--s6:#475569;--s5:#64748b;--s4:#94a3b8;--s3:#cbd5e1;--s2:#e2e8f0;--s1:#f1f5f9;--s0:#f8fafc;--am:#fbbf24;--am1:#fef3c7;--am7:#b45309;--navy:#1b2a4a;--good:#15803d;--goodbg:#dcfce7;--bad:#b91c1c;--badbg:#fee2e2;--cyan:#7fdcff;
+font-family:'R15 Poppins',Poppins,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--s9);-webkit-font-smoothing:antialiased}
+.r15p *,.r15p *::before,.r15p *::after{box-sizing:border-box}
+.r15p p,.r15p h1,.r15p h2,.r15p h3,.r15p ul,.r15p ol,.r15p dl,.r15p dd,.r15p figure{margin:0;padding:0}
+.r15p ul,.r15p ol{list-style:none}
+/* the preview's own controls */
+.r15p .ctl{display:grid;gap:8px;margin:0 0 12px}
+.r15p .ctlrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.r15p .ctlname{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--s5);width:64px}
+.r15p .seg{display:inline-flex;flex-wrap:wrap;gap:3px;background:var(--s2);padding:3px;border-radius:999px}
+.r15p .seg button{border:0;background:transparent;padding:6px 12px;border-radius:999px;font:inherit;font-size:12.5px;font-weight:600;color:var(--s7);cursor:pointer;min-height:32px}
+.r15p .seg button[aria-pressed="true"]{background:var(--s9);color:#fff}
+.r15p .seg button:focus-visible{outline:2px solid var(--am7);outline-offset:2px}
+.r15p .stage{display:flex;justify-content:center;align-items:flex-start;gap:18px;flex-wrap:wrap;background:#e6e9f0;border-radius:16px;padding:16px}
+.r15p .legend{margin-top:8px;font-size:12px;color:var(--s5)}
+.r15p .scr{display:none;gap:18px;justify-content:center;flex-wrap:wrap;width:100%}
+.r15p .scr.on{display:flex}
+.r15p [data-when]:not(.on){display:none!important}
+.r15p[data-size="phone"] [data-only="computer"]{display:none!important}
+.r15p[data-size="computer"] [data-only="phone"]{display:none!important}
+/* a screen */
+.r15p .frame{container-type:inline-size;width:100%;max-width:1000px;height:760px;background:var(--s0);border-radius:18px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 0 rgba(15,23,42,.08),0 10px 30px rgba(15,23,42,.10)}
+.r15p[data-size="phone"] .frame,.r15p .frame.phone{width:390px;max-width:100%;height:auto;min-height:800px;border-radius:30px}
+.r15p[data-size="phone"] .canvas,.r15p .frame.phone .canvas{overflow:visible}
+.r15p .flabel{font-size:12px;font-weight:600;color:var(--s6);text-align:center;margin-bottom:6px}
+.r15p .top{flex:none;display:flex;justify-content:space-between;align-items:center;background:#0a0e18;color:#e9eef8;padding:13px 28px;font-size:14px;font-weight:500;border-bottom:1px solid #1c2438}
+.r15p .top .nav{color:#98a4bd;font-size:13px}
+.r15p .band{flex:none;background:var(--s9);color:#fff;padding:22px 40px 104px}
+.r15p .navyband .band{background:var(--navy)}
+.r15p .navyband .top{background:#132038;border-color:#22345a}
+.r15p .pill{display:inline-flex;align-items:center;gap:9px;border:1px solid var(--s7);background:#172033;border-radius:999px;padding:5px 13px 5px 7px;font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.r15p .navyband .pill{background:#22345a;border-color:#3a4f7a}
+.r15p .pill i{position:relative;width:15px;height:15px;border-radius:50%;background:var(--am);display:inline-block}
+.r15p .pill i::after{content:'';position:absolute;inset:5px;border-radius:50%;background:var(--s9)}
+.r15p .hl{margin-top:14px;font-size:44px;font-weight:800;line-height:1.08;letter-spacing:-.01em}
+.r15p .hl em{font-style:normal;color:var(--am)}
+.r15p .sub{margin-top:8px;font-size:15px;color:var(--s3);max-width:720px}
+.r15p .canvas{flex:1;min-height:0;overflow:auto;margin-top:-82px;padding:0 40px 24px;display:grid;gap:12px;align-content:start;grid-template-columns:minmax(0,1fr) 270px}
+.r15p .canvas.one{grid-template-columns:minmax(0,1fr)}
+.r15p .main,.r15p .side{display:grid;gap:12px;align-content:start;min-width:0}
+.r15p .card{background:#fff;border:1px solid var(--s2);border-radius:20px;box-shadow:0 6px 0 rgba(15,23,42,.05);padding:20px 24px}
+.r15p .eyebrow{font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--am7)}
+.r15p .title{margin-top:5px;font-size:20px;font-weight:700;line-height:1.25}
+.r15p .meta{margin-top:3px;font-size:13px;color:var(--s5)}
+.r15p .body{margin-top:8px;font-size:14px;line-height:1.5}
+.r15p .muted{color:var(--s5);font-size:12.5px}
+.r15p .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.r15p .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--s3);border-radius:999px;padding:3px 11px;font-size:12px;font-weight:600;color:var(--s8);background:#fff}
+.r15p .chip b{font-weight:800}
+.r15p .chip.ok b{color:var(--good)}
+.r15p .chip.warn{border-color:#f3c46b;background:var(--am1)}
+.r15p .chip.warn b{color:var(--am7)}
+.r15p .chip.bad b{color:var(--bad)}
+.r15p .chip.dark{background:var(--s9);border-color:var(--s9);color:#fff}
+.r15p .ob{display:grid;gap:3px;margin-top:12px;padding-top:10px;border-top:1px solid var(--s2)}
+.r15p .ob>div{display:grid;grid-template-columns:104px 1fr;gap:12px;font-size:13.5px;line-height:1.45}
+.r15p .ob dt{font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--am7);padding-top:2px}
+.r15p .ob dd{color:var(--s9)}
+.r15p .actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:14px}
+.r15p .btn{display:inline-flex;align-items:center;justify-content:center;height:46px;padding:0 24px;border:0;border-radius:999px;background:var(--am);color:var(--s9);font:inherit;font-size:15px;font-weight:700;white-space:nowrap}
+.r15p .btn.ghost{background:#fff;border:1.5px solid var(--s4);color:var(--s8);font-weight:600}
+.r15p .btn.navy{background:var(--navy);color:#fff}
+.r15p .note{font-size:12.5px;color:var(--s5);line-height:1.45}
+.r15p .quote{margin-top:10px;padding:10px 14px;border-left:3px solid var(--am);background:var(--s1);border-radius:0 12px 12px 0;font-size:14px;line-height:1.5}
+.r15p .compact{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 24px}
+.r15p .compact .title{font-size:16px;margin-top:2px}
+.r15p .compact .go{font-size:13px;font-weight:600;color:var(--s6);white-space:nowrap}
+.r15p .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.r15p .tile{background:#fff;border:1px solid var(--s2);border-radius:16px;padding:12px 12px 10px}
+.r15p .tile b{display:block;font-size:28px;font-weight:800;line-height:1.05}
+.r15p .tile>span{font-size:12px;color:var(--s6)}
+.r15p .tile.lit b{color:var(--am7)}
+.r15p .list li{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--s1);font-size:13.5px}
+.r15p .list li:last-child{border-bottom:0}
+.r15p .list li::before{content:'';flex:none;width:7px;height:7px;border-radius:50%;background:var(--am);transform:translateY(-1px)}
+.r15p .link{display:inline-block;margin-top:8px;font-size:13.5px;font-weight:700}
+.r15p .subjects{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.r15p .state{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.r15p .state.ok{background:var(--goodbg);color:var(--good)}
+.r15p .state.wait{background:var(--s1);color:var(--s6);border:1px solid var(--s2)}
+.r15p .state.you{background:var(--am1);color:var(--am7)}
+.r15p .state.bad{background:var(--badbg);color:var(--bad)}
+.r15p .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:4px 10px}
+.r15p .eyebrow{white-space:nowrap}
+.r15p .chat{display:grid;gap:4px;margin-top:8px}
+.r15p .msg{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:baseline;font-size:13px;line-height:1.35}
+.r15p .msg time{font-size:11.5px;color:var(--s5);font-variant-numeric:tabular-nums}
+.r15p .msg .who{font-weight:700}
+.r15p .tag{font-size:10.5px;font-weight:700;border-radius:6px;padding:2px 7px;white-space:nowrap;letter-spacing:.02em}
+.r15p .tag.t1{background:#e0f2fe;color:#075985}
+.r15p .tag.t2{background:#ede9fe;color:#5b21b6}
+.r15p .ask{display:flex;align-items:center;gap:10px;margin-top:14px;background:#fff;border-radius:999px;padding:11px 18px;color:var(--s5);font-size:14px;max-width:620px}
+.r15p .ask svg{flex:none}
+.r15p table.rec{width:100%;border-collapse:collapse;font-size:13px}
+.r15p table.rec th{text-align:left;font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--am7);padding:6px 8px;border-bottom:1px solid var(--s2)}
+.r15p table.rec td{padding:6px 8px;border-bottom:1px solid var(--s1);vertical-align:top;line-height:1.4}
+.r15p table.rec tr.grp td{padding-top:10px;font-weight:700;font-size:13.5px;border-bottom:1px solid var(--s2)}
+.r15p table.rec tr.grp td span{font-weight:500;color:var(--s5)}
+.r15p .filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.r15p .filters span{border:1px solid var(--s3);border-radius:999px;padding:4px 12px;font-size:12.5px;font-weight:600;color:var(--s7)}
+.r15p .filters span.on2{background:var(--s9);border-color:var(--s9);color:#fff}
+.r15p .tabs{flex:none;display:flex;justify-content:space-around;padding:13px 0 20px;background:#0a0e18;color:#98a4bd;font-size:12.5px}
+.r15p .tabs span{position:relative}
+.r15p .tabs span.cur{color:var(--cyan)}
+.r15p .tabs span.cur::before{content:'';position:absolute;top:-13px;left:50%;width:34px;height:3px;transform:translateX(-50%);border-radius:2px;background:var(--cyan)}
+.r15p .voice{display:flex;gap:12px;align-items:center;background:var(--s1);border-radius:14px;padding:10px 12px;margin-top:10px}
+.r15p .voice .play{flex:none;width:34px;height:34px;border-radius:50%;background:var(--s9);display:grid;place-items:center}
+.r15p .voice p{font-size:13px;line-height:1.45}
+.r15p .lines{display:grid;gap:0;margin-top:10px}
+.r15p .lines li{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--s1);font-size:14px}
+.r15p .lines li:last-child{border-bottom:0}
+.r15p .lines li b{font-weight:700}
+.r15p .sign{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:12px;font-weight:800;margin-right:8px;flex:none}
+.r15p .sign.add{background:var(--goodbg);color:var(--good)}
+.r15p .sign.cut{background:var(--badbg);color:var(--bad)}
+.r15p .sign.same{background:var(--s1);color:var(--s6)}
+.r15p .budget{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.r15p .budget .tile b{font-size:24px}
+.r15p .rules li{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--s1);font-size:14px}
+.r15p .rules li:last-child{border-bottom:0}
+.r15p .powers li{display:grid;grid-template-columns:150px 1fr auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--s1);font-size:13.5px}
+.r15p .powers li:last-child{border-bottom:0}
+.r15p .powers li b{font-size:14.5px}
+.r15p .bignum{font-size:40px;font-weight:800;line-height:1}
+.r15p .payer{background:#f7f8fc}
+.r15p .payer .ptop{flex:none;background:var(--navy);color:#fff;padding:16px 22px;font-weight:700;font-size:15px;display:flex;justify-content:space-between}
+.r15p .payer .ptop span{font-weight:500;color:#c7d2e8;font-size:13px}
+.r15p .payer .pbody{flex:1;overflow:auto;padding:20px 18px;display:grid;gap:12px;align-content:start}
+.r15p .payer h2{font-size:24px;font-weight:800;color:var(--navy);line-height:1.15}
+.r15p .total{display:flex;justify-content:space-between;align-items:baseline;margin-top:6px;padding-top:10px;border-top:2px solid var(--navy)}
+.r15p .total b{font-size:30px;font-weight:800;color:var(--navy)}
+/* phone width: one column (ruling 98) */
+@container (max-width:640px){
+.r15p .top{padding:12px 20px}
+.r15p .band{padding:16px 20px 64px}
+.r15p .hl{font-size:30px}
+.r15p .sub{font-size:13.5px}
+.r15p .canvas{margin-top:-46px;padding:0 14px 16px;grid-template-columns:minmax(0,1fr);gap:10px}
+.r15p .card{padding:16px;border-radius:18px}
+.r15p .compact{padding:12px 16px}
+.r15p .title{font-size:17px}
+.r15p .ob>div{grid-template-columns:92px 1fr;gap:8px;font-size:13px}
+.r15p .btn{height:44px;padding:0 18px;font-size:14.5px}
+.r15p .subjects{grid-template-columns:1fr}
+.r15p .budget{grid-template-columns:1fr 1fr}
+.r15p .powers li{grid-template-columns:1fr auto}
+.r15p .powers li .why{grid-column:1/-1;order:3}
+.r15p .msg{grid-template-columns:40px 1fr}
+.r15p .msg .tag{grid-column:2;justify-self:start}
+.r15p table.rec th:nth-child(3),.r15p table.rec td:nth-child(3){display:none}
+.r15p .tile b{font-size:22px}
+.r15p .ask{font-size:13px;padding:10px 14px}
+}
+</style>
+<div class="r15p" data-size="computer" data-screen="desk-operate">
+<div class="ctl" aria-label="Preview controls">
+  <div class="ctlrow"><span class="ctlname">Screen</span><div class="seg" data-ctl="screen">
+    <button type="button" data-v="desk-operate" aria-pressed="true">Desk · Operate</button>
+    <button type="button" data-v="desk-case" aria-pressed="false">Desk · One chat, two jobs</button>
+    <button type="button" data-v="desk-oversee" aria-pressed="false">Desk · Oversee</button>
+    <button type="button" data-v="handycam" aria-pressed="false">Handyman · HandyCam</button>
+    <button type="button" data-v="homes" aria-pressed="false">Your homes</button>
+    <button type="button" data-v="founder" aria-pressed="false">Founder · Controls</button>
+  </div></div>
+  <div class="ctlrow"><span class="ctlname">Size</span><div class="seg" data-ctl="size">
+    <button type="button" data-v="computer" aria-pressed="true">Computer</button>
+    <button type="button" data-v="phone" aria-pressed="false">Phone</button>
+  </div>
+  <span class="ctlname" style="width:auto;margin-left:10px">Moment</span><div class="seg" data-ctl="state">
+    <button type="button" data-v="open" aria-pressed="true">22:02 · night report open</button>
+    <button type="button" data-v="taken" aria-pressed="false">22:14 · Ben accepted it</button>
+    <button type="button" data-v="held" aria-pressed="false">12:52 · Ben holds Dana's chat</button>
+  </div></div>
+</div>
+<div class="stage">
+
+<!-- ============ DESK · OPERATE ============ -->
+<section class="scr on" data-screen="desk-operate" aria-label="Desk Operate">
+ <div class="frame">
+  <div class="top"><span><b>Desk</b> / Operate</span><span class="nav"><span data-when="open" class="on">Wed 22:02 ·</span><span data-when="taken">Wed 22:14 ·</span><span data-when="held">Thu 12:52 ·</span> Oversee ›</span></div>
+  <div class="band">
+   <span class="pill"><i></i><span data-when="open taken" class="on">Night duty · Ben, Sam as backup</span><span data-when="held">Thursday · since 8am</span></span>
+   <h1 class="hl"><span data-when="open" class="on">2 things <em>need you.</em></span><span data-when="taken">You hold <em>the night report.</em></span><span data-when="held">1 thing <em>needs you.</em></span></h1>
+   <p class="sub"><span data-when="open" class="on">Handy is running 14 jobs on its own. A night report and a complaint are yours.</span><span data-when="taken">It stays yours until a qualified outcome is recorded. Dana's complaint is next.</span><span data-when="held">You hold Dana's chat. Handy's replies there are paused; every other job carries on.</span></p>
+  </div>
+  <div class="canvas">
+   <div class="main">
+    <!-- lead card: night report (open / taken) -->
+    <article class="card on" data-when="open taken">
+     <div class="eyebrow"><span data-when="open" class="on">Urgent · 1 of 2 · nobody holds it yet</span><span data-when="taken">Urgent · you hold it</span></div>
+     <h2 class="title">Water through the kitchen ceiling</h2>
+     <p class="meta">Flat 3, 12 Mapperley Rise, NG3 · tenant reported 22:00 · landlord on the plan</p>
+     <div class="chips on" data-when="open"><span class="chip bad"><b>✕</b> 2 on-call offers ran out</span><span class="chip"><b>–</b> No visit booked</span><span class="chip warn"><b>●</b> Open 2 min</span></div>
+     <div class="chips" data-when="taken"><span class="chip ok"><b>✓</b> You accepted 22:14</span><span class="chip ok"><b>✓</b> Tenant told how to turn off the water</span><span class="chip warn"><b>●</b> Open 14 min</span></div>
+     <dl class="ob">
+      <div><dt>Owner</dt><dd><span data-when="open" class="on">Night duty: you. Sam is the backup.</span><span data-when="taken">You, since 22:14. Sam stays the backup.</span></dd></div>
+      <div><dt>Due</dt><dd><span data-when="open" class="on">Accept by 22:31, or Sam is alerted</span><span data-when="taken">Next update to the tenant by 22:45</span></dd></div>
+      <div><dt>Next</dt><dd><span data-when="open" class="on">Accept the report, or pass it to Sam</span><span data-when="taken">Book a make-safe visit, or record the advice given</span></dd></div>
+      <div><dt>Closes with</dt><dd>A qualified person's outcome. A visit ending does not close it.</dd></div>
+     </dl>
+     <div class="actions"><span data-when="open" class="on" style="display:contents"><span class="btn">Accept the report</span><span class="btn ghost">Pass to Sam</span></span><span data-when="taken" style="display:contents"><span class="btn">Book make-safe visit</span><span class="btn ghost">Record outcome</span></span></div>
+    </article>
+    <!-- lead card: complaint (held) -->
+    <article class="card" data-when="held">
+     <div class="eyebrow">Complaint · you hold the chat · Handy's replies paused</div>
+     <h2 class="title">Marks by the TV bracket after a visit</h2>
+     <p class="meta">Dana · 27 Elm Road, NG5 · asked for a person at 12:50</p>
+     <p class="quote">"There are marks by the TV bracket. I'd like to speak to someone before you send anyone back."</p>
+     <div class="chips"><span class="chip ok"><b>✓</b> Job sheet</span><span class="chip ok"><b>✓</b> Dana's photo</span><span class="chip"><b>–</b> No photo from before</span></div>
+     <dl class="ob">
+      <div><dt>Owner</dt><dd>You, until you hand the chat back</dd></div>
+      <div><dt>Due</dt><dd>Reply to Dana by 13:20</dd></div>
+      <div><dt>Next</dt><dd>Ask Dana when to call</dd></div>
+      <div><dt>Closes with</dt><dd>Your recorded decision, then Dana's reply</dd></div>
+     </dl>
+     <p class="note" style="margin-top:10px">Handy's own suggestion stays hidden until you record a decision. Reminders in this chat are held.</p>
+     <div class="actions"><span class="btn">Record decision</span><span class="btn ghost">Hand back to Handy</span></div>
+    </article>
+    <!-- next, compact -->
+    <article class="card compact on" data-when="open taken">
+     <div><div class="eyebrow">Next · 2 of 2 · complaint</div><h3 class="title">Dana asked for a person about marks after a visit</h3></div><span class="go">After this ›</span>
+    </article>
+    <article class="card compact" data-when="held">
+     <div><div class="eyebrow">Closed overnight</div><h3 class="title">Night report: leak made safe 23:40, plumber booked Friday</h3></div><span class="go">Open ›</span>
+    </article>
+   </div>
+   <aside class="side">
+    <div class="tiles">
+     <div class="tile lit"><b><span data-when="open taken" class="on">1</span><span data-when="held">0</span></b><span>Urgent</span></div>
+     <div class="tile lit"><b>1</b><span>Complaint</span></div>
+     <div class="tile"><b>3</b><span>Today</span></div>
+    </div>
+    <div class="card">
+     <div class="eyebrow">Handy did · sample</div>
+     <ul class="list" style="margin-top:6px">
+      <li><span><b>6 quotes</b> sent, 4 paid</span></li>
+      <li><span><b>2 visits</b> moved with the customer's yes</span></li>
+      <li><span><b>1 guarantee return</b> booked</span></li>
+     </ul>
+     <span class="link">See all 14 in Oversee ›</span>
+    </div>
+   </aside>
+  </div>
+ </div>
+</section>
+
+<!-- ============ DESK · ONE CHAT, TWO JOBS ============ -->
+<section class="scr" data-screen="desk-case" aria-label="Desk case">
+ <div class="frame">
+  <div class="top"><span><b>Desk</b> / Jo Lambert</span><span class="nav">Fri <span data-when="waiting" class="on">14:01</span><span data-when="arrived">15:15</span> · Oversee ›</span></div>
+  <div class="band">
+   <span class="pill"><i></i>One chat · two jobs</span>
+   <h1 class="hl">Jo has 2 jobs open. <em>Nothing is late.</em></h1>
+   <p class="sub">Handy files each message under its job. Each job keeps its own owner, due time and proof.</p>
+  </div>
+  <div class="canvas one">
+   <div class="subjects">
+    <article class="card">
+     <div class="head"><div><div class="eyebrow">Quote · tap repair</div><h2 class="title">Leaking kitchen tap</h2></div><span class="state wait on" data-when="waiting">Waiting for photo</span><span class="state ok" data-when="arrived">Quote sent</span></div>
+     <div class="chips" data-when="arrived"><span class="chip ok"><b>✓</b> Photo 15:02</span><span class="chip ok"><b>✓</b> Reminder cancelled</span><span class="chip ok"><b>✓</b> No more chasing</span></div>
+     <dl class="ob">
+      <div><dt>Owner</dt><dd>Handy</dd></div>
+      <div><dt>Due</dt><dd><span data-when="waiting" class="on">Update promised to Jo by 16:00</span><span data-when="arrived">Promise kept at 15:10</span></dd></div>
+      <div><dt>Next</dt><dd><span data-when="waiting" class="on">Remind Jo about the photo at 14:30</span><span data-when="arrived">Wait for Jo's reply; Jo asked not to be chased</span></dd></div>
+      <div><dt>Closes with</dt><dd>Quote delivered to Jo</dd></div>
+     </dl>
+    </article>
+    <article class="card">
+     <div class="head"><div><div class="eyebrow">Booking · door repair</div><h2 class="title">Sticking back door</h2></div><span class="state ok">Booked Fri 10:00</span></div>
+     <dl class="ob">
+      <div><dt>Owner</dt><dd>Handy · Priya is the handyman</dd></div>
+      <div><dt>Due</dt><dd>Jo to pick a new day by Thu 18:00</dd></div>
+      <div><dt>Next</dt><dd>Monday 10:00 offered on the day picker. Friday stays until Jo confirms.</dd></div>
+      <div><dt>Closes with</dt><dd>Jo confirms a day on the picker</dd></div>
+     </dl>
+    </article>
+   </div>
+   <article class="card">
+    <div class="eyebrow">The chat, filed by job</div>
+    <div class="chat">
+     <div class="msg"><time>09:02</time><span><span class="who">Jo</span> Can you quote for a leaking tap?</span><span class="tag t1">Tap quote</span></div>
+     <div class="msg"><time>09:03</time><span><span class="who">Handy</span> Happy to. Could you send a photo of the tap from the front?</span><span class="tag t1">Tap quote</span></div>
+     <div class="msg"><time>14:00</time><span><span class="who">Jo</span> Can you move Friday's door repair to Monday?</span><span class="tag t2">Door booking</span></div>
+     <div class="msg"><time>14:01</time><span><span class="who">Handy</span> We can do Monday at 10. Friday stays booked until you pick on this link.</span><span class="tag t2">Door booking</span></div>
+     <div class="msg" data-when="arrived"><time>15:02</time><span><span class="who">Jo</span> [photo] Here's the tap.</span><span class="tag t1">Tap quote</span></div>
+     <div class="msg" data-when="arrived"><time>15:10</time><span><span class="who">Handy</span> Thanks Jo, your tap repair quote is ready.</span><span class="tag t1">Tap quote</span></div>
+     <div class="msg" data-when="arrived"><time>15:15</time><span><span class="who">Jo</span> Thanks. Please don't chase me about the quote.</span><span class="tag t1">Tap quote</span></div>
+    </div>
+   </article>
+  </div>
+ </div>
+</section>
+
+<!-- ============ DESK · OVERSEE ============ -->
+<section class="scr" data-screen="desk-oversee" aria-label="Desk Oversee">
+ <div class="frame">
+  <div class="top"><span><b>Desk</b> / Oversee</span><span class="nav">‹ Operate</span></div>
+  <div class="band">
+   <span class="pill"><i></i>Oversee</span>
+   <h1 class="hl">Every promise, <em>with its proof.</em></h1>
+   <div class="ask"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Ask the desk: which landlords owe us a reply this week?</div>
+  </div>
+  <div class="canvas one">
+   <article class="card">
+    <div class="filters"><span data-f="all" class="on2">All</span><span data-f="person">Needs a person</span><span data-f="others">Waiting on others</span><span>Closed</span></div>
+    <table class="rec">
+     <thead><tr><th>Record</th><th>State</th><th>Owner</th><th>What closes it</th></tr></thead>
+     <tbody>
+      <tr class="grp"><td colspan="4">Dana · 27 Elm Road <span>· HS-319 · £180 job, £25 goodwill refunded</span></td></tr>
+      <tr data-when="all" class="on"><td>Customer balance</td><td><span class="state ok">Matched</span></td><td>Handy · money</td><td>Provider confirmed the £25 refund against the £180 payment</td></tr>
+      <tr data-when="all" class="on"><td>Handyman pay</td><td><span class="state ok">Paid</span></td><td>Handy · money</td><td>Transfer reconciled</td></tr>
+      <tr data-when="all person" class="on"><td>Wall damage</td><td><span class="state you">Ben owns it</span></td><td>Ben</td><td>Ben's decision and Dana's reply</td></tr>
+      <tr data-when="all others" class="on"><td>Another handyman</td><td><span class="state wait">Awaiting access</span></td><td>Handy · bookings</td><td>Dana confirms a visit</td></tr>
+      <tr data-when="all others" class="on"><td>Supplier credit</td><td><span class="state wait">Pending</span></td><td>Finance</td><td>The actual credit is matched</td></tr>
+      <tr data-when="all others" class="on"><td>Review invitation</td><td><span class="state wait">On hold</span></td><td>Handy</td><td>The dispute closes</td></tr>
+      <tr class="grp"><td colspan="4">Flat 3, 12 Mapperley Rise <span>· night report</span></td></tr>
+      <tr data-when="all person" class="on"><td>Urgent report</td><td><span class="state you">Held by Ben</span></td><td>Ben</td><td>A qualified person's outcome</td></tr>
+      <tr data-when="all" class="on"><td>Make-safe visit</td><td><span class="state ok">Booked 23:00</span></td><td>Priya</td><td>Visit outcome recorded</td></tr>
+     </tbody>
+    </table>
+   </article>
+  </div>
+ </div>
+</section>
+
+<!-- ============ HANDYMAN · HANDYCAM ============ -->
+<section class="scr" data-screen="handycam" aria-label="Handyman HandyCam">
+ <div>
+  <p class="flabel" data-only="computer">Priya's phone · the handyman</p>
+  <div class="frame phone">
+   <div class="top"><span><b>Job 1248</b> / HandyCam</span><span class="nav">Tue 12:4<span data-when="record" class="on">8</span><span data-when="waiting offline">9</span><span data-when="approved declined">9</span></span></div>
+   <div class="band">
+    <span class="pill"><i></i><span data-when="record" class="on">27 Elm Road · bathroom</span><span data-when="waiting">Scope v2 · sent</span><span data-when="approved">Scope v2 · approved</span><span data-when="declined">Scope v2 · declined</span><span data-when="offline">No signal</span></span>
+    <h1 class="hl"><span data-when="record" class="on">Say what's <em>changed.</em></span><span data-when="waiting">Waiting for <em>the payer.</em></span><span data-when="approved">Change <em>approved.</em></span><span data-when="declined">Keep to <em>the original.</em></span><span data-when="offline">Saved on <em>your phone.</em></span></h1>
+    <p class="sub"><span data-when="record" class="on">Record it. Handy turns it into a scope for you to check.</span><span data-when="waiting">Carry on with the agreed work. Only the changed items wait.</span><span data-when="approved">Diary checked: your 14:00 stop is still on time.</span><span data-when="declined">Finish what was agreed. No more reminders about the change.</span><span data-when="offline">It goes when you're back in signal. Handy checks the latest scope first.</span></p>
+   </div>
+   <div class="canvas">
+    <article class="card">
+     <div data-when="record" class="on">
+      <div class="eyebrow">Your voice note</div>
+      <div class="voice"><span class="play"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5v9l7.5-4.5z" fill="#fbbf24"/></svg></span><p>0:12 · "Leave the mirror off. The customer wants two shelves instead. We need fixings."</p></div>
+      <div class="eyebrow" style="margin-top:14px">Handy's read · check it</div>
+     </div>
+     <div data-when="waiting approved declined offline"><div class="eyebrow">Scope v2</div></div>
+     <ul class="lines">
+      <li><span style="display:flex;align-items:center"><span class="sign cut">−</span>Skip the mirror fitting</span><b><span data-when="record" class="on">Check</span><span data-when="waiting offline">Waiting</span><span data-when="approved" style="color:var(--good)">✓ Go</span><span data-when="declined">Fit mirror</span></b></li>
+      <li><span style="display:flex;align-items:center"><span class="sign add">+</span>Fit two shelves</span><b><span data-when="record" class="on">Check</span><span data-when="waiting offline">Waiting</span><span data-when="approved" style="color:var(--good)">✓ Go</span><span data-when="declined">Not approved</span></b></li>
+      <li><span style="display:flex;align-items:center"><span class="sign add">+</span>Bring shelf fixings</span><b><span data-when="record" class="on">Check</span><span data-when="waiting offline">Waiting</span><span data-when="approved" style="color:var(--good)">✓ In van</span><span data-when="declined">–</span></b></li>
+      <li><span style="display:flex;align-items:center"><span class="sign same">=</span>Fit the towel rail</span><b style="color:var(--good)">✓ Agreed</b></li>
+     </ul>
+     <div class="actions"><span data-when="record" class="on" style="display:contents"><span class="btn">Confirm scope</span><span class="btn ghost">Record again</span></span><span data-when="approved declined" style="display:contents"><span class="btn">Continue job</span></span><span data-when="offline" style="display:contents"><span class="btn ghost">Pending · not sent</span></span></div>
+     <p class="note" style="margin-top:10px">No prices here. You see the work and whether it's approved.</p>
+    </article>
+   </div>
+   <nav class="tabs" aria-label="Tabs"><span>Feed</span><span class="cur">Work</span><span>Today</span><span>Messages</span><span>Me</span></nav>
+  </div>
+ </div>
+ <div data-only="computer">
+  <p class="flabel">The payer's phone · Mrs Osei, the landlord</p>
+  <div class="frame phone payer">
+   <div class="ptop">Handy Services <span>Job 1248</span></div>
+   <div class="pbody">
+    <div class="card on" data-when="record"><p class="muted">Nothing to check yet. We'll message you if the work changes.</p></div>
+    <div class="card" data-when="offline"><p class="muted">Nothing to check yet. We'll message you if the work changes.</p></div>
+    <div class="card" data-when="waiting approved declined">
+     <h2><span data-when="waiting">Check a change to your job</span><span data-when="approved">You approved the change</span><span data-when="declined">You kept the original job</span></h2>
+     <p class="muted" style="margin-top:6px">27 Elm Road · bathroom fixes · Priya is there now</p>
+     <ul class="lines">
+      <li><span>Agreed total</span><b>£265</b></li>
+      <li><span>Skip mirror fitting</span><b>−£65</b></li>
+      <li><span>Fit two shelves</span><b>+£95</b></li>
+      <li><span>Shelf fixings</span><b>+£12</b></li>
+     </ul>
+     <div class="total"><span data-when="waiting approved">New total</span><span data-when="declined">Total stays</span><b><span data-when="waiting approved">£307</span><span data-when="declined">£265</span></b></div>
+     <p class="muted" style="margin-top:4px">Fixed price, VAT included. Your deposit comes off the balance.</p>
+     <div class="actions" data-when="waiting"><span class="btn navy" style="width:100%">Approve £307 total</span><span class="btn ghost" style="width:100%">Keep the original job</span></div>
+     <p class="chips" data-when="approved"><span class="chip ok"><b>✓</b> Approved 12:49 · version 2</span></p>
+    </div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<!-- ============ YOUR HOMES (HANDY PROPERTY) ============ -->
+<section class="scr" data-screen="homes" aria-label="Your homes">
+ <div class="frame navyband">
+  <div class="top"><span><b>Your homes</b> / Nottingham</span><span class="nav">30 homes<span data-only="computer"> · Mrs Osei</span></span></div>
+  <div class="band">
+   <span class="pill"><i></i><span data-when="on extra" class="on">Your rules · valid to 31 Dec 2027</span><span data-when="paused">Paused by you · Mon 09:12</span></span>
+   <h1 class="hl"><span data-when="on" class="on">Repairs up to £200 <em>go ahead on their own.</em></span><span data-when="extra">1 extra <em>needs your yes.</em></span><span data-when="paused">Auto-approval <em>is paused.</em></span></h1>
+   <p class="sub"><span data-when="on" class="on">Tenants report, we fix within your rules, and you hear monthly plus anything that needs you.</span><span data-when="extra">Priya found an optional second handle at Flat 4. The repair carries on without it.</span><span data-when="paused">New repairs wait for your yes. Work already booked carries on.</span></p>
+  </div>
+  <div class="canvas">
+   <div class="main">
+    <article class="card on" data-when="on">
+     <div class="eyebrow">Needs you · 1</div>
+     <h2 class="title">Flat 9 · internal door won't close</h2>
+     <p class="body">£125 quote. It is within your £200 rule, but only £70 of this year's budget is free once Flat 2's £180 tap is reserved.</p>
+     <div class="actions"><span class="btn">Approve £125 anyway</span><span class="btn ghost">Wait for budget</span></div>
+    </article>
+    <article class="card" data-when="extra">
+     <div class="eyebrow">Needs you · extra on a booked job</div>
+     <h2 class="title">Flat 4 · add a second door handle</h2>
+     <ul class="lines"><li><span>Approved repair</span><b>£185</b></li><li><span>Optional extra handle</span><b>+£30</b></li><li><span>New total</span><b>£215 · £15 over your £200 rule</b></li></ul>
+     <div class="actions"><span class="btn">Approve £215</span><span class="btn ghost">Keep the £185 repair</span></div>
+     <p class="note" style="margin-top:8px">The tenant can let Priya in. Only you can approve the cost.</p>
+    </article>
+    <article class="card" data-when="paused">
+     <div class="eyebrow">Waiting for you · 2</div>
+     <ul class="lines"><li><span>Flat 2 · dripping tap</span><b>£180</b></li><li><span>Flat 9 · internal door</span><b>£125</b></li><li><span>Together</span><b>£305 · £55 more than is free</b></li></ul>
+     <div class="actions"><span class="btn">Choose what to approve</span><span class="btn ghost">Resume auto-approval</span></div>
+    </article>
+    <article class="card">
+     <div class="head"><div class="eyebrow">Your rules</div><span class="muted"><span data-when="on extra" class="on">Pause auto-approval · </span>Change rules ›</span></div>
+     <ul class="rules" style="margin-top:4px">
+      <li><span>Tap and door repairs a tenant reports</span><span class="state ok on" data-when="on extra">Go ahead under £200</span><span class="state wait" data-when="paused">Paused</span></li>
+      <li><span>Optional improvements</span><span class="state you">Ask me first</span></li>
+      <li><span>Flat 6</span><span class="state you">Always ask me</span></li>
+     </ul>
+     <p class="note" style="margin-top:6px">Tenants see progress and pick times to let us in. They never see a price.</p>
+    </article>
+   </div>
+   <aside class="side">
+    <div class="card">
+     <div class="eyebrow">2027 budget · sample</div>
+     <div class="budget" style="grid-template-columns:1fr 1fr;margin-top:8px">
+      <div class="tile"><b>£5,000</b><span>Budget</span></div>
+      <div class="tile"><b>£4,500</b><span>Spent</span></div>
+      <div class="tile"><b><span data-when="on extra" class="on">£430</span><span data-when="paused">£250</span></b><span>Reserved</span></div>
+      <div class="tile lit"><b><span data-when="on extra" class="on">£70</span><span data-when="paused">£250</span></b><span>Free now</span></div>
+     </div>
+    </div>
+   </aside>
+  </div>
+ </div>
+</section>
+
+<!-- ============ FOUNDER · CONTROLS ============ -->
+<section class="scr" data-screen="founder" aria-label="Founder controls">
+ <div class="frame">
+  <div class="top"><span><b>Founder</b> / Controls</span><span class="nav">Week ›</span></div>
+  <div class="band">
+   <span class="pill"><i></i>What Handy may do with money</span>
+   <h1 class="hl"><span data-when="shadow" class="on">No live limits. <em>Handy only suggests.</em></span><span data-when="goodwill">Goodwill is on, <em>up to £25.</em></span></h1>
+   <p class="sub"><span data-when="shadow" class="on">Each power stays off until you give it a limit and a review date. Ben decides meanwhile.</span><span data-when="goodwill">Handy may offer up to £25 per incident, £200 a month. Review on 31 March 2027.</span></p>
+  </div>
+  <div class="canvas">
+   <div class="main">
+    <article class="card">
+     <div class="eyebrow">Four powers you control</div>
+     <ul class="powers">
+      <li><b>Quote discount</b><span class="why muted">Cap per quote, never under the contribution floor</span><span class="state wait">Off · suggests only</span></li>
+      <li><b>Goodwill</b><span class="why muted">Cap per incident and per month, counted once across calls, chat and the desk</span><span class="state wait on" data-when="shadow">Off · suggests only</span><span class="state ok" data-when="goodwill">On · £25 · £200/month</span></li>
+      <li><b>Refund</b><span class="why muted">Limit per refund; disputes and bigger amounts go to Ben</span><span class="state wait">Off · Ben decides</span></li>
+      <li><b>Return visit</b><span class="why muted">Labour, travel and parts beyond the guarantee</span><span class="state wait">Off · guarantee only</span></li>
+     </ul>
+     <div class="actions"><span class="btn on" data-when="shadow">Preview a goodwill limit</span><span class="btn ghost" data-when="goodwill">Pause goodwill</span><span class="btn ghost">Change review date</span></div>
+    </article>
+   </div>
+   <aside class="side">
+    <div class="card">
+     <div class="eyebrow">Nobody touched · sample</div>
+     <p class="bignum" style="margin-top:6px">71%</p>
+     <p class="note" style="margin-top:4px">of last week's paid jobs reached paid with nobody touching them. Opens the jobs behind it.</p>
+    </div>
+    <div class="card">
+     <div class="eyebrow">Handy vs Ben · sample</div>
+     <p class="body" style="font-size:13px"><span data-when="shadow" class="on">12 complaints in 30 days. Handy suggested goodwill in 5; Ben gave it in 3. Shown after Ben decides.</span><span data-when="goodwill">3 offers this month, £75 of £200. Each one has its reason and evidence.</span></p>
+    </div>
+   </aside>
+  </div>
+ </div>
+</section>
+
+</div>
+<p class="legend">Invented people, homes and sample numbers. Nothing here reads real data or sends anything.</p>
+</div>
+<script>
+(function(){
+  var root=document.querySelector('.r15p');
+  if(!root)return;
+  var STATES={
+    'desk-operate':[['open','22:02 · night report open'],['taken','22:14 · Ben accepted it'],['held',"12:52 · Ben holds Dana's chat"]],
+    'desk-case':[['waiting','14:01 · photo not in yet'],['arrived','15:15 · photo in, quote sent']],
+    'desk-oversee':[['all','All rows'],['person','Needs a person'],['others','Waiting on others']],
+    'handycam':[['record','12:48 · records the change'],['waiting','12:49 · waits for the payer'],['approved','Payer approves'],['declined','Payer declines'],['offline','No signal']],
+    'homes':[['on','Rules on'],['extra','An extra needs a yes'],['paused','Auto-approval paused']],
+    'founder':[['shadow','No live limits'],['goodwill','Goodwill on, up to £25']]
+  };
+  var snap={v:1,screen:'desk-operate',size:'computer',state:{}};
+  Object.keys(STATES).forEach(function(k){snap.state[k]=STATES[k][0][0];});
+  function render(){
+    root.setAttribute('data-size',snap.size);
+    root.setAttribute('data-screen',snap.screen);
+    root.querySelectorAll('[data-ctl="screen"] button').forEach(function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-v')===snap.screen));});
+    root.querySelectorAll('[data-ctl="size"] button').forEach(function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-v')===snap.size));});
+    var seg=root.querySelector('[data-ctl="state"]');
+    var cur=snap.state[snap.screen];
+    seg.innerHTML='';
+    STATES[snap.screen].forEach(function(s){
+      var b=document.createElement('button');b.type='button';b.setAttribute('data-v',s[0]);b.textContent=s[1];b.setAttribute('aria-pressed',String(s[0]===cur));seg.appendChild(b);
+    });
+    root.querySelectorAll('.scr').forEach(function(sec){
+      var on=sec.getAttribute('data-screen')===snap.screen;
+      sec.classList.toggle('on',on);
+      var st=snap.state[sec.getAttribute('data-screen')];
+      sec.querySelectorAll('[data-when]').forEach(function(el){
+        el.classList.toggle('on',el.getAttribute('data-when').split(' ').indexOf(st)>=0);
+      });
+      sec.querySelectorAll('[data-f]').forEach(function(el){el.classList.toggle('on2',el.getAttribute('data-f')===st);});
+    });
+  }
+  function stage(){
+    if(window.inf&&typeof window.inf.stage==='function'){
+      try{window.inf.stage('preview',JSON.stringify(snap),apply);}catch(e){}
+    }
+  }
+  function apply(value){
+    try{
+      var v=typeof value==='string'?JSON.parse(value):value;
+      if(!v||typeof v!=='object')return;
+      if(STATES[v.screen])snap.screen=v.screen;
+      if(v.size==='phone'||v.size==='computer')snap.size=v.size;
+      if(v.state)Object.keys(STATES).forEach(function(k){
+        if(STATES[k].some(function(s){return s[0]===v.state[k];}))snap.state[k]=v.state[k];
+      });
+      render();
+    }catch(e){}
+  }
+  root.addEventListener('click',function(e){
+    var b=e.target.closest('.seg button');if(!b)return;
+    var ctl=b.parentNode.getAttribute('data-ctl'),v=b.getAttribute('data-v');
+    if(ctl==='screen')snap.screen=v;else if(ctl==='size')snap.size=v;else if(ctl==='state')snap.state[snap.screen]=v;
+    render();stage();
+  });
+  render();
+})();
+</script>
+
+</body></html>

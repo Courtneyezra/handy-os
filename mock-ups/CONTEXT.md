@@ -8,6 +8,8 @@ The shelf of Handy OS's mock-ups and design drawings, each saved as a file here 
 | ------------------------------ | ---------------------------------------------------------- |
 | `stages/01_build-map/`         | the HAO-1403 build map, three drawings in one page         |
 | `stages/02_design-directions/` | the Astra and Fable design sets and the side-by-side pairs |
+| `stages/03_generative-ui/`     | the generative-UI mock-ups inside the Headline band        |
+| `stages/04_r15-screens/`       | the playable Revision 15 screens page                      |
 
 ## Saving a new mock-up
 

@@ -1,0 +1,87 @@
+html,
+body {
+  margin: 0;
+  background: #f1f3f8;
+  font-family: Poppins, system-ui, sans-serif;
+}
+.pv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: center;
+  padding: 10px 16px;
+  background: #0f172a;
+  color: #f8fafc;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.pv-group {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pv-label {
+  font-size: 12px;
+  color: #94a3b8;
+  margin-right: 4px;
+}
+.pv-pick {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #475569;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.pv-pick[aria-pressed='true'] {
+  background: #fbbf24;
+  border-color: #fbbf24;
+  color: #0f172a;
+  font-weight: 600;
+}
+.pv-stage {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+}
+.pv-stage iframe {
+  height: calc(100vh - 110px);
+  min-height: 640px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  flex: none;
+}
+.pv-mockup {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+.pv-mockup iframe {
+  flex: 1;
+  border: 0;
+  width: 100%;
+}
+.pv-note {
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 13px;
+  background: #fef3c7;
+  color: #92400e;
+}
+.pv-problems {
+  margin: 12px 16px;
+  padding: 10px 16px 10px 32px;
+  background: #fee2e2;
+  color: #991b1b;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.pv-empty {
+  padding: 16px;
+}
