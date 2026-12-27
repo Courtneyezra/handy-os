@@ -2718,6 +2718,14 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       "select payload from events where business_id = $1 and subject_id = $2 and type = 'night_visit.hold_cleared' order by seq",
       [business.businessId, visitId],
     );
+  /** A provider the charge never reaches: the checkout is opened and nothing is ever sent for it. */
+  const unreachable = {
+    ...payments,
+    cards: {
+      ...payments.cards!,
+      charge: () => Promise.reject(new Error('the card provider could not be reached')),
+    },
+  };
 
   // Intent: HAO-1420, a defect found by tracing the clock. A charge that never reached the provider
   // lapses after its thirty minutes and the clock clears the handyman's hold; while his own minutes
@@ -2734,13 +2742,6 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       await priceAtNight(repair);
       const visit = (await visitOf(repair.jobId))!;
       const handyman = visit.offered_to!;
-      const unreachable = {
-        ...payments,
-        cards: {
-          ...payments.cards!,
-          charge: () => Promise.reject(new Error('the card provider could not be reached')),
-        },
-      };
       const press = (provider: typeof payments) =>
         acceptNightVisit(
           { db: t.db, context: business, provider },
@@ -2767,6 +2768,31 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       await withBusiness(t.db, business, (scope) => setNightAcceptMinutes(scope, before, by));
     }
   }, 120_000);
+
+  // Intent: HAO-1420, as above, where the hold lapses after Ben's own minutes are up: the clock clears
+  // it and ends the visit in the same tick, and the hold is recorded once.
+  it('ends the visit once Ben’s minutes and a charge that never reached the provider have both run out', async () => {
+    goTo(Date.parse('2027-08-25T21:30:00Z'));
+    await mark('2027-08-25');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    await runUntil(new Date(Date.now() + 25 * MIN));
+    expect((await visitOf(repair.jobId))?.status).toBe('with_ben');
+    await expect(
+      acceptNightVisit(
+        { db: t.db, context: business, provider: unreachable },
+        { visitJobId: visit.visit_job_id, partyId: onCall[1]!, arrivalAt: inTwoHours() },
+        now(),
+      ),
+    ).rejects.toThrow('could not be reached');
+
+    await runUntil(new Date(Date.now() + 31 * MIN));
+    expect(await visitOf(repair.jobId)).toMatchObject({ status: 'off', pending_by: null });
+    expect(await holdsClearedOf(visit.id)).toEqual([
+      { payload: expect.objectContaining({ partyId: onCall[1] }) },
+    ]);
+  }, 180_000);
 
   // Intent: HAO-1420, the same defect when the provider refuses a charge it was still taking: the clock
   // cleared the hold inside the handyman's ten minutes and recorded nothing on the visit.
