@@ -320,8 +320,9 @@ export interface TrustedProjection {
   role: Role;
   readable: readonly SubjectRef[];
   /**
-   * The display copy the owner approved for this role. A role that never sees a price is shown only
-   * copy listed here, so a price cannot ride in a label, note or answer.
+   * The display copy the owner approved for this role, fixed by the owner and never derived from the
+   * value being checked. A role that never sees a price is shown only copy listed here, so a price
+   * cannot ride in a label, note, answer or free-text fact.
    */
   approvedCopy: readonly string[];
 }
@@ -388,43 +389,75 @@ class Refs {
   }
 }
 
-function bindingsOf(b: ScreenBlock): FactBinding[] {
-  return [
-    ...('bind' in b && Array.isArray(b.bind) ? b.bind : []),
-    ...('items' in b ? b.items.map((x) => x.bind) : []),
-    ...('tiles' in b ? b.tiles.map((x) => x.bind) : []),
-    ...('bars' in b ? b.bars.map((x) => x.bind) : []),
-  ];
+/** Each binding with the path it has in the block, so a refusal names a place that exists. */
+function bindingsOf(b: ScreenBlock): { path: string; binding: FactBinding }[] {
+  const out: { path: string; binding: FactBinding }[] = [];
+  if ('bind' in b && Array.isArray(b.bind))
+    b.bind.forEach((x, j) => out.push({ path: `bind[${j}]`, binding: x }));
+  if ('items' in b) b.items.forEach((x, j) => out.push({ path: `items[${j}].bind`, binding: x.bind }));
+  if ('tiles' in b) b.tiles.forEach((x, j) => out.push({ path: `tiles[${j}].bind`, binding: x.bind }));
+  if ('bars' in b) b.bars.forEach((x, j) => out.push({ path: `bars[${j}].bind`, binding: x.bind }));
+  return out;
 }
 
-/** The static display strings of a block: everything but its name, subjects and bindings. */
-export function specCopyOf(b: ScreenBlock): string[] {
-  const out: string[] = [];
-  const walk = (v: unknown) => {
-    if (typeof v === 'string') out.push(v);
-    else if (Array.isArray(v)) v.forEach(walk);
+type Located = { path: string; copy: string };
+
+/** The static display strings of a block, with their paths: everything but its name, subjects and bindings. */
+function specCopies(b: ScreenBlock): Located[] {
+  const out: Located[] = [];
+  const walk = (v: unknown, path: string) => {
+    if (typeof v === 'string') out.push({ path, copy: v });
+    else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`));
     else if (v && typeof v === 'object')
-      for (const [k, x] of Object.entries(v)) if (!['block', 'bind', 'subjects'].includes(k)) walk(x);
+      for (const [k, x] of Object.entries(v))
+        if (!['block', 'bind', 'subjects'].includes(k)) walk(x, path ? `${path}.${k}` : k);
   };
-  walk(b);
+  walk(b, '');
   return out;
 }
+export const specCopyOf = (b: ScreenBlock): string[] => specCopies(b).map((c) => c.copy);
 
-/** The display strings of a view: labels, obligation copy, HandyCam answers and the free words of facts. */
-export function viewCopyOf(view: ScreenView): string[] {
-  const out: string[] = [];
-  for (const s of view.subjects) {
-    out.push(s.label);
-    for (const [k, v] of Object.entries(s.facts.handycam?.answers ?? {})) out.push(k, String(v));
-    if (s.facts.messages?.purpose) out.push(s.facts.messages.purpose);
-    out.push(...(s.facts.quote?.missing_fields ?? []));
-  }
-  for (const o of view.obligations) {
-    if (o.nextAction) out.push(o.nextAction.label);
-    if (o.closingEvidence) out.push(o.closingEvidence);
-  }
+/** Fact fields that hold an identifier or a timestamp, not words a person reads. */
+const NON_COPY_FACT_FIELDS = new Set([
+  'current_holder',
+  'current_owner',
+  'owner',
+  'terms_id',
+  'id',
+  'visible_subject',
+  'subjects',
+  'current_starts_at',
+  'current_ends_at',
+  'evidence',
+  'verified_evidence',
+  'photo',
+]);
+
+/** The display strings of a view with their paths: labels, obligation copy, and every free-text fact value. */
+function viewCopies(view: ScreenView): Located[] {
+  const out: Located[] = [];
+  view.subjects.forEach((s, i) => {
+    const at = `subjects[${i}]`;
+    out.push({ path: `${at}.label`, copy: s.label });
+    const walk = (v: unknown, path: string, field: string) => {
+      if (typeof v === 'string') {
+        if (!NON_COPY_FACT_FIELDS.has(field)) out.push({ path, copy: v });
+      } else if (Array.isArray(v)) v.forEach((x, j) => walk(x, `${path}[${j}]`, field));
+      else if (v && typeof v === 'object')
+        for (const [k, x] of Object.entries(v)) {
+          if (field === 'answers') out.push({ path: `${path}.${k}`, copy: k });
+          walk(x, `${path}.${k}`, field === 'answers' ? field : k);
+        }
+    };
+    walk(s.facts, `${at}.facts`, '');
+  });
+  view.obligations.forEach((o, i) => {
+    if (o.nextAction) out.push({ path: `obligations[${i}].nextAction.label`, copy: o.nextAction.label });
+    if (o.closingEvidence) out.push({ path: `obligations[${i}].closingEvidence`, copy: o.closingEvidence });
+  });
   return out;
 }
+export const viewCopyOf = (view: ScreenView): string[] => viewCopies(view).map((c) => c.copy);
 
 /**
  * The one check on a layout proposal before anything draws it. The role and the readable subjects
@@ -476,20 +509,20 @@ export function checkViewSpec(input: unknown, projection: TrustedProjection): Vi
     };
     if ('subjects' in b) b.subjects.forEach((ref, j) => listedCheck(ref, `${at}.subjects[${j}]`));
     const bindings = bindingsOf(b);
-    bindings.forEach((x, j) => listedCheck(x.subject, `${at}.bind[${j}].subject`));
+    bindings.forEach((x) => listedCheck(x.binding.subject, `${at}.${x.path}.subject`));
     if (!restricted) return;
-    if (b.block === 'price_summary' || bindings.some((x) => isPriceFact(x.fact)))
+    if (b.block === 'price_summary' || bindings.some((x) => isPriceFact(x.binding.fact)))
       issues.push({
         code: 'price_in_role_view',
         at,
         message: `a ${projection.role} view never shows a price`,
       });
-    for (const copy of specCopyOf(b))
-      if (!approved.has(copy))
+    for (const c of specCopies(b))
+      if (!approved.has(c.copy))
         issues.push({
           code: 'unapproved_copy',
-          at,
-          message: `copy "${copy}" is not approved for ${projection.role}`,
+          at: `${at}.${c.path}`,
+          message: `display copy is not approved for ${projection.role}`,
         });
   });
   issues.push(...refs.issues);
@@ -518,12 +551,12 @@ export function checkScreenView(input: unknown, projection: TrustedProjection): 
   const listed = new Set(view.subjects.map(refKey));
   if (restricted) {
     const approved = new Set(projection.approvedCopy);
-    for (const copy of viewCopyOf(view))
-      if (!approved.has(copy))
+    for (const c of viewCopies(view))
+      if (!approved.has(c.copy))
         issues.push({
           code: 'unapproved_copy',
-          at: 'view',
-          message: `copy "${copy}" is not approved for ${projection.role}`,
+          at: c.path,
+          message: `display copy is not approved for ${projection.role}`,
         });
   }
   view.subjects.forEach((subject, i) => {

@@ -14,7 +14,7 @@ import type {
   TrustedProjection,
   ViewSpec,
 } from './screen-view';
-import { NO_PRICE_ROLES, isPriceFact, specCopyOf, viewCopyOf, type FactBinding } from './screen-view';
+import { NO_PRICE_ROLES, isPriceFact, type FactBinding } from './screen-view';
 
 export const FIXTURE_BUSINESS = 'biz-demo-handy';
 export const FIXTURE_OTHER_BUSINESS = 'biz-demo-other';
@@ -42,6 +42,27 @@ const SURFACE_OF: Record<ScreenId, { surface: ScreenSurface; role: Role; title: 
   homes: { surface: 'homes', role: 'landlord', title: 'Your homes' },
   founder: { surface: 'founder', role: 'owner', title: 'Controls' },
 };
+
+/**
+ * The copy the owner approves for a handyman's HandyCam screen, written out here and not read back
+ * from the views it is checked against: the job's name, the scope states, the answers' words, the two
+ * actions, what closes the scope, and the layout's heading. It holds no price.
+ */
+export const HANDYMAN_APPROVED_COPY: readonly string[] = [
+  'Job 1248, 27 Elm Road bathroom',
+  'recording',
+  'waiting',
+  'approved',
+  'declined',
+  'offline',
+  'mirror',
+  'skip',
+  'shelves',
+  'Confirm scope',
+  'Continue job',
+  'The payer decides on the changed items',
+  'HandyCam',
+];
 
 // The preview's week: Wednesday 14, Thursday 15 and Friday 16 April 2027, UK summer time.
 const at = (day: 14 | 15 | 16, hhmm: string) => `2027-04-${day}T${hhmm}:00+01:00`;
@@ -325,23 +346,24 @@ function handycam(moment: keyof typeof HANDYCAM): Body {
 }
 
 /**
- * Mrs Osei's 30 homes in Nottingham, from the payer's side. The sample year's budget leaves £250
- * free; the repair she is asked about reserves some of it, so each moment shows what is free then.
+ * Mrs Osei's 30 homes in Nottingham, from the payer's side, with the preview's sample year: a £5,000
+ * budget, £4,500 spent, £430 reserved while rules are on (£70 free) and £250 reserved when paused
+ * (£250 free).
  */
 function homes(moment: 'on' | 'extra' | 'paused'): Body {
   const payer = (reserved?: number): ScreenSubject['facts'] => ({
     payer: {
       spending_limit_pence: 20000,
       emergency_limit_pence: 25000,
-      budget_pence: 68000,
-      budget_spent_pence: 43000,
+      budget_pence: 500000,
+      budget_spent_pence: 450000,
       ...(reserved ? { budget_reserved_pence: reserved } : {}),
     },
   });
   const owner = { kind: 'party', id: 'party-demo-osei' } as const;
   if (moment === 'on') {
-    // Flat 2's £180 tap is reserved, so Flat 9's £125 door is within the £200 rule but not the budget.
-    const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', payer(18000));
+    // Flat 9's £125 door is within the £200 rule but not the £70 of budget that is free.
+    const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', payer(43000));
     const door = subject('quote-demo-flat9', 'quote', 'Flat 9, internal door will not close', {
       quote: { preview_pence: 12500 },
     });
@@ -357,7 +379,7 @@ function homes(moment: 'on' | 'extra' | 'paused'): Body {
     };
   }
   if (moment === 'extra') {
-    const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', payer(18500));
+    const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', payer(43000));
     const handle = subject('booking-demo-flat4', 'booking', 'Flat 4, add a second door handle', {
       quote: { old_pence: 18500, old_version: 1, preview_pence: 21500 },
     });
@@ -373,7 +395,7 @@ function homes(moment: 'on' | 'extra' | 'paused'): Body {
     };
   }
   // Auto-approval is paused: nothing is reserved, and the two repairs together are £55 more than is free.
-  const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', payer());
+  const home = subject('home-demo-nottingham', 'home', 'Nottingham, 30 homes', payer(25000));
   const tap = subject('quote-demo-flat2', 'quote', 'Flat 2, dripping tap', {
     quote: { preview_pence: 18000 },
   });
@@ -455,23 +477,27 @@ export function handycamPayerFixture(moment: keyof typeof HANDYCAM): ScreenView 
   const m = HANDYCAM[moment];
   const waiting = moment === 'waiting';
   const decided = moment === 'approved' || moment === 'declined';
-  const scope = subject('scope-demo-1248', 'scope', 'Job 1248, 27 Elm Road bathroom', {
-    handycam: {
-      status: m.status,
-      scope_revision: m.revision,
-      answers: { mirror: 'skip', shelves: 2 },
-      evidence: ['scope-demo-v2'],
-    },
-    ...(waiting || decided
+  // Until a scope is sent the payer has nothing to check: no draft answers, evidence or status.
+  const scope = subject(
+    'scope-demo-1248',
+    'scope',
+    'Job 1248, 27 Elm Road bathroom',
+    waiting || decided
       ? {
+          handycam: {
+            status: m.status,
+            scope_revision: m.revision,
+            answers: { mirror: 'skip', shelves: 2 },
+            evidence: ['scope-demo-v2'],
+          },
           quote: {
             old_pence: 26500,
             old_version: 1,
             ...(moment === 'declined' ? {} : { preview_pence: 30700 }),
           },
         }
-      : {}),
-  });
+      : {},
+  );
   const payer = { kind: 'party', id: 'party-demo-osei' } as const;
   return {
     surface: 'handyman',
@@ -495,7 +521,7 @@ export function handycamPayerFixture(moment: keyof typeof HANDYCAM): ScreenView 
 /** What the owner's projection would say for the fixture's viewer: role, readable subjects and the copy approved for that role. */
 export function fixtureProjection(m: ScreenMoment): TrustedProjection {
   const view = screenViewFixture(m);
-  return projectionOf(view, viewSpecFixture(m));
+  return projectionOf(view);
 }
 
 /** The same for the payer's side of a HandyCam moment. */
@@ -503,12 +529,12 @@ export function payerProjection(moment: keyof typeof HANDYCAM): TrustedProjectio
   return projectionOf(handycamPayerFixture(moment));
 }
 
-function projectionOf(view: ScreenView, spec?: ViewSpec): TrustedProjection {
+function projectionOf(view: ScreenView): TrustedProjection {
   return {
     business: view.business,
     role: view.role,
     readable: view.subjects.map((s) => ({ business: s.business, id: s.id })),
-    approvedCopy: [...viewCopyOf(view), ...(spec?.blocks.flatMap(specCopyOf) ?? [])],
+    approvedCopy: view.role === 'contractor' ? HANDYMAN_APPROVED_COPY : [],
   };
 }
 

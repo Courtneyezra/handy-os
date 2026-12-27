@@ -17,6 +17,7 @@ import {
   checkScreenView,
   checkViewSpec,
   fixtureProjection,
+  HANDYMAN_APPROVED_COPY,
   handycamPayerFixture,
   payerProjection,
   screenViewFixture,
@@ -232,6 +233,7 @@ describe('the fixture adapter', () => {
       return p.budget_pence! - p.budget_spent_pence! - (p.budget_reserved_pence ?? 0);
     };
     expect(free('on')).toBe(7000);
+    expect(free('extra')).toBe(7000);
     expect(free('paused')).toBe(25000);
     const on = screenViewFixture({ screen: 'homes', moment: 'on' });
     expect(on.subjects.find((s) => s.id === 'quote-demo-flat9')?.facts.quote?.preview_pence).toBe(12500);
@@ -255,7 +257,8 @@ describe('the fixture adapter', () => {
       preview_pence: 30700,
     });
     expect(handycamPayerFixture('waiting').obligations[0]?.nextAction?.label).toBe('Approve £307 total');
-    expect(handycamPayerFixture('record').subjects[0]?.facts.quote).toBeUndefined();
+    for (const moment of ['record', 'offline'] as const)
+      expect(handycamPayerFixture(moment).subjects[0]?.facts, moment).toEqual({});
   });
 
   it('shows a handyman no price in any HandyCam moment', () => {
@@ -432,6 +435,30 @@ describe('the view check', () => {
   });
 });
 
+describe('free-text facts for a restricted role', () => {
+  it.each([
+    ['duty.closing_evidence', { duty: { closing_evidence: 'Pay £50 first' } }],
+    ['quote.draft_failure', { quote: { draft_failure: 'Total £90 unavailable' } }],
+    ['picker.decision', { picker: { decision: 'allowed at £20' } }],
+  ])('refuses %s copy nobody approved, without echoing it', (_name, facts) => {
+    const base = screenViewFixture({ screen: 'handycam', moment: 'record' });
+    const proj = fixtureProjection({ screen: 'handycam', moment: 'record' });
+    const view = { ...base, subjects: [{ ...base.subjects[0]!, facts }] };
+    const r = checkScreenView(view, proj);
+    expect(r).toMatchObject({ ok: false, issues: [{ code: 'unapproved_copy' }] });
+    expect(JSON.stringify(r)).not.toMatch(/£/);
+  });
+
+  it('takes approval from the owner, not from the view being checked', () => {
+    const view = screenViewFixture({ screen: 'handycam', moment: 'record' });
+    const proj = fixtureProjection({ screen: 'handycam', moment: 'record' });
+    expect(proj.approvedCopy).toBe(HANDYMAN_APPROVED_COPY);
+    expect(HANDYMAN_APPROVED_COPY.join()).not.toMatch(/£|pence/);
+    const edited = { ...view, subjects: [{ ...view.subjects[0]!, label: 'Job 1248, save £65' }] };
+    expect(checkScreenView(edited, proj).ok).toBe(false);
+  });
+});
+
 describe('copy and bindings in a layout', () => {
   it.each(['contractor', 'tenant'] as const)(
     'refuses unapproved headings, labels and notes for a %s',
@@ -439,11 +466,16 @@ describe('copy and bindings in a layout', () => {
       const heading = { block: 'headline', label: 'Visit', sub: 'The visit costs £85' };
       const note = { block: 'options', note: 'Pay £20 now', subjects: [subj] };
       const label = { block: 'count_tiles', tiles: [{ label: 'Saved £10', bind: bindTo('tv.status') }] };
-      for (const block of [heading, note, label])
-        expect(checkViewSpec(spec(role, [block]), ctx(role))).toMatchObject({
-          ok: false,
-          issues: [{ code: 'unapproved_copy', at: 'blocks[0]' }],
-        });
+      const cases: [unknown, string][] = [
+        [heading, 'blocks[0].sub'],
+        [note, 'blocks[0].note'],
+        [label, 'blocks[0].tiles[0].label'],
+      ];
+      for (const [block, at] of cases) {
+        const r = checkViewSpec(spec(role, [block]), ctx(role));
+        expect(r).toMatchObject({ ok: false, issues: [{ code: 'unapproved_copy', at }] });
+        expect(JSON.stringify(r)).not.toMatch(/£/);
+      }
       expect(checkViewSpec(spec(role, [{ block: 'headline', label: 'Visit' }]), ctx(role)).ok).toBe(true);
     },
   );
@@ -457,8 +489,8 @@ describe('copy and bindings in a layout', () => {
     const r = checkViewSpec(spec('landlord', [block]), ctx('landlord'));
     expect(!r.ok && r.issues.map((i) => [i.code, i.at])).toEqual(
       expect.arrayContaining([
-        ['unreadable_subject', 'blocks[0].bind[0].subject'],
-        ['unlisted_subject', 'blocks[0].bind[0].subject'],
+        ['unreadable_subject', 'blocks[0].items[0].bind.subject'],
+        ['unlisted_subject', 'blocks[0].items[0].bind.subject'],
       ]),
     );
     expect(
@@ -480,6 +512,7 @@ describe('copy and bindings in a layout', () => {
       ['home-demo-nottingham', 'payer.emergency_limit_pence'],
       ['home-demo-nottingham', 'payer.budget_pence'],
       ['home-demo-nottingham', 'payer.budget_spent_pence'],
+      ['home-demo-nottingham', 'payer.budget_reserved_pence'],
       ['quote-demo-flat2', 'quote.preview_pence'],
       ['quote-demo-flat9', 'quote.preview_pence'],
     ]);
