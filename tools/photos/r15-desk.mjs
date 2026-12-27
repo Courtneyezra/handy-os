@@ -62,7 +62,7 @@ try {
       for (const [size, [width, height]] of Object.entries(SIZES)) {
         const page = await browser.newPage({ viewport: { width, height } });
         await page.goto(`${base}?screen=${name}&moment=${moment}`);
-        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate('document.fonts.ready');
         await page.waitForSelector('.bk-frame');
         await page.screenshot({ path: join(out, `${name}-${moment}-${size}.png`), fullPage: true });
         await page.close();
