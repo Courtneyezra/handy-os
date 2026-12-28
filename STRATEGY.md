@@ -85,45 +85,35 @@ A change should be resisted when a handyman or a model types a price, a personal
 
 ## Roadmap
 
-The Vision section describes the complete Handy OS, and this section gives the order the rest of it arrives in.
-Something still ahead on this list is a feature to build in its turn, not a production error.
+The Vision section describes the complete Handy OS. This section says how it gets built: one architecture on main, in six slices. Each slice is its own pull request through GitHub's checks, shows a complete working business journey that the captain can see and try on staging, and fails alone: a slice that breaks holds up only itself.
 
-### Now: steady
+### The architecture
 
-Fix production errors and finish what is in flight, before starting anything new.
+- **One record.** Every change is an event in the same transaction as the row it changes (AGENTS.md, the one-path rules). The record is the agent's memory.
+- **One agent with skills.** One agent, not one per stage. The job's stage picks the skill and its tools, and every tool acts through the one-path rules. The six build rules are in AGENTS.md.
+- **The commitment record.** A promise made to a customer or a handyman carries a holder, an accountable role, a due time, a next action, a closing proof and a state. It is owned by `packages/orchestration` and is the spine the slices below build on.
+- **One effect key.** Each message, charge and refund carries one key, so a retry never sends, charges or refunds twice.
+- **Four seats for people.** Calls, complaints, outreach calls and sign-offs. Everything else is the agent's or the rules', and every app is a view of the record.
+
+### The six slices
+
+1. **Foundation.** The skill register, an owner on every live job, every action on the decision record with its skill, and the founder's week leading with the share of paid jobs nobody touched. Its work is on the one-agent branch, waiting for its approval to merge; it ships as two pull requests, the skills and decision record first, then the founder's share.
+2. **Commitments.** The commitment record above, with the job owners as its holders. The first red-line checks, and the R15 cases Q01 to Q05 as signed journeys. Needs the foundation.
+3. **Oversee live.** The founder and Ben see every commitment and every decision the agent makes, live, first on staging. Needs commitments.
+4. **Operate live.** The desk runs its commitments beside today's desk, one journey at a time, with today's desk as the fallback. Needs oversee live.
+5. **Effect keys.** One key per message, charge and refund. A held refund recovers on its key and is never repeated. Needs commitments.
+6. **Urgent report.** The report that reaches a person at once when a commitment needs them, rather than waiting for the morning brief. Needs commitments and oversee live.
+
+Each slice is proved by signed journeys or an eval, and a slice that touches a rule the Vision names gets a careful review before it merges: commitments, effect keys and urgent report.
+
+### Production work, run beside the slices
+
+Production reliability and security work runs alongside the slices, in this order: credential exposure first; then customer data concerns; then live faults; then the sweep of production errors, each fixed at its root. No slice waits for the sweep.
 
 - Find production errors on a schedule and fix each at its root.
 - Hold a customer for Ben only on the strict reasons.
 - Finish the open security work.
-- Finish quotes Ben makes by hand.
-- Finish natural replies.
-- Finish the landlord service.
-
-### Next: convert
-
-More enquiries end paid.
-Building this stage starts after one week with no production error left without an owner and no needless card for Ben.
-Planning it may go on before then.
-
-- One-screen checkout on the quote page.
-- A paid visit the customer can book where the desk suggests one instead of an instant price, its fee deducted from the job. Until it is built, the desk names no fee.
-- A test of how the wording of the same job moves an AI quote.
-- The desk books complaint returns.
-- WhatsApp alerts for Ben, and an Ask the desk bar.
-- Nightly agent tests back on.
-- Visit counting confirmed on the live website.
-
-### Next: one Handy agent
-
-Handy OS runs one agent with a folder of skills, not one agent per stage. The job's stage picks the skill and its tools, every tool acts through the one-path rules, and a person plugs in at four seats: calls, complaints, outreach calls and sign-offs. Each piece is built, proved on signed journeys and promoted alone, foundation first. A skill's new tools start at approve, and Ben's pile stops getting the card kinds the skill resolves.
-
-1. Foundation: the skill register in contracts, the desk agent's stage blocks in skill folders with its standing instructions kept whole beside them (a later piece splits those by skill), an owner on every live job, every action on the decision record with its skill, and the founder's week leading with the share of fully paid jobs nobody touched. Built.
-2. Watch skill: the held and stuck work nobody owns.
-3. Aftercare skill: the guarantee's return visits and complaints, up to the seat.
-4. Booking skill: jobs nobody holds and paid jobs with no day.
-5. Money skill: unallocated and failed payments, receipts, and the week's pay, which goes out on its own once the bank is connected and the checks pass (no weekly sign-off).
-6. Team skill: the handymen's availability, paperwork and vetting up to the last call.
-7. Outreach prep skill: landlords, letting agents and recruits messaged and prepared, with a person ringing once a prospect is ready for a call.
+- Finish quotes Ben makes by hand, natural replies and the landlord service.
 
 ### Later: extend
 
@@ -142,13 +132,15 @@ New people, places and kinds of work.
 This part is rewritten each morning from the changes merged in the 24 hours before.
 Every day's entry is kept, newest first, in the [roadmap log](docs/roadmap-log.md).
 
-**9 December 2026.** 20 changes reached people: 12 served Now, 1 served Next, and 7 served nothing on this roadmap.
+**28 December 2026.** The architecture is settled and the six slices are ordered; nothing past the foundation has started.
 
-| Vision part                     | Since the day before | Why                                                                                                      |
-| ------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------- |
-| Handy sells the job             | Steady               | Nothing changed who sells, owns or guarantees a job.                                                     |
-| The price card sets every pound | Closer, one question | A named part is costed from a shop price; prices that follow the customer's group are new to the Vision. |
-| The desk keeps people moving    | Closer               | Seven changes make the quote and the replies around it carry on from the chat and the call.              |
-| People see only what needs them | Closer               | The office is warned before a call we place, and Ben's 8am brief names who is on call.                   |
-| The system keeps its own rules  | Closer               | Two production faults were fixed at their root.                                                          |
-| Scope                           | Drifting             | Seasonal offers, a landlord's papers record and night cover are outside the scope the Vision sets.       |
+| Slice           | State                      | Waits for                 |
+| --------------- | -------------------------- | ------------------------- |
+| 1 Foundation    | Approved; in line to merge | Its merge                 |
+| 2 Commitments   | Not started                | Foundation merged         |
+| 3 Oversee live  | Not started                | Commitments               |
+| 4 Operate live  | Not started                | Oversee live              |
+| 5 Effect keys   | Not started                | Commitments               |
+| 6 Urgent report | Not started                | Commitments, oversee live |
+
+The instructions lane runs beside the slices: AGENTS.md is a map that points to each package's README, the old handover and handoff documents are marked as history, and the stale leftovers are gone.

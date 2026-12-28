@@ -149,6 +149,8 @@ functions in `@handy-os/identity` (`src/homes.ts`). A phone number that is alrea
 A home another landlord holds is refused, and a home a Handy enquiry already made is claimed, never copied.
 Each new tenant is welcomed. Staging takes only its allowlisted numbers. Proved by `src/landlords.test.ts`.
 
+The tenant's day picker is opened by a link with no price, `/pick-a-day/:token`, sent when a landlord leaves the day to the tenant (the rule and its window are in [the quoting README](../../packages/quoting/README.md#tenant-liaison-and-the-tenants-day-picker)). The rule itself was moved from AGENTS.md to that README on 28 Dec 2026.
+
 A landlord's private link (`src/landlord-session.ts`) needs no login. `POST /public/v1/landlord-session`
 swaps its token for the `handy_landlord` cookie, which signs in that one landlord, with the landlord role's
 rights, on `/v1/landlord` and below and nowhere else. The link is looked up on every request, so the

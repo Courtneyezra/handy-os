@@ -1,3 +1,5 @@
+> **History.** This file is kept as history from an earlier handover. Where it differs from [`AGENTS.md`](../../AGENTS.md), [`STRATEGY.md`](../../STRATEGY.md) or the desk rulebook ([`docs/desk-rulebook.md`](../desk-rulebook.md)), those three win.
+
 # Technical decisions: Handy OS first release
 
 Each decision names what was chosen, why, and what would change it. The evidence is in the backend research document (https://claude.ai/code/artifact/76f588b8-5064-4892-af1b-ec90cc7ce05a); the repository audit it contains is from 18 October 2026.

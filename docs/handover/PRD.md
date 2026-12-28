@@ -1,3 +1,5 @@
+> **History.** This file is kept as history from an earlier handover. Where it differs from [`AGENTS.md`](../../AGENTS.md), [`STRATEGY.md`](../../STRATEGY.md) or the desk rulebook ([`docs/desk-rulebook.md`](../desk-rulebook.md)), those three win.
+
 # Handy OS PRD: first release
 
 As of 18 October 2026. This file is the PRD of record for the first release; the Claude Doc of the same name is its editable source and the two are kept in step.
@@ -31,7 +33,7 @@ This PRD specifies the deterministic system in prose and the agents as evals (`E
 | Ben's role | First call plus the exceptions queue |
 | Channels | WhatsApp, phone calls and the webform; SMS and email later |
 | Payout timing | Weekly run for completed jobs, CIS deductions applied, statement in the app |
-| Offers | One handyman at a time with a short expiry; after three expiries the job goes to Ben |
+| Offers | Retired: customer picks replaced the one-handyman-at-a-time offer chain (except a night make-safe visit's, see AGENTS.md) |
 | Quote editing | The handyman changes times per line and materials; labour rates and markup come from his profile |
 | Eval data | New conversations only; no historical data is reused |
 
@@ -84,7 +86,7 @@ Twelve steps, three of them human (marked *):
 3. The AI scopes: photos, questions, business facts; the call transcript seeds the brief.
 4. The gate checks required fields; if not met, back to step 3 within the question budget.
 5. The quote agent drafts lines, materials, open questions and Flex dates.
-6. The job is offered to one handyman at a time, 30-minute expiry; three expiries send it to Ben.
+6. Retired: the job is no longer offered to one handyman at a time; customer picks replace the chain (see the orchestration README).
 7. The handyman approves the quote, editing times and materials. *
 8. The customer approves or declines each line. *
 9. The customer picks a date tier and pays the deposit; a soft hold becomes a booking.
@@ -124,7 +126,7 @@ The headline metric runs from step 1 to the end of step 7 (quote sent).
 
 ### Offers and the handyman app
 
-15. The matcher ranks eligible handymen on skills, territory, diary capacity, route density, rating and fairness; offers go one at a time with a 30-minute expiry in working hours; after three expiries the job goes to Ben.
+15. The matcher ranks eligible handymen on skills, territory, diary capacity, route density, rating and fairness; retired: the one-at-a-time offer chain was replaced by customer picks, except a night make-safe visit's.
 16. The offer pack shows the brief, media, call summary, draft quote and suggested days with the route reason; accept takes a lock on the job.
 17. The quote editor lets the handyman change time per line and add or remove materials; labour rates and markup come from his profile and are not editable in the quote.
 18. All handyman-to-customer calls and messages go through a masked number tied to the job and are recorded on the case; personal numbers are never shown in either direction.
@@ -185,7 +187,7 @@ See `TECHNICAL-DECISIONS.md`. In one line: TypeScript on Node 24, Postgres with 
 | Messages per case | Agent messages from first contact to quote sent | Falling as the taxonomy tightens |
 | Exceptions per week | Cases in Ben's queue not caused by a complaint | Falling; a rising count is a demotion signal |
 
-**Launch gate.** Regression suite near 100% and stable over ten runs; adversarial suite at 100%; a two-week live trial with the known handymen in which every quote sent was handyman-approved, no message left outside the window, no personal number was exposed, and the payout run reconciled to the ledger.
+**Launch gate.** Regression suite near 100% and stable over ten runs; adversarial suite at 100%; a two-week live trial with the known handymen in which every quote sent was approved by Handy's AI or Ben, no message left outside the window, no personal number was exposed, and the payout run reconciled to the ledger.
 
 ## 11. Open questions and dependencies
 
