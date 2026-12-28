@@ -1,0 +1,369 @@
+/* Revision 15 handyman screens (HAO-1755). r15h- classes sit beside the band kit's bk- classes; r15p-
+   is the payer's page in the customer look. The band frame is a size container, so phone width is
+   decided by the width the screen is given. */
+.r15h-frame {
+  height: 100%;
+  min-height: 100%;
+}
+.r15h-frame .bk-frame {
+  --bk-pad: 20px;
+  height: auto;
+  min-height: 100%;
+}
+.r15h-frame .bk-band {
+  padding-bottom: 96px;
+}
+.r15h-frame .bk-headline {
+  font-size: 30px;
+}
+@container (min-width: 700px) {
+  .bk-frame .r15h-stack {
+    max-width: 640px;
+  }
+}
+.r15h-frame .bk-canvas {
+  overflow: visible;
+  align-content: start;
+}
+.r15h-stack {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.r15h-card .bk-title {
+  margin-top: 4px;
+}
+.r15h-meta {
+  color: var(--slate-500);
+  font-size: 13.5px;
+  margin: 4px 0 0;
+}
+.r15h-sub {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--slate-500);
+}
+.r15h-quote {
+  margin: 10px 0 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--amber-400);
+  font-size: 15px;
+}
+.r15h-note {
+  color: var(--slate-600);
+  font-size: 13.5px;
+  margin: 0;
+  padding: 0 4px;
+}
+.r15h-signal {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--amber-100);
+  color: var(--amber-800);
+  font-size: 14px;
+  font-weight: 600;
+}
+.r15h-chips,
+.r15h-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.r15h-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.r15h-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--slate-300);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.r15h-ok b {
+  color: var(--good);
+}
+.r15h-bad b {
+  color: var(--bad);
+}
+.r15h-warn b {
+  color: var(--amber-700);
+}
+.r15h-list {
+  display: grid;
+  gap: 8px;
+}
+.r15h-scope {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--slate-200);
+  border-radius: 12px;
+  font-size: 14px;
+}
+.r15h-scope > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.r15h-scope span {
+  color: var(--slate-500);
+  font-size: 13px;
+}
+.r15h-tag {
+  flex: none;
+  max-width: 45%;
+  text-align: right;
+  font-size: 12px !important;
+  font-weight: 700;
+}
+.r15h-scope-ok .r15h-tag {
+  color: var(--good);
+}
+.r15h-scope-warn {
+  background: var(--amber-100);
+  border-color: var(--amber-400);
+}
+.r15h-scope-warn .r15h-tag {
+  color: var(--amber-800);
+}
+.r15h-scope-bad {
+  background: var(--bad-bg);
+  border-color: var(--bad-line);
+}
+.r15h-scope-bad .r15h-tag {
+  color: var(--bad);
+}
+.r15h-go {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.r15h-ob {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--slate-100);
+  font-size: 14px;
+}
+.r15h-ob > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 12px;
+}
+.r15h-ob dt {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--amber-700);
+  padding-top: 3px;
+}
+.r15h-ob dd {
+  margin: 0;
+}
+.r15h-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+.r15h-line {
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+.r15h-wave {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  margin-top: 12px;
+}
+.r15h-wave i {
+  width: 5px;
+  border-radius: 3px;
+  background: var(--slate-400);
+}
+.r15h-wave i.r15h-live {
+  background: var(--amber-500);
+}
+.r15h-draft {
+  border: 1.5px dashed var(--slate-400);
+}
+.r15h-steps {
+  list-style: none;
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  flex-wrap: wrap;
+}
+.r15h-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--slate-500);
+}
+.r15h-steps li b {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--slate-100);
+  font-size: 12px;
+}
+.r15h-steps li[data-status='current'] {
+  color: var(--slate-900);
+}
+.r15h-steps li[data-status='current'] b {
+  background: var(--amber-400);
+}
+.r15h-steps li[data-status='done'] b {
+  background: var(--good-bg);
+  color: var(--good);
+}
+
+/* The payer's page: the earlier quote page's customer look (navy, Handy green), no AI wording. */
+.r15p-page {
+  min-height: 100%;
+  padding: 24px 18px 32px;
+  background: #fff;
+  color: var(--navy);
+  font-family: var(--font-sans);
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  max-width: 560px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+.r15p-page * {
+  box-sizing: border-box;
+}
+.r15p-mark {
+  display: inline-block;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--quote-green-deep);
+}
+.r15p-head h1 {
+  margin: 10px 0 6px;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 800;
+}
+.r15p-head p {
+  margin: 0;
+  color: #475069;
+  font-size: 15px;
+}
+.r15p-card {
+  border: 1px solid var(--slate-200);
+  border-radius: 18px;
+  padding: 6px 18px 4px;
+  box-shadow: 0 6px 24px rgb(27 42 74 / 8%);
+}
+.r15p-card ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.r15p-card li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--slate-100);
+}
+.r15p-card li div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.r15p-card li span {
+  color: #5b6580;
+  font-size: 13.5px;
+}
+.r15p-card li em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--quote-green-deep);
+}
+.r15p-removed .r15p-price {
+  color: var(--bad);
+}
+.r15p-price {
+  white-space: nowrap;
+  font-weight: 700;
+  color: var(--navy) !important;
+  font-size: 15px !important;
+}
+.r15p-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 0;
+  font-weight: 700;
+}
+.r15p-total small {
+  display: block;
+  font-weight: 500;
+  color: #5b6580;
+  font-size: 13px;
+}
+.r15p-total b {
+  font-size: 26px;
+  font-weight: 800;
+}
+.r15p-actions {
+  display: grid;
+  gap: 10px;
+}
+.r15p-actions button {
+  border: 0;
+  border-radius: 14px;
+  padding: 15px 18px;
+  font: inherit;
+  font-weight: 700;
+  font-size: 16px;
+}
+.r15p-yes {
+  background: var(--quote-green);
+  color: #fff;
+}
+.r15p-no {
+  background: #fff;
+  color: var(--navy);
+  border: 1.5px solid var(--slate-300) !important;
+}
+.r15p-done {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #f3f8e6;
+  font-weight: 600;
+}
+[data-outcome='declined'] .r15p-done {
+  background: var(--slate-100);
+}
+.r15p-foot {
+  color: #5b6580;
+  font-size: 13px;
+}
