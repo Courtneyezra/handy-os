@@ -283,6 +283,10 @@ export interface Checkpoint {
   threadHeldByBen?: boolean;
   /** Events of these types recorded by the beat's line: none may be a watch close or clear. */
   noWatchEvents?: boolean;
+  /** The reason of the one watch-owned held card open on the job (or none) after the beat. */
+  openHold?: string;
+  /** The held cards the watch has cleared and recorded a decision for, after the beat. */
+  watchCleared?: number;
 }
 
 /** One line of a `handyman_approve` beat. */
@@ -792,6 +796,8 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'askWrites',
   'threadHeldByBen',
   'noWatchEvents',
+  'openHold',
+  'watchCleared',
 ]);
 
 /**
@@ -1272,6 +1278,10 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: askAnswered must be answer or refused`);
           if (c.askWrites !== undefined && (!Number.isInteger(c.askWrites) || c.askWrites < 0))
             problems.push(`${cat}: askWrites must be a whole number from 0`);
+          if (c.openHold !== undefined && (typeof c.openHold !== 'string' || !c.openHold.trim()))
+            problems.push(`${cat}: openHold names a held reason or none`);
+          if (c.watchCleared !== undefined && (!Number.isInteger(c.watchCleared) || c.watchCleared < 0))
+            problems.push(`${cat}: watchCleared must be a whole number from 0`);
           for (const f of ['askCountsPile', 'threadHeldByBen', 'noWatchEvents'] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);

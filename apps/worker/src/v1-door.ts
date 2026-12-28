@@ -64,6 +64,7 @@ import {
   APPROVED_TEMPLATE_SETTING,
   JOB_STAGES,
   PICKS_JOB_ALERT_TEMPLATE,
+  WATCH_HELD_REASONS,
   partyActor,
   systemActor,
 } from '@handy-os/contracts';
@@ -3083,6 +3084,21 @@ export function createV1Door(
       quote,
       booked: booked > 0,
       forBen,
+      openHold:
+        open.find(
+          (item) =>
+            item.kind === 'held' &&
+            !!play.jobId &&
+            item.jobId === play.jobId &&
+            (WATCH_HELD_REASONS as readonly string[]).includes(item.reason ?? ''),
+        )?.reason ?? 'none',
+      watchCleared: (
+        await admin<{ n: number }>(
+          `select count(*)::int as n from events where business_id = $1 and type = 'agent.decided'
+             and payload->>'skill' = 'watch' and payload->>'tool' = 'clear_moot_hold'`,
+          [business.businessId],
+        )
+      )[0]!.n,
       complaintWithHandyman,
       notices,
       quoteLines,

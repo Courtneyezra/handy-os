@@ -461,21 +461,40 @@ describe('Ask the desk', () => {
     expect(answer.text).toMatch(new RegExp(`^${stacks} stacks? of desk cards (is|are) open`));
   });
 
-  it('adds exactly one stack for a new customer’s job with two open cards', async () => {
-    const before = await ask('what is waiting');
-    const first = Number(/^(\d+)/.exec(before.text)?.[1] ?? 0);
+  it('adds one stack for a customer’s two jobs, and none for a founder card or a note', async () => {
+    const first = Number(/^(\d+)/.exec((await ask('what is waiting')).text)?.[1] ?? 0);
     await withBusiness(t.db, seeded.first, async (scope) => {
-      const stranger = await createParty(scope, {
-        displayName: 'Stack Sample',
-        createdFrom: 'staff',
+      const newCustomer = async (displayName: string) => {
+        const partyId = await createParty(scope, { displayName, createdFrom: 'staff', by });
+        return { partyId, jobId: (await openEnquiryJob(scope, { customerPartyId: partyId, by })).jobId };
+      };
+      const stacked = await newCustomer('Stack Sample');
+      await raiseUnassigned(scope, { jobId: stacked.jobId, reason: 'offers_ran_out', by, at: NOW });
+      const again = await openEnquiryJob(scope, { customerPartyId: stacked.partyId, by });
+      await raiseAddressMissing(scope, { jobId: again.jobId, by, at: NOW });
+      await raiseException(scope, {
+        jobId: (await newCustomer('Founder Sample')).jobId,
+        kind: 'held',
+        reason: 'late_no_day',
+        context: {},
+        key: 'held:late_no_day:ask-count-founder',
+        assignee: 'founder',
         by,
+        at: NOW,
       });
-      const opened = await openEnquiryJob(scope, { customerPartyId: stranger, by });
-      await raiseUnassigned(scope, { jobId: opened.jobId, reason: 'offers_ran_out', by, at: NOW });
-      await raiseAddressMissing(scope, { jobId: opened.jobId, by, at: NOW });
+      await raiseException(scope, {
+        jobId: (await newCustomer('Note Sample')).jobId,
+        kind: 'held',
+        reason: 'late_start',
+        context: {},
+        key: 'held:late_start:ask-count-note',
+        by,
+        at: NOW,
+      });
     });
-    const after = await ask('what is waiting');
-    expect(after.text).toMatch(new RegExp(`^${first + 1} stacks? of desk cards (is|are) open\\.$`));
+    expect((await ask('what is waiting')).text).toMatch(
+      new RegExp(`^${first + 1} stacks? of desk cards (is|are) open\\.$`),
+    );
   });
 
   it('says when more customers match than it lists, and lists the first five by name', async () => {

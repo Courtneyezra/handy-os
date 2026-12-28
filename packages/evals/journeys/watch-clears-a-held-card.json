@@ -173,7 +173,7 @@
           "checkpoints": [
             {
               "id": "card-stays-while-the-job-lives",
-              "title": "Something is still waiting for Ben though the chat closed",
+              "title": "The chat has closed, yet the address hold on her job is still open for Ben and the watch has cleared nothing",
               "rulings": [
                 125
               ],
@@ -181,6 +181,9 @@
                 "A11"
               ],
               "forBen": true,
+              "openHold": "address_outside_quote",
+              "openCases": 0,
+              "watchCleared": 0,
               "replied": false
             }
           ]
@@ -194,7 +197,7 @@
           "checkpoints": [
             {
               "id": "card-cleared-once-the-job-ended",
-              "title": "Nothing waits for Ben and nothing was sent",
+              "title": "Once the job has ended the address hold is gone, the watch recorded clearing it, and nothing was sent",
               "rulings": [
                 125
               ],
@@ -202,6 +205,8 @@
                 "A11"
               ],
               "forBen": false,
+              "openHold": "none",
+              "watchCleared": 1,
               "replied": false,
               "openCases": 0
             }
