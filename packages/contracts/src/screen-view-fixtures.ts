@@ -15,6 +15,16 @@ import type {
   ViewSpec,
 } from './screen-view';
 import { NO_PRICE_ROLES, isPriceFact, type FactBinding } from './screen-view';
+import {
+  HANDYCAM_MOMENTS,
+  HANDYMAN_HEADLINES,
+  HANDYMAN_SCREEN_COPY,
+  TODAY_MOMENTS,
+  handycamBody,
+  payerBody,
+  todayBody,
+  type HandycamMoment,
+} from './screen-view-handyman';
 
 export const FIXTURE_BUSINESS = 'biz-demo-handy';
 export const FIXTURE_OTHER_BUSINESS = 'biz-demo-other';
@@ -24,7 +34,8 @@ export const SCREEN_MOMENTS = {
   'desk-operate': ['open', 'taken', 'held'],
   'desk-case': ['waiting', 'arrived'],
   'desk-oversee': ['all', 'needs-a-person', 'waiting-on-others'],
-  handycam: ['record', 'waiting', 'approved', 'declined', 'offline'],
+  handycam: HANDYCAM_MOMENTS,
+  'handyman-today': TODAY_MOMENTS,
   homes: ['on', 'extra', 'paused'],
   founder: ['shadow', 'goodwill'],
   'founder-week': ['steady', 'drifting'],
@@ -40,6 +51,7 @@ const SURFACE_OF: Record<ScreenId, { surface: ScreenSurface; role: Role; title: 
   'desk-case': { surface: 'desk', role: 'operator', title: 'One chat, two jobs' },
   'desk-oversee': { surface: 'desk', role: 'operator', title: 'Oversee' },
   handycam: { surface: 'handyman', role: 'contractor', title: 'HandyCam' },
+  'handyman-today': { surface: 'handyman', role: 'contractor', title: 'Today' },
   homes: { surface: 'homes', role: 'landlord', title: 'Your homes' },
   founder: { surface: 'founder', role: 'owner', title: 'Controls' },
   'founder-week': { surface: 'founder', role: 'owner', title: 'The week' },
@@ -51,7 +63,6 @@ const SURFACE_OF: Record<ScreenId, { surface: ScreenSurface; role: Role; title: 
  * actions, what closes the scope, and the layout's heading. It holds no price.
  */
 export const HANDYMAN_APPROVED_COPY: readonly string[] = [
-  'Job 1248, 27 Elm Road bathroom',
   'recording',
   'waiting',
   'approved',
@@ -64,6 +75,7 @@ export const HANDYMAN_APPROVED_COPY: readonly string[] = [
   'Continue job',
   'The payer decides on the changed items',
   'HandyCam',
+  ...HANDYMAN_SCREEN_COPY,
 ];
 
 // The preview's week: Wednesday 14, Thursday 15 and Friday 16 April 2027, UK summer time.
@@ -303,50 +315,6 @@ function oversee(moment: 'all' | 'needs-a-person' | 'waiting-on-others'): Body {
   };
 }
 
-const HANDYCAM = {
-  record: { status: 'recording', revision: 1, state: 'open' },
-  waiting: { status: 'waiting', revision: 2, state: 'waiting' },
-  approved: { status: 'approved', revision: 2, state: 'approved' },
-  declined: { status: 'declined', revision: 2, state: 'declined' },
-  offline: { status: 'offline', revision: 2, state: 'offline' },
-} as const;
-
-/** Job 1248, bathroom at 27 Elm Road: a handyman's view, with no price anywhere. */
-function handycam(moment: keyof typeof HANDYCAM): Body {
-  const m = HANDYCAM[moment];
-  const scope = subject('scope-demo-1248', 'scope', 'Job 1248, 27 Elm Road bathroom', {
-    handycam: {
-      status: m.status,
-      scope_revision: m.revision,
-      answers: { mirror: 'skip', shelves: 2 },
-      evidence: moment === 'record' ? ['voice-note-demo'] : ['voice-note-demo', 'scope-demo-v2'],
-      ...(moment === 'offline' ? { drafts_pending: 1 } : {}),
-    },
-  });
-  const handyman = { kind: 'party', id: 'party-demo-priya' } as const;
-  const next = {
-    record: { id: 'confirm-scope', label: 'Confirm scope' },
-    waiting: undefined,
-    approved: { id: 'continue-job', label: 'Continue job' },
-    declined: { id: 'continue-job', label: 'Continue job' },
-    offline: undefined,
-  }[moment];
-  return {
-    subjects: [scope],
-    obligations: [
-      obligation([scope.id], 'contractor', m.state, {
-        holder: moment === 'waiting' ? { kind: 'party', id: 'party-demo-payer' } : handyman,
-        acknowledgement:
-          moment === 'approved'
-            ? { state: 'acknowledged', by: handyman, at: at(14, '12:49') }
-            : { state: 'none' },
-        ...(next ? { nextAction: next } : {}),
-        closingEvidence: 'The payer decides on the changed items',
-      }),
-    ],
-  };
-}
-
 /**
  * Mrs Osei's 30 homes in Nottingham, from the payer's side, with the preview's sample year: a £5,000
  * budget, £4,500 spent, £430 reserved while rules are on (£70 free) and £250 reserved when paused
@@ -541,7 +509,9 @@ export function screenViewFixture(m: ScreenMoment): ScreenView {
       case 'desk-oversee':
         return oversee(m.moment);
       case 'handycam':
-        return handycam(m.moment);
+        return handycamBody(m.moment, FIXTURE_BUSINESS);
+      case 'handyman-today':
+        return todayBody(m.moment, FIXTURE_BUSINESS);
       case 'homes':
         return homes(m.moment);
       case 'founder':
@@ -560,16 +530,12 @@ export function allScreenMoments(): ScreenMoment[] {
 }
 
 /**
- * The payer's side of HandyCam for job 1248: the same scope the handyman sees, with the agreed total
- * and the change in pounds that only the payer reads (`role` landlord).
+ * The payer's side of HandyCam for job 1248: the same scope the handyman sees, with the lines and
+ * totals that only the payer reads (`role` landlord).
  */
-export function handycamPayerFixture(moment: keyof typeof HANDYCAM): ScreenView {
-  const m = HANDYCAM[moment];
-  const waiting = moment === 'waiting';
-  const decided = moment === 'approved' || moment === 'declined';
-  const payer = { kind: 'party', id: 'party-demo-osei' } as const;
+export function handycamPayerFixture(moment: HandycamMoment): ScreenView {
   // Until a scope is sent the payer has nothing to check: no scope subject, no obligation, no draft.
-  if (!waiting && !decided)
+  if (moment !== 'waiting' && moment !== 'approved' && moment !== 'declined')
     return {
       surface: 'handyman',
       role: 'landlord',
@@ -577,35 +543,11 @@ export function handycamPayerFixture(moment: keyof typeof HANDYCAM): ScreenView 
       subjects: [],
       obligations: [],
     };
-  const scope = subject('scope-demo-1248', 'scope', 'Job 1248, 27 Elm Road bathroom', {
-    handycam: {
-      status: m.status,
-      scope_revision: m.revision,
-      answers: { mirror: 'skip', shelves: 2 },
-      evidence: ['scope-demo-v2'],
-    },
-    quote: {
-      old_pence: 26500,
-      old_version: 1,
-      ...(moment === 'declined' ? {} : { preview_pence: 30700 }),
-    },
-  });
   return {
     surface: 'handyman',
     role: 'landlord',
     business: FIXTURE_BUSINESS,
-    subjects: [scope],
-    obligations: [
-      obligation([scope.id], 'landlord', waiting ? 'waiting' : m.state, {
-        holder: payer,
-        acknowledgement:
-          moment === 'approved'
-            ? { state: 'acknowledged', by: payer, at: at(14, '12:49') }
-            : { state: 'none' },
-        ...(waiting ? { nextAction: { id: 'approve-change', label: 'Approve £307 total' } } : {}),
-        closingEvidence: 'You approve the change or keep the original job',
-      }),
-    ],
+    ...payerBody(moment, FIXTURE_BUSINESS, 'landlord'),
   };
 }
 
@@ -616,7 +558,7 @@ export function fixtureProjection(m: ScreenMoment): TrustedProjection {
 }
 
 /** The same for the payer's side of a HandyCam moment. */
-export function payerProjection(moment: keyof typeof HANDYCAM): TrustedProjection {
+export function payerProjection(moment: HandycamMoment): TrustedProjection {
   return projectionOf(handycamPayerFixture(moment));
 }
 
@@ -649,11 +591,20 @@ export function viewSpecFixture(m: ScreenMoment): ViewSpec {
   const subjects = view.subjects.map((s) => ({ business: s.business, id: s.id }));
   const priced = priceBindingsOf(view);
   const blocks: ViewSpec['blocks'] = [
-    { block: 'headline', label: SURFACE_OF[m.screen].title },
-    { block: 'step_timeline', subjects },
-    { block: 'options', subjects },
+    { block: 'headline', label: SURFACE_OF[m.screen].title, ...headlineOf(m) },
+    ...(subjects.length
+      ? ([
+          { block: 'step_timeline', subjects },
+          { block: 'options', subjects },
+        ] as const)
+      : []),
   ];
   if (priced.length && !NO_PRICE_ROLES.includes(view.role))
     blocks.push({ block: 'price_summary', bind: priced as [FactBinding, ...FactBinding[]], subjects });
   return { surface: view.surface, role: view.role, subjects, version: 1, blocks };
+}
+
+/** The handyman's screens say their headline in a layout; the others keep the label alone. */
+function headlineOf(m: ScreenMoment) {
+  return m.screen === 'handycam' || m.screen === 'handyman-today' ? HANDYMAN_HEADLINES[m.moment] : {};
 }
