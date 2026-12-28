@@ -26,7 +26,7 @@ import {
   type GrowthApproval,
   PageRecordRefusedError,
   readPageRecords,
-  readPagePreviewDraft,
+  pageDraftForPreview,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
   signPagePreview,
@@ -77,6 +77,7 @@ async function answer(
   try {
     await run();
   } catch (error) {
+    if (error instanceof PageRecordRefusedError) throw new OpsRefusal(409, error.refusal);
     if (!(error instanceof GrowthDraftRefusedError)) throw error;
     const detail = error.problems.map((p) => p.message).join('; ');
     // Only a failed content check carries its words; every other refusal is its bare code, which the panel reads.
@@ -130,12 +131,27 @@ export function mountGrowth(ctx: OpsContext): void {
   });
 
   // The link goes to the website's own address, where the web service draws the draft with noindex.
-  opsWrite(ctx, 'growthDraftPreview', async ({ scope, principal, now, params }) => {
+  opsWrite(ctx, 'growthDraftPreview', async ({ scope, principal, now, params, body }) => {
     const preview = ctx.options.pagePreview;
     if (!preview) throw new OpsRefusal(503, 'preview_unavailable');
     const draftId = params.id ?? '';
-    if (!(await readPagePreviewDraft(scope, draftId))) throw new OpsRefusal(404, 'not_found');
-    const { token, expiresAt } = signPagePreview(preview.secret, principal.businessId, draftId, now);
+    const edit = (body as { draft?: GrowthDraftInput }).draft;
+    let fields;
+    try {
+      fields = await pageDraftForPreview(scope, draftId, now, edit);
+    } catch (error) {
+      if (!(error instanceof GrowthDraftRefusedError)) throw error;
+      const detail = error.problems.map((p) => p.message).join('; ');
+      throw new OpsRefusal(STATUS[error.refusal], detail ? `${error.refusal}: ${detail}` : error.refusal);
+    }
+    if (!fields) throw new OpsRefusal(404, 'not_found');
+    const { token, expiresAt } = signPagePreview(
+      preview.secret,
+      principal.businessId,
+      draftId,
+      now,
+      edit ? fields : undefined,
+    );
     const path = `${PAGE_PREVIEW_URL_PREFIX}${token}`;
     return {
       url: preview.websiteOrigin ? `${preview.websiteOrigin}${path}` : path,

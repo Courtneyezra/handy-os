@@ -181,12 +181,13 @@ export function startWeb({
   // while the API is down; with none ever read, every code page is still served.
   let recordsRead = { at: -Infinity, view: null };
   const RECORDS_RETRY_MS = 5_000;
-  async function currentRecords(path) {
+  async function currentRecords(path, module) {
     if (Date.now() - recordsRead.at >= recordsTtlMs) {
       // Marked as read before the answer arrives, so a busy page does not start one read per request.
       recordsRead = { at: Date.now(), view: recordsRead.view };
       const fresh = await readJson(path);
-      const usable = fresh && Array.isArray(fresh.published) && Array.isArray(fresh.revisions) ? fresh : null;
+      // A whole answer that the renderer's own schema accepts replaces the last good one; anything else keeps it.
+      const usable = fresh ? module.readRecordsView(fresh) : null;
       recordsRead = usable
         ? { at: Date.now(), view: usable }
         : {
@@ -195,6 +196,19 @@ export function startWeb({
           };
     }
     return recordsRead.view;
+  }
+
+  // A founder's verdict that changes what is live, seen on its way through this service: the next request
+  // reads the records again. Unpublish also forgets the last good copy, so a page that was taken down is not
+  // brought back by an API that then does not answer.
+  const RECORD_CHANGES = /^\/v1\/growth\/(pages\/[^/]+\/unpublish|drafts\/[^/]+\/(approve|change))$/;
+  function noticeRecordChange(req, res, pathname) {
+    if (req.method !== 'POST' || !RECORD_CHANGES.test(pathname)) return;
+    res.on('finish', () => {
+      if (res.statusCode !== 200) return;
+      recordsRead = { at: -Infinity, view: pathname.endsWith('/unpublish') ? null : recordsRead.view };
+      crawlerOut = new WeakMap();
+    });
   }
 
   // The page renderer the build wrote beside the pages, loaded once. A build without one draws no records.
@@ -308,8 +322,12 @@ export function startWeb({
     res.end(req.method === 'HEAD' ? undefined : body);
   }
 
+  // The crawler files drawn for one good copy of the records, so they are made once, not on each request.
+  let crawlerOut = new WeakMap();
+  // A built page at the address a record can take over is revalidated, so a new approval is seen at once.
+  const REPLACEABLE = /^\/[a-z0-9-]+\/[a-z0-9-]+(\/[a-z0-9-]+)?$/;
   const CRAWLER_FILES = { '/sitemap.xml': 'sitemap', '/llms.txt': 'llms', '/llms-full.txt': 'llms-full' };
-  const PREVIEW_TOKEN = /^[0-9a-f-]{36}\.\d{10,16}\.[A-Za-z0-9_-]{20,64}$/;
+  const PREVIEW_TOKEN = /^[0-9a-f-]{36}\.\d{10,16}\.[A-Za-z0-9_-]{20,64}(\.[A-Za-z0-9_-]{1,8000})?$/;
 
   /**
    * Draw a page record for this request. True when the request was answered. A path with no published
@@ -330,26 +348,38 @@ export function startWeb({
       if (!entry) return false;
       sendDrawn(req, res, entry, {
         vary: 'accept-encoding',
-        extra: { 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex, nofollow' },
+        extra: {
+          'cache-control': 'private, no-store',
+          'x-robots-tag': 'noindex, nofollow',
+          // The signed address is a bearer token: no page it links to is told where the visitor came from.
+          'referrer-policy': 'no-referrer',
+        },
       });
       return true;
     }
 
     const crawler = CRAWLER_FILES[bare];
-    const view = await currentRecords(records.read);
+    const view = await currentRecords(records.read, module);
     if (!view) return false;
 
     if (crawler && view.published.length) {
-      const built = (await load(resolve(siteRoot, '.' + bare))).data.toString('utf8');
-      const text =
-        crawler === 'sitemap'
-          ? module.sitemapWithRecords(built, view.published)
-          : module.llmsWithRecords(built, view.published, crawler === 'llms-full');
-      const data = Buffer.from(text);
+      let made = crawlerOut.get(view);
+      if (!made) crawlerOut.set(view, (made = new Map()));
+      let data = made.get(crawler);
+      if (!data) {
+        const built = (await load(resolve(siteRoot, '.' + bare))).data.toString('utf8');
+        data = Buffer.from(
+          crawler === 'sitemap'
+            ? module.sitemapWithRecords(built, view.published)
+            : module.llmsWithRecords(built, view.published, crawler === 'llms-full'),
+        );
+        made.set(crawler, data);
+      }
       res.writeHead(200, {
         'content-type': TYPES[extname(bare)],
         'content-length': data.length,
-        'cache-control': `public, max-age=${Math.floor(recordsTtlMs / 1000)}`,
+        // Revalidated each time, so a taken-down page leaves the files at once.
+        'cache-control': 'public, max-age=0, must-revalidate',
       });
       res.end(req.method === 'HEAD' ? undefined : data);
       return true;
@@ -364,9 +394,9 @@ export function startWeb({
     let entry;
     if (placed?.version === 'price-first') {
       // Version B is the revision approved beside this page, or the same page with the price-first opening.
-      entry = revision
-        ? await draw(module, revision.fields, { version: 'price-first', ownOpening: true })
-        : await draw(module, record.fields, { version: 'price-first' });
+      entry =
+        (revision && (await draw(module, revision.fields, { version: 'price-first', ownOpening: true }))) ||
+        (await draw(module, record.fields, { version: 'price-first' }));
     } else {
       entry = await draw(module, record.fields, {});
       if (entry && placed) entry = await tagged(entry, 'service-standard');
@@ -375,8 +405,8 @@ export function startWeb({
     sendDrawn(req, res, entry, {
       vary: placed ? 'accept-encoding, cookie' : 'accept-encoding',
       extra: {
-        // A record is kept as briefly as the service keeps the list, so an unpublished page is gone in a minute.
-        'cache-control': placed ? 'private, no-store' : `public, max-age=${Math.floor(recordsTtlMs / 1000)}`,
+        // Revalidated each time: Unpublish and a new approval show at once, whatever sits between.
+        'cache-control': placed ? 'private, no-store' : 'public, max-age=0, must-revalidate',
         ...(placed?.cookie ? { 'set-cookie': placed.cookie } : {}),
       },
     });
@@ -424,7 +454,18 @@ export function startWeb({
       res.end();
       return;
     }
-    if (records && (await servePageRecord(req, res, bare, records, pageTests))) return;
+    // The one address a page has, whichever way it was asked for: decoded, without index.html or repeats.
+    let pageKey;
+    try {
+      pageKey = decodeURIComponent(pathname)
+        .replace(/\/index\.html$/, '')
+        .replace(/\/{2,}/g, '/')
+        .replace(/(.)\/+$/, '$1');
+    } catch {
+      pageKey = bare;
+    }
+    // A record that cannot be drawn leaves the page to the built site, as an API that does not answer does.
+    if (records && (await servePageRecord(req, res, pageKey, records, pageTests).catch(() => false))) return;
     const base = resolve(siteRoot);
     const wanted = resolve(base, '.' + decodeURIComponent(pathname));
     if (!wanted.startsWith(base + '/') && wanted !== base) {
@@ -510,7 +551,9 @@ export function startWeb({
       'cache-control': placed
         ? 'private, no-store'
         : status === 200
-          ? `public, max-age=${carriesOffer && !closed ? Math.max(0, Math.min(300, Math.floor((Date.parse(offerClose.endsAt) - Date.now()) / 1000))) : 300}`
+          ? REPLACEABLE.test(bare)
+            ? 'public, max-age=0, must-revalidate'
+            : `public, max-age=${carriesOffer && !closed ? Math.max(0, Math.min(300, Math.floor((Date.parse(offerClose.endsAt) - Date.now()) / 1000))) : 300}`
           : 'no-cache',
       ...(entry.gzipped ? { vary: placed ? 'accept-encoding, cookie' : 'accept-encoding' } : {}),
       ...(placed?.cookie ? { 'set-cookie': placed.cookie } : {}),
@@ -550,6 +593,7 @@ export function startWeb({
       return;
     }
     if (/^\/(v1|webhooks|public|q|health|ready)(\/|$)/.test(pathname)) {
+      noticeRecordChange(req, res, pathname);
       const proxy = forward(res, new URL(pathname + new URL(req.url ?? '/', 'http://web').search, upstream), {
         method: req.method,
         headers: { ...req.headers, host: upstream.host },

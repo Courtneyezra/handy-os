@@ -20,6 +20,7 @@ import { PRICE_FIRST } from '../content/page-tests';
 import { content } from './content';
 import { renderLayout, type OgTag } from './layout';
 import { absUrl, sitePagePaths } from './site-pages';
+import { site } from '../config';
 import { escapeHtml } from '../html';
 import { showcaseSlot } from '../pages/showcase';
 import { BRAND_FACTS, whatsappUrl as businessWhatsAppUrl } from '../facts';
@@ -523,12 +524,14 @@ export function finalize(
     waHref?: string;
     /** Rollout gate: when true, force noindex regardless of content depth. */
     forceNoindex?: boolean;
+    /** A founder's draft preview: noindex, with no visit counting or attribution. */
+    preview?: boolean;
     pageVersion?: string;
   },
   faqCount: number,
 ): RenderResult {
   const thin = isThinContent(parts.bodyHtml, faqCount).thin;
-  const noindex = thin || parts.forceNoindex === true;
+  const noindex = thin || parts.forceNoindex === true || parts.preview === true;
 
   // Point the in-body "Get a free quote" buttons (hero + CTA band) at the
   // context-carrying quote URL, in one place.
@@ -546,12 +549,28 @@ export function finalize(
     jsonLdBlocks: parts.jsonLdBlocks,
     bodyHtml,
     noindex,
+    preview: parts.preview === true,
     ctaHref: parts.ctaHref,
     waHref: parts.waHref,
     ...(parts.pageVersion !== undefined ? { pageVersion: parts.pageVersion } : {}),
   });
 
-  return { html };
+  return { html, thin, indexable: !noindex && site().indexable };
+}
+
+/**
+ * A page record's words drawn through the code pages' own assembly, so a record and a code page cannot
+ * drift apart. `service` is the record's fields over the code page's price anchor and examples.
+ */
+export interface RecordParts {
+  service: SeoServiceContent;
+  /** The record's own sections as prose paragraphs, after its introduction. */
+  sections: string[];
+  /** A revision's own title leads, instead of the price-first opening. */
+  ownOpening?: boolean;
+  preview?: boolean;
+  /** A suburb the code lists no page for. */
+  suburb?: SeoSuburb;
 }
 
 // ---- T2: service x city -------------------------------------------------
@@ -559,10 +578,11 @@ export function finalize(
 export function renderServiceCity(
   citySlug: string,
   serviceSlug: string,
-  opts?: { indexable?: boolean; version?: WebsitePageVersion },
+  opts?: { indexable?: boolean; version?: WebsitePageVersion; record?: RecordParts },
 ): RenderResult {
   const city = content.getCity(citySlug);
-  const service = content.getService(serviceSlug);
+  const coded = content.getService(serviceSlug);
+  const service = opts?.record?.service ?? coded;
   if (!city || !service) throw new Error(`no page for ${citySlug}/${serviceSlug}`);
 
   const v = { service: service.label, place: city.name, city: city.name };
@@ -571,7 +591,10 @@ export function renderServiceCity(
   const title = subst(service.metaTitleTemplate, v);
   const metaDescription = subst(service.metaDescriptionTemplate, v);
   const priceFirst = opts?.version === 'price-first';
-  const h1 = priceFirst ? PRICE_FIRST.service.h1(service.label, city.name) : subst(service.h1Template, v);
+  const h1 =
+    priceFirst && !opts?.record?.ownOpening
+      ? PRICE_FIRST.service.h1(service.label, city.name)
+      : subst(service.h1Template, v);
   const intro = subst(service.intro, v);
 
   const suburbs = content.getSuburbs(citySlug);
@@ -585,19 +608,23 @@ export function renderServiceCity(
 
   const introSection = proseSection([
     `                <p>${escapeHtml(intro)}</p>`,
+    ...(opts?.record?.sections ?? []),
     `                <p>Whether it is a quick fix or a full project, ${escapeHtml(SEO_BRAND.name)} matches you with vetted, insured ${escapeHtml(service.label.toLowerCase())} specialists working right across ${escapeHtml(city.name)}. You get a fixed price agreed up front, a tradesperson who turns up when they say they will, and a finish that is guaranteed.</p>`,
     `                <p><a href="/${escapeHtml(citySlug)}">All ${escapeHtml(city.name)} services</a> &middot; ${escapeHtml(SEO_BRAND.insured)} &middot; work guaranteed.</p>`,
   ]);
 
-  const suburbMesh = linkMeshSection(
-    `${service.label} in your area`,
-    `We cover ${service.label.toLowerCase()} jobs right across ${city.name}. Choose your neighbourhood:`,
-    suburbs.map((sub) => ({
-      href: `/${citySlug}/${serviceSlug}/${sub.slug}`,
-      label: `${service.label} in ${sub.name}`,
-    })),
-    'chips',
-  );
+  // A trade the code has no page for has no suburb pages to link to.
+  const suburbMesh = !coded
+    ? ''
+    : linkMeshSection(
+        `${service.label} in your area`,
+        `We cover ${service.label.toLowerCase()} jobs right across ${city.name}. Choose your neighbourhood:`,
+        suburbs.map((sub) => ({
+          href: `/${citySlug}/${serviceSlug}/${sub.slug}`,
+          label: `${service.label} in ${sub.name}`,
+        })),
+        'chips',
+      );
 
   const siblingMesh = linkMeshSection(
     `Other services in ${city.name}`,
@@ -656,6 +683,7 @@ export function renderServiceCity(
       waHref: waLink(city.name, service.label, canonical),
       // Rollout gate: T2 is indexable only when its trade is published.
       forceNoindex: opts?.indexable === false,
+      ...(opts?.record?.preview ? { preview: true } : {}),
       // Both versions are the one page to a search engine: the same canonical address, tagged by version.
       pageVersion: opts?.version ? websiteVersionToken('service', opts.version) : '',
     },
@@ -669,11 +697,13 @@ export function renderJobSuburb(
   citySlug: string,
   serviceSlug: string,
   suburbSlug: string,
-  opts?: { indexable?: boolean },
+  opts?: { indexable?: boolean; record?: RecordParts },
 ): RenderResult {
   const city = content.getCity(citySlug);
-  const service = content.getService(serviceSlug);
-  const suburb = content.getSuburb(citySlug, suburbSlug);
+  const coded = content.getService(serviceSlug);
+  const service = opts?.record?.service ?? coded;
+  const listed = content.getSuburb(citySlug, suburbSlug);
+  const suburb = listed ?? opts?.record?.suburb;
   if (!city || !service || !suburb) throw new Error(`no page for ${citySlug}/${serviceSlug}/${suburbSlug}`);
 
   const v = { service: service.label, place: suburb.name, city: city.name };
@@ -695,29 +725,35 @@ export function renderJobSuburb(
 
   const localised = proseSection([
     `                <p>${escapeHtml(intro)}</p>`,
+    ...(opts?.record?.sections ?? []),
     `                <p>Looking for a reliable ${escapeHtml(service.label.toLowerCase())} in ${escapeHtml(suburb.name)}? ${escapeHtml(SEO_BRAND.name)} covers ${escapeHtml(suburb.name)}${suburb.postcodeArea ? ` (${escapeHtml(suburb.postcodeArea)})` : ''} and the surrounding ${escapeHtml(city.name)} area. Our tradespeople know the local streets and housing, turn up on time, and give you a fixed price before starting so there are no surprises.</p>`,
     `                <p>Whether it is a small repair or a bigger project in ${escapeHtml(suburb.name)}, you get the same promise every time: a clear quote, ${escapeHtml(SEO_BRAND.insured)} cover, and a job that is not finished until you are happy with it.</p>`,
-    `                <p><a href="/${escapeHtml(citySlug)}/${escapeHtml(serviceSlug)}">All ${escapeHtml(service.label.toLowerCase())} in ${escapeHtml(city.name)}</a> &middot; <a href="/${escapeHtml(citySlug)}">${escapeHtml(city.name)} home services</a></p>`,
+    // A trade the code has no page for may have no page for the whole city, so only the city hub is linked.
+    `                <p>${coded ? `<a href="/${escapeHtml(citySlug)}/${escapeHtml(serviceSlug)}">All ${escapeHtml(service.label.toLowerCase())} in ${escapeHtml(city.name)}</a> &middot; ` : ''}<a href="/${escapeHtml(citySlug)}">${escapeHtml(city.name)} home services</a></p>`,
   ]);
 
   const coverageLine = `We cover ${service.label.toLowerCase()} across ${suburb.name}${suburb.postcodeArea ? ` and the ${suburb.postcodeArea} postcode area` : ''} — and every neighbouring part of ${city.name}:`;
 
-  const nearbyMesh = linkMeshSection(
-    `${service.label} near ${suburb.name}`,
-    coverageLine,
-    nearby.slice(0, 12).map((s) => ({
-      href: `/${citySlug}/${serviceSlug}/${s.slug}`,
-      label: `${service.label} in ${s.name}`,
-    })),
-    'chips',
-  );
+  // A trade the code has no page for has no neighbouring suburb pages, and a suburb the code lists no page
+  // for has no other-trade pages: link only to pages that are built.
+  const nearbyMesh = !coded
+    ? ''
+    : linkMeshSection(
+        `${service.label} near ${suburb.name}`,
+        coverageLine,
+        nearby.slice(0, 12).map((s) => ({
+          href: `/${citySlug}/${serviceSlug}/${s.slug}`,
+          label: `${service.label} in ${s.name}`,
+        })),
+        'chips',
+      );
 
   const otherServicesMesh = linkMeshSection(
-    `Other trades in ${suburb.name}`,
+    listed ? `Other trades in ${suburb.name}` : `Other services in ${city.name}`,
     null,
     otherServices.slice(0, 12).map((s) => ({
-      href: `/${citySlug}/${s.slug}/${suburbSlug}`,
-      label: `${s.label} in ${suburb.name}`,
+      href: listed ? `/${citySlug}/${s.slug}/${suburbSlug}` : `/${citySlug}/${s.slug}`,
+      label: listed ? `${s.label} in ${suburb.name}` : `${s.label} in ${city.name}`,
     })),
     'linkgrid',
   );
@@ -754,7 +790,7 @@ export function renderJobSuburb(
     breadcrumbLd([
       { name: SEO_BRAND.name, url: SEO_BRAND.url },
       { name: city.name, url: absUrl(citySlug) },
-      { name: service.label, url: absUrl(`${citySlug}/${serviceSlug}`) },
+      ...(coded ? [{ name: service.label, url: absUrl(`${citySlug}/${serviceSlug}`) }] : []),
       { name: suburb.name, url: canonical },
     ]),
   ];
@@ -770,6 +806,7 @@ export function renderJobSuburb(
       waHref: waLink(suburb.name, service.label, canonical),
       // Rollout gate: suburb pages ship as noindex,follow until enriched.
       forceNoindex: opts?.indexable === false,
+      ...(opts?.record?.preview ? { preview: true } : {}),
     },
     faq.length,
   );

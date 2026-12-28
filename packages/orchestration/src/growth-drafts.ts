@@ -357,6 +357,32 @@ export interface GrowthApproval {
   giftRevision?: string;
 }
 
+/**
+ * The words a preview may show for a waiting page draft: the founder's unsaved edit, held to the checks a
+ * saved edit meets, or the stored draft when there is none. Null when no such draft waits.
+ */
+export async function pageDraftForPreview(
+  scope: BusinessScope,
+  id: string,
+  now: Date,
+  edit?: GrowthDraftInput,
+): Promise<PageDraftFields | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  const [row] = await scope.tx
+    .select({ kind: growthDrafts.kind, state: growthDrafts.state, fields: growthDrafts.fields })
+    .from(growthDrafts)
+    .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)));
+  if (!row || row.kind !== 'page' || row.state !== 'waiting') return null;
+  if (!edit) return PageDraftFields.parse(row.fields);
+  if (edit.kind !== 'page')
+    throw new GrowthDraftRefusedError('content', [
+      { check: 'shape', message: 'a draft keeps its kind when changed' },
+    ]);
+  const problems = checkGrowthDraft(edit, await growthCoverage(scope, now));
+  if (problems.length) throw new GrowthDraftRefusedError('content', problems);
+  return edit.fields;
+}
+
 async function decide(
   scope: BusinessScope,
   id: string,

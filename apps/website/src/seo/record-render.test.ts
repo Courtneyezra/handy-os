@@ -4,11 +4,18 @@
  * not; a page too thin to rank, or in a city the website does not list, is not drawn; and the crawler
  * files list a record once.
  */
-import type { PageDraftFields } from '@handy-os/contracts';
+import { PAGE_CITY_SLUGS, type PageDraftFields } from '@handy-os/contracts';
 import { longPageDraft } from '@handy-os/contracts/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { useSiteConfig } from '../config';
-import { configureSite, llmsWithRecords, renderPageRecord, sitemapWithRecords } from './record-render';
+import { SEO_CITIES } from './contract';
+import {
+  configureSite,
+  indexablePaths,
+  llmsWithRecords,
+  renderPageRecord,
+  sitemapWithRecords,
+} from './record-render';
 
 const ENV = {
   WEBSITE_ADDRESS: 'site.example.invalid',
@@ -17,6 +24,7 @@ const ENV = {
   WEBSITE_MAIN_NUMBER: '+447700900123',
   WEBSITE_BUSINESS_ID: '00000000-0000-4000-8000-0000000000aa',
   WEBSITE_INDEXABLE: 'true',
+  WEBSITE_POSTHOG_KEY: 'phc_invented',
 };
 
 const fields = (suburb: string | null, patch: Record<string, unknown> = {}): PageDraftFields => {
@@ -66,7 +74,49 @@ describe('a drawn record', () => {
   });
 });
 
+describe('a founder’s preview', () => {
+  it('counts no visit and carries no attribution script, where the live page counts and carries both', () => {
+    const live = renderPageRecord(fields('Beeston'))!.html;
+    expect(live).toContain('posthog.init("phc_invented"');
+    const preview = renderPageRecord(fields('Beeston'), { preview: true })!.html;
+    expect(preview).not.toContain('posthog');
+    expect(preview).not.toContain('hs-touch');
+  });
+});
+
 describe('a record that cannot be drawn', () => {
+  it('lists the cities the contract lists, so approval and the renderer agree on where a page can go', () => {
+    expect([...PAGE_CITY_SLUGS].sort()).toEqual(SEO_CITIES.map((c) => c.slug).sort());
+  });
+
+  it('is not drawn when only punctuation or one repeated word fills it, or its address cannot be written', () => {
+    // Everything the page says is one word, so its count is high and its depth nil.
+    const base = fields('Beeston');
+    const padded = (body: string) =>
+      fields('Beeston', {
+        intro: 'tap',
+        benefits: base.benefits.map(() => 'tap'),
+        faq: base.faq.map(() => ({ q: 'tap', a: 'tap' })),
+        sections: [{ heading: 'tap', body }],
+      });
+    expect(renderPageRecord(padded('tap '.repeat(600)))).toBeNull();
+    // Punctuation on its own is not a word, so it adds nothing to a page that is short without it.
+    expect(
+      renderPageRecord(fields('Beeston', { sections: [{ heading: 'Short', body: '- '.repeat(600) }] })),
+    ).toBeNull();
+    expect(renderPageRecord(fields('Beeston', { trade: '***' }))).toBeNull();
+  });
+
+  it('follows the deployment’s noindex setting, which a suburb record does not override', () => {
+    configureSite({ ...ENV, WEBSITE_INDEXABLE: 'false' });
+    try {
+      expect(renderPageRecord(fields('Beeston'))!.indexable).toBe(false);
+      expect(indexablePaths([{ fields: fields('Beeston') }])).toEqual([]);
+    } finally {
+      configureSite(ENV);
+    }
+  });
+
   it('is not drawn when its own words are thin, or its city is not one the website lists', () => {
     expect(
       renderPageRecord(fields('Beeston', { sections: [{ heading: 'Short', body: 'Brief.' }] })),
@@ -95,5 +145,19 @@ describe('the crawler files', () => {
     const full = llmsWithRecords(text, records, true);
     expect(full.indexOf('## More pages')).toBeGreaterThan(full.indexOf('## Optional'));
     expect(full).toContain('URL: https://site.example.invalid/nottingham/plumbing/beeston');
+  });
+
+  it('replace the built entry of the same address, in both files, rather than list a second', () => {
+    const url = 'https://site.example.invalid/nottingham/plumbing/beeston';
+    const short = `# Handy\n\n## Services\n\n- [Old plumbing title](${url}): Old summary words.\n- [Other](https://site.example.invalid/x): kept.\n\n## Optional\n\n- extra\n`;
+    const out = llmsWithRecords(short, records, false);
+    expect(out).not.toContain('Old summary words');
+    expect(out).toContain('kept.');
+    expect(out.split(`(${url})`)).toHaveLength(2);
+    const longText = `# Handy\n\n### Old plumbing title\n\nURL: ${url}\n\nOld full words.\n\n### Other\n\nURL: https://site.example.invalid/x\n\nKept words.\n`;
+    const fullOut = llmsWithRecords(longText, records, true);
+    expect(fullOut).not.toContain('Old full words');
+    expect(fullOut).toContain('Kept words.');
+    expect(fullOut.split(`URL: ${url}`)).toHaveLength(2);
   });
 });

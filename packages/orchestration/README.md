@@ -505,7 +505,7 @@ different gift now refuses with `gift_changed` and records no verdict. A draft n
 Approving a page publishes it as a page record (`page-records.ts`,
 table `page_records`) in the transaction of the approval: a trade in a city or in a suburb, drawn by the web
 service from the website build's server bundle (see `apps/website/README.md`). A revision of a trade in a city
-approved beside a live page is held (version B) for a running page test; any other newer approval replaces
-the live page. Unpublish (`growth.approve`) takes a page and its held revision down. The founder's preview is a
-signed link, `signPagePreview`, that expires after 48 hours. Proved in `src/growth-drafts.test.ts`,
+approved beside a live page is held (version B) for a page test the who-books screen starts, and is refused
+(`page_test_running`) while that test runs or is locked; any other newer approval replaces the live page. Unpublish (`growth.approve`) takes a page and its held revision down. The founder's preview is a
+signed link, `signPagePreview`, that expires after 48 hours and can carry the founder's unsaved edit under its signature (`pageDraftForPreview` checks it as a saved edit is). Proved in `src/growth-drafts.test.ts`,
 `src/page-records.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.

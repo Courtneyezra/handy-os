@@ -46,6 +46,10 @@ export interface SeoServiceContent {
 
 export interface RenderResult {
   html: string;
+  /** Whether a search engine may index the page: not thin, not held back, and the deployment is live. */
+  indexable: boolean;
+  /** The thin-content guard failed: too few words, questions or internal links. */
+  thin: boolean;
 }
 
 // ---- Authoritative constants (single source of truth) -------------------

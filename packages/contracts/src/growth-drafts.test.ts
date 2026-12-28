@@ -143,9 +143,47 @@ describe('the growth content checks', () => {
       page({ sections: [{ heading: 'How a visit goes', body: 'We measure, mark and fix.' }] }),
       coverage,
     );
-    expect(thin).toEqual([expect.objectContaining({ check: 'thin_content' })]);
+    expect(thin.map((p) => p.check)).toEqual(['thin_content', 'thin_content']);
     expect(thin[0]!.message).toMatch(/^the page says \d+ words of its own; a page needs 250/);
+    // Padding is not depth: one word repeated counts as many words but few different ones.
+    const base = (page() as Extract<GrowthDraftInput, { kind: 'page' }>).fields;
+    const repeated = checkGrowthDraft(
+      page({
+        intro: 'tap',
+        benefits: base.benefits.map(() => 'tap'),
+        faq: base.faq.map(() => ({ q: 'tap', a: 'tap' })),
+        sections: [
+          { heading: 'tap', body: 'tap '.repeat(250) },
+          { heading: 'tap', body: 'tap '.repeat(250) },
+        ],
+      }),
+      coverage,
+    );
+    expect(repeated.map((p) => p.message)).toEqual([
+      expect.stringMatching(/^the page uses \d+ different words/),
+    ]);
+    // Punctuation on its own is no word.
+    const dashes = checkGrowthDraft(
+      page({ sections: [{ heading: 'Short', body: '- '.repeat(600) }], intro: 'Short.' }),
+      coverage,
+    );
+    expect(dashes.map((p) => p.message)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^the page says \d+ words of its own/)]),
+    );
     expect(checks(page({ intro: 'Shelves in Beeston from {minimum}.' }))).toContain('unknown_token');
+  });
+
+  it('refuse a page for a city the website has no pages for, or whose address cannot be written', () => {
+    const elsewhere: GrowthCoverage = {
+      ...coverage,
+      areas: [{ name: 'Leicester', places: ['Oadby'] }],
+    };
+    const problems = checkGrowthDraft(
+      page({ city: 'Leicester', suburb: 'Oadby', pageKind: 'trade_suburb' }),
+      elsewhere,
+    );
+    expect(problems.map((p) => p.message)).toContain('Leicester is not a city the website has pages for');
+    expect(checks(page({ trade: '***' }))).toContain('shape');
   });
 
   it('refuse an offer that types a pound sign, names AI, or ends before it starts', () => {

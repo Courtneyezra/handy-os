@@ -8,7 +8,8 @@
  * a city is held: only a running page test shows it, so it starts from the who-books screen. A suburb
  * has no page test, so its revision takes the live page's place.
  */
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import {
   PAGE_PREVIEW_TTL_HOURS,
   PageDraftFields,
@@ -20,6 +21,7 @@ import {
   type PublicPageRecordsView,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { loadWebsiteTestsConfig } from '@handy-os/quoting';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 
 const { pageRecords, growthDrafts } = schema;
@@ -85,6 +87,10 @@ export async function publishApprovedPage(
   const published = live.find((row) => row.state === 'published');
   const held = live.find((row) => row.state === 'held');
   const state = published && pageRecordTestable(fields) ? 'held' : 'published';
+  // Version B is what the who-books screen started, so a running or locked service test keeps the revision
+  // it has: a new one waits until the founder stops the test.
+  if (state === 'held' && (await loadWebsiteTestsConfig(scope)).tests.service.state !== 'off')
+    throw new PageRecordRefusedError('page_test_running');
   // The row this one takes the place of: the held revision, or the live page when no test covers the address.
   const replaced = state === 'held' ? held : published;
   if (replaced) await takeDown(scope, replaced, by, now, 'replaced');
@@ -172,42 +178,62 @@ export async function readPageRecords(scope: BusinessScope): Promise<PageRecords
 
 // ---------------------------------------------------------------- the preview link
 
-const previewSignature = (secret: string, businessId: string, draftId: string, expiresMs: number) =>
+const MAX_PREVIEW_WORDS_BYTES = 64 * 1024;
+
+const previewSignature = (
+  secret: string,
+  businessId: string,
+  draftId: string,
+  expiresMs: number,
+  payload: string,
+) =>
   createHmac('sha256', secret)
-    .update(`page-preview:${businessId}:${draftId}:${expiresMs}`)
+    .update(
+      `page-preview:${businessId}:${draftId}:${expiresMs}:${createHash('sha256').update(payload).digest('hex')}`,
+    )
     .digest('base64url');
 
-/** A link that shows one page draft until it expires. */
+/**
+ * A link that shows one page draft until it expires. With `edit`, the link carries the founder's unsaved
+ * words (deflated, under the signature), so the preview shows what Save and approve would publish.
+ */
 export function signPagePreview(
   secret: string,
   businessId: string,
   draftId: string,
   now: Date,
+  edit?: PageDraftFields,
 ): { token: string; expiresAt: Date } {
   const expiresAt = new Date(now.getTime() + PAGE_PREVIEW_TTL_HOURS * 3_600_000);
   const expiresMs = expiresAt.getTime();
-  return {
-    token: `${draftId}.${expiresMs}.${previewSignature(secret, businessId, draftId, expiresMs)}`,
-    expiresAt,
-  };
+  const payload = edit ? deflateRawSync(Buffer.from(JSON.stringify(edit))).toString('base64url') : '';
+  const head = `${draftId}.${expiresMs}.${previewSignature(secret, businessId, draftId, expiresMs, payload)}`;
+  return { token: payload ? `${head}.${payload}` : head, expiresAt };
 }
 
-/** The draft a token names, or null when it is malformed, altered, for another business or past its time. */
+/** The draft a token names (and the edit it carries), or null when it is malformed, altered, for another business or past its time. */
 export function verifyPagePreview(
   secret: string,
   businessId: string,
   token: string,
   now: Date,
-): string | null {
+): { draftId: string; edit: PageDraftFields | null } | null {
   const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const [draftId, expires, signature] = parts as [string, string, string];
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  const [draftId, expires, signature, payload = ''] = parts as [string, string, string, string?];
   const expiresMs = Number(expires);
   if (!/^\d{10,16}$/.test(expires) || !Number.isSafeInteger(expiresMs)) return null;
-  const expected = Buffer.from(previewSignature(secret, businessId, draftId, expiresMs));
+  const expected = Buffer.from(previewSignature(secret, businessId, draftId, expiresMs, payload));
   const given = Buffer.from(signature);
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
-  return expiresMs > now.getTime() ? draftId : null;
+  if (expiresMs <= now.getTime()) return null;
+  if (!payload) return { draftId, edit: null };
+  try {
+    const json = inflateRawSync(Buffer.from(payload, 'base64url'), { maxOutputLength: MAX_PREVIEW_WORDS_BYTES });
+    return { draftId, edit: PageDraftFields.parse(JSON.parse(json.toString('utf8'))) };
+  } catch {
+    return null;
+  }
 }
 
 /** The page draft a preview shows: a page draft of this business that has not been rejected or lapsed. */

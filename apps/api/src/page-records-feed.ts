@@ -1,12 +1,13 @@
 /**
- * The web service's read of the page records it draws (HAO-1300): the published pages and the revisions
- * a page test may show, for one business, with no sign-in and no personal data, cached for about a
- * minute. A second read answers a founder's preview link: signed, expiring, and for one draft only.
+ * The web service's private read of the page records it draws (HAO-1300): the published pages and the
+ * revisions a page test may show, for one business, and a founder's preview link's draft. Under
+ * `/internal`, which the web service's proxy never forwards, so held copy and drafts reach no visitor;
+ * never cached, because Unpublish must show at once.
  */
 import {
   isUuid,
-  PUBLIC_PAGE_RECORDS_CACHE_SECONDS,
-  PUBLIC_PAGE_RECORDS_PATH,
+  pageRecordPath,
+  PAGE_RECORDS_FEED_PATH,
   PublicPagePreviewView,
   PublicPageRecordsView,
 } from '@handy-os/contracts';
@@ -21,13 +22,13 @@ const missing = () =>
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   });
 
-export function mountPublicPageRecords<E extends Env>(
+export function mountPageRecordsFeed<E extends Env>(
   app: Hono<E>,
   db: Database,
   preview: { secret: string } | null,
   now: (() => Date) | undefined,
 ): void {
-  app.get(`${PUBLIC_PAGE_RECORDS_PATH}/:businessId`, async (c) => {
+  app.get(`${PAGE_RECORDS_FEED_PATH}/:businessId`, async (c) => {
     const businessId = c.req.param('businessId');
     if (!isUuid(businessId)) return missing();
     const view = await withBusiness(db, { businessId }, async (scope) => {
@@ -42,22 +43,21 @@ export function mountPublicPageRecords<E extends Env>(
       status: 200,
       headers: {
         'content-type': 'application/json',
-        'cache-control': `public, max-age=${PUBLIC_PAGE_RECORDS_CACHE_SECONDS}`,
+        'cache-control': 'no-store',
       },
     });
   });
 
-  app.get(`${PUBLIC_PAGE_RECORDS_PATH}/:businessId/preview/:token`, async (c) => {
+  app.get(`${PAGE_RECORDS_FEED_PATH}/:businessId/preview/:token`, async (c) => {
     const businessId = c.req.param('businessId');
     if (!isUuid(businessId) || !preview) return missing();
-    const draftId = verifyPagePreview(
-      preview.secret,
-      businessId,
-      c.req.param('token'),
-      now?.() ?? new Date(),
+    const verified = verifyPagePreview(preview.secret, businessId, c.req.param('token'), now?.() ?? new Date());
+    if (!verified) return missing();
+    const stored = await withBusiness(db, { businessId }, (scope) =>
+      readPagePreviewDraft(scope, verified.draftId),
     );
-    if (!draftId) return missing();
-    const shown = await withBusiness(db, { businessId }, (scope) => readPagePreviewDraft(scope, draftId));
+    // An edit rides in the signed link; the draft it was made on must still be one that can be previewed.
+    const shown = stored && verified.edit ? { fields: verified.edit, path: pageRecordPath(verified.edit) } : stored;
     if (!shown) return missing();
     return new Response(JSON.stringify(PublicPagePreviewView.parse(shown)), {
       status: 200,

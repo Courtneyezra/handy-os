@@ -7,14 +7,20 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { agentActor, partyActor, type GrowthDraftInput, type GrowthReason } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { approveGrowthDraft, changeGrowthDraft, saveGrowthDraft } from './growth-drafts';
+import {
+  approveGrowthDraft,
+  changeGrowthDraft,
+  GrowthDraftRefusedError,
+  pageDraftForPreview,
+  saveGrowthDraft,
+} from './growth-drafts';
 import { longPageDraft } from '@handy-os/contracts/testing';
 import {
   PageRecordRefusedError,
@@ -28,6 +34,7 @@ import {
 
 const NOW = new Date('2026-12-08T07:00:00Z');
 const HOUR = 3_600_000;
+const OFF_TEST = { state: 'off', share: 50, lockedTo: 'standard' } as const;
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 let n = 0;
@@ -46,10 +53,11 @@ const approvePage = async (
   business: SeededBusinesses['first'],
   draft: GrowthDraftInput,
   verdict: 'approve' | 'change' = 'approve',
+  original: GrowthDraftInput = draft,
 ) => {
   const { id } = await withBusiness(t.db, business, (scope) =>
     saveGrowthDraft(scope, {
-      draft,
+      draft: original,
       reason: reason([business.jobId]),
       by: agentActor('handy'),
       now: NOW,
@@ -95,7 +103,12 @@ describe('approving a page draft', () => {
     );
     expect(events.map((e) => e.payload)).toEqual([{ growthDraftId: draftId, state: 'published' }]);
     // A founder's edit is what is published, not what the agent wrote.
-    await approvePage(business, longPageDraft('Arnold', { title: 'Plumber in {place}' }), 'change');
+    await approvePage(
+      business,
+      longPageDraft('Arnold', { title: 'Plumber in {place}' }),
+      'change',
+      longPageDraft('Arnold', { title: 'The agent’s own title for {place}' }),
+    );
     expect((await records(business)).published.find((r) => r.path.endsWith('/arnold'))!.fields.title).toBe(
       'Plumber in {place}',
     );
@@ -149,6 +162,53 @@ describe('approving a page draft', () => {
     );
     expect(held[0]!.n).toBeGreaterThanOrEqual(1);
   });
+
+  it.each(['running', 'locked'] as const)(
+    'refuses a revision of a trade in a city while its page test is %s, and keeps the live page and the test',
+    async (state) => {
+      const business = seeded.first;
+      await clearLive(business);
+      await approvePage(business, longPageDraft(null));
+      const test = { state, share: 50, lockedTo: state === 'locked' ? 'price-first' : 'standard' } as const;
+      await withBusiness(t.db, business, (scope) =>
+        writeSetting(scope, {
+          key: 'quoting.website_tests',
+          value: { tests: { home: OFF_TEST, city: OFF_TEST, service: test } },
+          by: partyActor(business.parties.owner),
+        }),
+      );
+      const founder = partyActor(business.parties.owner);
+      const { id } = await withBusiness(t.db, business, (scope) =>
+        saveGrowthDraft(scope, {
+          draft: longPageDraft(null, { title: 'Plumbers in {city}, fixed properly' }),
+          reason: reason([business.jobId]),
+          by: agentActor('handy'),
+          now: NOW,
+          idempotencyKey: `page-${(n += 1)}`,
+        }),
+      );
+      const approve = () =>
+        withBusiness(t.db, business, (scope) => approveGrowthDraft(scope, id, founder, NOW));
+      await expect(approve()).rejects.toMatchObject({ refusal: 'page_test_running' });
+      const view = await records(business);
+      expect(view.revisions).toEqual([]);
+      expect(view.published.map((r) => r.fields.title)).toEqual(['Plumbing repairs in Nottingham']);
+      // The draft still waits, and a suburb, which has no page test, still goes live meanwhile.
+      await approvePage(business, longPageDraft('Beeston'));
+      expect((await records(business)).published).toHaveLength(2);
+      await withBusiness(t.db, business, (scope) =>
+        writeSetting(scope, {
+          key: 'quoting.website_tests',
+          value: { tests: { home: OFF_TEST, city: OFF_TEST, service: OFF_TEST } },
+          by: founder,
+        }),
+      );
+      await approve();
+      expect((await records(business)).revisions.map((r) => r.fields.title)).toEqual([
+        'Plumbers in {city}, fixed properly',
+      ]);
+    },
+  );
 
   it('replaces a live suburb page at once, since a suburb has no page test', async () => {
     const business = seeded.first;
@@ -206,10 +266,10 @@ describe('the founder’s preview link', () => {
     const draft = 'f2b7a5c0-5d3a-4c46-9a33-0d5a3b1a9e11';
     const { token, expiresAt } = signPagePreview(SECRET, seeded.first.businessId, draft, NOW);
     expect(expiresAt.getTime() - NOW.getTime()).toBe(48 * HOUR);
-    expect(verifyPagePreview(SECRET, seeded.first.businessId, token, NOW)).toBe(draft);
-    expect(verifyPagePreview(SECRET, seeded.first.businessId, token, new Date(expiresAt.getTime() - 1))).toBe(
-      draft,
-    );
+    expect(verifyPagePreview(SECRET, seeded.first.businessId, token, NOW)).toEqual({ draftId: draft, edit: null });
+    expect(
+      verifyPagePreview(SECRET, seeded.first.businessId, token, new Date(expiresAt.getTime() - 1))?.draftId,
+    ).toBe(draft);
     // Expired, another business's, another key, another draft, a changed signature.
     expect(verifyPagePreview(SECRET, seeded.first.businessId, token, expiresAt)).toBeNull();
     expect(verifyPagePreview(SECRET, seeded.second.businessId, token, NOW)).toBeNull();
@@ -225,6 +285,21 @@ describe('the founder’s preview link', () => {
     ).toBeNull();
     expect(verifyPagePreview(SECRET, seeded.first.businessId, `${token}x`, NOW)).toBeNull();
     expect(verifyPagePreview(SECRET, seeded.first.businessId, 'nonsense', NOW)).toBeNull();
+  });
+
+  it('carries the founder’s unsaved edit under the signature, so an altered edit fails', () => {
+    const draft = 'f2b7a5c0-5d3a-4c46-9a33-0d5a3b1a9e11';
+    const fields = (longPageDraft('Gedling') as Extract<GrowthDraftInput, { kind: 'page' }>).fields;
+    const { token } = signPagePreview(SECRET, seeded.first.businessId, draft, NOW, fields);
+    const read = verifyPagePreview(SECRET, seeded.first.businessId, token, NOW);
+    expect(read?.draftId).toBe(draft);
+    expect(read?.edit).toEqual(fields);
+    const other = signPagePreview(SECRET, seeded.first.businessId, draft, NOW, { ...fields, title: 'Other words' });
+    // The other link's edit under this link's signature.
+    const [p1, p2, sig] = token.split('.');
+    const editPart = other.token.split('.')[3];
+    expect(verifyPagePreview(SECRET, seeded.first.businessId, [p1, p2, sig, editPart].join('.'), NOW)).toBeNull();
+    expect(verifyPagePreview(SECRET, seeded.first.businessId, `${token}.AAAA`, NOW)).toBeNull();
   });
 
   it('reads a waiting page draft of its own business and nothing else', async () => {
@@ -243,6 +318,21 @@ describe('the founder’s preview link', () => {
     expect(await read(business, id)).toMatchObject({ path: '/nottingham/plumbing/gedling' });
     expect(await read(seeded.second, id)).toBeNull();
     expect(await read(business, 'not-an-id')).toBeNull();
+
+    // The preview shows the founder's current edit, not the stored words, once it meets the same checks.
+    const preview = (b: SeededBusinesses['first'], edit?: GrowthDraftInput) =>
+      withBusiness(t.db, b, (scope) => pageDraftForPreview(scope, id, NOW, edit));
+    expect((await preview(business))?.title).toBe('Plumbing repairs in Gedling');
+    expect((await preview(business, longPageDraft('Gedling', { title: 'Edited, not yet saved' })))?.title).toBe(
+      'Edited, not yet saved',
+    );
+    expect(await preview(seeded.second, longPageDraft('Gedling'))).toBeNull();
+    await expect(preview(business, longPageDraft('Gedling', { city: 'Leicester' }))).rejects.toBeInstanceOf(
+      GrowthDraftRefusedError,
+    );
+    await expect(
+      preview(business, longPageDraft('Gedling', { sections: [{ heading: 'Short', body: 'Brief.' }] })),
+    ).rejects.toBeInstanceOf(GrowthDraftRefusedError);
   });
 });
 

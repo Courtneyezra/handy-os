@@ -44,6 +44,8 @@ function refusalWords(error: unknown): string {
   if (code === 'gift_changed')
     return 'The gift terms changed since you read them. They are shown again above: read them, then approve.';
   if (code === 'preview_unavailable') return 'Previews are not set up on this server yet.';
+  if (code === 'page_test_running')
+    return 'A page test is running, so this version waits. Stop or lock the test on the who-books screen, then approve it.';
   return 'That did not work. Try again.';
 }
 
@@ -162,11 +164,14 @@ function Field({
 function Editor({
   draft,
   onSave,
+  onPreview,
   busy,
   cancel,
 }: {
   draft: GrowthDraftView;
   onSave: (input: GrowthDraftInput) => void;
+  /** Preview the words as typed now, before Save and approve publishes them. */
+  onPreview: (input: GrowthDraftInput) => void;
   busy: boolean;
   cancel: ReactNode;
 }) {
@@ -211,16 +216,17 @@ function Editor({
     );
   }
   const f = fields as PageDraftFields;
+  const typed = (): GrowthDraftInput => ({
+    kind: 'page',
+    fields: { ...f, benefits: benefitsText.split('\n').filter((line) => line.trim() !== '') },
+  });
   return (
     <form
       className="hs-stack"
       aria-label="Change the page"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({
-          kind: 'page',
-          fields: { ...f, benefits: benefitsText.split('\n').filter((line) => line.trim() !== '') },
-        });
+        onSave(typed());
       }}
     >
       <Field label="Title" value={f.title} onChange={(title) => set({ title })} />
@@ -264,6 +270,9 @@ function Editor({
           />
         </div>
       ))}
+      <Button variant="ghost" block={false} onClick={() => onPreview(typed())}>
+        Preview these words
+      </Button>
       <Button type="submit" busy={busy}>
         Save and approve
       </Button>
@@ -313,17 +322,19 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
             Approving puts this page on the website within a minute. Unpublish takes it down again.
           </p>
           <div className="fp-actions">
-            <Button
-              variant="ghost"
-              block={false}
-              busy={preview.isPending}
-              onClick={() => {
-                setRefused(null);
-                preview.mutate({}, { onError: failed });
-              }}
-            >
-              Preview on the website
-            </Button>
+            {mode !== 'change' && (
+              <Button
+                variant="ghost"
+                block={false}
+                busy={preview.isPending}
+                onClick={() => {
+                  setRefused(null);
+                  preview.mutate({}, { onError: failed });
+                }}
+              >
+                Preview on the website
+              </Button>
+            )}
             {preview.data && (
               <span>
                 <a href={preview.data.url} target="_blank" rel="noreferrer">
@@ -345,6 +356,10 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
           draft={draft}
           busy={change.isPending}
           cancel={back}
+          onPreview={(input) => {
+            setRefused(null);
+            preview.mutate({ draft: input }, { onError: failed });
+          }}
           onSave={(input) => {
             setRefused(null);
             change.mutate(
@@ -466,6 +481,16 @@ function LivePage({ page }: { page: PageRecordView }) {
 export function LivePages() {
   const pages = useRoute('pageRecords');
   const live = pages.data?.live ?? [];
+  if (pages.isError)
+    return (
+      <section aria-label="Live pages" className="fp-sec">
+        <h2>Live pages</h2>
+        <p role="alert">The live pages could not be loaded, so nothing can be taken down from here yet.</p>
+        <Button variant="ghost" block={false} onClick={() => void pages.refetch()}>
+          Try again
+        </Button>
+      </section>
+    );
   if (live.length === 0) return null;
   return (
     <section aria-label="Live pages" className="fp-sec">

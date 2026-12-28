@@ -11,7 +11,7 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   PAGE_PREVIEW_TTL_HOURS,
-  publicPageRecordsPath,
+  pageRecordsFeedPath,
   systemActor,
   type ApiRouteKey,
   type PagePreviewLink,
@@ -99,6 +99,7 @@ const ask = (
   params: Record<string, string> = {},
   business = seeded.first,
   preview = true,
+  body: unknown = {},
 ) => {
   const route = API_ROUTES[key];
   const path = route.path.replace(/:([a-zA-Z]+)/g, (_, name: string) => params[name]!);
@@ -110,12 +111,12 @@ const ask = (
       [BUSINESS_HEADER]: business.businessId,
       ...(post ? { 'content-type': 'application/json' } : {}),
     },
-    ...(post ? { body: '{}' } : {}),
+    ...(post ? { body: JSON.stringify(body) } : {}),
   });
 };
 
 const publicRead = (businessId: string, at = NOW, path = '') =>
-  app(true, at).request(`${ORIGIN}${publicPageRecordsPath(businessId)}${path}`);
+  app(true, at).request(`${ORIGIN}${pageRecordsFeedPath(businessId)}${path}`);
 
 describe('a founder’s preview link', () => {
   it('is signed for the owner, shows the draft until it expires, and is refused to others', async () => {
@@ -140,6 +141,26 @@ describe('a founder’s preview link', () => {
     expect((await publicRead(seeded.first.businessId, NOW, `${path}x`)).status).toBe(404);
   });
 
+  it('shows the founder’s unsaved edit, refuses an edit that fails the checks, and signs nothing for the other business', async () => {
+    const edited = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
+      draft: longPageDraft('Beeston', { title: 'Edited but not saved in {place}' }),
+    });
+    expect(edited.status).toBe(200);
+    const token = ((await edited.json()) as PagePreviewLink).url.split('/_preview/')[1]!;
+    const shown = (await (await publicRead(seeded.first.businessId, NOW, `/preview/${token}`)).json()) as {
+      fields: { title: string };
+    };
+    expect(shown.fields.title).toBe('Edited but not saved in {place}');
+    const refused = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
+      draft: longPageDraft('Beeston', { city: 'Leicester' }),
+    });
+    expect(refused.status).toBe(422);
+    const other = await ask('growthDraftPreview', 'otherOwner', { id: draftId }, seeded.second, true, {
+      draft: longPageDraft('Beeston'),
+    });
+    expect(other.status).toBe(404);
+  });
+
   it('is refused with a clear answer when the service has no key to sign with', async () => {
     const res = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, false);
     expect(res.status).toBe(503);
@@ -148,13 +169,13 @@ describe('a founder’s preview link', () => {
 });
 
 describe('published pages', () => {
-  it('are read by the website with no sign-in, kept for a minute, and only for their own business', async () => {
+  it('are read by the website with no sign-in, never kept by a cache, and only for their own business', async () => {
     await withBusiness(t.db, seeded.first, (scope) =>
       approveGrowthDraft(scope, draftId, partyActor(seeded.first.parties.owner), NOW),
     );
     const res = await publicRead(seeded.first.businessId);
     expect(res.status).toBe(200);
-    expect(res.headers.get('cache-control')).toBe('public, max-age=60');
+    expect(res.headers.get('cache-control')).toBe('no-store');
     const view = (await res.json()) as PublicPageRecordsView;
     expect(view.published.map((r) => r.path)).toEqual(['/nottingham/plumbing/beeston']);
     const other = (await (await publicRead(seeded.second.businessId)).json()) as PublicPageRecordsView;

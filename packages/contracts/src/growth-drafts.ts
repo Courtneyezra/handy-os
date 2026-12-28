@@ -16,6 +16,7 @@
 import { z } from 'zod';
 import type { ApiRoute } from './api';
 import { OfferGift, offerPounds } from './offers';
+import { pageTargetProblem } from './page-path';
 import { HANDYMAN_SKILLS } from './vocabulary';
 
 export const GROWTH_DRAFT_KINDS = ['page', 'offer'] as const;
@@ -142,6 +143,8 @@ export const SEO_THIN_CONTENT = {
   minVisibleWords: 250,
   minFaqItems: 3,
   minInternalLinks: 4,
+  /** Different words in a page's own text: a repeated word is not depth. */
+  minDistinctOwnWords: 100,
 } as const;
 
 export const GROWTH_CHECKS = [
@@ -164,25 +167,34 @@ export interface GrowthProblem {
   message: string;
 }
 
-/** Every word the page says on its own, a token counting as one word. */
-export function pageOwnWordCount(fields: PageDraftFields): number {
-  const texts = [
+const ownWords = (fields: PageDraftFields): string[] =>
+  [
     fields.intro,
     ...fields.benefits,
     ...fields.sections.flatMap((s) => [s.heading, s.body]),
     ...fields.faq.flatMap((f) => [f.q, f.a]),
-  ];
-  return texts.join(' ').split(/\s+/).filter(Boolean).length;
-}
+  ]
+    .join(' ')
+    .split(/\s+/)
+    .filter((token) => /[\p{L}\p{N}]/u.test(token));
+
+/** Every word the page says on its own: a token with a letter or a digit counts as one word. */
+export const pageOwnWordCount = (fields: PageDraftFields): number => ownWords(fields).length;
 
 /** The thin-content guard on a record's own words: the shared layout does not count toward its depth. */
-function pageThinProblems(fields: PageDraftFields): GrowthProblem[] {
+export function pageThinProblems(fields: PageDraftFields): GrowthProblem[] {
   const problems: GrowthProblem[] = [];
   const words = pageOwnWordCount(fields);
   if (words < SEO_THIN_CONTENT.minVisibleWords)
     problems.push({
       check: 'thin_content',
       message: `the page says ${words} words of its own; a page needs ${SEO_THIN_CONTENT.minVisibleWords} to be indexed`,
+    });
+  const distinct = new Set(ownWords(fields).map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''))).size;
+  if (distinct < SEO_THIN_CONTENT.minDistinctOwnWords)
+    problems.push({
+      check: 'thin_content',
+      message: `the page uses ${distinct} different words; it needs ${SEO_THIN_CONTENT.minDistinctOwnWords}`,
     });
   if (fields.faq.length < SEO_THIN_CONTENT.minFaqItems)
     problems.push({
@@ -500,6 +512,8 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
     problems.push({ check: 'trade_not_covered', message: `${f.trade} is not a trade the business covers` });
   if (/[,&/+]|\band\b/i.test(f.trade))
     problems.push({ check: 'multi_trade', message: 'a page is for one trade' });
+  const unreachable = pageTargetProblem(f);
+  if (unreachable) problems.push({ check: 'shape', message: unreachable });
   const area = coverage.areas.find((a) => norm(a.name) === norm(f.city));
   if (!area)
     problems.push({ check: 'place_not_covered', message: `${f.city} is not an area the business covers` });

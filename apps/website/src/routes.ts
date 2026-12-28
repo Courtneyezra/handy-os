@@ -8,7 +8,7 @@
 import {
   PAGE_PREVIEW_URL_PREFIX,
   PUBLIC_OFFER_PATH,
-  publicPageRecordsPath,
+  pageRecordsFeedPath,
   publicWebsiteTestsPath,
   type WebsitePageTest,
 } from '@handy-os/contracts';
@@ -115,7 +115,7 @@ export function siteRoutes(
     ...(offerClose ? { offerClose } : {}),
     records: {
       renderer: RECORD_RENDERER,
-      read: publicPageRecordsPath(site().businessId),
+      read: pageRecordsFeedPath(site().businessId),
       previewPrefix: PAGE_PREVIEW_URL_PREFIX,
     },
   };

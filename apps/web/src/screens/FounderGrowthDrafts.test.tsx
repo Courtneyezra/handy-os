@@ -6,7 +6,7 @@
  */
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   API_ROUTES,
   offerGiftRevision,
@@ -360,6 +360,72 @@ describe('previewing a page and taking a live page down', () => {
     expect(await within(panel).findByRole('link', { name: 'Open the preview' })).toHaveAttribute(
       'href',
       'https://site.example.invalid/_preview/abc',
+    );
+  });
+
+  it('previews the words as typed, before they are saved', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        ...answer(
+          'growthDraftPreview',
+          { url: 'https://site.example.invalid/_preview/edited', expiresAt: '2026-12-10T10:00:00.000Z' },
+          { id: DRAFT_ID },
+        ),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Change' }));
+    // The page's own preview button is replaced by the editor's, which sends what is typed.
+    expect(within(panel).queryByRole('button', { name: 'Preview on the website' })).toBeNull();
+    const answerBox = within(panel).getByLabelText('Answer 2');
+    await userEvent.clear(answerBox);
+    await userEvent.type(answerBox, 'Typed but not saved.');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview these words' }));
+    expect(await within(panel).findByRole('link', { name: 'Open the preview' })).toHaveAttribute(
+      'href',
+      'https://site.example.invalid/_preview/edited',
+    );
+    const sent = calls.find((c) => c.path.endsWith('/preview'))?.body as {
+      draft: { fields: { faq: { a: string }[] } };
+    };
+    expect(sent.draft.fields.faq[1]!.a).toBe('Typed but not saved.');
+    expect(calls.some((c) => c.path.endsWith('/change'))).toBe(false);
+  });
+
+  it('says why an approval waits while a page test runs', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        [`POST ${API_ROUTES.growthDraftApprove.path.replace(':id', DRAFT_ID)}`]: refusal(
+          409,
+          'page_test_running',
+        ),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(/page test is running/);
+  });
+
+  it('says so, with a way to try again, when the live pages cannot be loaded', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        [API_ROUTES.pageRecords.path]: refusal(500, 'failed'),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Live pages' });
+    expect(within(panel).getByRole('alert')).toHaveTextContent(/could not be loaded/);
+    const before = calls.filter((c) => c.path === API_ROUTES.pageRecords.path).length;
+    await userEvent.click(within(panel).getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.path === API_ROUTES.pageRecords.path).length).toBeGreaterThan(before),
     );
   });
 

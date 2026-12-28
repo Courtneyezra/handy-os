@@ -102,21 +102,32 @@ An approved page draft from the Handy agent is a page record (`page_records`, in
 a code-built service page for a trade in a city or in one suburb, in the founder's own words. New kinds of
 page stay code. The build writes the renderer (`src/seo/record-render.ts`) as a server bundle,
 `_server/records.mjs`, beside the pages; the web service never serves it. The service reads the
-published records from the API's public read (`/public/v1/website-pages/<business>`) about once a minute,
-keeps the last copy that came back when the API does not answer, and draws a record at its address in the
-same layout, with facts from `facts.ts` through tokens, quote links, attribution tags and PostHog on the
-live site only. A record on a code page's path replaces it while it is published; Unpublish (the
-founder's screen) brings the code page back within a minute. The sitemap and `llms.txt` list the published
-records once. A trade in a suburb with its own words is indexable, while code-built suburb pages stay
-noindex. A page whose own words are thin (fewer than the minimum words or FAQ items) is refused when
-drafted and when approved, and is never drawn. A city the website does not list is not drawn either.
+published records from the API's private read (`/internal/v1/website-pages/<business>`, which the app's address
+and the website's never forward, so a held revision's words reach no one but the service) about once a
+minute, keeps the last copy that came back when the API does not answer, and draws a record at its address
+through the same assembly as a code page (`renderServiceCity` and `renderJobSuburb`, with the record's words
+in the code page's layout, facts from `facts.ts` through tokens, quote links, attribution tags and PostHog on the
+live site only). The prices come from the code page of that trade; a trade with no code page links only to pages
+that are built. A record on a code page's path replaces it while it is published. Unpublish and
+approve, sent through the web service, reset its list and its crawler files at once, and a page a record can
+replace is sent with `max-age=0, must-revalidate`, so a cache in front shows Unpublish within a request;
+another replica of the service learns within the minute. Unpublish also forgets the last good copy, so an
+API that then does not answer cannot bring the page back. The sitemap, `llms.txt` and `llms-full.txt` list
+the published records over the built ones, once. A trade in a suburb with its own words is indexable (unless
+the deployment is set not to be indexed), while code-built suburb pages stay noindex. A page whose own words are thin
+(fewer than the minimum words or different words, or FAQ items, counting only tokens with a letter or digit) is
+refused when drafted and when approved, and is never drawn. A city the website does not list
+(`PAGE_CITY_SLUGS` in `@handy-os/contracts`, which a test keeps equal to `SEO_CITIES`) or a trade or place that
+cannot be written as an address is refused at save, change, approve and preview alike.
 
 A founder's preview of a draft is a signed link (`/_preview/<token>`) that expires after 48 hours,
-is noindex and is never cached.
+is noindex, is never cached, carries no PostHog or attribution script and sends no referrer. When
+the founder previews words they have not saved, the link carries them under its signature.
 
 A revision approved beside a live trade-in-a-city page is held as version B of the `service` page test
-and shown only to visitors a running test places in `price-first`, which only the who-books screen starts.
-A suburb has no page test, so its new approval replaces the live record.
+and shown only to visitors a running test places in `price-first`, which only the who-books screen starts: while
+the service test is running or locked, approving such a revision is refused (`page_test_running`) so a version B
+that is being measured is never swapped. A suburb has no page test, so its new approval replaces the live record.
 
 ## Reviews
 
