@@ -7,7 +7,12 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { API_ROUTES, offerGiftRevision, type GrowthDraftsView } from '@handy-os/contracts';
+import {
+  API_ROUTES,
+  offerGiftRevision,
+  type GrowthDraftsView,
+  type PageRecordsView,
+} from '@handy-os/contracts';
 import { emptyFounderView, job, meAs, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 import { jobHref } from './HandymanWork';
@@ -325,7 +330,7 @@ describe('the jobs behind a number and the count', () => {
 
 describe('previewing a page and taking a live page down', () => {
   const PAGE_ID = '7c0e5b52-3a3e-4d55-8f5d-6b0d2f9a1c33';
-  const livePages = {
+  const livePages: PageRecordsView = {
     live: [
       {
         id: PAGE_ID,
