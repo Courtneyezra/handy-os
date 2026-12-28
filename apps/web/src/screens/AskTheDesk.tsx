@@ -47,9 +47,12 @@ export function AskTheDesk() {
   const confirm = (proposal: AskProposal) => {
     void commit
       .mutateAsync(proposal)
-      .then(() => {
+      .then((result) => {
         setAnswer(null);
-        setDone('Done.');
+        // A take-over or hand-back the chat was already in is not a change: say so rather than "Done".
+        const unchanged =
+          !!result && typeof result === 'object' && 'changed' in result && result.changed === false;
+        setDone(unchanged ? 'Nothing changed: it was already like that.' : 'Done.');
       })
       .catch(() => {
         setAnswer(null);

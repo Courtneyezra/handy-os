@@ -23,6 +23,7 @@ import {
   holdingExceptions,
   openEnquiryJob,
   projectEnquiry,
+  raiseEscalation,
   raiseException,
   raiseUnassigned,
   recordAgentDecision,
@@ -486,9 +487,51 @@ describe('Ask the desk', () => {
     });
   });
 
+  it('offers no hand-back for a chat with a card waiting, and queues nothing outside the app', async () => {
+    const queued = async () =>
+      (
+        await t.admin<{ n: number }>(`select count(*)::int as n from queue.jobs where business_id = $1`, [
+          seeded.first.businessId,
+        ])
+      )[0]!.n;
+    const name = await customerName();
+    // An ordinary hand-back is proposed, and its press queues no invoice or message.
+    const takeRoute = API_ROUTES.deskTakeThread.path.replace(':conversationId', seeded.first.conversationId);
+    expect((await request('POST', takeRoute, 'ben', {})).status).toBe(200);
+    const ordinary = (await (await ask(`hand ${name} back`)).json()) as AskReply;
+    expect(ordinary.kind).toBe('proposal');
+    const before = await queued();
+    const route = API_ROUTES.deskReleaseThread.path.replace(':conversationId', seeded.first.conversationId);
+    expect((await request('POST', route, 'ben', {})).status).toBe(200);
+    expect(await queued()).toBe(before);
+
+    const card = await withBusiness(t.db, seeded.first, (scope) =>
+      raiseEscalation(scope, {
+        conversationId: seeded.first.conversationId,
+        subjectId: 'ask-test',
+        escalations: ['complaint'],
+        by,
+        at: NOW,
+      }),
+    );
+    const held = (await (await ask(`hand back ${name}`)).json()) as AskReply;
+    expect(held.kind).toBe('answer');
+    expect(held.proposal).toBeUndefined();
+    expect(held.text).toMatch(/from the chat itself/);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      resolveException(scope, { key: card.key, resolution: 'cleared', by, at: NOW }),
+    );
+  });
+
   it('says so when no customer matches and offers nothing', async () => {
     const answer = (await (await ask('take over Zebediah Nobody')).json()) as AskReply;
     expect(answer).toMatchObject({ kind: 'answer', rows: [] });
+    expect(answer.proposal).toBeUndefined();
+  });
+
+  it('answers a question that names a take-over without proposing one', async () => {
+    const answer = (await (await ask(`can you take over ${await customerName()}?`)).json()) as AskReply;
+    expect(answer.kind).toBe('answer');
     expect(answer.proposal).toBeUndefined();
   });
 

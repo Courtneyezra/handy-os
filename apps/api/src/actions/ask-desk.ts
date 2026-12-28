@@ -21,6 +21,7 @@ import {
   type ExceptionsView,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type Database } from '@handy-os/db';
+import { listOpenExceptions } from '@handy-os/desk';
 import { can, type Principal } from '@handy-os/identity';
 import { and, desc, eq, gte, ilike, sql } from 'drizzle-orm';
 import { exceptionsQueue } from '../views/desk';
@@ -40,7 +41,7 @@ const TWO_VERBS = /\b(and|then)\b.*\b(take over|hand back|release|note)\b/i;
 const NOTE = /^note (?:on|for) ([^:]+):\s*(.+)$/is;
 const TAKE = /^(?:please )?take (?:over )?(?:the )?(.+?)(?: chat| thread| conversation)?$/i;
 const RELEASE =
-  /^(?:please )?(?:hand back|give back|release)(?: to the desk)? (?:the )?(.+?)(?: chat| thread| conversation)?$/i;
+  /^(?:please )?(?:(?:hand back|give back|release)(?: to the desk)? (?:the )?(.+?)|hand (.+?) back)(?: chat| thread| conversation)?$/i;
 const WAITING = /\b(waiting|waits|need(?:s)? me|my pile|the pile)\b/i;
 const WATCH = /\b(tidy|watch)\b/i;
 const FIND = /^find (.+?)\??$/i;
@@ -82,15 +83,18 @@ export async function askTheDesk(
 
   const take = TAKE.exec(instruction.trim());
   const release = RELEASE.exec(instruction.trim());
-  const verb = note
-    ? 'note_customer'
-    : release
-      ? 'release_thread'
-      : take && !QUESTION.test(text)
-        ? 'take_thread'
-        : null;
+  // A question is answered, never acted on, whichever verb it holds.
+  const asking = QUESTION.test(text);
+  const verb =
+    note && !asking
+      ? 'note_customer'
+      : release && !asking
+        ? 'release_thread'
+        : take && !asking
+          ? 'take_thread'
+          : null;
   if (verb) {
-    const name = (note ? note[1] : release ? release[1] : take![1])!.trim();
+    const name = (note ? note[1] : release ? (release[1] ?? release[2]) : take![1])!.trim();
     const candidates = await customersNamed(db, principal, name);
     if (!candidates.length)
       return { kind: 'answer', rows: [], text: `I could not find a customer called ${name}.` };
@@ -123,6 +127,15 @@ export async function askTheDesk(
         kind: 'answer',
         rows,
         text: `${who!.name} has no chat to ${verb === 'take_thread' ? 'take over' : 'hand back'}.`,
+      };
+    // Handing a chat back clears its open escalation cards, and clearing the last one on a job queues
+    // that job's invoice. That is an effect outside this bar's boundary, so Ben hands such a chat back
+    // from its own thread, where he sees the card first.
+    if (verb === 'release_thread' && (await hasOpenEscalation(db, principal, who!.conversationId)))
+      return {
+        kind: 'answer',
+        rows,
+        text: `${who!.name}'s chat has a card waiting on you. Hand it back from the chat itself.`,
       };
     return {
       kind: 'proposal',
@@ -170,6 +183,11 @@ export async function askTheDesk(
     rows: [],
     text: 'Ask what is waiting, find a customer, take over a chat, hand it back, or add a note.',
   };
+}
+
+async function hasOpenEscalation(db: Database, principal: Principal, conversationId: string) {
+  const open = await withBusiness(db, principal, (scope) => listOpenExceptions(scope));
+  return open.some((card) => card.kind === 'escalation' && card.conversationId === conversationId);
 }
 
 async function customersNamed(db: Database, principal: Principal, name: string) {
