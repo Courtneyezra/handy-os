@@ -432,6 +432,17 @@ describe('whether the check is still awaiting her answer', () => {
     expect(await awaiting(new Date(at.getTime() + HOUR))).toBe(false);
   });
 
+  it('still holds when the only thing after the check is an outbound that failed and never reached her', async () => {
+    const at = await checkAt();
+    await outbound(
+      'Your quote is attached',
+      systemActor('desk'),
+      new Date(at.getTime() + 0.2 * HOUR),
+      'failed',
+    );
+    expect(await awaiting(new Date(at.getTime() + HOUR))).toBe(true);
+  });
+
   it('does not hold once a desk reply went after the check', async () => {
     const at = await checkAt();
     await outbound('Your quote is attached', systemActor('desk'), new Date(at.getTime() + 0.2 * HOUR));

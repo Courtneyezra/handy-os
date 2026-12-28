@@ -395,8 +395,8 @@ export async function awaitingCheckAnswer(
     .orderBy(desc(turns.occurredAt))
     .limit(1);
   if (!check) return false;
-  // The check must still be the last thing said in her conversation, so a "thanks" that follows a
-  // newer message about other work is that work's.
+  // The check must still be the last thing she saw or said: a message of hers or a sent reply after it
+  // supersedes it, a failed outbound she never received does not.
   const [since] = await scope.tx
     .select({ id: turns.id })
     .from(turns)
@@ -406,6 +406,7 @@ export async function awaitingCheckAnswer(
         eq(turns.conversationId, conversationId),
         gt(turns.occurredAt, check.at),
         lt(turns.occurredAt, before),
+        or(eq(turns.direction, 'inbound'), inArray(turns.status, ['sent', 'delivered'])),
       ),
     )
     .limit(1);

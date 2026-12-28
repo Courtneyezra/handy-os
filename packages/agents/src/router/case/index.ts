@@ -228,6 +228,9 @@ const RE_CLAIM_ASKED =
 const RE_ASKS_TO_KNOW =
   /\bhow (?:do|can|would|should|to)\b|\b(?:whether|like to know|want to know|wondering)\b/i;
 
+/** A request that Handy act, which stays one when it is put as a question ("could you open a claim?"). */
+const RE_ASKS_US_TO_ACT = /^(?:could|can|would|will)\s+(?:you|someone|somebody)\b/i;
+
 /**
  * A claim on finished work: a claim asked to be opened, or a fault reported as having happened. A
  * clause that asks for information (what the guarantee covers, how a claim is made, whether
@@ -239,6 +242,7 @@ function isClaimOnFinishedWork(text: string): boolean {
     const asked = sentence.trim().endsWith('?');
     return sentence.split(/[,;]|\b(?:but|and)\b/i).some((clause) => {
       const words = clause.trim();
+      if (RE_ASKS_US_TO_ACT.test(words) && RE_CLAIM_ASKED.test(words)) return true;
       const information =
         RE_QUESTION_START.test(words) || RE_ASKS_TO_KNOW.test(words) || (asked && RE_COVER_WORDS.test(words));
       return !information && (RE_CLAIM_ASKED.test(words) || RE_FINISHED_WORK_FAULT.test(words));
@@ -528,7 +532,8 @@ async function readRoute(
     !trustDoubtMatch(input.text) &&
     input.openCases.length <= 1;
   // Her short thanks to the check we sent on a finished job answers that check, read in code whatever
-  // the model's confidence; with any open case, or any other message, it is read as before.
+  // the model's confidence, beside any open case; the intake marks a check awaiting only while it is the
+  // last thing said to her, so a thanks that follows newer talk of other work is that work's.
   const checkAnswered =
     customer &&
     input.channel === 'whatsapp' &&

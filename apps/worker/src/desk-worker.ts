@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, lt, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, notInArray, or } from 'drizzle-orm';
 /**
  * The desk as the worker runs it: the turn loop of @handy-os/agents with the real gate behind it.
  *
@@ -353,6 +353,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
               gt(schema.turns.occurredAt, check.at),
               lt(schema.turns.occurredAt, new Date(turn.at)),
               notInArray(schema.turns.id, burst),
+              or(eq(schema.turns.direction, 'inbound'), inArray(schema.turns.status, ['sent', 'delivered'])),
             ),
           )
           .limit(1);
