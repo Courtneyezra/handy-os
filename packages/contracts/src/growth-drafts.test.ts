@@ -4,16 +4,19 @@
  * cover; a figure enters only as a token the code fills.
  */
 import { describe, expect, it } from 'vitest';
-import { checkGrowthDraft, GROWTH_TRADES, type GrowthCoverage, type GrowthDraftInput } from './growth-drafts';
+import {
+  checkGrowthDraft,
+  GROWTH_TRADES,
+  GrowthFigure,
+  type GrowthCoverage,
+  type GrowthDraftInput,
+} from './growth-drafts';
 import { DEFAULT_SERVICE_AREAS } from './settings';
 import { roleGrants } from './roles';
 
 const coverage: GrowthCoverage = {
-  trades: GROWTH_TRADES,
-  areaOf: (place) =>
-    DEFAULT_SERVICE_AREAS.find(
-      (a) => a.name === place || a.places.some((p) => p.toLowerCase() === place.toLowerCase()),
-    )?.name ?? null,
+  areas: DEFAULT_SERVICE_AREAS,
+  coversTrade: (trade) => GROWTH_TRADES.includes(trade),
 };
 
 const page = (patch: Record<string, unknown> = {}): GrowthDraftInput => ({
@@ -67,6 +70,10 @@ describe('the growth content checks', () => {
     ['the word AI', { intro: 'Our AI plans your shelves.' }, 'ai_word'],
     ['the word chatbot', { intro: 'Ask our chatbot about shelves.' }, 'ai_word'],
     ['GPT', { intro: 'Written with ChatGPT for Beeston.' }, 'ai_word'],
+    ['a spelled-out guarantee length', { intro: 'A ten-year guarantee on shelves.' }, 'typed_figure'],
+    ['a spelled-out period', { intro: 'Done within twenty four hours.' }, 'typed_figure'],
+    ['complete bathroom refits', { intro: 'Complete bathroom refits in Beeston.' }, 'multi_trade'],
+    ['a kitchen refit', { intro: 'We refit your kitchen.' }, 'multi_trade'],
     ['gas work', { intro: 'We also service your gas boiler.' }, 'gas_work'],
     ['a multi-trade project', { intro: 'A full renovation, project managed across trades.' }, 'multi_trade'],
     ['a token the code does not fill', { intro: 'Shelves from {price} in Beeston.' }, 'unknown_token'],
@@ -76,6 +83,12 @@ describe('the growth content checks', () => {
       'place_not_covered',
     ],
     ['a suburb outside its city', { suburb: 'Mickleover' }, 'place_not_covered'],
+    [
+      'a whole query as the city',
+      { city: 'Nottingham and Leeds', suburb: null, pageKind: 'trade_city' },
+      'place_not_covered',
+    ],
+    ['words after the suburb', { suburb: 'Beeston AI' }, 'place_not_covered'],
     ['a trade the business does not cover', { trade: 'gas_engineer' }, 'trade_not_covered'],
     ['two trades in one page', { trade: 'shelving and painting' }, 'multi_trade'],
   ])('refuse %s', (_name, patch, check) => {
@@ -86,6 +99,35 @@ describe('the growth content checks', () => {
     expect(checks(offer({ pageWords: 'Book over £150 and get a job on us.' }))).toContain('typed_figure');
     expect(checks(offer({ name: 'AI spring offer' }))).toContain('ai_word');
     expect(checks(offer({ startDay: '2027-03-21', endDay: '2027-03-01' }))).toContain('dates');
+  });
+
+  it('pass ordinary single-trade repairs that name a kitchen or a bathroom', () => {
+    expect(checks(page({ intro: 'We fix a dripping kitchen tap and a loose bathroom shelf.' }))).toEqual([]);
+  });
+
+  it('refuse an offer with a day that does not exist', () => {
+    expect(checks(offer({ startDay: '2027-02-30', endDay: '2027-03-01' }))).toEqual(['shape']);
+  });
+
+  it('refuse a trade no cleared handyman holds, though the trade is on the list', () => {
+    const none: GrowthCoverage = { ...coverage, coversTrade: () => false };
+    expect(checkGrowthDraft(page(), none).map((p) => p.check)).toEqual(['trade_not_covered']);
+  });
+
+  it('hold a figure to the jobs it counts', () => {
+    const job = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
+    const figure = { source: 'paid_jobs_by_page', label: 'Paid jobs', value: 1, jobIds: [job] };
+    expect(GrowthFigure.safeParse(figure).success).toBe(true);
+    expect(GrowthFigure.safeParse({ ...figure, value: 4 }).success).toBe(false);
+    expect(GrowthFigure.safeParse({ ...figure, jobIds: [] }).success).toBe(false);
+    expect(GrowthFigure.safeParse({ ...figure, value: 2, jobIds: [job, job] }).success).toBe(false);
+    expect(
+      GrowthFigure.safeParse({ source: 'search_console', label: 'Searches', value: 40, jobIds: [] }).success,
+    ).toBe(true);
+    expect(
+      GrowthFigure.safeParse({ source: 'search_console', label: 'Searches', value: 1, jobIds: [job] })
+        .success,
+    ).toBe(false);
   });
 
   it('refuse a draft whose fields are not the closed shape of its kind', () => {

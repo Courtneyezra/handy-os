@@ -1038,3 +1038,74 @@ describe("the customer's words on the job's own records", () => {
     ).toEqual([]);
   });
 });
+
+describe('the founder’s reason on a growth draft whose figures name an erased customer’s job', () => {
+  it('is emptied with the customer’s other words, and a draft that names no job of theirs keeps its reason', async () => {
+    const files = new Files();
+    const mine = await seedCustomerHistory(t.db, seeded.first.businessId, { ...person(7), files });
+    const unrelated = await seedCustomerHistory(t.db, seeded.first.businessId, { ...person(8), files });
+    const by = partyActor(seeded.first.parties.owner);
+    const written = await withBusiness(t.db, seeded.first, async (scope) => {
+      const out: Record<string, string> = {};
+      for (const [name, jobId] of [
+        ['mine', mine.jobId],
+        ['unrelated', unrelated.jobId],
+      ] as const) {
+        const draftId = randomUUID();
+        const rationaleId = randomUUID();
+        await scope.tx.insert(schema.growthDrafts).values({
+          id: draftId,
+          businessId: seeded.first.businessId,
+          kind: 'offer',
+          fields: {},
+          reason: {
+            figures: [{ source: 'paid_jobs_by_offer', label: 'Paid jobs', value: 1, jobIds: [jobId] }],
+          },
+          state: 'rejected',
+          decidedBy: by,
+          decidedAt: at,
+          createdAt: at,
+          lapsesAt: new Date(at.getTime() + 14 * 86_400_000),
+        });
+        await appendEvent(scope, {
+          type: 'growth_draft.saved',
+          subjectId: draftId,
+          actor: by,
+          payload: { kind: 'offer' },
+          idempotencyKey: `erasure-growth-saved-${name}`,
+        });
+        await scope.tx.insert(schema.decisionRationales).values({
+          id: rationaleId,
+          businessId: seeded.first.businessId,
+          growthDraftId: draftId,
+          rationale: `Not for ${name}, Odalys Brankworth asked us not to.`,
+        });
+        await appendEvent(scope, {
+          type: 'agent.rationale_recorded',
+          subjectId: rationaleId,
+          actor: by,
+          payload: { growthDraftId: draftId },
+          idempotencyKey: `erasure-growth-rationale-${name}`,
+        });
+        out[name] = rationaleId;
+      }
+      return out;
+    });
+
+    const outcome = await eraseParty(
+      t.db,
+      { businessId: seeded.first.businessId },
+      { partyId: mine.partyId, verifiedBy: 'call_back', by, now },
+      { files },
+    );
+    expect(outcome).toMatchObject({ outcome: 'erased' });
+    const rows = await t.admin<{ id: string; rationale: string; redacted_at: Date | null }>(
+      'select id, rationale, redacted_at from decision_rationales where id = any($1)',
+      [[written.mine, written.unrelated]],
+    );
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+    expect(byId[written.mine!]).toMatchObject({ rationale: '', redacted_at: now });
+    expect(byId[written.unrelated!]?.redacted_at).toBeNull();
+    expect(byId[written.unrelated!]?.rationale).toContain('Not for unrelated');
+  });
+});

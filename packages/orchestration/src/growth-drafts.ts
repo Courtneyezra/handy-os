@@ -13,8 +13,8 @@ import { randomUUID } from 'node:crypto';
 import {
   checkGrowthDraft,
   DecisionRationale,
+  holdsTrade,
   GROWTH_DRAFT_LAPSE_DAYS,
-  GROWTH_TRADES,
   GrowthDraftInput,
   GrowthReason,
   MAX_WAITING_GROWTH_DRAFTS,
@@ -26,12 +26,12 @@ import {
   type GrowthProblem,
   type GrowthRefusal,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { coverageOf } from '@handy-os/domain';
-import { and, asc, eq, lte, sql } from 'drizzle-orm';
-import { readServiceAreas } from './business-policy';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { vettedHandymen } from '@handy-os/scheduling';
+import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
+import { readServiceAreas } from '@handy-os/desk';
 
-const { growthDrafts, decisionRationales } = schema;
+const { growthDrafts, decisionRationales, jobs } = schema;
 
 export class GrowthDraftRefusedError extends Error {
   constructor(
@@ -49,21 +49,36 @@ export class GrowthDraftRefusedError extends Error {
 
 const DAY_MS = 86_400_000;
 
-/** What the business covers now: its service area and the trades pages may be for. */
-export async function growthCoverage(scope: BusinessScope): Promise<GrowthCoverage> {
+/**
+ * What the business covers now: its service area as it set it, and the trades somebody cleared to
+ * take work today holds, the same read the welcome gift makes.
+ */
+export async function growthCoverage(scope: BusinessScope, now: Date): Promise<GrowthCoverage> {
   const areas = await readServiceAreas(scope);
-  return {
-    trades: GROWTH_TRADES,
-    areaOf: (place) => {
-      const found = coverageOf(areas, place);
-      return found.status === 'covered' ? found.area : null;
-    },
-  };
+  const held = (await vettedHandymen(scope, now)).map((handyman) => handyman.skills);
+  return { areas, coversTrade: (trade) => held.some((skills) => holdsTrade(skills, trade)) };
 }
 
 /** One lock per business so two saves cannot both take the last of the three places. */
 const lockGrowth = (scope: BusinessScope) =>
   scope.tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`growth_drafts:${scope.businessId}`}))`);
+
+const LAPSER = systemActor('clock');
+
+async function lapseOne(scope: BusinessScope, id: string, now: Date): Promise<void> {
+  await scope.tx
+    .update(growthDrafts)
+    .set({ state: 'lapsed', decidedAt: now, decidedBy: LAPSER })
+    .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)));
+  await appendEvent(scope, {
+    type: 'growth_draft.lapsed',
+    actor: LAPSER,
+    subjectId: id,
+    payload: {},
+    idempotencyKey: `growth_draft.lapsed:${id}`,
+    occurredAt: now,
+  });
+}
 
 /** Close every waiting draft whose fourteen days are up. Returns how many lapsed. */
 export async function lapseGrowthDrafts(scope: BusinessScope, now: Date): Promise<number> {
@@ -77,21 +92,27 @@ export async function lapseGrowthDrafts(scope: BusinessScope, now: Date): Promis
         lte(growthDrafts.lapsesAt, now),
       ),
     );
-  for (const { id } of due) {
-    await scope.tx
-      .update(growthDrafts)
-      .set({ state: 'lapsed', decidedAt: now, decidedBy: systemActor('clock') })
-      .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)));
-    await appendEvent(scope, {
-      type: 'growth_draft.lapsed',
-      actor: systemActor('clock'),
-      subjectId: id,
-      payload: {},
-      idempotencyKey: `growth_draft.lapsed:${id}`,
-      occurredAt: now,
-    });
-  }
+  for (const { id } of due) await lapseOne(scope, id, now);
   return due.length;
+}
+
+/**
+ * The queue's clock for one draft, run at its deadline with no other write needed: it lapses the
+ * draft if it is still waiting and due. A draft already answered, or not yet due, is left alone.
+ */
+export async function lapseGrowthDraft(
+  scope: BusinessScope,
+  id: string,
+  now: Date,
+): Promise<'lapsed' | 'unchanged'> {
+  const [row] = await scope.tx
+    .select({ state: growthDrafts.state, lapsesAt: growthDrafts.lapsesAt })
+    .from(growthDrafts)
+    .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)))
+    .for('update');
+  if (!row || row.state !== 'waiting' || row.lapsesAt > now) return 'unchanged';
+  await lapseOne(scope, id, now);
+  return 'lapsed';
 }
 
 export interface NewGrowthDraft {
@@ -109,12 +130,24 @@ export async function saveGrowthDraft(scope: BusinessScope, input: NewGrowthDraf
   await lockGrowth(scope);
   await lapseGrowthDrafts(scope, input.now);
   const reason = GrowthReason.parse(input.reason);
-  const problems = checkGrowthDraft(input.draft, await growthCoverage(scope));
+  const problems = checkGrowthDraft(input.draft, await growthCoverage(scope, input.now));
   if (problems.length) throw new GrowthDraftRefusedError('content', problems);
   const draft = GrowthDraftInput.parse(input.draft);
+  const backing = [...new Set(reason.figures.flatMap((figure) => figure.jobIds))];
+  if (backing.length) {
+    const found = await scope.tx
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, backing)));
+    if (found.length !== backing.length)
+      throw new GrowthDraftRefusedError('content', [
+        { check: 'shape', message: 'a figure names a job that is not this business’s' },
+      ]);
+  }
   if ((await countWaitingGrowthDrafts(scope, input.now)) >= MAX_WAITING_GROWTH_DRAFTS)
     throw new GrowthDraftRefusedError('too_many_waiting');
   const id = randomUUID();
+  const lapsesAt = new Date(input.now.getTime() + GROWTH_DRAFT_LAPSE_DAYS * DAY_MS);
   await appendEvent(scope, {
     type: 'growth_draft.saved',
     actor: input.by,
@@ -130,8 +163,18 @@ export async function saveGrowthDraft(scope: BusinessScope, input: NewGrowthDraf
     fields: draft.fields,
     reason,
     createdAt: input.now,
-    lapsesAt: new Date(input.now.getTime() + GROWTH_DRAFT_LAPSE_DAYS * DAY_MS),
+    lapsesAt,
   });
+  await enqueueJob(
+    scope,
+    {
+      type: 'growth.draft_lapse',
+      payload: { draftId: id },
+      dedupeKey: `growth.draft_lapse:${id}`,
+      runAt: lapsesAt,
+    },
+    input.now,
+  );
   return { id };
 }
 
@@ -185,6 +228,8 @@ async function decide(
   words: string,
   edit?: GrowthDraftInput,
 ): Promise<void> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+    throw new GrowthDraftRefusedError('not_found');
   await lockGrowth(scope);
   await lapseGrowthDrafts(scope, now);
   const [row] = await scope.tx
@@ -200,7 +245,7 @@ async function decide(
       throw new GrowthDraftRefusedError('content', [
         { check: 'shape', message: 'a draft keeps its kind when changed' },
       ]);
-    const problems = checkGrowthDraft(edit, await growthCoverage(scope));
+    const problems = checkGrowthDraft(edit, await growthCoverage(scope, now));
     if (problems.length) throw new GrowthDraftRefusedError('content', problems);
   }
   const decisionId = randomUUID();
@@ -216,7 +261,6 @@ async function decide(
     .update(growthDrafts)
     .set({
       state: verdict,
-      verdictReason: rationale,
       decidedBy: by,
       decidedAt: now,
       ...(edit ? { fields: edit.fields, originalFields: row.fields } : {}),

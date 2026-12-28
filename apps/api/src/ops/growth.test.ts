@@ -14,7 +14,7 @@ import {
   type GrowthDraftsView,
 } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
-import { saveGrowthDraft } from '@handy-os/desk';
+import { saveGrowthDraft } from '@handy-os/orchestration';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -161,7 +161,9 @@ describe('the founder’s growth drafts', () => {
   });
 
   it('approves for the owner, records an edit, and rejects with a reason', async () => {
-    expect((await ask('growthDraftApprove', 'owner', { id: draftIds[0]! })).status).toBe(200);
+    const approved = await ask('growthDraftApprove', 'owner', { id: draftIds[0]! });
+    expect(approved.status).toBe(200);
+    expect(await approved.json()).toEqual({ id: draftIds[0], state: 'approved' });
     const changed = await ask(
       'growthDraftChange',
       'owner',
@@ -171,13 +173,15 @@ describe('the founder’s growth drafts', () => {
       },
     );
     expect(changed.status).toBe(200);
+    expect(await changed.json()).toEqual({ id: draftIds[1], state: 'changed' });
     const rejected = await ask(
       'growthDraftReject',
       'owner',
       { id: draftIds[2]! },
       { reason: 'Wrong month for us.' },
     );
-    expect(((await rejected.json()) as GrowthDraftsView).waiting).toEqual([]);
+    expect(await rejected.json()).toEqual({ id: draftIds[2], state: 'rejected' });
+    expect(((await (await ask('growthDrafts', 'owner')).json()) as GrowthDraftsView).waiting).toEqual([]);
     const states = await t.admin<{ state: string }>(
       'select state from growth_drafts where business_id = $1 and id = any($2)',
       [seeded.first.businessId, draftIds],

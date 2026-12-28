@@ -33,7 +33,7 @@ export const GROWTH_FIGURE_TOKENS = ['insuredAmount', 'guarantee', 'minimum'] as
 export const GROWTH_NAME_TOKENS = ['service', 'place', 'city', 'brand'] as const;
 
 const id = z.uuid();
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const day = z.iso.date();
 const words = (max: number, min = 1) => z.string().trim().min(min).max(max);
 
 // ---------------------------------------------------------------- the draft's fields
@@ -92,16 +92,34 @@ export const GROWTH_FIGURE_SOURCES = [
 ] as const;
 export type GrowthFigureSource = (typeof GROWTH_FIGURE_SOURCES)[number];
 
+/** The sources whose figure counts searches or diary room, not jobs. */
+export const GROWTH_UNJOBBED_SOURCES: readonly GrowthFigureSource[] = ['search_console', 'diary_room'];
+
 /** How many job ids one figure lists; the figure's value counts them all. */
 export const GROWTH_FIGURE_JOBS_LISTED = 50;
 
 /** One figure that chose the draft, with the jobs behind it. Words here are for the founder alone. */
-export const GrowthFigure = z.strictObject({
-  source: z.enum(GROWTH_FIGURE_SOURCES),
-  label: words(80),
-  value: z.number().int().min(0),
-  jobIds: z.array(id).max(GROWTH_FIGURE_JOBS_LISTED),
-});
+export const GrowthFigure = z
+  .strictObject({
+    source: z.enum(GROWTH_FIGURE_SOURCES),
+    label: words(80),
+    value: z.number().int().min(0),
+    jobIds: z.array(id).max(GROWTH_FIGURE_JOBS_LISTED),
+  })
+  .superRefine((figure, ctx) => {
+    const counted = GROWTH_UNJOBBED_SOURCES.includes(figure.source);
+    // A figure counting jobs lists every job it counts, up to the cap; one that counts searches or
+    // diary room has none behind it, and says so on the panel.
+    const expected = counted ? 0 : Math.min(figure.value, GROWTH_FIGURE_JOBS_LISTED);
+    if (new Set(figure.jobIds).size !== figure.jobIds.length || figure.jobIds.length !== expected)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['jobIds'],
+        message: counted
+          ? 'this figure has no jobs behind it'
+          : `this figure lists the ${expected} jobs it counts, each once`,
+      });
+  });
 export type GrowthFigure = z.infer<typeof GrowthFigure>;
 
 export const GrowthReason = z.strictObject({ figures: z.array(GrowthFigure).min(1).max(8) });
@@ -130,9 +148,10 @@ export interface GrowthProblem {
 
 /** What the business covers, read from its settings by the caller. */
 export interface GrowthCoverage {
-  /** The area of `area.coverage` that covers a place, from the one coverage check; null when none does. */
-  areaOf(place: string): string | null;
-  trades: readonly string[];
+  /** The areas of `area.coverage`, each with the places in it. */
+  areas: readonly { name: string; places: readonly string[] }[];
+  /** Whether somebody cleared to take work today holds the trade, as the welcome gift reads it. */
+  coversTrade(trade: string): boolean;
 }
 
 /** The trades a page may be for: every trade a handyman is matched on but `other`, and never gas. */
@@ -143,12 +162,18 @@ export const GROWTH_TRADES: readonly string[] = HANDYMAN_SKILLS.filter(
 const TOKEN = /\{([A-Za-z]+)\}/g;
 const ALLOWED_TOKENS: readonly string[] = [...GROWTH_FIGURE_TOKENS, ...GROWTH_NAME_TOKENS];
 
-const TYPED_FIGURE =
-  /[£$€%\d]|\b(?:per\s*cent|percent|hourly|hour(?:ly)?\s+rate|per\s+hour|an\s+hour|p\/h|day\s+rate|daily\s+rate|per\s+day|a\s+day\s+rate|half[- ]day\s+rate|pounds?|quid|pence)\b/i;
+const NUMBER_WORD =
+  '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|hundred|thousand|dozen|half|double|triple)';
+/** A figure or rate typed out: a digit or money sign, a number word with its unit, or a stated rate. */
+const TYPED_FIGURE = new RegExp(
+  `[£$€%\\d]|\\b${NUMBER_WORD}[- ]?(?:years?|months?|weeks?|days?|hours?|minutes?|pounds?)\\b|` +
+    String.raw`\b(?:lifetime|life-?long)\s+guarantee\b|\b(?:per\s*cent|percent|hourly|hour(?:ly)?\s+rate|per\s+hour|an\s+hour|p\/h|day\s+rate|daily\s+rate|per\s+day|half[- ]day\s+rate|pounds?|quid|pence)\b`,
+  'i',
+);
 const AI_WORD = /\b(?:ai|a\.i\.|artificial\s+intelligence|chat\s*bots?|bots?|models?|algorithms?)\b|gpt/i;
 const GAS_WORK = /\b(?:gas|boilers?|gas\s+safe|combi)\b/i;
 const MULTI_TRADE =
-  /\bmulti[- ]?trade\b|\bmultiple\s+trades\b|\bfull\s+(?:renovation|refurbishment|rewire)\b|\bextensions?\b|\bproject\s+manage(?:ment|d)?\b|\bcomplete\s+(?:renovation|refurbishment)\b/i;
+  /\bmulti[- ]?trade\b|\bmultiple\s+trades\b|\b(?:full|complete|whole)\s+(?:renovation|refurbishment|rewire|bathroom|kitchen|house)\b|\b(?:bathroom|kitchen)\s+(?:refits?|installations?|fittings?|renovations?|makeovers?)\b|\brefits?\b|\bextensions?\b|\bconversions?\b|\bproject\s+manage(?:ment|d)?\b/i;
 
 function problemsInWords(field: string, text: string): GrowthProblem[] {
   const found: GrowthProblem[] = [];
@@ -221,26 +246,20 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
     return problems;
   }
   const f = draft.fields;
-  if (!coverage.trades.some((trade) => norm(trade) === norm(f.trade)))
+  if (!GROWTH_TRADES.some((trade) => norm(trade) === norm(f.trade)) || !coverage.coversTrade(f.trade))
     problems.push({ check: 'trade_not_covered', message: `${f.trade} is not a trade the business covers` });
   if (/[,&/+]|\band\b/i.test(f.trade))
     problems.push({ check: 'multi_trade', message: 'a page is for one trade' });
-  const cityArea = coverage.areaOf(f.city);
-  if (!cityArea)
-    problems.push({
-      check: 'place_not_covered',
-      message: `${f.city} is outside the area the business covers`,
-    });
+  const area = coverage.areas.find((a) => norm(a.name) === norm(f.city));
+  if (!area)
+    problems.push({ check: 'place_not_covered', message: `${f.city} is not an area the business covers` });
   if ((f.pageKind === 'trade_suburb') !== (f.suburb !== null))
     problems.push({ check: 'shape', message: 'a suburb page names its suburb and a city page does not' });
-  if (f.suburb !== null) {
-    const suburbArea = coverage.areaOf(f.suburb);
-    if (!suburbArea || (cityArea && suburbArea !== cityArea))
-      problems.push({
-        check: 'place_not_covered',
-        message: `${f.suburb} is outside ${f.city}, which the business covers`,
-      });
-  }
+  if (f.suburb !== null && area && !area.places.some((p) => norm(p) === norm(f.suburb!)))
+    problems.push({
+      check: 'place_not_covered',
+      message: `${f.suburb} is not a place in ${area.name}, which the business covers`,
+    });
   return problems;
 }
 
@@ -268,6 +287,13 @@ export const GrowthDraftsView = z.object({
 });
 export type GrowthDraftsView = z.infer<typeof GrowthDraftsView>;
 
+/** What a verdict answers with: the panel reads the waiting list again itself. */
+export const GrowthAnswered = z.strictObject({
+  id,
+  state: z.enum(['approved', 'changed', 'rejected']),
+});
+export type GrowthAnswered = z.infer<typeof GrowthAnswered>;
+
 export const GrowthApproveRequest = z.strictObject({});
 /** Change, then approve: the founder's edit, checked like any save. */
 export const GrowthChangeRequest = z.strictObject({ draft: GrowthDraftInput });
@@ -287,20 +313,20 @@ export const GROWTH_ROUTES = {
     method: 'POST',
     anyOf: ['growth.approve'],
     body: GrowthApproveRequest,
-    response: GrowthDraftsView,
+    response: GrowthAnswered,
   },
   growthDraftChange: {
     path: '/v1/growth/drafts/:id/change',
     method: 'POST',
     anyOf: ['growth.approve'],
     body: GrowthChangeRequest,
-    response: GrowthDraftsView,
+    response: GrowthAnswered,
   },
   growthDraftReject: {
     path: '/v1/growth/drafts/:id/reject',
     method: 'POST',
     anyOf: ['growth.approve'],
     body: GrowthRejectRequest,
-    response: GrowthDraftsView,
+    response: GrowthAnswered,
   },
 } as const satisfies Record<string, ApiRoute>;

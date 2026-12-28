@@ -115,6 +115,7 @@ const {
   contractorProfiles,
   conversations,
   decisionRationales,
+  growthDrafts,
   documents,
   erasureRequests,
   exceptions,
@@ -703,7 +704,36 @@ async function completeRequest(
             ),
           )
       : [];
-  await count('decision_rationales', ids(rationales), (id) => redactDecisionRationale(scope, id, how));
+  // The founder's reason on a growth draft whose figures count their jobs.
+  const growthRationales = theirJobs.length
+    ? await tx
+        .select({ id: decisionRationales.id })
+        .from(decisionRationales)
+        .innerJoin(
+          growthDrafts,
+          and(
+            eq(growthDrafts.businessId, decisionRationales.businessId),
+            eq(growthDrafts.id, decisionRationales.growthDraftId),
+          ),
+        )
+        .where(
+          and(
+            eq(decisionRationales.businessId, businessId),
+            isNull(decisionRationales.redactedAt),
+            sql`exists (
+              select 1 from jsonb_array_elements(${growthDrafts.reason}->'figures') as figure,
+                jsonb_array_elements_text(figure->'jobIds') as job
+              where job in (${sql.join(
+                theirJobs.map((job) => sql`${job}`),
+                sql`, `,
+              )})
+            )`,
+          ),
+        )
+    : [];
+  await count('decision_rationales', [...ids(rationales), ...ids(growthRationales)], (id) =>
+    redactDecisionRationale(scope, id, how),
+  );
 
   await count('documents', ids(subject.files), (id) => markDocumentErased(scope, id, how));
 

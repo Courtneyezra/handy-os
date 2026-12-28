@@ -4735,8 +4735,8 @@ export const decisionRationales = pgTable(
  * A page or an offer the Handy agent drafted for the founder's yes (HAO-1300). `fields` is the
  * draft in the closed shape of its kind and `reason` the figures that chose it with the job ids
  * behind each, both checked in @handy-os/contracts on every save. A waiting draft lapses at
- * `lapsesAt`; at most three wait at once. `verdictReason` is the founder's words, which the
- * decision record also keeps in its erasable row. `originalFields` is what the agent wrote, kept when
+ * `lapsesAt`; at most three wait at once. The founder's reason for a verdict is in the decision
+ * record's erasable `decision_rationales` row, once. `originalFields` is what the agent wrote, kept when
  * the founder changed it before approving.
  */
 export const growthDrafts = pgTable(
@@ -4749,7 +4749,6 @@ export const growthDrafts = pgTable(
     originalFields: jsonb('original_fields'),
     reason: jsonb('reason').notNull(),
     state: text('state', { enum: GROWTH_DRAFT_STATES }).notNull().default('waiting'),
-    verdictReason: text('verdict_reason'),
     decidedBy: text('decided_by'),
     decidedAt: at('decided_at'),
     createdAt: createdAt(),
@@ -4763,10 +4762,6 @@ export const growthDrafts = pgTable(
     check('growth_drafts_lapse_check', sql`${t.lapsesAt} > ${t.createdAt}`),
     check('growth_drafts_decided_check', sql`(${t.state} = 'waiting') = (${t.decidedAt} is null)`),
     check('growth_drafts_original_check', sql`(${t.state} = 'changed') = (${t.originalFields} is not null)`),
-    check(
-      'growth_drafts_reject_check',
-      sql`${t.state} <> 'rejected' or (${t.verdictReason} is not null and length(${t.verdictReason}) between 1 and 300)`,
-    ),
     index('growth_drafts_state_idx').on(t.businessId, t.state, t.createdAt),
   ],
 );

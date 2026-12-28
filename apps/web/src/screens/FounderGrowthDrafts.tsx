@@ -13,7 +13,7 @@ import {
   type PageDraftFields,
 } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { jobHref } from './HandymanWork';
@@ -55,14 +55,27 @@ function Preview({ draft }: { draft: GrowthDraftView }) {
     <div className="hs-stack">
       <h3>{f.title}</h3>
       <p className="hs-mut">
-        {f.trade} in {f.suburb ?? f.city}. Kept out of search results until you approve it.
+        {f.trade} in {f.suburb ?? f.city}. Search description: {f.metaDescription}
       </p>
       <p>{f.intro}</p>
-      {f.sections.slice(0, 1).map((s) => (
+      <ul aria-label="Benefits">
+        {f.benefits.map((benefit) => (
+          <li key={benefit}>{benefit}</li>
+        ))}
+      </ul>
+      {f.sections.map((s) => (
         <p key={s.heading}>
           <b>{s.heading}.</b> {s.body}
         </p>
       ))}
+      <dl aria-label="Questions">
+        {f.faq.map((item) => (
+          <div key={item.q}>
+            <dt>{item.q}</dt>
+            <dd>{item.a}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }
@@ -89,6 +102,7 @@ function Reason({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap
           ) : (
             <span>
               {figure.label}: <span className="fp-num">{figure.value}</span>
+              <span className="hs-mut"> (no jobs behind this figure)</span>
             </span>
           )}
         </li>
@@ -125,12 +139,18 @@ function Editor({
   draft,
   onSave,
   busy,
+  cancel,
 }: {
   draft: GrowthDraftView;
   onSave: (input: GrowthDraftInput) => void;
   busy: boolean;
+  cancel: ReactNode;
 }) {
   const [fields, setFields] = useState(draft.fields);
+  // Kept as typed, so a new line can be started; split into benefits on save.
+  const [benefitsText, setBenefitsText] = useState(
+    draft.kind === 'page' ? (draft.fields as PageDraftFields).benefits.join('\n') : '',
+  );
   const set = (patch: Record<string, unknown>) => setFields((f) => ({ ...f, ...patch }) as typeof f);
   if (draft.kind === 'offer') {
     const f = fields as OfferDraftFields;
@@ -157,6 +177,7 @@ function Editor({
         <Button type="submit" busy={busy}>
           Save and approve
         </Button>
+        {cancel}
       </form>
     );
   }
@@ -167,28 +188,57 @@ function Editor({
       aria-label="Change the page"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ kind: 'page', fields: f });
+        onSave({
+          kind: 'page',
+          fields: { ...f, benefits: benefitsText.split('\n').filter((line) => line.trim() !== '') },
+        });
       }}
     >
       <Field label="Title" value={f.title} onChange={(title) => set({ title })} />
       <Field
         label="Search description"
+        long
         value={f.metaDescription}
         onChange={(metaDescription) => set({ metaDescription })}
       />
       <Field label="Introduction" long value={f.intro} onChange={(intro) => set({ intro })} />
+      <Field label="Benefits, one to a line" long value={benefitsText} onChange={setBenefitsText} />
       {f.sections.map((section, i) => (
-        <Field
-          key={section.heading}
-          label={`Section: ${section.heading}`}
-          long
-          value={section.body}
-          onChange={(body) => set({ sections: f.sections.map((s, j) => (j === i ? { ...s, body } : s)) })}
-        />
+        <div className="hs-stack" key={i}>
+          <Field
+            label={`Section ${i + 1} heading`}
+            value={section.heading}
+            onChange={(heading) =>
+              set({ sections: f.sections.map((s, j) => (j === i ? { ...s, heading } : s)) })
+            }
+          />
+          <Field
+            label={`Section ${i + 1} text`}
+            long
+            value={section.body}
+            onChange={(body) => set({ sections: f.sections.map((s, j) => (j === i ? { ...s, body } : s)) })}
+          />
+        </div>
+      ))}
+      {f.faq.map((item, i) => (
+        <div className="hs-stack" key={i}>
+          <Field
+            label={`Question ${i + 1}`}
+            value={item.q}
+            onChange={(q) => set({ faq: f.faq.map((x, j) => (j === i ? { ...x, q } : x)) })}
+          />
+          <Field
+            label={`Answer ${i + 1}`}
+            long
+            value={item.a}
+            onChange={(a) => set({ faq: f.faq.map((x, j) => (j === i ? { ...x, a } : x)) })}
+          />
+        </div>
       ))}
       <Button type="submit" busy={busy}>
         Save and approve
       </Button>
+      {cancel}
     </form>
   );
 }
@@ -201,14 +251,31 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   const [reason, setReason] = useState('');
   const [refused, setRefused] = useState<string | null>(null);
   const failed = (error: unknown) => setRefused(refusalWords(error));
+  // One verdict at a time: while one is on its way no other can be sent.
+  const sending = approve.isPending || change.isPending || reject.isPending;
+  const back = (
+    <Button
+      variant="ghost"
+      block={false}
+      disabled={sending}
+      onClick={() => {
+        setMode('none');
+        setRefused(null);
+      }}
+    >
+      Cancel
+    </Button>
+  );
   return (
     <li className="hs-card hs-stack" aria-label={draft.kind === 'offer' ? 'Offer draft' : 'Page draft'}>
       <Preview draft={draft} />
       <Reason draft={draft} titles={titles} />
+      <p className="hs-mut">Approving records your yes. It does not put anything on the website yet.</p>
       {mode === 'change' && (
         <Editor
           draft={draft}
           busy={change.isPending}
+          cancel={back}
           onSave={(input) => {
             setRefused(null);
             change.mutate({ draft: input }, { onError: failed });
@@ -229,27 +296,31 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
           <Button type="submit" variant="ghost" busy={reject.isPending} disabled={reason.trim() === ''}>
             Reject
           </Button>
+          {back}
         </form>
       )}
       {refused && <p role="alert">{refused}</p>}
-      <div className="fp-actions">
-        <Button
-          busy={approve.isPending}
-          block={false}
-          onClick={() => {
-            setRefused(null);
-            approve.mutate({}, { onError: failed });
-          }}
-        >
-          Approve
-        </Button>
-        <Button variant="ghost" block={false} onClick={() => setMode(mode === 'change' ? 'none' : 'change')}>
-          Change
-        </Button>
-        <Button variant="ghost" block={false} onClick={() => setMode(mode === 'reject' ? 'none' : 'reject')}>
-          Reject
-        </Button>
-      </div>
+      {mode === 'none' && (
+        <div className="fp-actions">
+          <Button
+            busy={approve.isPending}
+            disabled={sending}
+            block={false}
+            onClick={() => {
+              setRefused(null);
+              approve.mutate({}, { onError: failed });
+            }}
+          >
+            Approve
+          </Button>
+          <Button variant="ghost" block={false} disabled={sending} onClick={() => setMode('change')}>
+            Change
+          </Button>
+          <Button variant="ghost" block={false} disabled={sending} onClick={() => setMode('reject')}>
+            Reject
+          </Button>
+        </div>
+      )}
     </li>
   );
 }

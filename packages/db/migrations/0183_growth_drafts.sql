@@ -6,7 +6,6 @@ CREATE TABLE "growth_drafts" (
 	"original_fields" jsonb,
 	"reason" jsonb NOT NULL,
 	"state" text DEFAULT 'waiting' NOT NULL,
-	"verdict_reason" text,
 	"decided_by" text,
 	"decided_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -17,8 +16,7 @@ CREATE TABLE "growth_drafts" (
 	CONSTRAINT "growth_drafts_decided_by_check" CHECK ("growth_drafts"."decided_by" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'),
 	CONSTRAINT "growth_drafts_lapse_check" CHECK ("growth_drafts"."lapses_at" > "growth_drafts"."created_at"),
 	CONSTRAINT "growth_drafts_decided_check" CHECK (("growth_drafts"."state" = 'waiting') = ("growth_drafts"."decided_at" is null)),
-	CONSTRAINT "growth_drafts_original_check" CHECK (("growth_drafts"."state" = 'changed') = ("growth_drafts"."original_fields" is not null)),
-	CONSTRAINT "growth_drafts_reject_check" CHECK ("growth_drafts"."state" <> 'rejected' or ("growth_drafts"."verdict_reason" is not null and length("growth_drafts"."verdict_reason") between 1 and 300))
+	CONSTRAINT "growth_drafts_original_check" CHECK (("growth_drafts"."state" = 'changed') = ("growth_drafts"."original_fields" is not null))
 );
 --> statement-breakpoint
 ALTER TABLE "decision_rationales" DROP CONSTRAINT "decision_rationales_subject_check";--> statement-breakpoint

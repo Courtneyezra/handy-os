@@ -9,6 +9,7 @@ import {
   MAX_WAITING_GROWTH_DRAFTS,
   partyActor,
   type GrowthDraftInput,
+  type GrowthAnswered,
   type GrowthDraftsView,
   type GrowthRefusal,
 } from '@handy-os/contracts';
@@ -19,7 +20,7 @@ import {
   GrowthDraftRefusedError,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
-} from '@handy-os/desk';
+} from '@handy-os/orchestration';
 import { loadJobs } from '../views/jobs';
 import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
 
@@ -44,7 +45,12 @@ async function viewOf(scope: BusinessScope, now: Date): Promise<GrowthDraftsView
   };
 }
 
-async function answer(scope: BusinessScope, now: Date, run: () => Promise<void>): Promise<GrowthDraftsView> {
+/** A verdict answers with the draft's new state; the panel reads the waiting list again itself. */
+async function answer(
+  id: string,
+  state: GrowthAnswered['state'],
+  run: () => Promise<void>,
+): Promise<GrowthAnswered> {
   try {
     await run();
   } catch (error) {
@@ -52,18 +58,20 @@ async function answer(scope: BusinessScope, now: Date, run: () => Promise<void>)
     const detail = error.problems.map((p) => p.message).join('; ');
     throw new OpsRefusal(STATUS[error.refusal], detail ? `${error.refusal}: ${detail}` : error.refusal);
   }
-  return viewOf(scope, now);
+  return { id, state };
 }
 
 export function mountGrowth(ctx: OpsContext): void {
   opsRead(ctx, 'growthDrafts', ({ scope, now }) => viewOf(scope, now));
 
   opsWrite(ctx, 'growthDraftApprove', ({ scope, principal, now, params }) =>
-    answer(scope, now, () => approveGrowthDraft(scope, params.id ?? '', partyActor(principal.partyId), now)),
+    answer(params.id ?? '', 'approved', () =>
+      approveGrowthDraft(scope, params.id ?? '', partyActor(principal.partyId), now),
+    ),
   );
 
   opsWrite(ctx, 'growthDraftChange', ({ scope, principal, now, params, body }) =>
-    answer(scope, now, () =>
+    answer(params.id ?? '', 'changed', () =>
       changeGrowthDraft(
         scope,
         params.id ?? '',
@@ -75,7 +83,7 @@ export function mountGrowth(ctx: OpsContext): void {
   );
 
   opsWrite(ctx, 'growthDraftReject', ({ scope, principal, now, params, body }) =>
-    answer(scope, now, () =>
+    answer(params.id ?? '', 'rejected', () =>
       rejectGrowthDraft(
         scope,
         params.id ?? '',

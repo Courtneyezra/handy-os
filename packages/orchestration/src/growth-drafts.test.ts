@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { agentActor, partyActor, type GrowthDraftInput, type GrowthReason } from '@handy-os/contracts';
-import { schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -14,11 +14,13 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { eq } from 'drizzle-orm';
+import { readGrowthDecisions } from '@handy-os/desk';
 import {
   approveGrowthDraft,
   changeGrowthDraft,
   countWaitingGrowthDrafts,
   GrowthDraftRefusedError,
+  lapseGrowthDraft,
   lapseGrowthDrafts,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
@@ -59,12 +61,12 @@ const page = (suburb = 'Beeston'): GrowthDraftInput => ({
   kind: 'page',
   fields: {
     pageKind: 'trade_suburb',
-    trade: 'shelving',
+    trade: 'plumbing',
     city: 'Nottingham',
     suburb,
-    title: `Shelf fitting in ${suburb}`,
+    title: `Plumbing repairs in ${suburb}`,
     metaDescription: 'Shelves put up straight and fixed to the wall, with {insuredAmount} cover.',
-    intro: `We put up shelves in ${suburb} homes, with the right fixings for the wall.`,
+    intro: `We repair taps and pipes in ${suburb} homes, with the right fixings for the wall.`,
     benefits: ['Fixings chosen for your wall', 'A tidy finish', 'Covered by {guarantee}'],
     sections: [{ heading: 'How a visit goes', body: 'We measure, mark, fix and clear up.' }],
     faq: [
@@ -156,18 +158,15 @@ describe('the growth drafts', () => {
       );
       await rejectGrowthDraft(scope, c.id, 'Not a season we want to sell in.', founder, NOW);
     });
-    const rows = await t.admin<{ id: string; state: string; verdict_reason: string; edited: boolean }>(
-      `select id, state, verdict_reason, original_fields is not null as edited from growth_drafts
+    const rows = await t.admin<{ id: string; state: string; edited: boolean }>(
+      `select id, state, original_fields is not null as edited from growth_drafts
        where business_id = $1 and id = any($2)`,
       [business.businessId, [a.id, b.id, c.id]],
     );
     const by = new Map(rows.map((r) => [r.id, r]));
     expect(by.get(a.id)).toMatchObject({ state: 'approved', edited: false });
     expect(by.get(b.id)).toMatchObject({ state: 'changed', edited: true });
-    expect(by.get(c.id)).toMatchObject({
-      state: 'rejected',
-      verdict_reason: 'Not a season we want to sell in.',
-    });
+    expect(by.get(c.id)).toMatchObject({ state: 'rejected' });
     const record = await t.admin<{
       payload: { skill: string; state: string; decisionId: string };
       rationale: string;
@@ -180,6 +179,17 @@ describe('the growth drafts', () => {
     expect(record).toHaveLength(1);
     expect(record[0]!.payload).toMatchObject({ skill: 'growth', state: 'rejected' });
     expect(record[0]!.rationale).toBe('Not a season we want to sell in.');
+    // The decision record's own reader returns all three verdicts with skill growth and their reasons.
+    const read = (id: string) => withBusiness(t.db, business, (s) => readGrowthDecisions(s, id));
+    expect(await read(a.id)).toMatchObject([
+      { skill: 'growth', state: 'approved', rationale: 'Approved as the agent drafted it.' },
+    ]);
+    expect(await read(b.id)).toMatchObject([
+      { skill: 'growth', state: 'changed', rationale: 'Approved after the founder changed it.' },
+    ]);
+    expect(await read(c.id)).toMatchObject([
+      { skill: 'growth', state: 'rejected', rationale: 'Not a season we want to sell in.' },
+    ]);
     // An answered draft cannot be answered again.
     await expect(
       withBusiness(t.db, business, (scope) => approveGrowthDraft(scope, c.id, founder, NOW)),
@@ -243,9 +253,112 @@ describe('the growth drafts', () => {
           kind: 'offer',
           fields: offer('No event').fields,
           reason: reason([]),
+          createdAt: NOW,
           lapsesAt: new Date(NOW.getTime() + DAY),
         }),
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/no event recorded for INSERT of growth_drafts/);
+  });
+
+  it('lapses a draft at its deadline from the queue, with no later write to carry it', async () => {
+    const business = seeded.first;
+    await clear(business);
+    const draft = await save(business, offer('Alone'), 'q1');
+    const [job] = await t.admin<{ run_at: Date; payload: { draftId: string } }>(
+      "select run_at, payload from queue.jobs where business_id = $1 and type = 'growth.draft_lapse' and payload->>'draftId' = $2",
+      [business.businessId, draft.id],
+    );
+    expect(job!.run_at.getTime()).toBe(NOW.getTime() + 14 * DAY);
+    const at = (ms: number) => new Date(NOW.getTime() + ms);
+    expect(await withBusiness(t.db, business, (s) => lapseGrowthDraft(s, draft.id, at(14 * DAY - 1)))).toBe(
+      'unchanged',
+    );
+    expect(await withBusiness(t.db, business, (s) => lapseGrowthDraft(s, draft.id, at(14 * DAY)))).toBe(
+      'lapsed',
+    );
+    // Run again, as the queue may deliver twice: nothing changes and one event stands.
+    expect(await withBusiness(t.db, business, (s) => lapseGrowthDraft(s, draft.id, at(15 * DAY)))).toBe(
+      'unchanged',
+    );
+    const rows = await t.admin<{ state: string; n: number }>(
+      `select g.state, (select count(*)::int from events e where e.business_id = g.business_id
+         and e.type = 'growth_draft.lapsed' and e.subject_id = g.id) as n
+       from growth_drafts g where g.business_id = $1 and g.id = $2`,
+      [business.businessId, draft.id],
+    );
+    expect(rows).toEqual([{ state: 'lapsed', n: 1 }]);
+  });
+
+  it('does not lapse a draft the founder already answered', async () => {
+    const business = seeded.first;
+    await clear(business);
+    const draft = await save(business, offer('Answered first'), 'q2');
+    await withBusiness(t.db, business, (s) =>
+      approveGrowthDraft(s, draft.id, partyActor(business.parties.owner), NOW),
+    );
+    expect(
+      await withBusiness(t.db, business, (s) =>
+        lapseGrowthDraft(s, draft.id, new Date(NOW.getTime() + 20 * DAY)),
+      ),
+    ).toBe('unchanged');
+  });
+
+  it('refuses a city that is a whole query, a suburb of another area, a job of another business and an impossible day', async () => {
+    const business = seeded.first;
+    await clear(business);
+    const city = (patch: Record<string, unknown>) => {
+      const draft = page();
+      return { ...draft, fields: { ...draft.fields, ...patch } } as GrowthDraftInput;
+    };
+    for (const [bad, check] of [
+      [city({ city: 'Nottingham and Leeds', suburb: null, pageKind: 'trade_city' }), 'place_not_covered'],
+      [city({ suburb: 'Beeston AI' }), 'place_not_covered'],
+      [city({ suburb: 'Mickleover' }), 'place_not_covered'],
+      [offer('Leap', { startDay: '2027-02-30', endDay: '2027-03-01' }), 'shape'],
+    ] as const)
+      await expect(save(business, bad, `bad-${check}-${JSON.stringify(bad).length}`)).rejects.toMatchObject({
+        refusal: 'content',
+        problems: expect.arrayContaining([expect.objectContaining({ check })]),
+      });
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        saveGrowthDraft(scope, {
+          draft: offer('Foreign job'),
+          reason: reason([seeded.second.jobId]),
+          by: agentActor('handy'),
+          now: NOW,
+          idempotencyKey: 'foreign',
+        }),
+      ),
+    ).rejects.toMatchObject({ refusal: 'content' });
+  });
+
+  it('covers a trade for the business whose cleared handymen hold it, and not for the other', async () => {
+    await clear(seeded.first);
+    await clear(seeded.second);
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      const [profile] = await scope.tx
+        .update(schema.contractorProfiles)
+        .set({ skills: ['shelving'] })
+        .where(eq(schema.contractorProfiles.businessId, scope.businessId))
+        .returning({ id: schema.contractorProfiles.id, partyId: schema.contractorProfiles.partyId });
+      await appendEvent(scope, {
+        type: 'contractor.profile_set',
+        actor: agentActor('handy'),
+        subjectId: profile!.id,
+        payload: { partyId: profile!.partyId },
+        idempotencyKey: 'test:skills-shelving',
+      });
+    });
+    const shelving = page();
+    (shelving.fields as { trade: string }).trade = 'shelving';
+    await expect(save(seeded.first, shelving, 'cov1')).rejects.toMatchObject({
+      problems: [{ check: 'trade_not_covered' }],
+    });
+    await save(seeded.second, shelving, 'cov2');
+    await expect(save(seeded.second, page(), 'cov3')).rejects.toMatchObject({
+      problems: [{ check: 'trade_not_covered' }],
+    });
+    await save(seeded.first, page(), 'cov4');
   });
 });

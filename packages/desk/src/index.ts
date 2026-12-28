@@ -80,6 +80,8 @@ export * from './let-home-work';
 export * from './scoping';
 export {
   readDecisionLog,
+  readGrowthDecisions,
+  type GrowthDecisionEntry,
   recordAgentDecision,
   reviewAgentDecision,
   type AgentDecision,
@@ -164,4 +166,3 @@ export { RULE_ACTOR, readClockActions, recordRuleAction, type ClockAction } from
 export { ruleJobId } from './rule-jobs';
 
 export * from './call-cards';
-export * from './growth-drafts';

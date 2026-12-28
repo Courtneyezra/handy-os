@@ -6,10 +6,11 @@
  */
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import type { GrowthDraftsView } from '@handy-os/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import { API_ROUTES, type GrowthDraftsView } from '@handy-os/contracts';
 import { emptyFounderView, job, meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
+import { jobHref } from './HandymanWork';
 
 const DRAFT_ID = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
 const waiting: GrowthDraftsView = {
@@ -51,9 +52,9 @@ const setup = (view = waiting) =>
       ...answer('me', meAs('owner', 'Test Owner')),
       ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: view.waiting.length }),
       ...answer('growthDrafts', view),
-      ...answer('growthDraftApprove', { ...view, waiting: [] }, { id: DRAFT_ID }),
-      ...answer('growthDraftChange', { ...view, waiting: [] }, { id: DRAFT_ID }),
-      ...answer('growthDraftReject', { ...view, waiting: [] }, { id: DRAFT_ID }),
+      ...answer('growthDraftApprove', { id: DRAFT_ID, state: 'approved' }, { id: DRAFT_ID }),
+      ...answer('growthDraftChange', { id: DRAFT_ID, state: 'changed' }, { id: DRAFT_ID }),
+      ...answer('growthDraftReject', { id: DRAFT_ID, state: 'rejected' }, { id: DRAFT_ID }),
     },
   });
 
@@ -105,5 +106,112 @@ describe('Waiting for your yes', () => {
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     await userEvent.click(await within(panel).findByRole('button', { name: 'Approve' }));
     expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/approve'))).toBe(true);
+  });
+});
+
+const pageDraft: GrowthDraftsView = {
+  ...waiting,
+  waiting: [
+    {
+      ...waiting.waiting[0]!,
+      kind: 'page',
+      fields: {
+        pageKind: 'trade_suburb',
+        trade: 'plumbing',
+        city: 'Nottingham',
+        suburb: 'Beeston',
+        title: 'Plumbing repairs in Beeston',
+        metaDescription: 'Taps and pipes mended in Beeston, with {insuredAmount} cover.',
+        intro: 'We repair taps and pipes in Beeston homes.',
+        benefits: ['Fixings chosen for your wall', 'A tidy finish', 'Covered by {guarantee}'],
+        sections: [
+          { heading: 'How a visit goes', body: 'We find the leak first.' },
+          { heading: 'After the repair', body: 'We test and clear up.' },
+        ],
+        faq: [
+          { q: 'Do you bring parts?', a: 'Yes, for common taps.' },
+          { q: 'Can you do two taps?', a: 'Yes, in one visit.' },
+          { q: 'Who does the work?', a: 'A vetted handyman.' },
+        ],
+      },
+    },
+  ],
+};
+
+describe('a page draft', () => {
+  it('shows every word a customer would read, and lets the founder change all of it', async () => {
+    const { calls } = setup(pageDraft);
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByText(/Taps and pipes mended in Beeston/)).toBeInTheDocument();
+    expect(within(panel).getByText('A tidy finish')).toBeInTheDocument();
+    expect(within(panel).getByText('We test and clear up.', { exact: false })).toBeInTheDocument();
+    expect(within(panel).getByText('Can you do two taps?')).toBeInTheDocument();
+    expect(within(panel).getByText(/does not put anything on the website yet/)).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change' }));
+    const answerBox = within(panel).getByLabelText('Answer 2');
+    await userEvent.clear(answerBox);
+    await userEvent.type(answerBox, 'Yes, both in one visit.');
+    const benefits = within(panel).getByLabelText('Benefits, one to a line');
+    await userEvent.clear(benefits);
+    await userEvent.type(benefits, 'One{Enter}Two{Enter}Three');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save and approve' }));
+    const sent = calls.find((c) => c.path.endsWith('/change'))?.body as {
+      draft: { fields: { faq: { a: string }[]; benefits: string[] } };
+    };
+    expect(sent.draft.fields.faq[1]!.a).toBe('Yes, both in one visit.');
+    expect(sent.draft.fields.benefits).toEqual(['One', 'Two', 'Three']);
+  });
+});
+
+describe('one verdict at a time', () => {
+  it('takes Approve away while Change or Reject is open, and brings it back on Cancel', async () => {
+    setup();
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Change' }));
+    expect(within(panel).queryByRole('button', { name: 'Approve' })).toBeNull();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Reject' }));
+    expect(within(panel).queryByRole('button', { name: 'Approve' })).toBeNull();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(within(panel).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+  });
+});
+
+describe('the jobs behind a number and the count', () => {
+  it('links each job to its page and reads the list and the count again after a verdict', async () => {
+    const { calls } = setup();
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByText(/Paid jobs from the autumn offer/));
+    expect(within(panel).getByRole('link', { name: 'Hang a door' })).toHaveAttribute(
+      'href',
+      jobHref(job(1).jobId),
+    );
+    const reads = (path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
+    const before = [reads(API_ROUTES.growthDrafts.path), reads(API_ROUTES.founderView.path)];
+    await userEvent.click(within(panel).getByRole('button', { name: 'Approve' }));
+    await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await vi.waitFor(() => {
+      expect(reads(API_ROUTES.growthDrafts.path)).toBeGreaterThan(before[0]!);
+      expect(reads(API_ROUTES.founderView.path)).toBeGreaterThan(before[1]!);
+    });
+  });
+
+  it('says plainly when a figure has no jobs behind it', async () => {
+    setup({
+      ...waiting,
+      jobs: [],
+      waiting: [
+        {
+          ...waiting.waiting[0]!,
+          reason: {
+            figures: [
+              { source: 'search_console', label: 'Searches for a tap repair', value: 40, jobIds: [] },
+            ],
+          },
+        },
+      ],
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByText(/no jobs behind this figure/)).toBeInTheDocument();
   });
 });

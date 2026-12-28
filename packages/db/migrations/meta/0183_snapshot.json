@@ -1,5 +1,5 @@
 {
-  "id": "0b281379-ba14-4d4a-9546-c832020456a0",
+  "id": "40ebdcbe-7c53-4e57-8208-a70b97287b50",
   "prevId": "2387e323-0f86-470b-9949-aa2986d0f9da",
   "version": "7",
   "dialect": "postgresql",
@@ -6691,12 +6691,6 @@
           "notNull": true,
           "default": "'waiting'"
         },
-        "verdict_reason": {
-          "name": "verdict_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "decided_by": {
           "name": "decided_by",
           "type": "text",
@@ -6802,10 +6796,6 @@
         "growth_drafts_original_check": {
           "name": "growth_drafts_original_check",
           "value": "(\"growth_drafts\".\"state\" = 'changed') = (\"growth_drafts\".\"original_fields\" is not null)"
-        },
-        "growth_drafts_reject_check": {
-          "name": "growth_drafts_reject_check",
-          "value": "\"growth_drafts\".\"state\" <> 'rejected' or (\"growth_drafts\".\"verdict_reason\" is not null and length(\"growth_drafts\".\"verdict_reason\") between 1 and 300)"
         }
       },
       "isRLSEnabled": false
