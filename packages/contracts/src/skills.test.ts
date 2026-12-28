@@ -78,26 +78,13 @@ describe('a job’s owner', () => {
 });
 
 describe('the watch skill’s held cards', () => {
-  it('owns a held card only for a reason it clears, and a seat owns every other', () => {
-    for (const reason of WATCH_HELD_REASONS)
-      expect(cardOwner({ kind: 'held', reason }), reason).toEqual({ skill: 'watch' });
-    expect(cardOwner({ kind: 'held', reason: 'late_no_day' })).toEqual({ seat: 'calls' });
-    expect(cardOwner({ kind: 'held', reason: null })).toEqual({ seat: 'calls' });
-    expect(cardOwner({ kind: 'refund', reason: 'no_bookable_dates' })).toEqual({ seat: 'sign_offs' });
+  it('leave every held card with a seat, since the watch clears only a card on an ended job', () => {
+    expect(cardOwner({ kind: 'held' })).toEqual({ seat: 'calls' });
+    expect(cardOwner({ kind: 'refund' })).toEqual({ seat: 'sign_offs' });
   });
 
-  it('leaves a job with its stage’s skill for a watch card and with the seat for any other held card', () => {
-    const quoted = { stage: 'quoted', openCardKinds: ['held'] } as const;
-    expect(jobOwner({ ...quoted, openCardReasons: ['no_bookable_dates'] })).toBe('quoted');
-    expect(jobOwner({ ...quoted, openCardReasons: ['late_no_day'] })).toBe('seat:calls');
-    expect(
-      jobOwner({
-        stage: 'quoted',
-        openCardKinds: ['held', 'held'],
-        openCardReasons: ['no_bookable_dates', 'late_no_day'],
-      }),
-    ).toBe('seat:calls');
-    // A caller that cannot say why a card is open gets the safe answer: a person.
-    expect(jobOwner(quoted)).toBe('seat:calls');
+  it('keep a live job with the seat while any held card is open on it', () => {
+    expect(jobOwner({ stage: 'quoted', openCardKinds: ['held'] })).toBe('seat:calls');
+    expect(jobOwner({ stage: 'quoted', openCardKinds: [] })).toBe('quoted');
   });
 });

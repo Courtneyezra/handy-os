@@ -59,7 +59,7 @@ export async function recordJobOwner(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job) return null;
   const open = await scope.tx
-    .select({ kind: exceptions.kind, reason: exceptions.reason })
+    .select({ kind: exceptions.kind })
     .from(exceptions)
     .where(
       and(
@@ -70,11 +70,7 @@ export async function recordJobOwner(
     )
     // The desk's own order: the most urgent card first, then the oldest, so the same card wins whichever was raised first.
     .orderBy(desc(exceptions.urgency), asc(exceptions.raisedAt), asc(exceptions.id));
-  const owner = jobOwner({
-    stage: job.stage,
-    openCardKinds: open.map((row) => row.kind as ExceptionKind),
-    openCardReasons: open.map((row) => row.reason),
-  });
+  const owner = jobOwner({ stage: job.stage, openCardKinds: open.map((row) => row.kind as ExceptionKind) });
   const { last, count } = await recorded(scope, jobId);
   if (!owner || owner === last) return null;
   try {

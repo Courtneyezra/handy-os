@@ -473,8 +473,9 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   );
   // The watch skill: a quoted chat nobody took up closes after 30 days, and a card whose work is over clears.
   const stuckWork = startDeskLoop(
-    () =>
+    (draining) =>
       watchStuckWork(handle.db, context, {
+        draining,
         onError: (error) => reportFailure({ about: 'watch skill' }, error),
       }).then(
         () => undefined,

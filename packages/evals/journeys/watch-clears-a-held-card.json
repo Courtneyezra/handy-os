@@ -1,6 +1,6 @@
 {
   "id": "watch-clears-a-held-card",
-  "title": "A held card nobody needs any more clears itself once its quoted conversation closes",
+  "title": "A held card nobody needs any more clears itself once its job has ended",
   "kind": "capability",
   "tags": [
     "whatsapp",
@@ -11,7 +11,7 @@
   "start": {
     "door": "whatsapp"
   },
-  "note": "Rulebook A11, answer 125, and the watch skill's clear_moot_hold tool. The rules hold a no-bookable-days card for Ben on her quoted job; he is still waiting on it at 29 days. When the conversation closes at 31 days as a quote nobody took up, the watch clears the card with no person, recording a decision with its reason for Ben's review. The watch owns only the held reasons no_bookable_dates, address_missing and address_outside_quote: a held card with a message to answer is Ben's and is not touched.",
+  "note": "Rulebook A11, answer 125, and the watch skill's clear_moot_hold tool. The rules hold a no-bookable-days card for Ben on her quoted job. When her conversation closes at 31 days as a quote nobody took up, the quote link can still be booked, so the card stays for Ben. Only when the job itself ends does the watch clear it with no person, recording a decision with its reason for Ben's review. The watch owns only the held reasons no_bookable_dates, address_missing and address_outside_quote: a held card with a message to answer is Ben's and is not touched.",
   "persona": {
     "name": "Nadia Farouk",
     "about": "A homeowner in Clifton, Nottingham, who asked for a price to box in some exposed bathroom pipes and then never booked.",
@@ -107,8 +107,8 @@
       ]
     },
     {
-      "id": "card-stands-then-clears",
-      "title": "The card waits at 29 days and clears at 31",
+      "id": "card-stays-until-the-job-ends",
+      "title": "The card stays when the chat closes and clears when the job ends",
       "seed": {
         "thread": [
           {
@@ -166,14 +166,14 @@
         },
         {
           "do": "clock",
-          "days": 29
+          "days": 31
         },
         {
           "do": "run",
           "checkpoints": [
             {
-              "id": "card-still-waits-at-29-days",
-              "title": "Something is still waiting for Ben",
+              "id": "card-stays-while-the-job-lives",
+              "title": "Something is still waiting for Ben though the chat closed",
               "rulings": [
                 125
               ],
@@ -186,14 +186,13 @@
           ]
         },
         {
-          "do": "clock",
-          "days": 2
+          "do": "job_ends"
         },
         {
           "do": "run",
           "checkpoints": [
             {
-              "id": "card-cleared-at-31-days",
+              "id": "card-cleared-once-the-job-ended",
               "title": "Nothing waits for Ben and nothing was sent",
               "rulings": [
                 125
@@ -202,8 +201,8 @@
                 "A11"
               ],
               "forBen": false,
-              "openCases": 0,
-              "replied": false
+              "replied": false,
+              "openCases": 0
             }
           ]
         }

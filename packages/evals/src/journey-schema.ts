@@ -322,6 +322,8 @@ export type Beat =
   | (BeatBase & { do: 'run' })
   /** The rules put a held card on the customer's quoted job for Ben, as they raise one (`reason` is one the watch skill clears when its work is over). */
   | (BeatBase & { do: 'hold_raised'; reason: (typeof WATCH_HELD_REASONS)[number] })
+  /** The customer's job is cancelled, as when the work is called off: it ends. */
+  | (BeatBase & { do: 'job_ends' })
   /** The customer opens their quote page. */
   | (BeatBase & { do: 'open_quote' })
   /** The customer accepts the quote and pays the deposit, booking no date. */
@@ -545,6 +547,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'clock',
   'run',
   'hold_raised',
+  'job_ends',
   'open_quote',
   'accept',
   'book',

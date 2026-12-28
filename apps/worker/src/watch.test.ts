@@ -18,6 +18,7 @@ import {
 import {
   createCaseFile,
   demoteAction,
+  takeThread,
   listOpenExceptions,
   loadCaseFile,
   raiseAddressMissing,
@@ -25,8 +26,8 @@ import {
   staleClosed,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
-import { WATCH_AGENT_ACTOR, watchStuckWork } from '@handy-os/orchestration';
-import { eq } from 'drizzle-orm';
+import { watchStuckWork } from '@handy-os/orchestration';
+import { desc, eq, getTableColumns } from 'drizzle-orm';
 
 const DAY = 24 * 60 * 60_000;
 const BY = systemActor('test');
@@ -45,6 +46,7 @@ beforeEach(async () => {
     { newId: () => randomUUID() },
   );
   file.stage = 'ready';
+  file.openedAt = QUOTED_AT.toISOString();
   fileId = file.id;
   await withBusiness(t.db, business, (scope) =>
     createCaseFile(scope, {
@@ -56,6 +58,7 @@ beforeEach(async () => {
     }),
   );
   await moveJob('quoted', QUOTED_AT);
+  await recordQuoteSent(QUOTED_AT);
   // The seeded job has a paid deposit: a quote nobody took up has no checkout.
   await closeCheckouts();
 });
@@ -80,6 +83,75 @@ async function closeCheckouts() {
         jobId: business.jobId,
       });
     }
+  });
+}
+
+/**
+ * A quote version the customer was sent at `at`: the version, approved, and the record the outbound
+ * gate keeps of its link reaching them, which is what `quoteFirstSentAt` reads. Each call is a new
+ * version, so a second call is a revised quote.
+ */
+async function recordQuoteSent(at: Date) {
+  await withBusiness(t.db, business, async (scope) => {
+    const [latest] = await scope.tx
+      .select(getTableColumns(schema.quoteVersions))
+      .from(schema.quoteVersions)
+      .innerJoin(schema.quotes, eq(schema.quotes.id, schema.quoteVersions.quoteId))
+      .where(eq(schema.quotes.jobId, business.jobId))
+      .orderBy(desc(schema.quoteVersions.versionNo))
+      .limit(1);
+    const version = { id: randomUUID() };
+    await scope.tx.insert(schema.quoteVersions).values({
+      ...latest!,
+      id: version.id,
+      versionNo: latest!.versionNo + 1,
+      status: 'superseded',
+      approvedBy: `party:${business.parties.operator}`,
+      approvedAt: at,
+    });
+    await appendEvent(scope, {
+      type: 'quote.version_drafted',
+      actor: BY,
+      subjectId: version.id,
+      payload: {
+        quoteId: latest!.quoteId,
+        versionNo: latest!.versionNo + 1,
+        totalPence: latest!.totalPence,
+        depositPence: latest!.depositPence,
+      },
+      idempotencyKey: `test:watch:version:${version.id}`,
+      jobId: business.jobId,
+    });
+    const turnId = randomUUID();
+    await scope.tx.insert(schema.turns).values({
+      id: turnId,
+      businessId: scope.businessId,
+      conversationId: business.conversationId,
+      direction: 'outbound',
+      channel: 'whatsapp',
+      status: 'sent',
+      body: 'Your quote is ready.',
+      approver: BY,
+      retentionClass: 'conversation',
+      jobId: business.jobId,
+      occurredAt: at,
+    });
+    await appendEvent(scope, {
+      type: 'turn.recorded',
+      actor: BY,
+      subjectId: turnId,
+      payload: {
+        conversationId: business.conversationId,
+        direction: 'outbound',
+        channel: 'whatsapp',
+        quoteVersionId: version.id,
+        jobId: business.jobId,
+      },
+      idempotencyKey: `turn.recorded:send:quote.link:${version.id}`,
+      partyId: business.parties.customer,
+      jobId: business.jobId,
+      occurredAt: at,
+    });
   });
 }
 
@@ -127,7 +199,7 @@ describe('rule A11: a quoted conversation nobody takes up', () => {
         payload: expect.objectContaining({
           skill: 'watch',
           tool: 'close_quiet_chat',
-          action: 'watch.close_quiet_chat',
+          action: 'close_quiet_chat',
           autonomy: 'approve',
         }),
       },
@@ -136,7 +208,7 @@ describe('rule A11: a quoted conversation nobody takes up', () => {
       `select actor from events where subject_id = $1 and type = 'casefile.recorded' order by seq desc limit 1`,
       [fileId],
     );
-    expect(closer!.actor).toBe(WATCH_AGENT_ACTOR);
+    expect(closer!.actor).toBe('agent:lead');
     // Closed once: another pass has nothing to close.
     expect(await run(after(40))).toEqual({ closed: 0, cleared: 0 });
   });
@@ -181,6 +253,26 @@ describe('rule A11: a quoted conversation nobody takes up', () => {
     expect(await run(after(31))).toEqual({ closed: 0, cleared: 0 });
   });
 
+  it('counts 30 days from the quote that last reached the customer, not from the job’s first quote', async () => {
+    await recordQuoteSent(after(20));
+    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0 });
+    expect(await run(after(51))).toEqual({ closed: 1, cleared: 0 });
+  });
+
+  it('leaves a conversation alone while a person holds its thread', async () => {
+    await withBusiness(t.db, business, (scope) =>
+      takeThread(scope, {
+        conversationId: business.conversationId,
+        by: `party:${business.parties.operator}`,
+        jobId: business.jobId,
+        at: after(5),
+        idempotencyKey: 'test:watch:take',
+      }),
+    );
+    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0 });
+    expect(await decisions()).toEqual([]);
+  });
+
   it('stands down when the founder has set the tool to never', async () => {
     await withBusiness(t.db, business, async (scope) => {
       await demoteAction(scope, { action: 'close_quiet_chat', segment: null, by: BY, at: after(1) });
@@ -191,32 +283,42 @@ describe('rule A11: a quoted conversation nobody takes up', () => {
 });
 
 describe('clearing a held card whose work is over', () => {
-  it('clears a watch card once the conversation has closed, and records why', async () => {
-    await raise('no_bookable_dates', 'held:no_bookable_dates:test');
-    expect(await run(after(29))).toEqual({ closed: 0, cleared: 0 });
-    expect(await openReasons()).toEqual(['no_bookable_dates']);
-
-    expect(await run(after(31))).toEqual({ closed: 1, cleared: 1 });
-    expect(await openReasons()).toEqual([]);
-    expect((await decisions()).map((row) => row.payload.tool)).toEqual([
-      'close_quiet_chat',
-      'clear_moot_hold',
-    ]);
-  });
-
-  it('clears a watch card on a job that ended, and leaves a held card that asks a person something', async () => {
+  it('clears a watch card once its job has ended, and records why', async () => {
     await withBusiness(t.db, business, (scope) =>
       raiseAddressMissing(scope, { jobId: business.jobId, by: BY, at: after(1) }),
     );
-    await raise('late_no_day', 'held:late_no_day:test');
     await moveJob('cancelled', after(2));
     expect(await run(after(3))).toEqual({ closed: 0, cleared: 1 });
+    expect(await openReasons()).toEqual([]);
+    expect((await decisions()).map((row) => row.payload.tool)).toEqual(['clear_moot_hold']);
+    const [by] = await t.admin<{ actor: string }>(
+      `select actor from events where business_id = $1 and type = 'exception.resolved' order by seq desc limit 1`,
+      [business.businessId],
+    );
+    expect(by!.actor).toBe('agent:lead');
+  });
+
+  it('leaves a held card that asks a person something, even on an ended job', async () => {
+    await raise('late_no_day', 'held:late_no_day:test');
+    await moveJob('cancelled', after(2));
+    expect(await run(after(3))).toEqual({ closed: 0, cleared: 0 });
     expect(await openReasons()).toEqual(['late_no_day']);
   });
 
-  it('keeps a watch card while its job is live', async () => {
-    await raise('address_outside_quote', 'held:address_outside_quote:test');
-    expect(await run(after(10))).toEqual({ closed: 0, cleared: 0 });
-    expect(await openReasons()).toEqual(['address_outside_quote']);
+  it('keeps a watch card while its job is live, even after its conversation closed stale', async () => {
+    await raise('no_bookable_dates', 'held:no_bookable_dates:test');
+    expect(await run(after(31))).toEqual({ closed: 1, cleared: 0 });
+    expect(await openReasons()).toEqual(['no_bookable_dates']);
+  });
+
+  it('stands down when the founder has set the clearing tool to never', async () => {
+    await raise('address_missing', 'held:address_missing:test');
+    await moveJob('cancelled', after(2));
+    await withBusiness(t.db, business, (scope) =>
+      demoteAction(scope, { action: 'clear_moot_hold', segment: null, by: BY, at: after(1) }),
+    );
+    expect(await run(after(3))).toEqual({ closed: 0, cleared: 0 });
+    expect(await openReasons()).toEqual(['address_missing']);
+    expect(await decisions()).toEqual([]);
   });
 });

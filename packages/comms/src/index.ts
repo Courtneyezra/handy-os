@@ -428,7 +428,7 @@ export {
   type PrefilterInput,
 } from './prefilter';
 
-export { lockContact } from './contact-lock';
+export { customerContactHeld, lockContact } from './contact-lock';
 export { proposedSendKey, sendProposedReply, type ProposedSendOutcome } from './proposed-send';
 export {
   closeMaskedSession,

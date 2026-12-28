@@ -2551,6 +2551,14 @@ export function createV1Door(
         });
         return;
       }
+      case 'job_ends': {
+        const jobId = play.jobId;
+        if (!jobId) throw new Error('there is no job to end');
+        await withBusiness(db, business, (scope) =>
+          transitionJobStage(scope, { jobId, to: 'cancelled', by: FIXTURE, evidence: 'journey', at: now() }),
+        );
+        return;
+      }
       case 'run': {
         // Customer picks: the price writer queues the link and the Feed post on the real clock.
         const picks = PICKS_JOURNEYS.includes(journey.id);
@@ -2793,9 +2801,20 @@ export function createV1Door(
     )[0]?.n ?? 0;
 
   /** The customer's open case, and how many routing decisions were on the record, before a beat. */
-  const caseState = async (): Promise<{ caseId: string | null; decisions: number; opened: Set<string> }> => ({
+  const caseState = async (
+    journey?: Journey,
+  ): Promise<{ caseId: string | null; decisions: number; opened: Set<string> }> => ({
     caseId: play.partyId
-      ? ((await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!)))?.file.id ?? null)
+      ? ((await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!)))?.file.id ??
+        // A watch journey closes a conversation: a later one is new only against that closed one.
+        (journey?.tags?.includes('watch')
+          ? ((
+              await admin<{ id: string }>(
+                `select id from case_files where business_id = $1 and party_id = $2 order by opened_at desc, id desc limit 1`,
+                [business.businessId, play.partyId],
+              )
+            )[0]?.id ?? null)
+          : null))
       : null,
     decisions: await routerDecisions(),
     opened: new Set(
@@ -3158,7 +3177,7 @@ export function createV1Door(
       const emailAt = providers.email.sent.length;
       const started = Date.now();
       const voiceAt = voice.placed.length;
-      const before = await caseState();
+      const before = await caseState(journey);
       play.refused = null;
       await act(beat, journey);
       // An emergency is pushed at once to ring us on the business's own number, at any hour, and Ben

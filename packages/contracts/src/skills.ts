@@ -201,10 +201,9 @@ export const SKILLS = {
 } as const satisfies Record<SkillId, SkillEntry>;
 
 /**
- * The held cards the watch skill clears with no person once the work they ask about is over: the
- * conversation was closed as a quoted one nobody took up (rule A11), or the job ended. Each is a
- * card raised by a rule on a job's own record, with no message to answer and no held item to release.
- * Every other `held` reason still needs a person, so it stays on a seat (`cardOwner`).
+ * The held cards the watch skill clears with no person once their job has ended. Each is a card raised
+ * by a rule on a job's own record, with no message to answer and no held item to release. Every other
+ * `held` reason still needs a person.
  */
 export const WATCH_HELD_REASONS = ['no_bookable_dates', 'address_missing', 'address_outside_quote'] as const;
 
@@ -212,22 +211,13 @@ export const WATCH_HELD_REASONS = ['no_bookable_dates', 'address_missing', 'addr
 export const STALE_QUOTE_DAYS = 30;
 
 /**
- * Who owns one open card. Whole kinds are owned by `cardKindOwner`; a built skill that owns only some
- * reasons of a kind (the watch skill and `held`) owns a card only for those reasons, and the card
- * with any other reason is a seat's.
+ * Who owns one open card. The watch skill owns the kind `held`, but it clears only a card whose job has
+ * ended, and an ended job has no owner; a held card on a live job is still a person's, so it stays on
+ * the seat and on the queue.
  */
-export function cardOwner(card: {
-  kind: ExceptionKind;
-  reason?: string | null;
-}): ReturnType<typeof cardKindOwner> {
+export function cardOwner(card: { kind: ExceptionKind }): ReturnType<typeof cardKindOwner> {
   const owner = cardKindOwner(card.kind);
-  if (
-    owner.skill === 'watch' &&
-    card.kind === 'held' &&
-    !(WATCH_HELD_REASONS as readonly string[]).includes(card.reason ?? '')
-  )
-    return { seat: SKILLS.watch.seat };
-  return owner;
+  return owner.skill === 'watch' ? { seat: SKILLS.watch.seat } : owner;
 }
 
 /** The card kinds that stay with a person for good, and the seat each one belongs to. */
@@ -287,16 +277,11 @@ export type JobOwner = (typeof JOB_OWNERS)[number];
  * from Ben's pile. Any other card leaves the job with its stage's skill, who the card is for; a
  * stage whose skill is not built belongs to the rules.
  */
-export function jobOwner(job: {
-  stage: JobStage;
-  openCardKinds: readonly ExceptionKind[];
-  /** The reason of each open card, in the order of `openCardKinds`; it tells the watch's held cards from a person's. */
-  openCardReasons?: readonly (string | null)[];
-}): JobOwner | null {
+export function jobOwner(job: { stage: JobStage; openCardKinds: readonly ExceptionKind[] }): JobOwner | null {
   const skill = STAGE_SKILL[job.stage];
   if (!skill) return null;
-  for (const [index, kind] of job.openCardKinds.entries()) {
-    const owner = cardOwner({ kind, reason: job.openCardReasons?.[index] ?? null });
+  for (const kind of job.openCardKinds) {
+    const owner = cardOwner({ kind });
     if (owner.seat) return `seat:${owner.seat}` as const;
     if (!SKILLS[owner.skill].built) return `seat:${SKILLS[owner.skill].seat}` as const;
   }
