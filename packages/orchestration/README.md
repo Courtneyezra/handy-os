@@ -493,5 +493,8 @@ The Handy agent's growth drafts (a page or an offer, with the figures and jobs t
 At most three wait, and one unanswered for 14 days lapses through the delayed job `growth.draft_lapse`. Every
 save and edit passes the content checks in `@handy-os/contracts` (no typed figure, no AI words, no gas work, no
 multi-trade project, a place and trade the business covers). A verdict is kept on the decision record with skill
-`growth` (`readGrowthDecisions` in `@handy-os/desk`) and never feeds the autonomy ladder. Nothing yet drafts or
-publishes a draft. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.
+`growth` (`readGrowthDecisions` in `@handy-os/desk`) and never feeds the autonomy ladder. Nothing yet drafts a draft. An approved offer
+draft is added to the Offers page through `setOffers` (the API passes its save in), so overlap, a past start and too many
+offers refuse it and a started offer never changes: it carries words and dates only, its gift terms are copied by code
+from the last offer the founder approved (`growth_drafts.offer_key`) or from `quoting.welcome_gift`, a figure in its
+words is only `{minimum}`, and a draft not approved by the end of its start day lapses. An approved page publishes nothing yet. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.
