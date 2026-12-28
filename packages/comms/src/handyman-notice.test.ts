@@ -12,8 +12,16 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
-import { answerWords, isSafeHandymanNotice, notifyHandyman } from './handyman-notice';
+import {
+  answerWords,
+  holdHandymanNotice,
+  isSafeHandymanNotice,
+  notifyHandyman,
+  payChangeWords,
+  recordedPayChange,
+} from './handyman-notice';
 import { receiveMessage } from './inbound';
+import { resolveException } from '@handy-os/desk';
 
 const now = () => new Date('2026-10-08T12:00:00Z');
 
@@ -39,6 +47,15 @@ beforeAll(async () => {
   );
 });
 afterAll(() => t.close());
+
+// Intent: HAO-1283, the captain's choice on review: the approval notice tells the handyman the recorded pay change.
+describe('payChangeWords', () => {
+  it('says whether his pay goes up or down and by how much, and nothing when it does not move', () => {
+    expect(payChangeWords(1_250)).toBe('Your pay for it goes up by £12.50.');
+    expect(payChangeWords(-300)).toBe('Your pay for it goes down by £3.00.');
+    expect(payChangeWords(0)).toBeNull();
+  });
+});
 
 describe('isSafeHandymanNotice', () => {
   it('allows an area and refuses a price or a full postcode', () => {
@@ -120,6 +137,118 @@ describe('notifyHandyman', () => {
     );
     expect(again).toMatchObject({ outcome: 'sent', duplicate: true });
     expect(providers.messaging.sent).toHaveLength(before + 1);
+  });
+
+  it('closes only the card of its own held pay once the notice is sent', async () => {
+    const { jobId, parties } = seeded.first;
+    const open = (key: string) =>
+      t.admin<{ context: { refusal: string } }>(
+        `select context from exceptions where business_id = $1 and public_key = $2 and resolved_at is null`,
+        [seeded.first.businessId, `message_unsent:${key}`],
+      );
+    const noticeOf = (key: string) => ({
+      jobId,
+      contractorPartyId: parties.contractor,
+      kind: 'offer' as const,
+      idempotencyKey: key,
+    });
+    const heldPay = `test:held-pay:${jobId}`;
+    await holdHandymanNotice(t.db, seeded.first, noticeOf(heldPay), 'pay_unresolved', now);
+    expect(await open(heldPay)).toHaveLength(1);
+    expect(await notifyHandyman(t.db, seeded.first, noticeOf(heldPay), { providers, now })).toMatchObject({
+      outcome: 'sent',
+    });
+    expect(await open(heldPay)).toEqual([]);
+    // An idempotent retry of the known send leaves nothing open either.
+    expect(await notifyHandyman(t.db, seeded.first, noticeOf(heldPay), { providers, now })).toMatchObject({
+      duplicate: true,
+    });
+    // A card for another refusal is not Ben's pay hold: it stays.
+    const other = `test:held-other:${jobId}`;
+    await holdHandymanNotice(t.db, seeded.first, noticeOf(other), 'pending', now);
+    await notifyHandyman(t.db, seeded.first, noticeOf(other), { providers, now });
+    expect(await open(other)).toHaveLength(1);
+  });
+
+  it('neither sends nor holds again a pay-held notice Ben has closed', async () => {
+    const { jobId, parties } = seeded.first;
+    const notice = {
+      jobId,
+      contractorPartyId: parties.contractor,
+      kind: 'work_changed' as const,
+      subjectId: randomUUID(),
+      idempotencyKey: '',
+    };
+    notice.idempotencyKey = `handyman.work_changed:${notice.subjectId}`;
+    await holdHandymanNotice(t.db, seeded.first, notice, 'pay_unresolved', now);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      resolveException(scope, {
+        key: `message_unsent:${notice.idempotencyKey}`,
+        resolution: 'cleared',
+        by: TEST,
+      }),
+    );
+    const before = providers.messaging.sent.length;
+    expect(await notifyHandyman(t.db, seeded.first, notice, { providers, now })).toEqual({
+      outcome: 'skipped',
+      reason: 'pay_handled',
+    });
+    expect(providers.messaging.sent).toHaveLength(before);
+    expect(
+      await t.admin(
+        `select 1 from exceptions where business_id = $1 and public_key = $2 and resolved_at is null`,
+        [seeded.first.businessId, `message_unsent:${notice.idempotencyKey}`],
+      ),
+    ).toEqual([]);
+  });
+
+  it('stops a closed pay hold even when its acceptance has a recorded result by the next attempt', async () => {
+    const { jobId, parties } = seeded.first;
+    const subjectId = randomUUID();
+    const notice = {
+      jobId,
+      contractorPartyId: parties.contractor,
+      kind: 'work_changed' as const,
+      subjectId,
+      idempotencyKey: `handyman.work_changed:${subjectId}`,
+    };
+    await holdHandymanNotice(t.db, seeded.first, notice, 'pay_unresolved', now);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await resolveException(scope, {
+        key: `message_unsent:${notice.idempotencyKey}`,
+        resolution: 'cleared',
+        by: TEST,
+      });
+      const assignmentId = randomUUID();
+      await appendEvent(scope, {
+        type: 'pay.acceptance_settled',
+        actor: TEST,
+        subjectId: assignmentId,
+        payload: {
+          jobId,
+          assignmentId,
+          contractorPartyId: parties.contractor,
+          causeId: subjectId,
+          outcome: 'recovered',
+          changePence: 1_500,
+        },
+        idempotencyKey: `pay.acceptance_settled:${assignmentId}:${subjectId}`,
+        jobId,
+      });
+    });
+    expect(await withBusiness(t.db, seeded.first, (scope) => recordedPayChange(scope, notice))).toBe(1_500);
+    const before = providers.messaging.sent.length;
+    expect(await notifyHandyman(t.db, seeded.first, notice, { providers, now })).toEqual({
+      outcome: 'skipped',
+      reason: 'pay_handled',
+    });
+    expect(providers.messaging.sent).toHaveLength(before);
+    expect(
+      await t.admin(
+        `select 1 from exceptions where business_id = $1 and public_key = $2 and resolved_at is null`,
+        [seeded.first.businessId, `message_unsent:${notice.idempotencyKey}`],
+      ),
+    ).toEqual([]);
   });
 
   it('says how long he has from the business’s own offer clock, not a fixed thirty minutes', async () => {

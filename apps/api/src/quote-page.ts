@@ -244,6 +244,8 @@ import {
   addInvoiceLines,
   pricedLinesOfQuote,
   invoicedWindowPence,
+  reviseAgreedPay,
+  optionPurchaseCause,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
@@ -3378,6 +3380,16 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         },
         now,
       );
+      // Checkout settled the lines she kept or declined, the options she bought, her route band and the
+      // gift: the handyman who holds the job agrees to what was finally paid for, on the version the customer
+      // paid, which Ben may have replaced since. Said again, it adds nothing.
+      if (settled.recorded)
+        await reviseAgreedPay(scope, {
+          jobId: settled.jobId,
+          checkoutId: settled.checkoutId,
+          by: PROVIDER_ACTOR,
+          at: now,
+        });
       await clearPaymentFailed(scope, {
         jobId: settled.jobId,
         stage: 'deposit',
@@ -3940,6 +3952,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             throw new ExtrasRefused('option_unavailable');
           throw error;
         }
+        // This purchase's id: his pay change is recorded under it, and his notice reads it back.
+        const addition = optionPurchaseCause(
+          open.version.id,
+          priced.map((option) => option.option),
+        );
         const minutes = priced.reduce((sum, option) => sum + option.minutes, 0);
         if (minutes > 0) {
           await lockDiary(scope, booking.contractorPartyId);
@@ -3959,7 +3976,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           by,
           additionKey: `${open.version.id}:${priced.map((o) => o.option).join(',')}`,
         });
-        const addition = randomUUID();
         await nudgeHandyman(
           scope,
           {

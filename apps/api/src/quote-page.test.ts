@@ -2685,6 +2685,13 @@ describe('the payment provider’s webhook', () => {
     expect(await exceptionsOf(jobId)).toMatchObject([
       { kind: 'held', reason: 'paid_version_replaced', since: minutesOn(1).toISOString() },
     ]);
+    // The handyman who holds the job agrees to what the customer paid for, not to the version that replaced it.
+    expect(
+      await t.admin(
+        `select quote_version_id, revision from agreed_pay where job_id = $1 order by revision desc limit 1`,
+        [jobId],
+      ),
+    ).toEqual([{ quote_version_id: versionId, revision: expect.any(Number) }]);
   });
 
   it('raises the difference when the handyman changes a quote already paid for, without the customer', async () => {
@@ -2713,7 +2720,7 @@ describe('the payment provider’s webhook', () => {
   });
 
   it('never fails on a second payment for a job already paid: it is held for the desk', async () => {
-    const { token, jobId } = await quoted();
+    const { token, jobId, versionId } = await quoted();
     const first = referenceOf((await checkout(token, DEPOSIT)).payUrl);
     // Paid with half a minute of its window to spare; the provider's news of it is slow.
     payments.settlePayment(first, minutesOn(19.5));
@@ -2732,6 +2739,14 @@ describe('the payment provider’s webhook', () => {
     const again = await webhook(second);
     expect([again.status, await again.json()]).toEqual([200, { ok: true, outcome: 'unallocated' }]);
     expect(errors).toEqual([]);
+    // The payment held for the desk agreed no pay: his one row is the first checkout's, on the figures
+    // that checkout charged (£88 of labour at the quote's approved share), and the unallocated one moved nothing.
+    expect(
+      await t.admin(
+        `select quote_version_id, revision, (labour_pence + route_band_pence + gift_pence)::int as total from agreed_pay where job_id = $1`,
+        [jobId],
+      ),
+    ).toEqual([{ quote_version_id: versionId, revision: 1, total: 8_800 }]);
     expect(await ledger(jobId, 'provider_clearing')).toBe(6_700 + 19_303);
     expect(await ledger(jobId, 'unallocated_receipts')).toBe(19_303);
     expect(await one(`select status, total_gross_pence from invoices where job_id = $1`, [jobId])).toEqual({
@@ -3458,13 +3473,21 @@ describe('extra work found on site, answered on the quote page', () => {
           jobId,
           contractorPartyId: handyman,
           kind: 'work_changed',
+          subjectId,
           idempotencyKey: `handyman.work_changed:${subjectId}`,
         },
         { providers, now: () => now },
       );
-    // As every notice: the words, then the job's title, area and the link to its sheet.
+    // The pay record wrote the change this extra made, £22.00 more, and the notice tells him it.
+    expect(
+      await t.admin(
+        `select payload->>'changePence' as change from events where type = 'pay.agreed' and job_id = $1 order by seq desc limit 1`,
+        [jobId],
+      ),
+    ).toEqual([{ change: '2200' }]);
+    // As every notice: the words, his recorded pay change, then the job's title, area and the link to its sheet.
     expect(providers.messaging.sent.map((message) => message.body)).toEqual([
-      `The work on your job changed: see your job sheet. Fix the tap and put up shelves in Nottingham NG1. /jobs/${jobId}`,
+      `The work on your job changed: see your job sheet. Your pay for it goes up by £22.00. Fix the tap and put up shelves in Nottingham NG1. /jobs/${jobId}`,
     ]);
 
     // The captain's choice on review: an unanswered message from the customer holds the quote's price

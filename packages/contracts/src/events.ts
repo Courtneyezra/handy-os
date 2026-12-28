@@ -18,7 +18,9 @@ import {
   HOME_VISIT_SLOTS,
   LANDLORD_KINDS,
   AGENT_NAMES,
+  AGREED_PAY_BASES,
   ASSIGNMENT_ROLES,
+  PAY_RULES,
   BRIDGE_STATUSES,
   BALANCE_SERVICES,
   CALL_ALERT_KINDS,
@@ -161,6 +163,7 @@ export const DOMAIN_TABLES = [
   'availability_exceptions',
   'on_call_nights',
   'night_visits',
+  'agreed_pay',
   'blocked_dates',
   'settings',
   'travel_times',
@@ -1912,6 +1915,45 @@ export const EVENT_REGISTRY = {
       vatDuePence: Pence,
     }),
   },
+  /**
+   * A handyman's pay for a job was agreed: when it became his, or when the customer approved a new
+   * version while he held it. Pence and ids only; `changePence` is the new figure less the old.
+   */
+  'pay.agreed': {
+    subject: 'agreed_pay',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      assignmentId: id,
+      contractorPartyId: id,
+      quoteVersionId: id,
+      basis: z.enum(AGREED_PAY_BASES),
+      payRule: z.enum(PAY_RULES),
+      labourPence: Pence,
+      routeBandPence: Pence,
+      giftPence: Pence,
+      changePence: z.number().int(),
+      /** The acceptance this agreement followed (extra work's version, an option addition): the notice of it reads this change. */
+      causeId: id.optional(),
+    }),
+  },
+  /**
+   * What an accepted change did to a handyman's pay when it wrote no row of its own: it changed no
+   * figure (`no_change`), or its change was worked out later from its own version, ahead of a newer row
+   * that already stood (`recovered`). The notice of that acceptance reads it. Pence and ids only.
+   */
+  'pay.acceptance_settled': {
+    subject: 'assignments',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      assignmentId: id,
+      contractorPartyId: id,
+      causeId: id,
+      outcome: z.enum(['no_change', 'recovered']),
+      changePence: z.number().int(),
+    }),
+  },
   'payout.approved': {
     subject: 'payouts',
     version: 1,
@@ -2455,6 +2497,8 @@ export const EVENT_REGISTRY = {
       bandPence: pence,
       /** The evening visit's fee the checkout charged; absent when the booking is not an evening. */
       eveningPence: pence.optional(),
+      /** The VAT inside the band: his pay takes the band net of it. Absent on a choice recorded before it was kept. */
+      vatPence: pence.optional(),
     }),
   },
   'quote.line_material_priced': {

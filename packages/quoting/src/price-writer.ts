@@ -84,6 +84,7 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  DuplicateEventError,
   contactOfJob,
   enqueueJob,
   queueSchema,
@@ -139,6 +140,9 @@ import {
   closeCheckoutsOfVersion,
   IMPORTED_FLAG,
   noteReplacedPaidVersion,
+  optionPurchaseCause,
+  reviseAgreedPay,
+  standingPayPence,
   pricedLinesOfQuote,
   type PaymentTerms,
 } from '@handy-os/money';
@@ -1328,6 +1332,15 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     }
   }
   if (totals.guardrails.marginCheckPassed) await clearQuoteEconomics(scope, v.jobId, v.id, v.createdBy);
+  // After the lines and their materials exist: his pay is worked out from the whole approved version.
+  if (v.status === 'approved')
+    await reviseAgreedPay(scope, {
+      jobId: v.jobId,
+      quoteVersionId: v.id,
+      by: v.approvedBy ?? v.createdBy,
+      at: v.at ?? new Date(),
+      firstOnly: true,
+    });
 }
 
 /**
@@ -4585,6 +4598,13 @@ async function approveOrEditInScope(
     });
     await markLinesApproved(scope, base.id, by, base.jobId);
     await reviewSkuDraft(scope, base, 'approved', by, now);
+    await reviseAgreedPay(scope, {
+      jobId: base.jobId,
+      quoteVersionId: base.id,
+      by,
+      at: now,
+      firstOnly: true,
+    });
     const { held } = await liveVersions(scope, base.quoteId);
     if (held) {
       await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
@@ -4793,6 +4813,14 @@ export async function approveForPicks(
     occurredAt: now,
   });
   await flagReceiptsOnVersion(scope, versionId, current.jobId, PICKS_APPROVER);
+  // Ben may have placed a lead before this first approval: his pay is agreed on it.
+  await reviseAgreedPay(scope, {
+    jobId: current.jobId,
+    quoteVersionId: versionId,
+    by: PICKS_APPROVER,
+    at: now,
+    firstOnly: true,
+  });
   // Its lines stay proposed: no handyman stood behind them. Whoever is picked does the job as priced.
   return true;
 }
@@ -5317,6 +5345,13 @@ export async function decideHeldQuote(
         dedupeKey: `quote.flex_refresh:${held.id}:approved`,
       });
     await markLinesApproved(scope, held.id, by, held.jobId);
+    await reviseAgreedPay(scope, {
+      jobId: held.jobId,
+      quoteVersionId: held.id,
+      by,
+      at: new Date(),
+      firstOnly: true,
+    });
     await resolveException(scope, {
       key: exceptionKey.outsideGuardrails(held.id),
       resolution: 'approved',
@@ -5555,6 +5590,8 @@ export async function acceptOfferedWithin(
   if (!still) throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
 
   const economics = await checkStoredEconomics(scope, version);
+  // The figure a lead with no row yet held until this extra: read while that version still stands.
+  const baselinePence = await standingPayPence(scope, version.jobId);
   const { current } = await liveVersions(scope, version.quoteId);
   if (current)
     await supersede(scope, current, {
@@ -5611,6 +5648,14 @@ export async function acceptOfferedWithin(
       });
     }
   }
+  await reviseAgreedPay(scope, {
+    jobId: version.jobId,
+    quoteVersionId: version.id,
+    causeId: version.id,
+    by,
+    at: new Date(),
+    ...(baselinePence !== null ? { baselinePence } : {}),
+  });
   return offeredDecision(version, 'approved');
 }
 
@@ -6301,6 +6346,8 @@ export async function addServiceOptionLinesAfterBooking(
   const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
   if (!version) throw new QuoteVersionNotFoundError(input.versionId);
   if (version.status !== 'approved') throw new StaleQuoteVersionError(version.id, version.status, 'approved');
+  // Before the lines are added: the figure a lead with no row yet held until now.
+  const baselinePence = await standingPayPence(scope, version.jobId);
   await scope.tx
     .select({ id: quoteLines.id })
     .from(quoteLines)
@@ -6334,6 +6381,19 @@ export async function addServiceOptionLinesAfterBooking(
     idempotencyKey: `quote.service_options_chosen:${version.id}:${priced.map((option) => option.option).join(',')}`,
     jobId: version.jobId,
   });
+  // A payable extra changes what the version works out to for the lead who already holds the job.
+  if (priced.length)
+    await reviseAgreedPay(scope, {
+      jobId: version.jobId,
+      quoteVersionId: version.id,
+      by: input.by,
+      at: input.at,
+      causeId: optionPurchaseCause(
+        version.id,
+        priced.map((option) => option.option),
+      ),
+      ...(baselinePence !== null ? { baselinePence } : {}),
+    });
   return priced;
 }
 
@@ -6404,29 +6464,36 @@ export async function recordDateRouteChoice(
   const pricing = version.pricing as Record<string, unknown>;
   const was = dateRouteChosenOf(pricing);
   if (
-    JSON.stringify(was) === JSON.stringify(chosen) &&
-    JSON.stringify(eveningChosenOf(pricing)) === JSON.stringify(evening)
+    JSON.stringify(was) !== JSON.stringify(chosen) ||
+    JSON.stringify(eveningChosenOf(pricing)) !== JSON.stringify(evening)
   )
-    return chosen;
-  await scope.tx
-    .update(quoteVersions)
-    .set({ pricing: { ...pricing, dateRouteChosen: chosen, eveningChosen: evening } })
-    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
-  await appendEvent(scope, {
-    type: 'quote.date_route_chosen',
-    actor: input.by,
-    subjectId: version.id,
-    payload: {
-      quoteId: version.quoteId,
-      versionNo: version.versionNo,
-      day: chosen?.day ?? null,
-      band: chosen?.band ?? null,
-      bandPence: chosen?.bandPence ?? 0,
-      ...(evening ? { eveningPence: evening.feePence } : {}),
-    },
-    idempotencyKey: `quote.date_route_chosen:${version.id}:${input.checkoutKey}`,
-    jobId: version.jobId,
-  });
+    await scope.tx
+      .update(quoteVersions)
+      .set({ pricing: { ...pricing, dateRouteChosen: chosen, eveningChosen: evening } })
+      .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  // Each checkout keeps its own choice, even when it repeats the version's: a payment that lands after a
+  // later checkout changed the version's choice is still worth the band its own checkout charged.
+  try {
+    await appendEvent(scope, {
+      type: 'quote.date_route_chosen',
+      actor: input.by,
+      subjectId: version.id,
+      payload: {
+        quoteId: version.quoteId,
+        versionNo: version.versionNo,
+        day: chosen?.day ?? null,
+        band: chosen?.band ?? null,
+        bandPence: chosen?.bandPence ?? 0,
+        vatPence: chosen?.vatPence ?? 0,
+        ...(evening ? { eveningPence: evening.feePence } : {}),
+      },
+      idempotencyKey: `quote.date_route_chosen:${version.id}:${input.checkoutKey}`,
+      jobId: version.jobId,
+    });
+  } catch (error) {
+    // The same checkout recorded again is a retry: its choice is already on the record.
+    if (!(error instanceof DuplicateEventError)) throw error;
+  }
   return chosen;
 }
 

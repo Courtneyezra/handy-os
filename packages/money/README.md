@@ -150,7 +150,7 @@ an open question (PRD section 11). Proved by `payout-reversal.test.ts` and
 
 **Anomaly breaks** (`anomalies.ts`, `checkJobMoney`) put an `anomaly` card on Ben's queue when a
 refund is posted on a job whose handyman has been paid (`refund_after_payout`), or a payout is paid
-above what the customer has paid net of refunds (`payout_exceeds_receipts`). Checked by
+above what the customer has paid net of refunds (`payout_exceeds_receipts`). Sign-off that approves the live agreed pay row while the job's current version works out differently raises `pay_differs_from_agreed`; the payout still stands at the row. Checked by
 `refundCustomer` and `markPayoutPaid`; open cards retain their identity and raised time while their
 figures refresh through `exception.context_changed`. Nothing is reversed on its own. Proved by
 `payout-reversal.test.ts` ("anomaly breaks").
@@ -422,7 +422,35 @@ invoice collection and its stricter opt-out rules are owned by
   charged, discount included, and what was paid for it, less any evening fee now owed, goes to Ben's
   queue as its own refund card, kept apart from the evening's: a move back into an evening never
   withdraws it, and a later move out counts it, so the window is credited once.
-- The production desk derives the handyman's pay from his approved quote through
+- **Agreed pay** (`agreed-pay.ts`, table `agreed_pay`): a row is written when a handyman becomes a
+  job's lead (`assignLead`), when the customer approves a new version or adds a payable extra while he
+  holds it, and when a gift is paid for after Ben placed him. A lead with none gets one at sign-off. The
+  Feed after claim, Work, Day, the desk, statements and sign-off read the live row (`liveAgreedPay`);
+  a handyman's own screen asks for his own row, so a job that changed hands never shows him the next
+  lead's figure. Before a claim the Feed shows the quote's figure. Checkout writes the row again when it
+  settles what she kept, the options, the route band and the gift, on the version she paid, which Ben
+  may have replaced since. A later row for the same version is written when its figures change, and an
+  unchanged repeat adds nothing. A version the desk approves, with no customer acceptance, gives a lead
+  with no row his first one and never revises an agreement he already has. Rows of an assignment are ordered by `revision` (1, 2, 3), never a
+  clock, so a return to an earlier amount is still the newest row. The `pay.agreed` event carries the
+  `causeId` of the acceptance (extra work's version, an option addition, a checkout) and its change is
+  the new figure less the one he held, or the standing figure when he had no row: a notice of that
+  acceptance reads it back by that id. The worker runs the backfill from its start and again after the
+  deploy overlap, never as a queue job or a migration, and tries a failed pass again (a minute apart, up to 20 attempts): a lead with no row
+  gets a `backfilled` one, and one whose job an older build changed after his newest row gets a new `backfilled` row for each customer acceptance after it (a paid checkout, extra work accepted, options added after booking), never for a desk approval. Sign-off
+  does the same for its own job.
+
+  A checkout is agreed on what it was paid for, and extra work accepted since keeps the options and route band that checkout was paid with: its version without an option an abandoned checkout added
+  to it (an option is the checkout's that opened with it, or opened after it), and without what was bought after booking (each such purchase is agreed on its own). Its route band is the
+  one it recorded, else the choice the version held when it opened, and a band the record cannot prove (no event ever recorded it, or only choices made after the checkout opened are on record) is
+  taken from the paid version's own choice, never a later version's, with an `agreed_band_unproven` card for Ben, raised whether or not the figures change, that holds neither completion nor the invoice. An acceptance that
+  changes no figure records `pay.acceptance_settled` (`no_change`), and an older acceptance found behind a newer row
+  records its own change the same way (`recovered`), never as a row ahead of that row; a notice reads these, so a row on
+  the same version never stands for an acceptance's result. An option notice queued before purchases had a stable
+  id cannot be matched and is held for Ben, not retried. A changed-work notice whose final failure, the one the queue reports when it gives up, was a wait for pay (or a lost lease), with its own acceptance identifiable (its result still unrecorded, or already recorded since) and no answer from the send gate for its message key (a known send is never queued again), is queued again, unchanged and under the same message key, every hour, whether or not Ben's held message was raised yet and whether its amount was recorded before or after the queue gave up; it goes out once with its amount, and the held message then closes. A notice Ben closed, one that failed for another reason, an unmatched older one, one for no accepted change and one already sent are not resumed. A lead with no row keeps the changes the records prove for his tenure (each against the acceptance before it;
+  the job's first acceptance has none), recorded as `recovered` results whichever path writes his first row, without altering his current pay.
+
+- The agreed pay is worked out from the approved quote through
   [`payOf`](../quoting/README.md#the-quote-agents-draft-wp5). Legacy versions preserve their approved
   labour share rather than applying a later pricing setting. Revisions with answered lines retain
   that share through handyman and operator approval, including held extra work; proved by
@@ -440,8 +468,9 @@ invoice collection and its stricter opt-out rules are owned by
   payout approved without closing it again. This is payout approval, separate from customer
   completion and invoice collection, which do not require Ben.
   His app retains finished work and shows owed, paid, materials, the recorded payment date,
-  and any tax withheld or VAT added. Before payout approval, owed is the approved pay including
-  reimbursable materials, with tax still to be calculated. After approval it is the net payable.
+  and any tax withheld or VAT added. A job's agreed pay and its reimbursable materials are shown
+  as separate figures. Nothing is owed on a job until payout approval makes a payout; after
+  approval, owed is the net payable.
   Recording requires the exact approved amount, a bank reference, a non-future date and Ben's
   confirmation that the transfer reached the handyman; current completion, photos, receipt and
   customer-balance blockers still apply. Statement facts use the approved payout's snapshot.

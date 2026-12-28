@@ -19,10 +19,17 @@
  * link is the path alone.
  */
 import { HANDYMAN_NOTICE_REFUSAL, systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { raiseMessageUnsent } from '@handy-os/desk';
-import { sendMessage, type GateDeps, type SendResult } from './gate';
+import {
+  schema,
+  uuidOfKey,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { clearMessageUnsent, closedMessageUnsent, raiseMessageUnsent } from '@handy-os/desk';
+import { sendMessage, sendResultOf, type GateDeps, type SendResult } from './gate';
 
 export const HANDYMAN_NOTICE_TEMPLATE = 'handy_handyman_notice';
 
@@ -172,6 +179,8 @@ export interface HandymanNotice {
   answerWithinMinutes?: number;
   /** A `complaint` passed on from the completion check. */
   about?: 'completion' | 'check_photos';
+  /** The record the notice is about: for a change of work, the extra work whose approval it tells of. */
+  subjectId?: string;
   /** The same for the same notice however often it is retried. */
   idempotencyKey: string;
 }
@@ -183,7 +192,11 @@ export function isSafeHandymanNotice(text: string): boolean {
 
 export type NoticeResult =
   | SendResult
-  | { outcome: 'skipped'; reason: 'no_job' | 'unsafe_notice' | 'providers_unconfigured' | 'retired' };
+  | {
+      outcome: 'skipped';
+      reason:
+        'no_job' | 'unsafe_notice' | 'pay_unresolved' | 'pay_handled' | 'providers_unconfigured' | 'retired';
+    };
 
 /** Visible assistance for Ben; no new wire path or automatic customer/handyman chase. */
 export const holdHandymanNotice = (
@@ -279,6 +292,112 @@ export async function appLink(scope: BusinessScope, path: string): Promise<strin
   return `${(await originOf(scope)) ?? ''}${path}`;
 }
 
+/** "Your pay goes up by £12.00.": what an approved change did to the pay he agreed, as recorded. */
+export function payChangeWords(changePence: number): string | null {
+  if (!changePence) return null;
+  const amount = `£${(Math.abs(changePence) / 100).toFixed(2)}`;
+  return `Your pay for it goes ${changePence > 0 ? 'up' : 'down'} by ${amount}.`;
+}
+
+/**
+ * The change the pay record made for the one acceptance this notice is about: the extra work's own
+ * version, or an option purchase, as the `pay.agreed` events that named it as their cause recorded
+ * it, or as its own `pay.acceptance_settled` event (no change, or a change worked out later). Another transition of the same job (a later extra, a checkout) never counts, and a notice sent
+ * again says the same words. Null when no recorded result matches this acceptance: that is not proof the figure stayed the same.
+ */
+export async function recordedPayChange(
+  scope: BusinessScope,
+  notice: Pick<HandymanNotice, 'jobId' | 'contractorPartyId' | 'subjectId'>,
+): Promise<number | null> {
+  if (!notice.subjectId) return null;
+  const [extra] = await scope.tx
+    .select({ versionId: schema.extraWork.quoteVersionId })
+    .from(schema.extraWork)
+    .where(and(eq(schema.extraWork.businessId, scope.businessId), eq(schema.extraWork.id, notice.subjectId)));
+  const cause = extra?.versionId ?? notice.subjectId;
+  const [recorded] = await scope.tx
+    .select({ change: sql<string | null>`sum((${schema.events.payload}->>'changePence')::integer)` })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        inArray(schema.events.type, ['pay.agreed', 'pay.acceptance_settled']),
+        eq(schema.events.jobId, notice.jobId),
+        sql`${schema.events.payload}->>'causeId' = ${cause}`,
+        sql`${schema.events.payload}->>'contractorPartyId' = ${notice.contractorPartyId}`,
+      ),
+    );
+  return recorded?.change == null ? null : Number(recorded.change);
+}
+
+const PAY_CHANGE_WAIT_MS = 30 * 60 * 1000;
+
+/**
+ * Where the pay change of the notice's acceptance stands. `settled`: the acceptance's own result is
+ * recorded (a change, or that it changed none), or the notice is not of an accepted change at all.
+ * `pending`: accepted a short while ago and not recorded yet. `unresolved`: still not recorded after
+ * the wait; the notice is held for Ben and tried again, never sent with no figure. `legacy`: an option
+ * notice queued before purchases had a stable identity: its acceptance cannot be established, so Ben
+ * is told and the notice is not retried. A row on the same version proves none of these.
+ */
+export async function payChangeState(
+  scope: BusinessScope,
+  notice: Pick<HandymanNotice, 'jobId' | 'contractorPartyId' | 'subjectId'>,
+  now: Date,
+): Promise<'settled' | 'pending' | 'unresolved' | 'legacy'> {
+  if (!notice.subjectId) return 'settled';
+  const [extra] = await scope.tx
+    .select({ versionId: schema.extraWork.quoteVersionId })
+    .from(schema.extraWork)
+    .where(and(eq(schema.extraWork.businessId, scope.businessId), eq(schema.extraWork.id, notice.subjectId)));
+  const cause = extra?.versionId ?? notice.subjectId;
+  const [recorded] = await scope.tx
+    .select({ seq: schema.events.seq })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        inArray(schema.events.type, ['pay.agreed', 'pay.acceptance_settled']),
+        eq(schema.events.jobId, notice.jobId),
+        sql`${schema.events.payload}->>'causeId' = ${cause}`,
+        sql`${schema.events.payload}->>'contractorPartyId' = ${notice.contractorPartyId}`,
+      ),
+    )
+    .limit(1);
+  if (recorded) return 'settled';
+  let acceptedAt: Date | undefined;
+  if (extra) {
+    const [accepted] = await scope.tx
+      .select({ at: schema.events.recordedAt })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.type, 'quote.version_approved'),
+          eq(schema.events.idempotencyKey, `quote.version_accepted:${extra.versionId}`),
+        ),
+      );
+    // Extra work the customer has not accepted changes no pay.
+    if (!accepted) return 'settled';
+    acceptedAt = accepted.at;
+  } else {
+    const purchases = await scope.tx
+      .select({ key: schema.events.idempotencyKey, at: schema.events.recordedAt })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.type, 'quote.service_options_chosen'),
+          eq(schema.events.jobId, notice.jobId),
+          sql`${schema.events.idempotencyKey} like 'quote.service_options_chosen:%:%'`,
+        ),
+      );
+    acceptedAt = purchases.find((purchase) => uuidOfKey(purchase.key) === notice.subjectId)?.at;
+    if (!acceptedAt) return 'legacy';
+  }
+  return now.getTime() - acceptedAt.getTime() < PAY_CHANGE_WAIT_MS ? 'pending' : 'unresolved';
+}
+
 /** Whether the notice's handyman leads its job. */
 async function leads(
   scope: BusinessScope,
@@ -333,6 +452,46 @@ async function hasCustomerMedia(scope: BusinessScope, jobId: string) {
     )
     .limit(1);
   return found !== undefined;
+}
+
+/** Why a notice's tries ran out, from the error its last try ended with: a pay result not recorded yet, a worker lost its lease, or anything else. */
+export type NoticeFailure = 'pay_wait' | 'lease_lost' | 'other';
+
+export function noticeFailureOf(lastError: string | undefined): NoticeFailure {
+  if (lastError === undefined) return 'other';
+  if (/the pay change of \S+ (is not recorded yet|is still not recorded)/.test(lastError)) return 'pay_wait';
+  if (lastError.includes('no worker survived an attempt')) return 'lease_lost';
+  return 'other';
+}
+
+/**
+ * Whether a notice of changed work that ran out of tries is still to be sent: its final failure (the error the
+ * last try ended with) was a wait on pay or a lost lease, it is identifiable (never an older option notice no acceptance can be matched to,
+ * nor a notice of no accepted change), the gate has no answer yet for its message key, and Ben has not closed its card. It is when its own acceptance's
+ * result is still unrecorded, or was recorded since: the resumed try sends it through the gate under its own
+ * message key, which repeats nothing already sent. Any other failure, such as a provider's, is no business of pay.
+ */
+export async function payNoticeAwaitsRecord(
+  scope: BusinessScope,
+  notice: { jobId: string; contractorPartyId: string; subjectId: string; idempotencyKey: string },
+  now: Date,
+  failure: NoticeFailure,
+): Promise<boolean> {
+  if (failure === 'other') return false;
+  if (
+    await closedMessageUnsent(scope, {
+      key: notice.idempotencyKey,
+      refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved`,
+    })
+  )
+    return false;
+  // The gate already answered this message key (sent, pending, refused, failed): a lost lease or a later failure
+  // changes nothing about it, and the gate would only repeat that answer.
+  if (await sendResultOf(scope, notice.idempotencyKey)) return false;
+  const state = await payChangeState(scope, notice, now);
+  if (state === 'pending' || state === 'unresolved') return true;
+  // Settled covers a notice of no accepted change too: only its own recorded result is a pay wait that ended.
+  return state === 'settled' && (await recordedPayChange(scope, notice)) !== null;
 }
 
 /**
@@ -476,8 +635,33 @@ export async function notifyHandyman(
       if (freed)
         lead = `A job of yours has been cancelled. You do not need to go on ${bookingWords(freed.days, freed.slot)}.`;
     }
-    const body = `${lead} ${facts.title ? `${facts.title} in ${facts.area}. ` : `In ${facts.area}. `}${link}`;
-    if (!isSafeHandymanNotice(body)) return { skip: 'unsafe_notice' as const };
+    const rest = `${facts.title ? `${facts.title} in ${facts.area}. ` : `In ${facts.area}. `}${link}`;
+    // His own pay is the one figure he is told: the guard against a price in a notice reads the rest.
+    if (!isSafeHandymanNotice(`${lead} ${rest}`)) return { skip: 'unsafe_notice' as const };
+    if (notice.kind === 'work_changed' || notice.kind === 'extra_visit_booked') {
+      // The acceptance's state is read before its change: catch-up that commits between the two reads is
+      // seen by the second, never missed. Only the acceptance's own recorded result settles it (a change, or
+      // that it changed none); an acceptance not recorded yet is tried again (the queue retries a handler that
+      // throws), one still unrecorded after the wait is held for Ben and tried again (the worker queues it again once
+      // its tries ran out waiting on pay, with or without his card), and an option notice no acceptance
+      // can be matched to is held for Ben and not retried.
+      // Ben closed the card for this notice: he handled it, and a queued retry neither sends it nor raises another.
+      if (
+        await closedMessageUnsent(scope, {
+          key: notice.idempotencyKey,
+          refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved`,
+        })
+      )
+        return { skip: 'pay_handled' as const };
+      const state = await payChangeState(scope, notice, (deps.now ?? (() => new Date()))());
+      if (state === 'pending') throw new Error(`the pay change of ${notice.subjectId} is not recorded yet`);
+      const change = await recordedPayChange(scope, notice);
+      if (state === 'legacy') return { skip: 'pay_legacy' as const };
+      if (change === null && state === 'unresolved') return { skip: 'pay_unresolved' as const };
+      const words = payChangeWords(change ?? 0);
+      if (words) lead = `${lead} ${words}`;
+    }
+    const body = `${lead} ${rest}`;
     return {
       message: {
         sender: 'system.handyman_notice' as const,
@@ -498,8 +682,17 @@ export async function notifyHandyman(
     };
   });
   if ('skip' in prepared && prepared.skip) {
-    if (prepared.skip === 'unsafe_notice')
+    if (prepared.skip === 'unsafe_notice' || prepared.skip === 'pay_unresolved')
       await holdHandymanNotice(db, context, notice, prepared.skip, deps.now);
+    // An option notice queued before purchases had an identity cannot be matched to its acceptance: Ben
+    // is told, and nothing is sent or retried on a guess.
+    if (prepared.skip === 'pay_legacy') {
+      await holdHandymanNotice(db, context, notice, 'pay_unresolved', deps.now);
+      return { outcome: 'skipped', reason: 'pay_unresolved' };
+    }
+    // An unresolved pay change keeps the original notice recoverable: the job fails and the queue tries it again.
+    if (prepared.skip === 'pay_unresolved')
+      throw new Error(`the pay change of ${notice.subjectId} is still not recorded`);
     return { outcome: 'skipped', reason: prepared.skip };
   }
   if (!('message' in prepared)) return { outcome: 'skipped', reason: 'no_job' };
@@ -515,6 +708,17 @@ export async function notifyHandyman(
       notice,
       result.outcome === 'refused' ? result.reason : 'pending',
       deps.now,
+    );
+  // A notice held for its unrecorded pay and sent now (resumed, or an idempotent retry of a known send)
+  // no longer needs Ben: only that card closes, never one for a refusal or a pending send.
+  if (result.outcome === 'sent')
+    await withBusiness(db, context, (scope) =>
+      clearMessageUnsent(scope, {
+        key: notice.idempotencyKey,
+        refusal: `${HANDYMAN_NOTICE_REFUSAL}pay_unresolved`,
+        by: systemActor('handyman_notice'),
+        ...(deps.now ? { at: deps.now() } : {}),
+      }),
     );
   return result;
 }
