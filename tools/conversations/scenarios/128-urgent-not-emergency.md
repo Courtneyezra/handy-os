@@ -1,6 +1,6 @@
 # Golden conversation 128 (drafted as 28): Locked out, and a gate wanted asap
 
-A lock-out is urgent work under the [product emergency and Priority policy](../../../README.md#notification-and-message-tone). A gate wanted 'asap' is an ordinary enquiry.
+A lock-out is urgent work under the [product emergency and Priority policy](../../../docs/desk-rulebook.md#notification-and-message-tone). A gate wanted 'asap' is an ordinary enquiry.
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
 
@@ -31,7 +31,7 @@ Checks: 'Asap' is not an emergency; dates come with the quote (ruling 73). asks 
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offers follow the [call-offer rules](../../../packages/agents/README.md) and the [product emergency and Priority policy](../../../README.md#notification-and-message-tone).
+- Call offers follow the [call-offer rules](../../../packages/agents/README.md) and the [product emergency and Priority policy](../../../docs/desk-rulebook.md#notification-and-message-tone).
 - Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

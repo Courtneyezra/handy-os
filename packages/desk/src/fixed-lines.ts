@@ -8,7 +8,7 @@
  * guards do not police his words. The defaults here stand in dry run until Ben has reviewed one; live,
  * the sender refuses a default for those five, so only words from his rows reach a customer. The gas,
  * complaint, refund and trust defaults follow answer 89, with the plain voice owned by the product
- * guide's message rules (README.md#notification-and-message-tone); the asbestos default follows
+ * guide's message rules (../../../docs/desk-rulebook.md#notification-and-message-tone); the asbestos default follows
  * the gas referral (A2). The Goal 1 lines below them implement the checklist and send live:
  * dates come with the quote (2.6), the invitation to move to
  * WhatsApp, and `first_contact_ack`, Goal 4's: the quote delivery carries it where the acknowledgement a

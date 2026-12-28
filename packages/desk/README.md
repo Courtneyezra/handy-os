@@ -124,7 +124,7 @@ non-retired question is not added again. This records a knowledge gap without ho
 conversation for Ben; he writes and approves the answer through the normal entry workflow.
 
 Not here yet: the inbox. Contact ownership is held by
-`@handy-os/comms`; see the [product guide](../../README.md#s9--messages-and-calls).
+`@handy-os/comms`; see the [product guide](../comms/README.md#handyman-messages-and-calls).
 
 The [communication recovery guide](../../docs/comms-recovery.md) owns recovery producers,
 dispositions, diagnostic retention and erasure, and migration/rollback requirements.
@@ -351,7 +351,7 @@ ruling N of `docs/rulings.md`). The four this package was built to honour:
 | Ruling | Where                                                                                                                                                             |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 257    | No day-of-job question while scoping: `@handy-os/agents` `scoping-tools.ts`, `assessScope` / `nextQuestion`; the belt on the reply, `guards.ts`, `checkAskLedger` |
-| 258    | [Call-first behavior](../../README.md#notification-and-message-tone): `call-offer.ts`, `notTheMoment`                                                             |
+| 258    | [Call-first behavior](../../docs/desk-rulebook.md#notification-and-message-tone): `call-offer.ts`, `notTheMoment`                                                             |
 | 259    | Prior-call eligibility: `call-offer.ts`, `hasRung`; see the [worker's connected-call policy](../../apps/worker/README.md#the-call-first-flow-wp2)                 |
 | 262    | A handyman's message gets the desk's full checks: `person-reply.ts`, `checkPersonMessage`                                                                         |
 

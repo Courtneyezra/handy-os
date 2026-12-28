@@ -11,18 +11,18 @@ handyman price-check requirement. References below to that check describe the de
 The later [vision](../../STRATEGY.md#vision) supersedes this document's one number: Handy OS is judged by the
 share of paid jobs that reached paid with nobody touching them. Time to quote sent below is no longer that number.
 
-The first release takes a customer from first contact on WhatsApp, phone or the website to a sent quote, a paid booking and a weekly payout to the handyman, with Ben calling under the [current call policy](../../README.md#notification-and-message-tone) and the handyman approving one quote per job, and nothing else passing through a human unless something goes wrong. It is measured by one number: time from first contact to quote sent, in working hours.
+The first release takes a customer from first contact on WhatsApp, phone or the website to a sent quote, a paid booking and a weekly payout to the handyman, with Ben calling under the [current call policy](../desk-rulebook.md#notification-and-message-tone) and the handyman approving one quote per job, and nothing else passing through a human unless something goes wrong. It is measured by one number: time from first contact to quote sent, in working hours.
 
 Handy Services sells the job as principal and pays a handful of known handymen as CIS subcontractors. The AI runs scoping and quote drafting end to end; typed tools, a gate and the handyman's approval bound what it can do. Flex pricing with route-aware dates is in scope from the start. Per-line quote approval lets the customer accept part of a quote. All handyman-to-customer contact runs through masked numbers so the case holds the whole conversation.
 
-This PRD specifies the deterministic system in prose and the agents as evals (`EVALS.md`). This is the requirements of record for the first release and overrides every other document where they disagree, including the earlier design proposal, repository guidance and signed specification assets, except where superseded by a later captain ruling. The [product guide](../../README.md#notification-and-message-tone) owns current customer-message and call-offer policy.
+This PRD specifies the deterministic system in prose and the agents as evals (`EVALS.md`). This is the requirements of record for the first release and overrides every other document where they disagree, including the earlier design proposal, repository guidance and signed specification assets, except where superseded by a later captain ruling. The [product guide](../desk-rulebook.md#notification-and-message-tone) owns current customer-message and call-offer policy.
 
 ## 2. Decisions made
 
 | Area | Decision |
 | --- | --- |
 | Business model | Handy sells the job as principal; handymen are self-employed CIS subcontractors (pending the tax adviser) |
-| First contact | See the [current call policy](../../README.md#notification-and-message-tone) |
+| First contact | See the [current call policy](../desk-rulebook.md#notification-and-message-tone) |
 | Launch autonomy | The AI runs scoping and quoting; see the [quote authorization policy](../sku-auto-send.md) for the exception to the default handyman check |
 | Quotes | Customers approve or decline each line; the job is built from approved lines |
 | WhatsApp transport | Twilio, as in the current code |
@@ -41,7 +41,7 @@ This PRD specifies the deterministic system in prose and the agents as evals (`E
 
 1. **Autonomy without a labelled set.** Full AI autonomy on scoping, no historical data and no approval step means the first weeks produce no human judgement on scoping quality. Resolution: Ben reads, without approving, the first 50 threads after the fact and tags failures (about an hour a week). The handyman's quote edits are the quote label.
 2. **Flex in the first release.** Route-aware dates pull the routing sidecar, booking holds and the Flex discount rules into scope. Included, and named as the first cut if the release slips.
-3. **Call-first against the metric.** The call is the slowest step in the loop the metric measures. Callback target: 15 minutes in working hours. Outside working hours the AI scopes in chat; offers follow the [current call policy](../../README.md#notification-and-message-tone).
+3. **Call-first against the metric.** The call is the slowest step in the loop the metric measures. Callback target: 15 minutes in working hours. Outside working hours the AI scopes in chat; offers follow the [current call policy](../desk-rulebook.md#notification-and-message-tone).
 
 ## 3. Users and jobs to be done
 
@@ -101,7 +101,7 @@ The headline metric runs from step 1 to the end of step 7 (quote sent).
 ### Channels and routing
 
 1. Every inbound WhatsApp message, call event and webform submission is verified, attached to a contact by phone number, and routed to an open case or a new one within seconds; the router's decision is recorded with its confidence.
-2. Routing notices, scoping pauses and urgent jobs follow the [product emergency and Priority policy](../../README.md#notification-and-message-tone).
+2. Routing notices, scoping pauses and urgent jobs follow the [product emergency and Priority policy](../desk-rulebook.md#notification-and-message-tone).
 3. Spam, system messages and known handyman numbers never reach the lead agent.
 4. Outbound messages leave only through the gate, which knows the 24-hour window and the approved templates; outside the window only a template is sent. SMS is an allowed outbound fallback for templates when the contact's number is not on WhatsApp (line type checked first); SMS and email inbound receive one holding message pointing to WhatsApp and go to Ben's queue.
 
@@ -109,8 +109,8 @@ The headline metric runs from step 1 to the end of step 7 (quote sent).
 
 5. Call-task eligibility belongs to the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2); context and deadlines belong to the [scheduling guide](../../packages/scheduling/README.md).
 6. The bridge rings Ben first with a whisper (job, customer, area) and a one-key accept, then dials the customer with a recorded-call notice; the recording is dual-channel.
-7. The transcript and Ben's notes are extracted into the brief within two minutes of the call ending. Follow-up delivery follows the [product call policy](../../README.md#notification-and-message-tone); only the customer's own WhatsApp message opens the reply window.
-8. Outside working hours the AI scopes in chat; see the [current call policy](../../README.md#notification-and-message-tone).
+7. The transcript and Ben's notes are extracted into the brief within two minutes of the call ending. Follow-up delivery follows the [product call policy](../desk-rulebook.md#notification-and-message-tone); only the customer's own WhatsApp message opens the reply window.
+8. Outside working hours the AI scopes in chat; see the [current call policy](../desk-rulebook.md#notification-and-message-tone).
 
 ### Lead agent (behaviour in `EVALS.md`)
 

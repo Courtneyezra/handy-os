@@ -112,7 +112,7 @@ Retention stays off until the business enables it after review of this assessmen
   [compliance rules](../../packages/compliance/README.md#rules-and-what-proves-them) own the command,
   permission, exclusions and verification evidence. Staff and handyman requests need adviser review.
 - **Objection to marketing.** The [compliance rules](../../packages/compliance/README.md#rules-and-what-proves-them)
-  own marketing consent; the [communication preference policy](../../README.md#notification-and-message-tone)
+  own marketing consent; the [communication preference policy](../desk-rulebook.md#notification-and-message-tone)
   owns interpretation of withdrawals and call-only preferences.
 - **Access and rectification** are handled by hand from the desk in this release. A subject-access
   answer includes the complete case context, including picture history and presentation receipts;
