@@ -266,7 +266,10 @@ describe('the founder’s preview link', () => {
     const draft = 'f2b7a5c0-5d3a-4c46-9a33-0d5a3b1a9e11';
     const { token, expiresAt } = signPagePreview(SECRET, seeded.first.businessId, draft, NOW);
     expect(expiresAt.getTime() - NOW.getTime()).toBe(48 * HOUR);
-    expect(verifyPagePreview(SECRET, seeded.first.businessId, token, NOW)).toEqual({ draftId: draft, edit: null });
+    expect(verifyPagePreview(SECRET, seeded.first.businessId, token, NOW)).toEqual({
+      draftId: draft,
+      edit: null,
+    });
     expect(
       verifyPagePreview(SECRET, seeded.first.businessId, token, new Date(expiresAt.getTime() - 1))?.draftId,
     ).toBe(draft);
@@ -294,11 +297,16 @@ describe('the founder’s preview link', () => {
     const read = verifyPagePreview(SECRET, seeded.first.businessId, token, NOW);
     expect(read?.draftId).toBe(draft);
     expect(read?.edit).toEqual(fields);
-    const other = signPagePreview(SECRET, seeded.first.businessId, draft, NOW, { ...fields, title: 'Other words' });
+    const other = signPagePreview(SECRET, seeded.first.businessId, draft, NOW, {
+      ...fields,
+      title: 'Other words',
+    });
     // The other link's edit under this link's signature.
     const [p1, p2, sig] = token.split('.');
     const editPart = other.token.split('.')[3];
-    expect(verifyPagePreview(SECRET, seeded.first.businessId, [p1, p2, sig, editPart].join('.'), NOW)).toBeNull();
+    expect(
+      verifyPagePreview(SECRET, seeded.first.businessId, [p1, p2, sig, editPart].join('.'), NOW),
+    ).toBeNull();
     expect(verifyPagePreview(SECRET, seeded.first.businessId, `${token}.AAAA`, NOW)).toBeNull();
   });
 
@@ -323,9 +331,9 @@ describe('the founder’s preview link', () => {
     const preview = (b: SeededBusinesses['first'], edit?: GrowthDraftInput) =>
       withBusiness(t.db, b, (scope) => pageDraftForPreview(scope, id, NOW, edit));
     expect((await preview(business))?.title).toBe('Plumbing repairs in Gedling');
-    expect((await preview(business, longPageDraft('Gedling', { title: 'Edited, not yet saved' })))?.title).toBe(
-      'Edited, not yet saved',
-    );
+    expect(
+      (await preview(business, longPageDraft('Gedling', { title: 'Edited, not yet saved' })))?.title,
+    ).toBe('Edited, not yet saved');
     expect(await preview(seeded.second, longPageDraft('Gedling'))).toBeNull();
     await expect(preview(business, longPageDraft('Gedling', { city: 'Leicester' }))).rejects.toBeInstanceOf(
       GrowthDraftRefusedError,

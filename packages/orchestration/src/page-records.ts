@@ -229,7 +229,9 @@ export function verifyPagePreview(
   if (expiresMs <= now.getTime()) return null;
   if (!payload) return { draftId, edit: null };
   try {
-    const json = inflateRawSync(Buffer.from(payload, 'base64url'), { maxOutputLength: MAX_PREVIEW_WORDS_BYTES });
+    const json = inflateRawSync(Buffer.from(payload, 'base64url'), {
+      maxOutputLength: MAX_PREVIEW_WORDS_BYTES,
+    });
     return { draftId, edit: PageDraftFields.parse(JSON.parse(json.toString('utf8'))) };
   } catch {
     return null;

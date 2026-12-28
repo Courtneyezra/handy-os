@@ -51,13 +51,19 @@ export function mountPageRecordsFeed<E extends Env>(
   app.get(`${PAGE_RECORDS_FEED_PATH}/:businessId/preview/:token`, async (c) => {
     const businessId = c.req.param('businessId');
     if (!isUuid(businessId) || !preview) return missing();
-    const verified = verifyPagePreview(preview.secret, businessId, c.req.param('token'), now?.() ?? new Date());
+    const verified = verifyPagePreview(
+      preview.secret,
+      businessId,
+      c.req.param('token'),
+      now?.() ?? new Date(),
+    );
     if (!verified) return missing();
     const stored = await withBusiness(db, { businessId }, (scope) =>
       readPagePreviewDraft(scope, verified.draftId),
     );
     // An edit rides in the signed link; the draft it was made on must still be one that can be previewed.
-    const shown = stored && verified.edit ? { fields: verified.edit, path: pageRecordPath(verified.edit) } : stored;
+    const shown =
+      stored && verified.edit ? { fields: verified.edit, path: pageRecordPath(verified.edit) } : stored;
     if (!shown) return missing();
     return new Response(JSON.stringify(PublicPagePreviewView.parse(shown)), {
       status: 200,
