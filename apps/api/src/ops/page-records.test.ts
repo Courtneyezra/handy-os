@@ -199,13 +199,18 @@ describe('a founder’s preview link', () => {
     const token = ((await longest.json()) as PagePreviewLink).url.split('/_preview/')[1]!;
     expect(token.split('.')[3]!.length).toBeLessThanOrEqual(PAGE_PREVIEW_EDIT_MAX);
     // Text that takes several bytes a letter and does not compress can exceed it: refused, never a dead link.
+    // Spaced four-character words, so the draft passes the word counts and only its length is in question.
     const hanzi = (length: number) => {
-      let out = '';
-      for (let i = 0; i < length; i++) {
-        seed = (seed * 1103515245 + 12345) % 2 ** 31;
-        out += String.fromCodePoint(0x4e00 + (seed % 20_000));
+      const words: string[] = [];
+      for (let used = 0; used < length; used += 5) {
+        let word = '';
+        for (let i = 0; i < 4; i++) {
+          seed = (seed * 1103515245 + 12345) % 2 ** 31;
+          word += String.fromCodePoint(0x4e00 + (seed % 20_000));
+        }
+        words.push(word);
       }
-      return out;
+      return words.join(' ');
     };
     const heavy = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
       draft: {
