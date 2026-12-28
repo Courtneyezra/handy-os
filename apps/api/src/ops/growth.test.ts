@@ -134,9 +134,23 @@ describe('the founder’s growth drafts', () => {
     expect(((await res.json()) as { growthDraftsWaiting: number }).growthDraftsWaiting).toBe(3);
   });
 
-  it('refuses an operator and an admin who try to approve, and the draft stays waiting', async () => {
-    for (const person of ['operator', 'admin'])
+  it('refuses an operator and an admin who try to approve, change or reject, and the draft stays waiting', async () => {
+    for (const person of ['operator', 'admin']) {
       expect((await ask('growthDraftApprove', person, { id: draftIds[0]! })).status).toBe(403);
+      expect(
+        (
+          await ask(
+            'growthDraftChange',
+            person,
+            { id: draftIds[0]! },
+            { draft: offer('Spring one edited', '2027-04-01') },
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (await ask('growthDraftReject', person, { id: draftIds[0]! }, { reason: 'Not for us.' })).status,
+      ).toBe(403);
+    }
     expect(((await (await ask('growthDrafts', 'owner')).json()) as GrowthDraftsView).waiting).toHaveLength(3);
   });
 
