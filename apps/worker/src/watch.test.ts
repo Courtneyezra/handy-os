@@ -26,8 +26,9 @@ import {
   staleClosed,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
+import { approveForPicks, draftAgentQuote, loadQuoteForJob } from '@handy-os/quoting';
 import { watchStuckWork } from '@handy-os/orchestration';
-import { desc, eq, getTableColumns } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
 const DAY = 24 * 60 * 60_000;
 const BY = systemActor('test');
@@ -87,41 +88,40 @@ async function closeCheckouts() {
 }
 
 /**
- * A quote version the customer was sent at `at`: the version, approved, and the record the outbound
- * gate keeps of its link reaching them, which is what `quoteFirstSentAt` reads. Each call is a new
- * version, so a second call is a revised quote.
+ * The customer is sent a quote at `at`: the job's current version, or a freshly priced one when
+ * `revised`, approved, with the record the outbound gate keeps of its link reaching them, which is what
+ * `quoteFirstSentAt` reads.
  */
-async function recordQuoteSent(at: Date) {
-  await withBusiness(t.db, business, async (scope) => {
-    const [latest] = await scope.tx
-      .select(getTableColumns(schema.quoteVersions))
-      .from(schema.quoteVersions)
-      .innerJoin(schema.quotes, eq(schema.quotes.id, schema.quoteVersions.quoteId))
-      .where(eq(schema.quotes.jobId, business.jobId))
-      .orderBy(desc(schema.quoteVersions.versionNo))
-      .limit(1);
-    const version = { id: randomUUID() };
-    await scope.tx.insert(schema.quoteVersions).values({
-      ...latest!,
-      id: version.id,
-      versionNo: latest!.versionNo + 1,
-      status: 'superseded',
-      approvedBy: `party:${business.parties.operator}`,
-      approvedAt: at,
-    });
-    await appendEvent(scope, {
-      type: 'quote.version_drafted',
-      actor: BY,
-      subjectId: version.id,
-      payload: {
-        quoteId: latest!.quoteId,
-        versionNo: latest!.versionNo + 1,
-        totalPence: latest!.totalPence,
-        depositPence: latest!.depositPence,
+async function recordQuoteSent(at: Date, { revised = false }: { revised?: boolean } = {}) {
+  if (revised)
+    await draftAgentQuote(
+      t.db,
+      business,
+      {
+        jobId: business.jobId,
+        pricedForPartyId: business.parties.contractor,
+        lines: [
+          {
+            lineKey: 'line-1',
+            description: 'Box in the exposed pipes and paint them',
+            category: 'plumbing_minor' as const,
+            minutes: 90,
+            materials: [],
+            confidence: 0.9,
+            assumptions: [],
+          },
+        ],
+        openQuestions: [],
+        explanation: 'We will box in and paint your pipes.',
+        flexDays: {},
+        attemptKey: `test:watch:${business.jobId}:revised`,
       },
-      idempotencyKey: `test:watch:version:${version.id}`,
-      jobId: business.jobId,
-    });
+      at,
+    );
+  await withBusiness(t.db, business, async (scope) => {
+    const quote = (await loadQuoteForJob(scope, business.jobId))!;
+    const version = { id: quote.current!.id };
+    if (!(await approveForPicks(scope, version.id, at))) throw new Error('the quote was not approved');
     const turnId = randomUUID();
     await scope.tx.insert(schema.turns).values({
       id: turnId,
@@ -254,7 +254,7 @@ describe('rule A11: a quoted conversation nobody takes up', () => {
   });
 
   it('counts 30 days from the quote that last reached the customer, not from the job’s first quote', async () => {
-    await recordQuoteSent(after(20));
+    await recordQuoteSent(after(20), { revised: true });
     expect(await run(after(31))).toEqual({ closed: 0, cleared: 0 });
     expect(await run(after(51))).toEqual({ closed: 1, cleared: 0 });
   });
