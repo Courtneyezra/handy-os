@@ -111,7 +111,7 @@ async function writesIn(body: string, at: Date) {
  * The desk's reply to her newest message: a sent turn, and on the case file the record that it
  * answers that message (`Turn.answers`), as the desk writes it.
  */
-async function deskReplies(body: string, at: Date, status = 'sent') {
+async function deskReplies(body: string, at: Date, status: 'sent' | 'failed' = 'sent') {
   const [newest] = await t.admin<{ id: string }>(
     `select id from turns where business_id = $1 and conversation_id = $2 and direction = 'inbound' and occurred_at <= $3
      order by occurred_at desc, created_at desc limit 1`,
@@ -137,7 +137,7 @@ async function deskReplies(body: string, at: Date, status = 'sent') {
   });
 }
 
-async function outbound(body: string, approver: string, at: Date, status = 'sent') {
+async function outbound(body: string, approver: string, at: Date, status: 'sent' | 'failed' = 'sent') {
   const id = randomUUID();
   await withBusiness(t.db, business, async (scope) => {
     await scope.tx.insert(schema.turns).values({

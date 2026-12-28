@@ -369,12 +369,7 @@ async function answeredTheCheck(
 }
 
 /** Whether a newer check of the skill's went to this customer for another job, or she has opened work since. */
-async function otherWorkSince(
-  scope: BusinessScope,
-  partyId: string,
-  jobId: string,
-  checkedAt: Date,
-): Promise<boolean> {
+async function otherWorkSince(scope: BusinessScope, partyId: string, checkedAt: Date): Promise<boolean> {
   const [newerCheck] = await scope.tx
     .select({ id: events.id })
     .from(events)
@@ -419,7 +414,7 @@ async function askForReview(
     if (!customer) return null;
     const conversation = await conversationOf(scope, customer.partyId);
     if (!conversation) return null;
-    if (await otherWorkSince(scope, customer.partyId, row.jobId, row.checkedAt)) return null;
+    if (await otherWorkSince(scope, customer.partyId, row.checkedAt)) return null;
     // She answered this check, the desk's reply reached her, and her answer still holds the window open.
     const answeredAt = await answeredTheCheck(scope, row.jobId, conversation.conversationId, row.checkedAt);
     if (!answeredAt) return null;
@@ -531,7 +526,7 @@ async function chaseComplaint(
   const decision = {
     skill: 'aftercare' as const,
     action,
-    tool: 'chase_complaint',
+    tool: 'chase_complaint' as const,
     arguments: {
       hours: Math.floor(age / HOUR_MS),
       ...(standing.category ? { category: standing.category } : {}),

@@ -74,9 +74,7 @@ export async function handymanWhoDidTheWork(
       and(
         eq(jobs.businessId, scope.businessId),
         eq(jobContactPartyId, customerPartyId),
-        identifiedJobId
-          ? eq(jobs.id, identifiedJobId)
-          : inArray(jobs.stage, [...FINISHED, ...UNDER_WAY]),
+        identifiedJobId ? eq(jobs.id, identifiedJobId) : inArray(jobs.stage, [...FINISHED, ...UNDER_WAY]),
       ),
     )
     .orderBy(desc(jobs.createdAt), desc(jobs.id))

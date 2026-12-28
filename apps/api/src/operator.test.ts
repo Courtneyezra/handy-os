@@ -376,7 +376,9 @@ describe('setting-set', () => {
       'https://reviews',
       'https://user:pass@reviews.example.invalid/handy',
     ])
-      await expect(set('aftercare.review_url', refused, '--confirm'), refused).rejects.toThrow(/https address/);
+      await expect(set('aftercare.review_url', refused, '--confirm'), refused).rejects.toThrow(
+        /https address/,
+      );
     expect(await settingRows('aftercare.review_url')).toEqual([
       { value: 'https://reviews.example.invalid/handy' },
     ]);
