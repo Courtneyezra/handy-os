@@ -212,11 +212,14 @@ export async function retryInboundReceipt(
 export async function escalateInboundReceiptInScope(
   scope: BusinessScope,
   input: { receiptId: string; attempts: number; at: Date },
-): Promise<void> {
+): Promise<boolean> {
   const receipt = await lockedReceipt(scope, input.receiptId);
-  if (receipt?.status !== 'pending') return;
+  if (receipt?.status !== 'pending') return false;
   const phone = receipt.sender ? parsePhone(receipt.sender) : null;
-  if (!phone) return settleReceipt(scope, receipt, 'refused', input.at);
+  if (!phone) {
+    await settleReceipt(scope, receipt, 'refused', input.at);
+    return true;
+  }
   const from = await partyArrivedFrom(scope, {
     address: { kind: 'phone_e164', value: phone },
     channel: receipt.channel,
@@ -247,4 +250,5 @@ export async function escalateInboundReceiptInScope(
     at: input.at,
   });
   await settleReceipt(scope, receipt, 'failed', input.at);
+  return true;
 }

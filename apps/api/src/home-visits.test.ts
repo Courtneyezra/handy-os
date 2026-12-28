@@ -25,6 +25,7 @@ import {
   type SaveVisitCheckRequest,
   type VisitReportView,
 } from '@handy-os/contracts';
+import { readClockActions } from '@handy-os/desk';
 import { withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
@@ -530,6 +531,15 @@ describe('a home’s visits', () => {
       day: '2027-04-28',
       slot: 'am',
     });
+    // That booking is the home-visit clock's own, so the decision reader names it from its event.
+    const clockActions = await withBusiness(t.db, seeded.first, (scope) =>
+      readClockActions(scope, { from: new Date(0), to: new Date('2100-01-01T00:00:00Z') }),
+    );
+    expect(
+      clockActions
+        .filter((action) => action.type === 'home_visit.booked')
+        .map((action) => [action.skill, action.reason]),
+    ).toEqual([['landlord', 'home_visit_clock']]);
   });
 });
 

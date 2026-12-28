@@ -39,6 +39,8 @@ import {
   type Transaction,
 } from '@handy-os/db';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
+import { recordRuleAction, ruleJobId } from '@handy-os/desk';
+import { ruleActed } from './rule-outcome';
 import { assertRoutingConfigured } from '@handy-os/orchestration';
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
@@ -206,13 +208,19 @@ export function createWorker(options: WorkerOptions): Worker {
       return true;
     });
 
-  const finish = (row: Row) =>
-    settle(row, (tx, at) =>
-      tx
+  /**
+   * Settles the job as done, and records the rule's action in the same locked transaction, so the
+   * record never holds the claim open and never names an attempt the queue has already given up. The
+   * record is a savepoint of its own: when it fails the work stays done and the failure is told.
+   */
+  const finish = (row: Row, acted: QueueWork | null) =>
+    settle(row, async (tx, at) => {
+      await tx
         .update(queueJobs)
         .set({ status: 'done', finishedAt: at, lockedUntil: null, lastError: null })
-        .where(eq(queueJobs.id, row.id)),
-    );
+        .where(eq(queueJobs.id, row.id));
+      if (acted) await recordRule(tx, acted, at).catch((error: unknown) => options.onError?.(error));
+    });
 
   /** Record a failure: another try later, or the end of the road. */
   async function fail(
@@ -234,8 +242,14 @@ export function createWorker(options: WorkerOptions): Worker {
             .update(queueJobs)
             .set({ status: 'dead', finishedAt: at, lockedUntil: null, lastError })
             .where(eq(queueJobs.id, row.id));
-          if (dead && work)
-            await withBusiness(tx, { businessId: row.businessId }, (scope) => dead(work, scope, at));
+          if (dead && work) {
+            const recovered = await withBusiness(tx, { businessId: row.businessId }, (scope) =>
+              dead(work, scope, at),
+            );
+            // What recovery did is a rule's action too; it commits or rolls back with the recovery.
+            if (ruleActed(recovered ?? false))
+              await recordRule(tx, work, at, 'recovered').catch((error: unknown) => options.onError?.(error));
+          }
         });
       } catch (failure) {
         summary.retried++;
@@ -261,6 +275,24 @@ export function createWorker(options: WorkerOptions): Worker {
     );
     if (settled) summary.retried++;
   }
+
+  /** A rule's action goes on the decision record, with its skill; the rule's name is its reason. */
+  const recordRule = (
+    tx: Parameters<typeof withBusiness>[0],
+    work: QueueWork,
+    at: Date,
+    phase?: 'recovered',
+  ) =>
+    withBusiness(tx, { businessId: work.businessId }, async (scope) => {
+      const jobId = await ruleJobId(scope, work.type, work.payload);
+      return recordRuleAction(scope, {
+        queueJobId: work.id,
+        rule: work.type,
+        at,
+        ...(phase ? { phase } : {}),
+        ...(jobId ? { jobId } : {}),
+      });
+    });
 
   async function run(row: Row, now: Date, summary: RunSummary): Promise<void> {
     const [owned] = await db.select({ id: queueJobs.id }).from(queueJobs).where(mine(row, clock()));
@@ -298,13 +330,14 @@ export function createWorker(options: WorkerOptions): Worker {
     // Claimed more often than it may be tried: every worker that took it died holding it.
     if (row.attempts > row.maxAttempts)
       return fail(row, new Error('no worker survived an attempt at this job'), summary, true, work);
+    let result: unknown;
     try {
       const handler = handlers[row.type] as QueueHandler<QueueJobType>;
-      await handler(work, now);
+      result = await handler(work, now);
     } catch (error) {
       return fail(row, error, summary, false, work);
     }
-    if (await finish(row)) summary.done++;
+    if (await finish(row, ruleActed(result) ? work : null)) summary.done++;
   }
 
   async function runDue(): Promise<RunSummary> {
@@ -351,7 +384,12 @@ export function createWorker(options: WorkerOptions): Worker {
         .update(queueJobs)
         .set({ lastError: `${row.lastError}${RECOVERED_MARK}` })
         .where(eq(queueJobs.id, row.id));
-      await withBusiness(tx, { businessId: row.businessId }, (scope) => dead(work, scope, clock()));
+      const at = clock();
+      const recovered = await withBusiness(tx, { businessId: row.businessId }, (scope) =>
+        dead(work, scope, at),
+      );
+      if (ruleActed(recovered ?? false))
+        await recordRule(tx, work, at, 'recovered').catch((error: unknown) => options.onError?.(error));
       return true;
     });
 

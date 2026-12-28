@@ -482,6 +482,51 @@ describe('the lead agent in the worker', () => {
     expect(keys.map((row) => row.key.split(':').at(-1))).toEqual(['gate.verdict', 'gate.verdict.2']);
   });
 
+  // HAO-1117: production enrich moves a file onto the booked block once its job is scheduled, so the
+  // decision record names the skill the pass ran on, not the one the stored file's stage implies.
+  it('records a decision under the skill the enriched pass ran on', async () => {
+    const phone = mobile();
+    await writesIn(phone, 'My kitchen tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(scriptedLead(['Is it a mixer tap?'])));
+    const caseFileId = await openCaseOf(phone);
+    const [{ job_id: jobId } = { job_id: '' }] = await t.admin<{ job_id: string }>(
+      'select job_id from case_files where business_id = $1 and id = $2',
+      [business.businessId, caseFileId],
+    );
+    expect(jobId).toBeTruthy();
+    const decided = (jobStage: string) =>
+      t
+        .admin<{ skill: string }>(
+          `select payload->>'skill' as skill from events where business_id = $1 and subject_id = $2
+            and type = 'agent.decided' and payload->>'action' = 'send_message' order by seq`,
+          [business.businessId, caseFileId],
+        )
+        .then((rows) => ({ jobStage, skills: rows.map((row) => row.skill) }));
+    const first = await decided('scoping');
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'scheduled' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: systemActor('test'),
+        subjectId: jobId,
+        jobId,
+        payload: { from: 'scoping', to: 'scheduled' },
+        idempotencyKey: `test:scheduled:${jobId}`,
+      });
+    });
+    await writesIn(phone, 'What time will they arrive?');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(scriptedLead(['Between 9 and 11.'])));
+    const after = await decided('scheduled');
+    expect(after.skills.length).toBeGreaterThan(first.skills.length);
+    expect(after.skills.at(-1)).toBe('job_day');
+    expect(first.skills.at(-1)).not.toBe('job_day');
+  });
+
   // HAO-651 review: the event record cannot be erased, so the name event's key must hold no name,
   // and a customer who corrects a name and then goes back to the first one is a new event each time.
   it('saves a name that changes and changes back, with no name in any event key', async () => {

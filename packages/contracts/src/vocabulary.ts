@@ -1137,3 +1137,7 @@ export type BalanceService = (typeof BALANCE_SERVICES)[number];
  */
 export const TREE_WORK_SCOPE_KEY = 'treeWork';
 export const TREE_WORK_ACCREDITATION = 'tree surgery';
+
+/** What a clock records on a `quote.version_approved` it caused; a person's or the price's own approval has none. */
+export const QUOTE_APPROVAL_SOURCES = ['unsent_quote_watch'] as const;
+export type QuoteApprovalSource = (typeof QUOTE_APPROVAL_SOURCES)[number];

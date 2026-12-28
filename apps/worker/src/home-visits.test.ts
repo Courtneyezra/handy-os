@@ -20,6 +20,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { readClockActions } from '@handy-os/desk';
 import { addHome, addLandlord, partyForTypedPhone } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import {
@@ -240,6 +241,14 @@ describe('a landlord’s home on the visits’ clock', () => {
     await joinedPlan(t.db, business, { landlordId, propertyIds: [propertyId], at: NOW });
 
     expect(await clockAt(NOW)).toEqual({ planned: 1, booked: 0, sent: 0 });
+    // The clock runs outside the queue, so the decision reader names its planning from its own events.
+    const planned = await withBusiness(t.db, business, (scope) =>
+      readClockActions(scope, { from: new Date(0), to: new Date('2100-01-01T00:00:00Z') }),
+    );
+    expect(planned.length).toBeGreaterThan(0);
+    expect(planned.map((action) => [action.skill, action.reason])).toEqual(
+      planned.map(() => ['landlord', 'home_visit_clock']),
+    );
     const [visit] = await t.admin<{ id: string }>('select id from home_visits where landlord_id = $1', [
       landlordId,
     ]);
@@ -252,6 +261,19 @@ describe('a landlord’s home on the visits’ clock', () => {
     expect(textsTo(LANDLORD)).toEqual([expect.stringContaining('Thursday 8 October')]);
     // Told once: the clock's next pass texts nobody again.
     expect(await clockAt(NOW)).toEqual({ planned: 0, booked: 0, sent: 0 });
+    // Each notice the clock sent is on the record from its own event, with the clock's skill and a reason.
+    const told = await withBusiness(t.db, business, (scope) =>
+      readClockActions(scope, { from: new Date(0), to: new Date('2100-01-01T00:00:00Z') }),
+    );
+    expect(
+      told
+        .filter((action) => action.type.startsWith('home_visit.') && action.type.endsWith('_told'))
+        .map((action) => [action.type, action.skill, action.reason])
+        .sort(),
+    ).toEqual([
+      ['home_visit.landlord_told', 'landlord', 'home_visit_notice'],
+      ['home_visit.tenant_told', 'landlord', 'home_visit_notice'],
+    ]);
 
     const onTheDay = new Date('2026-10-08T09:00:00Z');
     const findingId = await walkWithFinding(visitId, onTheDay);

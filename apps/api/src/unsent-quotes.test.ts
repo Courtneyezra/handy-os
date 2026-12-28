@@ -35,6 +35,7 @@ import {
   openException,
   raiseException,
   saveCaseFile,
+  readClockActions,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { addIdentifier, addHome, addLandlord, liftOptOut, recordOptOut } from '@handy-os/identity';
@@ -45,6 +46,7 @@ import {
   instantPriceOf,
   loadQuoteVersion,
   PICKS_APPROVER,
+  approveForPicks,
   retryApprovedQuoteLink,
   reviewOf,
 } from '@handy-os/quoting';
@@ -307,6 +309,41 @@ describe('a standing draft', () => {
     expect(await queued('quote.send_link', job.versionId)).toHaveLength(1);
   });
 
+  // Intent: HAO-1117, "every action of each rule is on the decision record": the watch runs outside the
+  // queue, so the decision reader names what it wrote from its own events, with its skill and reason.
+  it('is read from the decision record as the watch’s own action, on its job, with its skill and reason', async () => {
+    const job = await stuckDraft('Dee Sample', '+447700900843');
+    const other = await stuckDraft('Eli Sample', '+447700900844', new Date(NOW.getTime() - 5 * 60_000));
+    await watch();
+    const actions = await at((scope) =>
+      readClockActions(scope, { from: new Date(0), to: new Date('2100-01-01T00:00:00Z') }),
+    );
+    const ofJob = actions.filter((action) => action.jobId === job.jobId);
+    expect(ofJob.length).toBeGreaterThan(0);
+    expect(new Set(ofJob.map((action) => [action.skill, action.reason].join(':')))).toEqual(
+      new Set(['quoted:unsent_quote_watch']),
+    );
+    expect(ofJob.map((action) => action.type)).toEqual(
+      expect.arrayContaining(['quote.instant_price_judged', 'quote.version_approved']),
+    );
+    // The draft the watch left alone has none.
+    expect(actions.filter((action) => action.jobId === other.jobId)).toEqual([]);
+  });
+
+  it('does not count an approval the watch did not make as the watch’s, however late', async () => {
+    const job = await stuckDraft('Gus Sample', '+447700900845');
+    // Days after the draft, by the same approver but with no source: history from before the marker,
+    // or a price sent by another caller, which stays unattributed.
+    const approved = await at((scope) =>
+      approveForPicks(scope, job.versionId, new Date(DRAFTED.getTime() + 72 * HOUR)),
+    );
+    expect(approved).toBe(true);
+    const actions = await at((scope) =>
+      readClockActions(scope, { from: new Date(0), to: new Date('2100-01-01T00:00:00Z') }),
+    );
+    expect(actions.filter((action) => action.jobId === job.jobId)).toEqual([]);
+  });
+
   it('is sent when it was held for its check from before, closing that card as the system', async () => {
     const job = await stuckDraft('Nia Example', '+447700900822', DRAFTED, TWO_DAYS_OF_SHELVES);
     await holdAsBefore(t.db, business, job.versionId, DRAFTED);
@@ -520,6 +557,15 @@ describe('a sent quote with no day to book', () => {
     await watch();
     expect((await told()).sort()).toEqual(['day_open', 'no_day']);
     expect(await waiting()).toEqual([]);
+    // The date the sweep re-read and reopened is its own action on the decision record, from its event.
+    const actions = await at((scope) =>
+      readClockActions(scope, { from: new Date(0), to: new Date('2100-01-01T00:00:00Z') }),
+    );
+    expect(
+      actions
+        .filter((action) => action.jobId === job.jobId && action.type === 'quote.dates_found')
+        .map((action) => [action.skill, action.reason]),
+    ).toEqual([['quoted', 'unsent_quote_watch']]);
   });
 });
 

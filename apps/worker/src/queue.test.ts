@@ -6,7 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { keepInboundForRetry, retryInboundReceipt } from '@handy-os/comms';
-import { enqueueJob, listDeadLetters, withBusiness } from '@handy-os/db';
+import { appendEvent, enqueueJob, listDeadLetters, withBusiness } from '@handy-os/db';
+import { systemActor } from '@handy-os/contracts';
 import {
   createTestDatabase,
   refuseInserts,
@@ -183,6 +184,91 @@ const stateOf = async (dedupeKey: string) =>
 /** Finish whatever earlier tests left pending, so each test starts from an empty queue. */
 const drain = () => t.admin(`update queue.jobs set status = 'done' where status = 'pending'`);
 const worker = (options: Omit<WorkerOptions, 'db'>) => createWorker({ db: t.db, ...options });
+
+describe('a rule on the decision record', () => {
+  // Intent: HAO-1117, "every action of each rule is on the decision record with its skill and reason".
+  const recorded = (queueDedupeKey: string) =>
+    t.admin<{ payload: unknown; type: string }>(
+      `select e.type, e.payload from events e join queue.jobs q on e.idempotency_key = 'rule.acted:' || q.id::text
+       where q.dedupe_key = $1`,
+      [queueDedupeKey],
+    );
+
+  it('is recorded once the work has run, with the rule and its skill', async () => {
+    await drain();
+    const clock = testClock();
+    const { handlers } = recording();
+    const w = worker({ handlers, clock: clock.read });
+    const { dedupeKey } = await queue('checkout.expire');
+    await w.runDue();
+    expect(await recorded(dedupeKey)).toEqual([
+      { type: 'rule.acted', payload: { rule: 'checkout.expire', skill: 'money' } },
+    ]);
+  });
+
+  it('is not recorded for work that failed, and a record that fails does not undo the work', async () => {
+    await drain();
+    const clock = testClock();
+    const failing = recording({ 'checkout.expire': () => Promise.reject(new Error('boom')) });
+    const w = worker({ handlers: failing.handlers, clock: clock.read, retryDelayMs: () => 60 * MINUTE });
+    const { dedupeKey } = await queue('checkout.expire');
+    await w.runDue();
+    expect(await recorded(dedupeKey)).toEqual([]);
+
+    await drain();
+    const told: unknown[] = [];
+    const ok = recording();
+    const w2 = worker({ handlers: ok.handlers, clock: clock.read, onError: (error) => told.push(error) });
+    const second = await queue('invoice.present');
+    expect(await w2.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(await stateOf(second.dedupeKey)).toMatchObject({ status: 'done' });
+    // The job id the work names is no job, so its record is refused and told, not retried.
+    expect(told).toHaveLength(1);
+  });
+});
+
+describe('a rule on the decision record, under the claim lock', () => {
+  // Intent: HAO-1117 review, "the record is written under the claim's lock, at the settling clock".
+  const stamped = (dedupeKey: string) =>
+    t.admin<{ at: Date }>(
+      `select e.occurred_at as at from events e join queue.jobs q on e.idempotency_key = 'rule.acted:' || q.id::text
+       where q.dedupe_key = $1`,
+      [dedupeKey],
+    );
+
+  it('is stamped with the clock the queue settles at, not the one the work started at', async () => {
+    await drain();
+    const clock = testClock();
+    const { handlers } = recording({
+      'checkout.expire': async () => {
+        clock.set(after(2 * MINUTE));
+      },
+    });
+    const w = worker({ handlers, clock: clock.read, leaseMs: 5 * MINUTE });
+    const { dedupeKey } = await queue('checkout.expire');
+    await w.runDue();
+    expect((await stamped(dedupeKey)).map((row) => row.at)).toEqual([after(2 * MINUTE)]);
+  });
+
+  it('is not written by an attempt whose lease lapsed during the work; the attempt that settles writes it', async () => {
+    await drain();
+    const clock = testClock();
+    let attempts = 0;
+    const { handlers } = recording({
+      'checkout.expire': async () => {
+        attempts += 1;
+        // The first attempt outlives its lease; the second settles a minute later, inside its own.
+        clock.set(after(attempts === 1 ? 10 * MINUTE : 11 * MINUTE));
+      },
+    });
+    const w = worker({ handlers, clock: clock.read, leaseMs: 5 * MINUTE });
+    const { dedupeKey } = await queue('checkout.expire');
+    await w.runDue();
+    expect(attempts).toBe(2);
+    expect(await stateOf(dedupeKey)).toMatchObject({ status: 'done', attempts: 2 });
+    expect((await stamped(dedupeKey)).map((row) => row.at)).toEqual([after(11 * MINUTE)]);
+  });
+});
 
 describe('running due work', () => {
   it('runs a job once its time has come, in its own business, and never again', async () => {
@@ -825,4 +911,70 @@ it('commits durable terminal work and dead status together, rolling both back wh
   expect(await stateOf(childKey)).toMatchObject({ status: 'done', attempts: 1 });
   expect(recoveryAttempts).toBe(2);
   expect(dead).toHaveBeenCalledTimes(1);
+});
+
+describe('a rule’s recovery on the decision record', () => {
+  // Intent: HAO-1117 review, "a recovery is its own recorded action, and a refused record never undoes it".
+  const recovered = (dedupeKey: string) =>
+    t.admin<{ payload: unknown }>(
+      `select e.payload from events e join queue.jobs q on e.idempotency_key = 'rule.acted:' || q.id::text || ':recovered'
+       where q.dedupe_key = $1`,
+      [dedupeKey],
+    );
+  const effects = (key: string) =>
+    t.admin(`select id from events where idempotency_key = $1`, [`test:recovery:${key}`]);
+
+  const dying = async () => {
+    await drain();
+    const job = await queue('checkout.expire', { maxAttempts: 1 });
+    const failing = recording({ 'checkout.expire': () => Promise.reject(new Error('no')) });
+    const deadHandlers = {
+      'checkout.expire': (work: QueueWork<'checkout.expire'>, scope: Parameters<typeof appendEvent>[0]) =>
+        appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: systemActor('test'),
+          subjectId: seeded.first.jobId,
+          payload: { from: 'quoted', to: 'quoted' },
+          idempotencyKey: `test:recovery:${work.payload.checkoutId}`,
+        }),
+    };
+    return { job, failing, deadHandlers };
+  };
+
+  it('is recorded as the recovery, apart from the work, when the queue gave the work up', async () => {
+    const { job, failing, deadHandlers } = await dying();
+    const w = worker({ handlers: failing.handlers, deadHandlers, clock: testClock().read });
+    expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 1 });
+    expect(await recovered(job.dedupeKey)).toEqual([
+      { payload: { rule: 'checkout.expire', skill: 'money', phase: 'recovered' } },
+    ]);
+  });
+
+  it('keeps the recovery and the dead status when its record is refused', async () => {
+    const { job, failing, deadHandlers } = await dying();
+    await t.admin(
+      `create function refuse_rule_record() returns trigger language plpgsql as $$
+         begin if new.type = 'rule.acted' then raise exception 'refused'; end if; return new; end $$`,
+    );
+    await t.admin(
+      `create trigger refuse_rule_record before insert on events for each row execute function refuse_rule_record()`,
+    );
+    const told: unknown[] = [];
+    try {
+      const w = worker({
+        handlers: failing.handlers,
+        deadHandlers,
+        clock: testClock().read,
+        onError: (error) => told.push(error),
+      });
+      expect(await w.runDue()).toEqual({ done: 0, retried: 0, dead: 1 });
+    } finally {
+      await t.admin(`drop trigger refuse_rule_record on events`);
+      await t.admin(`drop function refuse_rule_record()`);
+    }
+    expect(told).toHaveLength(1);
+    expect(await stateOf(job.dedupeKey)).toMatchObject({ status: 'dead' });
+    expect(await effects(job.id)).toHaveLength(1);
+    expect(await recovered(job.dedupeKey)).toEqual([]);
+  });
 });

@@ -68,7 +68,7 @@ export async function storeCallRecording(
   context: BusinessContext,
   documentId: string,
   deps: { store: RecordingCopyStore; provider: RecordingProvider; bridge: BridgeDeps },
-): Promise<void> {
+): Promise<boolean> {
   const { documents, calls } = schema;
   const available = await withBusiness(db, context, async (scope) => {
     const [call] = await scope.tx
@@ -114,7 +114,7 @@ export async function storeCallRecording(
     }
     return true;
   });
-  if (!available) return;
+  if (!available) return false;
   const call = await withBusiness(db, context, async (scope) => {
     const [row] = await scope.tx
       .select()
@@ -123,6 +123,7 @@ export async function storeCallRecording(
     return row;
   });
   if (call) await noteBridgeRecording(db, context, call.providerCallId!, deps.bridge);
+  return true;
 }
 
 /** A copy the queue has given up on: the call goes to the desk to reconcile. */
@@ -135,7 +136,10 @@ export async function escalateCallRecording(
 }
 
 /** The queue's terminal recovery and settlement share this transaction. */
-export async function escalateCallRecordingInScope(scope: BusinessScope, documentId: string): Promise<void> {
+export async function escalateCallRecordingInScope(
+  scope: BusinessScope,
+  documentId: string,
+): Promise<boolean> {
   const { calls, bridgeCalls, turns } = schema;
   const [bridge] = await scope.tx
     .select()
@@ -155,6 +159,7 @@ export async function escalateCallRecordingInScope(scope: BusinessScope, documen
     : [];
   const jobId = bridge?.jobId ?? null;
   const conversationId = bridge?.conversationId ?? turn?.conversationId ?? null;
-  if (call && (jobId || conversationId))
-    await raiseCallToReconcile(scope, { callId: call.id, jobId, conversationId, by: actor });
+  if (!call || !(jobId || conversationId)) return false;
+  await raiseCallToReconcile(scope, { callId: call.id, jobId, conversationId, by: actor });
+  return true;
 }

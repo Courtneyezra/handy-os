@@ -155,6 +155,15 @@ it('cards a message whose retry an older worker discarded, once, with no words o
     last_error: `${DISCARDED}; its dead handler has since run`,
   });
 
+  // The recovery is a rule's action on the record, apart from the work's own.
+  expect(
+    await t.admin(
+      `select e.payload from events e join queue.jobs q on e.idempotency_key = 'rule.acted:' || q.id::text || ':recovered'
+        where q.payload->>'receiptId' = $1`,
+      [message.receiptId],
+    ),
+  ).toEqual([{ payload: { rule: 'inbound.message.retry', skill: 'scoping', phase: 'recovered' } }]);
+
   // Ben closes it; a later sweep does not bring it back.
   await withBusiness(t.db, seeded.first, (scope) =>
     resolveException(scope, {
@@ -290,4 +299,28 @@ it('goes on to the next overdue message when one cannot be carded', async () => 
   }
   expect(errors).toHaveLength(1);
   expect(await receiptStatus(stuck.receiptId)).toBe('pending');
+});
+
+it('keeps a discarded retry’s card and its recovery mark when the record of the recovery is refused', async () => {
+  const message = await kept();
+  await discard(message.receiptId);
+  await t.admin(
+    `create function refuse_recovery_record() returns trigger language plpgsql as $$
+       begin if new.type = 'rule.acted' then raise exception 'refused'; end if; return new; end $$`,
+  );
+  await t.admin(
+    `create trigger refuse_recovery_record before insert on events for each row execute function refuse_recovery_record()`,
+  );
+  const { worker, errors } = productionWorker(() => after(2 * MINUTE));
+  try {
+    expect(await worker.recoverDiscarded()).toBe(1);
+  } finally {
+    await t.admin(`drop trigger refuse_recovery_record on events`);
+    await t.admin(`drop function refuse_recovery_record()`);
+  }
+  expect(await cardsFor(message.receiptId)).toHaveLength(1);
+  expect(await jobOf(message.receiptId)).toMatchObject({
+    last_error: `${DISCARDED}; its dead handler has since run`,
+  });
+  expect(errors).toHaveLength(1);
 });

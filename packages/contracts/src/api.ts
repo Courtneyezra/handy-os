@@ -1994,6 +1994,28 @@ const FunnelRow = z.object({
 export const FounderWeek = z.object({
   from: z.iso.date(),
   to: z.iso.date(),
+  /**
+   * The share the Vision is judged by: of the jobs fully paid in the week (their invoice was paid in
+   * it), those nobody touched. A job is touched by a card raised on it or its conversation, a person
+   * taking the conversation, or a person's own reply, at any time before that payment. Closed weeks
+   * stay fixed because the cutoff is the job's own payment. `jobs` are the untouched ones.
+   */
+  untouched: Rate,
+  /** The paid jobs that were touched, each with who touched it (a card, or a person) and why. */
+  touched: z.array(
+    z.object({
+      jobId: id,
+      title: z.string(),
+      touches: z.array(
+        z.object({
+          by: z.enum(['card', 'person']),
+          why: z.enum([...EXCEPTION_KINDS, 'took_thread', 'replied']),
+          /** The card's recorded reason, where the desk names a kind by it (an escalation for a complaint). */
+          reason: z.string().optional(),
+        }),
+      ),
+    }),
+  ),
   enquiries: Count,
   /** Of the week's jobs whose quote was sent, how many were booked. */
   quoteToBooking: Rate,
