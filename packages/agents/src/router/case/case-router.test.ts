@@ -2154,6 +2154,11 @@ describe('finished jobs under guarantee beside the open cases', () => {
       client,
     );
     expect(polite.intent).toBe('complaint');
+    const list = await routeCase(
+      input('Does the warranty on the bath reseal cover leaks and peeling?', { finishedCases: [finished] }),
+      client,
+    );
+    expect(list.intent).toBe('post_job');
     const politeProcedure = await routeCase(
       input('Could you tell me how to open a workmanship claim for the bath reseal?', {
         finishedCases: [finished],
