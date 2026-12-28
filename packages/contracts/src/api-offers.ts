@@ -37,10 +37,24 @@ export const OfferRowView = z.object({
 });
 export type OfferRowView = z.infer<typeof OfferRowView>;
 
+/** An offer the agent drafted that waits for the founder's yes: words and dates, with the gift the code would copy. */
+export const OfferDraftRowView = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  pageWords: z.string(),
+  whatsappWords: z.string(),
+  startDay: day,
+  endDay: day,
+  gift: OfferGift,
+});
+export type OfferDraftRowView = z.infer<typeof OfferDraftRowView>;
+
 export const DeskOffersView = z.object({
   /** Today, UK, so the calendar marks the same day the API counted from. */
   today: day,
   offers: z.array(OfferRowView),
+  /** Offer drafts waiting for the founder's yes; Ben sees them and cannot approve them. */
+  drafts: z.array(OfferDraftRowView),
 });
 export type DeskOffersView = z.infer<typeof DeskOffersView>;
 

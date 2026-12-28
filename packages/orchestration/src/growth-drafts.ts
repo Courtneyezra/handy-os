@@ -1,7 +1,8 @@
 /**
  * The growth drafts' record (HAO-1300): the pages and offers the Handy agent drafts, waiting for the
- * founder's yes. This file saves, lists, answers and lapses them; it drafts nothing and publishes
- * nothing, and an approved draft changes no page or offer yet.
+ * founder's yes. This file saves, lists, answers and lapses them; it drafts nothing. An approved
+ * offer draft goes into the Offers record through the Offers page's own save, which the caller passes in;
+ * an approved page changes nothing yet.
  *
  * Every save and every edit passes the content checks of `checkGrowthDraft` (@handy-os/contracts)
  * against the business's own service area and trades. At most three drafts wait at once, and one
@@ -12,6 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   checkGrowthDraft,
+  fillOfferWords,
   DecisionRationale,
   holdsTrade,
   GROWTH_DRAFT_LAPSE_DAYS,
@@ -25,10 +27,13 @@ import {
   type GrowthDraftView,
   type GrowthProblem,
   type GrowthRefusal,
+  type OfferDraftFields,
+  type OfferGift,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { vettedHandymen } from '@handy-os/scheduling';
-import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
+import { loadWelcomeGiftConfig, readOffers } from '@handy-os/quoting';
+import { addDays, ukInstant, vettedHandymen } from '@handy-os/scheduling';
+import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import { readServiceAreas } from '@handy-os/desk';
 
 const { growthDrafts, decisionRationales, jobs } = schema;
@@ -66,6 +71,38 @@ const lockGrowth = (scope: BusinessScope) =>
   scope.tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`growth_drafts:${scope.businessId}`}))`);
 
 const LAPSER = systemActor('clock');
+
+/**
+ * The gift terms an offer draft takes, copied by code and never written by the agent: the gift of the
+ * offer the founder last approved from a draft (as it stands in the Offers record now), or the
+ * welcome gift's rules when none was approved or that offer is gone from the record.
+ */
+export async function growthOfferGift(scope: BusinessScope): Promise<OfferGift> {
+  const [last] = await scope.tx
+    .select({ offerKey: growthDrafts.offerKey })
+    .from(growthDrafts)
+    .where(
+      and(
+        eq(growthDrafts.businessId, scope.businessId),
+        eq(growthDrafts.kind, 'offer'),
+        inArray(growthDrafts.state, ['approved', 'changed']),
+        isNotNull(growthDrafts.offerKey),
+      ),
+    )
+    .orderBy(desc(growthDrafts.decidedAt));
+  const approved = last?.offerKey
+    ? (await readOffers(scope)).offers.find((offer) => offer.key === last.offerKey)
+    : undefined;
+  if (approved) return approved.gift;
+  const welcome = await loadWelcomeGiftConfig(scope);
+  return {
+    minQuotePence: welcome.minQuotePence,
+    firstTimeOnly: welcome.firstTimeOnly,
+    excludeQuotedCategories: welcome.excludeQuotedCategories,
+    maxMinutes: welcome.maxMinutes,
+    handymanPayBps: welcome.handymanPayBps,
+  };
+}
 
 /**
  * The one lapse transition: it writes only while the draft is still waiting and due, and records the
@@ -177,7 +214,16 @@ export async function saveGrowthDraft(scope: BusinessScope, input: NewGrowthDraf
   if ((await countWaitingGrowthDrafts(scope, input.now)) >= MAX_WAITING_GROWTH_DRAFTS)
     throw new GrowthDraftRefusedError('too_many_waiting');
   const id = randomUUID();
-  const lapsesAt = new Date(input.now.getTime() + GROWTH_DRAFT_LAPSE_DAYS * DAY_MS);
+  let lapsesAt = new Date(input.now.getTime() + GROWTH_DRAFT_LAPSE_DAYS * DAY_MS);
+  if (draft.kind === 'offer') {
+    // An offer cannot start in the past, so a draft nobody answers by the end of its first day lapses.
+    const startPassed = ukInstant(addDays(draft.fields.startDay, 1), '00:00');
+    if (startPassed.getTime() <= input.now.getTime())
+      throw new GrowthDraftRefusedError('content', [
+        { check: 'dates', message: 'the offer starts on a day that has already gone' },
+      ]);
+    if (startPassed < lapsesAt) lapsesAt = startPassed;
+  }
   await appendEvent(scope, {
     type: 'growth_draft.saved',
     actor: input.by,
@@ -235,6 +281,7 @@ export async function readWaitingGrowthDrafts(scope: BusinessScope, now: Date): 
       ),
     )
     .orderBy(asc(growthDrafts.createdAt));
+  const gift = rows.some((row) => row.kind === 'offer') ? await growthOfferGift(scope) : null;
   return rows.map((row) => ({
     id: row.id,
     kind: row.kind,
@@ -244,10 +291,22 @@ export async function readWaitingGrowthDrafts(scope: BusinessScope, now: Date): 
     createdAt: row.createdAt.toISOString(),
     lapsesAt: row.lapsesAt.toISOString(),
     edited: row.originalFields !== null,
+    gift: row.kind === 'offer' ? gift : null,
   }));
 }
 
 type Verdict = Extract<GrowthDraftState, 'approved' | 'changed' | 'rejected'>;
+
+/**
+ * Puts an approved offer into the Offers record, with the gift code copied for it. It is the Offers
+ * page's own save (the API passes it), so its refusals (overlap, a start in the past, too many offers)
+ * hold: it throws, and the verdict is not recorded. It returns the offer's key.
+ */
+export type PublishOffer = (offer: OfferDraftFields & { gift: OfferGift }) => Promise<string>;
+
+export interface GrowthApproval {
+  publishOffer: PublishOffer;
+}
 
 async function decide(
   scope: BusinessScope,
@@ -257,6 +316,7 @@ async function decide(
   verdict: Verdict,
   words: string,
   edit?: GrowthDraftInput,
+  approval?: GrowthApproval,
 ): Promise<void> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
     throw new GrowthDraftRefusedError('not_found');
@@ -278,6 +338,22 @@ async function decide(
     const problems = checkGrowthDraft(edit, await growthCoverage(scope, now));
     if (problems.length) throw new GrowthDraftRefusedError('content', problems);
   }
+  let offerKey: string | null = null;
+  if (verdict !== 'rejected' && row.kind === 'offer') {
+    if (!approval)
+      throw new GrowthDraftRefusedError('content', [
+        { check: 'shape', message: 'an offer draft is approved into the Offers record' },
+      ]);
+    const fields = (edit?.fields ?? row.fields) as OfferDraftFields;
+    const gift = await growthOfferGift(scope);
+    offerKey = await approval.publishOffer({
+      ...fields,
+      name: fillOfferWords(fields.name, gift),
+      pageWords: fillOfferWords(fields.pageWords, gift),
+      whatsappWords: fillOfferWords(fields.whatsappWords, gift),
+      gift,
+    });
+  }
   const decisionId = randomUUID();
   await appendEvent(scope, {
     type: 'growth_draft.decided',
@@ -293,6 +369,7 @@ async function decide(
       state: verdict,
       decidedBy: by,
       decidedAt: now,
+      ...(offerKey ? { offerKey } : {}),
       ...(edit ? { fields: edit.fields, originalFields: row.fields } : {}),
     })
     .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)));
@@ -310,8 +387,13 @@ async function decide(
 }
 
 /** The founder's yes. The caller has checked `growth.approve`. */
-export const approveGrowthDraft = (scope: BusinessScope, id: string, by: Actor, now: Date) =>
-  decide(scope, id, by, now, 'approved', 'Approved as the agent drafted it.');
+export const approveGrowthDraft = (
+  scope: BusinessScope,
+  id: string,
+  by: Actor,
+  now: Date,
+  approval?: GrowthApproval,
+) => decide(scope, id, by, now, 'approved', 'Approved as the agent drafted it.', undefined, approval);
 
 /** The founder edited the words, then approved: checked like any save, recorded as edited. */
 export const changeGrowthDraft = (
@@ -320,7 +402,8 @@ export const changeGrowthDraft = (
   edit: GrowthDraftInput,
   by: Actor,
   now: Date,
-) => decide(scope, id, by, now, 'changed', 'Approved after the founder changed it.', edit);
+  approval?: GrowthApproval,
+) => decide(scope, id, by, now, 'changed', 'Approved after the founder changed it.', edit, approval);
 
 /** The founder's no, with the reason they gave. */
 export const rejectGrowthDraft = (scope: BusinessScope, id: string, reason: string, by: Actor, now: Date) =>

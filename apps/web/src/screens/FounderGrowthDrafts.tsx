@@ -1,8 +1,8 @@
 /**
  * "Waiting for your yes": the pages and offers the Handy agent drafted, each with a preview, the
  * figures that chose it (each opening its jobs) and the founder's three answers: Approve, Change
- * (edit, then approve; recorded as edited) and Reject with a reason. Nothing here publishes a page or
- * an offer; an approved draft is a record the later pieces act on.
+ * (edit, then approve; recorded as edited) and Reject with a reason. Approving an offer adds it to the
+ * Offers page; an approved page is a record the later pieces act on.
  */
 import {
   MAX_WAITING_GROWTH_DRAFTS,
@@ -17,6 +17,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { jobHref } from './HandymanWork';
+import { REFUSAL_WORDS } from './offerRefusals';
 
 const changes = ['growthDrafts', 'founderView'] as const;
 
@@ -33,6 +34,8 @@ const SOURCE_WORDS: Record<string, string> = {
 function refusalWords(error: unknown): string {
   const code = refusalOf(error) ?? 'failed';
   if (code.startsWith('content: ')) return `Not saved. ${code.slice('content: '.length)}.`;
+  // An approved offer goes through the Offers page's own save, so its refusals read as they do there.
+  if (REFUSAL_WORDS[code] && code !== 'forbidden') return REFUSAL_WORDS[code]!;
   if (code === 'not_waiting') return 'This draft was already answered or has lapsed.';
   return 'That did not work. Try again.';
 }
@@ -47,6 +50,13 @@ function Preview({ draft }: { draft: GrowthDraftView }) {
         <p className="hs-mut">
           Live {f.startDay} to {f.endDay}. WhatsApp opens with: “{f.whatsappWords}”
         </p>
+        {draft.gift ? (
+          <p className="hs-mut">
+            Gift terms, copied from the last offer you approved (or the welcome gift): one job of up to{' '}
+            {draft.gift.maxMinutes} minutes on a booking of £{draft.gift.minQuotePence / 100} or more. The
+            agent does not set them.
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -270,7 +280,11 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
     <li className="hs-card hs-stack" aria-label={draft.kind === 'offer' ? 'Offer draft' : 'Page draft'}>
       <Preview draft={draft} />
       <Reason draft={draft} titles={titles} />
-      <p className="hs-mut">Approving records your yes. It does not put anything on the website yet.</p>
+      <p className="hs-mut">
+        {draft.kind === 'offer'
+          ? 'Approving adds this offer to the Offers page, live on its first day.'
+          : 'Approving records your yes. It does not put anything on the website yet.'}
+      </p>
       {mode === 'change' && (
         <Editor
           draft={draft}

@@ -29,6 +29,8 @@ import {
 } from './growth-drafts';
 
 const NOW = new Date('2026-12-08T07:00:00Z');
+/** Publishing an offer is the API's (it is the Offers page's own save); these tests are about the record. */
+const approval = { publishOffer: async () => 'an-offer-key' };
 const DAY = 86_400_000;
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -148,13 +150,14 @@ describe('the growth drafts', () => {
       'v3',
     );
     await withBusiness(t.db, business, async (scope) => {
-      await approveGrowthDraft(scope, a.id, founder, NOW);
+      await approveGrowthDraft(scope, a.id, founder, NOW, approval);
       await changeGrowthDraft(
         scope,
         b.id,
         offer('Changed words', { startDay: '2027-05-01', endDay: '2027-05-10' }),
         founder,
         NOW,
+        approval,
       );
       await rejectGrowthDraft(scope, c.id, 'Not a season we want to sell in.', founder, NOW);
     });
@@ -380,7 +383,7 @@ describe('the growth drafts', () => {
     await clear(business);
     const draft = await save(business, offer('Answered first'), 'q2');
     await withBusiness(t.db, business, (s) =>
-      approveGrowthDraft(s, draft.id, partyActor(business.parties.owner), NOW),
+      approveGrowthDraft(s, draft.id, partyActor(business.parties.owner), NOW, approval),
     );
     expect(
       await withBusiness(t.db, business, (s) =>
@@ -455,5 +458,74 @@ describe('the growth drafts', () => {
       problems: expect.arrayContaining([expect.objectContaining({ check: 'trade_not_covered' })]),
     });
     await save(seeded.first, page(), 'cov4');
+  });
+});
+
+describe('an offer draft’s gift and deadline', () => {
+  it('takes its gift from the welcome gift when no offer was approved, and lapses at the end of its start day when that is sooner than 14 days', async () => {
+    const business = seeded.second;
+    const soon = await withBusiness(t.db, business, (scope) =>
+      saveGrowthDraft(scope, {
+        draft: offer('Soon', { startDay: '2026-12-10', endDay: '2026-12-12' }),
+        reason: reason([business.jobId]),
+        by: agentActor('handy'),
+        now: NOW,
+        idempotencyKey: 'soon',
+      }),
+    );
+    const [row] = await t.admin<{ lapses_at: Date }>('select lapses_at from growth_drafts where id = $1', [
+      soon.id,
+    ]);
+    expect(row!.lapses_at.toISOString()).toBe('2026-12-11T00:00:00.000Z');
+    const view = await withBusiness(t.db, business, (scope) => readWaitingGrowthDrafts(scope, NOW));
+    expect(view.find((d) => d.id === soon.id)!.gift).toEqual({
+      minQuotePence: 20_000,
+      firstTimeOnly: true,
+      excludeQuotedCategories: true,
+      maxMinutes: 45,
+      handymanPayBps: 10_000,
+    });
+  });
+
+  it('refuses an offer that starts on a day that has gone', async () => {
+    const business = seeded.second;
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        saveGrowthDraft(scope, {
+          draft: offer('Gone', { startDay: '2026-12-07', endDay: '2026-12-12' }),
+          reason: reason([business.jobId]),
+          by: agentActor('handy'),
+          now: NOW,
+          idempotencyKey: 'gone',
+        }),
+      ),
+    ).rejects.toMatchObject({ refusal: 'content', problems: [{ check: 'dates' }] });
+  });
+
+  it('records no verdict when the Offers save refuses the offer', async () => {
+    const business = seeded.second;
+    const saved = await withBusiness(t.db, business, (scope) =>
+      saveGrowthDraft(scope, {
+        draft: offer('Refused', { startDay: '2026-12-20', endDay: '2026-12-22' }),
+        reason: reason([business.jobId]),
+        by: agentActor('handy'),
+        now: NOW,
+        idempotencyKey: 'refused',
+      }),
+    );
+    const boom = new Error('overlap');
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        approveGrowthDraft(scope, saved.id, partyActor(business.parties.owner), NOW, {
+          publishOffer: async () => {
+            throw boom;
+          },
+        }),
+      ),
+    ).rejects.toBe(boom);
+    const [row] = await t.admin<{ state: string }>('select state from growth_drafts where id = $1', [
+      saved.id,
+    ]);
+    expect(row!.state).toBe('waiting');
   });
 });

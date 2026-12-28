@@ -3,8 +3,8 @@
  * job behind a figure, and the three answers the founder gives: approve, change then approve, reject
  * with a reason. `growth.approve` is the founder's alone. The record and the
  * verdict on the decision record are in @handy-os/orchestration (`growth-drafts.ts`), and the verdicts are read
- * back per draft with `readGrowthDecisions` (@handy-os/desk), outside the autonomy ladder; an approved draft
- * publishes nothing yet.
+ * back per draft with `readGrowthDecisions` (@handy-os/desk), outside the autonomy ladder. An approved offer
+ * draft is added to the Offers record; an approved page publishes nothing yet.
  */
 import {
   MAX_WAITING_GROWTH_DRAFTS,
@@ -21,9 +21,11 @@ import {
   BIND_BATCH,
   changeGrowthDraft,
   GrowthDraftRefusedError,
+  type GrowthApproval,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
 } from '@handy-os/orchestration';
+import { saveOffer } from './offers';
 import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
 
 const { jobs, objectives } = schema;
@@ -74,12 +76,33 @@ async function answer(
   return { id, state };
 }
 
+/**
+ * An approved offer draft is added through the Offers page's own save: words and dates from the
+ * draft, the gift code copied, no snow. Its refusals (overlap, a past start, too many offers) are the
+ * page's, and they undo the verdict. It adds a new offer, so it can never change one that has started.
+ */
+const publishWith =
+  (scope: BusinessScope, by: ReturnType<typeof partyActor>, now: Date): GrowthApproval['publishOffer'] =>
+  (offer) =>
+    saveOffer(scope, by, now, {
+      key: null,
+      name: offer.name,
+      pageWords: offer.pageWords,
+      whatsappWords: offer.whatsappWords,
+      startDay: offer.startDay,
+      endDay: offer.endDay,
+      snow: false,
+      gift: offer.gift,
+    });
+
 export function mountGrowth(ctx: OpsContext): void {
   opsRead(ctx, 'growthDrafts', ({ scope, now }) => viewOf(scope, now));
 
   opsWrite(ctx, 'growthDraftApprove', ({ scope, principal, now, params }) =>
     answer(params.id ?? '', 'approved', () =>
-      approveGrowthDraft(scope, params.id ?? '', partyActor(principal.partyId), now),
+      approveGrowthDraft(scope, params.id ?? '', partyActor(principal.partyId), now, {
+        publishOffer: publishWith(scope, partyActor(principal.partyId), now),
+      }),
     ),
   );
 
@@ -91,6 +114,7 @@ export function mountGrowth(ctx: OpsContext): void {
         (body as { draft: GrowthDraftInput }).draft,
         partyActor(principal.partyId),
         now,
+        { publishOffer: publishWith(scope, partyActor(principal.partyId), now) },
       ),
     ),
   );

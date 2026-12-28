@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkGrowthDraft,
+  fillOfferWords,
   GROWTH_TRADES,
   GrowthFigure,
   type GrowthCoverage,
@@ -116,6 +117,20 @@ describe('the growth content checks', () => {
     expect(checks(offer({ pageWords: 'Book over £150 and get a job on us.' }))).toContain('typed_figure');
     expect(checks(offer({ name: 'AI spring offer' }))).toContain('ai_word');
     expect(checks(offer({ startDay: '2027-03-21', endDay: '2027-03-01' }))).toContain('dates');
+  });
+
+  it('let an offer’s words carry {minimum} alone, and fill it from the gift’s minimum spend', () => {
+    expect(checks(offer({ pageWords: 'Book a job over {minimum} and get one small job on us.' }))).toEqual(
+      [],
+    );
+    expect(checks(offer({ pageWords: 'One job on us, backed by {guarantee}.' }))).toContain('unknown_token');
+    expect(checks(offer({ whatsappWords: 'Hi Handy, I want the offer in {city}' }))).toContain(
+      'unknown_token',
+    );
+    expect(fillOfferWords('Over {minimum} or {minimum}.', { minQuotePence: 15_050 })).toBe(
+      'Over £150.50 or £150.50.',
+    );
+    expect(fillOfferWords('Over {minimum}.', { minQuotePence: 10_000 })).toBe('Over £100.');
   });
 
   it('pass ordinary single-trade repairs that name a kitchen or a bathroom', () => {

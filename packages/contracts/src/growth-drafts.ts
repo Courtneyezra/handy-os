@@ -15,6 +15,7 @@
  */
 import { z } from 'zod';
 import type { ApiRoute } from './api';
+import { OfferGift } from './offers';
 import { HANDYMAN_SKILLS } from './vocabulary';
 
 export const GROWTH_DRAFT_KINDS = ['page', 'offer'] as const;
@@ -236,6 +237,18 @@ function problemsInWords(field: string, text: string): GrowthProblem[] {
 
 const norm = (value: string) => value.trim().toLowerCase();
 
+/** The one token an offer's words may carry: the code fills it from the gift's own minimum spend. */
+export const OFFER_FILLABLE_TOKEN = 'minimum';
+
+const poundsOf = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : pence / 100}`;
+
+/**
+ * An offer draft's words as they enter the Offers record: {minimum} becomes the gift's minimum spend.
+ * The words never carry a typed figure, so the gift's terms are the only source of a pound in them.
+ */
+export const fillOfferWords = (text: string, gift: Pick<OfferGift, 'minQuotePence'>): string =>
+  text.replace(/\{minimum\}/g, poundsOf(gift.minQuotePence));
+
 /** Words that follow a targeting cue without naming a place ("available in any month"). */
 const NOT_A_PLACE =
   /^(?:the|your|any|all|every|each|our|one|two|three|this|that|these|those|most|some|a|an|store|stores|selected|participating|january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|winter|weekdays?|weekends?|evenings?|mornings?|term|time|full|part)$/i;
@@ -381,6 +394,14 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
   if (draft.kind === 'offer') {
     const { startDay, endDay } = draft.fields;
     if (endDay < startDay) problems.push({ check: 'dates', message: 'the offer ends before it starts' });
+    // The code fills only {minimum} from the gift; any other token would reach the website unfilled.
+    for (const { field, text } of growthDraftWords(draft))
+      for (const [, name] of text.matchAll(TOKEN))
+        if (name !== OFFER_FILLABLE_TOKEN && ALLOWED_TOKENS.includes(name!))
+          problems.push({
+            check: 'unknown_token',
+            message: `${field} uses {${name}}, which an offer's words cannot carry: only {${OFFER_FILLABLE_TOKEN}}`,
+          });
     // An offer is business-wide, but its words may not target a place or a trade the business does not cover.
     for (const { field, text } of growthDraftWords(draft)) {
       const place = unresolvedPlace(text, coverage);
@@ -443,6 +464,8 @@ export const GrowthDraftView = z.object({
   lapsesAt: z.iso.datetime(),
   /** The founder changed the words before approving them. */
   edited: z.boolean(),
+  /** An offer draft's gift terms, as the code would copy them now; null on a page. Never written by the agent. */
+  gift: OfferGift.nullable(),
 });
 export type GrowthDraftView = z.infer<typeof GrowthDraftView>;
 

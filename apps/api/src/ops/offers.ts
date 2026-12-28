@@ -15,11 +15,13 @@ import {
   partyActor,
   type DeskOffersView,
   type Offer,
+  type OfferDraftFields,
   type OfferRefusal,
   type OfferRowView,
   type OfferSaveRequest,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
+import { readWaitingGrowthDrafts } from '@handy-os/orchestration';
 import { endOfferNow, OffersSettingError, readOffers, setOffers } from '@handy-os/quoting';
 import { addDays, isDay, ukDay, ukInstant } from '@handy-os/scheduling';
 import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
@@ -66,9 +68,15 @@ function rowOf(offer: Offer, now: Date): OfferRowView {
 
 async function viewOf(scope: BusinessScope, now: Date): Promise<DeskOffersView> {
   const { offers } = await readOffers(scope);
+  const waiting = (await readWaitingGrowthDrafts(scope, now)).filter((draft) => draft.kind === 'offer');
   return {
     today: ukDay(now),
     offers: [...offers].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).map((o) => rowOf(o, now)),
+    drafts: waiting.map((draft) => ({
+      id: draft.id,
+      ...(draft.fields as OfferDraftFields),
+      gift: draft.gift!,
+    })),
   };
 }
 
@@ -98,12 +106,16 @@ function refusalOf(offers: Offer[]): OfferRefusal | null {
   return 'invalid';
 }
 
-async function save(
+/**
+ * The Offers page's one save: add an offer (`request.key` null) or change one. A draft the founder
+ * approves goes through here too, so every refusal on this page holds for it. Returns the offer's key.
+ */
+export async function saveOffer(
   scope: BusinessScope,
   by: ReturnType<typeof partyActor>,
   now: Date,
   request: OfferSaveRequest,
-): Promise<DeskOffersView> {
+): Promise<string> {
   if (!isDay(request.startDay) || !isDay(request.endDay)) return refuse('invalid');
   const { offers } = await readOffers(scope);
   const existing = request.key === null ? null : (offers.find((o) => o.key === request.key) ?? null);
@@ -142,15 +154,16 @@ async function save(
     if (error instanceof OffersSettingError) return refuse('invalid');
     throw error;
   }
-  return viewOf(scope, now);
+  return offer.key;
 }
 
 export function mountOffers(ctx: OpsContext): void {
   opsRead(ctx, 'deskOffers', ({ scope, now }) => viewOf(scope, now));
 
-  opsWrite(ctx, 'deskOfferSave', ({ scope, principal, now, body }) =>
-    save(scope, partyActor(principal.partyId), now, body as OfferSaveRequest),
-  );
+  opsWrite(ctx, 'deskOfferSave', async ({ scope, principal, now, body }) => {
+    await saveOffer(scope, partyActor(principal.partyId), now, body as OfferSaveRequest);
+    return viewOf(scope, now);
+  });
 
   opsWrite(ctx, 'deskOfferEnd', async ({ scope, principal, now, params }) => {
     const key = params.key ?? '';

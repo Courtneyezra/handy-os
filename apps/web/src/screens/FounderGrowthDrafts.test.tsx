@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { API_ROUTES, type GrowthDraftsView } from '@handy-os/contracts';
 import { emptyFounderView, job, meAs, sheet } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { answer, refusal, renderApp } from '../test/harness';
 import { jobHref } from './HandymanWork';
 
 const DRAFT_ID = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
@@ -22,6 +22,13 @@ const waiting: GrowthDraftsView = {
       kind: 'offer',
       state: 'waiting',
       edited: false,
+      gift: {
+        minQuotePence: 10_000,
+        firstTimeOnly: false,
+        excludeQuotedCategories: true,
+        maxMinutes: 45,
+        handymanPayBps: 10_000,
+      },
       createdAt: '2026-10-05T07:00:00.000Z',
       lapsesAt: '2026-10-19T07:00:00.000Z',
       fields: {
@@ -100,6 +107,26 @@ describe('Waiting for your yes', () => {
     });
   });
 
+  it('states the gift terms the code copied, and words an Offers refusal as the Offers page does', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', waiting),
+        [`POST /v1/growth/drafts/${DRAFT_ID}/approve`]: refusal(409, 'overlap'),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(
+      await within(panel).findByText(/Gift terms, copied from the last offer you approved/),
+    ).toHaveTextContent('up to 45 minutes on a booking of £100 or more');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      'It overlaps another offer: only one offer can be on at a time.',
+    );
+    expect(calls.some((c) => c.path.endsWith('/approve'))).toBe(true);
+  });
+
   it('approves in one press', async () => {
     const { calls } = setup();
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
@@ -114,6 +141,7 @@ const pageDraft: GrowthDraftsView = {
     {
       ...waiting.waiting[0]!,
       kind: 'page',
+      gift: null,
       fields: {
         pageKind: 'trade_suburb',
         trade: 'plumbing',
