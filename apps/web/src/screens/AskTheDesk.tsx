@@ -31,7 +31,7 @@ export function AskTheDesk() {
         className="hb-ask-input"
         type="text"
         aria-label="Ask the desk"
-        placeholder="Ask the desk: what is waiting, find a customer, what the watch did"
+        placeholder="Ask: waiting, find a name, watch"
         maxLength={300}
         value={text}
         onChange={(event) => setText(event.target.value)}
