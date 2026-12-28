@@ -372,6 +372,23 @@ describe('the activity panel', () => {
     );
   });
 
+  it('sends a line typed in the Ask the desk box and shows the desk’s answer', async () => {
+    const { calls } = open(
+      [],
+      answer('deskAsk', { kind: 'answer', text: '3 cards are waiting on you: 2 held, 1 refund.' }),
+    );
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Ask the desk' }), 'what is waiting');
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText('3 cards are waiting on you: 2 held, 1 refund.')).toBeVisible();
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        path: API_ROUTES.deskAsk.path,
+        body: { text: 'what is waiting' },
+      }),
+    );
+  });
+
   it('remembers the tab and the sort in this browser', async () => {
     const first = open([nobody]);
     await userEvent.selectOptions(

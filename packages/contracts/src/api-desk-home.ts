@@ -547,4 +547,17 @@ export const DESK_HOME_ROUTES = {
     body: z.object({}),
     response: z.object({ queued: z.boolean() }),
   },
+  /**
+   * The Ask the desk bar on Ben's Today screen: a line he types, answered from what the desk holds or
+   * acted on within a short list (`tidy`: the watch skill's two tools). A line asking for anything else
+   * (a price, a refund, a message to a customer, a booking, a payment) is refused with the way to do
+   * it from its card. It calls no model.
+   */
+  deskAsk: {
+    path: '/v1/desk/ask',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({ text: z.string().trim().min(1).max(300) }),
+    response: z.object({ kind: z.enum(['answer', 'done', 'refused']), text: z.string() }),
+  },
 } as const;

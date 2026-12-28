@@ -19,6 +19,7 @@ import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import {
   holdingExceptions,
+  listOpenExceptions,
   openEnquiryJob,
   projectEnquiry,
   raiseException,
@@ -410,6 +411,56 @@ describe('the nudge', () => {
     expect((await request('POST', nudgePath(fixtures.second.jobs.worktop), 'ben', {})).status).toBe(404);
     expect((await request('POST', nudgePath('not-a-job'), 'ben', {})).status).toBe(404);
     expect((await request('POST', nudgePath(seeded.first.jobId), 'handyman', {})).status).toBe(403);
+  });
+});
+
+/**
+ * Intent: HAO-1118's Ask the desk bar (HAO-47's choice, bounded by the captain to answers and a short
+ * list of actions): it answers what is waiting from the real queue, tidies through the watch skill, and
+ * refuses what is never done from here without writing anything.
+ */
+describe('Ask the desk', () => {
+  const ask = (text: string, as: Login = 'ben') => request('POST', API_ROUTES.deskAsk.path, as, { text });
+  const eventCount = async () =>
+    (
+      await t.admin<{ n: number }>(`select count(*)::int as n from events where business_id = $1`, [
+        seeded.first.businessId,
+      ])
+    )[0]!.n;
+
+  it('says how many cards are waiting from the open queue', async () => {
+    const open = await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope));
+    const answer = await (await ask('What is waiting on me?')).json();
+    expect(answer.kind).toBe('answer');
+    expect(open.length).toBeGreaterThan(0);
+    expect(answer.text).toMatch(new RegExp(`^${open.length} cards? (is|are) waiting on you`));
+  });
+
+  it('tidies through the watch and says what it did', async () => {
+    const answer = await (await ask('Tidy up')).json();
+    expect(answer).toEqual({
+      kind: 'done',
+      text: 'Nothing to tidy: no quoted chat is 30 days unaccepted and no held card sits on a finished job.',
+    });
+  });
+
+  it('refuses a price, refund, message, booking or payment and writes nothing', async () => {
+    const before = await eventCount();
+    for (const line of [
+      'refund her fifty pounds',
+      'send her a message',
+      'give her a discount',
+      'book Tuesday',
+    ]) {
+      const answer = await (await ask(line)).json();
+      expect(answer.kind, line).toBe('refused');
+    }
+    expect(await eventCount()).toBe(before);
+  });
+
+  it('is Ben’s alone', async () => {
+    expect((await ask('what is waiting', 'handyman')).status).toBe(403);
+    expect((await request('POST', API_ROUTES.deskAsk.path, 'ben', { text: '  ' })).status).toBe(400);
   });
 });
 

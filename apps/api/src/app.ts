@@ -279,6 +279,7 @@ import {
 import { deskHome } from './views/home';
 import { servicesReader, type ServiceReaders } from './views/services';
 import { liveStream, type LiveNotices } from './live';
+import { askTheDesk } from './actions/ask-desk';
 import { nudgeHandyman } from './actions/nudge';
 import {
   deskErasurePerson,
@@ -1595,6 +1596,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'deskInstantPriceOverride'
       | 'deskReissueQuoteHeld'
       | 'deskNudgeHandyman'
+      | 'deskAsk'
       | 'deskEmailRead'
       | 'closeAsSpam'
       | 'stopIgnoringSender'
@@ -1901,6 +1903,9 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
   servePost('deskNudgeHandyman', ({ principal, params, now }) =>
     nudgeHandyman(auth.db, principal, params.jobId ?? '', now),
+  );
+  servePost('deskAsk', ({ principal, body, now }) =>
+    askTheDesk(auth.db, principal, (body as { text: string }).text, now),
   );
   servePost('reassignException', ({ principal, params, body, now }) =>
     reassignDeskException(auth.db, principal, params.exceptionId ?? '', body as ReassignBody, now),
