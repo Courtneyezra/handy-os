@@ -244,6 +244,10 @@ function askingFrom(sentence: string): number {
   return found.length ? Math.min(...found) : -1;
 }
 
+/** A condition on a request that is not yet met ("…if the seal ever starts peeling"), which makes it a question about cover; "if possible" is only polite. */
+const RE_CONDITIONS_THE_REQUEST =
+  /\b(?:if(?!\s+(?:possible|you\s+can|you\s+could))|in case|should|ever|whenever|unless)\b/i;
+
 /**
  * A claim on finished work: a claim asked to be opened, or a fault reported as having happened. A
  * clause that asks for information (what the guarantee covers, how a claim is made, whether
@@ -257,7 +261,8 @@ function isClaimOnFinishedWork(text: string): boolean {
     // ("Hi, could you open a claim?"), but under a condition ("If it ever peels, could you open one?")
     // that opening is the condition and the request is only asked about.
     const opening = questionOpening(whole);
-    if (opening >= 0 && RE_ASKS_US_TO_CLAIM.test(whole.slice(opening))) return true;
+    const request = opening >= 0 ? RE_ASKS_US_TO_CLAIM.exec(whole.slice(opening)) : null;
+    if (request && !RE_CONDITIONS_THE_REQUEST.test(whole.slice(opening + request[0].length))) return true;
     // Where the sentence turns to asking, everything from there on is the question, lists and all
     // ("does it cover leaks, peeling and cracks?"); only what is said before it can report a fault.
     const asking = askingFrom(whole);

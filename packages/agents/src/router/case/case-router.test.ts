@@ -2187,6 +2187,20 @@ describe('finished jobs under guarantee beside the open cases', () => {
       client,
     );
     expect(future.intent).toBe('post_job');
+    const futureAfter = await routeCase(
+      input('Could you open a workmanship claim if the bath seal ever starts peeling?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(futureAfter.intent).toBe('post_job');
+    const politeIf = await routeCase(
+      input('Could you open a workmanship claim for the bath reseal if possible?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(politeIf.intent).toBe('complaint');
     const politeProcedure = await routeCase(
       input('Could you tell me how to open a workmanship claim for the bath reseal?', {
         finishedCases: [finished],
