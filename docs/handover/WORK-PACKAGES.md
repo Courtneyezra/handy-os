@@ -1,3 +1,5 @@
+> **History.** This file is kept as history from an earlier handover. Where it differs from [`AGENTS.md`](../../AGENTS.md), [`STRATEGY.md`](../../STRATEGY.md) or the desk rulebook ([`docs/desk-rulebook.md`](../desk-rulebook.md)), those three win.
+
 # Work packages: Handy OS first release
 
 Twelve packages (WP0 to WP11) mapped onto the existing repository. Each names what exists, what to build, where it lives, what it depends on, and what "done" means in evals or journeys. A journey a package names is a V1 journey (`packages/evals/v1/`), outside the signed manifest (`packages/evals/journeys.signed.json`); the signed journeys are spec assets and are not added to for a package. Package numbers are stable; use them in branch names and pull requests (`wp3/lead-agent-tools`).

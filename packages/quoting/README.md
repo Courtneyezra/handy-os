@@ -366,6 +366,13 @@ to the tenant.
 
 Proved by `apps/worker/src/tenant-repair.test.ts` and `apps/api/src/tenant-repair-booking.test.ts`.
 
+## Tenant liaison and the tenant's day picker
+
+Moved from the AGENTS.md product paragraph on 28 Dec 2026 (the AGENTS.md text was the only copy).
+
+- Tenant liaison is the tenant's day picker (see below), sold as an extra on a landlord's own job at a home on their record and nowhere else: free on a home of their running plan and on their first paid job, £25 after, recorded in the price factors, and where nobody is on record at the home the landlord names the tenant at checkout and a tenancy is recorded.
+- A landlord paying a tenant's repair, or their own job at a let home, with the card on their plan may leave the day to the tenant: the first weekday three days ahead is booked, the tenant is sent a link with no price (`/pick-a-day/:token`, see [the API's README](../../apps/api/README.md)), and may move it to any open weekday free for three days, after which the named day stands.
+
 ## Big or complex prices
 
 Ruling 159 named the jobs a person looked at before the link went: Handy's own price for a big or

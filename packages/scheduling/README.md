@@ -117,6 +117,8 @@ A caller passes `evenings` only for a quote that offers them (`offersEvenings` i
 true when its set-out carries the out-of-hours promise), so a homeowner's quote, Let us pick and the
 daytime fallbacks never see one. The day-route planner and gap offers leave evening visits alone.
 
+Moved from the AGENTS.md product paragraph on 28 Dec 2026: a business customer's quote that offers evenings also sells Evening, 6pm to 9pm, on Pick a day, and on Priority where a handyman is named (Handy's own first-available Priority stays daytime), for up to three hours of work, at a fee frozen on each quote when it is priced (£65 by default, £120 when booked as Priority, so an older quote keeps what it froze), which is the handyman's pay net of VAT. Let us pick stays daytime. The fee is set out in [the quoting README](../quoting/README.md).
+
 ## A confirmed week lapses (`src/standing-availability.ts`, `src/week-nudge.ts`)
 
 A usual weekday is offered only while its confirmation is recent: `availability.vouch_days`, 14

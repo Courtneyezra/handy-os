@@ -12,7 +12,7 @@ Read with:
 
 - [docs/personas.md](docs/personas.md) — who each person is, what they need, and what V1 must never make them do.
 - [docs/rulings.md](docs/rulings.md) — the numbered rules. A ruling number in this document is the constraint
-  on that screen. The copy in this repo runs through ruling 264.
+  on that screen. The copy in this repo runs through ruling 290.
 - [packages/evals/journeys/](packages/evals/journeys/) — the signed journeys. A journey id is the
   behaviour a milestone has to prove.
 
@@ -35,7 +35,7 @@ The captain's words for V1, 5 October 2026:
 > handyman can message manually etc.
 
 End to end, in those terms: a lead comes in on any channel, the desk scopes it on its own, a handyman is
-matched and notified, he and Ben both see it, he normally approves or edits the draft quote inside the limits,
+matched and notified, he and Ben both see it, Handy's AI or Ben approves the draft quote, never the handyman,
 he can call and message the customer through the [contact paths](packages/comms/README.md), the customer accepts, pays a deposit
 and books a date from that handyman's diary, the job is tracked (on the way, arrived, a change of
 scope, complete, photos), the balance and the invoice are settled, and the finished job is recorded on
@@ -1226,7 +1226,7 @@ so the work can land in an order, and which journey proves each slice. A journey
 named by the build plan and is not yet a file in `packages/evals/journeys/`. Every other id is a file
 there today. Some of those files still describe Ben pricing every quote, because they were written
 before ruling 261. The behaviour they lock (what the customer hears, what is asked, what is never
-invented) still holds. The assigned handyman normally approves the draft, with Ben on exceptions;
+invented) still holds. Handy's AI or Ben approves the draft, never a handyman;
 see the [catalogue auto-send guide](docs/sku-auto-send.md) for the gated price-check exception.
 
 ### Phase 0 — Foundations
