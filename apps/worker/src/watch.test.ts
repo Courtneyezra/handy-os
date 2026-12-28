@@ -332,7 +332,7 @@ describe('clearing a held card whose work is over', () => {
       [business.businessId],
     );
     expect(rows).toHaveLength(2);
-    for (const row of rows) expect(row.category).toMatch(/^[a-z][a-z0-9_]*$/);
+    for (const row of rows) expect(row.category).toBe('plumbing_minor');
   });
 
   it('clears a watch card once its job has ended, and records why', async () => {
