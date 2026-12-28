@@ -2202,6 +2202,14 @@ describe('finished jobs under guarantee beside the open cases', () => {
       client,
     );
     expect(coverCondition.intent).toBe('complaint');
+    const futureUnderWarranty = await routeCase(
+      input(
+        "Could you open a workmanship claim if the bath seal ever starts peeling while it's still under warranty?",
+        { finishedCases: [finished] },
+      ),
+      client,
+    );
+    expect(futureUnderWarranty.intent).toBe('post_job');
     const politeIf = await routeCase(
       input('Could you open a workmanship claim for the bath reseal if possible?', {
         finishedCases: [finished],
