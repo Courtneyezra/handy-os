@@ -212,6 +212,8 @@ const STAGE_INTENT: Readonly<Record<string, RouterIntent>> = {
   done: 'post_job',
 };
 
+const RE_GUARANTEE_CLAIM = /\b(?:guarantee|guaranteed|warranty)\b/i;
+
 const NO_BELTS: CaseBelts = { complaint: null, safety: null, legal: null, urgency: null };
 
 /**
@@ -383,11 +385,19 @@ async function readRoute(
       ? { ...found, complaint: null }
       : found;
   const raisedToComplaint = !!belts.complaint;
-  const intent: RouterIntent = raisedToComplaint
-    ? 'complaint'
-    : !CUSTOMER_INTENTS.has(read) && (belts.safety || belts.legal || belts.urgency)
-      ? 'unclear'
-      : read;
+  // A claim under the guarantee on the finished job the reading names is a complaint about the work
+  // whichever of the two the model read it as, so it takes the one handyman-first path.
+  const guaranteeClaim =
+    read === 'post_job' &&
+    !!reading?.case_id &&
+    (input.finishedCases ?? []).some((c) => c.ref === reading.case_id) &&
+    RE_GUARANTEE_CLAIM.test(input.text);
+  const intent: RouterIntent =
+    raisedToComplaint || guaranteeClaim
+      ? 'complaint'
+      : !CUSTOMER_INTENTS.has(read) && (belts.safety || belts.legal || belts.urgency)
+        ? 'unclear'
+        : read;
   const customer = CUSTOMER_INTENTS.has(intent);
   // The model's judgements of a customer's message, with the word lists beside them adding only.
   const modelDanger = customer && reading && reading.danger !== 'none' ? reading.danger : null;

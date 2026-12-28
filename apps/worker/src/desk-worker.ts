@@ -315,7 +315,8 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           customerPartyId: stored.partyId,
           turnIds: turn.burst?.length ? turn.burst : [turn.id],
           conversationId: stored.conversationId,
-          jobId: stored.jobId,
+          // Only a conversation the router tied to finished work names its job; any other complaint finds it as before.
+          jobId: stored.file.stage === 'done' ? stored.jobId : null,
           by: systemActor('desk-complaint'),
           now: deps.now?.() ?? new Date(),
         });

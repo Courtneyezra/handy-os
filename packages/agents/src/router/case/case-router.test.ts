@@ -2109,6 +2109,24 @@ describe('finished jobs under guarantee beside the open cases', () => {
     }
   });
 
+  it('takes a guarantee claim on the finished job as a complaint whichever way it was read, and a thank-you as it was', async () => {
+    const client = new FakeModelClient({
+      router: () => reading({ intent: 'post_job', case_id: 'case:finished' }),
+    });
+    const claim = await routeCase(
+      input('The sealant you did is peeling, is that covered by your guarantee?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect({ intent: claim.intent, id: claim.caseId }).toEqual({ intent: 'complaint', id: 'case:finished' });
+    const thanks = await routeCase(
+      input('Everything is fine, thanks', { finishedCases: [finished] }),
+      client,
+    );
+    expect({ intent: thanks.intent, id: thanks.caseId }).toEqual({ intent: 'post_job', id: 'case:finished' });
+  });
+
   it('lists the finished job to the reading apart from the open cases', async () => {
     let shown = '';
     const client = new FakeModelClient({

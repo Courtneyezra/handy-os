@@ -346,12 +346,13 @@ async function answeredTheCheck(
       ),
     )
     .orderBy(asc(turns.occurredAt), asc(turns.createdAt));
-  // Her answer may be a burst; the reply must cover the last of it, so anything she added is answered too.
-  const answer = inbound.at(-1);
+  // Her answer is her first message after the check. One delivered desk reply must cover it and every
+  // message she sent since, so later unrelated traffic, even answered on its own, never counts.
+  const answer = inbound[0];
   if (!answer) return null;
   const file = await caseFileOfJob(scope, jobId);
   const reply = file?.file.turns.find(
-    (turn) => turn.direction === 'outbound' && turn.answers?.includes(answer.id),
+    (turn) => turn.direction === 'outbound' && inbound.every((message) => turn.answers?.includes(message.id)),
   );
   if (!reply) return null;
   const [delivered] = await scope.tx
@@ -438,6 +439,48 @@ async function askForReview(
 }
 
 /**
+ * Whether the handyman wrote to the customer after her complaint. On the job's case file it is his
+ * own message (`sentAs: 'handyman'`) placed after the complaint turn, so a message he sent earlier
+ * about something else covers nothing; a job with no case file has only the time of the handoff to
+ * go by. Either way the gate must have sent or delivered it.
+ */
+async function handymanAnswered(
+  scope: BusinessScope,
+  passed: { turnId: string; jobId: string; contractorPartyId: string; at: Date },
+  fileTurns: ReadonlyArray<{
+    id: string;
+    direction: string;
+    sentAs?: string;
+    approver: string | null;
+  }> | null,
+): Promise<boolean> {
+  const wrote = (turnId: string | null) =>
+    scope.tx
+      .select({ id: turns.id })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.businessId, scope.businessId),
+          eq(turns.direction, 'outbound'),
+          eq(turns.approver, partyActor(passed.contractorPartyId)),
+          inArray(turns.status, ['sent', 'delivered']),
+          turnId
+            ? eq(turns.id, turnId)
+            : and(eq(turns.jobId, passed.jobId), gte(turns.occurredAt, passed.at)),
+        ),
+      )
+      .limit(1);
+  if (!fileTurns) return (await wrote(null)).length > 0;
+  const from = fileTurns.findIndex((turn) => turn.id === passed.turnId);
+  if (from < 0) return false;
+  for (const turn of fileTurns.slice(from + 1)) {
+    if (turn.direction !== 'outbound' || turn.sentAs !== 'handyman') continue;
+    if ((await wrote(turn.id)).length > 0) return true;
+  }
+  return false;
+}
+
+/**
  * Chase the handyman a complaint was passed to, or hand it to the complaints seat. Whether it did
  * either. It works from the recorded handoff (`turn.complaint_passed`, naming the handyman it went to),
  * so Ben dismissing the informational note on the complaint changes nothing: only the handyman's own
@@ -449,35 +492,8 @@ async function chaseComplaint(
   now: Date,
 ): Promise<boolean> {
   const age = now.getTime() - passed.at.getTime();
-  const [reply] = await scope.tx
-    .select({ id: turns.id })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.businessId, scope.businessId),
-        eq(turns.jobId, passed.jobId),
-        eq(turns.direction, 'outbound'),
-        eq(turns.approver, partyActor(passed.contractorPartyId)),
-        inArray(turns.status, ['sent', 'delivered']),
-        gte(turns.occurredAt, passed.at),
-      ),
-    )
-    .limit(1);
-  if (reply) return false;
-  // Ben, or anyone, closing the complaint this handoff raised (the card for the seat) ends it too.
-  const [closed] = await scope.tx
-    .select({ id: exceptions.id })
-    .from(exceptions)
-    .where(
-      and(
-        eq(exceptions.businessId, scope.businessId),
-        eq(exceptions.publicKey, exceptionKey.complaint(passed.turnId)),
-        sql`${exceptions.resolvedAt} is not null`,
-      ),
-    )
-    .limit(1);
-  if (closed) return false;
   const file = await caseFileOfJob(scope, passed.jobId);
+  if (await handymanAnswered(scope, passed, file?.file.turns ?? null)) return false;
   const standing = await levelFor(scope, 'chase_complaint', file?.file.id ?? null);
   if (!standing) return false;
   const toSeat = now >= addWorkingMinutes(passed.at, HANDYMAN_FIRST_MINUTES, CONTACT_HOURS);

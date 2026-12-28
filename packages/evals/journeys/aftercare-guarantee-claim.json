@@ -12,6 +12,7 @@
     "door": "whatsapp",
     "seed": {
       "known": true,
+      "newerBooked": true,
       "earlier": {
         "job": "reseal the bath and shower tray",
         "booked": true,

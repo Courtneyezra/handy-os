@@ -301,7 +301,8 @@ const scriptCaseReading = (text: string, user: string) => {
   )?.[1];
   if (finished && /everything is fine, thanks|neighbour|covered by your guarantee/i.test(text))
     return {
-      intent: /guarantee/i.test(text) ? 'complaint' : 'post_job',
+      // A claim under the guarantee is read as post_job, which the router must still take as a complaint.
+      intent: 'post_job',
       case_id: finished,
       urgency: 'none',
       confidence: 0.9,
@@ -1920,6 +1921,38 @@ export function createV1Door(
           .update(schema.jobs)
           .set({ progressStep: 'complete' })
           .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      }
+      // She has newer work booked with the same handyman, so the claim must still reach the finished job's own handler.
+      if (journey.start?.seed?.newerBooked === true) {
+        const newer = await openEnquiryJob(scope, { customerPartyId: partyId, by: FIXTURE });
+        const newerAssignment = randomUUID();
+        await scope.tx.insert(schema.assignments).values({
+          id: newerAssignment,
+          businessId: scope.businessId,
+          jobId: newer.jobId,
+          contractorPartyId: business.parties.contractor,
+          role: 'lead',
+        });
+        await appendEvent(scope, {
+          type: 'assignment.made',
+          actor: FIXTURE,
+          subjectId: newerAssignment,
+          payload: { jobId: newer.jobId, contractorPartyId: business.parties.contractor, role: 'lead' },
+          idempotencyKey: `v1:assignment:${newerAssignment}`,
+          jobId: newer.jobId,
+        });
+        await scope.tx
+          .update(schema.jobs)
+          .set({ stage: 'scheduled' })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, newer.jobId)));
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: FIXTURE,
+          subjectId: newer.jobId,
+          payload: { from: 'enquiry', to: 'scheduled' },
+          idempotencyKey: `v1:newer-booked:${newer.jobId}`,
+          jobId: newer.jobId,
+        });
       }
       finishedPartyId = partyId;
       return jobId;

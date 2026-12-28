@@ -1012,7 +1012,7 @@ async function prepare(
   const finishedCases: OpenCase[] = await openCasesOf(
     scope,
     aftercare.filter((f) => !f.file.landlordAccount),
-    [...live, ...fromDesk],
+    [],
   );
   const contact = routerContact(role, asLandlord);
   if (ownerRead) {
