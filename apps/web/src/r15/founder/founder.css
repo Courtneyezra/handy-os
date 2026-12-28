@@ -1,0 +1,233 @@
+/* Revision 15 founder screens (HAO-1755). Classes are r15f-; the band kit's bk- classes draw the band,
+   cards, eyebrows and pill buttons. The frame is a size container, so phone width follows the width given. */
+.r15f-frame {
+  height: 100%;
+  min-height: 100%;
+}
+.r15f-frame .bk-frame {
+  height: auto;
+  min-height: 100%;
+}
+.r15f-frame .bk-canvas {
+  overflow: visible;
+  align-content: start;
+}
+.r15f-canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 14px;
+  align-items: start;
+}
+.r15f-main,
+.r15f-side {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.r15f-note {
+  color: var(--slate-600);
+  font-size: 13.5px;
+  margin: 0;
+}
+.r15f-powers {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+.r15f-power {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--slate-100);
+}
+.r15f-power:first-child {
+  border-top: 0;
+}
+.r15f-power > div:first-child {
+  display: grid;
+  gap: 2px;
+}
+.r15f-state {
+  align-self: start;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid var(--slate-300);
+  color: var(--slate-700);
+}
+.r15f-on {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #15803d;
+}
+.r15f-fields {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  font-size: 13.5px;
+}
+.r15f-fields > div {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 12px;
+}
+.r15f-fields dt {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--amber-700);
+  padding-top: 2px;
+}
+.r15f-fields dd {
+  margin: 0;
+}
+.r15f-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 12px 0;
+}
+.r15f-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.r15f-form input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  padding: 8px 12px;
+  border: 1px solid var(--slate-300);
+  border-radius: 10px;
+  background: var(--amber-100);
+}
+.r15f-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+.r15f-card .r15f-big {
+  margin: 6px 0 0;
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1;
+}
+.r15f-jobs {
+  margin-top: 12px;
+  font-size: 13.5px;
+}
+.r15f-jobs summary {
+  cursor: pointer;
+  color: var(--amber-700);
+  font-weight: 700;
+}
+.r15f-jobs ul {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.r15f-jobs li {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.r15f-ref {
+  font-weight: 700;
+}
+.r15f-when {
+  color: var(--slate-500);
+}
+.r15f-compare {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.r15f-compare th,
+.r15f-compare td {
+  text-align: left;
+  padding: 6px 6px 6px 0;
+  border-top: 1px solid var(--slate-100);
+  vertical-align: top;
+}
+.r15f-compare thead th {
+  border-top: 0;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--slate-500);
+}
+.r15f-compare tbody th {
+  font-weight: 600;
+}
+.r15f-hidden {
+  color: var(--slate-500);
+  font-style: italic;
+}
+.r15f-figures {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.r15f-figure {
+  display: grid;
+  gap: 4px;
+  background: #fff;
+  border: 1px solid var(--slate-200);
+  border-radius: 16px;
+  padding: 16px;
+}
+.r15f-figure b {
+  font-size: 28px;
+  font-weight: 800;
+}
+.r15f-lit {
+  border-color: var(--amber-400);
+  background: var(--amber-100);
+}
+.r15f-go {
+  color: var(--amber-700);
+  font-weight: 700;
+  font-size: 14px;
+}
+@container (max-width: 860px) {
+  .r15f-canvas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 640px) {
+  .r15f-power {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .r15f-state {
+    justify-self: start;
+    white-space: normal;
+  }
+  .r15f-fields > div {
+    grid-template-columns: 84px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .r15f-fields dt {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+  }
+  .r15f-form,
+  .r15f-figures {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
