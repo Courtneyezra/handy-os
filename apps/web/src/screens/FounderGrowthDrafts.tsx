@@ -2,7 +2,8 @@
  * "Waiting for your yes": the pages and offers the Handy agent drafted, each with a preview, the
  * figures that chose it (each opening its jobs) and the founder's three answers: Approve, Change
  * (edit, then approve; recorded as edited) and Reject with a reason. Approving an offer adds it to the
- * Offers page; an approved page is a record the later pieces act on.
+ * Offers page. Approving a page publishes it on the website (a page record). A page draft has a
+ * preview link that expires, and "Live pages" lists what is published, each with Unpublish.
  */
 import {
   MAX_WAITING_GROWTH_DRAFTS,
@@ -11,6 +12,7 @@ import {
   type GrowthDraftsView,
   type GrowthDraftView,
   type OfferDraftViewFields,
+  type PageRecordView,
   type PageDraftFields,
 } from '@handy-os/contracts';
 import { useQueryClient } from '@tanstack/react-query';
@@ -21,7 +23,7 @@ import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { jobHref } from './HandymanWork';
 import { REFUSAL_WORDS } from './offerRefusals';
 
-const changes = ['growthDrafts', 'founderView'] as const;
+const changes = ['growthDrafts', 'founderView', 'pageRecords'] as const;
 
 const SOURCE_WORDS: Record<string, string> = {
   paid_jobs_by_page: 'Paid jobs by page',
@@ -41,6 +43,7 @@ function refusalWords(error: unknown): string {
   if (code === 'not_waiting') return 'This draft was already answered or has lapsed.';
   if (code === 'gift_changed')
     return 'The gift terms changed since you read them. They are shown again above: read them, then approve.';
+  if (code === 'preview_unavailable') return 'Previews are not set up on this server yet.';
   return 'That did not work. Try again.';
 }
 
@@ -273,6 +276,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   const approve = usePost('growthDraftApprove', { id: draft.id }, changes);
   const change = usePost('growthDraftChange', { id: draft.id }, changes);
   const reject = usePost('growthDraftReject', { id: draft.id }, changes);
+  const preview = usePost('growthDraftPreview', { id: draft.id }, []);
   const [mode, setMode] = useState<'none' | 'change' | 'reject'>('none');
   const [reason, setReason] = useState('');
   const [refused, setRefused] = useState<string | null>(null);
@@ -303,11 +307,39 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
     <li className="hs-card hs-stack" aria-label={draft.kind === 'offer' ? 'Offer draft' : 'Page draft'}>
       <Preview draft={draft} />
       <Reason draft={draft} titles={titles} />
-      <p className="hs-mut">
-        {draft.kind === 'offer'
-          ? 'Approving adds this offer to the Offers page, live on its first day.'
-          : 'Approving records your yes. It does not put anything on the website yet.'}
-      </p>
+      {draft.kind === 'page' ? (
+        <>
+          <p className="hs-mut">
+            Approving puts this page on the website within a minute. Unpublish takes it down again.
+          </p>
+          <div className="fp-actions">
+            <Button
+              variant="ghost"
+              block={false}
+              busy={preview.isPending}
+              onClick={() => {
+                setRefused(null);
+                preview.mutate({}, { onError: failed });
+              }}
+            >
+              Preview on the website
+            </Button>
+            {preview.data && (
+              <span>
+                <a href={preview.data.url} target="_blank" rel="noreferrer">
+                  Open the preview
+                </a>
+                <span className="hs-mut">
+                  {' '}
+                  (link ends {new Date(preview.data.expiresAt).toLocaleString('en-GB')})
+                </span>
+              </span>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="hs-mut">Approving adds this offer to the Offers page, live on its first day.</p>
+      )}
       {mode === 'change' && (
         <Editor
           draft={draft}
@@ -400,6 +432,49 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+function LivePage({ page }: { page: PageRecordView }) {
+  const unpublish = usePost('pageRecordUnpublish', { id: page.id }, changes);
+  const [refused, setRefused] = useState(false);
+  return (
+    <li className="hs-card hs-stack">
+      <h3>{page.title}</h3>
+      <p className="hs-mut">
+        {page.path} ·{' '}
+        {page.state === 'held' ? 'A newer version, shown only by a running page test' : 'Live on the website'}
+      </p>
+      {refused && <p role="alert">That did not work. Try again.</p>}
+      <Button
+        variant="ghost"
+        block={false}
+        busy={unpublish.isPending}
+        onClick={() => {
+          setRefused(false);
+          unpublish.mutate({}, { onError: () => setRefused(true) });
+        }}
+      >
+        Unpublish
+      </Button>
+    </li>
+  );
+}
+
+/** The pages that are live on the website and the revisions held beside them, each with Unpublish. */
+export function LivePages() {
+  const pages = useRoute('pageRecords');
+  const live = pages.data?.live ?? [];
+  if (live.length === 0) return null;
+  return (
+    <section aria-label="Live pages" className="fp-sec">
+      <h2>Live pages</h2>
+      <ul className="hs-stack" style={{ listStyle: 'none', padding: 0 }}>
+        {live.map((page) => (
+          <LivePage key={page.id} page={page} />
+        ))}
+      </ul>
     </section>
   );
 }

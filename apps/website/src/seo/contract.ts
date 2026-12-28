@@ -89,9 +89,5 @@ export const SEO_BRAND = {
   sameAs: BRAND_FACTS.sameAs as readonly string[],
 };
 
-/** Thin-content guard: a rendered page must clear these to be indexable. */
-export const SEO_THIN_CONTENT = {
-  minVisibleWords: 250,
-  minFaqItems: 3,
-  minInternalLinks: 4,
-} as const;
+/** Thin-content guard: a rendered page must clear these to be indexable (owned by contracts, which a page record's draft is checked against). */
+export { SEO_THIN_CONTENT } from '@handy-os/contracts';

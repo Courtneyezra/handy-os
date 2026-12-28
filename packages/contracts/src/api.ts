@@ -70,6 +70,7 @@ import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_SCORE_ROUTES } from './api-desk-score';
 import { OFFERS_ROUTES } from './api-offers';
 import { GROWTH_ROUTES } from './growth-drafts';
+import { PAGE_RECORD_ROUTES } from './page-records';
 import { DESK_HOME_ROUTES } from './api-desk-home';
 import { DESK_TEAM_ROUTES } from './api-desk-team';
 import { FEED_ROUTES } from './api-feed';
@@ -5529,6 +5530,7 @@ export const API_ROUTES = {
   ...DESK_SCORE_ROUTES,
   ...OFFERS_ROUTES,
   ...GROWTH_ROUTES,
+  ...PAGE_RECORD_ROUTES,
   // Ben's home: the report, then the team board.
   ...DESK_HOME_ROUTES,
   ...DESK_TEAM_ROUTES,

@@ -6,8 +6,9 @@
 // API. Every other address gets the app. The website's list of old customer-link paths, which pass
 // to the old app, is the build's own `_routes.json`.
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { createServer, request } from 'node:http';
-import { URL, fileURLToPath } from 'node:url';
+import { URL, fileURLToPath, pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { promisify } from 'node:util';
@@ -94,6 +95,9 @@ export function startWeb({
   websiteHost = process.env.WEBSITE_ADDRESS ?? '',
   // How long the answer of "which page tests run" is kept before the API is asked again.
   testsTtlMs = 60_000,
+  // How long the published page records are kept before the API is asked again. The last answer that
+  // came back is kept for ever, so the API being down never takes a published page away.
+  recordsTtlMs = 60_000,
   random = Math.random,
 } = {}) {
   const siteHost = websiteHost.trim().toLowerCase();
@@ -135,10 +139,8 @@ export function startWeb({
     return proxy;
   }
 
-  // Which website page tests run, as the API's public read says. Unreadable counts as none running, so
-  // every visitor is shown the standard page.
-  let testsRead = { at: -Infinity, tests: {} };
-  function readTests(path) {
+  // An answer of the API's public reads as JSON, or null when it did not answer 200 with JSON.
+  function readJson(path) {
     return new Promise((done) => {
       const call = request(
         new URL(path, upstream),
@@ -146,25 +148,25 @@ export function startWeb({
         (reply) => {
           const chunks = [];
           reply.on('data', (chunk) => chunks.push(chunk));
-          reply.on('error', () => done({}));
+          reply.on('error', () => done(null));
           reply.on('end', () => {
             try {
-              done(
-                reply.statusCode === 200
-                  ? (JSON.parse(Buffer.concat(chunks).toString('utf8')).tests ?? {})
-                  : {},
-              );
+              done(reply.statusCode === 200 ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null);
             } catch {
-              done({});
+              done(null);
             }
           });
         },
       );
       call.on('timeout', () => call.destroy());
-      call.on('error', () => done({}));
+      call.on('error', () => done(null));
       call.end();
     });
   }
+  // Which website page tests run, as the API's public read says. Unreadable counts as none running, so
+  // every visitor is shown the standard page.
+  let testsRead = { at: -Infinity, tests: {} };
+  const readTests = async (path) => (await readJson(path))?.tests ?? {};
   async function runningTests(path) {
     if (Date.now() - testsRead.at >= testsTtlMs) {
       // Marked as read before the answer arrives, so a busy page does not start one read per request.
@@ -173,6 +175,72 @@ export function startWeb({
     }
     return testsRead.tests;
   }
+
+  // The page records (HAO-1300): the published pages and the revisions a page test may show, as the API's
+  // public read says. A read that fails keeps the last one that came back, so a published page stays up
+  // while the API is down; with none ever read, every code page is still served.
+  let recordsRead = { at: -Infinity, view: null };
+  const RECORDS_RETRY_MS = 5_000;
+  async function currentRecords(path) {
+    if (Date.now() - recordsRead.at >= recordsTtlMs) {
+      // Marked as read before the answer arrives, so a busy page does not start one read per request.
+      recordsRead = { at: Date.now(), view: recordsRead.view };
+      const fresh = await readJson(path);
+      const usable = fresh && Array.isArray(fresh.published) && Array.isArray(fresh.revisions) ? fresh : null;
+      recordsRead = usable
+        ? { at: Date.now(), view: usable }
+        : {
+            at: Date.now() - recordsTtlMs + Math.min(RECORDS_RETRY_MS, recordsTtlMs),
+            view: recordsRead.view,
+          };
+    }
+    return recordsRead.view;
+  }
+
+  // The page renderer the build wrote beside the pages, loaded once. A build without one draws no records.
+  let renderer;
+  function loadRenderer(file) {
+    renderer ??= import(pathToFileURL(file).href).then(
+      (module) => {
+        module.configureSite(process.env);
+        return module;
+      },
+      () => null,
+    );
+    return renderer;
+  }
+
+  // What was drawn, kept by the record's own words, so a page is drawn once while its record stands.
+  const drawn = new Map();
+  async function draw(module, fields, options) {
+    const key = createHash('sha1')
+      .update(JSON.stringify([fields, options]))
+      .digest('hex');
+    if (drawn.has(key)) return drawn.get(key);
+    let entry = null;
+    try {
+      const page = module.renderPageRecord(fields, options);
+      if (page) {
+        const data = Buffer.from(page.html);
+        entry = { data, gzipped: await compress(data), indexable: page.indexable };
+      }
+    } catch {
+      entry = null;
+    }
+    if (drawn.size > 500) drawn.clear();
+    drawn.set(key, entry);
+    return entry;
+  }
+
+  // The tag a page of a running test carries, filled in for the visitor placed in it.
+  const tagged = (entry, token) => {
+    const data = Buffer.from(
+      entry.data
+        .toString('utf8')
+        .replace(VERSION_TAG, VERSION_TAG.replace('content=""', `content="${token}"`)),
+    );
+    return compress(data).then((gzipped) => ({ data, gzipped }));
+  };
 
   /**
    * The version of a tested page this visitor is shown, with the cookie that keeps it. A visitor in no
@@ -226,6 +294,95 @@ export function startWeb({
     res.end();
   }
 
+  /** An HTML page drawn for this request, sent with the headers every drawn page carries. */
+  function sendDrawn(req, res, entry, headers) {
+    const zipped = acceptsGzip(req.headers['accept-encoding']);
+    const body = zipped ? entry.gzipped : entry.data;
+    res.writeHead(headers.status ?? 200, {
+      'content-type': 'text/html',
+      'content-length': body.length,
+      vary: headers.vary ?? 'accept-encoding',
+      ...headers.extra,
+      ...(zipped ? { 'content-encoding': 'gzip' } : {}),
+    });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  }
+
+  const CRAWLER_FILES = { '/sitemap.xml': 'sitemap', '/llms.txt': 'llms', '/llms-full.txt': 'llms-full' };
+  const PREVIEW_TOKEN = /^[0-9a-f-]{36}\.\d{10,16}\.[A-Za-z0-9_-]{20,64}$/;
+
+  /**
+   * Draw a page record for this request. True when the request was answered. A path with no published
+   * record, a record the renderer will not draw (too thin, a city the website does not list) and an API
+   * that never answered all return false, so the code page at that address is served as before.
+   */
+  async function servePageRecord(req, res, bare, records, pageTests) {
+    const module = await loadRenderer(resolve(siteRoot, records.renderer));
+    if (!module) return false;
+
+    // The founder's preview: signed and expiring, so the API alone says whether it still stands.
+    if (bare.startsWith(records.previewPrefix)) {
+      const token = bare.slice(records.previewPrefix.length);
+      const shown = PREVIEW_TOKEN.test(token)
+        ? await readJson(`${records.read}/preview/${encodeURIComponent(token)}`)
+        : null;
+      const entry = shown ? await draw(module, shown.fields, { preview: true }) : null;
+      if (!entry) return false;
+      sendDrawn(req, res, entry, {
+        vary: 'accept-encoding',
+        extra: { 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex, nofollow' },
+      });
+      return true;
+    }
+
+    const crawler = CRAWLER_FILES[bare];
+    const view = await currentRecords(records.read);
+    if (!view) return false;
+
+    if (crawler && view.published.length) {
+      const built = (await load(resolve(siteRoot, '.' + bare))).data.toString('utf8');
+      const text =
+        crawler === 'sitemap'
+          ? module.sitemapWithRecords(built, view.published)
+          : module.llmsWithRecords(built, view.published, crawler === 'llms-full');
+      const data = Buffer.from(text);
+      res.writeHead(200, {
+        'content-type': TYPES[extname(bare)],
+        'content-length': data.length,
+        'cache-control': `public, max-age=${Math.floor(recordsTtlMs / 1000)}`,
+      });
+      res.end(req.method === 'HEAD' ? undefined : data);
+      return true;
+    }
+
+    const record = view.published.find((r) => r.path === bare);
+    if (!record) return false;
+    // A trade in a city is a service page of the page tests; a suburb has none.
+    const tested = record.fields.pageKind === 'trade_city';
+    const placed = tested ? await versionFor(req, 'service', pageTests) : null;
+    const revision = view.revisions.find((r) => r.path === bare);
+    let entry;
+    if (placed?.version === 'price-first') {
+      // Version B is the revision approved beside this page, or the same page with the price-first opening.
+      entry = revision
+        ? await draw(module, revision.fields, { version: 'price-first', ownOpening: true })
+        : await draw(module, record.fields, { version: 'price-first' });
+    } else {
+      entry = await draw(module, record.fields, {});
+      if (entry && placed) entry = await tagged(entry, 'service-standard');
+    }
+    if (!entry) return false;
+    sendDrawn(req, res, entry, {
+      vary: placed ? 'accept-encoding, cookie' : 'accept-encoding',
+      extra: {
+        // A record is kept as briefly as the service keeps the list, so an unpublished page is gone in a minute.
+        'cache-control': placed ? 'private, no-store' : `public, max-age=${Math.floor(recordsTtlMs / 1000)}`,
+        ...(placed?.cookie ? { 'set-cookie': placed.cookie } : {}),
+      },
+    });
+    return true;
+  }
+
   /** The website: old links to the old app, a few forwards, the form route to the API, the pages. */
   async function website(req, res, pathname, search) {
     const {
@@ -237,6 +394,8 @@ export function startWeb({
       pageTests = { read: '', variants: '_v', pages: {} },
       // A build that wrote no offer into its pages has none.
       offerClose,
+      // A build from before page records has none.
+      records,
     } = await routes();
     if (api.some((prefix) => pathname.startsWith(prefix))) {
       const proxy = forward(res, new URL(pathname + search, upstream), {
@@ -265,6 +424,7 @@ export function startWeb({
       res.end();
       return;
     }
+    if (records && (await servePageRecord(req, res, bare, records, pageTests))) return;
     const base = resolve(siteRoot);
     const wanted = resolve(base, '.' + decodeURIComponent(pathname));
     if (!wanted.startsWith(base + '/') && wanted !== base) {
@@ -291,6 +451,8 @@ export function startWeb({
     for (const candidate of [wanted, wanted + '/index.html']) {
       if (
         candidate === base + '/_routes.json' ||
+        candidate === base + '/_server' ||
+        candidate.startsWith(base + '/_server/') ||
         candidate === variants ||
         candidate.startsWith(variants + '/')
       )

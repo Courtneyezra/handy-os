@@ -231,7 +231,7 @@ describe('a page draft', () => {
     expect(within(panel).getByText('A tidy finish')).toBeInTheDocument();
     expect(within(panel).getByText('We test and clear up.', { exact: false })).toBeInTheDocument();
     expect(within(panel).getByText('Can you do two taps?')).toBeInTheDocument();
-    expect(within(panel).getByText(/does not put anything on the website yet/)).toBeInTheDocument();
+    expect(within(panel).getByText(/puts this page on the website within a minute/)).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole('button', { name: 'Change' }));
     const answerBox = within(panel).getByLabelText('Answer 2');
     await userEvent.clear(answerBox);
@@ -320,5 +320,68 @@ describe('the jobs behind a number and the count', () => {
     });
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     expect(await within(panel).findByText(/no jobs behind this figure/)).toBeInTheDocument();
+  });
+});
+
+describe('previewing a page and taking a live page down', () => {
+  const PAGE_ID = '7c0e5b52-3a3e-4d55-8f5d-6b0d2f9a1c33';
+  const livePages = {
+    live: [
+      {
+        id: PAGE_ID,
+        path: '/nottingham/plumbing/beeston',
+        title: 'Plumbing repairs in Beeston',
+        state: 'published',
+        publishedAt: '2026-12-08T10:00:00.000Z',
+      },
+    ],
+  };
+
+  it('gives the founder a preview link for a page draft', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        ...answer(
+          'growthDraftPreview',
+          { url: 'https://site.example.invalid/_preview/abc', expiresAt: '2026-12-10T10:00:00.000Z' },
+          { id: DRAFT_ID },
+        ),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Preview on the website' }));
+    expect(await within(panel).findByRole('link', { name: 'Open the preview' })).toHaveAttribute(
+      'href',
+      'https://site.example.invalid/_preview/abc',
+    );
+  });
+
+  it('lists the live pages and sends Unpublish for one', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('pageRecords', livePages),
+        ...answer('pageRecordUnpublish', { id: PAGE_ID, state: 'unpublished' }, { id: PAGE_ID }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Live pages' });
+    expect(await within(panel).findByText('Plumbing repairs in Beeston')).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Unpublish' }));
+    expect(calls.some((c) => c.method === 'POST' && c.path.endsWith(`/${PAGE_ID}/unpublish`))).toBe(true);
+  });
+
+  it('shows no Live pages section when nothing is live', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('pageRecords', { live: [] }),
+      },
+    });
+    await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(screen.queryByRole('region', { name: 'Live pages' })).toBeNull();
   });
 });

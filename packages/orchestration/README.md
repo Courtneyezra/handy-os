@@ -492,7 +492,7 @@ The Handy agent's growth drafts (a page or an offer, with the figures and jobs t
 `growth_drafts` for the founder's yes in the panel Waiting for your yes (`growth.approve`, the owner's alone).
 At most three wait, and one unanswered for 14 days lapses through the delayed job `growth.draft_lapse`. Every
 save and edit passes the content checks in `@handy-os/contracts` (no typed figure, no AI words, no gas work, no
-multi-trade project, a place and trade the business covers). A verdict is kept on the decision record with skill
+multi-trade project, a place and trade the business covers, and for a page enough words of its own to rank). A verdict is kept on the decision record with skill
 `growth` (`readGrowthDecisions` in `@handy-os/desk`) and never feeds the autonomy ladder. Nothing yet drafts a draft. An approved offer
 draft is added to the Offers page through `setOffers` (the API passes its save in), so overlap, a past start and too many
 offers refuse it and a started offer never changes. It carries words, dates and snow only. Its gift terms are copied by
@@ -501,5 +501,11 @@ than the marker, its writer held a role granting `growth.approve` at that moment
 `quoting.welcome_gift`; Ben's edits, later role changes and End now never count. The only placeholder in an offer's words
 is `{minimum}`, filled from the gift, and the setting `marketing.offer_filled_words` records the text and minimum it last filled into each offer's words, so only words still exactly so follow a
 later change of the minimum. A draft's snow is read beside its fields, not inside them, so a browser from before snow still parses them. Approve and Change carry the gift revision the founder saw (`offerGiftRevision`); a
-different gift now refuses with `gift_changed` and records no verdict. A draft not approved by the end of its start day lapses. An approved page publishes
-nothing yet. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.
+different gift now refuses with `gift_changed` and records no verdict. A draft not approved by the end of its start day lapses.
+Approving a page publishes it as a page record (`page-records.ts`,
+table `page_records`) in the transaction of the approval: a trade in a city or in a suburb, drawn by the web
+service from the website build's server bundle (see `apps/website/README.md`). A revision of a trade in a city
+approved beside a live page is held (version B) for a running page test; any other newer approval replaces
+the live page. Unpublish (`growth.approve`) takes a page and its held revision down. The founder's preview is a
+signed link, `signPagePreview`, that expires after 48 hours. Proved in `src/growth-drafts.test.ts`,
+`src/page-records.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.

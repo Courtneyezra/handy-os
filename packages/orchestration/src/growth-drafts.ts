@@ -2,7 +2,7 @@
  * The growth drafts' record (HAO-1300): the pages and offers the Handy agent drafts, waiting for the
  * founder's yes. This file saves, lists, answers and lapses them; it drafts nothing. An approved
  * offer draft goes into the Offers record through the Offers page's own save, which the caller passes in;
- * an approved page changes nothing yet.
+ * an approved page draft is published as a page record (`page-records.ts`) in the approval's own transaction.
  *
  * Every save and every edit passes the content checks of `checkGrowthDraft` (@handy-os/contracts)
  * against the business's own service area and trades. At most three drafts wait at once, and one
@@ -28,6 +28,7 @@ import {
   type OfferWordField,
   OffersSetting,
   MAX_WAITING_GROWTH_DRAFTS,
+  PageDraftFields,
   systemActor,
   type Actor,
   type GrowthCoverage,
@@ -42,6 +43,7 @@ import { loadWelcomeGiftConfig, lockOffers } from '@handy-os/quoting';
 import { addDays, ukInstant, vettedHandymen } from '@handy-os/scheduling';
 import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { readServiceAreas } from '@handy-os/desk';
+import { publishApprovedPage } from './page-records';
 
 const { growthDrafts, decisionRationales, jobs, settingVersions, roleAssignments } = schema;
 
@@ -384,6 +386,14 @@ async function decide(
       ]);
     const problems = checkGrowthDraft(edit, await growthCoverage(scope, now));
     if (problems.length) throw new GrowthDraftRefusedError('content', problems);
+  } else if (verdict === 'approved' && row.kind === 'page') {
+    // A page goes live on approval, so what was drafted is checked again against today's coverage and
+    // the thin-content bar, which can have moved since the draft was saved.
+    const problems = checkGrowthDraft(
+      { kind: row.kind, fields: row.fields },
+      await growthCoverage(scope, now),
+    );
+    if (problems.length) throw new GrowthDraftRefusedError('content', problems);
   }
   if (verdict !== 'rejected' && row.kind === 'offer') {
     // The words a customer will read are checked again as stored, so a draft saved before a check
@@ -433,6 +443,8 @@ async function decide(
       ...(edit ? { fields: edit.fields, originalFields: row.fields } : {}),
     })
     .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)));
+  if (verdict !== 'rejected' && row.kind === 'page')
+    await publishApprovedPage(scope, id, PageDraftFields.parse(edit ? edit.fields : row.fields), by, now);
   await appendEvent(scope, {
     type: 'agent.rationale_recorded',
     actor: by,

@@ -1,0 +1,386 @@
+/**
+ * Page records through the real web service (HAO-1300, part growth-page-records): a published record is
+ * drawn at its path with the website's own layout, an unpublished one is gone, a record on a code page's
+ * path replaces it and the code page comes back, the last good list is kept while the API is down, a thin
+ * record is never drawn, a founder's preview link works only while the API still honours it, a revision is
+ * version B of the service page test and nothing else, and every page has one canonical address. The API is
+ * a stand-in that answers the public reads the service asks for; the renderer is the real server bundle.
+ */
+import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import {
+  PAGE_PREVIEW_URL_PREFIX,
+  publicPageRecordsPath,
+  publicWebsiteTestsPath,
+  type PublicPageRecordsView,
+  type PublicWebsiteTestsView,
+} from '@handy-os/contracts';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startWeb } from '../deploy/railway/web.mjs';
+import { buildRecordRenderer } from '../apps/website/src/build-server';
+import { readSiteConfig, useSiteConfig } from '../apps/website/src/config';
+import { RECORD_RENDERER } from '../apps/website/src/routes';
+import { buildSite } from '../apps/website/src/site';
+import { longPageDraft } from '@handy-os/contracts/testing';
+
+const ENV = {
+  WEBSITE_ADDRESS: 'site.example.invalid',
+  SITE_ADDRESS: 'app.example.invalid',
+  WEBSITE_BRAND_NAME: 'Invented Handy Co',
+  WEBSITE_MAIN_NUMBER: '+447700900123',
+  WEBSITE_BUSINESS_ID: '00000000-0000-4000-8000-0000000000aa',
+  WEBSITE_POSTHOG_KEY: 'phc_invented',
+  WEBSITE_INDEXABLE: 'true',
+};
+const CONFIG = readSiteConfig(ENV);
+const BROWSER = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1';
+// A day with no offer live, so the code pages asserted here are the standard ones.
+const NO_OFFER_DAY = new Date('2027-02-15T10:00:00Z');
+const TOKEN = `${'a'.repeat(8)}-aaaa-4aaa-8aaa-${'a'.repeat(12)}.4102444800000.${'s'.repeat(43)}`;
+
+type PageRec = PublicPageRecordsView['published'][number];
+const fieldsOf = (suburb: string | null, patch: Record<string, unknown> = {}) => {
+  const draft = longPageDraft(suburb, patch);
+  if (draft.kind !== 'page') throw new Error('a page draft');
+  return draft.fields;
+};
+const recordOf = (path: string, suburb: string | null, patch: Record<string, unknown> = {}): PageRec => ({
+  path,
+  fields: fieldsOf(suburb, patch),
+});
+
+let api: Server;
+let web: Server;
+let siteRoot: string;
+let appRoot: string;
+let port: number;
+let view: PublicPageRecordsView = { published: [], revisions: [] };
+let apiDown = false;
+let tests: PublicWebsiteTestsView['tests'] = {};
+let drawn = 0.1;
+let previewToken: string | null = null;
+const previewFields = fieldsOf('Beeston');
+const saved: Record<string, string | undefined> = {};
+
+interface Reply {
+  status: number;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+const get = (path: string, headers: Record<string, string> = {}): Promise<Reply> =>
+  new Promise((resolve, reject) => {
+    const req = request(
+      { host: '127.0.0.1', port, path, method: 'GET', headers: { host: CONFIG.host, ...headers } },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString('utf8'),
+          }),
+        );
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+const asBrowser = (cookie = ''): Record<string, string> =>
+  ({ 'user-agent': BROWSER, ...(cookie ? { cookie } : {}) }) as never;
+const h1 = (reply: Reply) => /<h1>([^<]*)<\/h1>/.exec(reply.body)?.[1];
+const canonicals = (reply: Reply) => reply.body.match(/<link rel="canonical"/g)?.length ?? 0;
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+async function startService(options: { recordsTtlMs?: number } = {}) {
+  const service = startWeb({
+    port: 0,
+    root: appRoot,
+    siteRoot,
+    websiteHost: CONFIG.host,
+    apiUrl: `http://127.0.0.1:${(api.address() as { port: number }).port}`,
+    workerUrl: `http://127.0.0.1:${(api.address() as { port: number }).port}`,
+    testsTtlMs: 0,
+    recordsTtlMs: options.recordsTtlMs ?? 0,
+    random: () => drawn,
+  });
+  await once(service, 'listening');
+  return service;
+}
+
+beforeAll(async () => {
+  for (const [name, value] of Object.entries(ENV)) {
+    saved[name] = process.env[name];
+    process.env[name] = value;
+  }
+  useSiteConfig(CONFIG);
+  vi.useFakeTimers({ toFake: ['Date'], now: NO_OFFER_DAY });
+  let files: Map<string, string | Uint8Array>;
+  try {
+    files = await buildSite();
+  } finally {
+    vi.useRealTimers();
+  }
+  siteRoot = await mkdtemp(join(tmpdir(), 'handy-site-'));
+  appRoot = await mkdtemp(join(tmpdir(), 'handy-app-'));
+  files.set(RECORD_RENDERER, await buildRecordRenderer());
+  for (const [path, body] of files) {
+    await mkdir(dirname(join(siteRoot, path)), { recursive: true });
+    await writeFile(join(siteRoot, path), body);
+  }
+  await writeFile(join(appRoot, 'index.html'), '<main>Invented demo app</main>');
+  api = createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.url === publicWebsiteTestsPath(CONFIG.businessId)) {
+      res.end(JSON.stringify({ tests }));
+      return;
+    }
+    if (req.url === publicPageRecordsPath(CONFIG.businessId)) {
+      res.statusCode = apiDown ? 500 : 200;
+      res.end(JSON.stringify(view));
+      return;
+    }
+    if (req.url?.startsWith(`${publicPageRecordsPath(CONFIG.businessId)}/preview/`)) {
+      const given = decodeURIComponent(req.url.split('/preview/')[1]!);
+      const honoured = previewToken === given;
+      res.statusCode = honoured ? 200 : 404;
+      res.end(
+        JSON.stringify(honoured ? { fields: previewFields, path: '/nottingham/plumbing/beeston' } : {}),
+      );
+      return;
+    }
+    res.statusCode = 404;
+    res.end();
+  }).listen(0, '127.0.0.1');
+  await once(api, 'listening');
+  web = await startService();
+  port = (web.address() as { port: number }).port;
+}, 120_000);
+
+afterAll(async () => {
+  useSiteConfig(null);
+  for (const [name, value] of Object.entries(saved))
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  await Promise.all([
+    new Promise<void>((resolve) => web.close(() => resolve())),
+    new Promise<void>((resolve) => api.close(() => resolve())),
+  ]);
+  await rm(siteRoot, { recursive: true });
+  await rm(appRoot, { recursive: true });
+});
+
+beforeEach(() => {
+  view = { published: [], revisions: [] };
+  apiDown = false;
+  tests = {};
+  drawn = 0.1;
+  previewToken = null;
+});
+
+describe('a published record', () => {
+  it('is drawn at its path in the website’s own layout, with quote links, attribution and visit counting', async () => {
+    view = { published: [recordOf('/nottingham/plumbing', null)], revisions: [] };
+    const reply = await get('/nottingham/plumbing', asBrowser());
+    expect(reply.status).toBe(200);
+    expect(h1(reply)).toBe('Plumbing repairs in Nottingham');
+    expect(canonicals(reply)).toBe(1);
+    expect(reply.body).toContain(`<link rel="canonical" href="https://${CONFIG.host}/nottingham/plumbing">`);
+    // The quote links carry the page and campaign the attribution reads, and the first-touch script is present.
+    expect(reply.body).toContain('utm_campaign=plumbing-nottingham');
+    expect(reply.body).toContain('utm_source=seo');
+    // PostHog is on a live build only; this build is indexable and has a key.
+    expect(reply.body).toContain('posthog.init("phc_invented"');
+    // Facts come from the deployment through tokens: no token is left in the page.
+    expect(reply.body).toContain('Invented Handy Co');
+    expect(reply.body).toContain('12-month guarantee');
+    expect(reply.body).not.toMatch(/\{(?:brand|guarantee|insuredAmount|place|service|city)\}/);
+    expect(reply.body).toContain('<meta name="robots" content="index,follow">');
+  });
+
+  it('is gone once unpublished, and a page that never had a record is a 404', async () => {
+    view = { published: [recordOf('/nottingham/plumbing', null)], revisions: [] };
+    expect((await get('/nottingham/plumbing')).status).toBe(200);
+    view = { published: [], revisions: [] };
+    expect((await get('/nottingham/plumbing')).status).toBe(404);
+  });
+
+  it('replaces the code page at its path while published, and the code page returns when it is unpublished', async () => {
+    const codeH1 = h1(await get('/nottingham/gutter-cleaning'));
+    expect(codeH1).toContain('Gutter');
+    view = {
+      published: [
+        recordOf('/nottingham/gutter-cleaning', null, {
+          trade: 'guttering',
+          title: 'Gutter clearing in {city}',
+        }),
+      ],
+      revisions: [],
+    };
+    const replaced = await get('/nottingham/gutter-cleaning');
+    expect(h1(replaced)).toBe('Gutter clearing in Nottingham');
+    expect(canonicals(replaced)).toBe(1);
+    view = { published: [], revisions: [] };
+    expect(h1(await get('/nottingham/gutter-cleaning'))).toBe(codeH1);
+  });
+
+  it('keeps one canonical page: a record on a listed path is in the sitemap and llms.txt once', async () => {
+    view = {
+      published: [
+        recordOf('/nottingham/gutter-cleaning', null, {
+          trade: 'guttering',
+          title: 'Gutter clearing in {city}',
+        }),
+        recordOf('/nottingham/plumbing/beeston', 'Beeston'),
+      ],
+      revisions: [],
+    };
+    const sitemap = (await get('/sitemap.xml')).body;
+    expect(count(sitemap, '/nottingham/gutter-cleaning</loc>')).toBe(1);
+    // A suburb record has its own words, so it is indexable and listed; code suburb pages are not.
+    expect(count(sitemap, '/nottingham/plumbing/beeston</loc>')).toBe(1);
+    expect(sitemap).not.toContain('/nottingham/gutter-cleaning/beeston');
+    const llms = (await get('/llms.txt')).body;
+    expect(count(llms, '(https://site.example.invalid/nottingham/gutter-cleaning)')).toBe(1);
+    expect(count(llms, '(https://site.example.invalid/nottingham/plumbing/beeston)')).toBe(1);
+    const full = (await get('/llms-full.txt')).body;
+    expect(count(full, 'URL: https://site.example.invalid/nottingham/plumbing/beeston')).toBe(1);
+    // Unpublished, the crawler files are the built ones again.
+    view = { published: [], revisions: [] };
+    expect((await get('/sitemap.xml')).body).not.toContain('plumbing/beeston');
+  });
+
+  it('draws a suburb record indexable while the code-built suburb page stays noindex', async () => {
+    view = { published: [recordOf('/nottingham/plumbing/beeston', 'Beeston')], revisions: [] };
+    const record = await get('/nottingham/plumbing/beeston');
+    expect(record.status).toBe(200);
+    expect(record.body).toContain('<meta name="robots" content="index,follow">');
+    const code = await get('/nottingham/gutter-cleaning/beeston');
+    expect(code.body).toContain('<meta name="robots" content="noindex,follow">');
+  });
+
+  it('is never drawn when it is thin, leaving the code page or a 404', async () => {
+    const thin = recordOf('/nottingham/gutter-cleaning', null, {
+      trade: 'guttering',
+      sections: [{ heading: 'Short', body: 'Brief.' }],
+    });
+    view = {
+      published: [
+        thin,
+        recordOf('/nottingham/plumbing', null, { sections: [{ heading: 'Short', body: 'Brief.' }] }),
+      ],
+      revisions: [],
+    };
+    expect(h1(await get('/nottingham/gutter-cleaning'))).toContain('Gutter');
+    expect((await get('/nottingham/plumbing')).status).toBe(404);
+    expect((await get('/sitemap.xml')).body).not.toContain('/nottingham/plumbing');
+  });
+});
+
+describe('when the API does not answer', () => {
+  it('keeps serving the last good copy, and every code page', async () => {
+    view = { published: [recordOf('/nottingham/plumbing', null)], revisions: [] };
+    expect((await get('/nottingham/plumbing')).status).toBe(200);
+    apiDown = true;
+    expect(h1(await get('/nottingham/plumbing'))).toBe('Plumbing repairs in Nottingham');
+    expect((await get('/nottingham/handyman')).status).toBe(200);
+  });
+
+  it('serves every code page and no record from a service that never heard from it', async () => {
+    apiDown = true;
+    const fresh = await startService();
+    try {
+      const freshPort = (fresh.address() as { port: number }).port;
+      const reply = await new Promise<Reply>((resolve, reject) => {
+        const req = request(
+          {
+            host: '127.0.0.1',
+            port: freshPort,
+            path: '/nottingham/handyman',
+            headers: { host: CONFIG.host },
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c: Buffer) => chunks.push(c));
+            res.on('end', () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                headers: res.headers,
+                body: Buffer.concat(chunks).toString('utf8'),
+              }),
+            );
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+      expect(reply.status).toBe(200);
+      expect(reply.body).toContain('<h1>');
+    } finally {
+      await new Promise<void>((resolve) => fresh.close(() => resolve()));
+    }
+  });
+});
+
+describe('the founder’s preview link', () => {
+  it('draws the draft with noindex while the API honours the link, and 404s once it does not', async () => {
+    previewToken = TOKEN;
+    const shown = await get(`${PAGE_PREVIEW_URL_PREFIX}${TOKEN}`);
+    expect(shown.status).toBe(200);
+    expect(shown.headers['x-robots-tag']).toBe('noindex, nofollow');
+    expect(shown.headers['cache-control']).toBe('private, no-store');
+    expect(shown.body).toContain('<meta name="robots" content="noindex,follow">');
+    expect(h1(shown)).toBe('Plumbing repairs in Beeston');
+    previewToken = null;
+    expect((await get(`${PAGE_PREVIEW_URL_PREFIX}${TOKEN}`)).status).toBe(404);
+    // A token that is not shaped like one never reaches the API.
+    expect((await get(`${PAGE_PREVIEW_URL_PREFIX}not-a-token`)).status).toBe(404);
+  });
+});
+
+describe('page tests over records: version B', () => {
+  const published = (): PageRec => recordOf('/nottingham/plumbing', null);
+  const revision = (): PageRec =>
+    recordOf('/nottingham/plumbing', null, { title: 'Plumbing, fixed properly in {city}' });
+
+  it('shows a held revision only to a visitor a running service test places in version B', async () => {
+    view = { published: [published()], revisions: [revision()] };
+    // Test off: nobody sees the revision, and the page is untagged.
+    const off = await get('/nottingham/plumbing', asBrowser());
+    expect(h1(off)).toBe('Plumbing repairs in Nottingham');
+    expect(off.body).toContain('<meta name="hs-page-version" content="">');
+    // Test running, a visitor drawn into version B sees the revision, tagged.
+    tests = { service: { state: 'running', share: 50, lockedTo: 'standard' } };
+    drawn = 0.1;
+    const b = await get('/nottingham/plumbing', asBrowser());
+    expect(h1(b)).toBe('Plumbing, fixed properly in Nottingham');
+    expect(b.body).toContain('<meta name="hs-page-version" content="service-price-first">');
+    expect(b.headers['cache-control']).toBe('private, no-store');
+    // A visitor drawn into version A sees the page, tagged as the standard version of the test.
+    drawn = 0.9;
+    const a = await get('/nottingham/plumbing', asBrowser());
+    expect(h1(a)).toBe('Plumbing repairs in Nottingham');
+    expect(a.body).toContain('<meta name="hs-page-version" content="service-standard">');
+    // A bot is never placed.
+    const bot = await get('/nottingham/plumbing', { 'user-agent': 'Googlebot/2.1' });
+    expect(h1(bot)).toBe('Plumbing repairs in Nottingham');
+    expect(bot.body).toContain('<meta name="hs-page-version" content="">');
+  });
+
+  it('shows the price-first opening of a record with no revision to a visitor in version B', async () => {
+    view = { published: [published()], revisions: [] };
+    tests = { service: { state: 'running', share: 50, lockedTo: 'standard' } };
+    const b = await get('/nottingham/plumbing', asBrowser());
+    expect(h1(b)).toBe('Plumbing in Nottingham: a fixed price before you book');
+  });
+});
+
+describe('the server bundle', () => {
+  it('is never served by its address', async () => {
+    expect((await get('/_server/records.mjs')).status).toBe(404);
+    expect((await get('/_server')).status).toBe(404);
+  });
+});

@@ -43,7 +43,8 @@ export function subst(template: string, v: { service: string; place: string; cit
     .replace(/\{place\}/g, v.place)
     .replace(/\{city\}/g, v.city)
     .replace(/\{brand\}/g, BRAND_FACTS.name)
-    .replace(/\{insuredAmount\}/g, SEO_BRAND.insuredAmount);
+    .replace(/\{insuredAmount\}/g, SEO_BRAND.insuredAmount)
+    .replace(/\{guarantee\}/g, SEO_BRAND.guarantee);
 }
 
 /** Count visible words after stripping tags and entities. */
@@ -97,7 +98,7 @@ function heroTrust(): string {
 }
 
 /** The quote form on the home page; the query keeps the page's service, city and campaign in the visit's address for PostHog. */
-function quoteHref(citySlug: string, serviceSlug?: string, suburbSlug?: string): string {
+export function quoteHref(citySlug: string, serviceSlug?: string, suburbSlug?: string): string {
   const p = new URLSearchParams();
   if (serviceSlug) p.set('service', serviceSlug);
   p.set('city', citySlug);
@@ -109,7 +110,7 @@ function quoteHref(citySlug: string, serviceSlug?: string, suburbSlug?: string):
 }
 
 /** Contextual WhatsApp link for the Ben sticky — includes the source page so Ben knows where it came from. */
-function waLink(placeLabel: string, serviceLabel?: string, sourceUrl?: string): string {
+export function waLink(placeLabel: string, serviceLabel?: string, sourceUrl?: string): string {
   const svc = serviceLabel ? serviceLabel.toLowerCase() : 'your handyman service';
   let text = `Hi, I have a question about ${svc} in ${placeLabel}`;
   if (sourceUrl) text += ` (via ${sourceUrl})`;
@@ -117,7 +118,7 @@ function waLink(placeLabel: string, serviceLabel?: string, sourceUrl?: string): 
 }
 
 /** The hero: eyebrow, H1, first sentence of the intro, quote and WhatsApp buttons, trust strip. */
-function heroSection(opts: { eyebrow: string; h1: string; intro: string }): string {
+export function heroSection(opts: { eyebrow: string; h1: string; intro: string }): string {
   const { eyebrow, h1, intro } = opts;
   const waText = `Hi, I'd like a free quote — ${eyebrow}`;
   const wa = businessWhatsAppUrl(waText);
@@ -144,7 +145,7 @@ function heroSection(opts: { eyebrow: string; h1: string; intro: string }): stri
 }
 
 /** Benefit list -> rounded cards with green check icons. */
-function benefitsCards(
+export function benefitsCards(
   benefits: string[],
   v: { service: string; place: string; city: string },
   heading = 'Why choose us',
@@ -190,7 +191,7 @@ export function pageFaqs(service: SeoServiceContent): { q: string; a: string }[]
 }
 
 /** FAQ -> styled Q&A blocks. */
-function faqBlocks(
+export function faqBlocks(
   faq: { q: string; a: string }[],
   v: { service: string; place: string; city: string },
 ): string {
@@ -221,7 +222,7 @@ function faqBlocks(
  * Brand-level "How it works" — the same 4 steps for every trade. Numbered
  * icon circles, great for AI/answer-engine extraction. Rendered on a soft band.
  */
-function howItWorksSection(): string {
+export function howItWorksSection(): string {
   const steps: { t: string; d: string }[] = [
     {
       t: 'Tell us the job',
@@ -332,7 +333,7 @@ function pricingSection(
 }
 
 /** High-contrast trust-score band built from SEO_BRAND facts. */
-function socialProofBand(placeName: string): string {
+export function socialProofBand(placeName: string): string {
   return [
     '        <section class="block">',
     '            <div class="container">',
@@ -355,7 +356,7 @@ function socialProofBand(placeName: string): string {
 }
 
 /** Big navy CTA band. */
-function ctaBlock(headline: string, sub: string): string {
+export function ctaBlock(headline: string, sub: string): string {
   return [
     '        <section class="block">',
     '            <div class="container">',
@@ -372,7 +373,7 @@ function ctaBlock(headline: string, sub: string): string {
 }
 
 /** Prose section (localised copy paragraphs + optional price line). */
-function proseSection(paragraphs: string[]): string {
+export function proseSection(paragraphs: string[]): string {
   if (!paragraphs.length) return '';
   return [
     '        <section class="block">',
@@ -384,7 +385,7 @@ function proseSection(paragraphs: string[]): string {
 }
 
 /** Internal-link mesh as chips (nearby suburbs) or a card grid (other trades). */
-function linkMeshSection(
+export function linkMeshSection(
   heading: string,
   intro: string | null,
   links: { href: string; label: string }[],
@@ -467,7 +468,7 @@ export function serviceLd(
   };
 }
 
-function faqLd(
+export function faqLd(
   faq: { q: string; a: string }[],
   v: { service: string; place: string; city: string },
 ): Record<string, unknown> {
@@ -482,7 +483,7 @@ function faqLd(
   };
 }
 
-function breadcrumbLd(trail: { name: string; url: string }[]): Record<string, unknown> {
+export function breadcrumbLd(trail: { name: string; url: string }[]): Record<string, unknown> {
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -510,7 +511,7 @@ export function isThinContent(
 }
 
 /** Assemble the final RenderResult, applying the thin-content guard. */
-function finalize(
+export function finalize(
   parts: {
     title: string;
     metaDescription: string;

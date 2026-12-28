@@ -4,10 +4,12 @@
  * with a reason. `growth.approve` is the founder's alone. The record and the
  * verdict on the decision record are in @handy-os/orchestration (`growth-drafts.ts`), and the verdicts are read
  * back per draft with `readGrowthDecisions` (@handy-os/desk), outside the autonomy ladder. An approved offer
- * draft is added to the Offers record; an approved page publishes nothing yet.
+ * draft is added to the Offers record. Approving a page draft publishes its page record (`page-records.ts`);
+ * Unpublish takes a live page down, and Preview makes the signed, expiring link to a draft's page on the website.
  */
 import {
   MAX_WAITING_GROWTH_DRAFTS,
+  PAGE_PREVIEW_URL_PREFIX,
   partyActor,
   type GrowthDraftInput,
   type GrowthAnswered,
@@ -22,8 +24,13 @@ import {
   changeGrowthDraft,
   GrowthDraftRefusedError,
   type GrowthApproval,
+  PageRecordRefusedError,
+  readPageRecords,
+  readPagePreviewDraft,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
+  signPagePreview,
+  unpublishPageRecord,
 } from '@handy-os/orchestration';
 import { saveOffer } from './offers';
 import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
@@ -109,6 +116,32 @@ const publishWith =
 
 export function mountGrowth(ctx: OpsContext): void {
   opsRead(ctx, 'growthDrafts', ({ scope, now }) => viewOf(scope, now));
+
+  opsRead(ctx, 'pageRecords', ({ scope }) => readPageRecords(scope));
+
+  opsWrite(ctx, 'pageRecordUnpublish', async ({ scope, principal, now, params }) => {
+    try {
+      await unpublishPageRecord(scope, params.id ?? '', partyActor(principal.partyId), now);
+    } catch (error) {
+      if (!(error instanceof PageRecordRefusedError)) throw error;
+      throw new OpsRefusal(error.refusal === 'not_found' ? 404 : 409, error.refusal);
+    }
+    return { id: params.id ?? '', state: 'unpublished' as const };
+  });
+
+  // The link goes to the website's own address, where the web service draws the draft with noindex.
+  opsWrite(ctx, 'growthDraftPreview', async ({ scope, principal, now, params }) => {
+    const preview = ctx.options.pagePreview;
+    if (!preview) throw new OpsRefusal(503, 'preview_unavailable');
+    const draftId = params.id ?? '';
+    if (!(await readPagePreviewDraft(scope, draftId))) throw new OpsRefusal(404, 'not_found');
+    const { token, expiresAt } = signPagePreview(preview.secret, principal.businessId, draftId, now);
+    const path = `${PAGE_PREVIEW_URL_PREFIX}${token}`;
+    return {
+      url: preview.websiteOrigin ? `${preview.websiteOrigin}${path}` : path,
+      expiresAt: expiresAt.toISOString(),
+    };
+  });
 
   opsWrite(ctx, 'growthDraftApprove', ({ scope, principal, now, params, body }) =>
     answer(params.id ?? '', 'approved', () =>
