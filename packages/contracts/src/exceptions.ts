@@ -539,6 +539,7 @@ export const EXCEPTION_CONTEXT = {
   anomaly: z.strictObject({
     check: z.enum(ANOMALY_CHECKS),
     payoutId: id.optional(),
+    payoutNetPence: pence.optional(),
     expectedPence: pence,
     actualPence: pence,
   }),

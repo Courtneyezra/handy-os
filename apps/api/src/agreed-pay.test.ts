@@ -651,47 +651,68 @@ describe('the part of a started job (HAO-1274 part 2)', () => {
     await expect(leftPart(jobId, joel(), 0)).rejects.toThrow(/already been decided/);
   });
 
-  it('is settled by Ben’s recorded transfer against its own payout, and stays in owed money until then', async () => {
+  it('is settled by Ben’s recorded transfer against its own payout, and stays in owed money after the lead is paid', async () => {
     const jobId = await leftAfterStarting();
     await leftPart(jobId, joel(), 4_000);
     await signOff(jobId);
-    const queue = await first((scope) => deskPayouts(scope, NOW));
-    // The lead's own payout is awaiting its transfer too: the part is a second line, not folded into it.
-    const part = queue.jobs.find((row) => row.handymanName && row.jobId === jobId && row.money.payoutId);
-    const owed = queue.jobs.filter((row) => row.jobId === jobId);
-    expect(owed.length).toBe(2);
-    expect(part).toBeDefined();
-    const view = await first((scope) => deskJobMoney(scope, jobId, NOW));
-    const left = view.leftJob![0]!;
-    expect(left).toEqual(expect.objectContaining({ status: 'owed', partPence: 4_000 }));
-    const net = left.owedPence;
     const principal = await first((scope) => loadPrincipal(scope, seeded.first.parties.operator));
-    const record = (amountPence: number) =>
+    const record = (amountPence: number, payoutId?: string) =>
       first((scope) =>
         recordManualFromDesk(
           scope,
           principal!,
           jobId,
           {
-            reference: 'PART-1',
+            reference: 'REF-1',
             paidOn: '2026-10-12',
             amountPence,
             verified: true,
-            payoutId: left.payoutId!,
+            ...(payoutId ? { payoutId } : {}),
           },
           NOW,
         ),
       );
-    await expect(record(net + 1)).rejects.toThrow(/must match/);
-    const after = await record(net);
-    expect(after.leftJob?.[0]).toEqual(
-      expect.objectContaining({ status: 'paid', paidPence: net, transferReference: 'PART-1' }),
+    const view = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    const left = view.leftJob![0]!;
+    expect(left).toEqual(expect.objectContaining({ status: 'owed', partPence: 4_000 }));
+    // The lead's payout and the part are two lines of the queue, the lead's first.
+    const lines = (await first((scope) => deskPayouts(scope, NOW))).jobs.filter((row) => row.jobId === jobId);
+    expect(lines.map((row) => row.leftJobPartyId)).toEqual([undefined, joel()]);
+
+    // The lead's transfer is recorded first, naming his payout as the default does.
+    await expect(record(left.owedPence)).rejects.toThrow(/must match/);
+    await record(view.owedPence, view.payoutId!);
+    const remaining = (await first((scope) => deskPayouts(scope, NOW))).jobs.filter(
+      (row) => row.jobId === jobId,
     );
-    // Callum's own payout is untouched by it.
-    expect(after.status).toBe('owed');
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]).toEqual(
+      expect.objectContaining({
+        leftJobPartyId: joel(),
+        money: expect.objectContaining({ payoutId: left.payoutId, owedPence: left.owedPence }),
+      }),
+    );
+    await expect(record(left.owedPence + 1, left.payoutId!)).rejects.toThrow(/must match/);
+    const after = await record(left.owedPence, left.payoutId!);
+    expect(after.leftJob?.[0]).toEqual(
+      expect.objectContaining({ status: 'paid', paidPence: left.owedPence, transferReference: 'REF-1' }),
+    );
     expect(
       (await first((scope) => deskPayouts(scope, NOW))).jobs.filter((row) => row.jobId === jobId),
-    ).toHaveLength(1);
+    ).toEqual([]);
+  });
+
+  it('keeps the queue oldest job first, with a job’s part after its lead', async () => {
+    const older = await leftAfterStarting();
+    const newer = await leftAfterStarting();
+    await leftPart(newer, joel(), 4_000);
+    await leftPart(older, joel(), 3_000);
+    await signOff(older);
+    await signOff(newer);
+    const order = (await first((scope) => deskPayouts(scope, NOW))).jobs
+      .filter((row) => row.jobId === older || row.jobId === newer)
+      .map((row) => `${row.jobId === older ? 'older' : 'newer'}:${row.leftJobPartyId ? 'part' : 'lead'}`);
+    expect(order).toEqual(['older:lead', 'older:part', 'newer:lead', 'newer:part']);
   });
 
   it('counts a start tap recorded before its key named the assignment, inside the time he held the job', async () => {

@@ -12,6 +12,7 @@ import {
   type HandymanWeeklyStatementsView,
   type WeeklyStatement,
   type JobPayView,
+  type JobManualPayoutRequest,
   type LeftJobPartRequest,
   type LeftJobPartView,
   type ManualPayoutRequest,
@@ -30,6 +31,7 @@ import {
   liveAgreedPayOf,
   approvePayout,
   partWaived,
+  previewLeftJobPart,
   waiveLeftJobPart,
   reconcileAgreedPay,
   totalOf,
@@ -399,7 +401,7 @@ export async function deskJobMoney(
   now = new Date(),
 ): Promise<DeskJobMoneyView> {
   const f = await facts(scope, jobId, now);
-  const left = await leftJobParts(scope, jobId, f.blockers);
+  const left = await leftJobParts(scope, jobId, f.blockers, now);
   return {
     ...payView(f),
     payoutId: f.payout?.id ?? null,
@@ -410,13 +412,30 @@ export async function deskJobMoney(
   };
 }
 
+/**
+ * What holds a part that has been approved: the job's own holds and the paperwork its payout snapshot
+ * must show. The recording of its transfer and both desk views read it here, so they agree.
+ */
+function approvedPartHolds(payout: typeof payouts.$inferSelect, jobHolds: readonly string[]): string[] {
+  if (payout.status === 'paid' || payout.status === 'reversed') return [];
+  try {
+    requireDocumentFacts(payout);
+  } catch (error) {
+    if (!(error instanceof MoneyRuleError)) throw error;
+    return [...jobHolds, 'payout_paperwork_missing'];
+  }
+  return [...jobHolds];
+}
+
 /** Each handyman who started the job and left it, with his agreed row and the part Ben has decided. */
 async function leftJobParts(
   scope: BusinessScope,
   jobId: string,
   jobBlockers: readonly string[],
+  now: Date,
 ): Promise<LeftJobPartView[]> {
   const rows = await leftJobRows(scope, jobId);
+  const jobHolds = jobBlockers.filter((blocker) => JOB_BLOCKERS.includes(blocker));
   const out: LeftJobPartView[] = [];
   for (const row of rows) {
     const [payout] = await scope.tx
@@ -435,14 +454,28 @@ async function leftJobParts(
       .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, row.contractorPartyId)));
     const waived = !payout && (await partWaived(scope, row.assignmentId));
     const pay = payView({ payout, approvedPayPence: null, materialsPence: 0 });
-    const blockers = jobBlockers.filter((blocker) => JOB_BLOCKERS.includes(blocker));
-    if (!payout && !waived) {
-      if (!(await getContractorTaxProfile(scope, row.contractorPartyId)))
-        blockers.push('tax_profile_missing');
-      if (!(await latestAcceptedAgreement(scope, row.contractorPartyId))?.clauses.includes('statements'))
-        blockers.push('agreement_missing');
-      if (!(await latestCisVerification(scope, row.contractorPartyId)))
-        blockers.push('cis_verification_missing');
+    let blockers: string[] = [];
+    if (payout) blockers = approvedPartHolds(payout, jobHolds);
+    else if (!waived) {
+      blockers = [...jobHolds];
+      // A positive part is held by what approval would refuse: his own tax, agreement and statement paperwork.
+      if (!jobHolds.length) {
+        if (!(await getContractorTaxProfile(scope, row.contractorPartyId)))
+          blockers.push('tax_profile_missing');
+        if (!(await latestAcceptedAgreement(scope, row.contractorPartyId))?.clauses.includes('statements'))
+          blockers.push('agreement_missing');
+        if (!(await latestCisVerification(scope, row.contractorPartyId)))
+          blockers.push('cis_verification_missing');
+        if (!blockers.length)
+          blockers.push(
+            ...(await previewLeftJobPart(scope, {
+              jobId,
+              contractorPartyId: row.contractorPartyId,
+              labourPence: Math.max(1, row.totalPence),
+              signedOffAt: now,
+            })),
+          );
+      }
     }
     out.push({
       contractorPartyId: row.contractorPartyId,
@@ -455,7 +488,8 @@ async function leftJobParts(
       paidPence: pay.paidPence,
       paidOn: pay.paidOn,
       transferReference: payout?.providerReference ?? null,
-      blockers: payout || waived ? [] : [...new Set(blockers)],
+      blockers,
+      jobHolds: payout || waived ? [] : jobHolds,
     });
   }
   return out;
@@ -537,7 +571,7 @@ export async function recordManualFromDesk(
   scope: BusinessScope,
   principal: Principal,
   jobId: string,
-  input: ManualPayoutRequest,
+  input: JobManualPayoutRequest,
   now: Date,
 ) {
   if (!can(principal, 'approvals.decide'))
@@ -557,7 +591,14 @@ export async function recordManualFromDesk(
         )
     : [];
   const payout = input.payoutId ? named : f.payout;
-  const blockers = input.payoutId ? f.blockers.filter((word) => JOB_BLOCKERS.includes(word)) : f.blockers;
+  // Naming the lead's own payout keeps every check it has; another payee's is held by the job and his own paperwork.
+  const blockers =
+    input.payoutId && payout && payout.id !== f.payout?.id
+      ? approvedPartHolds(
+          payout,
+          f.blockers.filter((word) => JOB_BLOCKERS.includes(word)),
+        )
+      : f.blockers;
   if (!payout || (payout.status !== 'paid' && blockers.length))
     throw new MoneyRuleError(`payout approval is required and payment must be ready: ${blockers.join(', ')}`);
   await recordTransfer(scope, principal, payout, input, now);
@@ -595,7 +636,7 @@ export async function deskPayouts(
   partyId?: string,
 ): Promise<DeskPayoutsView> {
   const candidates = await scope.tx
-    .select({ jobId: jobs.id, handymanName: parties.displayName })
+    .select({ jobId: jobs.id, createdAt: jobs.createdAt, handymanName: parties.displayName })
     .from(jobs)
     .leftJoin(
       assignments,
@@ -631,20 +672,25 @@ export async function deskPayouts(
     scope,
     candidates.map((row) => row.jobId),
   );
-  const rows: DeskPayoutsView['jobs'] = [];
+  // Oldest job first, a job's lead before its parts: the one order the queue documents.
+  const ordered: { at: Date; tie: string; row: DeskPayoutsView['jobs'][number] }[] = [];
   for (const candidate of candidates) {
     const f = await facts(scope, candidate.jobId, now);
     if (f.payout?.status === 'paid' || f.payout?.status === 'reversed') continue;
-    rows.push({
-      jobId: candidate.jobId,
-      title: records.get(candidate.jobId)?.card.title ?? 'Finished job',
-      handymanName: candidate.handymanName,
-      money: {
-        ...payView(f),
-        payoutId: f.payout?.id ?? null,
-        customerPaid: f.customerPaid,
-        blockers: f.blockers,
-        transferReference: f.payout?.providerReference ?? null,
+    ordered.push({
+      at: candidate.createdAt,
+      tie: `${candidate.jobId}:`,
+      row: {
+        jobId: candidate.jobId,
+        title: records.get(candidate.jobId)?.card.title ?? 'Finished job',
+        handymanName: candidate.handymanName,
+        money: {
+          ...payView(f),
+          payoutId: f.payout?.id ?? null,
+          customerPaid: f.customerPaid,
+          blockers: f.blockers,
+          transferReference: f.payout?.providerReference ?? null,
+        },
       },
     });
   }
@@ -666,22 +712,39 @@ export async function deskPayouts(
       ),
     )
     .orderBy(asc(payouts.statementNumber));
-  const partRecords = await loadJobs(scope, [...new Set(owedParts.map((row) => row.payout.jobId!))]);
+  const partJobIds = [...new Set(owedParts.map((row) => row.payout.jobId!))];
+  const partRecords = await loadJobs(scope, partJobIds);
+  const partJobs = partJobIds.length
+    ? await scope.tx
+        .select({ id: jobs.id, createdAt: jobs.createdAt })
+        .from(jobs)
+        .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, partJobIds)))
+    : [];
   for (const { payout, name } of owedParts) {
     const f = await facts(scope, payout.jobId!, now);
-    rows.push({
-      jobId: payout.jobId!,
-      title: partRecords.get(payout.jobId!)?.card.title ?? 'Finished job',
-      handymanName: name,
-      money: {
-        ...payView({ payout, approvedPayPence: null, materialsPence: 0 }),
-        payoutId: payout.id,
-        customerPaid: f.customerPaid,
-        blockers: f.blockers.filter((word) => JOB_BLOCKERS.includes(word)),
-        transferReference: payout.providerReference ?? null,
+    ordered.push({
+      at: partJobs.find((job) => job.id === payout.jobId)!.createdAt,
+      tie: `${payout.jobId}:${payout.id}`,
+      row: {
+        jobId: payout.jobId!,
+        title: partRecords.get(payout.jobId!)?.card.title ?? 'Finished job',
+        handymanName: name,
+        leftJobPartyId: payout.contractorPartyId,
+        money: {
+          ...payView({ payout, approvedPayPence: null, materialsPence: 0 }),
+          payoutId: payout.id,
+          customerPaid: f.customerPaid,
+          blockers: approvedPartHolds(
+            payout,
+            f.blockers.filter((word) => JOB_BLOCKERS.includes(word)),
+          ),
+          transferReference: payout.providerReference ?? null,
+        },
       },
     });
   }
+  ordered.sort((a, b) => a.at.getTime() - b.at.getTime() || (a.tie < b.tie ? -1 : a.tie > b.tie ? 1 : 0));
+  const rows = ordered.map((entry) => entry.row);
   return { jobs: rows, visits: await owedVisitPay(scope, now, partyId) };
 }
 

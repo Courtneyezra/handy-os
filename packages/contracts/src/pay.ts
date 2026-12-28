@@ -52,6 +52,8 @@ export const LeftJobPartView = z.object({
   transferReference: z.string().nullable(),
   /** What holds his part now: the job's own, then his own paperwork. */
   blockers: z.array(z.string()),
+  /** The job's own holds alone: all that holds a decision to pay nothing, which makes no payable. */
+  jobHolds: z.array(z.string()),
 });
 export type LeftJobPartView = z.infer<typeof LeftJobPartView>;
 
@@ -79,10 +81,12 @@ export const ManualPayoutRequest = z.object({
   paidOn: z.iso.date(),
   amountPence: z.number().int().positive(),
   verified: z.literal(true),
-  /** One payout of the job to record it against, when it is not the lead's: a part of a handyman who left. */
-  payoutId: id.optional(),
 });
 export type ManualPayoutRequest = z.infer<typeof ManualPayoutRequest>;
+
+/** A job's transfer, which may name the payout of a handyman who left it: a visit has one payout and no such selector. */
+export const JobManualPayoutRequest = ManualPayoutRequest.extend({ payoutId: id.optional() });
+export type JobManualPayoutRequest = z.infer<typeof JobManualPayoutRequest>;
 
 /** Ben's part of the agreed pay for a handyman who left a started job: his own figure, in pence. */
 export const LeftJobPartRequest = z.object({

@@ -54,6 +54,7 @@ export async function checkJobMoney(
       expectedPence: 0,
       actualPence: refundedPence,
       payoutId: paid[0]!.id,
+      payoutNetPence: paid[0]!.netPence,
       by: input.by,
       at: input.at,
     });
@@ -67,6 +68,7 @@ export async function checkJobMoney(
       expectedPence: netReceived,
       actualPence: paidOutPence,
       payoutId: paid[0]!.id,
+      payoutNetPence: paid[0]!.netPence,
       by: input.by,
       at: input.at,
     });

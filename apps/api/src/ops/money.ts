@@ -10,7 +10,7 @@
 import { isUuid, partyActor, type AnomalyCheck } from '@handy-os/contracts';
 import { schema } from '@handy-os/db';
 import { listOpenExceptions, resolveException } from '@handy-os/desk';
-import { MoneyRuleError, NotFoundError, reversePayout } from '@handy-os/money';
+import { checkJobMoney, MoneyRuleError, NotFoundError, reversePayout } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
 import { OpsRefusal, opsWrite, type OpsContext } from './serve';
 
@@ -35,12 +35,16 @@ export function mountMoneyActions(ctx: OpsContext): void {
       .select({ jobId: schema.payouts.jobId })
       .from(schema.payouts)
       .where(and(eq(schema.payouts.businessId, scope.businessId), eq(schema.payouts.id, payoutId)));
+    // Another paid payout of the job may still break the same rule: only an alert the job's money no longer
+    // triggers closes, and one that stands is re-pointed at a payout that is still paid.
+    const stillBroken = payout?.jobId ? await checkJobMoney(scope, { jobId: payout.jobId, by, at: now }) : [];
     for (const card of await listOpenExceptions(scope))
       if (
         card.kind === 'anomaly' &&
         !!payout?.jobId &&
         card.jobId === payout.jobId &&
-        ANSWERED_BY_REVERSAL.includes(card.context.check)
+        ANSWERED_BY_REVERSAL.includes(card.context.check) &&
+        !stillBroken.includes(card.context.check)
       )
         await resolveException(scope, { key: card.key, resolution: 'reversed', by, at: now });
     return { payoutId, reversed: result.reversed, netPence: result.netPence };

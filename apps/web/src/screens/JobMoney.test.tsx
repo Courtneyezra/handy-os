@@ -159,6 +159,7 @@ const left = {
   paidOn: null,
   transferReference: null,
   blockers: [],
+  jobHolds: [],
 };
 
 it('Ben types his own part for a handyman who left the job, in exact pounds and pence up to his row', async () => {
@@ -203,15 +204,33 @@ it('sends a part of £0 as a decision to pay nothing', async () => {
 });
 
 it('shows what holds a part and keeps its button shut until it is cleared', async () => {
-  open({ ...money, leftJob: [{ ...left, blockers: ['balance_unpaid', 'tax_profile_missing'] }] });
+  open({
+    ...money,
+    leftJob: [{ ...left, blockers: ['balance_unpaid', 'tax_profile_missing'], jobHolds: ['balance_unpaid'] }],
+  });
   await userEvent.type(await screen.findByLabelText(/Part to pay him/), '40');
   expect(screen.getByRole('button', { name: 'Approve part for Joel Example' })).toBeDisabled();
-  const region = screen.getByRole('region', { name: 'Handyman payment' });
+  const region = screen.getByRole('region', { name: 'Part for Joel Example' });
   expect(region).toHaveTextContent('Customer balance unpaid');
   expect(region).toHaveTextContent('Tax paperwork missing');
 });
 
-it('records the transfer for the part against its own payout, not the lead’s', async () => {
+it('lets Ben decide £0 while only his paperwork is missing, but not while the job is held', async () => {
+  const paperwork = { ...left, blockers: ['tax_profile_missing'], jobHolds: [] };
+  const { unmount } = open({ ...money, leftJob: [paperwork] });
+  const field = await screen.findByLabelText(/Part to pay him/);
+  await userEvent.type(field, '0');
+  expect(screen.getByRole('button', { name: 'Approve part for Joel Example' })).toBeEnabled();
+  await userEvent.clear(field);
+  await userEvent.type(field, '40');
+  expect(screen.getByRole('button', { name: 'Approve part for Joel Example' })).toBeDisabled();
+  unmount();
+  open({ ...money, leftJob: [{ ...paperwork, blockers: ['balance_unpaid'], jobHolds: ['balance_unpaid'] }] });
+  await userEvent.type(await screen.findByLabelText(/Part to pay him/), '0');
+  expect(screen.getByRole('button', { name: 'Approve part for Joel Example' })).toBeDisabled();
+});
+
+it('pays, records and reverses the part through the same payment controls, against its own payout', async () => {
   const owed = {
     ...left,
     partPence: 4000,
@@ -223,10 +242,11 @@ it('records the transfer for the part against its own payout, not the lead’s',
     { ...money, leftJob: [owed] },
     answer('recordManualPayout', { ...money, leftJob: [{ ...owed, status: 'paid' as const }] }, params),
   );
-  await userEvent.type(await screen.findByLabelText('Bank transfer reference for Joel Example'), 'PART-REF');
-  await userEvent.type(screen.getByLabelText('Transfer date for Joel Example'), '2026-10-06');
-  await userEvent.click(screen.getByLabelText(/I checked the bank transfer reached Joel Example/));
-  await userEvent.click(screen.getByRole('button', { name: 'Record bank transfer for Joel Example' }));
+  const region = await screen.findByRole('region', { name: 'Payment to Joel Example' });
+  await userEvent.type(within(region).getByLabelText('Bank transfer reference'), 'PART-REF');
+  await userEvent.type(within(region).getByLabelText('Transfer date'), '2026-10-06');
+  await userEvent.click(within(region).getByRole('checkbox'));
+  await userEvent.click(within(region).getByRole('button', { name: 'Record bank transfer' }));
   await waitFor(() =>
     expect(calls.find((call) => call.path.endsWith('/manual-payout'))?.body).toEqual({
       reference: 'PART-REF',
@@ -236,4 +256,24 @@ it('records the transfer for the part against its own payout, not the lead’s',
       payoutId: owed.payoutId,
     }),
   );
+});
+
+it('offers reversal of a paid part from its own payment', async () => {
+  open({
+    ...money,
+    leftJob: [
+      {
+        ...left,
+        partPence: 4000,
+        payoutId: '00000000-0000-4000-8000-000000000b22',
+        status: 'paid' as const,
+        paidPence: 3200,
+        paidOn: '2026-10-06',
+        transferReference: 'PART-REF',
+      },
+    ],
+  });
+  const region = await screen.findByRole('region', { name: 'Payment to Joel Example' });
+  expect(region).toHaveTextContent('Paid on 2026-10-06. Reference: PART-REF');
+  expect(within(region).getByRole('button', { name: /reverse/i })).toBeInTheDocument();
 });

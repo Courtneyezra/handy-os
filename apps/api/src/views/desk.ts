@@ -874,6 +874,7 @@ function toItem(
         expectedPence: row.context.expectedPence,
         actualPence: row.context.actualPence,
         ...(row.context.payoutId ? { payoutId: row.context.payoutId } : {}),
+        ...(row.context.payoutNetPence === undefined ? {} : { payoutNetPence: row.context.payoutNetPence }),
       };
     case 'held':
       return {

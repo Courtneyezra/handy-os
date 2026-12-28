@@ -3,9 +3,9 @@ import { JOB_SUBCATEGORIES } from './job-subcategories';
 import {
   DeskJobMoneyView,
   DeskVisitPayView,
+  JobManualPayoutRequest,
   JobPayView,
   LeftJobPartRequest,
-  ManualPayoutRequest,
 } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
 import { TouchClaim } from './touch';
@@ -309,7 +309,14 @@ export type OfferCard = z.infer<typeof OfferCard>;
 /** The operator's outstanding handyman payments, oldest work first. */
 export const DeskPayoutsView = z.object({
   jobs: z.array(
-    z.object({ jobId: id, title: z.string(), handymanName: z.string().nullable(), money: DeskJobMoneyView }),
+    z.object({
+      jobId: id,
+      title: z.string(),
+      handymanName: z.string().nullable(),
+      /** Set on the line of a part owed to a handyman who left the job; absent on the lead's own. */
+      leftJobPartyId: id.optional(),
+      money: DeskJobMoneyView,
+    }),
   ),
   visits: z.array(DeskVisitPayView),
 });
@@ -1230,6 +1237,8 @@ export const AnomalyException = z.object({
   actualPence: z.number().int().nonnegative(),
   /** The paid payout the break is about, which may be reversed from the console. */
   payoutId: id.optional(),
+  /** That payout's own net, which the figures above may sum with other payouts of the job. */
+  payoutNetPence: z.number().int().nonnegative().optional(),
 });
 export type AnomalyException = z.infer<typeof AnomalyException>;
 
@@ -5225,7 +5234,7 @@ export const API_ROUTES = {
     path: '/v1/desk/jobs/:jobId/manual-payout',
     method: 'POST',
     anyOf: ['approvals.decide'],
-    body: ManualPayoutRequest,
+    body: JobManualPayoutRequest,
     response: DeskJobMoneyView,
   },
   /** His own statements: the monthly deduction statements issued to him, and one per job. */

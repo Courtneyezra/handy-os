@@ -470,6 +470,15 @@ invoice collection and its stricter opt-out rules are owned by
   lead handyman's payout is absent or not yet paid, including jobs waiting on blockers. It orders
   jobs by creation time, oldest first, with job id breaking ties, and has no newest-jobs cap. Each card
   shows the handyman, owed amount, materials and what is missing, and opens the job's payment controls.
+  A handyman who started the job and left it is not its lead: his part (see the rule above) is a separate
+  payout that Ben approves from the job's money view after the job is finished and paid for, never as
+  part of the lead's sign-off, and a part of £0 makes no payout. An unpaid part is its own line in the
+  list, after its job's lead line (job creation order, then payout), and opens only that payee's
+  controls; the lead's line stays until the lead's payout is paid. A part is held by the job's own
+  blockers and by its payout snapshot's paperwork; a £0 decision only by the job's. Its transfer is
+  recorded against its own payout (`payoutId` on the job's manual-payout request, which the lead's
+  default keeps with all its checks) and reversed through the same reversal. Neither closes the job:
+  `signOffJob` stays the lead's.
   Payout approval requires validated dual completion, completion photos, full customer payment,
   approved pay, a lead handyman and checked receipts. The money package's read-only `previewPayout`
   checks the same tax, agreement, self-billing and statement facts as approval, so missing paperwork

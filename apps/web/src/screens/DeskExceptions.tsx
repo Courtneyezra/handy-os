@@ -1908,7 +1908,7 @@ export function ExceptionCard({
       {item.kind === 'anomaly' && item.payoutId && item.assignee !== 'founder' && (
         <ReversePayout
           payoutId={item.payoutId}
-          {...(item.check === 'payout_exceeds_receipts' ? { netPence: item.actualPence } : {})}
+          {...(item.payoutNetPence === undefined ? {} : { netPence: item.payoutNetPence })}
           changes={['deskExceptions', 'deskJobMoney', 'deskPayouts']}
         />
       )}

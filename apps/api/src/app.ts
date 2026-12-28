@@ -39,8 +39,8 @@ import {
   BenCallFacts,
   HandymanMessageRequest,
   JobReceiptRequest,
+  JobManualPayoutRequest,
   LeftJobPartRequest,
-  ManualPayoutRequest,
   CisVerificationRequest,
   PayoutRecipientRequest,
   partyActor,
@@ -1159,7 +1159,7 @@ export function createApp(options: AppOptions): Hono<Env> {
                   LeftJobPartRequest.parse(parsed.data),
                   now,
                 )
-              : recordManualFromDesk(scope, principal, jobId, ManualPayoutRequest.parse(parsed.data), now),
+              : recordManualFromDesk(scope, principal, jobId, JobManualPayoutRequest.parse(parsed.data), now),
         );
         return c.json(route.response.parse(result));
       } catch (error) {

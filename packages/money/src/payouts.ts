@@ -120,6 +120,40 @@ export function approvedBefore(existing: typeof payouts.$inferSelect): ApprovedP
   };
 }
 
+/**
+ * The holds on a positive part for a handyman who left, read as approval will read them: the job's own
+ * (payment, photos) and his tax, agreement and statement paperwork. Nothing is written, and no approval
+ * right is needed to look. Answers the words `previewPayout` gives, or `[]`.
+ */
+export async function previewLeftJobPart(
+  scope: BusinessScope,
+  input: { jobId: string; contractorPartyId: string; labourPence: number; signedOffAt: Date },
+): Promise<string[]> {
+  const [invoice] = await scope.tx
+    .select({ status: invoices.status, cisInScope: invoices.cisInScope })
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        eq(invoices.jobId, input.jobId),
+        ne(invoices.status, 'void'),
+      ),
+    );
+  try {
+    await preparePayout(
+      scope,
+      { ...input, materialsPence: 0, by: partyActor(input.contractorPartyId) },
+      invoice,
+      false,
+    );
+    return [];
+  } catch (error) {
+    if (error instanceof PayoutNotDueError) return [...error.blockers];
+    if (error instanceof MoneyRuleError) return ['payout_paperwork_missing'];
+    throw error;
+  }
+}
+
 /** What a payout is for: a job, or a home visit, which is not a job. */
 export type PayoutSubject = { jobId: string; homeVisitId?: never } | { homeVisitId: string; jobId?: never };
 
@@ -218,12 +252,16 @@ async function preparePayout(
   scope: BusinessScope,
   input: ApprovePayout,
   invoice: { status: typeof invoices.$inferSelect.status; cisInScope: boolean } | undefined,
+  /** False for a preview of a released handyman's part, whose eligibility its caller has already read. */
+  checkPayee = true,
 ) {
   const { jobId, contractorPartyId } = input;
   const labourPence = pence(input.labourPence, 'labour');
   const materialsPence = pence(input.materialsPence, 'materials');
   if (labourPence + materialsPence === 0) throw new MoneyRuleError('a payout pays something');
-  if (input.leftJob) {
+  if (!checkPayee) {
+    // The caller has read who is eligible.
+  } else if (input.leftJob) {
     // A part is always judged as a released assignment's: the one who holds the job is paid at sign-off.
     await requireLeftJobPart(scope, input, labourPence, materialsPence);
   } else {

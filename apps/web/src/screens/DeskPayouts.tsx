@@ -90,9 +90,14 @@ export function PaymentsDue({ view }: { view: ApiResponse<'deskPayouts'> }) {
     <section aria-label="Payments due" className="hs-stack">
       <h2>Payments due</h2>
       <ul className="dd-list">
-        {view.jobs.map(({ jobId, title, handymanName, money }) => (
+        {view.jobs.map(({ jobId, title, handymanName, leftJobPartyId, money }) => (
           <li key={`${jobId}:${money.payoutId ?? 'lead'}`}>
-            {row(title, handymanName ?? 'No lead handyman', money, <DeskJobMoney jobId={jobId} />)}
+            {row(
+              title,
+              handymanName ?? 'No lead handyman',
+              money,
+              <DeskJobMoney jobId={jobId} only={leftJobPartyId ? { part: leftJobPartyId } : 'lead'} />,
+            )}
           </li>
         ))}
         {view.visits.map(({ visitId, address, visitedOn, handymanName, money }) => (
