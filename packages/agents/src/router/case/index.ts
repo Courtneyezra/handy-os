@@ -228,8 +228,9 @@ const RE_CLAIM_ASKED =
 const RE_ASKS_TO_KNOW =
   /\bhow (?:do|can|would|should|to)\b|\b(?:whether|like to know|want to know|wondering)\b/i;
 
-/** A request that Handy act, which stays one when it is put as a question ("could you open a claim?"). */
-const RE_ASKS_US_TO_ACT = /^(?:could|can|would|will)\s+(?:you|someone|somebody)\b/i;
+/** A request that Handy open a claim, put as a question ("could you open a claim?"); "could you tell me how to open one" is not. */
+const RE_ASKS_US_TO_CLAIM =
+  /^(?:could|can|would|will)\s+(?:you|someone|somebody)\s+(?:please\s+)?(?:make|open|raise|start|submit|log|file|put in)\s+(?:a\s+|an\s+)?(?:\w+\s+){0,2}claim\b/i;
 
 /**
  * A claim on finished work: a claim asked to be opened, or a fault reported as having happened. A
@@ -242,7 +243,7 @@ function isClaimOnFinishedWork(text: string): boolean {
     const asked = sentence.trim().endsWith('?');
     return sentence.split(/[,;]|\b(?:but|and)\b/i).some((clause) => {
       const words = clause.trim();
-      if (RE_ASKS_US_TO_ACT.test(words) && RE_CLAIM_ASKED.test(words)) return true;
+      if (RE_ASKS_US_TO_CLAIM.test(words)) return true;
       const information =
         RE_QUESTION_START.test(words) || RE_ASKS_TO_KNOW.test(words) || (asked && RE_COVER_WORDS.test(words));
       return !information && (RE_CLAIM_ASKED.test(words) || RE_FINISHED_WORK_FAULT.test(words));

@@ -54,7 +54,7 @@ import {
 import { addWorkingMinutes, CONTACT_HOURS } from '@handy-os/scheduling';
 import { StaleDeskInputError } from './desk-currentness';
 import { readReviewUrl } from '@handy-os/orchestration';
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 
 const { caseFiles, events, exceptions, jobCompletions, jobs, landlords, parties, turns } = schema;
 
@@ -378,6 +378,8 @@ export async function awaitingCheckAnswer(
   jobId: string,
   conversationId: string,
   before: Date,
+  /** Turns of the message being routed, which are not newer talk than the check. */
+  except: string[] = [],
 ): Promise<boolean> {
   const [check] = await scope.tx
     .select({ at: turns.occurredAt })
@@ -406,6 +408,7 @@ export async function awaitingCheckAnswer(
         eq(turns.conversationId, conversationId),
         gt(turns.occurredAt, check.at),
         lt(turns.occurredAt, before),
+        ...(except.length ? [notInArray(turns.id, except)] : []),
         or(eq(turns.direction, 'inbound'), inArray(turns.status, ['sent', 'delivered'])),
       ),
     )

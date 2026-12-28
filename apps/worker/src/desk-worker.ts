@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, lt, notInArray, or } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 /**
  * The desk as the worker runs it: the turn loop of @handy-os/agents with the real gate behind it.
  *
@@ -75,6 +75,7 @@ import { quotingLane } from './quote-draft';
 import { communicationOf, classifyInboundCommunication } from './communication-intake';
 import { amendableJob, reviewCommunicationScope, routeOf, type RouterReplyKind } from './desk-intake';
 import { scopeReprice } from './quote-reprice';
+import { awaitingCheckAnswer } from './aftercare';
 import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { deskInputGuard, type DeskClaimGuard } from './desk-currentness';
 
@@ -326,38 +327,13 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       withBusiness(db, context, async (scope) => {
         const stored = await loadCaseFile(scope, file.id);
         if (!stored?.jobId) return false;
-        const [check] = await scope.tx
-          .select({ at: schema.turns.occurredAt })
-          .from(schema.turns)
-          .where(
-            and(
-              eq(schema.turns.businessId, scope.businessId),
-              eq(schema.turns.jobId, stored.jobId),
-              eq(schema.turns.direction, 'outbound'),
-              eq(schema.turns.approver, systemActor('aftercare_check_in')),
-              inArray(schema.turns.status, ['sent', 'delivered']),
-              lt(schema.turns.occurredAt, new Date(turn.at)),
-            ),
-          )
-          .orderBy(desc(schema.turns.occurredAt))
-          .limit(1);
-        if (!check) return false;
-        const burst = turn.burst?.length ? turn.burst : [turn.id];
-        const [between] = await scope.tx
-          .select({ id: schema.turns.id })
-          .from(schema.turns)
-          .where(
-            and(
-              eq(schema.turns.businessId, scope.businessId),
-              eq(schema.turns.conversationId, stored.conversationId),
-              gt(schema.turns.occurredAt, check.at),
-              lt(schema.turns.occurredAt, new Date(turn.at)),
-              notInArray(schema.turns.id, burst),
-              or(eq(schema.turns.direction, 'inbound'), inArray(schema.turns.status, ['sent', 'delivered'])),
-            ),
-          )
-          .limit(1);
-        return !between;
+        return awaitingCheckAnswer(
+          scope,
+          stored.jobId,
+          stored.conversationId,
+          new Date(turn.at),
+          turn.burst?.length ? turn.burst : [turn.id],
+        );
       }),
     scoping: {
       ...deps.desk?.scoping,
