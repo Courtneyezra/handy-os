@@ -237,11 +237,15 @@ describe('the crawler files', () => {
 
   it('keep the code price examples and the universal questions of a taken-over service in the full file', () => {
     expect(built.llmsFull).toContain(example);
-    const files = crawlerFiles([takeover]);
-    expect(files.llmsFull).toContain(`Price: from ${service.priceFrom}`);
-    expect(files.llmsFull).toContain('Typical jobs:');
-    expect(files.llmsFull).toContain('Is the quote free, and is the price really fixed?');
-    expect(files.llmsFull).toContain(takeover.fields.sections[0]!.heading);
+    const full = crawlerFiles([takeover]).llmsFull;
+    const start = full.indexOf('### Handyman, the new way in Nottingham');
+    expect(start).toBeGreaterThanOrEqual(0);
+    // Only this page's own text: the next page's heading ends it.
+    const page = full.slice(start, full.indexOf('\n### ', start + 5));
+    expect(page).toContain(`Price: from ${service.priceFrom}`);
+    expect(page).toContain(`Typical jobs: ${example}`);
+    expect(page).toContain('Is the quote free, and is the price really fixed?');
+    expect(page).toContain(takeover.fields.sections[0]!.heading);
   });
 
   it('are the built files exactly when no record is published', () => {
