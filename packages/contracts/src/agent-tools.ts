@@ -45,6 +45,11 @@ export const AGENT_TOOLS = [
   // The watch skill's: it closes a quoted chat nobody took up and clears a card whose work has ended.
   'close_quiet_chat',
   'clear_moot_hold',
+  // The aftercare skill's: the check that the job went well, the one ask for a review, and the nudge
+  // that keeps a complaint passed to a handyman from going quiet.
+  'check_in_after_job',
+  'ask_for_review',
+  'chase_complaint',
 ] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
@@ -131,6 +136,10 @@ export const LAUNCH_AUTONOMY = {
   // The watch skill's tools start at approve: each action is recorded for Ben's review before it can be promoted.
   close_quiet_chat: 'approve',
   clear_moot_hold: 'approve',
+  // The aftercare skill's tools start at approve for the same reason.
+  check_in_after_job: 'approve',
+  ask_for_review: 'approve',
+  chase_complaint: 'approve',
 } as const satisfies Record<string, AutonomyLevel>;
 export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 

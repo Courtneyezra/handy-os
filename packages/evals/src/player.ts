@@ -137,6 +137,8 @@ export interface BeatObservation {
   openHold?: string;
   /** How many held cards the watch has cleared and recorded; when the door looks. */
   watchCleared?: number;
+  /** The aftercare skill's recorded actions, sorted and comma-joined, or none; when the door looks. */
+  aftercareActed?: string;
   /** The handyman, by first name, the visit is offered to now, or null; when the door looks. */
   askedNow?: string | null;
 }
@@ -583,6 +585,7 @@ export function scoreCheckpoint(
     'noWatchEvents',
     'openHold',
     'watchCleared',
+    'aftercareActed',
   ] as const) {
     if (checkpoint[key] === undefined) continue;
     if (observed[key] === undefined) fail(`the door did not look at ${key}`);

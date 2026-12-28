@@ -287,6 +287,8 @@ export interface Checkpoint {
   openHold?: string;
   /** The held cards the watch has cleared and recorded a decision for, after the beat. */
   watchCleared?: number;
+  /** The aftercare skill's recorded actions (`check_in_after_job`, `ask_for_review`, `chase_handyman`, `hand_complaint_to_seat`) so far, sorted and comma-joined, or none. */
+  aftercareActed?: string;
 }
 
 /** One line of a `handyman_approve` beat. */
@@ -798,6 +800,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'noWatchEvents',
   'openHold',
   'watchCleared',
+  'aftercareActed',
 ]);
 
 /**
@@ -1282,6 +1285,11 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: openHold names a held reason or none`);
           if (c.watchCleared !== undefined && (!Number.isInteger(c.watchCleared) || c.watchCleared < 0))
             problems.push(`${cat}: watchCleared must be a whole number from 0`);
+          if (
+            c.aftercareActed !== undefined &&
+            (typeof c.aftercareActed !== 'string' || !c.aftercareActed.trim())
+          )
+            problems.push(`${cat}: aftercareActed names the recorded actions, comma-joined, or none`);
           for (const f of ['askCountsPile', 'threadHeldByBen', 'noWatchEvents'] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);

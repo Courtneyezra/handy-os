@@ -405,3 +405,13 @@ for their landlord, never one of their own. It is held with the `quote_frozen` c
 about: a price that is not Handy's own, a transcript the reader could not read, a customer who no longer wants the job, a WhatsApp window
 that is shut, a person holding the thread, or a newer message from the customer. Such a call gets no
 video request. Proved by `src/post-call.test.ts` and golden conversation 268.
+
+## The aftercare skill
+
+`src/aftercare.ts` runs every five minutes beside the watch (`production.ts`), as the one Handy agent's aftercare skill (`SKILLS.aftercare`). It has three tools, each recorded as an `agent.decided` event with its reason, each starting at approve (it acts, and Ben reviews the record; at never it stands down):
+
+- `check_in_after_job`: a day after a homeowner's job is done, one friendly WhatsApp message asking whether it went well, only inside her open window (rule B10). Landlords and tenant repairs are left alone, as is a customer with a card open, a complaint passed or a thread held by Ben. It lapses after five days.
+- `ask_for_review`: once she has answered that check and the desk has replied, one ask with the business's review link (`aftercare.review_url`, https only), while her answer still holds the window open (B11). With no link set it asks nothing.
+- `chase_complaint`: a complaint passed to the handyman who did the job is chased with him after a day of his saying nothing to the customer, and given to the complaints seat as a `complaint` card after two (B12).
+
+It sends nothing outside the window, and promises no visit, refund, day or price. A return visit, a damage claim and a next job suggested from the home's record are not built. Proved by `src/aftercare.test.ts` and the three signed journeys played by `src/aftercare-journeys.test.ts`.

@@ -1,0 +1,360 @@
+/**
+ * Intent: HAO-1113's aftercare skill (piece 3). After a job is done the one agent checks once that it
+ * went well, asks once for a review of a customer who answered kindly, and keeps a complaint passed to
+ * a handyman from going quiet: chased after a day, a card for the complaints seat after two. Each is a
+ * recorded decision at approve with the skill's name. The adverse cases are the ones that would annoy
+ * a customer or hide work from Ben: a closed WhatsApp window (nothing ever goes outside it), a person
+ * on the job, a complaint already passed, no review link, a handyman who did answer, and a founder who
+ * set a tool to never. Every time and line is typed here, not read from the code.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { receiveMessage } from '@handy-os/comms';
+import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  demoteAction,
+  listOpenExceptions,
+  raiseComplaintWithHandyman,
+  raiseException,
+  takeThread,
+} from '@handy-os/desk';
+import { liftOptOut, recordOptOut } from '@handy-os/identity';
+import { setReviewUrl } from '@handy-os/orchestration';
+import { eq } from 'drizzle-orm';
+import { runAftercare } from './aftercare';
+
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+const BY = systemActor('test');
+const DONE_AT = new Date('2027-01-11T10:00:00Z');
+const URL = 'https://reviews.example.invalid/handy';
+const afterDone = (hours: number) => new Date(DONE_AT.getTime() + hours * HOUR);
+
+let t: TestDatabase;
+let business: SeededBusiness;
+let providers: FakeProviders;
+let phone: string;
+
+beforeEach(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  providers = createFakeProviders();
+  [{ phone }] = await t.admin<{ phone: string }>(
+    `select value as phone from party_identifiers where id = $1`,
+    [business.customerPhoneIdentifierId],
+  );
+  // The seeded job has a paid deposit and a booking; it is done at DONE_AT, and the customer last wrote
+  // before it, so her window is shut until a test has her write. The seeded customer has stopped
+  // marketing; the tests start with it lifted, and the one about a stop puts it back.
+  await withBusiness(t.db, business, async (scope) => {
+    await liftOptOut(scope, { consentId: business.consentId, by: BY, at: DONE_AT });
+    await scope.tx.update(schema.jobs).set({ stage: 'done' }).where(eq(schema.jobs.id, business.jobId));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: BY,
+      subjectId: business.jobId,
+      jobId: business.jobId,
+      payload: { from: 'scheduled', to: 'done' },
+      idempotencyKey: `test:aftercare:done:${business.jobId}`,
+      occurredAt: DONE_AT,
+    });
+  });
+});
+afterEach(() => t.close());
+
+const run = (now: Date) =>
+  runAftercare(t.db, business, { gate: { providers } }, { now }).then(
+    ({ checkedIn, reviewsAsked, chased, failed }) => ({
+      checkedIn,
+      reviewsAsked,
+      chased,
+      failed,
+    }),
+  );
+const nothing = { checkedIn: 0, reviewsAsked: 0, chased: 0, failed: 0 };
+const decisions = () =>
+  t.admin<{ payload: { skill: string; tool: string; autonomy: string; action: string } }>(
+    `select payload from events where business_id = $1 and type = 'agent.decided' and payload->>'skill' = 'aftercare' order by seq`,
+    [business.businessId],
+  );
+const sent = () => providers.messaging.sent.map((message) => message.body);
+
+/** She writes on WhatsApp at `at`, which opens her 24 hours. */
+async function writesIn(body: string, at: Date) {
+  await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body,
+      profileName: null,
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now: () => at },
+  );
+}
+
+/** The desk's reply to her, a turn the aftercare skill reads as the last word. */
+async function deskReplies(body: string, at: Date) {
+  await outbound(body, systemActor('desk'), at);
+}
+
+async function outbound(body: string, approver: string, at: Date) {
+  await withBusiness(t.db, business, async (scope) => {
+    const id = randomUUID();
+    await scope.tx.insert(schema.turns).values({
+      id,
+      businessId: scope.businessId,
+      conversationId: business.conversationId,
+      direction: 'outbound',
+      channel: 'whatsapp',
+      status: 'sent',
+      body,
+      approver,
+      retentionClass: 'conversation',
+      jobId: business.jobId,
+      occurredAt: at,
+    });
+    await appendEvent(scope, {
+      type: 'turn.recorded',
+      actor: BY,
+      subjectId: id,
+      payload: {
+        conversationId: business.conversationId,
+        direction: 'outbound',
+        channel: 'whatsapp',
+        jobId: business.jobId,
+      },
+      idempotencyKey: `test:aftercare:turn:${id}`,
+      partyId: business.parties.customer,
+      jobId: business.jobId,
+      occurredAt: at,
+    });
+  });
+}
+
+describe('the check after a job is done', () => {
+  it('goes once, a day or more after the job, inside her open window, and is recorded at approve', async () => {
+    await writesIn('Thanks, all done here', afterDone(25));
+    // 23 hours after the job is done is too soon, even with her window open.
+    expect(await run(afterDone(23))).toEqual(nothing);
+    expect(sent()).toEqual([]);
+
+    expect(await run(afterDone(26))).toEqual({ ...nothing, checkedIn: 1 });
+    expect(sent()).toEqual([
+      "Hi Test, it's Handy Services. We're checking that everything went well with your job. If anything isn't right, reply here and we'll look into it.",
+    ]);
+    expect(await decisions()).toEqual([
+      {
+        payload: expect.objectContaining({
+          skill: 'aftercare',
+          tool: 'check_in_after_job',
+          action: 'check_in_after_job',
+          autonomy: 'approve',
+        }),
+      },
+    ]);
+
+    // Asked once: a later pass finds it done.
+    expect(await run(afterDone(30))).toEqual(nothing);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('never goes while her window is shut, and lapses after five days', async () => {
+    await writesIn('Thanks', afterDone(-48));
+    expect(await run(afterDone(26))).toEqual(nothing);
+    await writesIn('Hello again', afterDone(6 * 24));
+    expect(await run(afterDone(6 * 24 + 1))).toEqual(nothing);
+    expect(sent()).toEqual([]);
+    expect(await decisions()).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a card is open on the job',
+      () =>
+        withBusiness(t.db, business, (scope) =>
+          raiseException(scope, {
+            jobId: business.jobId,
+            kind: 'held',
+            reason: 'address_missing',
+            context: {},
+            key: `test:aftercare:card:${business.jobId}`,
+            by: BY,
+          }),
+        ),
+    ],
+    [
+      'a complaint was passed to the handyman',
+      () =>
+        withBusiness(t.db, business, (scope) =>
+          appendEvent(scope, {
+            type: 'turn.complaint_passed',
+            actor: BY,
+            subjectId: business.inboundTurnId,
+            payload: { jobId: business.jobId, contractorPartyId: business.parties.contractor },
+            idempotencyKey: `test:aftercare:passed:${business.inboundTurnId}`,
+            jobId: business.jobId,
+          }),
+        ),
+    ],
+    [
+      'Ben holds the thread',
+      () =>
+        withBusiness(t.db, business, (scope) =>
+          takeThread(scope, {
+            conversationId: business.conversationId,
+            by: partyActor(business.parties.operator),
+          }),
+        ),
+    ],
+  ])('is not sent when %s', async (_why, setUp) => {
+    await writesIn('All good thanks', afterDone(25));
+    await setUp();
+    expect(await run(afterDone(26))).toEqual(nothing);
+    expect(sent()).toEqual([]);
+    expect(await decisions()).toEqual([]);
+  });
+
+  it('is not sent to a customer who has stopped our messages', async () => {
+    await writesIn('Thanks', afterDone(25));
+    await withBusiness(t.db, business, (scope) =>
+      recordOptOut(scope, {
+        identifierId: business.customerPhoneIdentifierId,
+        partyId: business.parties.customer,
+        scope: 'marketing',
+        by: BY,
+      }),
+    );
+    expect(await run(afterDone(26))).toEqual(nothing);
+    expect(sent()).toEqual([]);
+  });
+
+  it('stands down when the founder has set the tool to never', async () => {
+    await writesIn('Thanks', afterDone(25));
+    await withBusiness(t.db, business, (scope) =>
+      demoteAction(scope, { action: 'check_in_after_job', segment: null, by: BY, at: afterDone(25) }),
+    );
+    expect(await run(afterDone(26))).toEqual(nothing);
+    expect(sent()).toEqual([]);
+  });
+});
+
+describe('the ask for a review', () => {
+  async function checkedAndAnswered() {
+    await writesIn('Thanks', afterDone(25));
+    await run(afterDone(26));
+    await writesIn('Yes, all lovely, thank you', afterDone(27));
+    await deskReplies('Lovely to hear that.', afterDone(27.1));
+  }
+
+  it('follows her kind answer once, after the desk has replied, while her answer holds the window open', async () => {
+    await withBusiness(t.db, business, (scope) => setReviewUrl(scope, URL, BY));
+    await checkedAndAnswered();
+    const asked = sent().length;
+    // Ten minutes after her answer is too soon: the desk's own reply comes first.
+    expect(await run(afterDone(27.15))).toEqual(nothing);
+    expect(await run(afterDone(27.6))).toEqual({ ...nothing, reviewsAsked: 1 });
+    expect(sent().slice(asked)).toEqual([
+      `Thanks Test, we're glad it went well. If you have a minute, a short review helps other people find us: ${URL}`,
+    ]);
+    expect((await decisions()).map((d) => d.payload.tool)).toEqual(['check_in_after_job', 'ask_for_review']);
+    expect(await run(afterDone(28))).toEqual(nothing);
+  });
+
+  it('is not asked with no review link, or once her answer is more than 20 hours old', async () => {
+    await checkedAndAnswered();
+    expect(await run(afterDone(28))).toEqual(nothing);
+    await withBusiness(t.db, business, (scope) => setReviewUrl(scope, URL, BY));
+    expect(await run(afterDone(27 + 21))).toEqual(nothing);
+    expect((await decisions()).map((d) => d.payload.tool)).toEqual(['check_in_after_job']);
+  });
+
+  it('is not asked of a customer who never answered the check', async () => {
+    await withBusiness(t.db, business, (scope) => setReviewUrl(scope, URL, BY));
+    await writesIn('Thanks', afterDone(25));
+    await run(afterDone(26));
+    expect(await run(afterDone(27))).toEqual(nothing);
+  });
+});
+
+describe('a complaint passed to the handyman', () => {
+  const RAISED = new Date('2027-01-12T09:00:00Z');
+  const since = (hours: number) => new Date(RAISED.getTime() + hours * HOUR);
+
+  async function complaintPassed() {
+    await withBusiness(t.db, business, async (scope) => {
+      await appendEvent(scope, {
+        type: 'turn.complaint_passed',
+        actor: BY,
+        subjectId: business.inboundTurnId,
+        payload: { jobId: business.jobId, contractorPartyId: business.parties.contractor },
+        idempotencyKey: `test:aftercare:passed:${business.inboundTurnId}`,
+        jobId: business.jobId,
+        occurredAt: RAISED,
+      });
+      await raiseComplaintWithHandyman(scope, {
+        turnId: business.inboundTurnId,
+        conversationId: business.conversationId,
+        jobId: business.jobId,
+        by: BY,
+        at: RAISED,
+      });
+    });
+  }
+  const notices = () =>
+    t.admin<{ payload: { kind: string; subjectId: string } }>(
+      `select payload from queue.jobs where business_id = $1 and type = 'handyman.notify' and dedupe_key like 'handyman.complaint_chase:%'`,
+      [business.businessId],
+    );
+  const kinds = () =>
+    withBusiness(t.db, business, async (scope) =>
+      (await listOpenExceptions(scope)).map((card) => `${card.kind}:${card.reason}`),
+    );
+
+  it('is chased once after a day of silence, and goes to the complaints seat after two', async () => {
+    await complaintPassed();
+    expect(await run(since(23))).toEqual(nothing);
+
+    expect(await run(since(25))).toEqual({ ...nothing, chased: 1 });
+    expect(await notices()).toEqual([
+      { payload: expect.objectContaining({ kind: 'complaint', subjectId: business.inboundTurnId }) },
+    ]);
+    expect(await kinds()).toEqual(['held:complaint_with_handyman']);
+    // Chased once, not on every pass.
+    expect(await run(since(30))).toEqual(nothing);
+
+    expect(await run(since(49))).toEqual({ ...nothing, chased: 1 });
+    expect((await kinds()).sort()).toEqual(['complaint:handyman_silent', 'held:complaint_with_handyman']);
+    expect((await decisions()).map((d) => [d.payload.tool, d.payload.action, d.payload.autonomy])).toEqual([
+      ['chase_complaint', 'chase_handyman', 'approve'],
+      ['chase_complaint', 'hand_complaint_to_seat', 'approve'],
+    ]);
+    expect(await run(since(60))).toEqual(nothing);
+  });
+
+  it('is left with the handyman once he has answered the customer', async () => {
+    await complaintPassed();
+    await outbound('I will pop back on Thursday', partyActor(business.parties.contractor), since(5));
+    expect(await run(since(60))).toEqual(nothing);
+    expect(await kinds()).toEqual(['held:complaint_with_handyman']);
+  });
+
+  it('stands down when the founder has set the tool to never', async () => {
+    await complaintPassed();
+    await withBusiness(t.db, business, (scope) =>
+      demoteAction(scope, { action: 'chase_complaint', segment: null, by: BY, at: since(1) }),
+    );
+    expect(await run(since(60))).toEqual(nothing);
+  });
+});

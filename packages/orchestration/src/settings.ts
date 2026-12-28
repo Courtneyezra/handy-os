@@ -226,3 +226,29 @@ export async function setUpkeepScoreEnabled(
   const { changed } = await writeSetting(scope, { key: UPKEEP_SCORE_SETTING, value: enabled, by });
   return { changed };
 }
+
+/** The link the aftercare skill asks a happy customer to review the business at. */
+export const REVIEW_URL_SETTING = 'aftercare.review_url';
+
+/** The review link, or null while none is set: the skill's ask for a review then stands down. */
+export async function readReviewUrl(scope: BusinessScope): Promise<string | null> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, REVIEW_URL_SETTING)),
+    );
+  return typeof row?.value === 'string' && /^https:\/\/\S+$/.test(row.value) ? row.value : null;
+}
+
+/** Set the review link: a plain https address, with nothing in it a customer cannot open. */
+export async function setReviewUrl(
+  scope: BusinessScope,
+  url: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  if (typeof url !== 'string' || !/^https:\/\/[^\s]+$/.test(url) || url.length > 300)
+    throw new MatchingSettingError(`${REVIEW_URL_SETTING} is an https address`);
+  const { changed } = await writeSetting(scope, { key: REVIEW_URL_SETTING, value: url, by });
+  return { changed };
+}

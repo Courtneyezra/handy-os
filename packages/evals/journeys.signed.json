@@ -8,6 +8,9 @@
     "copied": "2026-10-06"
   },
   "files": {
+    "aftercare-complaint-chased.json": "ba9467eb2cc9146a049660839c50717568f1fd807ff51f48d03f56104082fdf8",
+    "aftercare-happy-check.json": "b94f8edc306b37264a7ad8f3eedc45b159f3c94bb8c782dced2b81a003222c9a",
+    "aftercare-review-and-referral.json": "3d8b470c1393869223ff851dd53206d6cbffc036d237d62c96e69c5f658422ae",
     "ask-the-desk-bar.json": "79566985cddeca7b2f24e4b1cbca1e4eb0da1f125db151d95e52197c7b329d21",
     "ben-answers-the-customer-replies.json": "7550f8d27ec7fabb34342e9142a20d3d38769c776efe86725ed6ac4f51345e70",
     "booked-job-questions.json": "5ffeb24c364af419b5c9af817e1553cb535d77ed038ce0e326ee6e7cba9e52ee",
@@ -185,7 +188,7 @@
     },
     {
       "date": "2026-12-08",
-      "decision": "New journey for the out-of-hours make-safe visit a danger-now emergency at a landlord-plan home now gets, as the captain's plan set it: pays within \u00a3250, charged only when a handyman accepts, two on-call handymen then Ben, the tenant and landlord told who is coming, and the work on the home's record. Draft for the captain's sign-off in the pull request.",
+      "decision": "New journey for the out-of-hours make-safe visit a danger-now emergency at a landlord-plan home now gets, as the captain's plan set it: pays within £250, charged only when a handyman accepts, two on-call handymen then Ben, the tenant and landlord told who is coming, and the work on the home's record. Draft for the captain's sign-off in the pull request.",
       "files": ["night-make-safe.json"]
     },
     {
@@ -245,6 +248,15 @@
       "date": "2026-12-28",
       "decision": "Ask the desk bar (rule T7, HAO-1118 with the spec from HAO-1798): ask-the-desk-bar is a new journey, played through the API's real routes by the ask-the-desk fixture, with the ben_asks beat; it answers only and takes no action (captain, 28 Dec 2026). watch-clears-a-held-card now ends its job by the plain stage moves to closed, so the watch, not Ben's cancel, clears the card.",
       "files": ["ask-the-desk-bar.json", "watch-clears-a-held-card.json"]
+    },
+    {
+      "date": "2026-12-28",
+      "decision": "Rules B10 to B12 built by the aftercare skill (HAO-1113 piece 3): aftercare-happy-check, aftercare-review-and-referral and aftercare-complaint-chased are new journeys. They play a clock pass that runs the aftercare skill; no signed file changed.",
+      "files": [
+        "aftercare-complaint-chased.json",
+        "aftercare-happy-check.json",
+        "aftercare-review-and-referral.json"
+      ]
     }
   ]
 }

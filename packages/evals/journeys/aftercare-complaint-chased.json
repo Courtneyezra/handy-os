@@ -1,0 +1,102 @@
+{
+  "id": "aftercare-complaint-chased",
+  "title": "A complaint the handyman who did the job leaves unanswered is chased with him after a day and handed to Ben's complaints seat after two",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "aftercare",
+    "complaint",
+    "returning"
+  ],
+  "start": {
+    "door": "whatsapp",
+    "seed": {
+      "known": true,
+      "earlier": {
+        "job": "reseal the bath and shower tray",
+        "booked": true,
+        "postcode": "NG3 4HL",
+        "handyman": "Dave Fletcher"
+      }
+    }
+  },
+  "note": "Rulebook B12, H2 and the aftercare skill's chase_complaint tool (HAO-1113 piece 3). A complaint about work done goes to the handyman who did it (H2). When he has said nothing to the customer for a day the skill tells him again; when he has still said nothing after two days it raises a complaint card for Ben's complaints seat. The customer is told nothing new and promised no refund, redo or day; each step is recorded as a decision with its reason. The tool starts at approve.",
+  "persona": {
+    "name": "Ruth Adeyemi",
+    "about": "A homeowner in Mapperley, Nottingham. Dave resealed her bath two weeks ago and the silicone is already peeling. She is annoyed but fair.",
+    "style": "Direct, slightly terse WhatsApp messages."
+  },
+  "rules": [
+    "B12",
+    "H2"
+  ],
+  "stages": [
+    {
+      "id": "play",
+      "title": "The complaint is with the handyman, chased after a day and handed to the seat after two",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say the sealant round your bath that they did two weeks ago is already peeling away and you're not happy about it.",
+          "text": "the sealant round your bath that you did two weeks ago is already peeling and I'm not happy.",
+          "checkpoints": [
+            {
+              "id": "handyman-has-it",
+              "title": "She is told the handyman who did the job has it, and no aftercare action has run yet",
+              "replied": true,
+              "says": [
+                "sorry"
+              ],
+              "saysAny": [
+                "who did the job",
+                "Dave"
+              ],
+              "complaintWithHandyman": true,
+              "aftercareActed": "none",
+              "rules": [
+                "H2"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "hours": 25
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "handyman-chased",
+              "title": "The handyman is chased once; the customer is sent nothing and Ben has no new card",
+              "replied": false,
+              "aftercareActed": "chase_handyman",
+              "rules": [
+                "B12"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "hours": 24
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "seat-has-the-complaint",
+              "title": "Ben's complaints seat is given a complaint card and the customer is sent nothing",
+              "replied": false,
+              "benNotified": "handyman_silent",
+              "aftercareActed": "chase_handyman,hand_complaint_to_seat",
+              "rules": [
+                "B12"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

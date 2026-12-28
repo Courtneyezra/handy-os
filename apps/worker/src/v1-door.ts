@@ -46,6 +46,7 @@ import {
   receiveForm,
   receiveMessage,
   conversationOf,
+  ensureConversation,
   sendHandymanMessage,
   sendMessage,
   setMaskedNumber,
@@ -74,6 +75,7 @@ import {
   postcodeLocations,
   CaseFileConflictError,
   allContactStops,
+  createCaseFile,
   liftStop,
   checkPersonMessage,
   landPersonMessage,
@@ -88,6 +90,7 @@ import {
   threadHolds,
   transitionJobStage,
 } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import {
   JOURNEY_MEDIA_DIR,
   V1_MEDIA_DIR,
@@ -147,6 +150,7 @@ import {
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 import type { LeadNudges } from './dbos/lead-nudges';
 import { leadScopedTurn } from './lead-agent';
+import { runAftercare } from './aftercare';
 import { queueHandlers } from './handlers';
 import { draftScopedQuote } from './quote-draft';
 import { createWorker, type Worker } from './queue';
@@ -166,6 +170,9 @@ const STRANGER_PHONE = '+447700900991';
 
 const PHONE: Record<string, string> = {
   complaint: '+447700900810',
+  'aftercare-happy-check': '+447700900812',
+  'aftercare-review-and-referral': '+447700900813',
+  'aftercare-complaint-chased': '+447700900814',
   'price-haggle': '+447700900811',
 };
 
@@ -730,6 +737,16 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         },
         { name: 'read_quote', input: { quote_ref: null } },
       ],
+    };
+  // The aftercare journeys' customer, after a finished job: thanked, with nothing promised and no
+  // review asked for (that is the skill's own one message, never the desk's).
+  if (/looks great, thank you/i.test(text))
+    return { tools: [leadSend("That's lovely to hear, thank you for letting us know.")] };
+  if (/everything is fine, thanks/i.test(text))
+    return { tools: [leadSend('Brilliant, thank you for telling us.')] };
+  if (/neighbour/i.test(text))
+    return {
+      tools: [leadSend("That's kind of you. She can message us here on WhatsApp and we'll price her job.")],
     };
   // A complaint about work done (the founder, 26 Nov 2026): warm, and with the handyman who did the
   // job when the case says he has it; no time, refund, redo or price.
@@ -1786,6 +1803,8 @@ export function createV1Door(
    * resealing her bath two weeks before, so a complaint about that work is his to deal with.
    */
   const prepareFinished = async (journey: Journey): Promise<void> => {
+    const earlier = journey.start?.seed?.earlier as { doneHoursAgo?: number } | undefined;
+    const doneHoursAgo = earlier?.doneHoursAgo ?? 0;
     finishedJobId = await withBusiness(db, business, async (scope) => {
       const partyId = await createParty(scope, {
         displayName: journey.persona.name,
@@ -1840,8 +1859,19 @@ export function createV1Door(
         payload: { from: 'enquiry', to: 'done' },
         idempotencyKey: `v1:finished:${jobId}`,
         jobId,
-        occurredAt: now(),
+        occurredAt: new Date(now().getTime() - doneHoursAgo * 3_600_000),
       });
+      // A finished job's conversation is closed, as the desk leaves one at done (CLOSED_STAGES); the
+      // aftercare skill reads the job's case file for its autonomy level and its decision record.
+      if (journey.tags?.includes('aftercare')) {
+        const { conversationId } = await ensureConversation(scope, partyId, FIXTURE);
+        const { file } = openConversation(
+          { personId: partyId, text: 'Reseal the bath', at: now().toISOString() },
+          { now, newId: (prefix) => (prefix === 'case' ? randomUUID() : `${prefix}_${randomUUID()}`) },
+        );
+        file.stage = 'done';
+        await createCaseFile(scope, { file, conversationId, partyId, jobId, by: FIXTURE });
+      }
       return jobId;
     });
     // His WhatsApp window is open, so the complaint's notice to him is a free-form service message.
@@ -2592,6 +2622,19 @@ export function createV1Door(
             await watchStuckWork(db, business, { now: new Date(clock.ms), onError: (e) => failures.push(e) });
             if (failures.length) throw failures[0];
           }
+          // The aftercare skill is a clock beside the queue too; its sends go through the door's one gate.
+          if (journey.tags?.includes('aftercare')) {
+            const failures: unknown[] = [];
+            await runAftercare(
+              db,
+              business,
+              { gate: { providers } },
+              { now: new Date(clock.ms), onError: (e) => failures.push(e) },
+            );
+            if (failures.length) throw failures[0];
+            const queued = await worker.runDue();
+            if (queued.dead) throw new Error(`the worker left ${queued.dead} jobs dead`);
+          }
           if (!picks) break;
           if (!play.jobId && play.partyId) {
             const stored = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
@@ -3099,6 +3142,14 @@ export function createV1Door(
           [business.businessId],
         )
       )[0]!.n,
+      aftercareActed:
+        (
+          await admin<{ acted: string | null }>(
+            `select string_agg(distinct payload->>'action', ',' order by payload->>'action') as acted
+               from events where business_id = $1 and type = 'agent.decided' and payload->>'skill' = 'aftercare'`,
+            [business.businessId],
+          )
+        )[0]?.acted ?? 'none',
       complaintWithHandyman,
       notices,
       quoteLines,
@@ -3137,7 +3188,15 @@ export function createV1Door(
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
       finishedJobId = null;
-      if (journey.id === 'complaint') await prepareFinished(journey);
+      if (journey.id === 'complaint' || journey.tags?.includes('aftercare')) await prepareFinished(journey);
+      if (journey.start?.seed?.reviewUrl === true)
+        await setTestSetting(
+          db,
+          business,
+          'aftercare.review_url',
+          'https://reviews.example.invalid/handy-services',
+          now(),
+        );
       if (journey.start?.seed?.optOut === 'marketing') await prepareMarketingStop(journey);
       if (PICKS_JOURNEYS.includes(journey.id)) await preparePicks();
       // The call reaches Ben only while his line is open, a weekday that is no bank holiday: play it
@@ -3219,7 +3278,7 @@ export function createV1Door(
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
       }
       // The complaint's notice to the handyman who did the job is queued work, as the production worker runs it.
-      if (journey.id === 'complaint' && beat.do === 'customer') {
+      if ((journey.id === 'complaint' || journey.tags?.includes('aftercare')) && beat.do === 'customer') {
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
       }

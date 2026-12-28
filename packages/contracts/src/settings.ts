@@ -171,6 +171,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quote_wait.closed_line': value('orchestration'),
   'quote_wait.no_handyman_line': value('orchestration'),
   'quote_wait.review_line': value('orchestration'),
+  'aftercare.review_url': value('orchestration'),
 
   // The business's seasonal offers, each with the dates it is live (`OffersSetting`); read through @handy-os/desk, set through @handy-os/quoting.
   'marketing.offers': value('quoting'),
