@@ -167,7 +167,9 @@ const NUMBER_WORD =
 /** A figure or rate typed out: a digit or money sign, a number word with its unit, or a stated rate. */
 const TYPED_FIGURE = new RegExp(
   `[£$€%\\d]|\\b${NUMBER_WORD}[- ](?:[a-z]+[- ]){0,2}?(?:years?|months?|weeks?|days?|hours?|minutes?|pounds?)\\b|` +
-    String.raw`\b(?:lifetime|life-?long)\s+guarantee\b|\b(?:per\s*cent|percent|hourly|hour(?:ly)?\s+rate|per\s+hour|an\s+hour|p\/h|day\s+rate|daily\s+rate|per\s+day|half[- ]day\s+rate|pounds?|quid|pence)\b`,
+    `\\b(?:half|quarter|a\\s+third)\\s+(?:price|off|on|the\\s+(?:price|labour|cost))\\b|` +
+    `\\b(?:save|saving|savings)\\s+(?:a\\s+)?(?:${NUMBER_WORD}|third)\\b|\\b${NUMBER_WORD}\\s+(?:off|discount)\\b|` +
+    String.raw`\b(?:buy\s+one\s+get\s+one|bogof|two\s+for\s+one)\b|\b(?:lifetime|life-?long)\s+guarantee\b|\b(?:per\s*cent|percent|hourly|hour(?:ly)?\s+rate|per\s+hour|an\s+hour|p\/h|day\s+rate|daily\s+rate|per\s+day|half[- ]day\s+rate|pounds?|quid|pence)\b`,
   'i',
 );
 const AI_WORD = /\b(?:ai|a\.i\.|artificial\s+intelligence|chat\s*bots?|bots?|models?|algorithms?)\b|gpt/i;
@@ -182,12 +184,24 @@ const COMBINED_TRADES = new RegExp(
   `\\b${TRADE_STEM}\\s*(?:,|&|\\band\\b|\\bplus\\b|\\bthen\\b)\\s*(?:and\\s+)?${TRADE_STEM}`,
   'i',
 );
+/** Each stem's trade: "painting" and "decorating" are one trade, so naming both is not a second trade. */
+const STEM_TRADE: readonly [RegExp, string][] = [
+  [/^plumb/i, 'plumbing'],
+  [/^(?:wir|rewir|electric)/i, 'electrical'],
+  [/^(?:carpent|joiner)/i, 'carpentry'],
+  [/^plaster/i, 'plastering'],
+  [/^til/i, 'tiling'],
+  [/^roof/i, 'roofing'],
+  [/^(?:paint|decorat)/i, 'painting'],
+  [/^bricklay/i, 'brickwork'],
+  [/^glaz/i, 'glazing'],
+];
+const tradeOfStem = (word: string) => STEM_TRADE.find(([stem]) => stem.test(word))?.[1] ?? word;
 const namesSeveralTrades = (text: string) => {
   const found = COMBINED_TRADES.exec(text);
   if (!found) return false;
-  const stem = (word: string) => word.toLowerCase().slice(0, 4);
   const words = found[0].split(/[^A-Za-z]+/).filter(Boolean);
-  return stem(words[0]!) !== stem(words.at(-1)!);
+  return tradeOfStem(words[0]!) !== tradeOfStem(words.at(-1)!);
 };
 
 function problemsInWords(field: string, text: string): GrowthProblem[] {
@@ -218,9 +232,9 @@ const norm = (value: string) => value.trim().toLowerCase();
 /** Words that follow a targeting cue without naming a place ("available in any month"). */
 const NOT_A_PLACE =
   /^(?:the|your|any|all|every|each|our|one|two|three|this|that|these|those|most|some|a|an|store|stores|selected|participating|january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|winter|weekdays?|weekends?|evenings?|mornings?|term|time|full|part)$/i;
-/** "available in X", "only in X", "serving X", "across X", "customers in X": X is the place being promised. */
+/** "available in X", "only in X", "serving X", "across X", "customers in X": what follows is the promise. */
 const TARGET_CUE =
-  /\b(?:(?:available|valid|offered|operating|working|based|only)\s+(?:only\s+)?(?:in|across|near|within)|serving|covering|across|customers\s+in|homes\s+in)\s+((?:[A-Za-z][A-Za-z'.-]*)(?:\s+[A-Za-z][A-Za-z'.-]*){0,2})/gi;
+  /\b(?:(?:available|valid|offered|operating|working|based|only)\s+(?:only\s+)?(?:in|across|near|within)|serving|covering|across|customers\s+in|homes\s+in)\s+([^.!?;:()\n]{1,80})/gi;
 /** Towns an offer's words might name beside a cue-free mention ("Leeds only"); a covered one is fine. */
 export const GROWTH_KNOWN_PLACES: readonly string[] = [
   'Birmingham',
@@ -258,13 +272,21 @@ export const GROWTH_KNOWN_PLACES: readonly string[] = [
  */
 function unresolvedPlace(text: string, coverage: GrowthCoverage): string | null {
   const covered = new Set(coverage.areas.flatMap((a) => [a.name, ...a.places].map(norm)));
+  const holds = (words: string[]) =>
+    [3, 2, 1].some((n) => words.length >= n && covered.has(norm(words.slice(0, n).join(' '))));
   for (const match of text.matchAll(TARGET_CUE)) {
-    const words = match[1]!.split(/\s+/);
-    if (NOT_A_PLACE.test(words[0]!) && !covered.has(norm(words[0]!))) continue;
-    const resolved = [3, 2, 1].some(
-      (n) => words.length >= n && covered.has(norm(words.slice(0, n).join(' '))),
-    );
-    if (!resolved) return words.slice(0, 2).join(' ');
+    // Every item of the list is a target: "Nottingham, Beeston and Mansfield". After the first, a word
+    // that is not capitalised is the rest of the sentence ("over {minimum}"), not a place.
+    const items = match[1]!
+      .replace(/\{[A-Za-z]+\}/g, ' ')
+      .split(/\s*(?:,|&|\band\b|\bor\b|\/)\s*/)
+      .map((item) => item.trim().split(/\s+/).filter(Boolean))
+      .filter((words) => words.length);
+    for (const [i, words] of items.entries()) {
+      if (NOT_A_PLACE.test(words[0]!) && !covered.has(norm(words[0]!))) continue;
+      if (i > 0 && !/^[A-Z]/.test(words[0]!) && !holds(words)) continue;
+      if (!holds(words)) return words.slice(0, 2).join(' ');
+    }
   }
   return (
     GROWTH_KNOWN_PLACES.find(
@@ -275,19 +297,19 @@ function unresolvedPlace(text: string, coverage: GrowthCoverage): string | null 
 
 /** What each trade is called in a customer's words, beside its own name. */
 const TRADE_CLAIM: Readonly<Record<string, string>> = {
-  plumbing: 'plumb\\w*',
-  electrical: 'electric\\w*|wiring',
-  carpentry: 'carpent\\w*|joiner\\w*',
-  painting: 'paint(?:er|ers|ing)?|decorat\\w*',
-  tiling: 'til(?:er|ers|ing)',
-  plastering: 'plaster(?:er|ers|ing)',
-  lock_change: 'locksmith\\w*|locks?',
-  guttering: 'gutter\\w*',
-  pressure_washing: 'pressure[- ]wash\\w*',
-  fencing: 'fenc\\w*',
-  garden_maintenance: 'gardener\\w*|gardening',
-  flooring: 'floor(?:er|ers|ing)',
-  windows: 'window\\s+(?:repair|fitting)\\w*',
+  plumbing: 'plumbers?|plumbing\\s+(?:work|repairs?|jobs?|services?)',
+  electrical: 'electricians?|electrical\\s+(?:work|repairs?|jobs?|services?)|rewiring',
+  carpentry: 'carpenters?|carpentry|joiners?',
+  painting: 'painters?|decorators?|painting(?:\\s+and\\s+decorating)?',
+  tiling: 'tilers?|tiling',
+  plastering: 'plasterers?|plastering',
+  lock_change: 'locksmiths?',
+  guttering: 'guttering',
+  pressure_washing: 'pressure[- ]washing',
+  fencing: 'fencing',
+  garden_maintenance: 'gardeners?|gardening',
+  flooring: 'flooring',
+  windows: 'window\\s+(?:repairs?|fitting)',
 };
 /** Whether the words offer a trade: its own name, its usual names, or its plural. */
 const tradeClaimed = (text: string, trade: string) =>
@@ -295,6 +317,10 @@ const tradeClaimed = (text: string, trade: string) =>
     `\\b(?:${trade.replace(/_/g, '[ _-]')}s?${TRADE_CLAIM[trade] ? `|${TRADE_CLAIM[trade]}` : ''})\\b`,
     'i',
   ).test(text);
+
+/** The first trade the words offer that nobody cleared holds. */
+const uncoveredTrade = (text: string, coverage: GrowthCoverage) =>
+  GROWTH_TRADES.find((name) => tradeClaimed(text, name) && !coverage.coversTrade(name));
 
 /** Every word the draft would show a customer, with the field it is in. */
 export function growthDraftWords(draft: GrowthDraftInput): { field: string; text: string }[] {
@@ -347,7 +373,7 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
           check: 'place_not_covered',
           message: `${field} targets ${place}, which is not a place the business covers`,
         });
-      const trade = GROWTH_TRADES.find((name) => tradeClaimed(text, name) && !coverage.coversTrade(name));
+      const trade = uncoveredTrade(text, coverage);
       if (trade)
         problems.push({
           check: 'trade_not_covered',
@@ -362,6 +388,12 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
       problems.push({
         check: 'place_not_covered',
         message: `${field} targets ${place}, which is not a place the business covers`,
+      });
+    const offered = uncoveredTrade(text, coverage);
+    if (offered && !problems.some((p) => p.check === 'trade_not_covered'))
+      problems.push({
+        check: 'trade_not_covered',
+        message: `${field} offers ${offered.replace(/_/g, ' ')}, which the business does not cover`,
       });
   }
   const f = draft.fields;

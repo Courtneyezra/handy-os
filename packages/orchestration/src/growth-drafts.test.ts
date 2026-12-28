@@ -5,7 +5,7 @@
  * sees or answers another's drafts.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { agentActor, GrowthReason, partyActor, type GrowthDraftInput } from '@handy-os/contracts';
+import { agentActor, partyActor, type GrowthDraftInput, type GrowthReason } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -317,7 +317,8 @@ describe('the growth drafts', () => {
     const saved = await withBusiness(t.db, business, (scope) =>
       saveGrowthDraft(scope, {
         draft: offer('Upper case ids'),
-        reason: GrowthReason.parse({
+        // The raw spelling goes straight in: normalising it is the service's job.
+        reason: {
           figures: [
             {
               source: 'paid_jobs_by_page',
@@ -326,7 +327,7 @@ describe('the growth drafts', () => {
               jobIds: [business.jobId.toUpperCase()],
             },
           ],
-        }),
+        },
         by: agentActor('handy'),
         now: NOW,
         idempotencyKey: 'upper',
@@ -435,14 +436,23 @@ describe('the growth drafts', () => {
         idempotencyKey: 'test:skills-shelving',
       });
     });
-    const shelving = page();
-    (shelving.fields as { trade: string }).trade = 'shelving';
+    const base = page();
+    const shelving = {
+      ...base,
+      fields: {
+        ...base.fields,
+        trade: 'shelving',
+        title: 'Shelves put up in Beeston',
+        intro: 'We put up shelves in Beeston homes, with the right fixings for the wall.',
+      },
+    } as GrowthDraftInput;
     await expect(save(seeded.first, shelving, 'cov1')).rejects.toMatchObject({
       problems: [{ check: 'trade_not_covered' }],
     });
     await save(seeded.second, shelving, 'cov2');
     await expect(save(seeded.second, page(), 'cov3')).rejects.toMatchObject({
-      problems: [{ check: 'trade_not_covered' }],
+      refusal: 'content',
+      problems: expect.arrayContaining([expect.objectContaining({ check: 'trade_not_covered' })]),
     });
     await save(seeded.first, page(), 'cov4');
   });
