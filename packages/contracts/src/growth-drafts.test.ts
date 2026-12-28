@@ -48,7 +48,6 @@ const offer = (patch: Record<string, unknown> = {}): GrowthDraftInput => ({
     whatsappWords: 'Hi Handy, I would like the spring offer',
     startDay: '2027-03-01',
     endDay: '2027-03-21',
-    snow: false,
     ...patch,
   },
 });
@@ -74,6 +73,17 @@ describe('the growth content checks', () => {
     ['a spelled-out period', { intro: 'Done within twenty four hours.' }, 'typed_figure'],
     ['complete bathroom refits', { intro: 'Complete bathroom refits in Beeston.' }, 'multi_trade'],
     ['a kitchen refit', { intro: 'We refit your kitchen.' }, 'multi_trade'],
+    [
+      'a spelled-out guarantee of fourteen years',
+      { intro: 'A fourteen-year guarantee on shelves.' },
+      'typed_figure',
+    ],
+    ['LPG work', { intro: 'LPG hob installation in Beeston.' }, 'gas_work'],
+    [
+      'two trades in one sentence',
+      { intro: 'We can plumb and wire your new bathroom as one job.' },
+      'multi_trade',
+    ],
     ['gas work', { intro: 'We also service your gas boiler.' }, 'gas_work'],
     ['a multi-trade project', { intro: 'A full renovation, project managed across trades.' }, 'multi_trade'],
     ['a token the code does not fill', { intro: 'Shelves from {price} in Beeston.' }, 'unknown_token'],
@@ -105,6 +115,25 @@ describe('the growth content checks', () => {
     expect(checks(page({ intro: 'We fix a dripping kitchen tap and a loose bathroom shelf.' }))).toEqual([]);
   });
 
+  it('refuse an offer whose words promise a place or a trade the business does not cover', () => {
+    expect(checks(offer({ pageWords: 'Available in Leeds only, with {minimum} off.' }))).toContain(
+      'place_not_covered',
+    );
+    const none: GrowthCoverage = { ...coverage, coversTrade: () => false };
+    expect(
+      checkGrowthDraft(offer({ pageWords: 'Free shelving with a job over {minimum}.' }), none).map(
+        (p) => p.check,
+      ),
+    ).toContain('trade_not_covered');
+    expect(checks(offer({ pageWords: 'Free shelving in Nottingham with a job over {minimum}.' }))).toEqual(
+      [],
+    );
+  });
+
+  it('keep a single-trade page with a token guarantee valid', () => {
+    expect(checks(page({ intro: 'We put up shelves, backed by {guarantee}.' }))).toEqual([]);
+  });
+
   it('refuse an offer with a day that does not exist', () => {
     expect(checks(offer({ startDay: '2027-02-30', endDay: '2027-03-01' }))).toEqual(['shape']);
   });
@@ -119,6 +148,14 @@ describe('the growth content checks', () => {
     const figure = { source: 'paid_jobs_by_page', label: 'Paid jobs', value: 1, jobIds: [job] };
     expect(GrowthFigure.safeParse(figure).success).toBe(true);
     expect(GrowthFigure.safeParse({ ...figure, value: 4 }).success).toBe(false);
+    const fiftyOne = Array.from(
+      { length: 51 },
+      (_, i) => `5b1c0f4e-7d1e-4a55-9a52-${String(i).padStart(12, '0')}`,
+    );
+    expect(GrowthFigure.safeParse({ ...figure, value: 51, jobIds: fiftyOne }).success).toBe(true);
+    expect(GrowthFigure.safeParse({ ...figure, value: 51, jobIds: fiftyOne.slice(0, 50) }).success).toBe(
+      false,
+    );
     expect(GrowthFigure.safeParse({ ...figure, jobIds: [] }).success).toBe(false);
     expect(GrowthFigure.safeParse({ ...figure, value: 2, jobIds: [job, job] }).success).toBe(false);
     expect(

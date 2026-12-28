@@ -9,7 +9,9 @@
  * length or an insured sum the business has not stated; the words never say the writer is a machine;
  * and a draft is for one trade and one place the business covers, never gas work.
  *
- * Pure: the service that saves, approves and lapses drafts is in @handy-os/desk (`growth-drafts.ts`).
+ * Pure: the service that saves, approves and lapses drafts is in @handy-os/orchestration (`growth-drafts.ts`);
+ * the founder's verdicts are read back per draft with `readGrowthDecisions` (@handy-os/desk), which feeds
+ * nothing to the autonomy ladder.
  */
 import { z } from 'zod';
 import type { ApiRoute } from './api';
@@ -69,7 +71,6 @@ export const OfferDraftFields = z.strictObject({
   whatsappWords: words(200, 8),
   startDay: day,
   endDay: day,
-  snow: z.boolean(),
 });
 export type OfferDraftFields = z.infer<typeof OfferDraftFields>;
 
@@ -95,22 +96,19 @@ export type GrowthFigureSource = (typeof GROWTH_FIGURE_SOURCES)[number];
 /** The sources whose figure counts searches or diary room, not jobs. */
 export const GROWTH_UNJOBBED_SOURCES: readonly GrowthFigureSource[] = ['search_console', 'diary_room'];
 
-/** How many job ids one figure lists; the figure's value counts them all. */
-export const GROWTH_FIGURE_JOBS_LISTED = 50;
-
 /** One figure that chose the draft, with the jobs behind it. Words here are for the founder alone. */
 export const GrowthFigure = z
   .strictObject({
     source: z.enum(GROWTH_FIGURE_SOURCES),
     label: words(80),
     value: z.number().int().min(0),
-    jobIds: z.array(id).max(GROWTH_FIGURE_JOBS_LISTED),
+    jobIds: z.array(id),
   })
   .superRefine((figure, ctx) => {
     const counted = GROWTH_UNJOBBED_SOURCES.includes(figure.source);
-    // A figure counting jobs lists every job it counts, up to the cap; one that counts searches or
-    // diary room has none behind it, and says so on the panel.
-    const expected = counted ? 0 : Math.min(figure.value, GROWTH_FIGURE_JOBS_LISTED);
+    // A figure counting jobs lists every job it counts, so each number opens all of its jobs and an
+    // erasure finds the draft; one that counts searches or diary room has none, and says so on the panel.
+    const expected = counted ? 0 : figure.value;
     if (new Set(figure.jobIds).size !== figure.jobIds.length || figure.jobIds.length !== expected)
       ctx.addIssue({
         code: 'custom',
@@ -163,7 +161,7 @@ const TOKEN = /\{([A-Za-z]+)\}/g;
 const ALLOWED_TOKENS: readonly string[] = [...GROWTH_FIGURE_TOKENS, ...GROWTH_NAME_TOKENS];
 
 const NUMBER_WORD =
-  '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|hundred|thousand|dozen|half|double|triple)';
+  '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|double|triple)';
 /** A figure or rate typed out: a digit or money sign, a number word with its unit, or a stated rate. */
 const TYPED_FIGURE = new RegExp(
   `[£$€%\\d]|\\b${NUMBER_WORD}[- ]?(?:years?|months?|weeks?|days?|hours?|minutes?|pounds?)\\b|` +
@@ -171,9 +169,24 @@ const TYPED_FIGURE = new RegExp(
   'i',
 );
 const AI_WORD = /\b(?:ai|a\.i\.|artificial\s+intelligence|chat\s*bots?|bots?|models?|algorithms?)\b|gpt/i;
-const GAS_WORK = /\b(?:gas|boilers?|gas\s+safe|combi)\b/i;
+const GAS_WORK = /\b(?:gas|lpg|propane|boilers?|gas\s+safe|combi|flues?)\b/i;
 const MULTI_TRADE =
   /\bmulti[- ]?trade\b|\bmultiple\s+trades\b|\b(?:full|complete|whole)\s+(?:renovation|refurbishment|rewire|bathroom|kitchen|house)\b|\b(?:bathroom|kitchen)\s+(?:refits?|installations?|fittings?|renovations?|makeovers?)\b|\brefits?\b|\bextensions?\b|\bconversions?\b|\bproject\s+manage(?:ment|d)?\b/i;
+
+/** One stem per trade a sentence can name; two of them in a sentence sell a job across trades. */
+const TRADE_STEMS = [
+  /\bplumb/i,
+  /\b(?:wir(?:e|es|ed|ing)|rewir|electric)/i,
+  /\b(?:carpent|joiner|joinery)/i,
+  /\bplaster/i,
+  /\b(?:tile|tiles|tiler|tiling)\b/i,
+  /\broof/i,
+  /\b(?:paint|decorat)/i,
+  /\b(?:bricklay|brickwork)/i,
+  /\bglaz/i,
+];
+const namesSeveralTrades = (text: string) =>
+  text.split(/[.!?\n]+/).some((sentence) => TRADE_STEMS.filter((stem) => stem.test(sentence)).length >= 2);
 
 function problemsInWords(field: string, text: string): GrowthProblem[] {
   const found: GrowthProblem[] = [];
@@ -193,12 +206,46 @@ function problemsInWords(field: string, text: string): GrowthProblem[] {
     found.push({ check: 'ai_word', message: `${field} names AI or a machine as the writer` });
   if (GAS_WORK.test(bare))
     found.push({ check: 'gas_work', message: `${field} is about gas work, which Handy does not take on` });
-  if (MULTI_TRADE.test(bare))
+  if (MULTI_TRADE.test(bare) || namesSeveralTrades(bare))
     found.push({ check: 'multi_trade', message: `${field} sells a project across several trades` });
   return found;
 }
 
 const norm = (value: string) => value.trim().toLowerCase();
+
+/** Towns and cities an offer's words might name; one outside the business's areas is refused. */
+export const GROWTH_KNOWN_PLACES: readonly string[] = [
+  'Birmingham',
+  'Bradford',
+  'Brighton',
+  'Bristol',
+  'Cambridge',
+  'Cardiff',
+  'Coventry',
+  'Edinburgh',
+  'Glasgow',
+  'Hull',
+  'Leeds',
+  'Leicester',
+  'Liverpool',
+  'London',
+  'Manchester',
+  'Newcastle',
+  'Norwich',
+  'Oxford',
+  'Plymouth',
+  'Portsmouth',
+  'Sheffield',
+  'Southampton',
+  'Stoke',
+  'Sunderland',
+  'Wolverhampton',
+  'York',
+];
+const placeIn = (text: string, place: string) => new RegExp(`\\b${place}\\b`).test(text);
+/** A trade named in words, as its own name or its plural ("shelving", "tile"). */
+const tradeIn = (text: string, trade: string) =>
+  new RegExp(`\\b${trade.replace(/_/g, '[ _-]')}s?\\b`, 'i').test(text);
 
 /** Every word the draft would show a customer, with the field it is in. */
 export function growthDraftWords(draft: GrowthDraftInput): { field: string; text: string }[] {
@@ -243,6 +290,22 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
   if (draft.kind === 'offer') {
     const { startDay, endDay } = draft.fields;
     if (endDay < startDay) problems.push({ check: 'dates', message: 'the offer ends before it starts' });
+    // An offer is business-wide, but its words may not promise a place or a trade outside coverage.
+    for (const { field, text } of growthDraftWords(draft)) {
+      const covered = new Set(coverage.areas.flatMap((a) => [a.name, ...a.places].map(norm)));
+      const place = GROWTH_KNOWN_PLACES.find((name) => !covered.has(norm(name)) && placeIn(text, name));
+      if (place)
+        problems.push({
+          check: 'place_not_covered',
+          message: `${field} names ${place}, which the business does not cover`,
+        });
+      const trade = GROWTH_TRADES.find((name) => tradeIn(text, name) && !coverage.coversTrade(name));
+      if (trade)
+        problems.push({
+          check: 'trade_not_covered',
+          message: `${field} offers ${trade.replace(/_/g, ' ')}, which the business does not cover`,
+        });
+    }
     return problems;
   }
   const f = draft.fields;

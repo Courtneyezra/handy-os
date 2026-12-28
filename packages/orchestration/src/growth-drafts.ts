@@ -65,11 +65,25 @@ const lockGrowth = (scope: BusinessScope) =>
 
 const LAPSER = systemActor('clock');
 
-async function lapseOne(scope: BusinessScope, id: string, now: Date): Promise<void> {
-  await scope.tx
+/**
+ * The one lapse transition: it writes only while the draft is still waiting and due, and records the
+ * event only when it did. A save, a verdict, the sweep and the queue's clock can overlap on one draft;
+ * the loser finds nothing to update and does nothing, so no overlap fails an unrelated request.
+ */
+async function lapseOne(scope: BusinessScope, id: string, now: Date): Promise<boolean> {
+  const moved = await scope.tx
     .update(growthDrafts)
     .set({ state: 'lapsed', decidedAt: now, decidedBy: LAPSER })
-    .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)));
+    .where(
+      and(
+        eq(growthDrafts.businessId, scope.businessId),
+        eq(growthDrafts.id, id),
+        eq(growthDrafts.state, 'waiting'),
+        lte(growthDrafts.lapsesAt, now),
+      ),
+    )
+    .returning({ id: growthDrafts.id });
+  if (!moved.length) return false;
   await appendEvent(scope, {
     type: 'growth_draft.lapsed',
     actor: LAPSER,
@@ -78,6 +92,7 @@ async function lapseOne(scope: BusinessScope, id: string, now: Date): Promise<vo
     idempotencyKey: `growth_draft.lapsed:${id}`,
     occurredAt: now,
   });
+  return true;
 }
 
 /** Close every waiting draft whose fourteen days are up. Returns how many lapsed. */
@@ -92,8 +107,9 @@ export async function lapseGrowthDrafts(scope: BusinessScope, now: Date): Promis
         lte(growthDrafts.lapsesAt, now),
       ),
     );
-  for (const { id } of due) await lapseOne(scope, id, now);
-  return due.length;
+  let lapsed = 0;
+  for (const { id } of due) if (await lapseOne(scope, id, now)) lapsed += 1;
+  return lapsed;
 }
 
 /**
@@ -105,14 +121,7 @@ export async function lapseGrowthDraft(
   id: string,
   now: Date,
 ): Promise<'lapsed' | 'unchanged'> {
-  const [row] = await scope.tx
-    .select({ state: growthDrafts.state, lapsesAt: growthDrafts.lapsesAt })
-    .from(growthDrafts)
-    .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)))
-    .for('update');
-  if (!row || row.state !== 'waiting' || row.lapsesAt > now) return 'unchanged';
-  await lapseOne(scope, id, now);
-  return 'lapsed';
+  return (await lapseOne(scope, id, now)) ? 'lapsed' : 'unchanged';
 }
 
 export interface NewGrowthDraft {

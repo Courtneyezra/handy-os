@@ -46,7 +46,6 @@ const offer = (name: string, start: string, patch: Record<string, unknown> = {})
       whatsappWords: 'Hi Handy, I would like the offer',
       startDay: start,
       endDay: start,
-      snow: false,
       ...patch,
     },
   }) as never;
@@ -187,6 +186,15 @@ describe('the founder’s growth drafts', () => {
       [seeded.first.businessId, draftIds],
     );
     expect(states.map((s) => s.state).sort()).toEqual(['approved', 'changed', 'rejected']);
+    const reasons = await t.admin<{ growth_draft_id: string; rationale: string }>(
+      'select growth_draft_id, rationale from decision_rationales where business_id = $1 and growth_draft_id = any($2)',
+      [seeded.first.businessId, draftIds],
+    );
+    expect(Object.fromEntries(reasons.map((r) => [r.growth_draft_id, r.rationale]))).toEqual({
+      [draftIds[0]!]: 'Approved as the agent drafted it.',
+      [draftIds[1]!]: 'Approved after the founder changed it.',
+      [draftIds[2]!]: 'Wrong month for us.',
+    });
     const founder = (await (await ask('founderView', 'owner')).json()) as {
       growthDraftsWaiting: number;
     };

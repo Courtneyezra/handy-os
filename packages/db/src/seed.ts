@@ -1981,7 +1981,6 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
         whatsappWords: 'Hi, I would like the spring tidy-up offer',
         startDay: '2026-10-12',
         endDay: '2026-10-25',
-        snow: false,
       },
       reason: {
         figures: [

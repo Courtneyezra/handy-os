@@ -2,7 +2,8 @@
  * The founder's "Waiting for your yes" panel: the growth drafts waiting now, with the title of each
  * job behind a figure, and the three answers the founder gives: approve, change then approve, reject
  * with a reason. `growth.approve` is the founder's alone. The record, its content checks and the
- * verdict on the decision record are in @handy-os/desk (`growth-drafts.ts`); an approved draft
+ * verdict on the decision record are in @handy-os/orchestration (`growth-drafts.ts`), and the verdicts are read
+ * back per draft with `readGrowthDecisions` (@handy-os/desk), outside the autonomy ladder; an approved draft
  * publishes nothing yet.
  */
 import {

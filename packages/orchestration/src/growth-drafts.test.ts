@@ -52,7 +52,6 @@ const offer = (name: string, patch: Record<string, unknown> = {}): GrowthDraftIn
     whatsappWords: 'Hi Handy, I would like the offer',
     startDay: '2027-03-01',
     endDay: '2027-03-21',
-    snow: false,
     ...patch,
   },
 });
@@ -287,6 +286,63 @@ describe('the growth drafts', () => {
       [business.businessId, draft.id],
     );
     expect(rows).toEqual([{ state: 'lapsed', n: 1 }]);
+  });
+
+  it('lets a lapse the clock already made pass under a later save and a later verdict without failing either', async () => {
+    const business = seeded.first;
+    await clear(business);
+    const old = await save(business, offer('Old one'), 'race1');
+    const due = new Date(NOW.getTime() + 14 * DAY);
+    expect(await withBusiness(t.db, business, (s) => lapseGrowthDraft(s, old.id, due))).toBe('lapsed');
+    // The sweep inside a save finds nothing left to lapse, so the save is not rolled back by a duplicate event.
+    const fresh = await save(business, offer('New one'), 'race2', due);
+    expect(fresh.id).toBeTruthy();
+    expect(await withBusiness(t.db, business, (s) => lapseGrowthDrafts(s, due))).toBe(0);
+    await expect(
+      withBusiness(t.db, business, (s) =>
+        approveGrowthDraft(s, old.id, partyActor(business.parties.owner), due),
+      ),
+    ).rejects.toMatchObject({ refusal: 'not_waiting' });
+    const [row] = await t.admin<{ n: number }>(
+      "select count(*)::int as n from events where business_id = $1 and type = 'growth_draft.lapsed' and subject_id = $2",
+      [business.businessId, old.id],
+    );
+    expect(row!.n).toBe(1);
+  });
+
+  it('refuses a figure that counts more jobs than it lists, and an offer promising a place the business does not cover', async () => {
+    const business = seeded.first;
+    await clear(business);
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        saveGrowthDraft(scope, {
+          draft: offer('Short list'),
+          reason: {
+            figures: [
+              { source: 'paid_jobs_by_page', label: 'Paid jobs', value: 2, jobIds: [business.jobId] },
+            ],
+          },
+          by: agentActor('handy'),
+          now: NOW,
+          idempotencyKey: 'short',
+        }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      save(business, offer('Leeds only', { pageWords: 'Only in Leeds, over {minimum}.' }), 'leeds'),
+    ).rejects.toMatchObject({ refusal: 'content' });
+    const saved = await save(business, offer('Everywhere'), 'everywhere');
+    await expect(
+      withBusiness(t.db, business, (s) =>
+        changeGrowthDraft(
+          s,
+          saved.id,
+          offer('Everywhere', { pageWords: 'Available in Leeds only, over {minimum}.' }),
+          partyActor(business.parties.owner),
+          NOW,
+        ),
+      ),
+    ).rejects.toMatchObject({ refusal: 'content' });
   });
 
   it('does not lapse a draft the founder already answered', async () => {

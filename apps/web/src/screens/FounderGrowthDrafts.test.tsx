@@ -6,7 +6,7 @@
  */
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { API_ROUTES, type GrowthDraftsView } from '@handy-os/contracts';
 import { emptyFounderView, job, meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
@@ -30,7 +30,6 @@ const waiting: GrowthDraftsView = {
         whatsappWords: 'Hi Handy, I would like the offer',
         startDay: '2027-03-01',
         endDay: '2027-03-21',
-        snow: false,
       },
       reason: {
         figures: [
@@ -178,22 +177,35 @@ describe('one verdict at a time', () => {
 });
 
 describe('the jobs behind a number and the count', () => {
-  it('links each job to its page and reads the list and the count again after a verdict', async () => {
-    const { calls } = setup();
+  it('opens the job behind a number on its own page', async () => {
+    const { path } = setup();
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     await userEvent.click(await within(panel).findByText(/Paid jobs from the autumn offer/));
-    expect(within(panel).getByRole('link', { name: 'Hang a door' })).toHaveAttribute(
-      'href',
-      jobHref(job(1).jobId),
-    );
-    const reads = (path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
-    const before = [reads(API_ROUTES.growthDrafts.path), reads(API_ROUTES.founderView.path)];
-    await userEvent.click(within(panel).getByRole('button', { name: 'Approve' }));
-    await screen.findByRole('region', { name: 'Waiting for your yes' });
-    await vi.waitFor(() => {
-      expect(reads(API_ROUTES.growthDrafts.path)).toBeGreaterThan(before[0]!);
-      expect(reads(API_ROUTES.founderView.path)).toBeGreaterThan(before[1]!);
+    await userEvent.click(within(panel).getByRole('link', { name: 'Hang a door' }));
+    expect(path()).toBe(jobHref(job(1).jobId));
+  });
+
+  it('shows the lower count and an empty list once the founder approves', async () => {
+    let answered = false;
+    const answers = { ...answer('me', meAs('owner', 'Test Owner')) };
+    // The API's list and count change once the verdict is in, as they do on the server.
+    const live = (path: string, body: () => unknown) =>
+      Object.defineProperty(answers, path, { enumerable: true, get: body });
+    live(API_ROUTES.growthDrafts.path, () => (answered ? { ...waiting, waiting: [], jobs: [] } : waiting));
+    live(API_ROUTES.founderView.path, () => ({
+      ...emptyFounderView(),
+      growthDraftsWaiting: answered ? 0 : 1,
+    }));
+    live(`POST ${API_ROUTES.growthDraftApprove.path.replace(':id', DRAFT_ID)}`, () => {
+      answered = true;
+      return { id: DRAFT_ID, state: 'approved' };
     });
+    renderApp({ answers });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByLabelText('Drafts waiting')).toHaveTextContent('1 of 3 places in use');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByText('No page or offer is waiting for you.')).toBeInTheDocument();
+    expect(within(panel).getByLabelText('Drafts waiting')).toHaveTextContent('0 of 3 places in use');
   });
 
   it('says plainly when a figure has no jobs behind it', async () => {
