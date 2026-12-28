@@ -29,7 +29,10 @@ describe('markdown links and citations resolve', () => {
         path.join(dir, 'docs', 'guide.md'),
         '# Guide\n\n## Real heading\n\nSee [the gone file](missing.md), [a missing heading](#no-such-heading), [the real one](#real-heading) and [the moved rule](../README.md#gone).\n',
       );
-      fs.writeFileSync(path.join(dir, 'README.md'), '# Front door\n\nSee [the guide](docs/guide.md#real-heading).\n');
+      fs.writeFileSync(
+        path.join(dir, 'README.md'),
+        '# Front door\n\nSee [the guide](docs/guide.md#real-heading).\n',
+      );
       fs.writeFileSync(path.join(dir, 'src.ts'), '// The rule is in docs/guide.md#gone.\n');
     });
 
