@@ -11,7 +11,7 @@ import { absoluteObjectUrl } from '../object-url';
 const { documents, emailLog, jobs, parties, roleAssignments } = schema;
 
 /** Roles that make a sender someone else than a customer: staff and handymen. */
-const NOT_CUSTOMER_ROLES = ['owner', 'admin', 'operator', 'contractor'] as const;
+export const NOT_CUSTOMER_ROLES = ['owner', 'admin', 'operator', 'contractor'] as const;
 
 /** The list is the newest this many; the unread count still covers every unread email. */
 const LIST_LIMIT = 200;

@@ -561,7 +561,7 @@ export const DESK_HOME_ROUTES = {
     response: z.object({
       kind: z.enum(['answer', 'refused']),
       text: z.string(),
-      /** What the answer names, each a customer Ben can open. */
+      /** The customers a find names, shown by name; the screen does not open them. */
       rows: z.array(z.object({ label: z.string(), partyId: z.uuid() })),
     }),
   },

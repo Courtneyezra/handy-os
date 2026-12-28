@@ -416,9 +416,9 @@ describe('the nudge', () => {
 });
 
 /**
- * Intent: HAO-1118's Ask the desk bar (HAO-47's choice, bounded by the captain to answers and a short
- * list of actions): it answers what is waiting from the real queue, tidies through the watch skill, and
- * refuses what is never done from here without writing anything.
+ * Intent: HAO-1118's Ask the desk bar (captain, 28 Dec 2026: answers only): it answers what is waiting
+ * from the real queue, finds customers and says what the watch did, and refuses every request to act
+ * without writing anything.
  */
 type AskReply = { kind: 'answer' | 'refused'; text: string; rows: { label: string; partyId: string }[] };
 
@@ -445,19 +445,19 @@ describe('Ask the desk', () => {
       )
     )[0]!.name;
 
-  it('counts the customers with desk cards open, from the queue Today reads', async () => {
+  it('counts the stacks of desk cards open in the queue Today reads, notes left out', async () => {
     const queue = ExceptionsView.parse(
       await (await request('GET', API_ROUTES.deskExceptions.path, 'ben')).json(),
     );
-    const customers = new Set(
+    const stacks = new Set(
       queue.items
         .filter((item) => item.assignee === 'desk' && !isNoteItem(item))
         .map((item) => item.customerPartyId ?? item.job?.jobId ?? item.conversationId ?? item.id),
     ).size;
     const answer = await ask('What is waiting on me?');
-    expect(customers).toBeGreaterThan(0);
+    expect(stacks).toBeGreaterThan(0);
     expect(answer).toMatchObject({ kind: 'answer' });
-    expect(answer.text).toMatch(new RegExp(`^${customers} customers? (has|have) desk cards open`));
+    expect(answer.text).toMatch(new RegExp(`^${stacks} stacks? of desk cards (is|are) open`));
   });
 
   it('finds a customer by name, and says so when none matches', async () => {
@@ -469,17 +469,42 @@ describe('Ask the desk', () => {
     expect(await ask('find Zebediah Nobody')).toMatchObject({ kind: 'answer', rows: [] });
   });
 
-  it('offers no staff record as a customer', async () => {
-    const [staff] = await t.admin<{ name: string }>(
-      `select display_name as name from parties where business_id = $1 and id = $2`,
-      [seeded.first.businessId, seeded.first.parties.operator],
-    );
-    expect((await ask(`find ${staff!.name}`)).rows).toEqual([]);
+  it('offers neither a staff record nor a handyman as a customer, though each has a chat', async () => {
+    for (const partyId of [seeded.first.parties.operator, seeded.first.parties.contractor])
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const conversationId = randomUUID();
+        await scope.tx
+          .insert(schema.conversations)
+          .values({ id: conversationId, businessId: scope.businessId, partyId });
+        await appendEvent(scope, {
+          type: 'conversation.opened',
+          actor: by,
+          subjectId: conversationId,
+          payload: { partyId },
+          idempotencyKey: `ask-staff-chat:${conversationId}`,
+          occurredAt: NOW,
+        });
+      });
+    for (const partyId of [seeded.first.parties.operator, seeded.first.parties.contractor]) {
+      const [row] = await t.admin<{ name: string }>(
+        `select display_name as name from parties where business_id = $1 and id = $2`,
+        [seeded.first.businessId, partyId],
+      );
+      expect((await ask(`find ${row!.name}`)).rows, row!.name).toEqual([]);
+    }
   });
 
   it('answers a question that holds an action word, and does not act on it', async () => {
     expect((await ask('what is waiting on a refund?')).kind).toBe('answer');
     expect((await ask(`who can take over ${await customerName()}?`)).kind).toBe('answer');
+  });
+
+  it('points a request to the chat or to its card, with or without a question mark', async () => {
+    const name = await customerName();
+    for (const line of [`Could you hand ${name} back?`, `hand ${name} back.`, `take over ${name}?`])
+      expect((await ask(line)).text, line).toMatch(/customer’s chat or record/);
+    for (const line of ['give her a discount', 'Would you refund her?', 'refund her!'])
+      expect((await ask(line)).text, line).toMatch(/its own card/);
   });
 
   it('refuses every line that asks it to act, writes nothing and queues nothing', async () => {
@@ -938,7 +963,7 @@ describe('the signed Ask the desk journey', () => {
           seen.received = [last.text];
           seen.askAnswered = last.kind;
           seen.askWrites = (await eventCount()) - before;
-          seen.askCountsPile = last.text.startsWith(`${pile} customer`);
+          seen.askCountsPile = last.text.startsWith(`${pile} stack`);
           seen.noWatchEvents =
             (
               await t.admin<{ n: number }>(

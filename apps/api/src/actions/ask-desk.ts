@@ -4,18 +4,20 @@
  * and points to the screen where Ben does that himself. Matched in this order:
  *
  *   an instruction (take over, hand back, note, price, refund, message, book, pay, close a card)  refused
- *   what is waiting                     the customers with desk cards open, from the queue Today reads
+ *   what is waiting                     the stacks of desk cards open, counted as Today's pile is
  *   find <name>                         customers whose name matches
  *   tidy up / what the watch did        what the watch did in the last day (a read; it runs no pass)
  *   anything else                       what can be asked
  *
- * A question is answered, never refused for a word it contains.
+ * A line is a request when it opens with a verb, with or without a closing question mark; a question
+ * opens with what, who, which, where, how or when and is answered, never refused for a word it contains.
  */
 import { pileSize, type ExceptionsView } from '@handy-os/contracts';
 import { schema, withBusiness, type Database } from '@handy-os/db';
 import type { Principal } from '@handy-os/identity';
-import { and, eq, gte, ilike, sql } from 'drizzle-orm';
+import { and, eq, gte, ilike, inArray, isNull, notExists, sql } from 'drizzle-orm';
 import { exceptionsQueue } from '../views/desk';
+import { NOT_CUSTOMER_ROLES } from '../views/email-log';
 import type { ExceptionSource } from '../views/desk';
 
 export type DeskAnswer = {
@@ -24,10 +26,9 @@ export type DeskAnswer = {
   rows: { label: string; partyId: string }[];
 };
 
-const QUESTION = /\?\s*$|^(what|which|who|where|how|when|find|show|list)\b/i;
 const DOES_SOMETHING =
-  /^(?:please |can you |could you )?(take|hand|give|release|note|price|re-?price|quote|discount|refund|pay|charge|invoice|send|reply|message|nudge|text|ring|call|book|move|cancel|assign|approve|decline|close|mark|erase|delete|change|set|vet)\b/i;
-const HANDS_ON_A_CHAT = /^(?:please |can you |could you )?(take|hand|give|release|note)\b/i;
+  /^(?:please |can you |could you |would you )?(take|hand|give|release|note|price|re-?price|quote|discount|refund|pay|charge|invoice|send|reply|message|nudge|text|ring|call|book|move|cancel|assign|approve|decline|close|mark|erase|delete|change|set|vet)\b/i;
+const HANDS_ON_A_CHAT = /^(?:please |can you |could you |would you )?(take|hand|release|note)\b/i;
 const WAITING = /\b(waiting|waits|need(?:s)? me|my pile|the pile)\b/i;
 const WATCH = /\b(tidy|watch)\b/i;
 const FIND = /^find (.+?)\??$/i;
@@ -43,7 +44,7 @@ export async function askTheDesk(
   exceptionSources: readonly ExceptionSource[] = [],
 ): Promise<DeskAnswer> {
   const line = text.trim();
-  if (!QUESTION.test(line) && DOES_SOMETHING.test(line))
+  if (DOES_SOMETHING.test(line))
     return {
       kind: 'refused',
       rows: [],
@@ -68,19 +69,19 @@ export async function askTheDesk(
     const view: ExceptionsView = await withBusiness(db, principal, (scope) =>
       exceptionsQueue(scope, now, exceptionSources),
     );
-    // The open cards assigned to the desk, grouped by customer: not Today's put-aside count.
+    // Stacks, not customers: a stack can belong to a handyman's chat or a job with no customer named.
     const n = pileSize(view.items.filter((item) => item.assignee === 'desk'));
-    if (!n) return { kind: 'answer', rows: [], text: 'No customer has a desk card open.' };
+    if (!n) return { kind: 'answer', rows: [], text: 'No desk card is open.' };
     return {
       kind: 'answer',
       rows: [],
-      text: `${plural(n, 'customer has', 'customers have')} desk cards open.`,
+      text: `${plural(n, 'stack of desk cards is', 'stacks of desk cards are')} open.`,
     };
   }
   return { kind: 'answer', rows: [], text: 'Ask what is waiting, find a customer, or what the watch did.' };
 }
 
-/** Customers by name: a person with a chat is a customer, so staff records are not offered. */
+/** Customers by name: a person with a chat who holds no staff or handyman role. */
 async function customersNamed(db: Database, principal: Principal, name: string) {
   return withBusiness(db, principal, (scope) =>
     scope.tx
@@ -97,6 +98,19 @@ async function customersNamed(db: Database, principal: Principal, name: string) 
         and(
           eq(schema.parties.businessId, scope.businessId),
           ilike(schema.parties.displayName, `%${name.replace(/[%_\\]/g, '\\$&')}%`),
+          notExists(
+            scope.tx
+              .select({ one: sql`1` })
+              .from(schema.roleAssignments)
+              .where(
+                and(
+                  eq(schema.roleAssignments.businessId, schema.parties.businessId),
+                  eq(schema.roleAssignments.partyId, schema.parties.id),
+                  isNull(schema.roleAssignments.revokedAt),
+                  inArray(schema.roleAssignments.role, [...NOT_CUSTOMER_ROLES]),
+                ),
+              ),
+          ),
         ),
       )
       .limit(MAX_CANDIDATES),

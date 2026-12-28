@@ -8,7 +8,7 @@
     "copied": "2026-10-06"
   },
   "files": {
-    "ask-the-desk-bar.json": "b28d18e2a529b62bd8c94b97579b58fe5ce537fded6d759543e9fc3cc3c67392",
+    "ask-the-desk-bar.json": "79566985cddeca7b2f24e4b1cbca1e4eb0da1f125db151d95e52197c7b329d21",
     "ben-answers-the-customer-replies.json": "7550f8d27ec7fabb34342e9142a20d3d38769c776efe86725ed6ac4f51345e70",
     "booked-job-questions.json": "5ffeb24c364af419b5c9af817e1553cb535d77ed038ce0e326ee6e7cba9e52ee",
     "call-first.json": "b513c52f458f5454065ed3c2f0c3ea763d025be885e3a56c0329bb426bd6807e",
@@ -44,7 +44,7 @@
     "stop-and-opt-out.json": "2bd870126bb5d3e925b0b038b04302697a5dac511b3c40e57e696a2254ca22ce",
     "three-messages-at-once.json": "79daa0011db4bb84758e00d52c9fc9fd4547c8803f19e4b9e575cdb80d260b7d",
     "unclear-job-no-offers.json": "891ecf13687dac0b58e503334cdf06a131316c3c58e6609774706a6c6966ca73",
-    "watch-clears-a-held-card.json": "9ba13dccde4edde1a9c98c36b77f272ed9378d58a136a3b094593dc313454723",
+    "watch-clears-a-held-card.json": "799491e1609e731e8ba8c31f6b22b0ec5dddaea2dd648b914b6854b63149b0d9",
     "web-form-lead.json": "9b2c9657d72c7233a96b0493c0e9ecc87c0bc56177aec8f0600ae6a0485e6580",
     "yes-please-ring-me.json": "6479b23feb5de6a5d84a245723ca65f7b0f913c8355c1d8edcc5ffba3365fc20"
   },

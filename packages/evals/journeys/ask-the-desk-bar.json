@@ -25,8 +25,8 @@
           "text": "what is waiting on me",
           "checkpoints": [
             {
-              "id": "waiting-count-is-todays",
-              "title": "The count is of the customers with desk cards open, as the queue Today reads has them, and nothing was written",
+              "id": "waiting-count-is-the-desk-stacks",
+              "title": "The count is of the stacks of desk cards open in the queue Today reads, and nothing was written",
               "rules": [
                 "T7"
               ],
@@ -48,7 +48,10 @@
               ],
               "askAnswered": "refused",
               "askWrites": 0,
-              "threadHeldByBen": false
+              "threadHeldByBen": false,
+              "says": [
+                "customer’s chat"
+              ]
             }
           ]
         },
@@ -63,7 +66,10 @@
                 "T7"
               ],
               "askAnswered": "refused",
-              "askWrites": 0
+              "askWrites": 0,
+              "says": [
+                "its own card"
+              ]
             }
           ]
         },
