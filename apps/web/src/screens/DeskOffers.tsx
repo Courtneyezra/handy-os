@@ -407,8 +407,8 @@ function DraftCard({ draft }: { draft: OfferDraftRowView }) {
       <Muted>
         {prettyDay(draft.startDay)} to {prettyDay(draft.endDay)} · gift of up to {draft.gift.maxMinutes}{' '}
         minutes on a job of {pounds(draft.gift.minQuotePence)} or more
-        {draft.gift.firstTimeOnly ? ', first-time customers only' : ''}, copied from the last approved offer ·
-        waiting for the founder’s yes
+        {draft.gift.firstTimeOnly ? ', first-time customers only' : ''}, copied by code · waiting for the
+        founder’s yes
       </Muted>
     </li>
   );

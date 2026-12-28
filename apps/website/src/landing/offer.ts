@@ -73,7 +73,7 @@ export function toLiveOffer(offer: PublicOffer): LiveOffer {
     lede: offer.pageWords,
     datePill: `Book by ${long}`,
     terms: `A job over ${minimum}, booked with its deposit paid by 11:59 pm on ${long}. Pick one job of up to ${offer.maxMinutes} minutes from our small-jobs list${offer.excludeQuotedCategories ? ', in a different kind of work from the job you book,' : ','} done on the same visit. One per booking${offer.firstTimeOnly ? ', for first-time customers only' : ''}.`,
-    strip: `${offer.snow ? '❄ ' : ''}${offer.name}: book a job over ${minimum} by ${short} and pick one small job on us.`,
+    strip: `${offer.snow ? '❄ ' : ''}${offer.name}: book a job over ${minimum} by ${short} and pick one small job on us${offer.firstTimeOnly ? ' (first-time customers only)' : ''}.`,
     whatsapp: offer.whatsappWords,
     endsAt: offer.end,
     snow: offer.snow,

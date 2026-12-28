@@ -19,7 +19,11 @@ import {
   GROWTH_DRAFT_LAPSE_DAYS,
   GrowthDraftInput,
   GrowthReason,
+  DEFAULT_OFFERS,
+  OFFER_WORD_FIELDS,
   OfferDraftFields,
+  FOUNDER_SAVED_REASON,
+  type OfferWordField,
   OffersSetting,
   MAX_WAITING_GROWTH_DRAFTS,
   systemActor,
@@ -32,7 +36,6 @@ import {
   type OfferGift,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { can, loadPrincipal } from '@handy-os/identity';
 import { loadWelcomeGiftConfig, lockOffers } from '@handy-os/quoting';
 import { addDays, ukInstant, vettedHandymen } from '@handy-os/scheduling';
 import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
@@ -76,34 +79,27 @@ const LAPSER = systemActor('clock');
 
 /**
  * The gift terms an offer draft takes, copied by code and never written by the agent: the gift of
- * the offer the founder last approved, or the welcome gift's rules when none was. "Approved" is read
- * from the Offers history: the newest version written by a person who holds `growth.approve` that
- * added an offer or changed its gift. A later edit by Ben to that offer, or an offer only Ben added,
- * is not the founder's yes and is never copied.
+ * the offer the founder last approved, or the welcome gift's rules when none was. A founder's yes is a
+ * version of the Offers record whose reason carries `FOUNDER_SAVED_REASON`, written by someone who held
+ * `growth.approve` at that moment, that added an offer or changed its gift against the list before it
+ * (the default calendar for the first version). A later edit by Ben, a later role change, and End now
+ * are never a founder's yes.
  */
 export async function growthOfferGift(scope: BusinessScope): Promise<OfferGift> {
   const versions = await scope.tx
-    .select({ value: settingVersions.value, changedBy: settingVersions.changedBy })
+    .select({ value: settingVersions.value, reason: settingVersions.reason })
     .from(settingVersions)
     .where(and(eq(settingVersions.businessId, scope.businessId), eq(settingVersions.key, 'marketing.offers')))
     .orderBy(asc(settingVersions.version));
-  const founders = new Map<string, boolean>();
-  const isFounder = async (actor: string) => {
-    const partyId = /^party:(.+)$/.exec(actor)?.[1];
-    if (!partyId) return false;
-    if (!founders.has(partyId)) {
-      const principal = await loadPrincipal(scope, partyId);
-      founders.set(partyId, principal !== null && can(principal, 'growth.approve'));
-    }
-    return founders.get(partyId)!;
-  };
-  let before = new Map<string, string>();
+  const giftsOf = (offers: readonly { key: string; gift: OfferGift }[]) =>
+    new Map(offers.map((offer) => [offer.key, JSON.stringify(offer.gift)]));
+  let before = giftsOf(DEFAULT_OFFERS.offers);
   let approved: OfferGift | null = null;
   for (const version of versions) {
     const parsed = OffersSetting.safeParse(version.value);
     if (!parsed.success) continue;
-    const now = new Map(parsed.data.offers.map((offer) => [offer.key, JSON.stringify(offer.gift)]));
-    if (await isFounder(version.changedBy))
+    const now = giftsOf(parsed.data.offers);
+    if (version.reason?.endsWith(FOUNDER_SAVED_REASON))
       for (const offer of parsed.data.offers)
         if (before.get(offer.key) !== now.get(offer.key)) approved = offer.gift;
     before = now;
@@ -317,7 +313,9 @@ type Verdict = Extract<GrowthDraftState, 'approved' | 'changed' | 'rejected'>;
  * page's own save (the API passes it), so its refusals (overlap, a start in the past, too many offers)
  * hold: it throws, and the verdict is not recorded.
  */
-export type PublishOffer = (offer: OfferDraftFields & { gift: OfferGift }) => Promise<void>;
+export type PublishOffer = (
+  offer: OfferDraftFields & { gift: OfferGift; minimumIn: OfferWordField[] },
+) => Promise<void>;
 
 export interface GrowthApproval {
   publishOffer: PublishOffer;
@@ -376,6 +374,7 @@ async function decide(
       pageWords: fillOfferWords(fields.pageWords, gift),
       whatsappWords: fillOfferWords(fields.whatsappWords, gift),
       gift,
+      minimumIn: OFFER_WORD_FIELDS.filter((field) => fields[field].includes('{minimum}')),
     });
   }
   const decisionId = randomUUID();

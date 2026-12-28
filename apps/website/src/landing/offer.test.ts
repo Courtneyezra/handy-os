@@ -102,5 +102,7 @@ it('says the gift is for first-time customers only when the quote enforces that'
     gift: { ...CHRISTMAS_OFFER.gift, firstTimeOnly: true },
   }).offer!;
   expect(toLiveOffer(read).terms).toContain('One per booking, for first-time customers only.');
+  expect(toLiveOffer(read).strip).toContain('(first-time customers only).');
   expect(toLiveOffer({ ...read, firstTimeOnly: false }).terms).not.toContain('first-time');
+  expect(toLiveOffer({ ...read, firstTimeOnly: false }).strip).not.toContain('first-time');
 });

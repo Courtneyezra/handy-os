@@ -251,6 +251,21 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
     expect((await offersOf(seeded.first)).find((o) => o.key === february.key)!.pageWords).toBe(
       'Book a job over £120 and get one small job on us.',
     );
+    // Words a person wrote by hand keep their own pound amounts when the gift's minimum changes.
+    const byHand = (await offersOf(seeded.first)).find((o) => o.name === 'Ben’s spring offer')!;
+    expect(byHand.pageWords).toContain('£90');
+    const handRequest: OfferSaveRequest = {
+      key: byHand.key,
+      name: byHand.name,
+      pageWords: byHand.pageWords,
+      whatsappWords: byHand.whatsappWords,
+      startDay: '2027-03-01',
+      endDay: '2027-03-07',
+      snow: false,
+      gift: { ...byHand.gift, minQuotePence: 11_000 },
+    };
+    expect((await ask('deskOfferSave', 'owner', {}, handRequest)).status).toBe(200);
+    expect((await offersOf(seeded.first)).find((o) => o.key === byHand.key)!.pageWords).toContain('£90');
     const reworded = {
       ...request,
       pageWords: 'Over £120 gets a job on us.',
@@ -270,7 +285,7 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
           `bad-${bad}`,
           fields('Bad', '2027-06-01', '2027-06-02', { pageWords: `Book ${bad} and win.` }),
         ),
-      ).rejects.toThrow(/placeholder/);
+      ).rejects.toThrow(/placeholder|does not fill/);
     }
     const stored = await draftOffer(seeded.first, 'stored', fields('Stored', '2027-06-01', '2027-06-02'));
     // A draft saved before the placeholder check existed: written back through the one event path.

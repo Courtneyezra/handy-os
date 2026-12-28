@@ -53,8 +53,9 @@ function Preview({ draft }: { draft: GrowthDraftView }) {
         </p>
         {draft.gift ? (
           <p className="hs-mut">
-            Gift terms, copied from the last offer you approved (or the welcome gift): one job of up to{' '}
-            {draft.gift.maxMinutes} minutes on a booking of £{draft.gift.minQuotePence / 100} or more
+            Gift terms, copied by code from the last offer you approved, or from the welcome gift if you have
+            approved none: one job of up to {draft.gift.maxMinutes} minutes on a booking of £
+            {draft.gift.minQuotePence / 100} or more
             {draft.gift.firstTimeOnly ? ', for first-time customers only' : ''}. The agent does not set them.
           </p>
         ) : null}

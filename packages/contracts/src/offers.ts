@@ -28,6 +28,16 @@ export const OfferGift = z.strictObject({
 });
 export type OfferGift = z.infer<typeof OfferGift>;
 
+/** The offer's words a draft may fill {minimum} into. */
+export const OFFER_WORD_FIELDS = ['name', 'pageWords', 'whatsappWords'] as const;
+export type OfferWordField = (typeof OFFER_WORD_FIELDS)[number];
+
+/**
+ * Ends the reason of a Offers version written by someone who held `growth.approve` when they saved it:
+ * the record of a founder's own yes, since roles change and a version cannot be judged by them later.
+ */
+export const FOUNDER_SAVED_REASON = ' (saved by the founder)';
+
 export const Offer = z.strictObject({
   key: OfferKey,
   /** What Ben's thread label, the quote page and the desk call it. */
@@ -45,6 +55,11 @@ export const Offer = z.strictObject({
   /** Whether the website falls snow while it is live. */
   snow: z.boolean(),
   gift: OfferGift,
+  /**
+   * The words an approved draft wrote with {minimum}, which the code filled from the gift: only these
+   * follow the gift's minimum when it changes, and a person who rewrites one takes it off the list.
+   */
+  minimumIn: z.array(z.enum(OFFER_WORD_FIELDS)).optional(),
 });
 export type Offer = z.infer<typeof Offer>;
 

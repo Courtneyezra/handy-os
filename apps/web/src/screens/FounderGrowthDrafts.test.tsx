@@ -119,7 +119,7 @@ describe('Waiting for your yes', () => {
     });
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     expect(
-      await within(panel).findByText(/Gift terms, copied from the last offer you approved/),
+      await within(panel).findByText(/Gift terms, copied by code from the last offer you approved/),
     ).toHaveTextContent('up to 45 minutes on a booking of £100 or more');
     await userEvent.click(within(panel).getByRole('button', { name: 'Approve' }));
     expect(await within(panel).findByRole('alert')).toHaveTextContent(

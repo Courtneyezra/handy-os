@@ -214,19 +214,37 @@ const namesSeveralTrades = (text: string) =>
       ).size > 1,
   );
 
-function problemsInWords(field: string, text: string): GrowthProblem[] {
+/** The tokens the code fills for a kind of draft: a page's figures and names, an offer's {minimum} alone. */
+const PAGE_TOKENS: readonly string[] = ALLOWED_TOKENS;
+const OFFER_TOKENS: readonly string[] = ['minimum'];
+
+function problemsInWords(
+  field: string,
+  text: string,
+  tokens: readonly string[] = PAGE_TOKENS,
+): GrowthProblem[] {
   const found: GrowthProblem[] = [];
   const unknown = new Set<string>();
   const bare = text.replace(TOKEN, (_all, name: string) => {
-    if (!ALLOWED_TOKENS.includes(name)) unknown.add(name);
+    if (!tokens.includes(name)) unknown.add(name);
     return ' ';
   });
+  const only = tokens.map((name) => `{${name}}`).join(', ');
   for (const name of unknown)
-    found.push({ check: 'unknown_token', message: `${field} uses {${name}}, which the code does not fill` });
+    found.push({
+      check: 'unknown_token',
+      message: `${field} uses {${name}}, which the code does not fill${tokens === OFFER_TOKENS ? `: only ${only}` : ''}`,
+    });
+  // Any brace left over is a placeholder written wrongly, which would reach customers as typed.
+  if (/[{}]/.test(bare))
+    found.push({
+      check: 'unknown_token',
+      message: `${field} has a placeholder the code does not fill; the only ones are ${only}`,
+    });
   if (TYPED_FIGURE.test(bare))
     found.push({
       check: 'typed_figure',
-      message: `${field} types a figure or a rate; a figure enters only as {insuredAmount}, {guarantee} or {minimum}`,
+      message: `${field} types a figure or a rate; a figure enters only as ${only}`,
     });
   if (AI_WORD.test(bare))
     found.push({ check: 'ai_word', message: `${field} names AI or a machine as the writer` });
@@ -390,17 +408,12 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
       message: `${issue.path.join('.') || 'draft'}: ${issue.message}`,
     }));
   const draft = parsed.data;
-  const problems = growthDraftWords(draft).flatMap(({ field, text }) => problemsInWords(field, text));
+  const problems = growthDraftWords(draft).flatMap(({ field, text }) =>
+    problemsInWords(field, text, draft.kind === 'offer' ? OFFER_TOKENS : PAGE_TOKENS),
+  );
   if (draft.kind === 'offer') {
     const { startDay, endDay } = draft.fields;
     if (endDay < startDay) problems.push({ check: 'dates', message: 'the offer ends before it starts' });
-    // The code fills exactly {minimum}: any other brace, malformed or not, would reach customers as typed.
-    for (const { field, text } of growthDraftWords(draft))
-      if (/[{}]/.test(text.replaceAll(`{${OFFER_FILLABLE_TOKEN}}`, '')))
-        problems.push({
-          check: 'unknown_token',
-          message: `${field} has a placeholder the code does not fill: an offer's words carry only {${OFFER_FILLABLE_TOKEN}}`,
-        });
     // An offer is business-wide, but its words may not target a place or a trade the business does not cover.
     for (const { field, text } of growthDraftWords(draft)) {
       const place = unresolvedPlace(text, coverage);

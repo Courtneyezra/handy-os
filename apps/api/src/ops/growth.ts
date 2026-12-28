@@ -84,16 +84,22 @@ async function answer(
 const publishWith =
   (scope: BusinessScope, by: ReturnType<typeof partyActor>, now: Date): GrowthApproval['publishOffer'] =>
   async (offer) => {
-    await saveOffer(scope, by, now, {
-      key: null,
-      name: offer.name,
-      pageWords: offer.pageWords,
-      whatsappWords: offer.whatsappWords,
-      startDay: offer.startDay,
-      endDay: offer.endDay,
-      snow: offer.snow,
-      gift: offer.gift,
-    });
+    await saveOffer(
+      scope,
+      by,
+      now,
+      {
+        key: null,
+        name: offer.name,
+        pageWords: offer.pageWords,
+        whatsappWords: offer.whatsappWords,
+        startDay: offer.startDay,
+        endDay: offer.endDay,
+        snow: offer.snow,
+        gift: offer.gift,
+      },
+      { founder: true, minimumIn: offer.minimumIn },
+    );
   };
 
 export function mountGrowth(ctx: OpsContext): void {

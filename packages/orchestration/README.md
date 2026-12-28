@@ -495,6 +495,10 @@ save and edit passes the content checks in `@handy-os/contracts` (no typed figur
 multi-trade project, a place and trade the business covers). A verdict is kept on the decision record with skill
 `growth` (`readGrowthDecisions` in `@handy-os/desk`) and never feeds the autonomy ladder. Nothing yet drafts a draft. An approved offer
 draft is added to the Offers page through `setOffers` (the API passes its save in), so overlap, a past start and too many
-offers refuse it and a started offer never changes: it carries words and dates only, its gift terms are copied by code
-from the last offer the founder approved (`growth_drafts.offer_key`) or from `quoting.welcome_gift`, a figure in its
-words is only `{minimum}`, and a draft not approved by the end of its start day lapses. An approved page publishes nothing yet. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.
+offers refuse it and a started offer never changes. It carries words, dates and snow only. Its gift terms are copied by
+code from the last Offers version the founder saved (its reason ends `FOUNDER_SAVED_REASON`, set from the saver's
+authority at that moment) that added an offer or changed a gift against the list before it, else from
+`quoting.welcome_gift`; Ben's edits, later role changes and End now never count. The only placeholder in an offer's words
+is `{minimum}`, filled from the gift, and the offer records which words it filled (`minimumIn`) so only those follow a
+later change of the minimum. A draft not approved by the end of its start day lapses. An approved page publishes
+nothing yet. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.

@@ -5,7 +5,15 @@
  * sees or answers another's drafts.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { agentActor, partyActor, type GrowthDraftInput, type GrowthReason } from '@handy-os/contracts';
+import {
+  agentActor,
+  CHRISTMAS_OFFER,
+  DEFAULT_OFFERS,
+  partyActor,
+  type GrowthDraftInput,
+  type GrowthReason,
+} from '@handy-os/contracts';
+import { setOffers } from '@handy-os/quoting';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -20,6 +28,7 @@ import {
   changeGrowthDraft,
   countWaitingGrowthDrafts,
   GrowthDraftRefusedError,
+  growthOfferGift,
   lapseGrowthDraft,
   lapseGrowthDrafts,
   lapseListedGrowthDrafts,
@@ -528,5 +537,58 @@ describe('an offer draft’s gift and deadline', () => {
       saved.id,
     ]);
     expect(row!.state).toBe('waiting');
+  });
+});
+
+describe('the gift an offer draft copies', () => {
+  const FOUNDER = ' (saved by the founder)';
+  const gift = (minQuotePence: number) => ({
+    minQuotePence,
+    firstTimeOnly: false,
+    excludeQuotedCategories: true,
+    maxMinutes: 45,
+    handymanPayBps: 10_000,
+  });
+
+  it('counts only a version saved by the founder that adds an offer or changes a gift against the list before it', async () => {
+    const business = seeded.first;
+    const ben = partyActor(business.parties.operator);
+    const owner = partyActor(business.parties.owner);
+    const read = () => withBusiness(t.db, business, (scope) => growthOfferGift(scope));
+    const save = (offers: unknown, by: ReturnType<typeof partyActor>, reason: string, at: Date) =>
+      withBusiness(t.db, business, (scope) => setOffers(scope, { offers }, by, reason, at));
+    const offerOf = (key: string, minQuotePence: number, day: number) => ({
+      ...CHRISTMAS_OFFER,
+      key,
+      name: key,
+      start: `2027-0${day}-01T00:00:00.000Z`,
+      end: `2027-0${day}-05T23:59:59.999Z`,
+      gift: gift(minQuotePence),
+    });
+    // The founder's first save only carries the default offers forward: no yes, so the welcome gift stands.
+    await save(DEFAULT_OFFERS.offers, owner, `Defaults${FOUNDER}`, NOW);
+    expect((await read()).minQuotePence).toBe(20_000);
+    // An end-now style edit by the founder changes no gift.
+    await save(
+      [{ ...DEFAULT_OFFERS.offers[0]!, endedAt: NOW.toISOString() }, DEFAULT_OFFERS.offers[1]!],
+      owner,
+      'Christmas offer ended early',
+      NOW,
+    );
+    expect((await read()).minQuotePence).toBe(20_000);
+    // Ben's offer is not a yes; the founder's is, and Ben's later edit of it does not move it.
+    const withBen = [...DEFAULT_OFFERS.offers, offerOf('ben', 9_000, 3)];
+    await save(withBen, ben, 'ben added', NOW);
+    expect((await read()).minQuotePence).toBe(20_000);
+    const withFounder = [...withBen, offerOf('founder', 15_000, 5)];
+    await save(withFounder, owner, `founder added${FOUNDER}`, NOW);
+    expect((await read()).minQuotePence).toBe(15_000);
+    await save(
+      withFounder.map((o) => (o.key === 'founder' ? { ...o, gift: gift(7_000) } : o)),
+      ben,
+      'ben changed',
+      NOW,
+    );
+    expect((await read()).minQuotePence).toBe(15_000);
   });
 });

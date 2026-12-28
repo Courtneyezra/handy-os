@@ -10,7 +10,9 @@
  */
 import {
   liveOffer,
+  FOUNDER_SAVED_REASON,
   offerLastMoment,
+  type OfferWordField,
   OfferDraftFields,
   offerPounds,
   OffersSetting,
@@ -22,6 +24,7 @@ import {
   type OfferSaveRequest,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
+import { can } from '@handy-os/identity';
 import { readWaitingGrowthDrafts } from '@handy-os/orchestration';
 import { endOfferNow, lockOffers, OffersSettingError, readOffers, setOffers } from '@handy-os/quoting';
 import { addDays, isDay, ukDay, ukInstant } from '@handy-os/scheduling';
@@ -108,6 +111,13 @@ function refusalOf(offers: Offer[]): OfferRefusal | null {
   return 'invalid';
 }
 
+export interface SaveOfferOptions {
+  /** The saver held `growth.approve` now: the version's reason says so, as roles change later. */
+  founder: boolean;
+  /** For a new offer from a draft: the words the code filled {minimum} into. */
+  minimumIn?: readonly OfferWordField[];
+}
+
 /**
  * The Offers page's one save: add an offer (`request.key` null) or change one. A draft the founder
  * approves goes through here too, so every refusal on this page holds for it. Returns the offer's key.
@@ -117,6 +127,7 @@ export async function saveOffer(
   by: ReturnType<typeof partyActor>,
   now: Date,
   request: OfferSaveRequest,
+  opts: SaveOfferOptions,
 ): Promise<string> {
   if (!isDay(request.startDay) || !isDay(request.endDay)) return refuse('invalid');
   await lockOffers(scope);
@@ -137,31 +148,43 @@ export async function saveOffer(
     if (!same) return refuse('terms_fixed');
   } else if (request.startDay < ukDay(now)) return refuse('past_start');
 
-  // The minimum spend in words the person did not touch follows the gift's: a draft's {minimum} was
-  // filled when it was approved, and a later change of the minimum must not leave the old sum in them.
-  const rebind = (words: string, was: string) =>
-    existing && words === was && request.gift.minQuotePence !== existing.gift.minQuotePence
-      ? words.replace(
-          new RegExp(`${offerPounds(existing.gift.minQuotePence).replace('.', '\\.')}(?![\\d]|\\.\\d)`, 'g'),
-          offerPounds(request.gift.minQuotePence),
-        )
-      : words;
+  // Only the words an approved draft wrote with {minimum} follow the gift's minimum, and only while
+  // nobody has rewritten them; other pound amounts in manual words are never touched.
+  const words = { name: request.name, pageWords: request.pageWords, whatsappWords: request.whatsappWords };
+  const was = existing
+    ? { name: existing.name, pageWords: existing.pageWords, whatsappWords: existing.whatsappWords }
+    : null;
+  const bound =
+    (existing ? existing.minimumIn : opts.minimumIn)?.filter(
+      (field) => !was || words[field] === was[field],
+    ) ?? [];
+  if (existing && request.gift.minQuotePence !== existing.gift.minQuotePence)
+    for (const field of bound)
+      words[field] = words[field].replaceAll(
+        new RegExp(`${offerPounds(existing.gift.minQuotePence).replace('.', '\\.')}(?!\\d|\\.\\d)`, 'g'),
+        offerPounds(request.gift.minQuotePence),
+      );
   const offer: Offer = {
     key: existing?.key ?? keyFor(request.name, request.startDay, new Set(offers.map((o) => o.key))),
-    name: request.name,
-    pageWords: rebind(request.pageWords, existing?.pageWords ?? ''),
-    whatsappWords: rebind(request.whatsappWords, existing?.whatsappWords ?? ''),
+    ...words,
     start: start.toISOString(),
     end: end.toISOString(),
     ...(existing?.endedAt ? { endedAt: existing.endedAt } : {}),
     snow: request.snow,
     gift: request.gift,
+    ...(bound.length ? { minimumIn: bound } : {}),
   };
   const next = existing ? offers.map((o) => (o.key === offer.key ? offer : o)) : [...offers, offer];
   const refused = refusalOf(next);
   if (refused) return refuse(refused);
   try {
-    await setOffers(scope, { offers: next }, by, `${offer.name} ${existing ? 'changed' : 'added'}`, now);
+    await setOffers(
+      scope,
+      { offers: next },
+      by,
+      `${offer.name} ${existing ? 'changed' : 'added'}${opts.founder ? FOUNDER_SAVED_REASON : ''}`,
+      now,
+    );
   } catch (error) {
     if (error instanceof OffersSettingError) return refuse('invalid');
     throw error;
@@ -173,7 +196,9 @@ export function mountOffers(ctx: OpsContext): void {
   opsRead(ctx, 'deskOffers', ({ scope, now }) => viewOf(scope, now));
 
   opsWrite(ctx, 'deskOfferSave', async ({ scope, principal, now, body }) => {
-    await saveOffer(scope, partyActor(principal.partyId), now, body as OfferSaveRequest);
+    await saveOffer(scope, partyActor(principal.partyId), now, body as OfferSaveRequest, {
+      founder: can(principal, 'growth.approve'),
+    });
     return viewOf(scope, now);
   });
 

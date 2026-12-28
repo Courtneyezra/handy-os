@@ -220,6 +220,7 @@ describe('the Offers page routes', () => {
         systemActor('test'),
       ),
     );
+    const before = await withBusiness(t.db, seeded.first, readOffers);
     const res = await ask(
       'deskOfferSave',
       'owner',
@@ -227,5 +228,7 @@ describe('the Offers page routes', () => {
       { ...newYear, startDay: '2028-01-01', endDay: '2028-01-03' },
     );
     expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([409, 'too_many']);
+    expect(before.offers).toHaveLength(24);
+    expect(await withBusiness(t.db, seeded.first, readOffers)).toEqual(before);
   });
 });
