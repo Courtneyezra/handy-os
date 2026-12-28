@@ -15,11 +15,12 @@ colors:
       fg-1: "#e9eef8"
       fg-2: "#98a4bd"
       fg-3: "#7a86a0"
-      accent: "#7fdcff"
-      accent-text: "#7fdcff"
-      accent-strong: "#38aae6"
-      accent-dim: "rgba(127, 220, 255, 0.14)"
-      accent-glow: "rgba(127, 220, 255, 0.35)"
+      accent: "#fbbf24"
+      accent-text: "#fbbf24"
+      tab: "#7fdcff"
+      accent-strong: "#f59e0b"
+      accent-dim: "rgba(251, 191, 36, 0.14)"
+      accent-glow: "rgba(251, 191, 36, 0.35)"
       on-accent: "#05070d"
       live: "#4ade80"
       warn: "#ffa257"
@@ -38,12 +39,13 @@ colors:
       fg-1: "#151b2b"
       fg-2: "#4d5a75"
       fg-3: "#5a6680"
-      accent: "#0e8fd0"
-      accent-text: "#086391"
-      accent-strong: "#38aae6"
-      accent-dim: "rgba(14, 143, 208, 0.1)"
-      accent-glow: "rgba(14, 143, 208, 0.25)"
-      on-accent: "#05070d"
+      accent: "#b45309"
+      accent-text: "#92400e"
+      tab: "#0e8fd0"
+      accent-strong: "#92400e"
+      accent-dim: "rgba(180, 83, 9, 0.1)"
+      accent-glow: "rgba(180, 83, 9, 0.25)"
+      on-accent: "#ffffff"
       live: "#15803d"
       warn: "#9a5210"
       warn-dim: "rgba(217, 122, 31, 0.12)"
@@ -215,7 +217,7 @@ business, on a phone first.
 
 ### Staff look
 
-Ice cyan (`accent`) is calm: the main button, booked time, the focus ring. Ember (`warn`) is what needs
+Amber (`accent`) is the main pill button, booked time and the focus ring; the current tab keeps a cyan mark (`tab`). Ember (`warn`) is what needs
 Ben. Red (`danger`) is a complaint or stuck work. Everything else is ground, line and ink.
 
 | Token | Dark | Light | Use |
@@ -230,12 +232,13 @@ Ben. Red (`danger`) is a complaint or stuck work. Everything else is ground, lin
 | fg-1 | #e9eef8 | #151b2b | Text. |
 | fg-2 | #98a4bd | #4d5a75 | Second text. |
 | fg-3 | #7a86a0 | #5a6680 | Dim text on the four grounds, never on a tinted one. Light is darker than Infinitary's, for 4.5:1. |
-| accent | #7fdcff | #0e8fd0 | Calm: the main button, booked time, the ring. A fill or a drawing, never text on a light ground. |
-| accent-text | #7fdcff | #086391 | Calm as text: links and the Decision chip. |
-| accent-strong | #38aae6 | #38aae6 | The main button under the pointer. |
-| accent-dim | rgba(127, 220, 255, 0.14) | rgba(14, 143, 208, 0.1) | The open row, a chip's ground, the desk's own messages. |
-| accent-glow | rgba(127, 220, 255, 0.35) | rgba(14, 143, 208, 0.25) | The ring's glow. |
-| on-accent | #05070d | #05070d | Text on the accent. |
+| accent | #fbbf24 | #b45309 | Amber: the main pill button, booked time, the ring. A fill or a drawing; text on it is desk-on-accent. |
+| accent-text | #fbbf24 | #92400e | Amber as text: links and the Decision chip. |
+| tab | #7fdcff | #0e8fd0 | The mark under the current tab, kept cyan (HAO-1241). A drawing, never text on a light ground. |
+| accent-strong | #f59e0b | #92400e | The main button under the pointer. |
+| accent-dim | rgba(251, 191, 36, 0.14) | rgba(180, 83, 9, 0.1) | The open row, a chip's ground, the desk's own messages. |
+| accent-glow | rgba(251, 191, 36, 0.35) | rgba(180, 83, 9, 0.25) | The ring's glow. |
+| on-accent | #05070d | #ffffff | Text on the accent. |
 | live | #4ade80 | #15803d | The pulsing dot of a customer active lately. |
 | warn | #ffa257 | #9a5210 | Ember: what needs Ben. |
 | warn-dim | rgba(255, 162, 87, 0.14) | rgba(217, 122, 31, 0.12) | Ember's ground. |

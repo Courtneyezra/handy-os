@@ -134,7 +134,7 @@ business, on a phone first.
 
 ### Staff look
 
-Ice cyan (\`accent\`) is calm: the main button, booked time, the focus ring. Ember (\`warn\`) is what needs
+Amber (\`accent\`) is the main pill button, booked time and the focus ring; the current tab keeps a cyan mark (\`tab\`). Ember (\`warn\`) is what needs
 Ben. Red (\`danger\`) is a complaint or stuck work. Everything else is ground, line and ink.
 
 ${table(
