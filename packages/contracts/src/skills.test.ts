@@ -44,8 +44,8 @@ describe('the skill register', () => {
     for (const id of SKILL_IDS) if (SKILLS[id].stages.length) expect(SKILLS[id].built).toBe(true);
   });
 
-  it('names each of the plan’s seven pieces', () => {
-    expect(new Set(SKILL_IDS.map((id) => SKILLS[id].piece))).toEqual(new Set([1, 2, 3, 4, 5, 6, 7]));
+  it('names each of the plan’s eight pieces', () => {
+    expect(new Set(SKILL_IDS.map((id) => SKILLS[id].piece))).toEqual(new Set([1, 2, 3, 4, 5, 6, 7, 8]));
   });
 });
 

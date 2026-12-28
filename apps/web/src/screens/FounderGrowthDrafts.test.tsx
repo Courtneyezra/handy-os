@@ -1,0 +1,238 @@
+// @vitest-environment jsdom
+/**
+ * Intent: HAO-1300's growth-drafts part. The founder's week shows how many drafts wait, and the
+ * "Waiting for your yes" panel shows each draft with a preview, its reason with each number opening
+ * its jobs, and Approve, Change (edit, then approve) and Reject with a reason.
+ */
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { API_ROUTES, type GrowthDraftsView } from '@handy-os/contracts';
+import { emptyFounderView, job, meAs, sheet } from '../test/fixtures';
+import { answer, renderApp } from '../test/harness';
+import { jobHref } from './HandymanWork';
+
+const DRAFT_ID = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
+const waiting: GrowthDraftsView = {
+  max: 3,
+  jobs: [{ jobId: job(1).jobId, title: 'Hang a door' }],
+  waiting: [
+    {
+      id: DRAFT_ID,
+      kind: 'offer',
+      state: 'waiting',
+      edited: false,
+      createdAt: '2026-10-05T07:00:00.000Z',
+      lapsesAt: '2026-10-19T07:00:00.000Z',
+      fields: {
+        name: 'Spring tidy-up',
+        pageWords: 'Book a job over {minimum} and get one small job on us.',
+        whatsappWords: 'Hi Handy, I would like the offer',
+        startDay: '2027-03-01',
+        endDay: '2027-03-21',
+      },
+      reason: {
+        figures: [
+          {
+            source: 'paid_jobs_by_offer',
+            label: 'Paid jobs from the autumn offer',
+            value: 1,
+            jobIds: [job(1).jobId],
+          },
+        ],
+      },
+    },
+  ],
+};
+
+const setup = (view = waiting) =>
+  renderApp({
+    answers: {
+      ...answer('me', meAs('owner', 'Test Owner')),
+      ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: view.waiting.length }),
+      ...answer('growthDrafts', view),
+      ...answer('growthDraftApprove', { id: DRAFT_ID, state: 'approved' }, { id: DRAFT_ID }),
+      ...answer('growthDraftChange', { id: DRAFT_ID, state: 'changed' }, { id: DRAFT_ID }),
+      ...answer('growthDraftReject', { id: DRAFT_ID, state: 'rejected' }, { id: DRAFT_ID }),
+    },
+  });
+
+describe('Waiting for your yes', () => {
+  it('shows the count, the preview and the reason, each number opening its jobs', async () => {
+    setup();
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(within(panel).getByLabelText('Drafts waiting')).toHaveTextContent('1 of 3 places in use');
+    expect(await within(panel).findByText('Spring tidy-up')).toBeInTheDocument();
+    await userEvent.click(within(panel).getByText(/Paid jobs from the autumn offer/));
+    expect(within(panel).getByRole('link', { name: 'Hang a door' })).toBeInTheDocument();
+  });
+
+  it('says so when nothing waits, and asks for no drafts', async () => {
+    renderApp({
+      answers: { ...answer('me', meAs('owner', 'Test Owner')), ...answer('founderView', emptyFounderView()) },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(within(panel).getByText('No page or offer is waiting for you.')).toBeInTheDocument();
+  });
+
+  it('approves, changes then approves, and rejects only with a reason', async () => {
+    const { calls } = setup();
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await within(panel).findByText('Spring tidy-up');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Reject' }));
+    const form = within(panel).getByRole('form', { name: 'Reject the draft' });
+    expect(within(form).getByRole('button', { name: 'Reject' })).toBeDisabled();
+    await userEvent.type(within(form).getByLabelText('Why not'), 'Wrong month for us');
+    await userEvent.click(within(form).getByRole('button', { name: 'Reject' }));
+    expect(calls.find((c) => c.path.endsWith('/reject'))?.body).toEqual({ reason: 'Wrong month for us' });
+  });
+
+  it('sends the edited words with Change, then approve', async () => {
+    const { calls } = setup();
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Change' }));
+    const name = within(panel).getByLabelText('Name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Spring jobs');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save and approve' }));
+    expect(calls.find((c) => c.path.endsWith('/change'))?.body).toMatchObject({
+      draft: { kind: 'offer', fields: { name: 'Spring jobs', startDay: '2027-03-01' } },
+    });
+  });
+
+  it('approves in one press', async () => {
+    const { calls } = setup();
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Approve' }));
+    expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/approve'))).toBe(true);
+  });
+});
+
+const pageDraft: GrowthDraftsView = {
+  ...waiting,
+  waiting: [
+    {
+      ...waiting.waiting[0]!,
+      kind: 'page',
+      fields: {
+        pageKind: 'trade_suburb',
+        trade: 'plumbing',
+        city: 'Nottingham',
+        suburb: 'Beeston',
+        title: 'Plumbing repairs in Beeston',
+        metaDescription: 'Taps and pipes mended in Beeston, with {insuredAmount} cover.',
+        intro: 'We repair taps and pipes in Beeston homes.',
+        benefits: ['Fixings chosen for your wall', 'A tidy finish', 'Covered by {guarantee}'],
+        sections: [
+          { heading: 'How a visit goes', body: 'We find the leak first.' },
+          { heading: 'After the repair', body: 'We test and clear up.' },
+        ],
+        faq: [
+          { q: 'Do you bring parts?', a: 'Yes, for common taps.' },
+          { q: 'Can you do two taps?', a: 'Yes, in one visit.' },
+          { q: 'Who does the work?', a: 'A vetted handyman.' },
+        ],
+      },
+    },
+  ],
+};
+
+describe('a page draft', () => {
+  it('shows every word a customer would read, and lets the founder change all of it', async () => {
+    const { calls } = setup(pageDraft);
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByText(/Taps and pipes mended in Beeston/)).toBeInTheDocument();
+    expect(within(panel).getByText('A tidy finish')).toBeInTheDocument();
+    expect(within(panel).getByText('We test and clear up.', { exact: false })).toBeInTheDocument();
+    expect(within(panel).getByText('Can you do two taps?')).toBeInTheDocument();
+    expect(within(panel).getByText(/does not put anything on the website yet/)).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change' }));
+    const answerBox = within(panel).getByLabelText('Answer 2');
+    await userEvent.clear(answerBox);
+    await userEvent.type(answerBox, 'Yes, both in one visit.');
+    const benefits = within(panel).getByLabelText('Benefits, one to a line');
+    await userEvent.clear(benefits);
+    await userEvent.type(benefits, 'One{Enter}Two{Enter}Three');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save and approve' }));
+    const sent = calls.find((c) => c.path.endsWith('/change'))?.body as {
+      draft: { fields: { faq: { a: string }[]; benefits: string[] } };
+    };
+    expect(sent.draft.fields.faq[1]!.a).toBe('Yes, both in one visit.');
+    expect(sent.draft.fields.benefits).toEqual(['One', 'Two', 'Three']);
+  });
+});
+
+describe('one verdict at a time', () => {
+  it('takes Approve away while Change or Reject is open, and brings it back on Cancel', async () => {
+    setup();
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Change' }));
+    expect(within(panel).queryByRole('button', { name: 'Approve' })).toBeNull();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Reject' }));
+    expect(within(panel).queryByRole('button', { name: 'Approve' })).toBeNull();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(within(panel).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+  });
+});
+
+describe('the jobs behind a number and the count', () => {
+  it('opens the job behind a number and shows that job’s own details', async () => {
+    const { path } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', waiting),
+        ...answer('jobSheet', sheet({ job: job(1, { title: 'Hang a door' }) }), { jobId: job(1).jobId }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByText(/Paid jobs from the autumn offer/));
+    await userEvent.click(within(panel).getByRole('link', { name: 'Hang a door' }));
+    expect(path()).toBe(jobHref(job(1).jobId));
+    expect(await screen.findByText('Rake out the old grout')).toBeInTheDocument();
+    expect(screen.queryByText(/not found/i)).toBeNull();
+  });
+
+  it('shows the lower count and an empty list once the founder approves', async () => {
+    let answered = false;
+    const answers = { ...answer('me', meAs('owner', 'Test Owner')) };
+    // The API's list and count change once the verdict is in, as they do on the server.
+    const live = (path: string, body: () => unknown) =>
+      Object.defineProperty(answers, path, { enumerable: true, get: body });
+    live(API_ROUTES.growthDrafts.path, () => (answered ? { ...waiting, waiting: [], jobs: [] } : waiting));
+    live(API_ROUTES.founderView.path, () => ({
+      ...emptyFounderView(),
+      growthDraftsWaiting: answered ? 0 : 1,
+    }));
+    live(`POST ${API_ROUTES.growthDraftApprove.path.replace(':id', DRAFT_ID)}`, () => {
+      answered = true;
+      return { id: DRAFT_ID, state: 'approved' };
+    });
+    renderApp({ answers });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByLabelText('Drafts waiting')).toHaveTextContent('1 of 3 places in use');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByText('No page or offer is waiting for you.')).toBeInTheDocument();
+    expect(within(panel).getByLabelText('Drafts waiting')).toHaveTextContent('0 of 3 places in use');
+  });
+
+  it('says plainly when a figure has no jobs behind it', async () => {
+    setup({
+      ...waiting,
+      jobs: [],
+      waiting: [
+        {
+          ...waiting.waiting[0]!,
+          reason: {
+            figures: [
+              { source: 'search_console', label: 'Searches for a tap repair', value: 40, jobIds: [] },
+            ],
+          },
+        },
+      ],
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByText(/no jobs behind this figure/)).toBeInTheDocument();
+  });
+});

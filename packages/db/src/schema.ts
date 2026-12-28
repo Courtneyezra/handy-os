@@ -62,6 +62,8 @@ import {
   HOME_ISSUE_STATUSES,
   DOCUMENT_KINDS,
   GAS_CARD_STATUSES,
+  GROWTH_DRAFT_KINDS,
+  GROWTH_DRAFT_STATES,
   type GasWorkKind,
   DOMAIN_TABLES,
   SPAM_TAG_STATUSES,
@@ -4695,6 +4697,8 @@ export const decisionRationales = pgTable(
     /** The case the decision was about, the same as its event's subject. */
     caseFileId: uuid('case_file_id'),
     turnId: uuid('turn_id'),
+    /** The growth draft the founder's verdict was about, in place of a case or a turn. */
+    growthDraftId: uuid('growth_draft_id'),
     /** One line. Empty once redacted. */
     rationale: text('rationale').notNull(),
     /** Set when the words were removed under erasure. */
@@ -4709,13 +4713,56 @@ export const decisionRationales = pgTable(
       [caseFiles.businessId, caseFiles.id],
     ),
     within('decision_rationales_turn_fk', [t.businessId, t.turnId], [turns.businessId, turns.id]),
-    check('decision_rationales_subject_check', sql`(${t.caseFileId} is null) <> (${t.turnId} is null)`),
+    within(
+      'decision_rationales_growth_draft_fk',
+      [t.businessId, t.growthDraftId],
+      [growthDrafts.businessId, growthDrafts.id],
+    ),
+    check(
+      'decision_rationales_subject_check',
+      sql`(${t.caseFileId} is not null)::int + (${t.turnId} is not null)::int + (${t.growthDraftId} is not null)::int = 1`,
+    ),
     index('decision_rationales_turn_idx').on(t.businessId, t.turnId),
     index('decision_rationales_case_file_idx').on(t.businessId, t.caseFileId),
     check(
       'decision_rationales_rationale_check',
       sql`case when ${t.redactedAt} is null then length(${t.rationale}) between 1 and 300 and ${t.rationale} !~ ${sql.raw("'[\\n\\r]'")} else ${t.rationale} = '' end`,
     ),
+  ],
+);
+
+/**
+ * A page or an offer the Handy agent drafted for the founder's yes (HAO-1300). `fields` is the
+ * draft in the closed shape of its kind and `reason` the figures that chose it with the job ids
+ * behind each, both checked in @handy-os/contracts on every save. A waiting draft lapses at
+ * `lapsesAt`; at most three wait at once. The founder's reason for a verdict is in the decision
+ * record's erasable `decision_rationales` row, once. `originalFields` is what the agent wrote, kept when
+ * the founder changed it before approving.
+ */
+export const growthDrafts = pgTable(
+  'growth_drafts',
+  {
+    id: id(),
+    businessId: businessId(),
+    kind: text('kind', { enum: GROWTH_DRAFT_KINDS }).notNull(),
+    fields: jsonb('fields').notNull(),
+    originalFields: jsonb('original_fields'),
+    reason: jsonb('reason').notNull(),
+    state: text('state', { enum: GROWTH_DRAFT_STATES }).notNull().default('waiting'),
+    decidedBy: text('decided_by'),
+    decidedAt: at('decided_at'),
+    createdAt: createdAt(),
+    lapsesAt: at('lapses_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    oneOf('growth_drafts_kind_check', t.kind, GROWTH_DRAFT_KINDS),
+    oneOf('growth_drafts_state_check', t.state, GROWTH_DRAFT_STATES),
+    isActor('growth_drafts_decided_by_check', t.decidedBy),
+    check('growth_drafts_lapse_check', sql`${t.lapsesAt} > ${t.createdAt}`),
+    check('growth_drafts_decided_check', sql`(${t.state} = 'waiting') = (${t.decidedAt} is null)`),
+    check('growth_drafts_original_check', sql`(${t.state} = 'changed') = (${t.originalFields} is not null)`),
+    index('growth_drafts_state_idx').on(t.businessId, t.state, t.createdAt),
   ],
 );
 

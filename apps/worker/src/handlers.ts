@@ -79,6 +79,7 @@ import {
   sendHomePaperNotice,
   sendLandlordPlanNotice,
   sendGasCardRenewal,
+  lapseGrowthDraft,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -816,6 +817,10 @@ export function queueHandlers({
     },
     'materials.import': (work, now) =>
       materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),
+    'growth.draft_lapse': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        lapseGrowthDraft(scope, work.payload.draftId, now),
+      ),
     'measuring_agent.weekly': (work, now) =>
       weeklyMeasuringAgent(db, { businessId: work.businessId }, now, work.payload.runOn),
     'payout.weekly_run': (work, now) =>

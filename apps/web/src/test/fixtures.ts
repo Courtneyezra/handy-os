@@ -260,6 +260,7 @@ function emptyMonth(from: string, to: string): FounderMonth {
 /** The last closed week and month, with nothing in them. */
 export function emptyFounderView(): FounderView {
   return {
+    growthDraftsWaiting: 0,
     week: emptyWeek('2026-09-28', '2026-10-04'),
     previousWeek: emptyWeek('2026-09-21', '2026-09-27'),
     month: emptyMonth('2026-09-01', '2026-09-30'),

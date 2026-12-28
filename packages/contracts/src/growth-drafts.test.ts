@@ -1,0 +1,274 @@
+/**
+ * Intent: HAO-1300's growth-drafts part. The content checks refuse a draft that types a figure or a
+ * rate, names AI, is about gas or several trades, or is for a place or trade the business does not
+ * cover; a figure enters only as a token the code fills.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  checkGrowthDraft,
+  GROWTH_TRADES,
+  GrowthFigure,
+  type GrowthCoverage,
+  type GrowthDraftInput,
+} from './growth-drafts';
+import { DEFAULT_SERVICE_AREAS } from './settings';
+import { roleGrants } from './roles';
+
+const coverage: GrowthCoverage = {
+  areas: DEFAULT_SERVICE_AREAS,
+  coversTrade: (trade) => GROWTH_TRADES.includes(trade),
+};
+
+const page = (patch: Record<string, unknown> = {}): GrowthDraftInput => ({
+  kind: 'page',
+  fields: {
+    pageKind: 'trade_suburb',
+    trade: 'shelving',
+    city: 'Nottingham',
+    suburb: 'Beeston',
+    title: 'Shelf fitting in Beeston',
+    metaDescription: 'Shelves put up straight and fixed to the wall properly, with {insuredAmount} cover.',
+    intro: 'We put up shelves in Beeston homes, with the right fixings for the wall.',
+    benefits: ['Fixings chosen for your wall', 'Tidy finish', 'Covered by {guarantee}'],
+    sections: [{ heading: 'How a visit goes', body: 'We measure, mark, fix and clear up before we leave.' }],
+    faq: [
+      { q: 'Do you bring fixings?', a: 'Yes, for the wall you have.' },
+      { q: 'Can you do several shelves?', a: 'Yes, in one visit.' },
+      { q: 'Who does the work?', a: 'A vetted handyman from {brand}.' },
+    ],
+    ...patch,
+  },
+});
+
+const offer = (patch: Record<string, unknown> = {}): GrowthDraftInput => ({
+  kind: 'offer',
+  fields: {
+    name: 'Spring tidy-up',
+    pageWords: 'Book a job over {minimum} and get one small job on us.',
+    whatsappWords: 'Hi Handy, I would like the spring offer',
+    startDay: '2027-03-01',
+    endDay: '2027-03-21',
+    ...patch,
+  },
+});
+
+const checks = (draft: unknown) => checkGrowthDraft(draft, coverage).map((p) => p.check);
+
+describe('the growth content checks', () => {
+  it('pass a page and an offer that use only tokens for their figures', () => {
+    expect(checks(page())).toEqual([]);
+    expect(checks(offer())).toEqual([]);
+  });
+
+  it.each([
+    ['a typed £89', { intro: 'Shelves from £89 in Beeston.' }, 'typed_figure'],
+    ['a percentage', { intro: 'Save 10% on shelves in Beeston.' }, 'typed_figure'],
+    ['the word hourly', { intro: 'Our hourly shelf service in Beeston.' }, 'typed_figure'],
+    ['a day rate', { intro: 'A day rate for shelf work in Beeston.' }, 'typed_figure'],
+    ['a typed guarantee length', { intro: 'A 90 day guarantee on shelves.' }, 'typed_figure'],
+    ['the word AI', { intro: 'Our AI plans your shelves.' }, 'ai_word'],
+    ['the word chatbot', { intro: 'Ask our chatbot about shelves.' }, 'ai_word'],
+    ['GPT', { intro: 'Written with ChatGPT for Beeston.' }, 'ai_word'],
+    ['a spelled-out guarantee length', { intro: 'A ten-year guarantee on shelves.' }, 'typed_figure'],
+    ['a spelled-out period', { intro: 'Done within twenty four hours.' }, 'typed_figure'],
+    ['complete bathroom refits', { intro: 'Complete bathroom refits in Beeston.' }, 'multi_trade'],
+    ['a kitchen refit', { intro: 'We refit your kitchen.' }, 'multi_trade'],
+    [
+      'a spelled-out guarantee of fourteen years',
+      { intro: 'A fourteen-year guarantee on shelves.' },
+      'typed_figure',
+    ],
+    ['LPG work', { intro: 'LPG hob installation in Beeston.' }, 'gas_work'],
+    [
+      'two trades in one sentence',
+      { intro: 'We can plumb and wire your new bathroom as one job.' },
+      'multi_trade',
+    ],
+    ['a fourteen business day guarantee', { intro: 'A fourteen business day guarantee.' }, 'typed_figure'],
+    [
+      'plumbing and wiring offered together',
+      { intro: 'Plumbing and wiring, sorted together.' },
+      'multi_trade',
+    ],
+    ['a bathroom upgrade', { intro: 'Upgrade your bathroom with us.' }, 'multi_trade'],
+    ['gas work', { intro: 'We also service your gas boiler.' }, 'gas_work'],
+    ['a multi-trade project', { intro: 'A full renovation, project managed across trades.' }, 'multi_trade'],
+    ['a token the code does not fill', { intro: 'Shelves from {price} in Beeston.' }, 'unknown_token'],
+    [
+      'a place outside the service area',
+      { city: 'Leeds', suburb: null, pageKind: 'trade_city' },
+      'place_not_covered',
+    ],
+    ['a suburb outside its city', { suburb: 'Mickleover' }, 'place_not_covered'],
+    [
+      'a whole query as the city',
+      { city: 'Nottingham and Leeds', suburb: null, pageKind: 'trade_city' },
+      'place_not_covered',
+    ],
+    ['words after the suburb', { suburb: 'Beeston AI' }, 'place_not_covered'],
+    ['a trade the business does not cover', { trade: 'gas_engineer' }, 'trade_not_covered'],
+    ['two trades in one page', { trade: 'shelving and painting' }, 'multi_trade'],
+  ])('refuse %s', (_name, patch, check) => {
+    expect(checks(page(patch))).toContain(check);
+  });
+
+  it('refuse an offer that types a pound sign, names AI, or ends before it starts', () => {
+    expect(checks(offer({ pageWords: 'Book over £150 and get a job on us.' }))).toContain('typed_figure');
+    expect(checks(offer({ name: 'AI spring offer' }))).toContain('ai_word');
+    expect(checks(offer({ startDay: '2027-03-21', endDay: '2027-03-01' }))).toContain('dates');
+  });
+
+  it('pass ordinary single-trade repairs that name a kitchen or a bathroom', () => {
+    expect(checks(page({ intro: 'We fix a dripping kitchen tap and a loose bathroom shelf.' }))).toEqual([]);
+  });
+
+  it('refuse an offer whose words promise a place or a trade the business does not cover', () => {
+    expect(checks(offer({ pageWords: 'Available in Leeds only, with {minimum} off.' }))).toContain(
+      'place_not_covered',
+    );
+    const none: GrowthCoverage = { ...coverage, coversTrade: () => false };
+    expect(
+      checkGrowthDraft(offer({ pageWords: 'Free shelving with a job over {minimum}.' }), none).map(
+        (p) => p.check,
+      ),
+    ).toContain('trade_not_covered');
+    expect(checks(offer({ pageWords: 'Free shelving in Nottingham with a job over {minimum}.' }))).toEqual(
+      [],
+    );
+  });
+
+  it('refuse an offer that targets a place the business cannot resolve, in any case, or a trade nobody holds', () => {
+    for (const words of [
+      'Available in leeds only, over {minimum}.',
+      'Only in Narnia, over {minimum}.',
+      'Serving Leeds homes, over {minimum}.',
+      'Available in Nottingham and Mansfield, over {minimum}.',
+      'Available in Nottingham, Beeston, Mansfield.',
+      'Available in Nottingham and mansfield.',
+      'Available in Nottingham, including Mansfield.',
+      'Available in Nottingham as well as Mansfield.',
+      'AVAILABLE IN NOTTINGHAM AS WELL AS MANSFIELD',
+      'Available in Nottingham AND Mansfield.',
+      'Available in Nottingham, mansfield, over {minimum}.',
+    ])
+      expect(checks(offer({ pageWords: words }))).toContain('place_not_covered');
+    const none: GrowthCoverage = { ...coverage, coversTrade: () => false };
+    expect(
+      checkGrowthDraft(offer({ pageWords: 'Book an electrician, over {minimum}.' }), none).map(
+        (p) => p.check,
+      ),
+    ).toContain('trade_not_covered');
+    for (const words of [
+      'Available in Nottingham, over {minimum}.',
+      'Serving Beeston homes, over {minimum}.',
+      'Available in March and April, over {minimum}.',
+      'Serving Beeston.',
+      'Available in Nottingham and Beeston only, over {minimum}.',
+      'Available in nottingham, with a booking.',
+      'Available in Nottingham, including Beeston.',
+      'Available in Nottingham as well as Beeston.',
+      'AVAILABLE IN NOTTINGHAM AS WELL AS BEESTON',
+      'Available in Nottingham and Beeston, over {minimum}.',
+    ])
+      expect(checks(offer({ pageWords: words }))).toEqual([]);
+  });
+
+  it('refuse a written discount and a trade claim on a page nobody cleared holds, and pass aliases of one trade', () => {
+    for (const words of [
+      'Save half on labour.',
+      'Half price on the first job.',
+      'Buy one get one free.',
+      'Buy one, get one free.',
+    ])
+      expect(checks(offer({ pageWords: words }))).toContain('typed_figure');
+    const noElectrics: GrowthCoverage = { ...coverage, coversTrade: (t) => t !== 'electrical' };
+    expect(
+      checkGrowthDraft(page({ intro: 'Shelves up today. Book an electrician too.' }), noElectrics).map(
+        (p) => p.check,
+      ),
+    ).toContain('trade_not_covered');
+    expect(
+      checks(page({ trade: 'painting', intro: 'Painting and decorating, plus plumbing for Beeston homes.' })),
+    ).toContain('multi_trade');
+    expect(
+      checks(page({ trade: 'painting', intro: 'Painting with electrical sockets masked, and tidy edges.' })),
+    ).toEqual([]);
+    expect(
+      checks(page({ trade: 'painting', intro: 'Painting and decorating, with plumbing included.' })),
+    ).toContain('multi_trade');
+    expect(checks(page({ trade: 'painting', intro: 'Painting and decorating for Beeston homes.' }))).toEqual(
+      [],
+    );
+  });
+
+  it('pass ordinary single-trade copy that mentions other trades’ things', () => {
+    expect(
+      checks(page({ intro: 'We protect painted walls and electrical sockets while fitting shelves.' })),
+    ).toEqual([]);
+  });
+
+  it('keep a job id as one lower-case spelling', () => {
+    const job = '5B1C0F4E-7D1E-4A55-9A52-1F6F3F1C2A10';
+    const parsed = GrowthFigure.parse({
+      source: 'paid_jobs_by_page',
+      label: 'Paid',
+      value: 1,
+      jobIds: [job],
+    });
+    expect(parsed.jobIds).toEqual([job.toLowerCase()]);
+  });
+
+  it('keep a single-trade page with a token guarantee valid', () => {
+    expect(checks(page({ intro: 'We put up shelves, backed by {guarantee}.' }))).toEqual([]);
+  });
+
+  it('refuse an offer with a day that does not exist', () => {
+    expect(checks(offer({ startDay: '2027-02-30', endDay: '2027-03-01' }))).toEqual(['shape']);
+  });
+
+  it('refuse a trade no cleared handyman holds, though the trade is on the list', () => {
+    const none: GrowthCoverage = { ...coverage, coversTrade: () => false };
+    expect(checkGrowthDraft(page(), none).map((p) => p.check)).toEqual(['trade_not_covered']);
+  });
+
+  it('hold a figure to the jobs it counts', () => {
+    const job = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
+    const figure = { source: 'paid_jobs_by_page', label: 'Paid jobs', value: 1, jobIds: [job] };
+    expect(GrowthFigure.safeParse(figure).success).toBe(true);
+    expect(GrowthFigure.safeParse({ ...figure, value: 4 }).success).toBe(false);
+    const fiftyOne = Array.from(
+      { length: 51 },
+      (_, i) => `5b1c0f4e-7d1e-4a55-9a52-${String(i).padStart(12, '0')}`,
+    );
+    expect(GrowthFigure.safeParse({ ...figure, value: 51, jobIds: fiftyOne }).success).toBe(true);
+    expect(GrowthFigure.safeParse({ ...figure, value: 51, jobIds: fiftyOne.slice(0, 50) }).success).toBe(
+      false,
+    );
+    expect(GrowthFigure.safeParse({ ...figure, jobIds: [] }).success).toBe(false);
+    expect(GrowthFigure.safeParse({ ...figure, value: 2, jobIds: [job, job] }).success).toBe(false);
+    expect(
+      GrowthFigure.safeParse({ source: 'search_console', label: 'Searches', value: 40, jobIds: [] }).success,
+    ).toBe(true);
+    expect(
+      GrowthFigure.safeParse({ source: 'search_console', label: 'Searches', value: 1, jobIds: [job] })
+        .success,
+    ).toBe(false);
+  });
+
+  it('refuse a draft whose fields are not the closed shape of its kind', () => {
+    expect(checks({ kind: 'offer', fields: { ...offer().fields, gift: { minQuotePence: 1 } } })).toEqual([
+      'shape',
+    ]);
+    expect(checks({ kind: 'page', fields: { title: 'Only a title' } })).toContain('shape');
+  });
+});
+
+describe('growth.approve', () => {
+  it('is held by the owner alone', () => {
+    expect(
+      (['owner', 'admin', 'operator', 'contractor', 'customer', 'landlord', 'tenant'] as const).filter(
+        (role) => roleGrants(role, 'growth.approve'),
+      ),
+    ).toEqual(['owner']);
+  });
+});

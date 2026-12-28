@@ -1,0 +1,217 @@
+/**
+ * Intent: HAO-1300's growth-drafts part. Only the owner (the founder) holds growth.approve, so an owner
+ * approves and an operator and an admin are refused; the founder's week counts the waiting drafts; a
+ * founder's edit that types a figure is refused and the draft keeps waiting; one business's founder
+ * cannot answer another business's draft.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  agentActor,
+  API_ROUTES,
+  BUSINESS_HEADER,
+  systemActor,
+  type ApiRouteKey,
+  type GrowthDraftsView,
+} from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import { saveGrowthDraft } from '@handy-os/orchestration';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { createApp } from '../app';
+import type { Auth } from '../auth';
+
+const NOW = new Date('2026-12-08T10:00:00Z');
+const ORIGIN = 'https://api.handy-os.example.invalid';
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let auth: Auth;
+
+const identity = (subject: string): AuthIdentity => ({
+  provider: 'clerk',
+  subject,
+  expiresAt: new Date(NOW.getTime() + 3_600_000),
+});
+
+const offer = (name: string, start: string, patch: Record<string, unknown> = {}) =>
+  ({
+    kind: 'offer' as const,
+    fields: {
+      name,
+      pageWords: 'Book a job over {minimum} and get one small job on us.',
+      whatsappWords: 'Hi Handy, I would like the offer',
+      startDay: start,
+      endDay: start,
+      ...patch,
+    },
+  }) as never;
+
+const draftIds: string[] = [];
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  for (const business of [seeded.first, seeded.second])
+    await withBusiness(t.db, business, async (scope) => {
+      const tag = business === seeded.first ? 'one' : 'two';
+      for (const [partyId, subject] of [
+        [business.parties.owner, `user_owner_${tag}`],
+        [business.parties.operator, `user_ben_${tag}`],
+        [business.parties.admin, `user_admin_${tag}`],
+      ] as const)
+        await linkLogin(scope, { partyId, provider: 'clerk', subject, by: systemActor('test') });
+    });
+  const names = ['Spring one', 'Spring two', 'Spring three'];
+  for (const [i, start] of ['2027-03-01', '2027-04-01', '2027-05-01'].entries())
+    draftIds.push(
+      (
+        await withBusiness(t.db, seeded.first, (scope) =>
+          saveGrowthDraft(scope, {
+            draft: offer(names[i]!, start),
+            reason: {
+              figures: [
+                { source: 'paid_jobs_by_offer', label: 'Paid jobs', value: 1, jobIds: [seeded.first.jobId] },
+              ],
+            },
+            by: agentActor('handy'),
+            now: NOW,
+            idempotencyKey: `api-${i}`,
+          }),
+        )
+      ).id,
+    );
+  auth = {
+    db: t.db,
+    provider: createStubAuthProvider({
+      owner: identity('user_owner_one'),
+      operator: identity('user_ben_one'),
+      admin: identity('user_admin_one'),
+      otherOwner: identity('user_owner_two'),
+    }),
+    clerkWebhookSigningSecret: null,
+    now: () => NOW,
+  };
+}, 180_000);
+afterAll(() => t.close());
+
+const ask = (
+  key: ApiRouteKey,
+  as: string,
+  params: Record<string, string> = {},
+  body?: unknown,
+  business = seeded.first,
+) => {
+  const route = API_ROUTES[key];
+  const path = route.path.replace(/:([a-zA-Z]+)/g, (_, name: string) => params[name]!);
+  const post = 'method' in route && route.method === 'POST';
+  return createApp({ auth }).request(`${ORIGIN}${path}`, {
+    method: post ? 'POST' : 'GET',
+    headers: {
+      authorization: `Bearer ${as}`,
+      [BUSINESS_HEADER]: business.businessId,
+      ...(post ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(post ? { body: JSON.stringify(body ?? {}) } : {}),
+  });
+};
+
+describe('the founder’s growth drafts', () => {
+  it('lists the waiting drafts with their jobs for the owner, and refuses an operator and an admin', async () => {
+    const res = await ask('growthDrafts', 'owner');
+    expect(res.status).toBe(200);
+    const view = API_ROUTES.growthDrafts.response.parse(await res.json()) as GrowthDraftsView;
+    expect(view.waiting).toHaveLength(3);
+    expect(view.jobs.map((j) => j.jobId)).toEqual([seeded.first.jobId]);
+    for (const person of ['operator', 'admin']) expect((await ask('growthDrafts', person)).status).toBe(403);
+  });
+
+  it('counts the waiting drafts in the founder’s week', async () => {
+    const res = await ask('founderView', 'owner');
+    expect(((await res.json()) as { growthDraftsWaiting: number }).growthDraftsWaiting).toBe(3);
+  });
+
+  it('refuses an operator and an admin who try to approve, change or reject, and the draft stays waiting', async () => {
+    for (const person of ['operator', 'admin']) {
+      expect((await ask('growthDraftApprove', person, { id: draftIds[0]! })).status).toBe(403);
+      expect(
+        (
+          await ask(
+            'growthDraftChange',
+            person,
+            { id: draftIds[0]! },
+            { draft: offer('Spring one edited', '2027-04-01') },
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (await ask('growthDraftReject', person, { id: draftIds[0]! }, { reason: 'Not for us.' })).status,
+      ).toBe(403);
+    }
+    expect(((await (await ask('growthDrafts', 'owner')).json()) as GrowthDraftsView).waiting).toHaveLength(3);
+  });
+
+  it('refuses another business’s founder an answer on a draft that is not theirs', async () => {
+    const res = await ask('growthDraftApprove', 'otherOwner', { id: draftIds[0]! }, {}, seeded.second);
+    expect(res.status).toBe(404);
+  });
+
+  it('refuses a founder’s edit that types a figure, naming it, and keeps the draft waiting', async () => {
+    const res = await ask(
+      'growthDraftChange',
+      'owner',
+      { id: draftIds[1]! },
+      {
+        draft: offer('Spring two', '2027-04-01', { pageWords: 'Save £89 on any job.' }),
+      },
+    );
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toMatch(/^content: pageWords types a figure/);
+    expect(((await (await ask('growthDrafts', 'owner')).json()) as GrowthDraftsView).waiting).toHaveLength(3);
+  });
+
+  it('approves for the owner, records an edit, and rejects with a reason', async () => {
+    const approved = await ask('growthDraftApprove', 'owner', { id: draftIds[0]! });
+    expect(approved.status).toBe(200);
+    expect(await approved.json()).toEqual({ id: draftIds[0], state: 'approved' });
+    const changed = await ask(
+      'growthDraftChange',
+      'owner',
+      { id: draftIds[1]! },
+      {
+        draft: offer('Spring two edited', '2027-04-01'),
+      },
+    );
+    expect(changed.status).toBe(200);
+    expect(await changed.json()).toEqual({ id: draftIds[1], state: 'changed' });
+    const rejected = await ask(
+      'growthDraftReject',
+      'owner',
+      { id: draftIds[2]! },
+      { reason: 'Wrong month for us.' },
+    );
+    expect(await rejected.json()).toEqual({ id: draftIds[2], state: 'rejected' });
+    expect(((await (await ask('growthDrafts', 'owner')).json()) as GrowthDraftsView).waiting).toEqual([]);
+    const states = await t.admin<{ state: string }>(
+      'select state from growth_drafts where business_id = $1 and id = any($2)',
+      [seeded.first.businessId, draftIds],
+    );
+    expect(states.map((s) => s.state).sort()).toEqual(['approved', 'changed', 'rejected']);
+    const reasons = await t.admin<{ growth_draft_id: string; rationale: string }>(
+      'select growth_draft_id, rationale from decision_rationales where business_id = $1 and growth_draft_id = any($2)',
+      [seeded.first.businessId, draftIds],
+    );
+    expect(Object.fromEntries(reasons.map((r) => [r.growth_draft_id, r.rationale]))).toEqual({
+      [draftIds[0]!]: 'Approved as the agent drafted it.',
+      [draftIds[1]!]: 'Approved after the founder changed it.',
+      [draftIds[2]!]: 'Wrong month for us.',
+    });
+    const founder = (await (await ask('founderView', 'owner')).json()) as {
+      growthDraftsWaiting: number;
+    };
+    expect(founder.growthDraftsWaiting).toBe(0);
+  });
+});

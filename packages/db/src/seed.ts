@@ -1969,6 +1969,33 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { partyId: parties.vatContractor, subcategory: 'hang_pictures', answer: 'yes', by: 'handyman' },
       { partyId: parties.vatContractor },
     );
+    const growthDraftId = randomUUID();
+    const growthDraftAt = new Date('2026-10-05T07:00:00Z');
+    await tx.insert(s.growthDrafts).values({
+      id: growthDraftId,
+      businessId,
+      kind: 'offer',
+      fields: {
+        name: 'Spring tidy-up',
+        pageWords: 'A small job on us when you book a bigger one this spring.',
+        whatsappWords: 'Hi, I would like the spring tidy-up offer',
+        startDay: '2026-10-12',
+        endDay: '2026-10-25',
+      },
+      reason: {
+        figures: [
+          {
+            source: 'paid_jobs_by_offer',
+            label: 'Paid jobs from last autumn offer',
+            value: 1,
+            jobIds: [jobId],
+          },
+        ],
+      },
+      createdAt: growthDraftAt,
+      lapsesAt: new Date(growthDraftAt.getTime() + 14 * 86_400_000),
+    });
+    await record('growth_draft.saved', growthDraftId, { kind: 'offer' });
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({
