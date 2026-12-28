@@ -13,7 +13,7 @@ import { TodayScreen } from './TodayScreen';
 
 afterEach(cleanup);
 
-const golden = (name: string) => `./__golden__/${name}.html`;
+const golden = (name: string) => `./__golden__/${name}.golden`;
 
 describe('the handyman screens read through the screen contract', () => {
   it.each(today.map((m) => [m.id, m] as const))('Today %s draws as before', async (id, m) => {
