@@ -1907,6 +1907,7 @@ export function ExceptionCard({
       {offersRefund && <RefundReasonPicker value={refundReason} onChange={setRefundReason} />}
       {item.kind === 'anomaly' && item.payoutId && item.assignee !== 'founder' && (
         <ReversePayout
+          key={item.payoutId}
           payoutId={item.payoutId}
           {...(item.payoutNetPence === undefined ? {} : { netPence: item.payoutNetPence })}
           changes={['deskExceptions', 'deskJobMoney', 'deskPayouts']}

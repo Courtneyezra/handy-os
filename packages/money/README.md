@@ -473,8 +473,9 @@ invoice collection and its stricter opt-out rules are owned by
   A handyman who started the job and left it is not its lead: his part (see the rule above) is a separate
   payout that Ben approves from the job's money view after the job is finished and paid for, never as
   part of the lead's sign-off, and a part of £0 makes no payout. An unpaid part is its own line in the
-  list, after its job's lead line (job creation order, then payout), and opens only that payee's
-  controls; the lead's line stays until the lead's payout is paid. A part is held by the job's own
+  list, after its job's lead line (job creation order, then payout). In Payments due its row opens only that
+  payee's controls, and the lead's row shows a note while a part is still undecided, with a link to the job; Owed
+  money opens the whole job. The lead's line stays until the lead's payout is paid. A part is held by the job's own
   blockers and by its payout snapshot's paperwork; a £0 decision only by the job's. Its transfer is
   recorded against its own payout (`payoutId` on the job's manual-payout request, which the lead's
   default keeps with all its checks) and reversed through the same reversal. Neither closes the job:
@@ -491,8 +492,9 @@ invoice collection and its stricter opt-out rules are owned by
   as separate figures. Nothing is owed on a job until payout approval makes a payout; after
   approval, owed is the net payable.
   Recording requires the exact approved amount, a bank reference, a non-future date and Ben's
-  confirmation that the transfer reached the handyman; current completion, photos, receipt and
-  customer-balance blockers still apply. Statement facts use the approved payout's snapshot.
+  confirmation that the transfer reached the handyman; current completion, photos and
+  customer-balance blockers still apply, and so do checked receipts for the lead's transfer (a part pays no
+  materials and is not held by them). Statement facts use the approved payout's snapshot.
   Recording moves the amount from owed to paid once and removes it from Ben's owed queue.
   The recording posts to the bank account and calls no payout provider. A bank reference may be
   reused across transfers; repeating the same payout record is idempotent, while a different

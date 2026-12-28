@@ -2,8 +2,10 @@
  * The ops console (WP9): reversing a paid payout (PRD section 6 requirements 25 and 26;
  * non-negotiable 8). Only a person reverses one: the route asks `can` for `approvals.decide`, and
  * `reversePayout` (@handy-os/money) refuses any actor that is not a party. The reversal posts
- * through the ledger's `postEntry` and nothing else; an open anomaly card about the payout closes as
- * `reversed` in the same transaction.
+ * through the ledger's `postEntry` and nothing else. After a first reversal the job's money is read again
+ * in the same transaction: an open anomaly card of the job closes as `reversed` only when no paid
+ * payout of the job still breaks its rule. A retried reversal changes nothing and reads nothing again,
+ * so it cannot reopen an alert someone marked done.
  *
  * Proved by apps/api/src/ops/money.test.ts.
  */
@@ -37,10 +39,14 @@ export function mountMoneyActions(ctx: OpsContext): void {
       .where(and(eq(schema.payouts.businessId, scope.businessId), eq(schema.payouts.id, payoutId)));
     // Another paid payout of the job may still break the same rule: only an alert the job's money no longer
     // triggers closes, and one that stands is re-pointed at a payout that is still paid.
-    const stillBroken = payout?.jobId ? await checkJobMoney(scope, { jobId: payout.jobId, by, at: now }) : [];
+    const stillBroken =
+      result.reversed && payout?.jobId
+        ? await checkJobMoney(scope, { jobId: payout.jobId, by, at: now })
+        : [];
     for (const card of await listOpenExceptions(scope))
       if (
         card.kind === 'anomaly' &&
+        result.reversed &&
         !!payout?.jobId &&
         card.jobId === payout.jobId &&
         ANSWERED_BY_REVERSAL.includes(card.context.check) &&

@@ -13,7 +13,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions } from '@handy-os/desk';
+import { listOpenExceptions, resolveException } from '@handy-os/desk';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
 import { approvePayout, markPayoutPaid, refundCustomer, trialBalance } from '@handy-os/money';
 import { assignLead, releaseLead } from '@handy-os/orchestration';
@@ -179,6 +179,13 @@ describe('POST /v1/desk/payouts/:payoutId/reverse', () => {
     expect((await reverse(payoutId, { reason: 'job_refunded' })).status).toBe(200);
     // The second payout is still paid, so a refund after payout still stands; the paid total is back within receipts.
     expect(await open()).toEqual([expect.objectContaining({ reason: 'refund_after_payout' })]);
+    // Ben clears what stands; retrying the reversal already made posts nothing and raises nothing again.
+    const [standing] = await open();
+    await first((scope) =>
+      resolveException(scope, { key: standing!.key, resolution: 'cleared', by, at: NOW }),
+    );
+    expect((await reverse(payoutId, { reason: 'job_refunded' })).status).toBe(200);
+    expect(await open()).toEqual([]);
     expect((await reverse(second, { reason: 'job_refunded' })).status).toBe(200);
     expect(await open()).toEqual([]);
   });

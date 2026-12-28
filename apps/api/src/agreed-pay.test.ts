@@ -24,6 +24,7 @@ import {
   issueInvoice,
   liveAgreedPay,
   liveAgreedPayOf,
+  reversePayout,
   reviseAgreedPay,
 } from '@handy-os/money';
 import { addCompletionPhoto, addValidatedCompletion, pay, REPAIR_LINES } from '@handy-os/money/testing';
@@ -700,6 +701,62 @@ describe('the part of a started job (HAO-1274 part 2)', () => {
     expect(
       (await first((scope) => deskPayouts(scope, NOW))).jobs.filter((row) => row.jobId === jobId),
     ).toEqual([]);
+  });
+
+  it('holds a positive part on his missing paperwork, but not a decision of £0', async () => {
+    const jobId = await leftAfterStarting();
+    // His tax record is moved off him for this test (triggers skipped), as if it had never been taken.
+    const parked = randomUUID();
+    const move = async (from: string, to: string) => {
+      await client.exec(`set session_replication_role = replica`);
+      await client.query(`update contractor_tax_profiles set party_id = $2 where party_id = $1`, [from, to]);
+      await client.exec(`set session_replication_role = origin`);
+    };
+    await move(joel(), parked);
+    try {
+      const view = await first((scope) => deskJobMoney(scope, jobId, NOW));
+      expect(view.leftJob![0]!.blockers).toContain('tax_profile_missing');
+      await expect(leftPart(jobId, joel(), 1_000)).rejects.toThrow();
+      expect(await rows(`select 1 from payouts where job_id = $1`, [jobId])).toEqual([]);
+      expect((await leftPart(jobId, joel(), 0)).leftJob![0]).toEqual(
+        expect.objectContaining({ partPence: 0, blockers: [] }),
+      );
+    } finally {
+      await move(parked, joel());
+    }
+  });
+
+  it('reverses a paid part through its own payout and leaves the lead’s payout paid', async () => {
+    const jobId = await leftAfterStarting();
+    await leftPart(jobId, joel(), 4_000);
+    await signOff(jobId);
+    const principal = await first((scope) => loadPrincipal(scope, seeded.first.parties.operator));
+    const view = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    const left = view.leftJob![0]!;
+    for (const [payoutId, amountPence] of [
+      [view.payoutId!, view.owedPence],
+      [left.payoutId!, left.owedPence],
+    ] as const)
+      await first((scope) =>
+        recordManualFromDesk(
+          scope,
+          principal!,
+          jobId,
+          { reference: 'REF-2', paidOn: '2026-10-12', amountPence, verified: true, payoutId },
+          NOW,
+        ),
+      );
+    await first((scope) =>
+      reversePayout(scope, {
+        payoutId: left.payoutId!,
+        reason: 'paid_in_error',
+        by: partyActor(principal!.partyId),
+        at: NOW,
+      }),
+    );
+    const after = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    expect(after.status).toBe('paid');
+    expect(after.leftJob![0]).toEqual(expect.objectContaining({ status: 'reversed', paidPence: 0 }));
   });
 
   it('keeps the queue oldest job first, with a job’s part after its lead', async () => {

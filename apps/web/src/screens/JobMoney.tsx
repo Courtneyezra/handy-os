@@ -7,6 +7,7 @@ import type {
 import { formatPence } from '@handy-os/domain';
 import { Button, Card } from '@handy-os/ui';
 import { useState, type ComponentProps, type ReactNode } from 'react';
+import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, usePost, useRoute } from '../api/hooks';
 import { poundsToPence } from '../lib/format';
 import { Muted, Section } from '../ui/chrome';
@@ -99,6 +100,15 @@ export function DeskJobMoney({ jobId, only }: { jobId: string; only?: 'lead' | {
           <p>{money.customerPaid ? 'Customer paid in full.' : 'Customer balance outstanding.'}</p>
         </DeskPayment>
       )}
+      {only === 'lead' &&
+        (money.leftJob ?? [])
+          .filter((left) => left.partPence === null)
+          .map((left) => (
+            <Muted key={left.contractorPartyId}>
+              {left.handymanName} left this job and needs your decision on a part of his pay.{' '}
+              <Link href={`/jobs/${jobId}`}>Open the job</Link>
+            </Muted>
+          ))}
       {parts.map((left) => (
         <LeftJobPart
           key={left.contractorPartyId}
