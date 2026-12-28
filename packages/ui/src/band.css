@@ -480,7 +480,7 @@
   position: relative;
 }
 .bk-tab[aria-current='page'] {
-  color: var(--desk-accent, #7fdcff);
+  color: var(--desk-tab, #7fdcff);
 }
 .bk-tab[aria-current='page']::before {
   content: '';
@@ -491,7 +491,7 @@
   height: 3px;
   transform: translateX(-50%);
   border-radius: 2px;
-  background: var(--desk-accent, #7fdcff);
+  background: var(--desk-tab, #7fdcff);
 }
 @container (max-width: 640px) {
   .bk-frame {
