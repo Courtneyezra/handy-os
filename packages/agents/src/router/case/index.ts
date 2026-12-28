@@ -224,19 +224,24 @@ const RE_QUESTION_START = /^(?:would|will|does|do|is|are|can|could|how|what|whic
 const RE_CLAIM_ASKED =
   /\b(?:make|open|raise|start|submit|log|file|put in)\s+(?:a\s+|an\s+)?(?:\w+\s+){0,2}claim\b|\bclaim (?:under|on|for)\b/i;
 
+/** Words that ask to know something rather than report it, wherever they sit in a clause. */
+const RE_ASKS_TO_KNOW =
+  /\bhow (?:do|can|would|should|to)\b|\b(?:whether|like to know|want to know|wondering)\b/i;
+
 /**
- * A claim on finished work: an actual claim asked for, or a fault reported as having happened. A
- * clause that only asks what the guarantee covers ("would the warranty cover leaks?") reports
- * nothing, so its fault words do not count; "the sealant is peeling, is that covered?" still does.
+ * A claim on finished work: a claim asked to be opened, or a fault reported as having happened. A
+ * clause that asks for information (what the guarantee covers, how a claim is made, whether
+ * something would be covered) reports and asks for nothing, so neither its claim words nor its
+ * fault words count; "the sealant is peeling and is that covered?" still does, by its first clause.
  */
 function isClaimOnFinishedWork(text: string): boolean {
-  if (RE_CLAIM_ASKED.test(text)) return true;
   return text.split(/(?<=[.!?\n])\s+/).some((sentence) => {
     const asked = sentence.trim().endsWith('?');
-    return sentence.split(/[,;]|\bbut\b/i).some((clause) => {
+    return sentence.split(/[,;]|\b(?:but|and)\b/i).some((clause) => {
       const words = clause.trim();
-      const coverQuestion = RE_COVER_WORDS.test(words) && (asked || RE_QUESTION_START.test(words));
-      return !coverQuestion && RE_FINISHED_WORK_FAULT.test(words);
+      const information =
+        RE_QUESTION_START.test(words) || RE_ASKS_TO_KNOW.test(words) || (asked && RE_COVER_WORDS.test(words));
+      return !information && (RE_CLAIM_ASKED.test(words) || RE_FINISHED_WORK_FAULT.test(words));
     });
   });
 }
@@ -531,7 +536,6 @@ async function readRoute(
     intent !== 'complaint' &&
     urgency === 'none' &&
     !questions.length &&
-    !input.openCases.length &&
     plainAcknowledgement(input.text, input.mediaCount)
       ? (() => {
           const waiting = (input.finishedCases ?? []).filter((c) => c.awaitsCheckAnswer);
@@ -552,7 +556,7 @@ async function readRoute(
           plainAcknowledgement(input.text, input.mediaCount)
         ? acknowledgementContinuation(input.openCases)
         : null;
-  const carried = carriedUnless ?? checkAnswered;
+  const carried = checkAnswered ?? carriedUnless;
   const continuing = carried ?? (unsure ? (input.openCases[0] ?? null) : null);
   // A photo or video with no words, from someone with no open case: a first enquiry shown rather than
   // told (golden conversation 109), which the desk looks at and asks about, never Ben's to read first.

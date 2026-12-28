@@ -2141,6 +2141,22 @@ describe('finished jobs under guarantee beside the open cases', () => {
     );
     expect(asked.intent).toBe('complaint');
     expect(asked.belts.complaint).toBeNull();
+    // A question about how to claim asks for information; a fault reported beside a cover question is a claim.
+    const procedure = await routeCase(
+      input('How do I make a workmanship claim if the bath seal starts peeling?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(procedure.intent).toBe('post_job');
+    const fault = await routeCase(
+      input("The bath reseal has started peeling and I'd like to know whether it's covered?", {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(fault.intent).toBe('complaint');
+    expect(fault.belts.complaint).toBeNull();
   });
 
   it('reads a short thanks as the answer to the check we sent on the one finished job awaiting it, whatever the reading', async () => {
@@ -2154,9 +2170,8 @@ describe('finished jobs under guarantee beside the open cases', () => {
       intent: 'post_job',
       toHuman: false,
     });
-    // No check awaiting, an open case beside it, or more than a thanks: read as before.
-    const plain = await routeCase(input('Great, thanks', { finishedCases: [finished] }), unnamed);
-    expect(plain.caseId).not.toBe('case:finished');
+    // Intake marks a check awaiting only while it is the last thing said in the conversation, so an
+    // unrelated open case beside it does not take the thanks.
     const beside = await routeCase(
       input('Great, thanks', {
         finishedCases: [waiting],
@@ -2164,7 +2179,18 @@ describe('finished jobs under guarantee beside the open cases', () => {
       }),
       unnamed,
     );
-    expect(beside.caseId).not.toBe('case:finished');
+    expect(beside.caseId).toBe('case:finished');
+    // No check awaiting, or more than a thanks: read as before.
+    const plain = await routeCase(input('Great, thanks', { finishedCases: [finished] }), unnamed);
+    expect(plain.caseId).not.toBe('case:finished');
+    const notAwaiting = await routeCase(
+      input('Great, thanks', {
+        finishedCases: [finished],
+        openCases: [open('case:current', 'shelf', 'booked', 1)],
+      }),
+      unnamed,
+    );
+    expect(notAwaiting.caseId).toBe('case:current');
     const more = await routeCase(
       input('Great, thanks. Can you also fit a shelf?', { finishedCases: [waiting] }),
       unnamed,

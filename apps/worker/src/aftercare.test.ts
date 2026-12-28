@@ -32,7 +32,7 @@ import {
 import { liftOptOut, recordOptOut } from '@handy-os/identity';
 import { setReviewUrl } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
-import { runAftercare } from './aftercare';
+import { awaitingCheckAnswer, runAftercare } from './aftercare';
 
 const HOUR = 60 * 60_000;
 const BY = systemActor('test');
@@ -398,6 +398,44 @@ describe('the ask for a review, tied to her answer to the check', () => {
     await deskReplies('Lovely to hear that.', afterDone(27.1));
     await writesIn('Actually the tap is leaking now', afterDone(27.3));
     expect(await run(afterDone(28))).toEqual(nothing);
+  });
+});
+
+describe('whether the check is still awaiting her answer', () => {
+  const awaiting = (before: Date) =>
+    withBusiness(t.db, business, (scope) =>
+      awaitingCheckAnswer(scope, business.jobId, business.conversationId, before),
+    );
+  const checkAt = async () => {
+    await writesIn('Thanks', afterDone(25));
+    await run(afterDone(26));
+    const [check] = await t.admin<{ at: Date }>(
+      `select occurred_at as at from turns where business_id = $1 and direction = 'outbound' and approver like '%aftercare_check_in%'`,
+      [business.businessId],
+    );
+    return check!.at;
+  };
+
+  it('holds while the check is the last thing said before her message', async () => {
+    const at = await checkAt();
+    expect(await awaiting(new Date(at.getTime() + HOUR))).toBe(true);
+  });
+
+  it('does not hold for a message that came before the check was sent', async () => {
+    const at = await checkAt();
+    expect(await awaiting(new Date(at.getTime() - 1000))).toBe(false);
+  });
+
+  it('does not hold once anything else, from either side, was said after the check', async () => {
+    const at = await checkAt();
+    await writesIn('Can you also fit a shelf?', new Date(at.getTime() + 0.2 * HOUR));
+    expect(await awaiting(new Date(at.getTime() + HOUR))).toBe(false);
+  });
+
+  it('does not hold once a desk reply went after the check', async () => {
+    const at = await checkAt();
+    await outbound('Your quote is attached', systemActor('desk'), new Date(at.getTime() + 0.2 * HOUR));
+    expect(await awaiting(new Date(at.getTime() + HOUR))).toBe(false);
   });
 });
 

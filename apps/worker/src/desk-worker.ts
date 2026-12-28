@@ -350,7 +350,6 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
             and(
               eq(schema.turns.businessId, scope.businessId),
               eq(schema.turns.conversationId, stored.conversationId),
-              eq(schema.turns.direction, 'inbound'),
               gt(schema.turns.occurredAt, check.at),
               lt(schema.turns.occurredAt, new Date(turn.at)),
               notInArray(schema.turns.id, burst),

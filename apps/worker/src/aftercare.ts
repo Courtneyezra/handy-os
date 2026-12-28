@@ -389,11 +389,14 @@ export async function awaitingCheckAnswer(
         eq(turns.direction, 'outbound'),
         eq(turns.approver, systemActor('aftercare_check_in')),
         inArray(turns.status, ['sent', 'delivered']),
+        lt(turns.occurredAt, before),
       ),
     )
     .orderBy(desc(turns.occurredAt))
     .limit(1);
   if (!check) return false;
+  // The check must still be the last thing said in her conversation, so a "thanks" that follows a
+  // newer message about other work is that work's.
   const [since] = await scope.tx
     .select({ id: turns.id })
     .from(turns)
@@ -401,7 +404,6 @@ export async function awaitingCheckAnswer(
       and(
         eq(turns.businessId, scope.businessId),
         eq(turns.conversationId, conversationId),
-        eq(turns.direction, 'inbound'),
         gt(turns.occurredAt, check.at),
         lt(turns.occurredAt, before),
       ),
