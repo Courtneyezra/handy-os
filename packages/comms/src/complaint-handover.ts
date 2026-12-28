@@ -46,6 +46,8 @@ const UNDER_WAY: readonly JobStage[] = ['accepted', 'scheduled', 'in_progress'];
 export async function handymanWhoDidTheWork(
   scope: BusinessScope,
   customerPartyId: string,
+  /** The finished job the complaint's own conversation is about, when it is one: it is the job, whatever she has booked since. */
+  identifiedJobId?: string | null,
 ): Promise<(Omit<ComplaintHandover, 'firstName'> & { name: string | null }) | null> {
   const [row] = await scope.tx
     .select({
@@ -72,7 +74,9 @@ export async function handymanWhoDidTheWork(
       and(
         eq(jobs.businessId, scope.businessId),
         eq(jobContactPartyId, customerPartyId),
-        inArray(jobs.stage, [...FINISHED, ...UNDER_WAY]),
+        identifiedJobId
+          ? eq(jobs.id, identifiedJobId)
+          : inArray(jobs.stage, [...FINISHED, ...UNDER_WAY]),
       ),
     )
     .orderBy(desc(jobs.createdAt), desc(jobs.id))
@@ -92,13 +96,15 @@ export async function passComplaintToHandyman(
     /** The complaint's turns: one message, or the burst it was answered as. */
     turnIds: readonly string[];
     conversationId: string | null;
+    /** The job her conversation is about, kept when it is a finished one a handyman held. */
+    jobId?: string | null;
     by: Actor;
     now: Date;
   },
 ): Promise<ComplaintHandover | null> {
   const turnIds = [...new Set(input.turnIds)];
   if (!turnIds.length) return null;
-  const did = await handymanWhoDidTheWork(scope, input.customerPartyId);
+  const did = await handymanWhoDidTheWork(scope, input.customerPartyId, input.jobId);
   if (!did) return null;
   const rows = await scope.tx
     .select({ id: turns.id, jobId: turns.jobId, media: turns.media, direction: turns.direction })

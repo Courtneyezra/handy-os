@@ -296,10 +296,12 @@ const scriptCaseReading = (text: string, user: string) => {
   );
   // After a finished job, as the live router reads a thank-you or a referral beside a case listed as
   // done: the post_job intent on that case, a confident reading.
-  const finished = /^- (case:[^:\s]+): [^\n]*, done, last message/m.exec(user.split('\nMessage:\n')[0]!)?.[1];
-  if (finished && /everything is fine, thanks|neighbour/i.test(text))
+  const finished = /^- (case:[^:\s]+): [^\n]*, done, finished, last message/m.exec(
+    user.split('\nMessage:\n')[0]!,
+  )?.[1];
+  if (finished && /everything is fine, thanks|neighbour|covered by your guarantee/i.test(text))
     return {
-      intent: 'post_job',
+      intent: /guarantee/i.test(text) ? 'complaint' : 'post_job',
       case_id: finished,
       urgency: 'none',
       confidence: 0.9,
@@ -2674,13 +2676,12 @@ export function createV1Door(
           // Her sign-off of the job is the completion check: the first run after it fails on the photo.
           if (journey.start?.seed?.completionFailed === true && !completionConfirmed) {
             completionConfirmed = true;
-            // The completion check stamps its hand-over with the real time, so the door's clock catches up first.
-            clock.ms = Math.max(clock.ms, Date.now() + 1_000);
             await confirmCustomerCompletion(
               db,
               business,
               { jobId: finishedJobId!, byPartyId: finishedPartyId!, verdict: 'happy' },
               mediaStore,
+              new Date(clock.ms),
             );
           }
           if (journey.tags?.includes('aftercare')) {

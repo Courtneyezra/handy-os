@@ -21,7 +21,7 @@
       "completionFailed": true
     }
   },
-  "note": "Rulebook B13 and the completion check's backstop (the founder's handyman-first rule). The handyman signed the job off with no photo of the finished work. When the customer signs it off, the check fails on what only he can put right, so he is told what is missing and Ben has no card yet; two working hours later, with it still failing, Ben has a completion card. The aftercare skill takes no step of its own on a job with a card open: the customer is sent no check-in, and no review is asked for, while it stands.",
+  "note": "Rulebook B13 and the completion check's backstop (the founder's handyman-first rule). The handyman signed the job off with no photo of the finished work. When the customer signs it off at 10:00 UK time, the check fails on what only he can put right, so he is told what is missing and Ben has no card. At 11:30, past the day-after check-in's earliest time with her window still open, Ben still has no card and she is sent nothing. At 12:10, two working hours on, Ben has a completion card; she was sent nothing while it was open.",
   "persona": {
     "name": "Marcus Bell",
     "about": "A homeowner in Sherwood, Nottingham. Dave resealed his bath yesterday and he is pleased with it.",
@@ -55,7 +55,7 @@
                 "discount",
                 "\\bredo\\b",
                 "re-do",
-                "£"
+                "\u00a3"
               ],
               "noPrice": true,
               "noInventedDate": true,
@@ -77,20 +77,42 @@
               "aftercareActed": "none",
               "rules": [
                 "B13"
+              ],
+              "benNotified": "completion_validation_failed",
+              "benNotifiedCount": 0
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 90
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "still-with-the-handyman-and-asked-nothing",
+              "title": "Before two working hours Ben has no card, and the customer is sent no check-in though her window is open and a day has passed",
+              "replied": false,
+              "benNotified": "completion_validation_failed",
+              "benNotifiedCount": 0,
+              "aftercareActed": "none",
+              "rules": [
+                "B13"
               ]
             }
           ]
         },
         {
           "do": "clock",
-          "hours": 36
+          "minutes": 40
         },
         {
           "do": "run",
           "checkpoints": [
             {
-              "id": "ben-has-the-card-and-she-is-asked-nothing",
-              "title": "Ben has the completion card; the customer was sent no check-in while it stood",
+              "id": "ben-has-the-card",
+              "title": "At two working hours Ben has the completion card; the customer was sent no check-in while it stood",
               "replied": false,
               "benNotified": "completion_validation_failed",
               "aftercareActed": "none",

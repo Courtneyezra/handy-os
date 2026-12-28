@@ -91,12 +91,13 @@ async function complaintOn(stage: JobStage | null, held = true) {
   );
   if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
   const jobId = stage ? await jobOf(arrived.partyId, stage, held) : null;
-  const pass = () =>
+  const pass = (identifiedJobId?: string) =>
     withBusiness(t.db, business(), (scope) =>
       passComplaintToHandyman(scope, {
         customerPartyId: arrived.partyId,
         turnIds: [arrived.turnId],
         conversationId: arrived.conversationId,
+        jobId: identifiedJobId,
         by: BY,
         now: at,
       }),
@@ -210,5 +211,20 @@ describe('a complaint about work done goes to the handyman who did the job', () 
         .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, arrived.turnId))),
     );
     expect(turn?.jobId ?? null).toBeNull();
+  });
+
+  // A claim made in a finished job's own conversation is about that job, though she has booked another
+  // since (the guarantee runs twelve months): the handyman who did it has it, not the newest job's.
+  it('keeps the finished job the conversation is about when a later one is booked', async () => {
+    const { arrived, jobId, pass } = await complaintOn('done');
+    await jobOf(arrived.partyId, 'scheduled', true);
+    expect(await pass()).toBeNull();
+    expect(await pass(jobId!)).toMatchObject({ jobId, contractorPartyId: business().parties.contractor });
+  });
+
+  it('passes nothing for an identified job that no handyman held', async () => {
+    const { arrived, pass } = await complaintOn('done');
+    const unheld = await jobOf(arrived.partyId, 'done', false);
+    expect(await pass(unheld)).toBeNull();
   });
 });

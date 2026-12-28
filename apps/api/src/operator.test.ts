@@ -370,9 +370,13 @@ describe('setting-set', () => {
       expect((await loadCallSettings(scope)).poolNumbers).toEqual(['+447700900201', '+447700900202']);
     });
     // The review link is an https address, and an empty value clears it so the ask for a review stands down.
-    await expect(
-      set('aftercare.review_url', 'http://reviews.example.invalid/handy', '--confirm'),
-    ).rejects.toThrow(/https address/);
+    for (const refused of [
+      'http://reviews.example.invalid/handy',
+      'https://?',
+      'https://reviews',
+      'https://user:pass@reviews.example.invalid/handy',
+    ])
+      await expect(set('aftercare.review_url', refused, '--confirm'), refused).rejects.toThrow(/https address/);
     expect(await settingRows('aftercare.review_url')).toEqual([
       { value: 'https://reviews.example.invalid/handy' },
     ]);

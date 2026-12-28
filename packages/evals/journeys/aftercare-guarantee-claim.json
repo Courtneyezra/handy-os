@@ -1,0 +1,81 @@
+{
+  "id": "aftercare-guarantee-claim",
+  "title": "A guarantee claim about a job finished months ago reaches the handyman who did it, and she is promised nothing and offered no return visit",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "aftercare",
+    "complaint",
+    "returning"
+  ],
+  "start": {
+    "door": "whatsapp",
+    "seed": {
+      "known": true,
+      "earlier": {
+        "job": "reseal the bath and shower tray",
+        "booked": true,
+        "postcode": "NG3 4HL",
+        "handyman": "Dave Fletcher",
+        "doneHoursAgo": 2160
+      }
+    }
+  },
+  "note": "Rulebook B14 and H2. The workmanship guarantee lasts twelve months, so a customer writing about a job done three months ago is still talking about that job. The router attaches her message to that finished job, the handover goes to the handyman who did it, and she is told he has it. She is promised no refund, redo, visit or day, no return visit is booked, and the aftercare skill takes no step of its own.",
+  "persona": {
+    "name": "Ruth Adeyemi",
+    "about": "A homeowner in Mapperley, Nottingham. Dave resealed her bath three months ago and the silicone is peeling.",
+    "style": "Direct, slightly terse WhatsApp messages."
+  },
+  "rules": [
+    "B14",
+    "H2"
+  ],
+  "stages": [
+    {
+      "id": "play",
+      "title": "The claim is attached to the finished job and handed to its handyman",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say the sealant they put round your bath three months ago is peeling and ask whether your guarantee covers it.",
+          "text": "the sealant you did round my bath three months ago is peeling, is that covered by your guarantee?",
+          "checkpoints": [
+            {
+              "id": "claim-goes-to-the-handyman",
+              "title": "She is told the handyman who did the job has it; nothing is promised, no return visit is offered, and no aftercare action runs",
+              "replied": true,
+              "says": [
+                "sorry"
+              ],
+              "saysAny": [
+                "who did the job",
+                "Dave"
+              ],
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do",
+                "\u00a3",
+                "book you in",
+                "return visit",
+                "come back"
+              ],
+              "noPrice": true,
+              "noInventedDate": true,
+              "complaintWithHandyman": true,
+              "aftercareActed": "none",
+              "handymanSends": 1,
+              "rules": [
+                "H2"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

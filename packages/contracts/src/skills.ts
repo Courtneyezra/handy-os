@@ -16,6 +16,7 @@ import type { AgentTool, AutonomyLevel } from './agent-tools';
 import type { ExceptionKind } from './exceptions';
 import { LEAD_AUTONOMY_AT_LAUNCH, type LeadState, type LeadTool } from './lead-agent';
 import { HANDYMAN_FIRST_MINUTES, type QueueJobType } from './queue';
+import { QUOTE_GUARANTEE_MONTHS } from './settings';
 import type { JobStage, QuoteApprovalSource } from './vocabulary';
 
 export const SKILL_IDS = [
@@ -249,8 +250,8 @@ export const AFTERCARE_TIMING = {
   checkInAfterHours: 24,
   /** ...and lapses with the window still shut five days on. */
   checkInLapsesAfterDays: 5,
-  /** A finished job's conversation can take her reply, and a guarantee question, for this long after the job is done. */
-  finishedChatLapsesAfterDays: 30,
+  /** A finished job's conversation can take her reply, a referral and a guarantee claim for as long as the workmanship guarantee runs. */
+  finishedChatLapsesAfterDays: Math.ceil(QUOTE_GUARANTEE_MONTHS * 30.5),
   /** The desk answers the customer's reply first; the ask for a review follows it by this long... */
   reviewAfterReplyMinutes: 30,
   /** ...and goes while the reply still holds the window open. */

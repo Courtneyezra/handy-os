@@ -29,6 +29,7 @@ import {
   AFTERCARE_TIMING,
   COMPLAINT_HANDYMAN_SILENT_REASON,
   HANDYMAN_FIRST_MINUTES,
+  exceptionKey,
   agentActor,
   greetingFirstName,
   partyActor,
@@ -56,7 +57,7 @@ import { StaleDeskInputError } from './desk-currentness';
 import { readReviewUrl } from '@handy-os/orchestration';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
-const { caseFiles, events, exceptions, jobs, landlords, parties, turns } = schema;
+const { caseFiles, events, exceptions, jobCompletions, jobs, landlords, parties, turns } = schema;
 
 /** The one Handy agent, acting in its aftercare skill. */
 export const AFTERCARE_AGENT_ACTOR = agentActor('lead');
@@ -80,13 +81,16 @@ export const checkInWords = (firstName: string | null) =>
 export const reviewWords = (firstName: string | null, url: string) =>
   `Thanks for letting us know, ${firstName ?? 'there'}. If you have a minute, a short review helps other people find us: ${url}`;
 
-/** The level a tool stands at for this case, read under the ladder's own lock; null when it stands at never. */
+/**
+ * The level a tool stands at for this case, read under the ladder's own lock; null when it stands at
+ * never. A handoff with no desk file has no segment, so the tool's default level for no segment holds.
+ */
 async function levelFor(
   scope: BusinessScope,
   tool: Tool,
-  caseFileId: string,
+  caseFileId: string | null,
 ): Promise<{ level: AutonomyLevel; category: string | null } | null> {
-  const category = await caseSegment(scope, caseFileId);
+  const category = caseFileId ? await caseSegment(scope, caseFileId) : null;
   await lockAutonomy(scope, tool, category);
   const level = await autonomyLevel(scope, tool, category);
   return level === 'never' ? null : { level, category };
@@ -115,7 +119,7 @@ async function hasDecision(scope: BusinessScope, jobId: string, tool: Tool): Pro
 
 /**
  * Whether a person is on this customer's job: a card still open on the job or its conversation, a
- * complaint passed to a handyman, or a thread a person holds. Aftercare asks nothing of such a customer.
+ * complaint passed to a handyman, a completion sent back, or a thread a person holds. Aftercare asks nothing of such a customer.
  */
 async function personIsOn(
   scope: BusinessScope,
@@ -148,6 +152,19 @@ async function personIsOn(
     )
     .limit(1);
   if (complaint) return true;
+  // A completion the check sent back is with its handyman, then Ben's card: the work is not yet right.
+  const [returned] = await scope.tx
+    .select({ id: jobCompletions.id })
+    .from(jobCompletions)
+    .where(
+      and(
+        eq(jobCompletions.businessId, scope.businessId),
+        eq(jobCompletions.jobId, jobId),
+        eq(jobCompletions.validationStatus, 'failed'),
+      ),
+    )
+    .limit(1);
+  if (returned) return true;
   return customerContactHeld(scope, jobId);
 }
 
@@ -289,57 +306,66 @@ async function checkIn(
 }
 
 /**
- * Whether her answer to this very check was met by a delivered reply of the desk's with nothing
- * said since: her first message after the check, then the first delivered desk turn after it, and no
- * newer turn on the conversation. Returns when she wrote, or null.
+ * When she answered this very check and the desk's delivered reply covered her answer, with nothing
+ * said by her since; null otherwise. The check is the delivered turn the skill sent for the job; her
+ * answer is her first message after it; the reply is the desk's own turn on the case file that
+ * records answering that message (`Turn.answers`), which the gate has sent or delivered. A message
+ * from a handyman or a notice, or a reply to something else, covers nothing.
  */
 async function answeredTheCheck(
   scope: BusinessScope,
+  jobId: string,
   conversationId: string,
   checkedAt: Date,
 ): Promise<Date | null> {
-  const [answer] = await scope.tx
+  const [check] = await scope.tx
     .select({ at: turns.occurredAt })
     .from(turns)
     .where(
       and(
         eq(turns.businessId, scope.businessId),
-        eq(turns.conversationId, conversationId),
-        eq(turns.direction, 'inbound'),
-        gt(turns.occurredAt, checkedAt),
+        eq(turns.jobId, jobId),
+        eq(turns.direction, 'outbound'),
+        eq(turns.approver, systemActor('aftercare_check_in')),
+        inArray(turns.status, ['sent', 'delivered']),
+        lte(turns.occurredAt, checkedAt),
       ),
     )
-    .orderBy(asc(turns.occurredAt), asc(turns.createdAt))
+    .orderBy(desc(turns.occurredAt))
     .limit(1);
-  if (!answer) return null;
-  const [response] = await scope.tx
-    .select({ id: turns.id })
+  if (!check) return null;
+  const inbound = await scope.tx
+    .select({ id: turns.id, at: turns.occurredAt })
     .from(turns)
     .where(
       and(
         eq(turns.businessId, scope.businessId),
         eq(turns.conversationId, conversationId),
+        eq(turns.direction, 'inbound'),
+        gt(turns.occurredAt, check.at),
+      ),
+    )
+    .orderBy(asc(turns.occurredAt), asc(turns.createdAt));
+  // Her answer may be a burst; the reply must cover the last of it, so anything she added is answered too.
+  const answer = inbound.at(-1);
+  if (!answer) return null;
+  const file = await caseFileOfJob(scope, jobId);
+  const reply = file?.file.turns.find(
+    (turn) => turn.direction === 'outbound' && turn.answers?.includes(answer.id),
+  );
+  if (!reply) return null;
+  const [delivered] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.id, reply.id),
         eq(turns.direction, 'outbound'),
         inArray(turns.status, ['sent', 'delivered']),
-        gte(turns.occurredAt, answer.at),
       ),
-    )
-    .orderBy(asc(turns.occurredAt))
-    .limit(1);
-  if (!response) return null;
-  const [newer] = await scope.tx
-    .select({ id: turns.id })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.businessId, scope.businessId),
-        eq(turns.conversationId, conversationId),
-        eq(turns.direction, 'inbound'),
-        gt(turns.occurredAt, answer.at),
-      ),
-    )
-    .limit(1);
-  return newer ? null : answer.at;
+    );
+  return delivered ? answer.at : null;
 }
 
 /** Whether a newer check of the skill's went to this customer for another job, or she has opened work since. */
@@ -395,7 +421,7 @@ async function askForReview(
     if (!conversation) return null;
     if (await otherWorkSince(scope, customer.partyId, row.jobId, row.checkedAt)) return null;
     // She answered this check, the desk's reply reached her, and her answer still holds the window open.
-    const answeredAt = await answeredTheCheck(scope, conversation.conversationId, row.checkedAt);
+    const answeredAt = await answeredTheCheck(scope, row.jobId, conversation.conversationId, row.checkedAt);
     if (!answeredAt) return null;
     const age = now.getTime() - answeredAt.getTime();
     if (age < AFTERCARE_TIMING.reviewAfterReplyMinutes * 60_000) return null;
@@ -443,9 +469,21 @@ async function chaseComplaint(
     )
     .limit(1);
   if (reply) return false;
+  // Ben, or anyone, closing the complaint this handoff raised (the card for the seat) ends it too.
+  const [closed] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.publicKey, exceptionKey.complaint(passed.turnId)),
+        sql`${exceptions.resolvedAt} is not null`,
+      ),
+    )
+    .limit(1);
+  if (closed) return false;
   const file = await caseFileOfJob(scope, passed.jobId);
-  if (!file) return false;
-  const standing = await levelFor(scope, 'chase_complaint', file.file.id);
+  const standing = await levelFor(scope, 'chase_complaint', file?.file.id ?? null);
   if (!standing) return false;
   const toSeat = now >= addWorkingMinutes(passed.at, HANDYMAN_FIRST_MINUTES, CONTACT_HOURS);
   const nudge =
@@ -490,9 +528,8 @@ async function chaseComplaint(
       now,
     );
   }
-  await recordAgentDecision(scope, {
-    agent: 'lead',
-    skill: 'aftercare',
+  const decision = {
+    skill: 'aftercare' as const,
     action,
     tool: 'chase_complaint',
     arguments: {
@@ -503,11 +540,17 @@ async function chaseComplaint(
       ? 'the handyman has said nothing to the customer for two working hours, so the complaint goes to the complaints seat'
       : 'the handyman has said nothing to the customer for an hour of working time, so he is reminded once',
     autonomy: standing.level,
-    caseFileId: file.file.id,
     jobId: passed.jobId,
     at: now,
     idempotencyKey: key,
-  });
+  };
+  // A finished job with no desk file has no case to record on: the decision is kept on the complaint's turn.
+  await recordAgentDecision(
+    scope,
+    file
+      ? { agent: 'lead', ...decision, caseFileId: file.file.id }
+      : { agent: 'router', ...decision, turnId: passed.turnId },
+  );
   return true;
 }
 
@@ -635,6 +678,9 @@ export async function runAftercare(
           and(
             eq(events.businessId, scope.businessId),
             eq(events.type, 'turn.complaint_passed'),
+            // One burst is one complaint: it carries the handoff's own card, raised for its first turn.
+            sql`exists (select 1 from exceptions x where x.business_id = ${events.businessId}
+              and x.public_key = 'complaint_with_handyman:' || ${events.subjectId})`,
             lte(
               events.occurredAt,
               new Date(now.getTime() - AFTERCARE_TIMING.complaintReminderWorkingMinutes * 60_000),

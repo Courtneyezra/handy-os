@@ -122,7 +122,7 @@ export interface Checkpoint {
   payoutRun?: 'reconciled' | 'unreconciled' | 'none';
   /** The handyman has his payment and deduction statement for the last tax month in his app, or not yet. */
   deductionStatement?: 'issued' | 'none';
-  /** Ben has been told this at least `benNotifiedCount` times (once unless given): `ready_to_price`, `accepted`, `chase`. */
+  /** Ben has been told this at least `benNotifiedCount` times (once unless given), or never when the count is 0: `ready_to_price`, `accepted`, `chase`. */
   benNotified?: string;
   benNotifiedCount?: number;
   /** Something from this beat is waiting on Ben's list (true), or nothing new is (false). */

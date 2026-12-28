@@ -988,7 +988,9 @@ async function prepare(
   const picked = (await scopeReadPending(scope, row.id)) ? await readHeldTurn(scope, row.id) : null;
   const ownerRead = picked?.attributedJobId;
   const ownerHeld = picked?.attributedJobId ? picked.messages.map((m) => m.id) : [];
-  // A job finished within the guarantee's first month is still a conversation her words may belong to.
+  // A job finished within its guarantee is still a conversation a thank-you, a referral or a claim may
+  // belong to. The router reads these beside her open cases but never as one: a new enquiry opens as
+  // it would with none, whatever she has had done before.
   const aftercare =
     router && !ownerRead
       ? await finishedCaseFilesOf(
@@ -997,18 +999,19 @@ async function prepare(
           new Date(now.getTime() - AFTERCARE_TIMING.finishedChatLapsesAfterDays * 86_400_000),
         )
       : [];
-  const files =
-    router || ownerRead
-      ? [...(await openCaseFilesOf(scope, from.partyId, true)), ...aftercare]
-      : standing
-        ? [standing]
-        : [];
+  const openFiles = router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : [];
+  const files = router || ownerRead ? [...openFiles, ...aftercare] : standing ? [standing] : [];
   // A landlord's account conversation is theirs only from an address that proves them.
   const asLandlord =
     !!router && !!(await knownLandlordOf(scope, from.partyId)) && (await provesLandlord(scope, row.id));
   const openCases: OpenCase[] = await openCasesOf(
     scope,
-    asLandlord ? files : files.filter((f) => !f.file.landlordAccount),
+    asLandlord ? openFiles : openFiles.filter((f) => !f.file.landlordAccount),
+    [...live, ...fromDesk],
+  );
+  const finishedCases: OpenCase[] = await openCasesOf(
+    scope,
+    aftercare.filter((f) => !f.file.landlordAccount),
     [...live, ...fromDesk],
   );
   const contact = routerContact(role, asLandlord);
@@ -1057,7 +1060,7 @@ async function prepare(
       router && !voiceNoteAlone
         ? await classifyBurst(
             scope,
-            caseRouterInput(customerTurnOf(handedTurns), role, openCases, now, asLandlord),
+            caseRouterInput(customerTurnOf(handedTurns), role, openCases, now, asLandlord, finishedCases),
             handed.turnIds.at(-1)!,
             router,
             now,
@@ -1165,6 +1168,7 @@ async function prepare(
         mediaCount: burst.flatMap((t) => inboundDocumentIds(t.media)).length,
         contact,
         openCases,
+        finishedCases,
         at: now,
       },
       burst.at(-1)!.id,

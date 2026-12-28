@@ -315,6 +315,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           customerPartyId: stored.partyId,
           turnIds: turn.burst?.length ? turn.burst : [turn.id],
           conversationId: stored.conversationId,
+          jobId: stored.jobId,
           by: systemActor('desk-complaint'),
           now: deps.now?.() ?? new Date(),
         });

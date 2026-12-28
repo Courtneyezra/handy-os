@@ -82,6 +82,12 @@ export interface CaseRouterInput {
   mediaCount: number;
   contact: { known: boolean; kind: ContactKind };
   openCases: readonly OpenCase[];
+  /**
+   * Jobs finished within their guarantee. The reading may name one for a thank-you, a review, a
+   * referral or a claim about that job; they are never open cases, so nothing else in the routing
+   * counts them.
+   */
+  finishedCases?: readonly OpenCase[];
   /** When the message arrived; the clock for recency. */
   at: Date;
 }
@@ -150,6 +156,9 @@ export function caseRouterUser(input: CaseRouterInput): string {
           : []),
       ])
     : ['- none'];
+  const finished = (input.finishedCases ?? []).map(
+    (c) => `- ${c.ref}: ${c.label}, ${c.stage}, finished, last message ${ago(c.lastActivityAt, input.at)}`,
+  );
   return [
     `Channel: ${input.channel}.`,
     `Sender: ${
@@ -161,6 +170,7 @@ export function caseRouterUser(input: CaseRouterInput): string {
     }.`,
     'Open cases:',
     ...cases,
+    ...(finished.length ? ['Finished jobs, still under our guarantee:', ...finished] : []),
     input.mediaCount ? `The message carries ${input.mediaCount} photo or video attachment(s).` : '',
     'Message:',
     input.text.trim() || '[no words]',
@@ -217,7 +227,7 @@ export async function readCase(input: CaseRouterInput, client: ModelClient): Pro
   const reading = res.output
     ? {
         ...res.output,
-        case_id: listedRef(res.output.case_id, input.openCases),
+        case_id: listedRef(res.output.case_id, [...input.openCases, ...(input.finishedCases ?? [])]),
         confidence: Math.min(
           1,
           Math.max(0, Number.isFinite(res.output.confidence) ? res.output.confidence : 0),

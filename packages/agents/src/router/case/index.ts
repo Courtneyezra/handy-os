@@ -533,16 +533,25 @@ async function readRoute(
       ? 'new_enquiry'
       : intent;
   const carriedOn = continuing ?? addedWork;
-  const attached = carriedOn
-    ? { caseId: carriedOn.ref, attachment: 'only_open' as const }
-    : attachCase({
-        intent: toHuman ? 'unclear' : routed,
-        readCaseId: reading?.case_id ?? null,
-        readJob: reading?.entities.job,
-        text: input.text,
-        openCases: input.openCases,
-        at: input.at,
-      });
+  // A thank-you, a referral or a claim the reading ties to a finished job under guarantee is about that
+  // job. Only the reading naming it does this: a new enquiry beside finished work still opens as it
+  // does without any, and a continued open case stands.
+  const finishedNamed =
+    !carriedOn && !toHuman && (routed === 'post_job' || routed === 'complaint') && reading?.case_id
+      ? ((input.finishedCases ?? []).find((c) => c.ref === reading.case_id) ?? null)
+      : null;
+  const attached = finishedNamed
+    ? { caseId: finishedNamed.ref, attachment: 'by_content' as const }
+    : carriedOn
+      ? { caseId: carriedOn.ref, attachment: 'only_open' as const }
+      : attachCase({
+          intent: toHuman ? 'unclear' : routed,
+          readCaseId: reading?.case_id ?? null,
+          readJob: reading?.entities.job,
+          text: input.text,
+          openCases: input.openCases,
+          at: input.at,
+        });
   const entities: CaseRoute['entities'] = {};
   for (const [k, v] of Object.entries(reading?.entities ?? {}))
     if (typeof v === 'string' && v.trim()) entities[k as keyof CaseReading['entities']] = v.trim();

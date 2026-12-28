@@ -1,6 +1,6 @@
 {
   "id": "aftercare-complaint-chased",
-  "title": "A complaint the handyman who did the job leaves unanswered is chased with him after a day and handed to Ben's complaints seat after two",
+  "title": "A complaint the handyman who did the job leaves unanswered is chased with him after an hour of working time and handed to Ben's complaints seat after two",
   "kind": "capability",
   "tags": [
     "whatsapp",
@@ -33,7 +33,7 @@
   "stages": [
     {
       "id": "play",
-      "title": "The complaint is with the handyman, chased after a day and handed to the seat after two",
+      "title": "The complaint is with the handyman, chased at one working hour and handed to the seat at two",
       "beats": [
         {
           "do": "customer",

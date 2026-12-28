@@ -238,7 +238,18 @@ export async function readReviewUrl(scope: BusinessScope): Promise<string | null
     .where(
       and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, REVIEW_URL_SETTING)),
     );
-  return typeof row?.value === 'string' && /^https:\/\/\S+$/.test(row.value) ? row.value : null;
+  return typeof row?.value === 'string' && isOpenableReviewUrl(row.value) ? row.value : null;
+}
+
+/** An https address with a host and no sign-in in it, as a browser opens it; nothing else is sent to a customer. */
+function isOpenableReviewUrl(value: string): boolean {
+  if (value.length > 300 || /\s/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname.includes('.') && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -251,7 +262,7 @@ export async function setReviewUrl(
   by: Actor,
 ): Promise<{ changed: boolean }> {
   if (url === '') return writeSetting(scope, { key: REVIEW_URL_SETTING, value: '', by });
-  if (typeof url !== 'string' || !/^https:\/\/[^\s]+$/.test(url) || url.length > 300)
+  if (typeof url !== 'string' || !isOpenableReviewUrl(url))
     throw new MatchingSettingError(`${REVIEW_URL_SETTING} is an https address`);
   const { changed } = await writeSetting(scope, { key: REVIEW_URL_SETTING, value: url, by });
   return { changed };

@@ -2092,3 +2092,50 @@ it.each(['booked_job', 'unclear'] as const)(
     });
   },
 );
+
+describe('finished jobs under guarantee beside the open cases', () => {
+  const finished = open('case:finished', 'bath reseal', 'done', 1);
+
+  it('attaches a thank-you or a claim the reading ties to the finished job to that job', async () => {
+    for (const intent of ['post_job', 'complaint']) {
+      const client = new FakeModelClient({ router: () => reading({ intent, case_id: 'case:finished' }) });
+      const route = await routeCase(
+        input('The sealant you did is peeling, is that covered by your guarantee?', {
+          finishedCases: [finished],
+        }),
+        client,
+      );
+      expect(route.caseId, intent).toBe('case:finished');
+    }
+  });
+
+  it('lists the finished job to the reading apart from the open cases', async () => {
+    let shown = '';
+    const client = new FakeModelClient({
+      router: (call: { user: string }) => {
+        shown = call.user;
+        return reading({ intent: 'new_enquiry' });
+      },
+    });
+    await routeCase(input('Can you fit a shelf?', { finishedCases: [finished] }), client);
+    expect(shown).toContain(
+      'Open cases:\n- none\nFinished jobs, still under our guarantee:\n- case:finished',
+    );
+  });
+
+  it('opens a new enquiry as it would with no finished job, whatever the reading names', async () => {
+    const client = new FakeModelClient({
+      router: () => reading({ intent: 'new_enquiry', case_id: 'case:finished', confidence: 0.4 }),
+    });
+    const withFinished = await routeCase(
+      input('Can you fit a shelf?', { finishedCases: [finished] }),
+      client,
+    );
+    const without = await routeCase(input('Can you fit a shelf?'), client);
+    expect({ id: withFinished.caseId, attachment: withFinished.attachment }).toEqual({
+      id: without.caseId,
+      attachment: without.attachment,
+    });
+    expect(withFinished.caseId).toBeNull();
+  });
+});

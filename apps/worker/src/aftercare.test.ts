@@ -20,16 +20,18 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  caseFileOfJob,
   demoteAction,
   listOpenExceptions,
   raiseComplaintWithHandyman,
   raiseException,
   resolveException,
+  saveCaseFile,
   takeThread,
 } from '@handy-os/desk';
 import { liftOptOut, recordOptOut } from '@handy-os/identity';
 import { setReviewUrl } from '@handy-os/orchestration';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { runAftercare } from './aftercare';
 
 const HOUR = 60 * 60_000;
@@ -105,14 +107,39 @@ async function writesIn(body: string, at: Date) {
   );
 }
 
-/** The desk's reply to her, a turn the aftercare skill reads as the last word. */
-async function deskReplies(body: string, at: Date) {
-  await outbound(body, systemActor('desk'), at);
+/**
+ * The desk's reply to her newest message: a sent turn, and on the case file the record that it
+ * answers that message (`Turn.answers`), as the desk writes it.
+ */
+async function deskReplies(body: string, at: Date, status = 'sent') {
+  const [newest] = await t.admin<{ id: string }>(
+    `select id from turns where business_id = $1 and conversation_id = $2 and direction = 'inbound' and occurred_at <= $3
+     order by occurred_at desc, created_at desc limit 1`,
+    [business.businessId, business.conversationId, at],
+  );
+  const id = await outbound(body, systemActor('desk'), at, status);
+  await withBusiness(t.db, business, async (scope) => {
+    const held = (await caseFileOfJob(scope, business.jobId))!;
+    held.file.turns.push({
+      id,
+      at: at.toISOString(),
+      channel: 'whatsapp',
+      direction: 'outbound',
+      partyId: business.parties.customer,
+      kind: 'text',
+      body,
+      media: [],
+      runId: null,
+      approver: systemActor('desk'),
+      answers: [newest!.id],
+    });
+    await saveCaseFile(scope, held, { by: BY, now: at });
+  });
 }
 
 async function outbound(body: string, approver: string, at: Date, status = 'sent') {
+  const id = randomUUID();
   await withBusiness(t.db, business, async (scope) => {
-    const id = randomUUID();
     await scope.tx.insert(schema.turns).values({
       id,
       businessId: scope.businessId,
@@ -142,6 +169,7 @@ async function outbound(body: string, approver: string, at: Date, status = 'sent
       occurredAt: at,
     });
   });
+  return id;
 }
 
 describe('the check after a job is done', () => {
@@ -297,7 +325,25 @@ describe('the ask for a review, tied to her answer to the check', () => {
     await writesIn('Thanks', afterDone(25));
     await run(afterDone(26));
     await writesIn('Yes, all lovely, thank you', afterDone(27));
-    await outbound('Lovely to hear that.', systemActor('desk'), afterDone(27.1), 'failed');
+    await deskReplies('Lovely to hear that.', afterDone(27.1), 'failed');
+    expect(await run(afterDone(28))).toEqual(nothing);
+  });
+
+  it('is not asked when the only reply after her answer is a notice or a handyman, not the desk answering her', async () => {
+    await writesIn('Thanks', afterDone(25));
+    await run(afterDone(26));
+    await writesIn('Yes, all lovely, thank you', afterDone(27));
+    await outbound('Your quote is attached', systemActor('desk'), afterDone(27.1));
+    await outbound('See you Thursday', partyActor(business.parties.contractor), afterDone(27.2));
+    expect(await run(afterDone(28))).toEqual(nothing);
+  });
+
+  it('is not asked when the desk answered an earlier message of hers and not her last', async () => {
+    await writesIn('Thanks', afterDone(25));
+    await run(afterDone(26));
+    await writesIn('Yes, all lovely, thank you', afterDone(27));
+    await deskReplies('Lovely to hear that.', afterDone(27.1));
+    await writesIn('One more thing about the invoice', afterDone(27.2));
     expect(await run(afterDone(28))).toEqual(nothing);
   });
 
@@ -384,11 +430,18 @@ describe('a complaint passed to the handyman', () => {
         jobId: business.jobId,
         occurredAt: evening,
       });
+      await raiseComplaintWithHandyman(scope, {
+        turnId: business.inboundTurnId,
+        conversationId: business.conversationId,
+        jobId: business.jobId,
+        by: BY,
+        at: evening,
+      });
     });
     expect(await run(new Date('2027-01-12T20:30:00Z'))).toEqual(nothing);
     expect(await run(new Date('2027-01-13T08:30:00Z'))).toEqual({ ...nothing, chased: 1 });
     expect(await run(new Date('2027-01-13T09:30:00Z'))).toEqual({ ...nothing, chased: 1 });
-    expect((await kinds()).sort()).toEqual(['complaint:handyman_silent']);
+    expect((await kinds()).sort()).toEqual(['complaint:handyman_silent', 'held:complaint_with_handyman']);
   });
 
   it('is still chased when Ben has dismissed the informational note on the complaint', async () => {
@@ -416,6 +469,61 @@ describe('a complaint passed to the handyman', () => {
     await outbound('Your quote is attached', systemActor('desk'), since(0.2));
     await outbound('On my way', partyActor(business.parties.contractor), since(0.3), 'failed');
     expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
+  });
+
+  it('is one complaint however many messages carried it: one reminder and one card', async () => {
+    await complaintPassed();
+    const [second, third] = [randomUUID(), randomUUID()];
+    await withBusiness(t.db, business, async (scope) => {
+      for (const id of [second, third])
+        await appendEvent(scope, {
+          type: 'turn.complaint_passed',
+          actor: BY,
+          subjectId: id,
+          payload: { jobId: business.jobId, contractorPartyId: business.parties.contractor },
+          idempotencyKey: `test:aftercare:passed:${id}`,
+          jobId: business.jobId,
+          occurredAt: RAISED,
+        });
+    });
+    expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
+    expect(await notices()).toHaveLength(1);
+    expect(await run(since(2.1))).toEqual({ ...nothing, chased: 1 });
+    expect((await kinds()).sort()).toEqual(['complaint:handyman_silent', 'held:complaint_with_handyman']);
+    expect(await run(since(3))).toEqual(nothing);
+  });
+
+  it('is left alone once someone has closed the complaint it raised', async () => {
+    await complaintPassed();
+    expect(await run(since(2.1))).toEqual({ ...nothing, chased: 1 });
+    await withBusiness(t.db, business, async (scope) => {
+      const [card] = (await listOpenExceptions(scope)).filter((c) => c.reason === 'handyman_silent');
+      await resolveException(scope, { key: card!.key, resolution: 'cleared', by: BY, at: since(3) });
+    });
+    expect(await run(since(4))).toEqual(nothing);
+    expect(await kinds()).toEqual(['held:complaint_with_handyman']);
+  });
+
+  it('still reminds the handyman and reaches the seat on a job with no desk file', async () => {
+    await complaintPassed();
+    await withBusiness(t.db, business, async (scope) => {
+      const held = (await caseFileOfJob(scope, business.jobId))!;
+      await scope.tx
+        .update(schema.caseFiles)
+        .set({ jobId: null })
+        .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, held.file.id)));
+      await appendEvent(scope, {
+        type: 'casefile.recorded',
+        actor: BY,
+        subjectId: held.file.id,
+        payload: { revision: held.revision + 1, stage: held.file.stage, open: false },
+        idempotencyKey: `test:aftercare:detached:${held.file.id}`,
+      });
+    });
+    expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
+    expect(await notices()).toHaveLength(1);
+    expect(await run(since(2.1))).toEqual({ ...nothing, chased: 1 });
+    expect((await kinds()).sort()).toEqual(['complaint:handyman_silent', 'held:complaint_with_handyman']);
   });
 
   it('stands down when the founder has set the tool to never', async () => {

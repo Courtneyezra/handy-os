@@ -8,8 +8,9 @@
     "copied": "2026-10-06"
   },
   "files": {
-    "aftercare-complaint-chased.json": "06f241a6fd7ff4fe9f62524b3c4707bbe050aeae23e76145f00270061176b252",
-    "aftercare-failed-completion.json": "49e87ca07e4b781ccff9bce024812ec1cc903a7dcc51ed0ab7d742c695b375b0",
+    "aftercare-complaint-chased.json": "fbb3849a347624fbb7683f1c5f9d491aa1a187ebd4eed36be0923dc3a7894448",
+    "aftercare-failed-completion.json": "613c63c13d47e3f3b7e85c5ba1d3aa13fb63af48370fb783fb770240f12f3f51",
+    "aftercare-guarantee-claim.json": "f0d4a729fe9e6da8c5875734aa5d0574e3d136e878c4ea8d9787a45d14055aae",
     "aftercare-happy-check.json": "b94f8edc306b37264a7ad8f3eedc45b159f3c94bb8c782dced2b81a003222c9a",
     "aftercare-review-and-referral.json": "3d8b470c1393869223ff851dd53206d6cbffc036d237d62c96e69c5f658422ae",
     "ask-the-desk-bar.json": "79566985cddeca7b2f24e4b1cbca1e4eb0da1f125db151d95e52197c7b329d21",
@@ -252,10 +253,11 @@
     },
     {
       "date": "2026-12-28",
-      "decision": "Rules B10 to B13 built by the aftercare skill (HAO-1113 piece 3): aftercare-happy-check, aftercare-review-and-referral, aftercare-complaint-chased and aftercare-failed-completion are new journeys. They play a clock pass that runs the aftercare skill; no signed file changed.",
+      "decision": "Rules B10 to B14 built by the aftercare skill (HAO-1113 piece 3): aftercare-happy-check, aftercare-review-and-referral, aftercare-complaint-chased, aftercare-failed-completion and aftercare-guarantee-claim are new journeys. They play a clock pass that runs the aftercare skill; no signed file changed.",
       "files": [
         "aftercare-complaint-chased.json",
         "aftercare-failed-completion.json",
+        "aftercare-guarantee-claim.json",
         "aftercare-happy-check.json",
         "aftercare-review-and-referral.json"
       ]

@@ -385,7 +385,8 @@ export function scoreCheckpoint(
   if (checkpoint.benNotified !== undefined) {
     const count = observed.notices.filter((kind) => kind === checkpoint.benNotified).length;
     const wanted = checkpoint.benNotifiedCount ?? 1;
-    if (count < wanted) fail(`Ben was told ${checkpoint.benNotified} ${count} times, wanted ${wanted}`);
+    if (wanted === 0 ? count > 0 : count < wanted)
+      fail(`Ben was told ${checkpoint.benNotified} ${count} times, wanted ${wanted === 0 ? 'none' : wanted}`);
   }
 
   if (

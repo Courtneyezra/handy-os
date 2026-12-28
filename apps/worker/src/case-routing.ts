@@ -209,6 +209,7 @@ export function caseRouterInput(
   openCases: readonly OpenCase[],
   at: Date,
   landlord = false,
+  finishedCases: readonly OpenCase[] = [],
 ): CaseRouterInput {
   return {
     channel:
@@ -222,6 +223,7 @@ export function caseRouterInput(
     mediaCount: turn.media.length,
     contact: routerContact(role, landlord),
     openCases,
+    ...(finishedCases.length ? { finishedCases } : {}),
     at,
   };
 }
