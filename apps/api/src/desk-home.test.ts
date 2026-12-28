@@ -23,6 +23,7 @@ import {
   openEnquiryJob,
   projectEnquiry,
   raiseException,
+  raiseAddressMissing,
   raiseUnassigned,
   recordAgentDecision,
   recordFact,
@@ -30,7 +31,7 @@ import {
 } from '@handy-os/desk';
 import { loadJourneys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
 import { openConversation } from '@handy-os/desk/testing';
-import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import { createParty, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -460,6 +461,48 @@ describe('Ask the desk', () => {
     expect(answer.text).toMatch(new RegExp(`^${stacks} stacks? of desk cards (is|are) open`));
   });
 
+  it('adds exactly one stack for a new customer’s job with two open cards', async () => {
+    const before = await ask('what is waiting');
+    const first = Number(/^(\d+)/.exec(before.text)?.[1] ?? 0);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const stranger = await createParty(scope, {
+        displayName: 'Stack Sample',
+        createdFrom: 'staff',
+        by,
+      });
+      const opened = await openEnquiryJob(scope, { customerPartyId: stranger, by });
+      await raiseUnassigned(scope, { jobId: opened.jobId, reason: 'offers_ran_out', by, at: NOW });
+      await raiseAddressMissing(scope, { jobId: opened.jobId, by, at: NOW });
+    });
+    const after = await ask('what is waiting');
+    expect(after.text).toMatch(new RegExp(`^${first + 1} stacks? of desk cards (is|are) open\\.$`));
+  });
+
+  it('says when more customers match than it lists, and lists the first five by name', async () => {
+    const names = ['Capped Sample A', 'Capped Sample B', 'Capped Sample C'];
+    for (const suffix of ['D', 'E', 'F', 'G'] as const) names.push(`Capped Sample ${suffix}`);
+    for (const displayName of [...names].reverse())
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const partyId = await createParty(scope, { displayName, createdFrom: 'staff', by });
+        const conversationId = randomUUID();
+        await scope.tx
+          .insert(schema.conversations)
+          .values({ id: conversationId, businessId: scope.businessId, partyId });
+        await appendEvent(scope, {
+          type: 'conversation.opened',
+          actor: by,
+          subjectId: conversationId,
+          payload: { partyId },
+          idempotencyKey: `ask-capped:${conversationId}`,
+          occurredAt: NOW,
+        });
+      });
+    const answer = await ask('find Capped Sample');
+    expect(answer.rows.map((row) => row.label)).toEqual(names.slice(0, 5));
+    expect(answer.text).toMatch(/^More than 5 customers match/);
+    expect((await ask('find Capped Sample G')).text).toMatch(/^1 customer matches/);
+  });
+
   it('finds a customer by name, and says so when none matches', async () => {
     const name = await customerName();
     expect(await ask(`find ${name}`)).toMatchObject({
@@ -503,7 +546,12 @@ describe('Ask the desk', () => {
     const name = await customerName();
     for (const line of [`Could you hand ${name} back?`, `hand ${name} back.`, `take over ${name}?`])
       expect((await ask(line)).text, line).toMatch(/customer’s chat or record/);
-    for (const line of ['give her a discount', 'Would you refund her?', 'refund her!'])
+    for (const line of [
+      'give her a discount',
+      'Would you refund her?',
+      'refund her!',
+      `take a payment for ${name}`,
+    ])
       expect((await ask(line)).text, line).toMatch(/its own card/);
   });
 

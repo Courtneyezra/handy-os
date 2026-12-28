@@ -4,7 +4,7 @@
  * and points to the screen where Ben does that himself. Matched in this order:
  *
  *   an instruction (take over, hand back, note, price, refund, message, book, pay, close a card)  refused
- *   what is waiting                     the stacks of desk cards open, counted as Today's pile is
+ *   what is waiting                     the open desk-assigned stacks of cards, notes left out
  *   find <name>                         customers whose name matches
  *   tidy up / what the watch did        what the watch did in the last day (a read; it runs no pass)
  *   anything else                       what can be asked
@@ -28,7 +28,8 @@ export type DeskAnswer = {
 
 const DOES_SOMETHING =
   /^(?:please |can you |could you |would you )?(take|hand|give|release|note|price|re-?price|quote|discount|refund|pay|charge|invoice|send|reply|message|nudge|text|ring|call|book|move|cancel|assign|approve|decline|close|mark|erase|delete|change|set|vet)\b/i;
-const HANDS_ON_A_CHAT = /^(?:please |can you |could you |would you )?(take|hand|release|note)\b/i;
+const HANDS_ON_A_CHAT =
+  /^(?:please |can you |could you |would you )?(take over|hand\b.*\bback|release|note)\b/i;
 const WAITING = /\b(waiting|waits|need(?:s)? me|my pile|the pile)\b/i;
 const WATCH = /\b(tidy|watch)\b/i;
 const FIND = /^find (.+?)\??$/i;
@@ -55,12 +56,16 @@ export async function askTheDesk(
 
   const find = FIND.exec(line);
   if (find) {
-    const candidates = await customersNamed(db, principal, find[1]!.trim());
+    const found = await customersNamed(db, principal, find[1]!.trim());
+    const candidates = found.slice(0, MAX_CANDIDATES);
+    const more = found.length > MAX_CANDIDATES;
     return {
       kind: 'answer',
       rows: candidates.map((c) => ({ label: c.name, partyId: c.partyId })),
       text: candidates.length
-        ? `${plural(candidates.length, 'customer matches', 'customers match')} ${find[1]!.trim()}.`
+        ? more
+          ? `More than ${MAX_CANDIDATES} customers match ${find[1]!.trim()}; these are the first ${MAX_CANDIDATES} by name.`
+          : `${plural(candidates.length, 'customer matches', 'customers match')} ${find[1]!.trim()}.`
         : `I could not find a customer called ${find[1]!.trim()}.`,
     };
   }
@@ -113,7 +118,8 @@ async function customersNamed(db: Database, principal: Principal, name: string) 
           ),
         ),
       )
-      .limit(MAX_CANDIDATES),
+      .orderBy(schema.parties.displayName, schema.parties.id)
+      .limit(MAX_CANDIDATES + 1),
   );
 }
 

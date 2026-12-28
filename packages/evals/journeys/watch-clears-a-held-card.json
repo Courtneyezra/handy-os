@@ -11,7 +11,7 @@
   "start": {
     "door": "whatsapp"
   },
-  "note": "Rulebook A11, answer 125, and the watch skill's clear_moot_hold tool. The rules hold a missing-address card for Ben on her job. When her conversation closes at 31 days as a quote nobody took up, the quote link can still be booked, so the card stays for Ben. Only when the job itself ends does the watch clear it with no person, recording a decision with its reason for Ben's review. The watch owns only the held reasons no_bookable_dates, address_missing and address_outside_quote: a held card with a message to answer is Ben's and is not touched.",
+  "note": "Rulebook A11, answer 125, and the watch skill's clear_moot_hold tool. The quote page holds an address-outside-the-quote card for Ben on her unpaid quoted job. When her conversation closes at 31 days as a quote nobody took up, the quote link can still be booked, so the card stays for Ben. Only when the job itself ends does the watch clear it with no person, recording a decision with its reason for Ben's review. The watch owns only the held reasons no_bookable_dates, address_missing and address_outside_quote: a held card with a message to answer is Ben's and is not touched.",
   "persona": {
     "name": "Nadia Farouk",
     "about": "A homeowner in Clifton, Nottingham, who asked for a price to box in some exposed bathroom pipes and then never booked.",
@@ -162,7 +162,7 @@
       "beats": [
         {
           "do": "hold_raised",
-          "reason": "address_missing"
+          "reason": "address_outside_quote"
         },
         {
           "do": "clock",

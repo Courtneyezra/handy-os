@@ -93,7 +93,7 @@ export const isNoteItem = (item: {
 /**
  * Who a card is about: cards about one customer fold into one stack, across their jobs and
  * conversations. A card that names no customer folds by its job, then its conversation, then stands
- * alone. Today's stacks and Ask the desk's count of what is waiting both use this.
+ * alone. Today's stacks and Ask the desk's count of open desk stacks both use this.
  */
 export const pileSubject = (item: {
   id: string;
@@ -105,7 +105,7 @@ export const pileSubject = (item: {
     ? `customer:${item.customerPartyId}`
     : (item.job?.jobId ?? item.conversationId ?? `card:${item.id}`);
 
-/** Ben's pile: the stacks of cards that are not notes, which Today's header counts. */
+/** The stacks of cards that are not notes, which Today's stacks are built from. Put-aside state is not read here. */
 export const pileSize = (
   items: readonly (Parameters<typeof pileSubject>[0] & Parameters<typeof isNoteItem>[0])[],
 ): number => new Set(items.filter((item) => !isNoteItem(item)).map(pileSubject)).size;
