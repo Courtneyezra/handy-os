@@ -2180,6 +2180,13 @@ describe('finished jobs under guarantee beside the open cases', () => {
       client,
     );
     expect(greetedProcedure.intent).toBe('post_job');
+    const future = await routeCase(
+      input('If the bath seal ever starts peeling, could you open a workmanship claim then?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(future.intent).toBe('post_job');
     const politeProcedure = await routeCase(
       input('Could you tell me how to open a workmanship claim for the bath reseal?', {
         finishedCases: [finished],

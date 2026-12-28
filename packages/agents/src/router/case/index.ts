@@ -232,16 +232,15 @@ const RE_ASKS_TO_KNOW =
 const RE_ASKS_US_TO_CLAIM =
   /^(?:could|can|would|will)\s+(?:you|someone|somebody)\s+(?:please\s+)?(?:make|open|raise|start|submit|log|file|put in)\s+(?:a\s+|an\s+)?(?:\w+\s+){0,2}claim\b/i;
 
-/** Where each part of a sentence begins: its start, and after every comma, semicolon or "but". */
-function partStarts(sentence: string): number[] {
-  return [0, ...[...sentence.matchAll(/[,;]\s*|\bbut\s+/gi)].map((m) => m.index! + m[0].length)];
+/** Where a sentence's first question opens: its start, or after a comma, semicolon or "but" (so after a greeting). -1 when none does. */
+function questionOpening(sentence: string): number {
+  const starts = [0, ...[...sentence.matchAll(/[,;]\s*|\bbut\s+/gi)].map((m) => m.index! + m[0].length)];
+  return starts.find((at) => RE_QUESTION_START.test(sentence.slice(at))) ?? -1;
 }
 
-/** Where a sentence turns to asking: a question word opening it or any part after a comma, or wording that asks to know. -1 when it never does. */
+/** Where a sentence turns to asking: its first question opening, or wording that asks to know. -1 when it never does. */
 function askingFrom(sentence: string): number {
-  const opening = partStarts(sentence).find((at) => RE_QUESTION_START.test(sentence.slice(at)));
-  const indirect = sentence.search(RE_ASKS_TO_KNOW);
-  const found = [opening, indirect].filter((at): at is number => at !== undefined && at >= 0);
+  const found = [questionOpening(sentence), sentence.search(RE_ASKS_TO_KNOW)].filter((at) => at >= 0);
   return found.length ? Math.min(...found) : -1;
 }
 
@@ -254,8 +253,11 @@ function askingFrom(sentence: string): number {
 function isClaimOnFinishedWork(text: string): boolean {
   return text.split(/(?<=[.!?\n])\s+/).some((sentence) => {
     const whole = sentence.trim();
-    // A request to open a claim, wherever it comes in the sentence ('Hi, could you open a claim?').
-    if (partStarts(whole).some((at) => RE_ASKS_US_TO_CLAIM.test(whole.slice(at)))) return true;
+    // A request to open a claim, at the first question opening: after a greeting it is still the request
+    // ("Hi, could you open a claim?"), but under a condition ("If it ever peels, could you open one?")
+    // that opening is the condition and the request is only asked about.
+    const opening = questionOpening(whole);
+    if (opening >= 0 && RE_ASKS_US_TO_CLAIM.test(whole.slice(opening))) return true;
     // Where the sentence turns to asking, everything from there on is the question, lists and all
     // ("does it cover leaks, peeling and cracks?"); only what is said before it can report a fault.
     const asking = askingFrom(whole);
@@ -263,7 +265,6 @@ function isClaimOnFinishedWork(text: string): boolean {
     const asked = whole.endsWith('?');
     return stated.split(/[,;]|\b(?:but|and)\b/i).some((clause) => {
       const words = clause.trim();
-      if (RE_ASKS_US_TO_CLAIM.test(words)) return true;
       if (RE_QUESTION_START.test(words) || (asked && RE_COVER_WORDS.test(words))) return false;
       return RE_CLAIM_ASKED.test(words) || RE_FINISHED_WORK_FAULT.test(words);
     });
