@@ -21,6 +21,8 @@ import {
   GrowthReason,
   DEFAULT_OFFERS,
   OFFER_WORD_FIELDS,
+  offerGiftRevision,
+  roleGrants,
   OfferDraftFields,
   FOUNDER_SAVED_REASON,
   type OfferWordField,
@@ -41,7 +43,7 @@ import { addDays, ukInstant, vettedHandymen } from '@handy-os/scheduling';
 import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { readServiceAreas } from '@handy-os/desk';
 
-const { growthDrafts, decisionRationales, jobs, settingVersions } = schema;
+const { growthDrafts, decisionRationales, jobs, settingVersions, roleAssignments } = schema;
 
 export class GrowthDraftRefusedError extends Error {
   constructor(
@@ -80,17 +82,42 @@ const LAPSER = systemActor('clock');
 /**
  * The gift terms an offer draft takes, copied by code and never written by the agent: the gift of
  * the offer the founder last approved, or the welcome gift's rules when none was. A founder's yes is a
- * version of the Offers record whose reason carries `FOUNDER_SAVED_REASON`, written by someone who held
- * `growth.approve` at that moment, that added an offer or changed its gift against the list before it
+ * version of the Offers record written by someone who held `growth.approve` at that moment (its reason
+ * carries `FOUNDER_SAVED_REASON`, or, for a version older than the marker, the role grants' history says so), that added an offer or changed its gift against the list before it
  * (the default calendar for the first version). A later edit by Ben, a later role change, and End now
  * are never a founder's yes.
  */
 export async function growthOfferGift(scope: BusinessScope): Promise<OfferGift> {
   const versions = await scope.tx
-    .select({ value: settingVersions.value, reason: settingVersions.reason })
+    .select({
+      value: settingVersions.value,
+      reason: settingVersions.reason,
+      changedBy: settingVersions.changedBy,
+      changedAt: settingVersions.changedAt,
+    })
     .from(settingVersions)
     .where(and(eq(settingVersions.businessId, scope.businessId), eq(settingVersions.key, 'marketing.offers')))
     .orderBy(asc(settingVersions.version));
+  const grants = await scope.tx
+    .select({
+      partyId: roleAssignments.partyId,
+      role: roleAssignments.role,
+      grantedAt: roleAssignments.grantedAt,
+      revokedAt: roleAssignments.revokedAt,
+    })
+    .from(roleAssignments)
+    .where(eq(roleAssignments.businessId, scope.businessId));
+  // A version saved before the marker existed has no suffix: it counts when its writer held a role
+  // that grants the approval at the moment of the write, by the grants' own history.
+  const wasFounder = (version: { reason: string | null; changedBy: string; changedAt: Date }) =>
+    version.reason?.endsWith(FOUNDER_SAVED_REASON) ||
+    grants.some(
+      (grant) =>
+        version.changedBy === `party:${grant.partyId}` &&
+        roleGrants(grant.role, 'growth.approve') &&
+        grant.grantedAt <= version.changedAt &&
+        (!grant.revokedAt || grant.revokedAt > version.changedAt),
+    );
   const giftsOf = (offers: readonly { key: string; gift: OfferGift }[]) =>
     new Map(offers.map((offer) => [offer.key, JSON.stringify(offer.gift)]));
   let before = giftsOf(DEFAULT_OFFERS.offers);
@@ -99,7 +126,7 @@ export async function growthOfferGift(scope: BusinessScope): Promise<OfferGift> 
     const parsed = OffersSetting.safeParse(version.value);
     if (!parsed.success) continue;
     const now = giftsOf(parsed.data.offers);
-    if (version.reason?.endsWith(FOUNDER_SAVED_REASON))
+    if (wasFounder(version))
       for (const offer of parsed.data.offers)
         if (before.get(offer.key) !== now.get(offer.key)) approved = offer.gift;
     before = now;
@@ -319,6 +346,8 @@ export type PublishOffer = (
 
 export interface GrowthApproval {
   publishOffer: PublishOffer;
+  /** `offerGiftRevision` of the gift the founder was shown; an offer is approved only while it is still the gift copied. */
+  giftRevision?: string;
 }
 
 async function decide(
@@ -368,6 +397,10 @@ async function decide(
       ]);
     const fields = OfferDraftFields.parse(edit?.fields ?? row.fields);
     const gift = await growthOfferGift(scope);
+    if (approval.giftRevision !== offerGiftRevision(gift))
+      throw new GrowthDraftRefusedError('gift_changed', [
+        { check: 'shape', message: 'the gift terms changed since you read them: read them again' },
+      ]);
     await approval.publishOffer({
       ...fields,
       name: fillOfferWords(fields.name, gift),

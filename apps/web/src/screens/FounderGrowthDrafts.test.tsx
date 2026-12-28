@@ -7,7 +7,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { API_ROUTES, type GrowthDraftsView } from '@handy-os/contracts';
+import { API_ROUTES, offerGiftRevision, type GrowthDraftsView } from '@handy-os/contracts';
 import { emptyFounderView, job, meAs, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 import { jobHref } from './HandymanWork';
@@ -133,6 +133,37 @@ describe('Waiting for your yes', () => {
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     await userEvent.click(await within(panel).findByRole('button', { name: 'Approve' }));
     expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/approve'))).toBe(true);
+  });
+
+  it('sends the gift it showed with Approve and with Change, and shows the terms again when they have changed', async () => {
+    const shown = offerGiftRevision(waiting.waiting[0]!.gift!);
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', waiting),
+        [`POST /v1/growth/drafts/${DRAFT_ID}/approve`]: refusal(409, 'gift_changed'),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      'The gift terms changed since you read',
+    );
+    expect(calls.find((c) => c.path.endsWith('/approve'))?.body).toEqual({ giftRevision: shown });
+    expect(calls.filter((c) => c.path === '/v1/growth/drafts').length).toBeGreaterThan(1);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save and approve' }));
+    expect(calls.find((c) => c.path.endsWith('/change'))?.body).toMatchObject({ giftRevision: shown });
+  });
+
+  it('offers only Reject for an offer a server from before publishing sent with no gift', async () => {
+    setup({ ...waiting, waiting: [{ ...waiting.waiting[0]!, gift: null }] });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await within(panel).findByText('Spring tidy-up');
+    expect(within(panel).queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Change' })).toBeNull();
+    expect(within(panel).getByRole('button', { name: 'Reject' })).toBeInTheDocument();
   });
 });
 

@@ -6,12 +6,14 @@
  */
 import {
   MAX_WAITING_GROWTH_DRAFTS,
+  offerGiftRevision,
   type GrowthDraftInput,
   type GrowthDraftsView,
   type GrowthDraftView,
   type OfferDraftFields,
   type PageDraftFields,
 } from '@handy-os/contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
@@ -37,6 +39,8 @@ function refusalWords(error: unknown): string {
   // An approved offer goes through the Offers page's own save, so its refusals read as they do there.
   if (REFUSAL_WORDS[code] && code !== 'forbidden') return REFUSAL_WORDS[code]!;
   if (code === 'not_waiting') return 'This draft was already answered or has lapsed.';
+  if (code === 'gift_changed')
+    return 'The gift terms changed since you read them. They are shown again above: read them, then approve.';
   return 'That did not work. Try again.';
 }
 
@@ -270,7 +274,14 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   const [mode, setMode] = useState<'none' | 'change' | 'reject'>('none');
   const [reason, setReason] = useState('');
   const [refused, setRefused] = useState<string | null>(null);
-  const failed = (error: unknown) => setRefused(refusalWords(error));
+  const queries = useQueryClient();
+  const failed = (error: unknown) => {
+    setRefused(refusalWords(error));
+    // A stale gift is read again, so the founder sees the terms the next yes would publish.
+    if (refusalOf(error) === 'gift_changed') void queries.invalidateQueries({ queryKey: ['growthDrafts'] });
+  };
+  // A server from before offers were published cannot approve one: only Reject is offered then.
+  const cannotPublish = draft.kind === 'offer' && !draft.gift;
   // One verdict at a time: while one is on its way no other can be sent.
   const sending = approve.isPending || change.isPending || reject.isPending;
   const back = (
@@ -302,7 +313,10 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
           cancel={back}
           onSave={(input) => {
             setRefused(null);
-            change.mutate({ draft: input }, { onError: failed });
+            change.mutate(
+              { draft: input, ...(draft.gift ? { giftRevision: offerGiftRevision(draft.gift) } : {}) },
+              { onError: failed },
+            );
           }}
         />
       )}
@@ -323,23 +337,35 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
           {back}
         </form>
       )}
+      {cannotPublish && (
+        <p className="hs-mut">
+          This server cannot add an offer to the Offers page yet, so only Reject is offered until it is
+          updated.
+        </p>
+      )}
       {refused && <p role="alert">{refused}</p>}
       {mode === 'none' && (
         <div className="fp-actions">
-          <Button
-            busy={approve.isPending}
-            disabled={sending}
-            block={false}
-            onClick={() => {
-              setRefused(null);
-              approve.mutate({}, { onError: failed });
-            }}
-          >
-            Approve
-          </Button>
-          <Button variant="ghost" block={false} disabled={sending} onClick={() => setMode('change')}>
-            Change
-          </Button>
+          {!cannotPublish && (
+            <Button
+              busy={approve.isPending}
+              disabled={sending}
+              block={false}
+              onClick={() => {
+                setRefused(null);
+                approve.mutate(draft.gift ? { giftRevision: offerGiftRevision(draft.gift) } : {}, {
+                  onError: failed,
+                });
+              }}
+            >
+              Approve
+            </Button>
+          )}
+          {!cannotPublish && (
+            <Button variant="ghost" block={false} disabled={sending} onClick={() => setMode('change')}>
+              Change
+            </Button>
+          )}
           <Button variant="ghost" block={false} disabled={sending} onClick={() => setMode('reject')}>
             Reject
           </Button>

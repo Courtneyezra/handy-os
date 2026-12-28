@@ -9,6 +9,7 @@ import {
   agentActor,
   CHRISTMAS_OFFER,
   DEFAULT_OFFERS,
+  offerGiftRevision,
   partyActor,
   type GrowthDraftInput,
   type GrowthReason,
@@ -39,7 +40,11 @@ import {
 
 const NOW = new Date('2026-12-08T07:00:00Z');
 /** Publishing an offer is the API's (it is the Offers page's own save); these tests are about the record. */
-const approval = { publishOffer: async () => {} };
+/** An approval as the panel sends it: the gift it was shown is the one the code copies now. */
+const approval = async (scope: Parameters<typeof growthOfferGift>[0]) => ({
+  publishOffer: async () => {},
+  giftRevision: offerGiftRevision(await growthOfferGift(scope)),
+});
 const DAY = 86_400_000;
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -160,14 +165,14 @@ describe('the growth drafts', () => {
       'v3',
     );
     await withBusiness(t.db, business, async (scope) => {
-      await approveGrowthDraft(scope, a.id, founder, NOW, approval);
+      await approveGrowthDraft(scope, a.id, founder, NOW, await approval(scope));
       await changeGrowthDraft(
         scope,
         b.id,
         offer('Changed words', { startDay: '2027-05-01', endDay: '2027-05-10' }),
         founder,
         NOW,
-        approval,
+        await approval(scope),
       );
       await rejectGrowthDraft(scope, c.id, 'Not a season we want to sell in.', founder, NOW);
     });
@@ -392,8 +397,8 @@ describe('the growth drafts', () => {
     const business = seeded.first;
     await clear(business);
     const draft = await save(business, offer('Answered first'), 'q2');
-    await withBusiness(t.db, business, (s) =>
-      approveGrowthDraft(s, draft.id, partyActor(business.parties.owner), NOW, approval),
+    await withBusiness(t.db, business, async (s) =>
+      approveGrowthDraft(s, draft.id, partyActor(business.parties.owner), NOW, await approval(s)),
     );
     expect(
       await withBusiness(t.db, business, (s) =>
@@ -525,14 +530,42 @@ describe('an offer draft’s gift and deadline', () => {
     );
     const boom = new Error('overlap');
     await expect(
-      withBusiness(t.db, business, (scope) =>
+      withBusiness(t.db, business, async (scope) =>
         approveGrowthDraft(scope, saved.id, partyActor(business.parties.owner), NOW, {
           publishOffer: async () => {
             throw boom;
           },
+          giftRevision: offerGiftRevision(await growthOfferGift(scope)),
         }),
       ),
     ).rejects.toBe(boom);
+    const [row] = await t.admin<{ state: string }>('select state from growth_drafts where id = $1', [
+      saved.id,
+    ]);
+    expect(row!.state).toBe('waiting');
+  });
+});
+
+describe('an approval of the gift the founder saw', () => {
+  it('is refused with no verdict when the gift is no longer the one shown, and when none was named', async () => {
+    const business = seeded.second;
+    await clear(business);
+    const saved = await withBusiness(t.db, business, (scope) =>
+      saveGrowthDraft(scope, {
+        draft: offer('Stale gift', { startDay: '2027-08-02', endDay: '2027-08-05' }),
+        reason: reason([business.jobId]),
+        by: agentActor('handy'),
+        now: NOW,
+        idempotencyKey: 'stale-gift',
+      }),
+    );
+    const owner = partyActor(business.parties.owner);
+    for (const giftRevision of ['1/true/true/45/10000', undefined])
+      await expect(
+        withBusiness(t.db, business, (scope) =>
+          approveGrowthDraft(scope, saved.id, owner, NOW, { publishOffer: async () => {}, giftRevision }),
+        ),
+      ).rejects.toMatchObject({ refusal: 'gift_changed' });
     const [row] = await t.admin<{ state: string }>('select state from growth_drafts where id = $1', [
       saved.id,
     ]);
@@ -590,5 +623,13 @@ describe('the gift an offer draft copies', () => {
       NOW,
     );
     expect((await read()).minQuotePence).toBe(15_000);
+    // A founder's save from before the marker existed has no suffix: the owner's grant at that moment counts.
+    await save(
+      [...withFounder, offerOf('legacy', 12_000, 7)],
+      owner,
+      'founder added before the marker',
+      new Date(Date.now() + 60_000),
+    );
+    expect((await read()).minQuotePence).toBe(12_000);
   });
 });

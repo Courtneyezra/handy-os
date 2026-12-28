@@ -12,6 +12,7 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   CHRISTMAS_OFFER,
+  offerGiftRevision,
   PublicOfferView,
   publicOfferPath,
   systemActor,
@@ -90,6 +91,15 @@ const ask = (key: ApiRouteKey, as: string, params: Record<string, string> = {}, 
     },
     ...(post ? { body: JSON.stringify(body ?? {}) } : {}),
   });
+};
+
+/** The founder's Approve as the panel sends it: with the revision of the gift it showed on the draft. */
+const approve = async (id: string, as: string) => {
+  const waiting = (await (await ask('growthDrafts', as)).json()) as {
+    waiting?: { id: string; gift: Parameters<typeof offerGiftRevision>[0] | null }[];
+  };
+  const gift = waiting.waiting?.find((draft) => draft.id === id)?.gift;
+  return ask('growthDraftApprove', as, { id }, gift ? { giftRevision: offerGiftRevision(gift) } : {});
 };
 
 const publicOffer = async (business: SeededBusinesses['first']) =>
@@ -172,7 +182,7 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
   });
 
   it('is the live offer on its start day, with its snow, the gift copied and {minimum} filled, and the public offer read shows it', async () => {
-    expect((await ask('growthDraftApprove', 'owner', { id: january })).status).toBe(200);
+    expect((await approve(january, 'owner')).status).toBe(200);
     expect(await stateOf(january)).toBe('approved');
     const added = (await offersOf(seeded.first)).find((o) => o.name === 'January fix list')!;
     expect(added).toMatchObject({
@@ -181,6 +191,31 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
       start: '2027-01-04T00:00:00.000Z',
       gift: { minQuotePence: 20_000, maxMinutes: 45, handymanPayBps: 10_000, firstTimeOnly: true },
     });
+    // The previous release reads each stored offer with exactly these fields and hides every offer when
+    // one carries another, so a token-bearing draft's approval adds none.
+    const stored = await withBusiness(t.db, seeded.first, async (scope) => {
+      const [row] = await scope.tx
+        .select({ value: schema.settings.value })
+        .from(schema.settings)
+        .where(
+          and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'marketing.offers')),
+        );
+      return (row!.value as { offers: object[] }).offers;
+    });
+    for (const offer of stored)
+      expect(Object.keys(offer).sort()).toEqual(
+        [
+          'end',
+          'gift',
+          'key',
+          'name',
+          'pageWords',
+          'snow',
+          'start',
+          'whatsappWords',
+          ...('endedAt' in offer ? ['endedAt'] : []),
+        ].sort(),
+      );
     expect((await publicOffer(seeded.first)).offer?.key).toBe('christmas-2026');
     clock = new Date('2027-01-04T09:00:00Z');
     expect((await publicOffer(seeded.first)).offer).toMatchObject({
@@ -219,7 +254,7 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
         .status,
     ).toBe(200);
     expect((await deskView('owner')).drafts[0]!.gift.minQuotePence).toBe(15_000);
-    expect((await ask('growthDraftApprove', 'owner', { id: february })).status).toBe(200);
+    expect((await approve(february, 'owner')).status).toBe(200);
     expect((await offersOf(seeded.first)).find((o) => o.name === 'February offer')).toMatchObject({
       pageWords: 'Book a job over £150 and get one small job on us.',
       gift: { minQuotePence: 15_000, firstTimeOnly: false },
@@ -231,7 +266,7 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
     ) as DeskOffersView;
     expect(otherView.drafts).toHaveLength(1);
     expect(otherView.drafts[0]!.gift.minQuotePence).toBe(20_000);
-    expect((await ask('growthDraftApprove', 'owner', { id: other })).status).toBe(404);
+    expect((await approve(other, 'owner')).status).toBe(404);
     expect(await offersOf(seeded.second)).toHaveLength(1);
   });
 
@@ -308,7 +343,7 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
         })
         .where(and(eq(schema.growthDrafts.businessId, scope.businessId), eq(schema.growthDrafts.id, stored)));
     });
-    const res = await ask('growthDraftApprove', 'owner', { id: stored });
+    const res = await approve(stored, 'owner');
     expect(res.status).toBe(422);
     expect(await stateOf(stored)).toBe('waiting');
     await ask('growthDraftReject', 'owner', { id: stored }, { reason: 'Bad words.' });
@@ -321,7 +356,7 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
       'overlap',
       fields('Mid December', '2026-12-10', '2026-12-12'),
     );
-    const res = await ask('growthDraftApprove', 'owner', { id: overlapping });
+    const res = await approve(overlapping, 'owner');
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toBe('overlap');
     expect(await stateOf(overlapping)).toBe('waiting');
@@ -358,7 +393,7 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
   it('drops a draft nobody answered by the end of its start day from the list, so it can no longer be approved', async () => {
     const late = await draftOffer(seeded.first, 'late', fields('Late offer', '2026-12-30', '2026-12-31'));
     clock = new Date('2026-12-31T00:30:00Z');
-    expect((await ask('growthDraftApprove', 'owner', { id: late })).status).toBe(409);
+    expect((await approve(late, 'owner')).status).toBe(409);
     // The refusal rolls back the sweep's own write; the draft is off the list and the queue's clock closes it.
     expect((await deskView('owner')).drafts.map((d) => d.id)).not.toContain(late);
     expect((await offersOf(seeded.first)).some((o) => o.name === 'Late offer')).toBe(false);

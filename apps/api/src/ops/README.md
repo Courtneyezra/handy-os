@@ -23,13 +23,16 @@ a last day before the first and a first day already gone are refused (`overlap`,
 `past_start`). Once an offer has started its dates and gift are fixed and only its words and snow change
 (`terms_fixed`); End now takes only a live offer (`finished` otherwise). A 25th offer is `too_many`, never
 `overlap`. A save, End now and an approved draft each read, check and write the whole list under one lock
-(`lockOffers`), so none loses another's write. The minimum spend in words a save leaves as they were
-follows a changed gift minimum.
+(`lockOffers`), so none loses another's write. Only the words an approved draft wrote with `{minimum}` and
+nobody has rewritten follow a changed gift minimum; words a person wrote, and any pound amount in them, never
+change. Which words those are lives in its own setting, `marketing.offer_filled_words`, not in the offers, so a
+release that reads each offer strictly still reads them all.
 
 `deskOffers` also lists the offer drafts waiting for the founder's yes (`drafts`): words, dates, snow and the gift
 the code would copy, shown to Ben as well and drawn dashed and marked Draft. Only the founder, who alone holds
 `growth.approve`, approves one, in `growth.ts` through the same `saveOffer`, so every refusal above holds for a
-draft too; a draft always adds an offer and never changes one that has started. Proved by `offers.test.ts`,
+draft too; the approval carries the gift revision the panel showed and is refused (`gift_changed`, nothing
+recorded) when the code would now copy another gift; a draft always adds an offer and never changes one that has started. Proved by `offers.test.ts`,
 `growth-offers.test.ts` and the web tests `DeskOffers.test.tsx` and `FounderGrowthDrafts.test.tsx`.
 
 Balance failure webhooks check the outstanding invoice balance under the same invoice lock used by

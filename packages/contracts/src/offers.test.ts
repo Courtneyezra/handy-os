@@ -189,3 +189,39 @@ describe('the setting holding both default offers', () => {
     expect(OffersSetting.safeParse(DEFAULT_OFFERS).success).toBe(true);
   });
 });
+
+describe('a response from the API of the release before offer drafts', () => {
+  // Intent: the web app and the API deploy in no fixed order, so the new browser must still read the old
+  // API's Offers and growth responses and keep the manual flow working.
+  it('is read with no drafts and no gift', async () => {
+    const { DeskOffersView } = await import('./api-offers');
+    const { GrowthDraftView } = await import('./growth-drafts');
+    expect(DeskOffersView.parse({ today: '2026-12-08', offers: [] }).drafts).toEqual([]);
+    const page = GrowthDraftView.parse({
+      id: '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10',
+      kind: 'offer',
+      state: 'waiting',
+      fields: {
+        name: 'Spring',
+        pageWords: 'Book a job over {minimum}.',
+        whatsappWords: 'Hi Handy, the offer',
+        startDay: '2027-03-01',
+        endDay: '2027-03-21',
+      },
+      reason: {
+        figures: [
+          {
+            source: 'paid_jobs_by_offer',
+            label: 'Paid jobs',
+            value: 1,
+            jobIds: ['5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a11'],
+          },
+        ],
+      },
+      createdAt: '2026-10-05T07:00:00.000Z',
+      lapsesAt: '2026-10-19T07:00:00.000Z',
+      edited: false,
+    });
+    expect(page.gift).toBeNull();
+  });
+});

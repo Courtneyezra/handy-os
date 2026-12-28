@@ -7,7 +7,7 @@
  * is inside its dates, worked out on each read, so there is no clock or job that switches one on or
  * off. A business with no row holds `DEFAULT_OFFERS`, the default calendar (the ended Christmas offer, then the New Year offer); a saved list takes its place.
  */
-import { liveOffer, OffersSetting, type Actor, type Offer } from '@handy-os/contracts';
+import { liveOffer, OfferFilledWords, OffersSetting, type Actor, type Offer } from '@handy-os/contracts';
 import { readOffers } from '@handy-os/desk';
 import { appendEvent, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { and, eq, isNull, sql } from 'drizzle-orm';
@@ -27,6 +27,36 @@ export const lockOffers = (scope: BusinessScope) =>
 /** The offer a key names, live or not. */
 export async function loadOfferByKey(scope: BusinessScope, key: string): Promise<Offer | null> {
   return (await readOffers(scope)).offers.find((offer) => offer.key === key) ?? null;
+}
+
+/** The words of each offer the code filled the gift's minimum into; none when nothing was recorded. */
+export async function readOfferFilledWords(scope: BusinessScope): Promise<OfferFilledWords> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(
+        eq(schema.settings.businessId, scope.businessId),
+        eq(schema.settings.key, 'marketing.offer_filled_words'),
+      ),
+    );
+  const parsed = OfferFilledWords.safeParse(row?.value);
+  return parsed.success ? parsed.data : {};
+}
+
+export async function setOfferFilledWords(
+  scope: BusinessScope,
+  value: OfferFilledWords,
+  by: Actor,
+  at: Date,
+): Promise<void> {
+  await writeSetting(scope, {
+    key: 'marketing.offer_filled_words',
+    value: OfferFilledWords.parse(value),
+    by,
+    reason: 'Words filled from the gift minimum',
+    at,
+  });
 }
 
 export class OffersSettingError extends Error {

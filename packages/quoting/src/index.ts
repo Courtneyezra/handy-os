@@ -533,6 +533,8 @@ export {
   loadOfferByKey,
   lockOffers,
   readOffers,
+  readOfferFilledWords,
+  setOfferFilledWords,
   offerKeyOfJob,
   OffersSettingError,
   setOffers,

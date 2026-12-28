@@ -174,6 +174,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
 
   // The business's seasonal offers, each with the dates it is live (`OffersSetting`); read through @handy-os/desk, set through @handy-os/quoting.
   'marketing.offers': value('quoting'),
+  // Which words of each offer the code filled the gift's minimum into (`OfferFilledWords`), kept beside the offers so a release that reads only them is untouched.
+  'marketing.offer_filled_words': value('quoting'),
 
   'policy.refund_limit_pence': value('desk'),
   'desk.tailoring': value('desk'),

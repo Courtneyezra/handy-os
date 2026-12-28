@@ -477,7 +477,7 @@ export const GrowthDraftView = z.object({
   /** The founder changed the words before approving them. */
   edited: z.boolean(),
   /** An offer draft's gift terms, as the code would copy them now; null on a page. Never written by the agent. */
-  gift: OfferGift.nullable(),
+  gift: OfferGift.nullable().default(null),
 });
 export type GrowthDraftView = z.infer<typeof GrowthDraftView>;
 
@@ -496,15 +496,28 @@ export const GrowthAnswered = z.strictObject({
 });
 export type GrowthAnswered = z.infer<typeof GrowthAnswered>;
 
-export const GrowthApproveRequest = z.strictObject({});
+/**
+ * `giftRevision` is `offerGiftRevision` of the gift the panel showed on an offer draft: the server
+ * chooses the gift and refuses the approval when it is no longer that one. A page draft sends none.
+ */
+export const GrowthApproveRequest = z.strictObject({ giftRevision: z.string().max(100).optional() });
 /** Change, then approve: the founder's edit, checked like any save. */
-export const GrowthChangeRequest = z.strictObject({ draft: GrowthDraftInput });
+export const GrowthChangeRequest = z.strictObject({
+  draft: GrowthDraftInput,
+  giftRevision: z.string().max(100).optional(),
+});
 export const GrowthRejectRequest = z.strictObject({
   reason: words(300).regex(/^[^\n\r]*$/, 'a reason is one line'),
 });
 
 /** Why the API refused a verdict. */
-export const GROWTH_REFUSALS = ['not_found', 'not_waiting', 'content', 'too_many_waiting'] as const;
+export const GROWTH_REFUSALS = [
+  'not_found',
+  'not_waiting',
+  'content',
+  'too_many_waiting',
+  'gift_changed',
+] as const;
 export type GrowthRefusal = (typeof GROWTH_REFUSALS)[number];
 
 /** The routes the founder's panel uses. Spread into `API_ROUTES` (./api); only types come from ./api. */

@@ -496,9 +496,10 @@ multi-trade project, a place and trade the business covers). A verdict is kept o
 `growth` (`readGrowthDecisions` in `@handy-os/desk`) and never feeds the autonomy ladder. Nothing yet drafts a draft. An approved offer
 draft is added to the Offers page through `setOffers` (the API passes its save in), so overlap, a past start and too many
 offers refuse it and a started offer never changes. It carries words, dates and snow only. Its gift terms are copied by
-code from the last Offers version the founder saved (its reason ends `FOUNDER_SAVED_REASON`, set from the saver's
-authority at that moment) that added an offer or changed a gift against the list before it, else from
+code from the last Offers version the founder saved (its reason ends `FOUNDER_SAVED_REASON`, or, for a version older
+than the marker, its writer held a role granting `growth.approve` at that moment by the grants' history) that added an offer or changed a gift against the list before it, else from
 `quoting.welcome_gift`; Ben's edits, later role changes and End now never count. The only placeholder in an offer's words
-is `{minimum}`, filled from the gift, and the offer records which words it filled (`minimumIn`) so only those follow a
-later change of the minimum. A draft not approved by the end of its start day lapses. An approved page publishes
+is `{minimum}`, filled from the gift, and the setting `marketing.offer_filled_words` records which words of each offer it filled, so only those follow a
+later change of the minimum. Approve and Change carry the gift revision the founder saw (`offerGiftRevision`); a
+different gift now refuses with `gift_changed` and records no verdict. A draft not approved by the end of its start day lapses. An approved page publishes
 nothing yet. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.

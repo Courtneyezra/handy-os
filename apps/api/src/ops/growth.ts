@@ -35,6 +35,7 @@ const STATUS: Record<GrowthRefusal, 404 | 409 | 422> = {
   not_waiting: 409,
   content: 422,
   too_many_waiting: 409,
+  gift_changed: 409,
 };
 
 /** The title of each job a figure lists, read a batch at a time and with nothing else about the job. */
@@ -105,10 +106,11 @@ const publishWith =
 export function mountGrowth(ctx: OpsContext): void {
   opsRead(ctx, 'growthDrafts', ({ scope, now }) => viewOf(scope, now));
 
-  opsWrite(ctx, 'growthDraftApprove', ({ scope, principal, now, params }) =>
+  opsWrite(ctx, 'growthDraftApprove', ({ scope, principal, now, params, body }) =>
     answer(params.id ?? '', 'approved', () =>
       approveGrowthDraft(scope, params.id ?? '', partyActor(principal.partyId), now, {
         publishOffer: publishWith(scope, partyActor(principal.partyId), now),
+        giftRevision: (body as { giftRevision?: string }).giftRevision,
       }),
     ),
   );
@@ -121,7 +123,10 @@ export function mountGrowth(ctx: OpsContext): void {
         (body as { draft: GrowthDraftInput }).draft,
         partyActor(principal.partyId),
         now,
-        { publishOffer: publishWith(scope, partyActor(principal.partyId), now) },
+        {
+          publishOffer: publishWith(scope, partyActor(principal.partyId), now),
+          giftRevision: (body as { giftRevision?: string }).giftRevision,
+        },
       ),
     ),
   );

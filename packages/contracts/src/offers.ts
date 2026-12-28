@@ -55,15 +55,19 @@ export const Offer = z.strictObject({
   /** Whether the website falls snow while it is live. */
   snow: z.boolean(),
   gift: OfferGift,
-  /**
-   * The words an approved draft wrote with {minimum}, which the code filled from the gift: only these
-   * follow the gift's minimum when it changes, and a person who rewrites one takes it off the list.
-   */
-  minimumIn: z.array(z.enum(OFFER_WORD_FIELDS)).optional(),
 });
 export type Offer = z.infer<typeof Offer>;
 
 export const MAX_OFFERS = 24;
+
+/**
+ * The words of each offer that an approved draft wrote with {minimum}, which the code filled from the
+ * gift (`marketing.offer_filled_words`, by offer key): only these follow the gift's minimum when it
+ * changes, and a person who rewrites one takes it off the list. It is a record of its own, not a field
+ * of the offer, because a release that reads each offer strictly would otherwise hide every offer.
+ */
+export const OfferFilledWords = z.record(OfferKey, z.array(z.enum(OFFER_WORD_FIELDS)).min(1));
+export type OfferFilledWords = z.infer<typeof OfferFilledWords>;
 
 /** The setting's value. A refusal's words are the plain reason the desk shows. */
 export const OffersSetting = z
@@ -133,6 +137,20 @@ export function offerNamedByWords(setting: OffersSetting, words: string, now: Da
   const squash = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
   return squash(words).includes(squash(live.whatsappWords)) ? live : null;
 }
+
+/**
+ * The gift's terms as one value the panel echoes when it approves what it showed: an approval whose
+ * value is not the gift the code copies at that moment is refused, so a founder never publishes terms
+ * they did not see.
+ */
+export const offerGiftRevision = (gift: OfferGift): string =>
+  [
+    gift.minQuotePence,
+    gift.firstTimeOnly,
+    gift.excludeQuotedCategories,
+    gift.maxMinutes,
+    gift.handymanPayBps,
+  ].join('/');
 
 /** A sum as the customer reads it: `£100`, `£150.50`. */
 export const offerPounds = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : pence / 100}`;

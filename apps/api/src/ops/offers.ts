@@ -26,7 +26,15 @@ import {
 import type { BusinessScope } from '@handy-os/db';
 import { can } from '@handy-os/identity';
 import { readWaitingGrowthDrafts } from '@handy-os/orchestration';
-import { endOfferNow, lockOffers, OffersSettingError, readOffers, setOffers } from '@handy-os/quoting';
+import {
+  endOfferNow,
+  lockOffers,
+  OffersSettingError,
+  readOfferFilledWords,
+  readOffers,
+  setOfferFilledWords,
+  setOffers,
+} from '@handy-os/quoting';
 import { addDays, isDay, ukDay, ukInstant } from '@handy-os/scheduling';
 import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
 
@@ -154,8 +162,9 @@ export async function saveOffer(
   const was = existing
     ? { name: existing.name, pageWords: existing.pageWords, whatsappWords: existing.whatsappWords }
     : null;
+  const filled = await readOfferFilledWords(scope);
   const bound =
-    (existing ? existing.minimumIn : opts.minimumIn)?.filter(
+    (existing ? filled[existing.key] : opts.minimumIn)?.filter(
       (field) => !was || words[field] === was[field],
     ) ?? [];
   if (existing && request.gift.minQuotePence !== existing.gift.minQuotePence)
@@ -172,7 +181,6 @@ export async function saveOffer(
     ...(existing?.endedAt ? { endedAt: existing.endedAt } : {}),
     snow: request.snow,
     gift: request.gift,
-    ...(bound.length ? { minimumIn: bound } : {}),
   };
   const next = existing ? offers.map((o) => (o.key === offer.key ? offer : o)) : [...offers, offer];
   const refused = refusalOf(next);
@@ -188,6 +196,10 @@ export async function saveOffer(
   } catch (error) {
     if (error instanceof OffersSettingError) return refuse('invalid');
     throw error;
+  }
+  if (JSON.stringify(filled[offer.key] ?? []) !== JSON.stringify(bound)) {
+    const others = Object.fromEntries(Object.entries(filled).filter(([key]) => key !== offer.key));
+    await setOfferFilledWords(scope, bound.length ? { ...others, [offer.key]: [...bound] } : others, by, now);
   }
   return offer.key;
 }

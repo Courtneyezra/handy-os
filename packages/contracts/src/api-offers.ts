@@ -54,8 +54,11 @@ export const DeskOffersView = z.object({
   /** Today, UK, so the calendar marks the same day the API counted from. */
   today: day,
   offers: z.array(OfferRowView),
-  /** Offer drafts waiting for the founder's yes; Ben sees them and cannot approve them. */
-  drafts: z.array(OfferDraftRowView),
+  /**
+   * Offer drafts waiting for the founder's yes; Ben sees them and cannot approve them. An API from before
+   * drafts sends none, and the page still works with it.
+   */
+  drafts: z.array(OfferDraftRowView).default([]),
 });
 export type DeskOffersView = z.infer<typeof DeskOffersView>;
 
