@@ -180,7 +180,7 @@ const MULTI_TRADE =
 /** One stem per trade; two joined by "and", "plus" or a comma offer the two trades as one piece of work. */
 const TRADE_STEM =
   '(?:plumb\\w*|wir(?:e|es|ed|ing)|rewir\\w*|electric\\w*|carpent\\w*|joiner\\w*|plaster\\w*|til(?:e|es|ing)|roof\\w*|paint\\w*|decorat\\w*|bricklay\\w*|glaz\\w*)';
-const TRADE_JOIN = String.raw`(?:\s*,\s*(?:and\s+|plus\s+|then\s+)?|\s*&\s*|\s+(?:and|plus|then)\s+)`;
+const TRADE_JOIN = String.raw`(?:\s*,\s*(?:and\s+|plus\s+|then\s+|with\s+|including\s+|also\s+)?|\s*&\s*|\s+(?:and|plus|then|with|including|also|as\s+well\s+as)\s+)`;
 /** A run of trades joined into one list: "plumbing, wiring and tiling". */
 const TRADE_CHAIN = new RegExp(`\\b${TRADE_STEM}(?:${TRADE_JOIN}${TRADE_STEM})+`, 'gi');
 
@@ -239,7 +239,7 @@ const NOT_A_PLACE =
   /^(?:the|your|any|all|every|each|our|one|two|three|this|that|these|those|most|some|a|an|store|stores|selected|participating|january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|winter|weekdays?|weekends?|evenings?|mornings?|term|time|full|part)$/i;
 /** Words that start what follows a list of places ("over {minimum}", "with a booking"), not another place. */
 const TAIL_WORD =
-  /^(?:over|with|when|if|from|until|till|for|on|to|including|after|before|during|between|at|by|while|so|then|but|just|free|get|book|call|message|text|whatsapp|as|up|off|save|once|this|that|only)$/i;
+  /^(?:over|with|when|if|from|until|till|for|on|to|after|before|during|between|at|by|while|so|then|but|just|free|get|book|call|message|text|whatsapp|as|up|off|save|once|this|that|only)$/i;
 /** "available in X", "only in X", "serving X", "across X", "customers in X": what follows is the promise. */
 const TARGET_CUE =
   /\b(?:(?:available|valid|offered|operating|working|based|only)\s+(?:only\s+)?(?:in|across|near|within)|serving|covering|across|customers\s+in|homes\s+in)\s+([^.!?;:()\n]{1,80})/gi;
@@ -288,7 +288,13 @@ function unresolvedPlace(text: string, coverage: GrowthCoverage): string | null 
     const items = match[1]!
       .replace(/\{[A-Za-z]+\}/g, ' ')
       .split(/\s*(?:,|&|\band\b|\bor\b|\/)\s*/)
-      .map((item) => item.trim().split(/\s+/).filter(Boolean))
+      .map((item) =>
+        item
+          .trim()
+          .replace(/^(?:including|also|as\s+well\s+as)\s+/i, '')
+          .split(/\s+/)
+          .filter(Boolean),
+      )
       .filter((words) => words.length);
     for (const [i, words] of items.entries()) {
       if (NOT_A_PLACE.test(words[0]!) && !covered.has(norm(words[0]!))) continue;

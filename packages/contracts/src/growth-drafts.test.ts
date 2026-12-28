@@ -145,6 +145,7 @@ describe('the growth content checks', () => {
       'Available in Nottingham and Mansfield, over {minimum}.',
       'Available in Nottingham, Beeston, Mansfield.',
       'Available in Nottingham and mansfield.',
+      'Available in Nottingham, including Mansfield.',
       'Available in Nottingham, mansfield, over {minimum}.',
     ])
       expect(checks(offer({ pageWords: words }))).toContain('place_not_covered');
@@ -161,6 +162,7 @@ describe('the growth content checks', () => {
       'Serving Beeston.',
       'Available in Nottingham and Beeston only, over {minimum}.',
       'Available in nottingham, with a booking.',
+      'Available in Nottingham, including Beeston.',
       'Available in Nottingham and Beeston, over {minimum}.',
     ])
       expect(checks(offer({ pageWords: words }))).toEqual([]);
@@ -182,6 +184,9 @@ describe('the growth content checks', () => {
     ).toContain('trade_not_covered');
     expect(
       checks(page({ trade: 'painting', intro: 'Painting and decorating, plus plumbing for Beeston homes.' })),
+    ).toContain('multi_trade');
+    expect(
+      checks(page({ trade: 'painting', intro: 'Painting and decorating, with plumbing included.' })),
     ).toContain('multi_trade');
     expect(checks(page({ trade: 'painting', intro: 'Painting and decorating for Beeston homes.' }))).toEqual(
       [],
