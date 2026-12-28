@@ -55,6 +55,8 @@ import {
   sweepSupplierOrders,
   imageForReading,
   videoForReading,
+  watchStuckWork,
+  WATCH_INTERVAL_MS,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
 import { raiseRingItems, screwfixApifyFromEnv } from '@handy-os/quoting';
@@ -469,6 +471,17 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     UNSENT_QUOTE_WATCH_INTERVAL_MS,
   );
+  // The watch skill: a quoted chat nobody took up closes after 30 days, and a card whose work is over clears.
+  const stuckWork = startDeskLoop(
+    () =>
+      watchStuckWork(handle.db, context, {
+        onError: (error) => reportFailure({ about: 'watch skill' }, error),
+      }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'watch skill' }, error),
+      ),
+    WATCH_INTERVAL_MS,
+  );
   // The ring list's moments (a ring falling due, a ring left unrung) go on the record.
   const ringItems = startDeskLoop(
     () =>
@@ -557,6 +570,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const waitingNoticesStopped = waitingNotices.stop();
     const callCardsStopped = callCards.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
+    const stuckWorkStopped = stuckWork.stop();
     const retiredCardsStopped = retiredCards.stop();
     const ringItemsStopped = ringItems.stop();
     const retiredOfferThreadsStopped = retiredOfferThreads.stop();
@@ -578,6 +592,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         waitingNoticesStopped,
         callCardsStopped,
         unsentQuotesStopped,
+        stuckWorkStopped,
         retiredCardsStopped,
         ringItemsStopped,
         retiredOfferThreadsStopped,

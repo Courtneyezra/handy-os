@@ -40,6 +40,7 @@
 import {
   ERASURE_VERIFICATIONS,
   STOP_LIFT_REASONS,
+  WATCH_HELD_REASONS,
   ManualQuoteRequest,
   type ErasureVerification,
   type StopLiftReason,
@@ -319,6 +320,8 @@ export type Beat =
   | (BeatBase & { do: 'clock'; minutes?: number; hours?: number; days?: number })
   /** A clock pass, as the worker's tick runs one. */
   | (BeatBase & { do: 'run' })
+  /** The rules put a held card on the customer's quoted job for Ben, as they raise one (`reason` is one the watch skill clears when its work is over). */
+  | (BeatBase & { do: 'hold_raised'; reason: (typeof WATCH_HELD_REASONS)[number] })
   /** The customer opens their quote page. */
   | (BeatBase & { do: 'open_quote' })
   /** The customer accepts the quote and pays the deposit, booking no date. */
@@ -541,6 +544,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'ben_send_quote',
   'clock',
   'run',
+  'hold_raised',
   'open_quote',
   'accept',
   'book',
@@ -1026,6 +1030,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         if (b.extra !== undefined && (typeof b.extra !== 'string' || !b.extra.trim()))
           problems.push(`${bat}: handyman_offer extra names the free extra he picks`);
       }
+      if (b.do === 'hold_raised' && !(WATCH_HELD_REASONS as readonly string[]).includes(b.reason))
+        problems.push(`${bat}: hold_raised reason must be one of ${WATCH_HELD_REASONS.join(', ')}`);
       if (b.do === 'clock' && !['minutes', 'hours', 'days'].some((f) => typeof b[f] === 'number' && b[f] > 0))
         problems.push(`${bat}: clock needs minutes, hours or days above 0`);
       if (b.do === 'handyman_respond' && b.response !== 'accepted' && b.response !== 'declined')

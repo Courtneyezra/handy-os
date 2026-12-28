@@ -31,11 +31,19 @@ describe('the skill folders', () => {
     }
   });
 
-  it('give a skill no tool that none of its stages mounts', () => {
+  it('give a skill no tool that none of its stages mounts, unless the clock wakes it', () => {
     for (const [id, stages] of Object.entries(SKILL_STAGES)) {
+      // The watch skill reads no chat stage: it acts on the clock, so its tools mount nowhere in a turn.
+      if (!stages.length) continue;
       const mounted = new Set(stages.flatMap((s) => s.tools));
       expect(new Set(Object.keys(SKILLS[id as keyof typeof SKILLS].tools)), id).toEqual(mounted);
     }
+  });
+
+  it('hold no stage for a built skill that only the clock wakes', () => {
+    expect(SKILL_STAGES.watch).toEqual([]);
+    expect(SKILLS.watch.wakes).toEqual(['stuck_job', 'clock']);
+    expect(Object.keys(SKILLS.watch.tools).sort()).toEqual(['clear_moot_hold', 'close_quiet_chat']);
   });
 
   it('lists the state config in the lead states’ order, which the sync takes its row locks in', () => {

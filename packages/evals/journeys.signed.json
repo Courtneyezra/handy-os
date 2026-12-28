@@ -38,10 +38,12 @@
     "question-on-the-quote-turn.json": "2b90e0964bf1348f82bb4732d47564ca4a3db670e42f00a09742e3bd3c06594b",
     "quote-revision.json": "2f33ec6c28a7197b63f6b04cc27bfb4e52f8c4f6a9ec014fdc88bc64980bad77",
     "quote-to-booking.json": "a8bfaedb0ff504a4b2e8f8ac0bf91a136939b5711728cba324fa9cbea3501616",
+    "quoted-chat-closes-after-30-days.json": "6905e4299cef381c4d0e1433d975d5fb363b129666aa8b097981c640c4cc914f",
     "returning-customer.json": "04ec2adacab289f30b8e81c5f41054d04dd9d4df8f7e1b53e7ff4d7f5fcb539d",
     "stop-and-opt-out.json": "2bd870126bb5d3e925b0b038b04302697a5dac511b3c40e57e696a2254ca22ce",
     "three-messages-at-once.json": "79daa0011db4bb84758e00d52c9fc9fd4547c8803f19e4b9e575cdb80d260b7d",
     "unclear-job-no-offers.json": "891ecf13687dac0b58e503334cdf06a131316c3c58e6609774706a6c6966ca73",
+    "watch-clears-a-held-card.json": "ec42b6313facffda071bdfb23aeb0bd871808a31bf817c296704af78adbe8551",
     "web-form-lead.json": "9b2c9657d72c7233a96b0493c0e9ecc87c0bc56177aec8f0600ae6a0485e6580",
     "yes-please-ring-me.json": "6479b23feb5de6a5d84a245723ca65f7b0f913c8355c1d8edcc5ffba3365fc20"
   },
@@ -232,6 +234,11 @@
       "date": "2026-12-17",
       "decision": "Captain's X13 answer, 17 December 2026: an outright ask for added work is re-priced at once on the same link, a what-if still asked about. The question-on-the-quote-turn goal is now a what-if and quote-revision's pending note says so.",
       "files": ["question-on-the-quote-turn.json", "quote-revision.json"]
+    },
+    {
+      "date": "2026-12-28",
+      "decision": "Rule A11 built by the watch skill (HAO-1113 piece 2): quoted-chat-closes-after-30-days and watch-clears-a-held-card are new journeys. They add the hold_raised beat and play a clock pass that runs the watch; no signed file changed.",
+      "files": ["quoted-chat-closes-after-30-days.json", "watch-clears-a-held-card.json"]
     }
   ]
 }

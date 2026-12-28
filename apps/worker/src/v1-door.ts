@@ -79,6 +79,9 @@ import {
   listOpenExceptions,
   markCaseScoped,
   openCaseFileOf,
+  raiseAddressMissing,
+  raiseAddressOutsideQuote,
+  raiseNoBookableDates,
   openEnquiryJob,
   saveCaseFile,
   threadHolds,
@@ -116,6 +119,7 @@ import {
   readFeed,
   startInstantBooking,
   vetHandyman,
+  watchStuckWork,
 } from '@handy-os/orchestration';
 import { addTestHandyman, milesNorth } from '@handy-os/orchestration/testing';
 import type { IntakeLine } from '@handy-os/quoting';
@@ -492,6 +496,8 @@ const PICKS_JOURNEYS = [
   'customer-asks-about-a-sent-quote',
   'price-haggle',
   'old-stop-new-enquiry',
+  'quoted-chat-closes-after-30-days',
+  'watch-clears-a-held-card',
   ...E2E_DIARY_JOURNEYS,
 ];
 
@@ -2519,6 +2525,32 @@ export function createV1Door(
       case 'clock':
         clock.ms += ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000;
         return;
+      case 'hold_raised': {
+        const jobId = play.jobId;
+        if (!jobId) throw new Error('there is no job to hold a card on');
+        await withBusiness(db, business, async (scope) => {
+          const at = now();
+          if (beat.reason === 'address_missing')
+            return raiseAddressMissing(scope, { jobId, by: FIXTURE, at });
+          if (beat.reason === 'address_outside_quote')
+            return raiseAddressOutsideQuote(scope, { jobId, by: FIXTURE, at });
+          const [version] = await scope.tx
+            .select({ id: schema.quoteVersions.id })
+            .from(schema.quoteVersions)
+            .innerJoin(
+              schema.quotes,
+              and(
+                eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+                eq(schema.quotes.id, schema.quoteVersions.quoteId),
+              ),
+            )
+            .where(and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)))
+            .limit(1);
+          if (!version) throw new Error('the job has no quote to find no day for');
+          return raiseNoBookableDates(scope, { jobId, versionId: version.id, by: FIXTURE, at });
+        });
+        return;
+      }
       case 'run': {
         // Customer picks: the price writer queues the link and the Feed post on the real clock.
         const picks = PICKS_JOURNEYS.includes(journey.id);
@@ -2535,6 +2567,12 @@ export function createV1Door(
           if (link?.at) clock.ms = Math.max(clock.ms, new Date(link.at).getTime());
           const ran = await worker.runDue();
           if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+          // The watch skill is a clock beside the queue, so a clock pass runs it on the door's time.
+          if (journey.tags?.includes('watch')) {
+            const failures: unknown[] = [];
+            await watchStuckWork(db, business, { now: new Date(clock.ms), onError: (e) => failures.push(e) });
+            if (failures.length) throw failures[0];
+          }
           if (!picks) break;
           if (!play.jobId && play.partyId) {
             const stored = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));

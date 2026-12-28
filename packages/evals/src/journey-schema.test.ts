@@ -80,14 +80,16 @@ describe('journey files', () => {
       'question-on-the-quote-turn',
       'quote-revision',
       'quote-to-booking',
+      'quoted-chat-closes-after-30-days',
       'returning-customer',
       'stop-and-opt-out',
       'three-messages-at-once',
       'unclear-job-no-offers',
+      'watch-clears-a-held-card',
       'web-form-lead',
       'yes-please-ring-me',
     ]);
-    expect(loaded.files).toHaveLength(31);
+    expect(loaded.files).toHaveLength(33);
   });
 
   it("the golden journey carries the captain's stages as customer picks revised them, each startable on its own", () => {
