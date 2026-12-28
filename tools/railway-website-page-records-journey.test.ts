@@ -207,18 +207,18 @@ beforeAll(async () => {
       for (const [name, value] of Object.entries(req.headers))
         if (typeof value === 'string') headers.set(name, value);
       const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
-      void app
-        .fetch(
+      void Promise.resolve(
+        app.fetch(
           new Request(`https://api.example.invalid${req.url}`, {
             method: req.method,
             headers,
             ...(hasBody ? { body: Buffer.concat(chunks) } : {}),
           }),
-        )
-        .then(async (answer) => {
-          res.writeHead(answer.status, Object.fromEntries(answer.headers));
-          res.end(Buffer.from(await answer.arrayBuffer()));
-        });
+        ),
+      ).then(async (answer: Response) => {
+        res.writeHead(answer.status, Object.fromEntries(answer.headers));
+        res.end(Buffer.from(await answer.arrayBuffer()));
+      });
     });
   }).listen(0, '127.0.0.1');
   await once(api, 'listening');
