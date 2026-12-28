@@ -248,10 +248,6 @@ function askingFrom(sentence: string): number {
 const RE_CONDITION_ON_COVER =
   /\b(?:if|in case|should|whenever|unless)\b[^,;.?]*\b(?:warranty|guarantee[ds]?|cover(?:s|ed|age)?)\b[^,;.?]*/gi;
 
-/** Wording that makes a fault something that may happen later, so a cover condition carrying it is no longer only about cover. */
-const RE_FAULT_NOT_YET_HAPPENED =
-  /\b(?:ever|starts?|begins?|will|might|may|going to|were to|would|should)\b/i;
-
 /** A condition on a request that is not yet met ("…if the seal ever starts peeling"), which makes it a question about cover; "if possible" is only polite. */
 const RE_CONDITIONS_THE_REQUEST =
   /\b(?:if(?!\s+(?:possible|you\s+can|you\s+could))|in case|should|ever|whenever|unless)\b/i;
@@ -271,11 +267,13 @@ function isClaimOnFinishedWork(text: string): boolean {
     const opening = questionOpening(whole);
     const request = opening >= 0 ? RE_ASKS_US_TO_CLAIM.exec(whole.slice(opening)) : null;
     if (request) {
-      // A condition about cover ("if it's still under warranty") asks what we will do, not whether a fault will happen.
+      // A condition about cover ("if it's still under warranty", "if the warranty would cover it") asks what we
+      // will do. One that names a fault ("if the seal peels while it's under warranty") is about whether it
+      // happens, which makes the request hypothetical; a fault named outside the condition is already reported.
       const after = whole
         .slice(opening + request[0].length)
         .replace(RE_CONDITION_ON_COVER, (condition) =>
-          RE_FAULT_NOT_YET_HAPPENED.test(condition) ? condition : '',
+          RE_FINISHED_WORK_FAULT.test(condition) ? condition : '',
         );
       if (!RE_CONDITIONS_THE_REQUEST.test(after)) return true;
     }
