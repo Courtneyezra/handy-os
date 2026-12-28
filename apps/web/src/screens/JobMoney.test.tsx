@@ -147,22 +147,35 @@ it('shows a reversed payout as reversed, with nothing to record', async () => {
   expect(screen.queryByRole('button', { name: 'Record bank transfer' })).toBeNull();
 });
 
-it('Ben types his own part for a handyman who left the job, up to the row he agreed to', async () => {
-  const left = {
-    contractorPartyId: '00000000-0000-4000-8000-000000000a11',
-    handymanName: 'Joel Example',
-    agreedPayPence: 8800,
-    partPence: null,
-    payoutId: null,
-  };
+const left = {
+  contractorPartyId: '00000000-0000-4000-8000-000000000a11',
+  handymanName: 'Joel Example',
+  agreedPayPence: 8800,
+  partPence: null,
+  payoutId: null,
+  status: 'not_approved' as const,
+  owedPence: 0,
+  paidPence: 0,
+  paidOn: null,
+  transferReference: null,
+  blockers: [],
+};
+
+it('Ben types his own part for a handyman who left the job, in exact pounds and pence up to his row', async () => {
   const { calls } = open(
     { ...money, leftJob: [left] },
     answer('approveLeftJobPart', { ...money, leftJob: [{ ...left, partPence: 4000 }] }, params),
   );
   const field = await screen.findByLabelText(/Part to pay him/);
   const button = screen.getByRole('button', { name: 'Approve part for Joel Example' });
-  await userEvent.type(field, '88.01');
-  expect(button).toBeDisabled();
+  for (const wrong of ['88.01', '40.505', '1e2', '-5', '£40', '']) {
+    await userEvent.clear(field);
+    if (wrong) await userEvent.type(field, wrong);
+    expect(button).toBeDisabled();
+  }
+  await userEvent.clear(field);
+  await userEvent.type(field, '40.5');
+  expect(button).toBeEnabled();
   await userEvent.clear(field);
   await userEvent.type(field, '40');
   await userEvent.click(button);
@@ -170,6 +183,57 @@ it('Ben types his own part for a handyman who left the job, up to the row he agr
     expect(calls.find((call) => call.path.endsWith('/left-job-part'))?.body).toEqual({
       contractorPartyId: left.contractorPartyId,
       partPence: 4000,
+    }),
+  );
+});
+
+it('sends a part of £0 as a decision to pay nothing', async () => {
+  const { calls } = open(
+    { ...money, leftJob: [left] },
+    answer('approveLeftJobPart', { ...money, leftJob: [{ ...left, partPence: 0 }] }, params),
+  );
+  await userEvent.type(await screen.findByLabelText(/Part to pay him/), '0.00');
+  await userEvent.click(screen.getByRole('button', { name: 'Approve part for Joel Example' }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.path.endsWith('/left-job-part'))?.body).toEqual({
+      contractorPartyId: left.contractorPartyId,
+      partPence: 0,
+    }),
+  );
+});
+
+it('shows what holds a part and keeps its button shut until it is cleared', async () => {
+  open({ ...money, leftJob: [{ ...left, blockers: ['balance_unpaid', 'tax_profile_missing'] }] });
+  await userEvent.type(await screen.findByLabelText(/Part to pay him/), '40');
+  expect(screen.getByRole('button', { name: 'Approve part for Joel Example' })).toBeDisabled();
+  const region = screen.getByRole('region', { name: 'Handyman payment' });
+  expect(region).toHaveTextContent('Customer balance unpaid');
+  expect(region).toHaveTextContent('Tax paperwork missing');
+});
+
+it('records the transfer for the part against its own payout, not the lead’s', async () => {
+  const owed = {
+    ...left,
+    partPence: 4000,
+    payoutId: '00000000-0000-4000-8000-000000000b22',
+    status: 'owed' as const,
+    owedPence: 3200,
+  };
+  const { calls } = open(
+    { ...money, leftJob: [owed] },
+    answer('recordManualPayout', { ...money, leftJob: [{ ...owed, status: 'paid' as const }] }, params),
+  );
+  await userEvent.type(await screen.findByLabelText('Bank transfer reference for Joel Example'), 'PART-REF');
+  await userEvent.type(screen.getByLabelText('Transfer date for Joel Example'), '2026-10-06');
+  await userEvent.click(screen.getByLabelText(/I checked the bank transfer reached Joel Example/));
+  await userEvent.click(screen.getByRole('button', { name: 'Record bank transfer for Joel Example' }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.path.endsWith('/manual-payout'))?.body).toEqual({
+      reference: 'PART-REF',
+      paidOn: '2026-10-06',
+      amountPence: 3200,
+      verified: true,
+      payoutId: owed.payoutId,
     }),
   );
 });

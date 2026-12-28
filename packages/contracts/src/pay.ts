@@ -40,9 +40,18 @@ export const LeftJobPartView = z.object({
   handymanName: z.string(),
   /** What he agreed to take: the ceiling of Ben's part. */
   agreedPayPence: z.number().int().nonnegative(),
-  /** Ben's part, once approved: from nothing up to the agreed pay. Null until then. */
+  /** Ben's part once decided: nothing up to the agreed pay. Null while he has not decided; 0 is a decision to pay nothing. */
   partPence: z.number().int().nonnegative().nullable(),
+  /** The payable a part above nothing made; null until approved, and always null for a part of nothing. */
   payoutId: id.nullable(),
+  /** What his part still owes him, and what has been paid, as the job's own payout reads. */
+  status: z.enum(['not_approved', 'owed', 'sending', 'paid', 'reversed']),
+  owedPence: z.number().int().nonnegative(),
+  paidPence: z.number().int().nonnegative(),
+  paidOn: z.iso.date().nullable(),
+  transferReference: z.string().nullable(),
+  /** What holds his part now: the job's own, then his own paperwork. */
+  blockers: z.array(z.string()),
 });
 export type LeftJobPartView = z.infer<typeof LeftJobPartView>;
 
@@ -70,12 +79,15 @@ export const ManualPayoutRequest = z.object({
   paidOn: z.iso.date(),
   amountPence: z.number().int().positive(),
   verified: z.literal(true),
+  /** One payout of the job to record it against, when it is not the lead's: a part of a handyman who left. */
+  payoutId: id.optional(),
 });
 export type ManualPayoutRequest = z.infer<typeof ManualPayoutRequest>;
 
 /** Ben's part of the agreed pay for a handyman who left a started job: his own figure, in pence. */
 export const LeftJobPartRequest = z.object({
   contractorPartyId: id,
-  partPence: z.number().int().positive(),
+  /** Nothing is a decision to pay nothing; it creates no payable. */
+  partPence: z.number().int().nonnegative(),
 });
 export type LeftJobPartRequest = z.infer<typeof LeftJobPartRequest>;

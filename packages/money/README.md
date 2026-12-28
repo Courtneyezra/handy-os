@@ -105,11 +105,21 @@ number on it records the verification, so the two never disagree. Proved by
 `payout-run.test.ts` ("no payout without a verification record") and the V1 journey
 `weekly-payout-run-reconciles-to-ledger`.
 
-**A handyman released from a job is paid nothing for it.** Pay is worked for the handyman who holds
-the job at payout approval; `approvePayout` refuses one who never held it or was taken off it
-(`NotAssignedError`). So when the desk moves a booked job to another handyman, the first one's pay
-for it is released with the assignment, and no entry is posted: no penalty, whether the business
-moved it or he gave notice. Proved by `apps/api/src/job-move.test.ts`.
+**A handyman released from a job is paid nothing for it, unless he started it.** Pay is worked for the
+handyman who holds the job at payout approval; `approvePayout` refuses one who never held it or was taken
+off it (`NotAssignedError`). So when the desk moves a booked job to another handyman, the first one's pay
+for it is released with the assignment, and no entry is posted: no penalty, whether the business moved it
+or he gave notice. Proved by `apps/api/src/job-move.test.ts`.
+
+The one exception is a handyman who recorded on my way or arrived and then left (his tap is on the record,
+and his newest agreed row is read by `leftJobRows`). Ben sets a part for him at the job's sign-off, from
+£0 up to that row: `approvePayout` takes it only with `leftJob` (Ben's approval right, `approvals.decide`),
+never for the handyman who holds the job, never with materials, and once per handyman per job. A part of
+£0 is Ben's decision to pay nothing (`waiveLeftJobPart`, the `assignment.part_waived` event) and makes no
+payable. A part is an ordinary payout of its own, shown on the job's money view (`leftJob`), kept in Owed
+money until settled, and settled by Ben's recorded transfer against its `payoutId` (`recordManualPayout`).
+Nothing is worked out from his hours. Proved by the T11 tests in `apps/api/src/agreed-pay.test.ts` and
+`apps/api/src/picks-journeys.test.ts`.
 
 **Labour and materials are separated per line** before anything is withheld: `payoutLines` splits
 the accepted lines, so a labour figure never carries materials inside it. Proved by

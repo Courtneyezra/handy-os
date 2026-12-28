@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { exceptionKey, isUuid, type Actor } from '@handy-os/contracts';
+import { exceptionKey, isUuid, partyActor, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { leftJobRows } from './agreed-pay';
@@ -28,7 +28,7 @@ import { loadVatAccounting } from './settings';
 import { loadIssuer, loadSubcontractor } from './statements';
 import { chargesVat } from './vat';
 
-const { assignments, documents, invoices, payouts } = schema;
+const { assignments, documents, events, invoices, payouts } = schema;
 
 export interface ApprovePayout {
   jobId: string;
@@ -223,19 +223,25 @@ async function preparePayout(
   const labourPence = pence(input.labourPence, 'labour');
   const materialsPence = pence(input.materialsPence, 'materials');
   if (labourPence + materialsPence === 0) throw new MoneyRuleError('a payout pays something');
-  const [assigned] = await scope.tx
-    .select({ id: assignments.id })
-    .from(assignments)
-    .where(
-      and(
-        eq(assignments.businessId, scope.businessId),
-        eq(assignments.jobId, jobId),
-        eq(assignments.contractorPartyId, contractorPartyId),
-        // A handyman taken off the job is paid nothing for it, unless Ben sets a part for one who had started.
-        isNull(assignments.releasedAt),
-      ),
-    );
-  if (!assigned) await requireLeftJobPart(scope, input, labourPence, materialsPence);
+  if (input.leftJob) {
+    // A part is always judged as a released assignment's: the one who holds the job is paid at sign-off.
+    await requireLeftJobPart(scope, input, labourPence, materialsPence);
+  } else {
+    const [assigned] = await scope.tx
+      .select({ id: assignments.id })
+      .from(assignments)
+      .where(
+        and(
+          eq(assignments.businessId, scope.businessId),
+          eq(assignments.jobId, jobId),
+          eq(assignments.contractorPartyId, contractorPartyId),
+          // A handyman taken off the job is paid nothing for it, unless Ben sets a part for one who had started.
+          isNull(assignments.releasedAt),
+        ),
+      );
+    if (!assigned) throw new NotAssignedError(jobId, contractorPartyId);
+  }
+
   const [photos] = await scope.tx
     .select({ n: sql<number>`count(*)::int` })
     .from(documents)
@@ -278,8 +284,60 @@ async function requireLeftJobPart(
   const [row] = await leftJobRows(scope, jobId, contractorPartyId);
   if (!row) throw new NotAssignedError(jobId, contractorPartyId);
   if (materialsPence !== 0) throw new MoneyRuleError('a part of the job pays no materials');
+  if (await partWaived(scope, row.assignmentId))
+    throw new MoneyRuleError('Ben has decided to pay this handyman nothing for this job');
   if (labourPence > row.totalPence)
     throw new MoneyRuleError(`a part is at most the ${row.totalPence} pence he agreed to take`);
+}
+
+/** Whether Ben decided to pay the handyman of this assignment nothing for the part he did. */
+export async function partWaived(scope: BusinessScope, assignmentId: string): Promise<boolean> {
+  const [found] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.idempotencyKey, `assignment.part_waived:${assignmentId}`),
+      ),
+    );
+  return Boolean(found);
+}
+
+/**
+ * Ben decides to pay a handyman who started a job and left it nothing for it. It makes no payable and
+ * posts nothing; it stands for his one decision, so a part cannot follow it. Once only.
+ */
+export async function waiveLeftJobPart(
+  scope: BusinessScope,
+  input: { jobId: string; contractorPartyId: string; approvedBy: Principal; at: Date },
+): Promise<void> {
+  if (!can(input.approvedBy, 'approvals.decide'))
+    throw new PermissionDeniedError(input.approvedBy.partyId, 'approvals.decide');
+  const [row] = await leftJobRows(scope, input.jobId, input.contractorPartyId);
+  if (!row) throw new NotAssignedError(input.jobId, input.contractorPartyId);
+  const [payout] = await scope.tx
+    .select({ id: payouts.id })
+    .from(payouts)
+    .where(
+      and(
+        eq(payouts.businessId, scope.businessId),
+        eq(payouts.jobId, input.jobId),
+        eq(payouts.contractorPartyId, input.contractorPartyId),
+      ),
+    );
+  if (payout || (await partWaived(scope, row.assignmentId)))
+    throw new MoneyRuleError('this handyman has already been decided a part of this job');
+  await appendEvent(scope, {
+    type: 'assignment.part_waived',
+    actor: partyActor(input.approvedBy.partyId),
+    subjectId: row.assignmentId,
+    payload: { jobId: input.jobId, contractorPartyId: input.contractorPartyId },
+    idempotencyKey: `assignment.part_waived:${row.assignmentId}`,
+    occurredAt: input.at,
+    jobId: input.jobId,
+    partyId: input.contractorPartyId,
+  });
 }
 
 export type PayoutTerms = Awaited<ReturnType<typeof payoutTerms>>;

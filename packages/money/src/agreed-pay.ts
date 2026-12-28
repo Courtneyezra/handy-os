@@ -12,6 +12,7 @@
  * sending or paid is read from the payout and the ledger, never stored on the row.
  */
 import {
+  partyActor,
   systemActor,
   type Actor,
   type AgreedPayBasis,
@@ -34,7 +35,7 @@ import {
   payTiersOf,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { and, asc, desc, eq, gt, inArray, isNull, like, lte, max, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, like, lte, max, or, sql } from 'drizzle-orm';
 import { loadCheckout, loadPaidCheckout } from './checkout';
 
 const { agreedPay, assignments, checkouts, events, jobs } = schema;
@@ -796,8 +797,8 @@ export async function liveAgreedPayOf(
 /**
  * A handyman who set off for or arrived at the job and then lost it, with the newest row he agreed to:
  * what Ben's sign-off shows and the ceiling of the part he may approve. Started means his own tap is on
- * the record (the tap's key names the assignment); a handyman who gave the job back before any tap has
- * nothing to be paid for. Anyone who holds the job again is its lead, not here.
+ * the record (its key names the assignment, or, for an older tap, his own within the time he held it);
+ * a handyman who gave the job back before any tap has nothing to be paid for. Anyone who holds the job again is its lead, not here.
  */
 export async function leftJobRows(
   scope: BusinessScope,
@@ -805,7 +806,12 @@ export async function leftJobRows(
   partyId?: string,
 ): Promise<AgreedPayRow[]> {
   const released = await scope.tx
-    .select({ id: assignments.id, partyId: assignments.contractorPartyId })
+    .select({
+      id: assignments.id,
+      partyId: assignments.contractorPartyId,
+      assignedAt: assignments.assignedAt,
+      releasedAt: assignments.releasedAt,
+    })
     .from(assignments)
     .where(
       and(
@@ -841,6 +847,13 @@ export async function leftJobRows(
           or(
             eq(events.idempotencyKey, `progress:${jobId}:on_my_way:${assignment.id}`),
             eq(events.idempotencyKey, `progress:${jobId}:arrived:${assignment.id}`),
+            // A tap recorded before its key named the assignment: his own, inside the time he held the job.
+            and(
+              inArray(events.idempotencyKey, [`progress:${jobId}:on_my_way`, `progress:${jobId}:arrived`]),
+              eq(events.actor, partyActor(assignment.partyId)),
+              gte(events.occurredAt, assignment.assignedAt),
+              lte(events.occurredAt, assignment.releasedAt!),
+            ),
           ),
         ),
       )
