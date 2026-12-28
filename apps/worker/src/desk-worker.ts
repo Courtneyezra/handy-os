@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, notInArray } from 'drizzle-orm';
 /**
  * The desk as the worker runs it: the turn loop of @handy-os/agents with the real gate behind it.
  *
@@ -321,6 +321,43 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           now: deps.now?.() ?? new Date(),
         });
         return passed ? { firstName: passed.firstName } : null;
+      }),
+    answersAftercareCheck: (file, turn) =>
+      withBusiness(db, context, async (scope) => {
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored?.jobId) return false;
+        const [check] = await scope.tx
+          .select({ at: schema.turns.occurredAt })
+          .from(schema.turns)
+          .where(
+            and(
+              eq(schema.turns.businessId, scope.businessId),
+              eq(schema.turns.jobId, stored.jobId),
+              eq(schema.turns.direction, 'outbound'),
+              eq(schema.turns.approver, systemActor('aftercare_check_in')),
+              inArray(schema.turns.status, ['sent', 'delivered']),
+              lt(schema.turns.occurredAt, new Date(turn.at)),
+            ),
+          )
+          .orderBy(desc(schema.turns.occurredAt))
+          .limit(1);
+        if (!check) return false;
+        const burst = turn.burst?.length ? turn.burst : [turn.id];
+        const [between] = await scope.tx
+          .select({ id: schema.turns.id })
+          .from(schema.turns)
+          .where(
+            and(
+              eq(schema.turns.businessId, scope.businessId),
+              eq(schema.turns.conversationId, stored.conversationId),
+              eq(schema.turns.direction, 'inbound'),
+              gt(schema.turns.occurredAt, check.at),
+              lt(schema.turns.occurredAt, new Date(turn.at)),
+              notInArray(schema.turns.id, burst),
+            ),
+          )
+          .limit(1);
+        return !between;
       }),
     scoping: {
       ...deps.desk?.scoping,

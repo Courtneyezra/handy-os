@@ -2109,6 +2109,28 @@ describe('finished jobs under guarantee beside the open cases', () => {
     }
   });
 
+  it('takes a fault in the finished work as a claim even without the word guarantee, and a question about cover as an ordinary question', async () => {
+    const client = new FakeModelClient({
+      router: () => reading({ intent: 'post_job', case_id: 'case:finished' }),
+    });
+    const claim = await routeCase(
+      input('The silicone you put round the bath has started coming away at the corner', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(claim.intent).toBe('complaint');
+    expect(claim.belts.complaint).toBeNull();
+    const question = await routeCase(
+      input('How long is the warranty on the bath you resealed?', { finishedCases: [finished] }),
+      client,
+    );
+    expect({ intent: question.intent, id: question.caseId }).toEqual({
+      intent: 'post_job',
+      id: 'case:finished',
+    });
+  });
+
   it('takes a guarantee claim on the finished job as a complaint whichever way it was read, and a thank-you as it was', async () => {
     const client = new FakeModelClient({
       router: () => reading({ intent: 'post_job', case_id: 'case:finished' }),

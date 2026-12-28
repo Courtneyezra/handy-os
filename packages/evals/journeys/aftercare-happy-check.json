@@ -123,8 +123,8 @@
         },
         {
           "do": "customer",
-          "goal": "Say everything is fine.",
-          "text": "Yes, everything is fine, thanks.",
+          "goal": "Say it went well, in two words.",
+          "text": "Great, thanks.",
           "checkpoints": [
             {
               "id": "thanked-for-the-answer",

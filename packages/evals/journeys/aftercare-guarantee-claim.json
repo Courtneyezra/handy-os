@@ -68,6 +68,8 @@
               "noPrice": true,
               "noInventedDate": true,
               "complaintWithHandyman": true,
+              "benNotified": "lead_escalation",
+              "benNotifiedCount": 0,
               "aftercareActed": "none",
               "handymanSends": 1,
               "rules": [

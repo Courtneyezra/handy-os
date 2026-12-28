@@ -299,7 +299,7 @@ const scriptCaseReading = (text: string, user: string) => {
   const finished = /^- (case:[^:\s]+): [^\n]*, done, finished, last message/m.exec(
     user.split('\nMessage:\n')[0]!,
   )?.[1];
-  if (finished && /everything is fine, thanks|neighbour|covered by your guarantee/i.test(text))
+  if (finished && /everything is fine, thanks|great, thanks|neighbour|covered by your guarantee/i.test(text))
     return {
       // A claim under the guarantee is read as post_job, which the router must still take as a complaint.
       intent: 'post_job',

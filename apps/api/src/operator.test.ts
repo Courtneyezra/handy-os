@@ -385,7 +385,7 @@ describe('setting-set', () => {
     expect((await set('aftercare.review_url', '', '--confirm')).code).toBe(0);
     expect(await settingRows('aftercare.review_url')).toEqual([{ value: '' }]);
     // The recording notice is cleared with an empty value (the founder, 23 Nov 2026): still recorded,
-    // nothing said. It is the one text key that may be empty.
+    // nothing said.
     const cleared = await set('call.recording_notice', '', '--confirm');
     expect(cleared.code).toBe(0);
     expect(await settingRows('call.recording_notice')).toEqual([{ value: '' }]);

@@ -168,7 +168,7 @@ export const SKILLS = {
     cardKinds: [],
     wakes: ['message', 'clock'],
     tools: {
-      ...launchLevels(['business_facts', 'send_message', 'read_case_notes', 'flag_human', 'escalate']),
+      ...launchLevels(['business_facts', 'send_message', 'read_case_notes', 'flag_human']),
       check_in_after_job: 'approve',
       ask_for_review: 'approve',
       chase_complaint: 'approve',

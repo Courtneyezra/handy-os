@@ -212,7 +212,12 @@ const STAGE_INTENT: Readonly<Record<string, RouterIntent>> = {
   done: 'post_job',
 };
 
-const RE_GUARANTEE_CLAIM = /\b(?:guarantee|guaranteed|warranty)\b/i;
+/**
+ * Words saying the finished work has gone wrong. A question about what the guarantee covers carries
+ * none of them and stays an ordinary post-job question (B14 covers claims, not information requests).
+ */
+const RE_FINISHED_WORK_FAULT =
+  /\b(?:peel(?:ing|ed|s)?|leak(?:ing|ed|s)?|crack(?:ing|ed|s)?|loose|came (?:off|away|loose|apart)|come (?:off|away|loose|apart)|coming (?:off|away|loose|apart)|fall(?:ing|en|s)? (?:off|down|apart)|fell (?:off|down|apart)|broke(?:n)?|stopped working|not working|isn['’]?t working|doesn['’]?t work|damp|mou?ld|drip(?:ping|s)?)\b/i;
 
 const NO_BELTS: CaseBelts = { complaint: null, safety: null, legal: null, urgency: null };
 
@@ -385,13 +390,13 @@ async function readRoute(
       ? { ...found, complaint: null }
       : found;
   const raisedToComplaint = !!belts.complaint;
-  // A claim under the guarantee on the finished job the reading names is a complaint about the work
-  // whichever of the two the model read it as, so it takes the one handyman-first path.
+  // A fault in the finished job's work, on the job the reading names, is a claim whichever of the two
+  // intents the model read it as, so it takes the one handyman-first path; a question about cover is not.
   const guaranteeClaim =
     read === 'post_job' &&
     !!reading?.case_id &&
     (input.finishedCases ?? []).some((c) => c.ref === reading.case_id) &&
-    RE_GUARANTEE_CLAIM.test(input.text);
+    RE_FINISHED_WORK_FAULT.test(input.text);
   const intent: RouterIntent =
     raisedToComplaint || guaranteeClaim
       ? 'complaint'
