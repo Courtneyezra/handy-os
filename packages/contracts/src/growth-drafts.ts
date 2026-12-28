@@ -169,7 +169,7 @@ const TYPED_FIGURE = new RegExp(
   `[£$€%\\d]|\\b${NUMBER_WORD}[- ](?:[a-z]+[- ]){0,2}?(?:years?|months?|weeks?|days?|hours?|minutes?|pounds?)\\b|` +
     `\\b(?:half|quarter|a\\s+third)\\s+(?:price|off|on|the\\s+(?:price|labour|cost))\\b|` +
     `\\b(?:save|saving|savings)\\s+(?:a\\s+)?(?:${NUMBER_WORD}|third)\\b|\\b${NUMBER_WORD}\\s+(?:off|discount)\\b|` +
-    String.raw`\b(?:buy\s+one\s+get\s+one|bogof|two\s+for\s+one)\b|\b(?:lifetime|life-?long)\s+guarantee\b|\b(?:per\s*cent|percent|hourly|hour(?:ly)?\s+rate|per\s+hour|an\s+hour|p\/h|day\s+rate|daily\s+rate|per\s+day|half[- ]day\s+rate|pounds?|quid|pence)\b`,
+    String.raw`\b(?:buy\s+one\W+get\s+one|bogof|two\s+for\s+one)\b|\b(?:lifetime|life-?long)\s+guarantee\b|\b(?:per\s*cent|percent|hourly|hour(?:ly)?\s+rate|per\s+hour|an\s+hour|p\/h|day\s+rate|daily\s+rate|per\s+day|half[- ]day\s+rate|pounds?|quid|pence)\b`,
   'i',
 );
 const AI_WORD = /\b(?:ai|a\.i\.|artificial\s+intelligence|chat\s*bots?|bots?|models?|algorithms?)\b|gpt/i;
@@ -180,10 +180,10 @@ const MULTI_TRADE =
 /** One stem per trade; two joined by "and", "plus" or a comma offer the two trades as one piece of work. */
 const TRADE_STEM =
   '(?:plumb\\w*|wir(?:e|es|ed|ing)|rewir\\w*|electric\\w*|carpent\\w*|joiner\\w*|plaster\\w*|til(?:e|es|ing)|roof\\w*|paint\\w*|decorat\\w*|bricklay\\w*|glaz\\w*)';
-const COMBINED_TRADES = new RegExp(
-  `\\b${TRADE_STEM}\\s*(?:,|&|\\band\\b|\\bplus\\b|\\bthen\\b)\\s*(?:and\\s+)?${TRADE_STEM}`,
-  'i',
-);
+const TRADE_JOIN = String.raw`(?:\s*,\s*(?:and\s+|plus\s+|then\s+)?|\s*&\s*|\s+(?:and|plus|then)\s+)`;
+/** A run of trades joined into one list: "plumbing, wiring and tiling". */
+const TRADE_CHAIN = new RegExp(`\\b${TRADE_STEM}(?:${TRADE_JOIN}${TRADE_STEM})+`, 'gi');
+
 /** Each stem's trade: "painting" and "decorating" are one trade, so naming both is not a second trade. */
 const STEM_TRADE: readonly [RegExp, string][] = [
   [/^plumb/i, 'plumbing'],
@@ -197,12 +197,17 @@ const STEM_TRADE: readonly [RegExp, string][] = [
   [/^glaz/i, 'glazing'],
 ];
 const tradeOfStem = (word: string) => STEM_TRADE.find(([stem]) => stem.test(word))?.[1] ?? word;
-const namesSeveralTrades = (text: string) => {
-  const found = COMBINED_TRADES.exec(text);
-  if (!found) return false;
-  const words = found[0].split(/[^A-Za-z]+/).filter(Boolean);
-  return tradeOfStem(words[0]!) !== tradeOfStem(words.at(-1)!);
-};
+/** Whether any joined list of trades holds more than one trade once aliases are resolved. */
+const namesSeveralTrades = (text: string) =>
+  [...text.matchAll(TRADE_CHAIN)].some(
+    (chain) =>
+      new Set(
+        chain[0]
+          .split(/[^A-Za-z]+/)
+          .filter((word) => STEM_TRADE.some(([stem]) => stem.test(word)))
+          .map(tradeOfStem),
+      ).size > 1,
+  );
 
 function problemsInWords(field: string, text: string): GrowthProblem[] {
   const found: GrowthProblem[] = [];
@@ -232,6 +237,9 @@ const norm = (value: string) => value.trim().toLowerCase();
 /** Words that follow a targeting cue without naming a place ("available in any month"). */
 const NOT_A_PLACE =
   /^(?:the|your|any|all|every|each|our|one|two|three|this|that|these|those|most|some|a|an|store|stores|selected|participating|january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|winter|weekdays?|weekends?|evenings?|mornings?|term|time|full|part)$/i;
+/** Words that start what follows a list of places ("over {minimum}", "with a booking"), not another place. */
+const TAIL_WORD =
+  /^(?:over|with|when|if|from|until|till|for|on|to|including|after|before|during|between|at|by|while|so|then|but|just|free|get|book|call|message|text|whatsapp|as|up|off|save|once|this|that|only)$/i;
 /** "available in X", "only in X", "serving X", "across X", "customers in X": what follows is the promise. */
 const TARGET_CUE =
   /\b(?:(?:available|valid|offered|operating|working|based|only)\s+(?:only\s+)?(?:in|across|near|within)|serving|covering|across|customers\s+in|homes\s+in)\s+([^.!?;:()\n]{1,80})/gi;
@@ -275,8 +283,8 @@ function unresolvedPlace(text: string, coverage: GrowthCoverage): string | null 
   const holds = (words: string[]) =>
     [3, 2, 1].some((n) => words.length >= n && covered.has(norm(words.slice(0, n).join(' '))));
   for (const match of text.matchAll(TARGET_CUE)) {
-    // Every item of the list is a target: "Nottingham, Beeston and Mansfield". After the first, a word
-    // that is not capitalised is the rest of the sentence ("over {minimum}"), not a place.
+    // Every item of the list is a target, whatever its case: "Nottingham, Beeston and mansfield". A
+    // tail word such as "over" ends the list.
     const items = match[1]!
       .replace(/\{[A-Za-z]+\}/g, ' ')
       .split(/\s*(?:,|&|\band\b|\bor\b|\/)\s*/)
@@ -284,7 +292,7 @@ function unresolvedPlace(text: string, coverage: GrowthCoverage): string | null 
       .filter((words) => words.length);
     for (const [i, words] of items.entries()) {
       if (NOT_A_PLACE.test(words[0]!) && !covered.has(norm(words[0]!))) continue;
-      if (i > 0 && !/^[A-Z]/.test(words[0]!) && !holds(words)) continue;
+      if (i > 0 && TAIL_WORD.test(words[0]!)) break;
       if (!holds(words)) return words.slice(0, 2).join(' ');
     }
   }

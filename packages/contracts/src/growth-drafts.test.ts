@@ -144,6 +144,8 @@ describe('the growth content checks', () => {
       'Serving Leeds homes, over {minimum}.',
       'Available in Nottingham and Mansfield, over {minimum}.',
       'Available in Nottingham, Beeston, Mansfield.',
+      'Available in Nottingham and mansfield.',
+      'Available in Nottingham, mansfield, over {minimum}.',
     ])
       expect(checks(offer({ pageWords: words }))).toContain('place_not_covered');
     const none: GrowthCoverage = { ...coverage, coversTrade: () => false };
@@ -157,13 +159,20 @@ describe('the growth content checks', () => {
       'Serving Beeston homes, over {minimum}.',
       'Available in March and April, over {minimum}.',
       'Serving Beeston.',
+      'Available in Nottingham and Beeston only, over {minimum}.',
+      'Available in nottingham, with a booking.',
       'Available in Nottingham and Beeston, over {minimum}.',
     ])
       expect(checks(offer({ pageWords: words }))).toEqual([]);
   });
 
   it('refuse a written discount and a trade claim on a page nobody cleared holds, and pass aliases of one trade', () => {
-    for (const words of ['Save half on labour.', 'Half price on the first job.', 'Buy one get one free.'])
+    for (const words of [
+      'Save half on labour.',
+      'Half price on the first job.',
+      'Buy one get one free.',
+      'Buy one, get one free.',
+    ])
       expect(checks(offer({ pageWords: words }))).toContain('typed_figure');
     const noElectrics: GrowthCoverage = { ...coverage, coversTrade: (t) => t !== 'electrical' };
     expect(
@@ -171,6 +180,9 @@ describe('the growth content checks', () => {
         (p) => p.check,
       ),
     ).toContain('trade_not_covered');
+    expect(
+      checks(page({ trade: 'painting', intro: 'Painting and decorating, plus plumbing for Beeston homes.' })),
+    ).toContain('multi_trade');
     expect(checks(page({ trade: 'painting', intro: 'Painting and decorating for Beeston homes.' }))).toEqual(
       [],
     );
