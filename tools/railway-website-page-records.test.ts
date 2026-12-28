@@ -64,7 +64,7 @@ const feedOf = (list: TestView): PublicPageRecordsView =>
     : {
         published: list.published.map((r) => ({ id: idOf(r.path), ...r })),
         revisions: list.revisions.map((r) => ({ id: idOf(r.path, true), approvedAt, ...r })),
-        serviceTestStartedAt: tests.service && tests.service.state !== 'off' ? STARTED : null,
+        serviceTestStartedAt: tests.service ? STARTED : null,
       };
 const fieldsOf = (suburb: string | null, patch: Record<string, unknown> = {}) => {
   const draft = longPageDraft(suburb, patch);
