@@ -146,3 +146,30 @@ it('shows a reversed payout as reversed, with nothing to record', async () => {
   expect(await screen.findByText('This payout was reversed. Nothing is owed or paid on it.')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Record bank transfer' })).toBeNull();
 });
+
+it('Ben types his own part for a handyman who left the job, up to the row he agreed to', async () => {
+  const left = {
+    contractorPartyId: '00000000-0000-4000-8000-000000000a11',
+    handymanName: 'Joel Example',
+    agreedPayPence: 8800,
+    partPence: null,
+    payoutId: null,
+  };
+  const { calls } = open(
+    { ...money, leftJob: [left] },
+    answer('approveLeftJobPart', { ...money, leftJob: [{ ...left, partPence: 4000 }] }, params),
+  );
+  const field = await screen.findByLabelText(/Part to pay him/);
+  const button = screen.getByRole('button', { name: 'Approve part for Joel Example' });
+  await userEvent.type(field, '88.01');
+  expect(button).toBeDisabled();
+  await userEvent.clear(field);
+  await userEvent.type(field, '40');
+  await userEvent.click(button);
+  await waitFor(() =>
+    expect(calls.find((call) => call.path.endsWith('/left-job-part'))?.body).toEqual({
+      contractorPartyId: left.contractorPartyId,
+      partPence: 4000,
+    }),
+  );
+});

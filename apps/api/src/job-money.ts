@@ -12,6 +12,8 @@ import {
   type HandymanWeeklyStatementsView,
   type WeeklyStatement,
   type JobPayView,
+  type LeftJobPartRequest,
+  type LeftJobPartView,
   type ManualPayoutRequest,
   type PayoutRecipientRequest,
   type PayoutRecipientView,
@@ -24,7 +26,9 @@ import {
   cisReturnFor,
   flagPayDifferingFromAgreed,
   liveAgreedPay,
+  leftJobRows,
   liveAgreedPayOf,
+  approvePayout,
   reconcileAgreedPay,
   totalOf,
   workOutPay,
@@ -393,14 +397,77 @@ export async function deskJobMoney(
   now = new Date(),
 ): Promise<DeskJobMoneyView> {
   const f = await facts(scope, jobId, now);
+  const left = await leftJobParts(scope, jobId);
   return {
     ...payView(f),
     payoutId: f.payout?.id ?? null,
     customerPaid: f.customerPaid,
     blockers: f.payout?.status === 'paid' ? [] : f.blockers,
     transferReference: f.payout?.providerReference ?? null,
+    ...(left.length ? { leftJob: left } : {}),
   };
 }
+
+/** Each handyman who started the job and left it, with his agreed row and the part Ben has set. */
+async function leftJobParts(scope: BusinessScope, jobId: string): Promise<LeftJobPartView[]> {
+  const rows = await leftJobRows(scope, jobId);
+  const out: LeftJobPartView[] = [];
+  for (const row of rows) {
+    const [payout] = await scope.tx
+      .select({ id: payouts.id, labourPence: payouts.labourPence })
+      .from(payouts)
+      .where(
+        and(
+          eq(payouts.businessId, scope.businessId),
+          eq(payouts.jobId, jobId),
+          eq(payouts.contractorPartyId, row.contractorPartyId),
+        ),
+      );
+    const [party] = await scope.tx
+      .select({ name: parties.displayName })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, row.contractorPartyId)));
+    out.push({
+      contractorPartyId: row.contractorPartyId,
+      handymanName: party?.name ?? 'The handyman',
+      agreedPayPence: row.totalPence,
+      partPence: payout?.labourPence ?? null,
+      payoutId: payout?.id ?? null,
+    });
+  }
+  return out;
+}
+
+/**
+ * Ben sets a part of a handyman's agreed pay for a job he started and left, once the job is finished and
+ * paid for. The next handyman's own payout is approved separately, at his own row.
+ */
+export async function approveLeftJobPartFromDesk(
+  scope: BusinessScope,
+  principal: Principal,
+  jobId: string,
+  input: LeftJobPartRequest,
+  now: Date,
+) {
+  if (!can(principal, 'approvals.decide'))
+    throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
+  const f = await facts(scope, jobId, now, true);
+  const waiting = f.blockers.filter((blocker) => JOB_BLOCKERS.includes(blocker));
+  if (waiting.length) throw new MoneyRuleError(`a part is waiting: ${waiting.join(', ')}`);
+  await approvePayout(scope, {
+    jobId,
+    contractorPartyId: input.contractorPartyId,
+    labourPence: input.partPence,
+    materialsPence: 0,
+    signedOffAt: now,
+    by: partyActor(principal.partyId),
+    leftJob: { approvedBy: principal },
+  });
+  return deskJobMoney(scope, jobId, now);
+}
+
+/** What the job itself waits for, whoever holds it now. */
+const JOB_BLOCKERS = ['job_not_done', 'balance_unpaid', 'completion_not_validated', 'no_completion_photos'];
 
 export async function signOffFromDesk(scope: BusinessScope, principal: Principal, jobId: string, now: Date) {
   if (!can(principal, 'approvals.decide'))

@@ -1,4 +1,9 @@
-import type { DeskVisitMoneyView, JobPayView, ManualPayoutRequest } from '@handy-os/contracts';
+import type {
+  DeskVisitMoneyView,
+  JobPayView,
+  LeftJobPartView,
+  ManualPayoutRequest,
+} from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, Card } from '@handy-os/ui';
 import { useState, type ComponentProps, type ReactNode } from 'react';
@@ -66,6 +71,7 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
   const view = useRoute('deskJobMoney', { jobId }, { refetchInterval: LIVE_REFRESH_MS });
   const sign = usePost('signOffJob', { jobId }, CHANGED_BY_JOB_PAY);
   const record = usePost('recordManualPayout', { jobId }, CHANGED_BY_JOB_PAY);
+  const part = usePost('approveLeftJobPart', { jobId }, CHANGED_BY_JOB_PAY);
   if (view.isPending) return <Loading label="Loading job money" />;
   if (view.isError) return <Failed what="job money" onRetry={() => void view.refetch()} />;
   const money = view.data;
@@ -80,7 +86,70 @@ export function DeskJobMoney({ jobId }: { jobId: string }) {
       unpaidByCustomer={!money.customerPaid}
     >
       <p>{money.customerPaid ? 'Customer paid in full.' : 'Customer balance outstanding.'}</p>
+      {money.leftJob?.map((left) => (
+        <LeftJobPart
+          key={left.contractorPartyId}
+          left={left}
+          busy={part.isPending}
+          approve={(partPence) => part.mutateAsync({ contractorPartyId: left.contractorPartyId, partPence })}
+        />
+      ))}
     </DeskPayment>
+  );
+}
+
+/**
+ * A handyman who started the job and left it: the row he agreed to, and Ben's own part of it. The part
+ * is a figure Ben types, never worked out from the hours the handyman spent.
+ */
+function LeftJobPart({
+  left,
+  busy,
+  approve,
+}: {
+  left: LeftJobPartView;
+  busy: boolean;
+  approve: (partPence: number) => Promise<unknown>;
+}) {
+  const me = useRoute('me');
+  const canDecide = me.data?.capabilities.includes('approvals.decide') ?? false;
+  const [pounds, setPounds] = useState('');
+  const [said, setSaid] = useState<string | null>(null);
+  const pence = Math.round(Number(pounds) * 100);
+  const valid = pounds !== '' && Number.isFinite(pence) && pence > 0 && pence <= left.agreedPayPence;
+  return (
+    <div className="hs-stack">
+      <p>
+        {left.handymanName} left this job after starting it. He agreed to {formatPence(left.agreedPayPence)}.
+      </p>
+      {left.partPence !== null && <p>Part approved: {formatPence(left.partPence)}.</p>}
+      {left.partPence === null && canDecide && (
+        <form
+          className="hs-stack"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setSaid(null);
+            void approve(pence)
+              .then(() => setSaid('Part approved.'))
+              .catch(() => setSaid('That part could not be approved. Check the job is finished and paid.'));
+          }}
+        >
+          <label className="hs-stack">
+            Part to pay him, up to {formatPence(left.agreedPayPence)} (£)
+            <input
+              className="hs-field"
+              inputMode="decimal"
+              value={pounds}
+              onChange={(event) => setPounds(event.target.value)}
+            />
+          </label>
+          <Button variant="dark" type="submit" disabled={busy || !valid}>
+            Approve part for {left.handymanName}
+          </Button>
+        </form>
+      )}
+      {said && <p role="status">{said}</p>}
+    </div>
   );
 }
 

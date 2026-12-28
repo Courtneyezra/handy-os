@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { exceptionKey, isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
+import { leftJobRows } from './agreed-pay';
 import { openException, resolveException } from '@handy-os/desk';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { checkJobMoney } from './anomalies';
@@ -37,6 +39,12 @@ export interface ApprovePayout {
   materialsPence: number;
   signedOffAt: Date;
   by: Actor;
+  /**
+   * Ben's own figure for a handyman who set off for or arrived at the job and then left it: the only way
+   * a released assignment is paid. `labourPence` is that part, from a penny up to his newest agreed row,
+   * and it is approved once; materials are never part of it.
+   */
+  leftJob?: { approvedBy: Principal };
 }
 
 export interface ApprovedPayout extends PayoutAmounts {
@@ -84,7 +92,11 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
         eq(payouts.contractorPartyId, contractorPartyId),
       ),
     );
-  if (existing) return approvedBefore(existing);
+  if (existing) {
+    // A part is Ben's one decision for a handyman who left; a second is never a retry of the first.
+    if (input.leftJob) throw new MoneyRuleError('this handyman has already been paid a part of this job');
+    return approvedBefore(existing);
+  }
 
   const terms = await preparePayout(scope, input, invoice);
   return writePayout(scope, { ...input, labourPence, materialsPence, ...terms });
@@ -219,12 +231,11 @@ async function preparePayout(
         eq(assignments.businessId, scope.businessId),
         eq(assignments.jobId, jobId),
         eq(assignments.contractorPartyId, contractorPartyId),
-        // A handyman taken off the job is paid nothing for it: his pay went with the assignment.
+        // A handyman taken off the job is paid nothing for it, unless Ben sets a part for one who had started.
         isNull(assignments.releasedAt),
       ),
     );
-  if (!assigned) throw new NotAssignedError(jobId, contractorPartyId);
-
+  if (!assigned) await requireLeftJobPart(scope, input, labourPence, materialsPence);
   const [photos] = await scope.tx
     .select({ n: sql<number>`count(*)::int` })
     .from(documents)
@@ -248,6 +259,27 @@ async function preparePayout(
     cisInScope: invoice.cisInScope,
     signedOffAt: input.signedOffAt,
   });
+}
+
+/**
+ * A released assignment is paid only by Ben, at his own figure and with his approval right: a part of the
+ * row the handyman agreed to, for a job he started and left. It is never worked out from his time.
+ */
+async function requireLeftJobPart(
+  scope: BusinessScope,
+  input: ApprovePayout,
+  labourPence: number,
+  materialsPence: number,
+): Promise<void> {
+  const { jobId, contractorPartyId } = input;
+  if (!input.leftJob) throw new NotAssignedError(jobId, contractorPartyId);
+  if (!can(input.leftJob.approvedBy, 'approvals.decide'))
+    throw new PermissionDeniedError(input.leftJob.approvedBy.partyId, 'approvals.decide');
+  const [row] = await leftJobRows(scope, jobId, contractorPartyId);
+  if (!row) throw new NotAssignedError(jobId, contractorPartyId);
+  if (materialsPence !== 0) throw new MoneyRuleError('a part of the job pays no materials');
+  if (labourPence > row.totalPence)
+    throw new MoneyRuleError(`a part is at most the ${row.totalPence} pence he agreed to take`);
 }
 
 export type PayoutTerms = Awaited<ReturnType<typeof payoutTerms>>;

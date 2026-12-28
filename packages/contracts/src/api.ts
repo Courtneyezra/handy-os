@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { JOB_SUBCATEGORIES } from './job-subcategories';
-import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
+import {
+  DeskJobMoneyView,
+  DeskVisitPayView,
+  JobPayView,
+  LeftJobPartRequest,
+  ManualPayoutRequest,
+} from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
 import { TouchClaim } from './touch';
 import { WEBSITE_PAGE_TESTS, WEBSITE_PAGE_VERSIONS, WebsiteTestEntry } from './website-tests';
@@ -5205,6 +5211,14 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['approvals.decide'],
     body: z.object({}),
+    response: DeskJobMoneyView,
+  },
+  /** Ben's part of the agreed pay for a handyman who left a job after starting it. */
+  approveLeftJobPart: {
+    path: '/v1/desk/jobs/:jobId/left-job-part',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: LeftJobPartRequest,
     response: DeskJobMoneyView,
   },
   recordManualPayout: {

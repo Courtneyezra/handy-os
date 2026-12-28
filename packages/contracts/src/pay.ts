@@ -30,8 +30,28 @@ export const DeskVisitMoneyView = JobPayView.extend({
 });
 export type DeskVisitMoneyView = z.infer<typeof DeskVisitMoneyView>;
 
+/**
+ * A handyman who set off for or arrived at a job and then left it, as Ben's sign-off for the job shows him:
+ * the row he agreed to, and the part of it Ben has approved for him, if any. The handyman who finished
+ * the job is the job's own payout above, at his own row.
+ */
+export const LeftJobPartView = z.object({
+  contractorPartyId: id,
+  handymanName: z.string(),
+  /** What he agreed to take: the ceiling of Ben's part. */
+  agreedPayPence: z.number().int().nonnegative(),
+  /** Ben's part, once approved: from nothing up to the agreed pay. Null until then. */
+  partPence: z.number().int().nonnegative().nullable(),
+  payoutId: id.nullable(),
+});
+export type LeftJobPartView = z.infer<typeof LeftJobPartView>;
+
 /** A job's payout also waits for its customer; a visit has none to wait for. */
-export const DeskJobMoneyView = DeskVisitMoneyView.extend({ customerPaid: z.boolean() });
+export const DeskJobMoneyView = DeskVisitMoneyView.extend({
+  customerPaid: z.boolean(),
+  /** Handymen who left the job after starting it; absent when none did. */
+  leftJob: z.array(LeftJobPartView).optional(),
+});
 export type DeskJobMoneyView = z.infer<typeof DeskJobMoneyView>;
 
 /** A finished home visit and its handyman's payment, as Ben pays it. */
@@ -52,3 +72,10 @@ export const ManualPayoutRequest = z.object({
   verified: z.literal(true),
 });
 export type ManualPayoutRequest = z.infer<typeof ManualPayoutRequest>;
+
+/** Ben's part of the agreed pay for a handyman who left a started job: his own figure, in pence. */
+export const LeftJobPartRequest = z.object({
+  contractorPartyId: id,
+  partPence: z.number().int().positive(),
+});
+export type LeftJobPartRequest = z.infer<typeof LeftJobPartRequest>;

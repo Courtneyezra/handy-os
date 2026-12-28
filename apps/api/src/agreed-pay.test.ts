@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor, type ServiceOption } from '@handy-os/contracts';
 import { DEFAULT_PAY_TIERS } from '@handy-os/domain';
@@ -35,7 +35,7 @@ import {
   approveOrEditQuote,
   setQuotingSetting,
 } from '@handy-os/quoting';
-import { deskJobMoney, jobPay, signOffFromDesk } from './job-money';
+import { approveLeftJobPartFromDesk, deskJobMoney, jobPay, signOffFromDesk } from './job-money';
 import { seedQuoteFixture } from './quote-fixtures';
 import { handymanWork } from './views/handyman';
 
@@ -490,6 +490,93 @@ describe('a job that changes hands', () => {
       await rows(`select contractor_party_id as party, labour_pence from payouts where job_id = $1`, [jobId]),
     ).toEqual([{ party: callum(), labour_pence: 10_500 }]);
     expect(await first((scope) => jobPay(scope, joel(), jobId))).toBeNull();
+  });
+});
+
+/** His own tap on the job, as the handyman's progress command records it: the key names his assignment. */
+const tapped = (jobId: string, partyId: string, step: 'on_my_way' | 'arrived') =>
+  first(async (scope) => {
+    const [assignment] = await scope.tx
+      .select({ id: schema.assignments.id })
+      .from(schema.assignments)
+      .where(and(eq(schema.assignments.jobId, jobId), eq(schema.assignments.contractorPartyId, partyId)));
+    await appendEvent(scope, {
+      type: 'job.progress_reported',
+      actor: BY,
+      subjectId: jobId,
+      payload: { step },
+      idempotencyKey: `progress:${jobId}:${step}:${assignment!.id}`,
+      jobId,
+    });
+  });
+
+const leftPart = (jobId: string, partyId: string, partPence: number, asPartyId?: string) =>
+  first(async (scope) => {
+    const principal = await loadPrincipal(scope, asPartyId ?? seeded.first.parties.operator);
+    return approveLeftJobPartFromDesk(
+      scope,
+      principal!,
+      jobId,
+      { contractorPartyId: partyId, partPence },
+      NOW,
+    );
+  });
+
+describe('a handyman who left a job he had started (HAO-1274 part 2, T11)', () => {
+  it('gets the part Ben sets of his £88 row, the next handyman his own £88, and a second part is refused', async () => {
+    const { jobId } = await unheldJob();
+    await take(jobId, joel());
+    await tapped(jobId, joel(), 'arrived');
+    await release(jobId, new Date(NOW.getTime() + 1000));
+    await take(jobId, callum(), new Date(NOW.getTime() + 2000));
+    await readyToSignOff(jobId);
+
+    const shown = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    expect(shown.leftJob).toEqual([
+      expect.objectContaining({ contractorPartyId: joel(), agreedPayPence: AGREED, partPence: null }),
+    ]);
+
+    // Ben's figure, not the row and not the time he spent: £40 of £88.
+    const after = await leftPart(jobId, joel(), 4_000);
+    expect(after.leftJob?.[0]).toEqual(expect.objectContaining({ partPence: 4_000 }));
+    await signOff(jobId);
+    expect(
+      await rows(
+        `select contractor_party_id as party, labour_pence, materials_pence from payouts where job_id = $1 order by labour_pence`,
+        [jobId],
+      ),
+    ).toEqual([
+      { party: joel(), labour_pence: 4_000, materials_pence: 0 },
+      { party: callum(), labour_pence: AGREED, materials_pence: 0 },
+    ]);
+    // His own row is unchanged by it.
+    expect((await first((scope) => liveAgreedPayOf(scope, jobId, callum())))?.totalPence).toBe(AGREED);
+    // One payout per handyman per job.
+    await expect(leftPart(jobId, joel(), 1_000)).rejects.toThrow(/already been paid a part/);
+    expect((await rows(`select 1 from payouts where job_id = $1`, [jobId])).length).toBe(2);
+  });
+
+  it('refuses more than his row, materials, a stranger to the job, a handyman who never started, and a user without the approval right', async () => {
+    const { jobId } = await unheldJob();
+    await take(jobId, joel());
+    await release(jobId, new Date(NOW.getTime() + 1000));
+    await take(jobId, callum(), new Date(NOW.getTime() + 2000));
+    await readyToSignOff(jobId);
+    // He gave the job back before any tap: nothing was started, nothing is owed.
+    await expect(leftPart(jobId, joel(), 1_000)).rejects.toThrow(/never assigned|released/);
+
+    const other = await unheldJob();
+    await take(other.jobId, joel());
+    await tapped(other.jobId, joel(), 'on_my_way');
+    await release(other.jobId, new Date(NOW.getTime() + 1000));
+    await take(other.jobId, callum(), new Date(NOW.getTime() + 2000));
+    await readyToSignOff(other.jobId);
+    await expect(leftPart(other.jobId, joel(), AGREED + 1)).rejects.toThrow(/at most/);
+    await expect(leftPart(other.jobId, joel(), 0)).rejects.toThrow();
+    await expect(leftPart(other.jobId, joel(), 1_000, joel())).rejects.toThrow(/approvals\.decide/);
+    // A handyman who never held it is not owed a part.
+    await expect(leftPart(other.jobId, seeded.first.parties.customer, 1_000)).rejects.toThrow();
+    expect(await rows(`select 1 from payouts where job_id = $1`, [other.jobId])).toEqual([]);
   });
 });
 

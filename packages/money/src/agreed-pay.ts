@@ -794,6 +794,71 @@ export async function liveAgreedPayOf(
 }
 
 /**
+ * A handyman who set off for or arrived at the job and then lost it, with the newest row he agreed to:
+ * what Ben's sign-off shows and the ceiling of the part he may approve. Started means his own tap is on
+ * the record (the tap's key names the assignment); a handyman who gave the job back before any tap has
+ * nothing to be paid for. Anyone who holds the job again is its lead, not here.
+ */
+export async function leftJobRows(
+  scope: BusinessScope,
+  jobId: string,
+  partyId?: string,
+): Promise<AgreedPayRow[]> {
+  const released = await scope.tx
+    .select({ id: assignments.id, partyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        sql`${assignments.releasedAt} is not null`,
+        ...(partyId ? [eq(assignments.contractorPartyId, partyId)] : []),
+      ),
+    )
+    .orderBy(asc(assignments.releasedAt), asc(assignments.id));
+  const [live] = await scope.tx
+    .select({ partyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  const out = new Map<string, AgreedPayRow>();
+  for (const assignment of released) {
+    if (assignment.partyId === live?.partyId) continue;
+    const [tap] = await scope.tx
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.type, 'job.progress_reported'),
+          or(
+            eq(events.idempotencyKey, `progress:${jobId}:on_my_way:${assignment.id}`),
+            eq(events.idempotencyKey, `progress:${jobId}:arrived:${assignment.id}`),
+          ),
+        ),
+      )
+      .limit(1);
+    if (!tap) continue;
+    const [row] = await scope.tx
+      .select()
+      .from(agreedPay)
+      .where(and(eq(agreedPay.businessId, scope.businessId), eq(agreedPay.assignmentId, assignment.id)))
+      .orderBy(desc(agreedPay.revision))
+      .limit(1);
+    // A later release of the same handyman replaces his earlier one.
+    if (row) out.set(assignment.partyId, rowOf(row));
+  }
+  return [...out.values()];
+}
+
+/**
  * Sign-off pays the live row. When the current version works out to a different figure, Ben is told
  * on his queue (`pay_differs_from_agreed`); the payout is still the row, and nothing is held back.
  */
