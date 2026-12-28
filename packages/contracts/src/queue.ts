@@ -616,6 +616,8 @@ export const QUEUE_REGISTRY = {
    * booked and shifts their splits; the handler enqueues the next Monday's run.
    */
   'measuring_agent.weekly': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
+  /** A growth draft's fourteen days are up: it lapses unless the founder answered it. Queued at the draft's deadline. */
+  'growth.draft_lapse': { payload: z.strictObject({ draftId: id }) },
   /**
    * The weekly Screwfix import: a crawl of the allowlisted Screwfix categories and the top-up
    * keywords through Apify, read onto the price list a page at a time. The run day's first slice

@@ -29,6 +29,7 @@ export const SKILL_IDS = [
   'team',
   'watch',
   'outreach_prep',
+  'growth',
 ] as const;
 export type SkillId = (typeof SKILL_IDS)[number];
 
@@ -46,7 +47,7 @@ export type Wake = (typeof WAKES)[number];
 
 export interface SkillEntry {
   /** Which piece of the build lands it: 1 is the foundation, with the four skills that already ran. */
-  piece: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  piece: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   built: boolean;
   /** The lead states whose turns this skill reads, and so the stage blocks its folder holds. */
   stages: readonly LeadState[];
@@ -199,6 +200,19 @@ export const SKILLS = {
     wakes: ['clock'],
     tools: {},
     seat: 'outreach',
+  },
+  /**
+   * The drafts of pages and offers the founder approves (HAO-1300). Only its drafts' record is built
+   * (`growth_drafts`); the skill, its tools and its weekly clock land in a later piece.
+   */
+  growth: {
+    piece: 8,
+    built: false,
+    stages: [],
+    cardKinds: [],
+    wakes: ['clock'],
+    tools: {},
+    seat: 'sign_offs',
   },
 } as const satisfies Record<SkillId, SkillEntry>;
 
@@ -442,6 +456,7 @@ export const RULE_SKILL = {
   'invoice.remind': 'money',
   'payout.weekly_run': 'money',
   'measuring_agent.weekly': 'watch',
+  'growth.draft_lapse': 'growth',
 } as const satisfies Record<QueueJobType, SkillId>;
 
 /** Every lead state's skill: the one whose folder holds that state's block. */

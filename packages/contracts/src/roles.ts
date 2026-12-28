@@ -102,6 +102,8 @@ export const CAPABILITIES = [
   'offers.manage',
   /** See last week's main numbers on the desk, against the week before: the founder's and Ben's alone. */
   'vitals.view',
+  /** Approve, change or reject the pages and offers the Handy agent drafted for growth: the founder's alone. */
+  'growth.approve',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -126,7 +128,14 @@ const STAFF: readonly Capability[] = [
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
-  owner: ['business.manage', 'knowledge.approve_reserved', 'offers.manage', 'vitals.view', ...STAFF],
+  owner: [
+    'business.manage',
+    'knowledge.approve_reserved',
+    'offers.manage',
+    'vitals.view',
+    'growth.approve',
+    ...STAFF,
+  ],
   admin: STAFF,
   operator: [
     'email.read',

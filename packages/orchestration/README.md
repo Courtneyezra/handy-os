@@ -485,3 +485,13 @@ run-out card lapsed and puts each booked gas job a lapsed card leaves uncovered 
 checked card lapsed at any time, and closing a card's queue item without checking refuses it. A
 lapsed card's booked job stays on the queue until it leaves him, is cancelled or a new card covers him. Proved in `src/gas-card.test.ts`, and the refusal on close in
 `apps/api/src/held-close.test.ts`.
+
+## Growth drafts (`growth-drafts.ts`)
+
+The Handy agent's growth drafts (a page or an offer, with the figures and jobs that chose it) wait in
+`growth_drafts` for the founder's yes in the panel Waiting for your yes (`growth.approve`, the owner's alone).
+At most three wait, and one unanswered for 14 days lapses through the delayed job `growth.draft_lapse`. Every
+save and edit passes the content checks in `@handy-os/contracts` (no typed figure, no AI words, no gas work, no
+multi-trade project, a place and trade the business covers). A verdict is kept on the decision record with skill
+`growth` (`readGrowthDecisions` in `@handy-os/desk`) and never feeds the autonomy ladder. Nothing yet drafts or
+publishes a draft. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.

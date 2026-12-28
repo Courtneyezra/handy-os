@@ -26,7 +26,7 @@ import {
   type JobStage,
 } from '@handy-os/contracts';
 import { ENDED_JOB_STAGES } from '@handy-os/comms';
-import { readUnsentQuotes } from '@handy-os/orchestration';
+import { countWaitingGrowthDrafts, readUnsentQuotes } from '@handy-os/orchestration';
 import { quoteLinkKeyIn } from './quote-link-sql';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readRefundLimit } from '@handy-os/desk';
@@ -968,6 +968,7 @@ export async function founderView(scope: BusinessScope, now: Date): Promise<Foun
     });
   return {
     refundLimitPence: await readRefundLimit(scope),
+    growthDraftsWaiting: await countWaitingGrowthDrafts(scope, now),
     week: weekStatsThis,
     previousWeek: previousWeekStats,
     month: monthThis,

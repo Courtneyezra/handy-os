@@ -80,6 +80,8 @@ export * from './let-home-work';
 export * from './scoping';
 export {
   readDecisionLog,
+  readGrowthDecisions,
+  type GrowthDecisionEntry,
   recordAgentDecision,
   reviewAgentDecision,
   type AgentDecision,
