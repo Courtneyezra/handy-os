@@ -19,6 +19,7 @@
  * The layout is adapted from Infinitary (src/renderer/src/features/shell and features/stage).
  * Copyright (c) 2026 Infinitary Labs, Inc. MIT License: apps/web/public/third-party-notices.txt.
  */
+import { AskTheDesk } from './AskTheDesk';
 import { routeOpenTo, type PipelineCard } from '@handy-os/contracts';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
@@ -554,8 +555,7 @@ export function DeskOverview() {
           />
         )}
       </div>
-      {/* The place of the box where Ben will ask the desk to act. */}
-      <div className="hb-foot" aria-hidden="true" />
+      <AskTheDesk />
     </div>
   );
 

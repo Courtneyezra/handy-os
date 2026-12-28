@@ -16,6 +16,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { recordAgentDecision } from '@handy-os/desk';
 import { vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -166,5 +167,37 @@ describe('the brief on tonight’s cover (HAO-765, the on-call rota)', () => {
     });
     await mark(ana, '2026-10-07');
     expect(await cover()).toEqual(['Nobody is on call tonight.']);
+  });
+});
+
+describe("the brief's line on what the watch did", () => {
+  const decide = (tool: 'close_quiet_chat' | 'clear_moot_hold', at: Date, key: string) =>
+    withBusiness(t.db, business, (scope) =>
+      recordAgentDecision(scope, {
+        agent: 'lead',
+        skill: 'watch',
+        action: tool,
+        tool,
+        arguments: {},
+        rationale: 'the work it asks about is over',
+        autonomy: 'approve',
+        caseFileId: business.caseFileId,
+        jobId: business.jobId,
+        at,
+        idempotencyKey: `brief-watch:${key}`,
+      }),
+    );
+
+  it('says nothing when the watch did nothing since the last brief', async () => {
+    expect(await cover()).toEqual([]);
+  });
+
+  it('counts what the watch closed and cleared since the last brief, and not before it', async () => {
+    await decide('close_quiet_chat', new Date('2026-10-05T12:00:00Z'), 'closed');
+    await decide('clear_moot_hold', new Date('2026-10-05T13:00:00Z'), 'cleared');
+    await decide('clear_moot_hold', new Date('2026-10-03T13:00:00Z'), 'old');
+    expect(await cover()).toEqual([
+      'The watch closed 1 quiet chat and cleared 1 held card whose job had ended.',
+    ]);
   });
 });

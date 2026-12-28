@@ -9,7 +9,7 @@
  * quote of its own yet, because it is a new job, which starts from the Person (person-context.ts:
  * the closed one's job, quote and booking come along as context). A file at `quoted` or `accepted`
  * stays open: that quote is still being decided or waiting on a date, so a message then belongs to
- * it, until a quoted one goes 30 days with no acceptance (file-close.ts).
+ * it, until a quoted one goes 30 days with no acceptance (the watch skill).
  *
  * Every store hands back files in the Conversation's current shape: a durable store reads a row
  * written before held items through case-file.ts `upgradeCaseFile`, so no row is migrated.

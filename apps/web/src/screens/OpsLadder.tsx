@@ -4,7 +4,7 @@
  * the decision log. The founder promotes or demotes; the API refuses a promotion the log does not
  * hold, and never moves an action that is never agentic. A regression demotes on its own.
  */
-import type { LadderRungView } from '@handy-os/contracts';
+import { RULE_RUN_ACTIONS, type LadderRungView } from '@handy-os/contracts';
 import { Button, Chip } from '@handy-os/ui';
 import { useState } from 'react';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
@@ -27,8 +27,15 @@ const REFUSAL_WORDS: Record<string, string> = {
 };
 
 /** What the business-wide step down does, in Ben's words: hold for approval, then stop altogether. */
-const demoteWords = (level: LadderRungView['level']) =>
-  level === 'auto' ? 'Hold every one for approval' : 'Stop for every segment';
+const demoteWords = (level: LadderRungView['level'], action: string) =>
+  RULE_RUN_ACTIONS.includes(action)
+    ? // A rule acts at approval too, so only the step to never stops it.
+      level === 'auto'
+      ? 'Step down (the rule still runs)'
+      : 'Stop this rule'
+    : level === 'auto'
+      ? 'Hold every one for approval'
+      : 'Stop for every segment';
 
 const SOURCE_WORDS: Record<NonNullable<LadderRungView['levelSource']>, string> = {
   category: 'Set for this category',
@@ -101,7 +108,7 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
             disabled={!rung.canDemote || change.isPending}
             onClick={() => move('demote')}
           >
-            {rung.segment === null ? demoteWords(rung.level) : 'Demote'}
+            {rung.segment === null ? demoteWords(rung.level, rung.action) : 'Demote'}
           </Button>
         </div>
       ) : null}

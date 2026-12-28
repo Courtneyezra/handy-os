@@ -328,6 +328,7 @@ export {
   type UnsentQuoteSend,
   type UnsentQuoteStanding,
 } from './unsent-quotes';
+export { WATCH_AGENT_ACTOR, WATCH_INTERVAL_MS, watchStuckWork } from './watch';
 export {
   addFeedComment,
   feedPostView,

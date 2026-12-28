@@ -10,6 +10,7 @@ import {
   DeskHomeView,
   ExceptionsView,
   HOME_DONE_LIMIT,
+  isNoteItem,
   STRICT_HANDOFFS_ACTOR,
   systemActor,
   type HomeProposal,
@@ -22,13 +23,15 @@ import {
   openEnquiryJob,
   projectEnquiry,
   raiseException,
+  raiseAddressMissing,
   raiseUnassigned,
   recordAgentDecision,
   recordFact,
   resolveException,
 } from '@handy-os/desk';
+import { loadJourneys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
 import { openConversation } from '@handy-os/desk/testing';
-import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import { createParty, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -414,6 +417,193 @@ describe('the nudge', () => {
 });
 
 /**
+ * Intent: HAO-1118's Ask the desk bar (captain, 28 Dec 2026: answers only): it answers what is waiting
+ * from the real queue, finds customers and says what the watch did, and refuses every request to act
+ * without writing anything.
+ */
+type AskReply = { kind: 'answer' | 'refused'; text: string; rows: { label: string; partyId: string }[] };
+
+describe('Ask the desk', () => {
+  const ask = async (text: string, as: Login = 'ben') =>
+    (await (await request('POST', API_ROUTES.deskAsk.path, as, { text })).json()) as AskReply;
+  const eventCount = async () =>
+    (
+      await t.admin<{ n: number }>(`select count(*)::int as n from events where business_id = $1`, [
+        seeded.first.businessId,
+      ])
+    )[0]!.n;
+  const queued = async () =>
+    (
+      await t.admin<{ n: number }>(`select count(*)::int as n from queue.jobs where business_id = $1`, [
+        seeded.first.businessId,
+      ])
+    )[0]!.n;
+  const customerName = async () =>
+    (
+      await t.admin<{ name: string }>(
+        `select display_name as name from parties where business_id = $1 and id = $2`,
+        [seeded.first.businessId, seeded.first.parties.customer],
+      )
+    )[0]!.name;
+
+  it('counts the stacks of desk cards open in the queue Today reads, notes left out', async () => {
+    const queue = ExceptionsView.parse(
+      await (await request('GET', API_ROUTES.deskExceptions.path, 'ben')).json(),
+    );
+    const stacks = new Set(
+      queue.items
+        .filter((item) => item.assignee === 'desk' && !isNoteItem(item))
+        .map((item) => item.customerPartyId ?? item.job?.jobId ?? item.conversationId ?? item.id),
+    ).size;
+    const answer = await ask('What is waiting on me?');
+    expect(stacks).toBeGreaterThan(0);
+    expect(answer).toMatchObject({ kind: 'answer' });
+    expect(answer.text).toMatch(new RegExp(`^${stacks} stacks? of desk cards (is|are) open`));
+  });
+
+  it('adds one stack for a customer’s two jobs, and none for a founder card or a note', async () => {
+    const first = Number(/^(\d+)/.exec((await ask('what is waiting')).text)?.[1] ?? 0);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const newCustomer = async (displayName: string) => {
+        const partyId = await createParty(scope, { displayName, createdFrom: 'staff', by });
+        return { partyId, jobId: (await openEnquiryJob(scope, { customerPartyId: partyId, by })).jobId };
+      };
+      const stacked = await newCustomer('Stack Sample');
+      await raiseUnassigned(scope, { jobId: stacked.jobId, reason: 'offers_ran_out', by, at: NOW });
+      const again = await openEnquiryJob(scope, { customerPartyId: stacked.partyId, by });
+      await raiseAddressMissing(scope, { jobId: again.jobId, by, at: NOW });
+      await raiseException(scope, {
+        jobId: (await newCustomer('Founder Sample')).jobId,
+        kind: 'held',
+        reason: 'late_no_day',
+        context: {},
+        key: 'held:late_no_day:ask-count-founder',
+        assignee: 'founder',
+        by,
+        at: NOW,
+      });
+      await raiseException(scope, {
+        jobId: (await newCustomer('Note Sample')).jobId,
+        kind: 'held',
+        reason: 'late_start',
+        context: {},
+        key: 'held:late_start:ask-count-note',
+        by,
+        at: NOW,
+      });
+    });
+    expect((await ask('what is waiting')).text).toMatch(
+      new RegExp(`^${first + 1} stacks? of desk cards (is|are) open\\.$`),
+    );
+  });
+
+  it('says when more customers match than it lists, and lists the first five by name', async () => {
+    const names = ['Capped Sample A', 'Capped Sample B', 'Capped Sample C'];
+    for (const suffix of ['D', 'E', 'F', 'G'] as const) names.push(`Capped Sample ${suffix}`);
+    for (const displayName of [...names].reverse())
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const partyId = await createParty(scope, { displayName, createdFrom: 'staff', by });
+        const conversationId = randomUUID();
+        await scope.tx
+          .insert(schema.conversations)
+          .values({ id: conversationId, businessId: scope.businessId, partyId });
+        await appendEvent(scope, {
+          type: 'conversation.opened',
+          actor: by,
+          subjectId: conversationId,
+          payload: { partyId },
+          idempotencyKey: `ask-capped:${conversationId}`,
+          occurredAt: NOW,
+        });
+      });
+    const answer = await ask('find Capped Sample');
+    expect(answer.rows.map((row) => row.label)).toEqual(names.slice(0, 5));
+    expect(answer.text).toMatch(/^More than 5 customers match/);
+    expect((await ask('find Capped Sample G')).text).toMatch(/^1 customer matches/);
+  });
+
+  it('finds a customer by name, and says so when none matches', async () => {
+    const name = await customerName();
+    expect(await ask(`find ${name}`)).toMatchObject({
+      kind: 'answer',
+      rows: [{ label: name, partyId: seeded.first.parties.customer }],
+    });
+    expect(await ask('find Zebediah Nobody')).toMatchObject({ kind: 'answer', rows: [] });
+  });
+
+  it('offers neither a staff record nor a handyman as a customer, though each has a chat', async () => {
+    for (const partyId of [seeded.first.parties.operator, seeded.first.parties.contractor])
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const conversationId = randomUUID();
+        await scope.tx
+          .insert(schema.conversations)
+          .values({ id: conversationId, businessId: scope.businessId, partyId });
+        await appendEvent(scope, {
+          type: 'conversation.opened',
+          actor: by,
+          subjectId: conversationId,
+          payload: { partyId },
+          idempotencyKey: `ask-staff-chat:${conversationId}`,
+          occurredAt: NOW,
+        });
+      });
+    for (const partyId of [seeded.first.parties.operator, seeded.first.parties.contractor]) {
+      const [row] = await t.admin<{ name: string }>(
+        `select display_name as name from parties where business_id = $1 and id = $2`,
+        [seeded.first.businessId, partyId],
+      );
+      expect((await ask(`find ${row!.name}`)).rows, row!.name).toEqual([]);
+    }
+  });
+
+  it('answers a question that holds an action word, and does not act on it', async () => {
+    expect((await ask('what is waiting on a refund?')).kind).toBe('answer');
+    expect((await ask(`who can take over ${await customerName()}?`)).kind).toBe('answer');
+  });
+
+  it('points a request to the chat or to its card, with or without a question mark', async () => {
+    const name = await customerName();
+    for (const line of [`Could you hand ${name} back?`, `hand ${name} back.`, `take over ${name}?`])
+      expect((await ask(line)).text, line).toMatch(/customer’s chat or record/);
+    for (const line of [
+      'give her a discount',
+      'Would you refund her?',
+      'refund her!',
+      `take a payment for ${name}`,
+    ])
+      expect((await ask(line)).text, line).toMatch(/its own card/);
+  });
+
+  it('refuses every line that asks it to act, writes nothing and queues nothing', async () => {
+    const before = [await eventCount(), await queued()];
+    const name = await customerName();
+    for (const line of [
+      `take over ${name}`,
+      `hand ${name} back`,
+      `note on ${name}: asked for a refund last year`,
+      `refund ${name}`,
+      'send her a message',
+      'give her a discount',
+      'book Tuesday',
+      `take over ${name} and refund her`,
+    ]) {
+      const answer = await ask(line);
+      expect(answer.kind, line).toBe('refused');
+      expect(answer.rows, line).toEqual([]);
+    }
+    expect((await ask('Tidy up')).kind).toBe('answer');
+    expect([await eventCount(), await queued()]).toEqual(before);
+  });
+
+  it('is Ben’s alone', async () => {
+    expect(
+      (await request('POST', API_ROUTES.deskAsk.path, 'handyman', { text: 'what is waiting' })).status,
+    ).toBe(403);
+    expect((await request('POST', API_ROUTES.deskAsk.path, 'ben', { text: '  ' })).status).toBe(400);
+  });
+});
+
+/**
  * The report that "Team" was empty and "Activity" held nothing (2 Dec 2026): both come from this
  * one read. These two add rows, so they run after the counts above.
  */
@@ -775,5 +965,86 @@ describe('what Activity reads', () => {
     expect(view.done).toHaveLength(HOME_DONE_LIMIT);
     expect(view.done[0]!.at).toBe(at(HOME_DONE_LIMIT).toISOString());
     expect(view.doneSince).toBe(at(1).toISOString());
+  });
+});
+
+/**
+ * Journey ask-the-desk-bar (rulebook T7), played through the real routes: the one test that the bar
+ * answers and refuses without writing, and that no line typed there takes over a chat.
+ */
+describe('the signed Ask the desk journey', () => {
+  it('plays ask-the-desk-bar', async () => {
+    const loaded = loadJourneys();
+    expect(loaded.problems).toEqual([]);
+    const journey = loaded.journeys.find((candidate) => candidate.id === 'ask-the-desk-bar')!;
+    const eventCount = async () =>
+      (
+        await t.admin<{ n: number }>(`select count(*)::int as n from events where business_id = $1`, [
+          seeded.first.businessId,
+        ])
+      )[0]!.n;
+    const [customer] = await t.admin<{ name: string }>(
+      `select display_name as name from parties where business_id = $1 and id = $2`,
+      [seeded.first.businessId, seeded.first.parties.customer],
+    );
+    const name = customer!.name;
+    const heldByBen = async () => {
+      const [row] = await t.admin<{ actor: string }>(
+        `select actor from events where business_id = $1 and type = 'human.took_thread' and subject_id = $2 order by seq desc limit 1`,
+        [seeded.first.businessId, seeded.first.conversationId],
+      );
+      const [conversation] = await t.admin<{ control: string }>(
+        `select control from conversations where business_id = $1 and id = $2`,
+        [seeded.first.businessId, seeded.first.conversationId],
+      );
+      return conversation!.control === 'human' && row?.actor === `party:${seeded.first.parties.operator}`;
+    };
+    const door: JourneyDoor = {
+      prepare: async () => undefined,
+      play: async (beat) => {
+        const seen = {
+          received: [] as string[],
+          channel: null,
+          template: null,
+          forBen: false,
+        } as BeatObservation;
+        if (beat.do === 'ben_asks') {
+          const before = await eventCount();
+          const queue = ExceptionsView.parse(
+            await (await request('GET', API_ROUTES.deskExceptions.path, 'ben')).json(),
+          );
+          const pile = new Set(
+            queue.items
+              .filter((item) => item.assignee === 'desk' && !isNoteItem(item))
+              .map((item) => item.customerPartyId ?? item.job?.jobId ?? item.conversationId ?? item.id),
+          ).size;
+          const [mark] = await t.admin<{ seq: string }>(
+            `select coalesce(max(seq), 0) as seq from events where business_id = $1`,
+            [seeded.first.businessId],
+          );
+          const response = await request('POST', API_ROUTES.deskAsk.path, 'ben', {
+            text: beat.text.replaceAll('{customer}', name),
+          });
+          expect(response.status).toBe(200);
+          const last = (await response.json()) as AskReply;
+          seen.received = [last.text];
+          seen.askAnswered = last.kind;
+          seen.askWrites = (await eventCount()) - before;
+          seen.askCountsPile = last.text.startsWith(`${pile} stack`);
+          seen.noWatchEvents =
+            (
+              await t.admin<{ n: number }>(
+                `select count(*)::int as n from events where business_id = $1 and seq > $2
+                   and (type = 'casefile.recorded' or (type = 'agent.decided' and payload->>'skill' = 'watch') or type = 'exception.resolved')`,
+                [seeded.first.businessId, mark!.seq],
+              )
+            )[0]!.n === 0;
+        }
+        seen.threadHeldByBen = await heldByBen();
+        return seen;
+      },
+    };
+    const report = await playJourney(door, journey);
+    expect(report.failures).toEqual([]);
   });
 });

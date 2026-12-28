@@ -13,6 +13,7 @@ import { JOB_DAY_STAGES } from './job-day/stages';
 import { LANDLORD_STAGES } from './landlord/stages';
 import { QUOTED_STAGES } from './quoted/stages';
 import { SCOPING_STAGES } from './scoping/stages';
+import { WATCH_STAGES } from './watch/stages';
 
 export { LEAD_SYSTEM } from './handy/standing';
 
@@ -22,4 +23,5 @@ export const SKILL_STAGES = {
   quoted: QUOTED_STAGES,
   job_day: JOB_DAY_STAGES,
   landlord: LANDLORD_STAGES,
+  watch: WATCH_STAGES,
 } as const satisfies Partial<Record<SkillId, readonly StateConfigEntry[]>>;

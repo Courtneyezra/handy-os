@@ -77,6 +77,26 @@ it('shows each action per segment with its rates, and lets the founder promote',
   });
 });
 
+it('says a watch rule keeps running at approval and stops only at never', async () => {
+  renderApp({
+    at: '/desk/ladder',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsLadder', {
+        rungs: [
+          rung({ action: 'close_quiet_chat', level: 'approve', launchLevel: 'approve' }),
+          rung({ action: 'clear_moot_hold', level: 'auto', launchLevel: 'approve' }),
+        ],
+      }),
+    },
+  });
+  const closer = await screen.findByRole('listitem', { name: 'close_quiet_chat' });
+  expect(within(closer).getByRole('button', { name: 'Stop this rule' })).toBeEnabled();
+  const clearer = screen.getByRole('listitem', { name: 'clear_moot_hold' });
+  expect(within(clearer).getByRole('button', { name: 'Step down (the rule still runs)' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Hold every one for approval' })).toBeNull();
+});
+
 it('lets the founder hold an action for approval business-wide, and lift it again', async () => {
   const held: LadderView = {
     rungs: [

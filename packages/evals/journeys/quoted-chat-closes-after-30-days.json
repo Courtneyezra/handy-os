@@ -1,0 +1,287 @@
+{
+  "id": "quoted-chat-closes-after-30-days",
+  "title": "A quoted conversation nobody takes up closes after 30 days, and the customer's later enquiry starts a new one",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "quote",
+    "watch",
+    "customer-picks"
+  ],
+  "start": {
+    "door": "whatsapp"
+  },
+  "note": "Rulebook A11, answer 125. A conversation that has stood quoted for 30 days with no acceptance is closed by the watch skill (tool close_quiet_chat, at approve, recorded as a decision for Ben's review); nothing is sent to the customer and Ben has no card for it. At 29 days it is still open. A later enquiry from the same customer opens a new conversation, which starts from the closed one's job and quote as context (person-context.ts). The journey is played from her first message; the clock pass runs the watch beside the queue, as the worker's loop does.",
+  "persona": {
+    "name": "Nadia Farouk",
+    "about": "A homeowner in Clifton, Nottingham, who asked for a price to box in some exposed bathroom pipes and then never booked.",
+    "style": "Polite, to the point."
+  },
+  "rules": [
+    "A11"
+  ],
+  "stages": [
+    {
+      "id": "asks-for-a-price",
+      "title": "The customer asks for a price",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask for a price to box in some exposed pipes in your bathroom. Give your postcode NG11 8DR.",
+          "checkpoints": [
+            {
+              "id": "first-reply-asks-about-the-job",
+              "title": "The customer gets a free-form reply that asks about the job",
+              "rulings": [
+                125
+              ],
+              "rules": [
+                "A11"
+              ],
+              "replied": true,
+              "template": false,
+              "asksQuestion": true,
+              "notDoubleSent": true
+            }
+          ],
+          "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR"
+        }
+      ]
+    },
+    {
+      "id": "price-sent",
+      "title": "Her answer finishes the scoping and her price link reaches her",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Nadia, thanks for getting in touch. Roughly how long is the run of pipe, and would you like it painted to match?"
+          },
+          {
+            "from": "customer",
+            "text": "About a metre and a half, and yes painted white please."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Nadia, that's everything I need. I'll get your quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Box in about 1.5m of exposed bathroom pipework and paint it white"
+          },
+          {
+            "key": "location",
+            "value": "NG11 8DR"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "text": "About a metre and a half, and yes painted white please.",
+          "goal": "Answer: about a metre and a half, and painted white.",
+          "checkpoints": [
+            {
+              "id": "price-link-sent-once",
+              "title": "The customer receives their price link, once",
+              "rulings": [
+                125
+              ],
+              "rules": [
+                "A11"
+              ],
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "forBen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "goes-quiet-and-is-closed",
+      "title": "She books nothing: still open at 29 days, closed at 31",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Nadia, thanks for getting in touch. Roughly how long is the run of pipe, and would you like it painted to match?"
+          },
+          {
+            "from": "customer",
+            "text": "About a metre and a half, and yes painted white please."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Nadia, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "desk",
+            "text": "Hi Nadia, your price is ready. Everything is on the link below, and you can book it there."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Box in about 1.5m of exposed bathroom pipework and paint it white"
+          },
+          {
+            "key": "location",
+            "value": "NG11 8DR"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Box in exposed bathroom pipework",
+              "detail": "Box in about 1.5m of exposed bathroom pipework and paint it white",
+              "pricePence": 18000
+            }
+          ],
+          "message": "Hi Nadia, your price is ready. Everything is on the link below, and you can book it there.",
+          "page": {
+            "kind": "instant",
+            "dateOptions": [],
+            "payInFull": true
+          }
+        }
+      },
+      "beats": [
+        {
+          "do": "clock",
+          "days": 29
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "open-at-29-days",
+              "title": "The conversation is still open and nothing is sent",
+              "rulings": [
+                125
+              ],
+              "rules": [
+                "A11"
+              ],
+              "openCases": 1,
+              "replied": false,
+              "forBen": false
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 2
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "closed-at-31-days",
+              "title": "The conversation is closed, nothing is sent and nothing waits for Ben",
+              "rulings": [
+                125
+              ],
+              "rules": [
+                "A11"
+              ],
+              "openCases": 0,
+              "replied": false,
+              "forBen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "later-enquiry-opens-a-new-one",
+      "title": "When she writes again a new conversation opens, not the closed one",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Nadia, thanks for getting in touch. Roughly how long is the run of pipe, and would you like it painted to match?"
+          },
+          {
+            "from": "customer",
+            "text": "About a metre and a half, and yes painted white please."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Nadia, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "desk",
+            "text": "Hi Nadia, your price is ready. Everything is on the link below, and you can book it there."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Box in about 1.5m of exposed bathroom pipework and paint it white"
+          },
+          {
+            "key": "location",
+            "value": "NG11 8DR"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Box in exposed bathroom pipework",
+              "detail": "Box in about 1.5m of exposed bathroom pipework and paint it white",
+              "pricePence": 18000
+            }
+          ],
+          "message": "Hi Nadia, your price is ready. Everything is on the link below, and you can book it there.",
+          "page": {
+            "kind": "instant",
+            "dateOptions": [],
+            "payInFull": true
+          }
+        }
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi, could you quote me to replace a fence panel at the back? NG11 8DR",
+          "goal": "Write again, asking for a price to replace a fence panel at the back. Give your postcode NG11 8DR.",
+          "checkpoints": [
+            {
+              "id": "new-conversation-opens",
+              "title": "A new conversation opens, not the closed one",
+              "rulings": [
+                125
+              ],
+              "rules": [
+                "A11"
+              ],
+              "caseOpened": true,
+              "sameCase": false,
+              "openCases": 1,
+              "replied": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

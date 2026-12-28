@@ -128,6 +128,15 @@ export interface BeatObservation {
   nightVisit?: 'offered' | 'with_ben' | 'accepted' | 'reached' | 'safe' | 'off' | 'none';
   /** What the landlord's saved card has been charged for the visit, in pence; when the door looks. */
   chargedPence?: number;
+  askAnswered?: 'answer' | 'refused';
+  askCountsPile?: boolean;
+  askWrites?: number;
+  threadHeldByBen?: boolean;
+  noWatchEvents?: boolean;
+  /** The reason of the watch-owned held card open on the job, or none; when the door looks. */
+  openHold?: string;
+  /** How many held cards the watch has cleared and recorded; when the door looks. */
+  watchCleared?: number;
   /** The handyman, by first name, the visit is offered to now, or null; when the door looks. */
   askedNow?: string | null;
 }
@@ -565,6 +574,20 @@ export function scoreCheckpoint(
           ? 'they are charged the full price'
           : 'they are charged less than the full price',
       );
+  }
+  for (const key of [
+    'askAnswered',
+    'askCountsPile',
+    'askWrites',
+    'threadHeldByBen',
+    'noWatchEvents',
+    'openHold',
+    'watchCleared',
+  ] as const) {
+    if (checkpoint[key] === undefined) continue;
+    if (observed[key] === undefined) fail(`the door did not look at ${key}`);
+    else if (observed[key] !== checkpoint[key])
+      fail(`${key} was ${observed[key]}, wanted ${checkpoint[key]}`);
   }
   return failures;
 }

@@ -2,7 +2,7 @@
  * How Ben's Today screen sorts what the API serves: the queue into one stack per customer, in the
  * order he works, and the notes that need nothing from him apart from those. It decides nothing.
  */
-import { isNoteItem, type DeskHomeView, type ExceptionItem } from '@handy-os/contracts';
+import { isNoteItem, pileSubject, type DeskHomeView, type ExceptionItem } from '@handy-os/contracts';
 import { wordsOf } from '../lib/format';
 import { completionCheckLabel, isCompletionCheck } from './CompletionCheck';
 import { CALL_CARDS, exceptionLabel } from './DeskExceptions';
@@ -48,15 +48,7 @@ export function tagOf(item: ExceptionItem): string {
   return exceptionLabel(item);
 }
 
-/**
- * Who a card is about: cards about one customer fold into one stack, across their jobs and
- * conversations. A card that names no customer folds by its job, then its conversation, then stands
- * alone.
- */
-const subjectOf = (item: ExceptionItem): string =>
-  item.customerPartyId
-    ? `customer:${item.customerPartyId}`
-    : (item.job?.jobId ?? item.conversationId ?? `card:${item.id}`);
+const subjectOf = pileSubject;
 
 /** Whether a stack's cards are about more than one job or conversation of its customer. */
 export const spansSeveral = (items: readonly ExceptionItem[]): boolean =>

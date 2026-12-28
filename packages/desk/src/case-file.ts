@@ -69,7 +69,7 @@ export function stageMoveAllowed(from: Stage, to: Stage): boolean {
  * `newestOpenFor`), so a later message opens a new conversation, which starts from the Person
  * (person-context.ts): the closed one's job, quote and booking reach it as context, so after booking
  * the desk keeps talking (answers 156, 183). A file also closes after 30 days quoted with no
- * acceptance (file-close.ts, answer 125) and by hand (`closeByHand`). A booked file's clocks still
+ * acceptance (the watch skill, orchestration `watch.ts`, answer 125) and by hand (`closeByHand`). A booked file's clocks still
  * run (channels/live-clock.ts), because a hold on it is still Ben's.
  */
 export const CLOSED_STAGES: readonly Stage[] = ['booked', 'done'];
@@ -895,7 +895,7 @@ export interface StageChange {
   approver?: string;
   /** What that person said closing it, as typed. */
   words?: string;
-  /** Set only on a close by the 30-day stale quote rule (file-close.ts), the one close a later take-up of the quote reopens. */
+  /** Set only on a close by the 30-day stale quote rule (the watch skill). `reopenStaleClosed` is the one step back from it; no live path calls it yet, so a later message opens a new file. */
   staleQuote?: true;
   /** Set only on the step back a stale close allows: `reopenStaleClosed` putting the file at `quoted` because that quote was taken up. */
   reopened?: true;
