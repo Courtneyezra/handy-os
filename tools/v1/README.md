@@ -231,6 +231,6 @@ verification and local rendered payloads. The adapter allows server-added creato
 derived duration on read-back, while checking message content, outcomes, span IO/lineage/timing and
 source metadata. Snapshot hashes before/after include original experiment rows (scores, comments
 and audit fields) and current dataset labels. Human ratings remain absent, not zero. See the
-[readable pilot report](../../data/hos-braintrust-readable/report.md) for the exact returned URL,
-source limitations and the authenticated-browser checklist. **API verification does not establish
+readable pilot report, which held the exact returned URL, source limitations and the authenticated-browser
+checklist, was removed with other stale data on 28 Dec 2026; the verification limits here stand. **API verification does not establish
 UI usability or the presence/function of a View in thread control.**

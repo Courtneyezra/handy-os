@@ -1,3 +1,5 @@
+> **History.** This file is kept as history from an earlier handover. Where it differs from [`AGENTS.md`](../../AGENTS.md), [`STRATEGY.md`](../../STRATEGY.md) or the desk rulebook ([`docs/desk-rulebook.md`](../desk-rulebook.md)), those three win.
+
 # Handover: Handy OS first release
 
 This folder is the brief for the agents building the first release of Handy OS in the `handy-os`

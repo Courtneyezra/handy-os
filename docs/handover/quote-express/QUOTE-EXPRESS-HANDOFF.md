@@ -1,3 +1,5 @@
+> **History.** This file is kept as history from an earlier handover. Where it differs from [`AGENTS.md`](../../../AGENTS.md), [`STRATEGY.md`](../../../STRATEGY.md) or the desk rulebook ([`docs/desk-rulebook.md`](../../desk-rulebook.md)), those three win.
+
 # Quote page: Express (baseline) — handover for build
 
 Put this file at `docs/handover/QUOTE-EXPRESS-HANDOFF.md` in `handy-os`.

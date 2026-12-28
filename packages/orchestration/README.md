@@ -145,6 +145,10 @@ The post shows and counts the one kept (`shownPost` in `feed-kept.ts`): the othe
 kept one is named plainly, and totals and a title made from the parts follow it. The stored parts do not change; the pick is read from the quote's lines each time.
 Proved by `apps/api/src/picks-kept-lines.test.ts`.
 
+## The handymen's Feed: what posts
+
+Moved from the AGENTS.md product paragraph on 28 Dec 2026. A job posts itself to the handymen's Feed, the first tab of the handyman app, as soon as it has a quote (one moved from the old app waits for its next quote version). What a handyman sees there is in [the web README](../../apps/web/README.md): a job only when it is booked for him or up for grabs, with nothing to price or time, and the time it really took once it is finished. The founder takes posts down from the desk's Feed page; posting tips and staged jobs is parked.
+
 ## Matching, and what proves each
 
 ## The rules, and what proves each

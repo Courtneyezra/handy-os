@@ -15,6 +15,7 @@ import {
   asksForCall,
   bannedWordMatch,
   bareQuoteRequest,
+  HOURS_ANSWER_ALLOWED,
   comesBackMatch,
   complaintMatch,
   contentWords,
@@ -128,6 +129,10 @@ describe('the voice in code', () => {
     ] as const) {
       expect(bannedWordMatch(text), text).toBe(hit);
     }
+    // Rulebook K8 (captain's word on HAO-1774's plan): "24/7" passes the hours answer only.
+    expect(bannedWordMatch('We are open 24/7', HOURS_ANSWER_ALLOWED)).toBeNull();
+    expect(bannedWordMatch('We are open 24/7 and the best', HOURS_ANSWER_ALLOWED)).toBe('best');
+    expect(bannedWordMatch('We are open 24/7')).toBe('24/7');
   });
   it('the third person (tone rule T8), with "Ben here" as the first person it is', () => {
     expect(thirdPersonMatch('Ben here from Handy Services')).toBeNull();

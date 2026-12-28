@@ -1356,10 +1356,21 @@ const RE_BANNED = new RegExp(
   'i',
 );
 
-/** The first banned word a text carries (T12), or null. */
-export function bannedWordMatch(text: string): string | null {
-  const m = RE_BANNED.exec(text);
-  return m ? m[0] : null;
+/**
+ * The words the hours answer may say although T12 bans them: rulebook K8, signed on the captain's
+ * word (HAO-1774's plan). Only the hours answer passes it; every other answer is checked whole.
+ */
+export const HOURS_ANSWER_ALLOWED: readonly string[] = ['24/7'];
+
+const RE_BANNED_EACH = new RegExp(RE_BANNED.source, 'gi');
+
+/** The first banned word a text carries (T12) that `allowed` does not excuse, or null. */
+export function bannedWordMatch(text: string, allowed: readonly string[] = []): string | null {
+  for (const m of text.matchAll(RE_BANNED_EACH)) {
+    const word = m[0].replace(/\.$/, '').toLowerCase();
+    if (!allowed.some((a) => a.toLowerCase() === word)) return m[0];
+  }
+  return null;
 }
 
 /**
