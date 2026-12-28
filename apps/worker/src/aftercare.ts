@@ -29,7 +29,6 @@ import {
   AFTERCARE_TIMING,
   COMPLAINT_HANDYMAN_SILENT_REASON,
   HANDYMAN_FIRST_MINUTES,
-  exceptionKey,
   agentActor,
   greetingFirstName,
   partyActor,
