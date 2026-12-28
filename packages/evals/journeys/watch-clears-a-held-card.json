@@ -1,0 +1,218 @@
+{
+  "id": "watch-clears-a-held-card",
+  "title": "A held card nobody needs any more clears itself once its job has ended",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "quote",
+    "watch",
+    "customer-picks"
+  ],
+  "start": {
+    "door": "whatsapp"
+  },
+  "note": "Rulebook A11, answer 125, and the watch skill's clear_moot_hold tool. The quote page holds an address-outside-the-quote card for Ben on her unpaid quoted job. When her conversation closes at 31 days as a quote nobody took up, the quote link can still be booked, so the card stays for Ben. Only when the job itself ends does the watch clear it with no person, recording a decision with its reason for Ben's review. The watch owns only the held reasons no_bookable_dates, address_missing and address_outside_quote: a held card with a message to answer is Ben's and is not touched.",
+  "persona": {
+    "name": "Nadia Farouk",
+    "about": "A homeowner in Clifton, Nottingham, who asked for a price to box in some exposed bathroom pipes and then never booked.",
+    "style": "Polite, to the point."
+  },
+  "rules": [
+    "A11"
+  ],
+  "stages": [
+    {
+      "id": "asks-for-a-price",
+      "title": "The customer asks for a price",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Ask for a price to box in some exposed pipes in your bathroom. Give your postcode NG11 8DR.",
+          "checkpoints": [
+            {
+              "id": "first-reply-asks-about-the-job",
+              "title": "The customer gets a free-form reply that asks about the job",
+              "rulings": [
+                125
+              ],
+              "rules": [
+                "A11"
+              ],
+              "replied": true,
+              "template": false,
+              "asksQuestion": true,
+              "notDoubleSent": true
+            }
+          ],
+          "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR"
+        }
+      ]
+    },
+    {
+      "id": "price-sent",
+      "title": "Her answer finishes the scoping and her price link reaches her",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Nadia, thanks for getting in touch. Roughly how long is the run of pipe, and would you like it painted to match?"
+          },
+          {
+            "from": "customer",
+            "text": "About a metre and a half, and yes painted white please."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Nadia, that's everything I need. I'll get your quote over to you."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Box in about 1.5m of exposed bathroom pipework and paint it white"
+          },
+          {
+            "key": "location",
+            "value": "NG11 8DR"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "text": "About a metre and a half, and yes painted white please.",
+          "goal": "Answer: about a metre and a half, and painted white.",
+          "checkpoints": [
+            {
+              "id": "price-link-sent-once",
+              "title": "The customer receives their price link, once",
+              "rulings": [
+                125
+              ],
+              "rules": [
+                "A11"
+              ],
+              "replied": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "forBen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "card-stays-until-the-job-ends",
+      "title": "The card stays when the chat closes and clears when the job ends",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR"
+          },
+          {
+            "from": "desk",
+            "text": "Hi Nadia, thanks for getting in touch. Roughly how long is the run of pipe, and would you like it painted to match?"
+          },
+          {
+            "from": "customer",
+            "text": "About a metre and a half, and yes painted white please."
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Nadia, that's everything I need. I'll get your quote over to you."
+          },
+          {
+            "from": "desk",
+            "text": "Hi Nadia, your price is ready. Everything is on the link below, and you can book it there."
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Box in about 1.5m of exposed bathroom pipework and paint it white"
+          },
+          {
+            "key": "location",
+            "value": "NG11 8DR"
+          }
+        ],
+        "quote": {
+          "state": "sent",
+          "lines": [
+            {
+              "title": "Box in exposed bathroom pipework",
+              "detail": "Box in about 1.5m of exposed bathroom pipework and paint it white",
+              "pricePence": 18000
+            }
+          ],
+          "message": "Hi Nadia, your price is ready. Everything is on the link below, and you can book it there.",
+          "page": {
+            "kind": "instant",
+            "dateOptions": [],
+            "payInFull": true
+          }
+        }
+      },
+      "beats": [
+        {
+          "do": "hold_raised",
+          "reason": "address_outside_quote"
+        },
+        {
+          "do": "clock",
+          "days": 31
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "card-stays-while-the-job-lives",
+              "title": "The chat has closed, yet the address hold on her job is still open for Ben and the watch has cleared nothing",
+              "rulings": [
+                125
+              ],
+              "rules": [
+                "A11"
+              ],
+              "forBen": true,
+              "openHold": "address_outside_quote",
+              "openCases": 0,
+              "watchCleared": 0,
+              "replied": false
+            }
+          ]
+        },
+        {
+          "do": "job_ends",
+          "stage": "closed"
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "card-cleared-once-the-job-ended",
+              "title": "Once the job has ended the address hold is gone, the watch recorded clearing it, and nothing was sent",
+              "rulings": [
+                125
+              ],
+              "rules": [
+                "A11"
+              ],
+              "forBen": false,
+              "openHold": "none",
+              "watchCleared": 1,
+              "replied": false,
+              "openCases": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

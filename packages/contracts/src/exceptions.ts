@@ -90,6 +90,26 @@ export const isNoteItem = (item: {
   !item.recovery &&
   !item.turnId;
 
+/**
+ * Who a card is about: cards about one customer fold into one stack, across their jobs and
+ * conversations. A card that names no customer folds by its job, then its conversation, then stands
+ * alone. Today's stacks and Ask the desk's count of open desk stacks both use this.
+ */
+export const pileSubject = (item: {
+  id: string;
+  customerPartyId?: string | undefined;
+  conversationId?: string | null | undefined;
+  job?: { jobId: string } | null | undefined;
+}): string =>
+  item.customerPartyId
+    ? `customer:${item.customerPartyId}`
+    : (item.job?.jobId ?? item.conversationId ?? `card:${item.id}`);
+
+/** The stacks of cards that are not notes, which Today's stacks are built from. Put-aside state is not read here. */
+export const pileSize = (
+  items: readonly (Parameters<typeof pileSubject>[0] & Parameters<typeof isNoteItem>[0])[],
+): number => new Set(items.filter((item) => !isNoteItem(item)).map(pileSubject)).size;
+
 /** Who closes the open call cards today's rules would not raise. Activity lists what it closed. */
 export const CALL_CARDS_ACTOR = systemActor('call_card_rules');
 

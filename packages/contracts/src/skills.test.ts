@@ -11,6 +11,7 @@ import {
   SKILL_IDS,
   STAGE_SKILL,
   cardKindOwner,
+  cardOwner,
   jobOwner,
   skillOfState,
 } from './skills';
@@ -72,5 +73,17 @@ describe('a job’s owner', () => {
     // A card an unbuilt skill will resolve still goes to a person, so the skill's seat holds the job.
     expect(jobOwner({ stage: 'accepted', openCardKinds: ['paid_without_date'] })).toBe('seat:calls');
     expect(jobOwner({ stage: 'done', openCardKinds: ['payment_failed'] })).toBe('seat:sign_offs');
+  });
+});
+
+describe('the watch skill’s held cards', () => {
+  it('leave every held card with a seat, since the watch clears only a card on an ended job', () => {
+    expect(cardOwner({ kind: 'held' })).toEqual({ seat: 'calls' });
+    expect(cardOwner({ kind: 'refund' })).toEqual({ seat: 'sign_offs' });
+  });
+
+  it('keep a live job with the seat while any held card is open on it', () => {
+    expect(jobOwner({ stage: 'quoted', openCardKinds: ['held'] })).toBe('seat:calls');
+    expect(jobOwner({ stage: 'quoted', openCardKinds: [] })).toBe('quoted');
   });
 });

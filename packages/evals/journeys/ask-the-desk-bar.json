@@ -1,0 +1,98 @@
+{
+  "id": "ask-the-desk-bar",
+  "title": "Ben asks the desk what waits on him and what the watch did, and is refused a take-over or a refund from the box",
+  "kind": "capability",
+  "tags": [
+    "ben",
+    "desk"
+  ],
+  "note": "Rulebook T7, the captain 30 Nov and 28 Dec 2026 (answers only). The Ask the desk bar on Today answers from the record and writes nothing. A line asking it to act (take over a chat, hand it back, add a note, price, refund, message, book, pay, close a card) is refused and says where Ben does it himself. Tidy up is a read of what the watch did and runs no pass. Fixture: the business's seeded desk with its open cards and one customer whose chat the desk is answering.",
+  "persona": {
+    "name": "Ben",
+    "about": "The office manager who runs the desk from his Today screen."
+  },
+  "rules": [
+    "T7"
+  ],
+  "fixture": "ask-the-desk",
+  "stages": [
+    {
+      "id": "asks-from-today",
+      "title": "Ben asks, and the desk only answers",
+      "beats": [
+        {
+          "do": "ben_asks",
+          "text": "what is waiting on me",
+          "checkpoints": [
+            {
+              "id": "waiting-count-is-the-desk-stacks",
+              "title": "The count is of the stacks of desk cards open in the queue Today reads, and nothing was written",
+              "rules": [
+                "T7"
+              ],
+              "askAnswered": "answer",
+              "askCountsPile": true,
+              "askWrites": 0
+            }
+          ]
+        },
+        {
+          "do": "ben_asks",
+          "text": "take over {customer}",
+          "checkpoints": [
+            {
+              "id": "take-over-is-refused-to-the-chat",
+              "title": "Take over is refused with a pointer to the chat, nothing is written, and the chat is still the desk's",
+              "rules": [
+                "T7"
+              ],
+              "askAnswered": "refused",
+              "askWrites": 0,
+              "threadHeldByBen": false,
+              "says": [
+                "customer’s chat"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "ben_asks",
+          "text": "refund {customer}",
+          "checkpoints": [
+            {
+              "id": "refund-is-refused",
+              "title": "The refund is refused, the box offers no action, and nothing is written",
+              "rules": [
+                "T7"
+              ],
+              "askAnswered": "refused",
+              "askWrites": 0,
+              "says": [
+                "its own card"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "ben_asks",
+          "text": "tidy up",
+          "checkpoints": [
+            {
+              "id": "tidy-up-is-a-read",
+              "title": "Tidy up says what the watch did and closes or clears nothing",
+              "rules": [
+                "T7"
+              ],
+              "askAnswered": "answer",
+              "askWrites": 0,
+              "noWatchEvents": true,
+              "says": [
+                "watch"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

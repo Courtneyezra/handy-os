@@ -182,11 +182,13 @@ export const SKILLS = {
   },
   watch: {
     piece: 2,
-    built: false,
+    built: true,
     stages: [],
     cardKinds: ['held'],
-    wakes: ['stuck_job', 'clock'],
-    tools: {},
+    // Only the clock runs it today; a stalled job reaches Ben as the existing stall card until the
+    // stuck-job wake is built.
+    wakes: ['clock'],
+    tools: { close_quiet_chat: 'approve', clear_moot_hold: 'approve' },
     seat: 'calls',
   },
   outreach_prep: {
@@ -199,6 +201,32 @@ export const SKILLS = {
     seat: 'outreach',
   },
 } as const satisfies Record<SkillId, SkillEntry>;
+
+/**
+ * The two deterministic watch actions that run as rules: they act at approve and at auto alike, with
+ * Ben reviewing afterwards, so only `never` stops them (HAO-1113's review, rules-review-after).
+ */
+export const RULE_RUN_ACTIONS: readonly string[] = ['close_quiet_chat', 'clear_moot_hold'];
+
+/**
+ * The held cards the watch skill clears with no person once their job has ended. Each is a card raised
+ * by a rule on a job's own record, with no message to answer and no held item to release. Every other
+ * `held` reason still needs a person.
+ */
+export const WATCH_HELD_REASONS = ['no_bookable_dates', 'address_missing', 'address_outside_quote'] as const;
+
+/** Days a quoted chat may stand with no acceptance before the watch closes it (rule A11). */
+export const STALE_QUOTE_DAYS = 30;
+
+/**
+ * Who owns one open card. The watch skill owns the kind `held`, but it clears only a card whose job has
+ * ended, and an ended job has no owner; a held card on a live job is still a person's, so it stays on
+ * the seat and on the queue.
+ */
+export function cardOwner(card: { kind: ExceptionKind }): ReturnType<typeof cardKindOwner> {
+  const owner = cardKindOwner(card.kind);
+  return owner.skill === 'watch' ? { seat: SKILLS.watch.seat } : owner;
+}
 
 /** The card kinds that stay with a person for good, and the seat each one belongs to. */
 export const SEAT_CARD_KINDS = {
@@ -261,7 +289,7 @@ export function jobOwner(job: { stage: JobStage; openCardKinds: readonly Excepti
   const skill = STAGE_SKILL[job.stage];
   if (!skill) return null;
   for (const kind of job.openCardKinds) {
-    const owner = cardKindOwner(kind);
+    const owner = cardOwner({ kind });
     if (owner.seat) return `seat:${owner.seat}` as const;
     if (!SKILLS[owner.skill].built) return `seat:${SKILLS[owner.skill].seat}` as const;
   }

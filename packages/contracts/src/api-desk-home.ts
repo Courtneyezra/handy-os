@@ -547,4 +547,22 @@ export const DESK_HOME_ROUTES = {
     body: z.object({}),
     response: z.object({ queued: z.boolean() }),
   },
+  /**
+   * The Ask the desk bar on Ben's Today screen. It writes nothing and calls no model: it answers from
+   * the record. A line asking it to do something (take over, hand back, note, price, refund, message,
+   * book, pay, close a card) is refused, and the answer says where Ben does it himself (the captain
+   * chose answers only, 28 Dec 2026).
+   */
+  deskAsk: {
+    path: '/v1/desk/ask',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({ text: z.string().trim().min(1).max(300) }),
+    response: z.object({
+      kind: z.enum(['answer', 'refused']),
+      text: z.string(),
+      /** The customers a find names, shown by name; the screen does not open them. */
+      rows: z.array(z.object({ label: z.string(), partyId: z.uuid() })),
+    }),
+  },
 } as const;

@@ -40,6 +40,7 @@
 import {
   ERASURE_VERIFICATIONS,
   STOP_LIFT_REASONS,
+  WATCH_HELD_REASONS,
   ManualQuoteRequest,
   type ErasureVerification,
   type StopLiftReason,
@@ -272,6 +273,20 @@ export interface Checkpoint {
   askedNow?: string;
   /** What the beat's handyman is paid on the job is the pay share of Handy's price, or of his own offered price. */
   payShareOf?: 'handy_price' | 'own_price';
+  /** The kind of the Ask the desk bar's answer: it answered, or refused. */
+  askAnswered?: 'answer' | 'refused';
+  /** The bar's count of customers with desk cards open is the count of the queue it reads (true). */
+  askCountsPile?: boolean;
+  /** The bar's line wrote this many events to the record; the proof that asking changes nothing. */
+  askWrites?: number;
+  /** After the beat, the chat is held by Ben (true) or by the desk (false). */
+  threadHeldByBen?: boolean;
+  /** Events of these types recorded by the beat's line: none may be a watch close or clear. */
+  noWatchEvents?: boolean;
+  /** The reason of the one watch-owned held card open on the job (or none) after the beat. */
+  openHold?: string;
+  /** The held cards the watch has cleared and recorded a decision for, after the beat. */
+  watchCleared?: number;
 }
 
 /** One line of a `handyman_approve` beat. */
@@ -319,6 +334,10 @@ export type Beat =
   | (BeatBase & { do: 'clock'; minutes?: number; hours?: number; days?: number })
   /** A clock pass, as the worker's tick runs one. */
   | (BeatBase & { do: 'run' })
+  /** The rules put a held card on the customer's quoted job for Ben, as they raise one (`reason` is one the watch skill clears when its work is over). */
+  | (BeatBase & { do: 'hold_raised'; reason: (typeof WATCH_HELD_REASONS)[number] })
+  /** The customer's job is cancelled, as when the work is called off: it ends. */
+  | (BeatBase & { do: 'job_ends'; stage?: 'done' | 'closed' | 'cancelled' })
   /** The customer opens their quote page. */
   | (BeatBase & { do: 'open_quote' })
   /** The customer accepts the quote and pays the deposit, booking no date. */
@@ -437,7 +456,12 @@ export type Beat =
   /** The handyman marks that he is at the home. */
   | (BeatBase & { do: 'night_reach'; handyman: string })
   /** The handyman files a before and an after photo, and marks the home safe; `video` adds a video of what is left. */
-  | (BeatBase & { do: 'night_safe'; handyman: string; video?: boolean });
+  | (BeatBase & { do: 'night_safe'; handyman: string; video?: boolean })
+  /** Ben types a line in the Ask the desk bar; the answer is what the beat shows. */
+  | (BeatBase & { do: 'ben_asks'; text: string });
+
+/** The Ask the desk beats, played by that fixture's door only. */
+export const ASK_BEATS = ['ben_asks'] as const;
 
 /** The night make-safe beats, played by that fixture's door only. */
 export const NIGHT_BEATS = [
@@ -523,6 +547,8 @@ export const JOURNEY_FIXTURES = [
    * rate, at an hour outside the working day: a danger-now emergency met by a make-safe visit.
    */
   'night-make-safe',
+  /** Ben's Today screen with a customer on his pile and a chat the desk is answering: the Ask the desk bar. */
+  'ask-the-desk',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -541,6 +567,8 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'ben_send_quote',
   'clock',
   'run',
+  'hold_raised',
+  'job_ends',
   'open_quote',
   'accept',
   'book',
@@ -573,6 +601,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'handyman_offer',
   'handyman_drop',
   ...NIGHT_BEATS,
+  ...ASK_BEATS,
 ];
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
@@ -606,6 +635,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'handyman_offer',
   'handyman_drop',
   ...NIGHT_BEATS,
+  ...ASK_BEATS,
 ];
 
 export interface Stage {
@@ -761,6 +791,13 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'nightVisit',
   'chargedPence',
   'askedNow',
+  'askAnswered',
+  'askCountsPile',
+  'askWrites',
+  'threadHeldByBen',
+  'noWatchEvents',
+  'openHold',
+  'watchCleared',
 ]);
 
 /**
@@ -1016,6 +1053,12 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: night_safe video must be true or false`);
       if ((NIGHT_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'night-make-safe')
         problems.push(`${bat}: ${b.do} is played by the night-make-safe fixture only`);
+      if ((ASK_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'ask-the-desk')
+        problems.push(`${bat}: ${b.do} is played by the ask-the-desk fixture only`);
+      if (b.do === 'ben_asks' && (typeof b.text !== 'string' || !b.text.trim()))
+        problems.push(`${bat}: ben_asks needs the line Ben types`);
+      if (b.do === 'job_ends' && b.stage !== undefined && !['done', 'closed', 'cancelled'].includes(b.stage))
+        problems.push(`${bat}: job_ends stage must be done, closed or cancelled`);
       if (b.do === 'handyman_offer') {
         if (!Number.isInteger(b.percent) || b.percent < -100 || b.percent > 100)
           problems.push(
@@ -1026,6 +1069,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         if (b.extra !== undefined && (typeof b.extra !== 'string' || !b.extra.trim()))
           problems.push(`${bat}: handyman_offer extra names the free extra he picks`);
       }
+      if (b.do === 'hold_raised' && !(WATCH_HELD_REASONS as readonly string[]).includes(b.reason))
+        problems.push(`${bat}: hold_raised reason must be one of ${WATCH_HELD_REASONS.join(', ')}`);
       if (b.do === 'clock' && !['minutes', 'hours', 'days'].some((f) => typeof b[f] === 'number' && b[f] > 0))
         problems.push(`${bat}: clock needs minutes, hours or days above 0`);
       if (b.do === 'handyman_respond' && b.response !== 'accepted' && b.response !== 'declined')
@@ -1229,6 +1274,17 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: chargedPence must be a whole number of pence from 0`);
           if (c.askedNow !== undefined && (typeof c.askedNow !== 'string' || !c.askedNow.trim()))
             problems.push(`${cat}: askedNow names the handyman by his first name`);
+          if (c.askAnswered !== undefined && !['answer', 'refused'].includes(c.askAnswered))
+            problems.push(`${cat}: askAnswered must be answer or refused`);
+          if (c.askWrites !== undefined && (!Number.isInteger(c.askWrites) || c.askWrites < 0))
+            problems.push(`${cat}: askWrites must be a whole number from 0`);
+          if (c.openHold !== undefined && (typeof c.openHold !== 'string' || !c.openHold.trim()))
+            problems.push(`${cat}: openHold names a held reason or none`);
+          if (c.watchCleared !== undefined && (!Number.isInteger(c.watchCleared) || c.watchCleared < 0))
+            problems.push(`${cat}: watchCleared must be a whole number from 0`);
+          for (const f of ['askCountsPile', 'threadHeldByBen', 'noWatchEvents'] as const)
+            if (c[f] !== undefined && typeof c[f] !== 'boolean')
+              problems.push(`${cat}: ${f} must be true or false`);
           if (c.heldBy !== undefined && (typeof c.heldBy !== 'string' || !c.heldBy.trim()))
             problems.push(`${cat}: heldBy names the handyman by his first name`);
           for (const f of ['offerSlotHeld', 'claimBarred'] as const)

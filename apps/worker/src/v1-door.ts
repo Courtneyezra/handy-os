@@ -64,6 +64,7 @@ import {
   APPROVED_TEMPLATE_SETTING,
   JOB_STAGES,
   PICKS_JOB_ALERT_TEMPLATE,
+  WATCH_HELD_REASONS,
   partyActor,
   systemActor,
 } from '@handy-os/contracts';
@@ -79,6 +80,9 @@ import {
   listOpenExceptions,
   markCaseScoped,
   openCaseFileOf,
+  raiseAddressMissing,
+  raiseAddressOutsideQuote,
+  raiseNoBookableDates,
   openEnquiryJob,
   saveCaseFile,
   threadHolds,
@@ -116,6 +120,7 @@ import {
   readFeed,
   startInstantBooking,
   vetHandyman,
+  watchStuckWork,
 } from '@handy-os/orchestration';
 import { addTestHandyman, milesNorth } from '@handy-os/orchestration/testing';
 import type { IntakeLine } from '@handy-os/quoting';
@@ -492,6 +497,8 @@ const PICKS_JOURNEYS = [
   'customer-asks-about-a-sent-quote',
   'price-haggle',
   'old-stop-new-enquiry',
+  'quoted-chat-closes-after-30-days',
+  'watch-clears-a-held-card',
   ...E2E_DIARY_JOURNEYS,
 ];
 
@@ -2519,6 +2526,50 @@ export function createV1Door(
       case 'clock':
         clock.ms += ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000;
         return;
+      case 'hold_raised': {
+        const jobId = play.jobId;
+        if (!jobId) throw new Error('there is no job to hold a card on');
+        await withBusiness(db, business, async (scope) => {
+          const at = now();
+          if (beat.reason === 'address_missing')
+            return raiseAddressMissing(scope, { jobId, by: FIXTURE, at });
+          if (beat.reason === 'address_outside_quote')
+            return raiseAddressOutsideQuote(scope, { jobId, by: FIXTURE, at });
+          const [version] = await scope.tx
+            .select({ id: schema.quoteVersions.id })
+            .from(schema.quoteVersions)
+            .innerJoin(
+              schema.quotes,
+              and(
+                eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+                eq(schema.quotes.id, schema.quoteVersions.quoteId),
+              ),
+            )
+            .where(and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)))
+            .limit(1);
+          if (!version) throw new Error('the job has no quote to find no day for');
+          return raiseNoBookableDates(scope, { jobId, versionId: version.id, by: FIXTURE, at });
+        });
+        return;
+      }
+      case 'job_ends': {
+        const jobId = play.jobId;
+        if (!jobId) throw new Error('there is no job to end');
+        // A quoted job reaches done only by being booked and worked, so these moves are the plain
+        // stage changes, not Ben's cancel, which clears its own placement cards by itself.
+        const routes = {
+          cancelled: ['cancelled'],
+          done: ['scheduled', 'done'],
+          closed: ['scheduled', 'done', 'closed'],
+        } as const;
+        const route: readonly ('scheduled' | 'done' | 'closed' | 'cancelled')[] =
+          routes[beat.stage ?? 'cancelled'];
+        await withBusiness(db, business, async (scope) => {
+          for (const to of route)
+            await transitionJobStage(scope, { jobId, to, by: FIXTURE, evidence: 'journey', at: now() });
+        });
+        return;
+      }
       case 'run': {
         // Customer picks: the price writer queues the link and the Feed post on the real clock.
         const picks = PICKS_JOURNEYS.includes(journey.id);
@@ -2535,6 +2586,12 @@ export function createV1Door(
           if (link?.at) clock.ms = Math.max(clock.ms, new Date(link.at).getTime());
           const ran = await worker.runDue();
           if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+          // The watch skill is a clock beside the queue, so a clock pass runs it on the door's time.
+          if (journey.tags?.includes('watch')) {
+            const failures: unknown[] = [];
+            await watchStuckWork(db, business, { now: new Date(clock.ms), onError: (e) => failures.push(e) });
+            if (failures.length) throw failures[0];
+          }
           if (!picks) break;
           if (!play.jobId && play.partyId) {
             const stored = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
@@ -2755,9 +2812,20 @@ export function createV1Door(
     )[0]?.n ?? 0;
 
   /** The customer's open case, and how many routing decisions were on the record, before a beat. */
-  const caseState = async (): Promise<{ caseId: string | null; decisions: number; opened: Set<string> }> => ({
+  const caseState = async (
+    journey?: Journey,
+  ): Promise<{ caseId: string | null; decisions: number; opened: Set<string> }> => ({
     caseId: play.partyId
-      ? ((await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!)))?.file.id ?? null)
+      ? ((await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!)))?.file.id ??
+        // A watch journey closes a conversation: a later one is new only against that closed one.
+        (journey?.tags?.includes('watch')
+          ? ((
+              await admin<{ id: string }>(
+                `select id from case_files where business_id = $1 and party_id = $2 order by opened_at desc, id desc limit 1`,
+                [business.businessId, play.partyId],
+              )
+            )[0]?.id ?? null)
+          : null))
       : null,
     decisions: await routerDecisions(),
     opened: new Set(
@@ -3016,6 +3084,21 @@ export function createV1Door(
       quote,
       booked: booked > 0,
       forBen,
+      openHold:
+        open.find(
+          (item) =>
+            item.kind === 'held' &&
+            !!play.jobId &&
+            item.jobId === play.jobId &&
+            (WATCH_HELD_REASONS as readonly string[]).includes(item.reason ?? ''),
+        )?.reason ?? 'none',
+      watchCleared: (
+        await admin<{ n: number }>(
+          `select count(*)::int as n from events where business_id = $1 and type = 'agent.decided'
+             and payload->>'skill' = 'watch' and payload->>'tool' = 'clear_moot_hold'`,
+          [business.businessId],
+        )
+      )[0]!.n,
       complaintWithHandyman,
       notices,
       quoteLines,
@@ -3120,7 +3203,7 @@ export function createV1Door(
       const emailAt = providers.email.sent.length;
       const started = Date.now();
       const voiceAt = voice.placed.length;
-      const before = await caseState();
+      const before = await caseState(journey);
       play.refused = null;
       await act(beat, journey);
       // An emergency is pushed at once to ring us on the business's own number, at any hour, and Ben

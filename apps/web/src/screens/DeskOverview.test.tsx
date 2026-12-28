@@ -372,6 +372,63 @@ describe('the activity panel', () => {
     );
   });
 
+  it('sends a line typed in the Ask the desk box and shows the desk’s answer', async () => {
+    const { calls } = open(
+      [],
+      answer('deskAsk', { kind: 'answer', rows: [], text: '3 stacks of desk cards are open.' }),
+    );
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Ask the desk' }), 'what is waiting');
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText('3 stacks of desk cards are open.')).toBeVisible();
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        path: API_ROUTES.deskAsk.path,
+        body: { text: 'what is waiting' },
+      }),
+    );
+  });
+
+  it('shows the customers a find names, as names only', async () => {
+    const { calls } = open(
+      [],
+      answer('deskAsk', {
+        kind: 'answer',
+        rows: [{ label: 'Sarah Patel', partyId: uuid(78) }],
+        text: '1 customer matches Patel.',
+      }),
+    );
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Ask the desk' }), 'find Patel');
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText('1 customer matches Patel.')).toBeVisible();
+    expect(screen.getByText('Sarah Patel')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Sarah Patel' })).toBeNull();
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
+      API_ROUTES.deskAsk.path,
+    ]);
+  });
+
+  it('shows a refusal with no names and no way to do it from here', async () => {
+    const { calls } = open(
+      [],
+      answer('deskAsk', {
+        kind: 'refused',
+        rows: [],
+        text: 'Taking over, handing back and notes are done from the customer’s chat or record, not from here.',
+      }),
+    );
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Ask the desk' }),
+      'take over Sarah Patel',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText(/done from the customer’s chat or record/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Do it' })).toBeNull();
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
+      API_ROUTES.deskAsk.path,
+    ]);
+  });
+
   it('remembers the tab and the sort in this browser', async () => {
     const first = open([nobody]);
     await userEvent.selectOptions(
