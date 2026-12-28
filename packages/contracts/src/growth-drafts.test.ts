@@ -1,0 +1,107 @@
+/**
+ * Intent: HAO-1300's growth-drafts part. The content checks refuse a draft that types a figure or a
+ * rate, names AI, is about gas or several trades, or is for a place or trade the business does not
+ * cover; a figure enters only as a token the code fills.
+ */
+import { describe, expect, it } from 'vitest';
+import { checkGrowthDraft, GROWTH_TRADES, type GrowthCoverage, type GrowthDraftInput } from './growth-drafts';
+import { DEFAULT_SERVICE_AREAS } from './settings';
+import { roleGrants } from './roles';
+
+const coverage: GrowthCoverage = {
+  trades: GROWTH_TRADES,
+  areaOf: (place) =>
+    DEFAULT_SERVICE_AREAS.find(
+      (a) => a.name === place || a.places.some((p) => p.toLowerCase() === place.toLowerCase()),
+    )?.name ?? null,
+};
+
+const page = (patch: Record<string, unknown> = {}): GrowthDraftInput => ({
+  kind: 'page',
+  fields: {
+    pageKind: 'trade_suburb',
+    trade: 'shelving',
+    city: 'Nottingham',
+    suburb: 'Beeston',
+    title: 'Shelf fitting in Beeston',
+    metaDescription: 'Shelves put up straight and fixed to the wall properly, with {insuredAmount} cover.',
+    intro: 'We put up shelves in Beeston homes, with the right fixings for the wall.',
+    benefits: ['Fixings chosen for your wall', 'Tidy finish', 'Covered by {guarantee}'],
+    sections: [{ heading: 'How a visit goes', body: 'We measure, mark, fix and clear up before we leave.' }],
+    faq: [
+      { q: 'Do you bring fixings?', a: 'Yes, for the wall you have.' },
+      { q: 'Can you do several shelves?', a: 'Yes, in one visit.' },
+      { q: 'Who does the work?', a: 'A vetted handyman from {brand}.' },
+    ],
+    ...patch,
+  },
+});
+
+const offer = (patch: Record<string, unknown> = {}): GrowthDraftInput => ({
+  kind: 'offer',
+  fields: {
+    name: 'Spring tidy-up',
+    pageWords: 'Book a job over {minimum} and get one small job on us.',
+    whatsappWords: 'Hi Handy, I would like the spring offer',
+    startDay: '2027-03-01',
+    endDay: '2027-03-21',
+    snow: false,
+    ...patch,
+  },
+});
+
+const checks = (draft: unknown) => checkGrowthDraft(draft, coverage).map((p) => p.check);
+
+describe('the growth content checks', () => {
+  it('pass a page and an offer that use only tokens for their figures', () => {
+    expect(checks(page())).toEqual([]);
+    expect(checks(offer())).toEqual([]);
+  });
+
+  it.each([
+    ['a typed £89', { intro: 'Shelves from £89 in Beeston.' }, 'typed_figure'],
+    ['a percentage', { intro: 'Save 10% on shelves in Beeston.' }, 'typed_figure'],
+    ['the word hourly', { intro: 'Our hourly shelf service in Beeston.' }, 'typed_figure'],
+    ['a day rate', { intro: 'A day rate for shelf work in Beeston.' }, 'typed_figure'],
+    ['a typed guarantee length', { intro: 'A 90 day guarantee on shelves.' }, 'typed_figure'],
+    ['the word AI', { intro: 'Our AI plans your shelves.' }, 'ai_word'],
+    ['the word chatbot', { intro: 'Ask our chatbot about shelves.' }, 'ai_word'],
+    ['GPT', { intro: 'Written with ChatGPT for Beeston.' }, 'ai_word'],
+    ['gas work', { intro: 'We also service your gas boiler.' }, 'gas_work'],
+    ['a multi-trade project', { intro: 'A full renovation, project managed across trades.' }, 'multi_trade'],
+    ['a token the code does not fill', { intro: 'Shelves from {price} in Beeston.' }, 'unknown_token'],
+    [
+      'a place outside the service area',
+      { city: 'Leeds', suburb: null, pageKind: 'trade_city' },
+      'place_not_covered',
+    ],
+    ['a suburb outside its city', { suburb: 'Mickleover' }, 'place_not_covered'],
+    ['a trade the business does not cover', { trade: 'gas_engineer' }, 'trade_not_covered'],
+    ['two trades in one page', { trade: 'shelving and painting' }, 'multi_trade'],
+  ])('refuse %s', (_name, patch, check) => {
+    expect(checks(page(patch))).toContain(check);
+  });
+
+  it('refuse an offer that types a pound sign, names AI, or ends before it starts', () => {
+    expect(checks(offer({ pageWords: 'Book over £150 and get a job on us.' }))).toContain('typed_figure');
+    expect(checks(offer({ name: 'AI spring offer' }))).toContain('ai_word');
+    expect(checks(offer({ startDay: '2027-03-21', endDay: '2027-03-01' }))).toContain('dates');
+  });
+
+  it('refuse a draft whose fields are not the closed shape of its kind', () => {
+    expect(checks({ kind: 'offer', fields: { ...offer().fields, gift: { minQuotePence: 1 } } })).toEqual([
+      'shape',
+    ]);
+    expect(checks({ kind: 'page', fields: { title: 'Only a title' } })).toContain('shape');
+  });
+});
+
+describe('growth.approve', () => {
+  it('is held by the owner alone', () => {
+    expect(
+      (['owner', 'admin', 'operator', 'contractor', 'customer', 'landlord', 'tenant'] as const).filter(
+        (role) => roleGrants(role, 'growth.approve'),
+      ),
+    ).toEqual(['owner']);
+  });
+});

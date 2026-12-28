@@ -68,6 +68,7 @@ import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { OFFERS_ROUTES } from './api-offers';
+import { GROWTH_ROUTES } from './growth-drafts';
 import { DESK_HOME_ROUTES } from './api-desk-home';
 import { DESK_TEAM_ROUTES } from './api-desk-team';
 import { FEED_ROUTES } from './api-feed';
@@ -2238,6 +2239,8 @@ export const FounderView = z.object({
    * the Handy Guarantee owes because the desk cancelled the job is outside it.
    */
   refundLimitPence: z.number().int().nonnegative().optional(),
+  /** Pages and offers the Handy agent drafted that wait for the founder's yes now. */
+  growthDraftsWaiting: z.number().int().nonnegative(),
   week: FounderWeek,
   previousWeek: FounderWeek,
   month: FounderMonth,
@@ -5522,6 +5525,7 @@ export const API_ROUTES = {
   // Ben's knowledge base (rulings 11, 182, 267).
   ...KNOWLEDGE_ROUTES,
   ...OFFERS_ROUTES,
+  ...GROWTH_ROUTES,
   // Ben's home: the report, then the team board.
   ...DESK_HOME_ROUTES,
   ...DESK_TEAM_ROUTES,

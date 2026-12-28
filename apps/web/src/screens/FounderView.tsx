@@ -28,6 +28,7 @@ import { exceptionLabel } from './DeskExceptions';
 import { PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { jobHref } from './HandymanWork';
+import { GrowthDrafts } from './FounderGrowthDrafts';
 
 const CHANNEL_LABEL: Record<Channel, string> = {
   whatsapp: 'WhatsApp',
@@ -393,6 +394,7 @@ export function FounderView() {
           )}
         </div>
         <div className="fp-side">
+          <GrowthDrafts waiting={data.growthDraftsWaiting} />
           <section aria-label={`Refunds past ${limit} on the job`} className="fp-sec fp-stand">
             <h2>Past {limit} on the job</h2>
             {data.founderRefunds.length ? (

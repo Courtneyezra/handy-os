@@ -121,6 +121,7 @@ import { JOB_OWNERS, SKILL_IDS } from './skills';
 import { CARD_DECLINE_REASONS, QuotePageInteractionPayload } from './quote-express';
 import { LANDLORD_PLAN_END_REASONS } from './landlord-plan';
 import { ROLES } from './roles';
+import { GROWTH_DRAFT_KINDS } from './growth-drafts';
 import type { Actor } from './actors';
 
 /**
@@ -198,6 +199,7 @@ export const DOMAIN_TABLES = [
   'estimate_adjustments',
   'erasure_requests',
   'decision_rationales',
+  'growth_drafts',
   'state_config',
   'masked_sessions',
   'material_imports',
@@ -1274,7 +1276,37 @@ export const EVENT_REGISTRY = {
   'agent.rationale_recorded': {
     subject: 'decision_rationales',
     version: 1,
-    payload: z.union([z.strictObject({ caseFileId: id }), z.strictObject({ turnId: id })]),
+    payload: z.union([
+      z.strictObject({ caseFileId: id }),
+      z.strictObject({ turnId: id }),
+      z.strictObject({ growthDraftId: id }),
+    ]),
+  },
+  /** A growth draft (a page or an offer the agent drafted) was put up for the founder's yes. */
+  'growth_draft.saved': {
+    subject: 'growth_drafts',
+    version: 1,
+    payload: z.strictObject({ kind: z.enum(GROWTH_DRAFT_KINDS) }),
+  },
+  /**
+   * The founder's verdict on a growth draft, on the decision record: `skill` is growth, and the
+   * founder's reason is words, so it is in the erasable `decision_rationales` row `decisionId` names.
+   * `changed` is approved after the founder edited it.
+   */
+  'growth_draft.decided': {
+    subject: 'growth_drafts',
+    version: 1,
+    payload: z.strictObject({
+      decisionId: id,
+      skill: z.literal('growth'),
+      state: z.enum(['approved', 'changed', 'rejected']),
+    }),
+  },
+  /** A growth draft nobody answered for the lapse period was closed. */
+  'growth_draft.lapsed': {
+    subject: 'growth_drafts',
+    version: 1,
+    payload: z.strictObject({}),
   },
   /** A person's verdict on a decision, after the fact. The reviewer is the actor, the review time is `occurredAt`. */
   'agent.decision_reviewed': {
