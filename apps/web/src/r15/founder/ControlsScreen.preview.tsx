@@ -1,39 +1,21 @@
-/** Invented values for every moment of founder Controls (HAO-1755). No data is read and no setting written. */
+/** Every moment of founder Controls (HAO-1755), read through the screen contract. Invented values; nothing is saved. */
+import { fixtureProjection, screenViewFixture } from '@handy-os/contracts';
 import { ControlsScreen } from './ControlsScreen';
-import { powersGoodwillOn, powersOff, suggestionsBeforeDecision, untouched } from './data';
 import type { ControlsScreenProps } from './types';
+import { controlsPropsFromView } from './wire';
 
-const suggestionsNote =
-  'Handy’s suggestion shows here only after Ben has decided, so his call is never steered. Case 3 is still waiting on him.';
+const shadow = { screen: 'founder', moment: 'shadow' } as const;
+const goodwill = { screen: 'founder', moment: 'goodwill' } as const;
+const props = (m: typeof shadow | typeof goodwill, options?: Parameters<typeof controlsPropsFromView>[2]) =>
+  controlsPropsFromView(screenViewFixture(m), fixtureProjection(m), options);
 
 export const moments: { id: string; label: string; props: ControlsScreenProps }[] = [
-  {
-    id: 'off',
-    label: 'No live limits',
-    props: {
-      band: {
-        label: 'What Handy may do with money',
-        lead: 'No live limits.',
-        accent: 'Handy only suggests.',
-        sub: 'Each power stays off until you give it a limit and a review date. Ben decides meanwhile.',
-      },
-      powers: powersOff,
-      untouched,
-      suggestions: suggestionsBeforeDecision,
-      suggestionsNote,
-    },
-  },
+  { id: 'off', label: 'No live limits', props: props(shadow) },
   {
     id: 'previewing',
     label: 'Previewing a goodwill limit',
-    props: {
-      band: {
-        label: 'What Handy may do with money',
-        lead: 'Goodwill is previewed.',
-        accent: 'Nothing is saved.',
-        sub: 'This shows how the limit would read. Goodwill stays off until you save it.',
-      },
-      powers: powersOff,
+    // A preview is a typed, unsaved limit, so it is not a state of the contract's view.
+    props: props(shadow, {
       preview: {
         powerId: 'goodwill',
         limitLabel: 'Limit per incident, per month',
@@ -42,30 +24,9 @@ export const moments: { id: string; label: string; props: ControlsScreenProps }[
         reviewOn: '31 March 2027',
         result: 'Previewed only. Goodwill is still off and no setting was written.',
       },
-      untouched,
-      suggestions: suggestionsBeforeDecision,
-      suggestionsNote,
-    },
+    }),
   },
-  {
-    id: 'goodwill-on',
-    label: 'Goodwill on, up to £25',
-    props: {
-      band: {
-        label: 'What Handy may do with money',
-        lead: 'Goodwill is on,',
-        accent: 'up to £25.',
-        sub: 'Handy may offer up to £25 per incident, £200 a month. Review on 31 March 2027.',
-      },
-      powers: powersGoodwillOn,
-      untouched: { ...untouched, open: true },
-      suggestions: suggestionsBeforeDecision.map((row) => ({
-        ...row,
-        benDecision: row.benDecision ?? 'Goodwill £15',
-      })),
-      suggestionsNote: '3 offers this month, £75 of £200. Each one has its reason and evidence.',
-    },
-  },
+  { id: 'goodwill-on', label: 'Goodwill on, up to £25', props: props(goodwill, { untouchedOpen: true }) },
 ];
 
 export const screen = 'founder-controls';

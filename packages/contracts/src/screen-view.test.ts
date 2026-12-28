@@ -159,8 +159,8 @@ describe('fact names and values', () => {
 });
 
 describe('the fixture adapter', () => {
-  it('has the 18 moments of the approved preview', () => {
-    expect(allScreenMoments()).toHaveLength(18);
+  it('has the 20 moments of the approved preview', () => {
+    expect(allScreenMoments()).toHaveLength(20);
     expect(SCREEN_MOMENTS.handycam).toEqual(['record', 'waiting', 'approved', 'declined', 'offline']);
   });
 
