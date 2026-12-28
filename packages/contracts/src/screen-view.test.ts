@@ -127,6 +127,20 @@ const spec = (role: string, blocks: unknown[], subjects: unknown[] = [subj]) => 
 const bindTo = (fact: string, id = 'job-1') => ({ subject: { business: FIXTURE_BUSINESS, id }, fact });
 const timeline = { block: 'step_timeline', subjects: [subj] };
 
+/** HandyCam's scope subject alone, so a test can swap its facts and still have a view whose obligation names only subjects it lists. */
+function soloScope() {
+  const view = screenViewFixture({ screen: 'handycam', moment: 'record' });
+  const scope = view.subjects.find((s) => s.kind === 'scope')!;
+  return {
+    ...view,
+    subjects: [scope],
+    obligations: view.obligations.map((o) => ({
+      ...o,
+      subjects: [{ business: scope.business, id: scope.id }],
+    })),
+  };
+}
+
 describe('fact names and values', () => {
   it('cover the 57 public view fields fixture version 4 reports', () => {
     expect(V4_PUBLIC_VIEW_FIELDS).toHaveLength(V4_PUBLIC_VIEW_FIELD_COUNT);
@@ -159,9 +173,17 @@ describe('fact names and values', () => {
 });
 
 describe('the fixture adapter', () => {
-  it('has the 20 moments of the approved preview', () => {
-    expect(allScreenMoments()).toHaveLength(20);
-    expect(SCREEN_MOMENTS.handycam).toEqual(['record', 'waiting', 'approved', 'declined', 'offline']);
+  it('has the 26 moments of the approved preview', () => {
+    expect(allScreenMoments()).toHaveLength(26);
+    expect(SCREEN_MOMENTS.handycam).toEqual([
+      'record',
+      'read',
+      'waiting',
+      'approved',
+      'declined',
+      'offline',
+      'checked',
+    ]);
   });
 
   it.each(allScreenMoments().map((m) => [`${m.screen} ${m.moment}`, m] as const))(
@@ -253,10 +275,10 @@ describe('the fixture adapter', () => {
       expect(checkScreenView(payer, { ...payerProjection(moment), role: 'contractor' }).ok).toBe(false);
     }
     expect(handycamPayerFixture('waiting').subjects[0]?.facts.quote).toMatchObject({
-      old_pence: 26500,
-      preview_pence: 30700,
+      old_pence: 14000,
+      preview_pence: 27400,
     });
-    expect(handycamPayerFixture('waiting').obligations[0]?.nextAction?.label).toBe('Approve £307 total');
+    expect(handycamPayerFixture('waiting').obligations[0]?.nextAction?.label).toBe('Approve £274 total');
     for (const moment of ['record', 'offline'] as const)
       expect(handycamPayerFixture(moment), moment).toMatchObject({ subjects: [], obligations: [] });
   });
@@ -334,7 +356,7 @@ describe('the ViewSpec check', () => {
 });
 
 describe('the view check', () => {
-  const handycam = screenViewFixture({ screen: 'handycam', moment: 'record' });
+  const handycam = soloScope();
   const projection = fixtureProjection({ screen: 'handycam', moment: 'record' });
 
   it('refuses a price fact in a handyman view', () => {
@@ -411,7 +433,7 @@ describe('the view check', () => {
   });
 
   it.each(['contractor', 'tenant'] as const)('refuses display copy a %s was not approved to see', (role) => {
-    const base = screenViewFixture({ screen: 'handycam', moment: 'record' });
+    const base = soloScope();
     const proj = { ...fixtureProjection({ screen: 'handycam', moment: 'record' }), role };
     const view = { ...base, role };
     const s0 = view.subjects[0]!;
@@ -435,13 +457,46 @@ describe('the view check', () => {
   });
 });
 
+describe('the payer lines and the handyman screens', () => {
+  it('refuses the payer lines in a handyman view, whatever the amounts', () => {
+    const base = soloScope();
+    const s0 = base.subjects[0]!;
+    const lines = [{ id: 'c1', title: 'Fit an isolating valve', price_pence: 3800, kind: 'new' as const }];
+    const r = checkScreenView(
+      { ...base, subjects: [{ ...s0, facts: { ...s0.facts, quote: { lines } } }] },
+      fixtureProjection({ screen: 'handycam', moment: 'record' }),
+    );
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.issues).toContainEqual(
+      expect.objectContaining({ code: 'price_in_role_view', at: 'subjects[0].facts.quote.lines' }),
+    );
+  });
+
+  it('gives the payer the lines and both totals of the change, in pence', () => {
+    const quote = handycamPayerFixture('waiting').subjects[0]?.facts.quote;
+    expect(quote?.lines?.map((l) => l.price_pence)).toEqual([8400, 5600, 9600, 3800]);
+    expect(quote?.lines?.reduce((sum, l) => sum + l.price_pence, 0)).toBe(quote?.preview_pence);
+    expect(quote?.lines?.filter((l) => l.kind === 'agreed').reduce((sum, l) => sum + l.price_pence, 0)).toBe(
+      quote?.old_pence,
+    );
+  });
+
+  it('keeps the handyman’s Today to visits with no amount', () => {
+    for (const moment of SCREEN_MOMENTS['handyman-today']) {
+      const view = screenViewFixture({ screen: 'handyman-today', moment });
+      expect(view.role).toBe('contractor');
+      expect(JSON.stringify(view)).not.toMatch(/pence|£/);
+    }
+  });
+});
+
 describe('free-text facts for a restricted role', () => {
   it.each([
     ['duty.closing_evidence', { duty: { closing_evidence: 'Pay £50 first' } }],
     ['quote.draft_failure', { quote: { draft_failure: 'Total £90 unavailable' } }],
     ['picker.decision', { picker: { decision: 'allowed at £20' } }],
   ])('refuses %s copy nobody approved, without echoing it', (_name, facts) => {
-    const base = screenViewFixture({ screen: 'handycam', moment: 'record' });
+    const base = soloScope();
     const proj = fixtureProjection({ screen: 'handycam', moment: 'record' });
     const view = { ...base, subjects: [{ ...base.subjects[0]!, facts }] };
     const r = checkScreenView(view, proj);
@@ -450,7 +505,7 @@ describe('free-text facts for a restricted role', () => {
   });
 
   it('refuses an unapproved answer key and names the answers object, not the key', () => {
-    const base = screenViewFixture({ screen: 'handycam', moment: 'record' });
+    const base = soloScope();
     const proj = fixtureProjection({ screen: 'handycam', moment: 'record' });
     const s0 = base.subjects[0]!;
     const view = {
@@ -468,7 +523,7 @@ describe('free-text facts for a restricted role', () => {
   });
 
   it('reports a malformed answer under an unapproved key at the answers object only', () => {
-    const base = screenViewFixture({ screen: 'handycam', moment: 'record' });
+    const base = soloScope();
     const proj = fixtureProjection({ screen: 'handycam', moment: 'record' });
     const s0 = base.subjects[0]!;
     const view = {
@@ -486,7 +541,7 @@ describe('free-text facts for a restricted role', () => {
   });
 
   it('does not name a rejected property in an undeclared-field message', () => {
-    const base = screenViewFixture({ screen: 'handycam', moment: 'record' });
+    const base = soloScope();
     const proj = fixtureProjection({ screen: 'handycam', moment: 'record' });
     const r = checkScreenView({ ...base, 'secret £9 key': 1 }, proj);
     expect(r.ok).toBe(false);
