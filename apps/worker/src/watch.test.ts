@@ -186,12 +186,12 @@ const openReasons = () =>
 
 describe('rule A11: a quoted conversation nobody takes up', () => {
   it('stays open at 29 days and closes at 31, as a stale quote, with a decision for Ben to review', async () => {
-    expect(await run(after(29))).toEqual({ closed: 0, cleared: 0 });
+    expect(await run(after(29))).toEqual({ closed: 0, cleared: 0, failed: 0, complete: true });
     expect((await withBusiness(t.db, business, (scope) => loadCaseFile(scope, fileId)))!.file.stage).toBe(
       'ready',
     );
 
-    expect(await run(after(31))).toEqual({ closed: 1, cleared: 0 });
+    expect(await run(after(31))).toEqual({ closed: 1, cleared: 0, failed: 0, complete: true });
     const stored = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, fileId)))!;
     expect(staleClosed(stored.file)).toBe(true);
     expect(await decisions()).toEqual([
@@ -210,12 +210,12 @@ describe('rule A11: a quoted conversation nobody takes up', () => {
     );
     expect(closer!.actor).toBe('agent:lead');
     // Closed once: another pass has nothing to close.
-    expect(await run(after(40))).toEqual({ closed: 0, cleared: 0 });
+    expect(await run(after(40))).toEqual({ closed: 0, cleared: 0, failed: 0, complete: true });
   });
 
   it('leaves a conversation alone while a person is on its job', async () => {
     await raise('late_no_day', 'held:late_no_day:test');
-    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0 });
+    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0, failed: 0, complete: true });
     expect(await openReasons()).toEqual(['late_no_day']);
   });
 
@@ -250,13 +250,13 @@ describe('rule A11: a quoted conversation nobody takes up', () => {
         jobId: business.jobId,
       });
     });
-    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0 });
+    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0, failed: 0, complete: true });
   });
 
   it('counts 30 days from the quote that last reached the customer, not from the job’s first quote', async () => {
     await recordQuoteSent(after(20), { revised: true });
-    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0 });
-    expect(await run(after(51))).toEqual({ closed: 1, cleared: 0 });
+    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0, failed: 0, complete: true });
+    expect(await run(after(51))).toEqual({ closed: 1, cleared: 0, failed: 0, complete: true });
   });
 
   it('leaves a conversation alone while a person holds its thread', async () => {
@@ -269,7 +269,30 @@ describe('rule A11: a quoted conversation nobody takes up', () => {
         idempotencyKey: 'test:watch:take',
       }),
     );
-    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0 });
+    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0, failed: 0, complete: true });
+    expect(await decisions()).toEqual([]);
+  });
+
+  it('leaves a conversation alone while a card about the chat alone waits for a person', async () => {
+    await withBusiness(t.db, business, (scope) =>
+      raiseException(scope, {
+        conversationId: business.conversationId,
+        kind: 'held',
+        reason: 'late_no_day',
+        context: {},
+        key: 'held:chat-only:test',
+        by: BY,
+      }),
+    );
+    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0, failed: 0, complete: true });
+    expect(await decisions()).toEqual([]);
+  });
+
+  it('says its pass is incomplete when it was told to stop', async () => {
+    expect(await watchStuckWork(t.db, business, { now: after(31), draining: () => true })).toMatchObject({
+      closed: 0,
+      complete: false,
+    });
     expect(await decisions()).toEqual([]);
   });
 
@@ -277,18 +300,47 @@ describe('rule A11: a quoted conversation nobody takes up', () => {
     await withBusiness(t.db, business, async (scope) => {
       await demoteAction(scope, { action: 'close_quiet_chat', segment: null, by: BY, at: after(1) });
     });
-    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0 });
+    expect(await run(after(31))).toEqual({ closed: 0, cleared: 0, failed: 0, complete: true });
     expect(await decisions()).toEqual([]);
   });
 });
 
 describe('clearing a held card whose work is over', () => {
+  it('records the category the ladder reads on its decision, and clears every card across pages', async () => {
+    await withBusiness(t.db, business, async (scope) => {
+      await raiseAddressMissing(scope, { jobId: business.jobId, by: BY, at: after(1) });
+      await raiseException(scope, {
+        jobId: business.jobId,
+        kind: 'held',
+        reason: 'no_bookable_dates',
+        context: {},
+        key: 'held:no_bookable_dates:test',
+        by: BY,
+        at: after(1),
+      });
+    });
+    await moveJob('cancelled', after(2));
+    expect(await watchStuckWork(t.db, business, { now: after(3), pageSize: 1 })).toEqual({
+      closed: 0,
+      cleared: 2,
+      failed: 0,
+      complete: true,
+    });
+    expect(await openReasons()).toEqual([]);
+    const rows = await t.admin<{ category: string | null }>(
+      `select payload->'arguments'->>'category' as category from events where business_id = $1 and type = 'agent.decided' and payload->>'skill' = 'watch'`,
+      [business.businessId],
+    );
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row.category).toMatch(/^[a-z][a-z0-9_]*$/);
+  });
+
   it('clears a watch card once its job has ended, and records why', async () => {
     await withBusiness(t.db, business, (scope) =>
       raiseAddressMissing(scope, { jobId: business.jobId, by: BY, at: after(1) }),
     );
     await moveJob('cancelled', after(2));
-    expect(await run(after(3))).toEqual({ closed: 0, cleared: 1 });
+    expect(await run(after(3))).toEqual({ closed: 0, cleared: 1, failed: 0, complete: true });
     expect(await openReasons()).toEqual([]);
     expect((await decisions()).map((row) => row.payload.tool)).toEqual(['clear_moot_hold']);
     const [by] = await t.admin<{ actor: string }>(
@@ -301,13 +353,13 @@ describe('clearing a held card whose work is over', () => {
   it('leaves a held card that asks a person something, even on an ended job', async () => {
     await raise('late_no_day', 'held:late_no_day:test');
     await moveJob('cancelled', after(2));
-    expect(await run(after(3))).toEqual({ closed: 0, cleared: 0 });
+    expect(await run(after(3))).toEqual({ closed: 0, cleared: 0, failed: 0, complete: true });
     expect(await openReasons()).toEqual(['late_no_day']);
   });
 
   it('keeps a watch card while its job is live, even after its conversation closed stale', async () => {
     await raise('no_bookable_dates', 'held:no_bookable_dates:test');
-    expect(await run(after(31))).toEqual({ closed: 1, cleared: 0 });
+    expect(await run(after(31))).toEqual({ closed: 1, cleared: 0, failed: 0, complete: true });
     expect(await openReasons()).toEqual(['no_bookable_dates']);
   });
 
@@ -317,7 +369,7 @@ describe('clearing a held card whose work is over', () => {
     await withBusiness(t.db, business, (scope) =>
       demoteAction(scope, { action: 'clear_moot_hold', segment: null, by: BY, at: after(1) }),
     );
-    expect(await run(after(3))).toEqual({ closed: 0, cleared: 0 });
+    expect(await run(after(3))).toEqual({ closed: 0, cleared: 0, failed: 0, complete: true });
     expect(await openReasons()).toEqual(['address_missing']);
     expect(await decisions()).toEqual([]);
   });

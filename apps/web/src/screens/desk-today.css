@@ -680,6 +680,22 @@
   border-radius: 999px;
   font: inherit;
 }
+.hs-bens-desk .hb-foot.hb-ask {
+  height: auto;
+  min-height: 76px;
+}
+.hs-bens-desk .hb-ask-rows {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+  font-size: 13px;
+}
+.hs-bens-desk .hb-ask-confirm {
+  display: flex;
+  gap: 8px;
+}
 .hs-bens-desk .hb-ask-said {
   flex-basis: 100%;
   margin: 0;
@@ -1888,6 +1904,10 @@
   }
   .hs-bens-desk .hb-foot {
     height: 40px;
+  }
+  .hs-bens-desk .hb-foot.hb-ask {
+    height: auto;
+    min-height: 76px;
   }
   .hs-bens-desk .hb-ring {
     width: 120px;

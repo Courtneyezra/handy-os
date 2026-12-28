@@ -186,7 +186,8 @@
           ]
         },
         {
-          "do": "job_ends"
+          "do": "job_ends",
+          "stage": "closed"
         },
         {
           "do": "run",

@@ -27,7 +27,7 @@ import {
   vettedHandymen,
   type VettedHandyman,
 } from '@handy-os/scheduling';
-import { and, arrayContains, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
+import { and, arrayContains, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { pounds } from '../quote-preview';
 import { exceptionsQueue, type ExceptionSource } from './desk';
 import { briefWindow } from './london';
@@ -291,8 +291,34 @@ export async function deskBrief(
       ...(await lapsedLines(scope, vetted, now)),
       ...ringLines(await ringList(scope, now)),
       ...unbookedLines(unbooked),
+      ...(await watchLines(scope, { from: window.lastOpenedAt, until: window.opensAt })),
     ],
   };
+}
+
+/** What the watch skill did since the last brief, from its recorded decisions, for Ben to review. */
+async function watchLines(scope: BusinessScope, span: { from: Date; until: Date }): Promise<string[]> {
+  const rows = await scope.tx
+    .select({ tool: sql<string>`${schema.events.payload}->>'tool'`, n: sql<number>`count(*)::int` })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'agent.decided'),
+        sql`${schema.events.payload}->>'skill' = 'watch'`,
+        gte(schema.events.occurredAt, span.from),
+        lt(schema.events.occurredAt, span.until),
+      ),
+    )
+    .groupBy(sql`${schema.events.payload}->>'tool'`);
+  const count = (tool: string) => rows.find((row) => row.tool === tool)?.n ?? 0;
+  const done = [
+    count('close_quiet_chat') &&
+      `closed ${countPhrase(count('close_quiet_chat'), 'quiet chat', 'quiet chats')}`,
+    count('clear_moot_hold') &&
+      `cleared ${countPhrase(count('clear_moot_hold'), 'held card', 'held cards')} whose job had ended`,
+  ].filter((part): part is string => !!part);
+  return done.length ? [`The watch ${joinAnd(done)}.`] : [];
 }
 
 const spamLines = (waiting: number): string[] =>

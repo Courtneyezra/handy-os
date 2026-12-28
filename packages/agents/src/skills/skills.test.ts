@@ -34,7 +34,7 @@ describe('the skill folders', () => {
   it('give a skill no tool that none of its stages mounts, unless the clock wakes it', () => {
     for (const [id, stages] of Object.entries(SKILL_STAGES)) {
       // The watch skill reads no chat stage: it acts on the clock, so its tools mount nowhere in a turn.
-      if (!stages.length) continue;
+      if (id === 'watch') continue;
       const mounted = new Set(stages.flatMap((s) => s.tools));
       expect(new Set(Object.keys(SKILLS[id as keyof typeof SKILLS].tools)), id).toEqual(mounted);
     }

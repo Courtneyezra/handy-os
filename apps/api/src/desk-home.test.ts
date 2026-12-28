@@ -6,10 +6,12 @@
  */
 import {
   API_ROUTES,
+  ASK_ACTION_ROUTES,
   BUSINESS_HEADER,
   DeskHomeView,
   ExceptionsView,
   HOME_DONE_LIMIT,
+  pileSize,
   STRICT_HANDOFFS_ACTOR,
   systemActor,
   type HomeProposal,
@@ -19,7 +21,6 @@ import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import {
   holdingExceptions,
-  listOpenExceptions,
   openEnquiryJob,
   projectEnquiry,
   raiseException,
@@ -28,6 +29,7 @@ import {
   recordFact,
   resolveException,
 } from '@handy-os/desk';
+import { loadJourneys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
 import { openConversation } from '@handy-os/desk/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
@@ -419,6 +421,17 @@ describe('the nudge', () => {
  * list of actions): it answers what is waiting from the real queue, tidies through the watch skill, and
  * refuses what is never done from here without writing anything.
  */
+type AskReply = {
+  kind: 'answer' | 'proposal' | 'refused';
+  text: string;
+  proposal?: {
+    words: string;
+    action: keyof typeof ASK_ACTION_ROUTES;
+    params: Record<string, string>;
+    body?: unknown;
+  };
+};
+
 describe('Ask the desk', () => {
   const ask = (text: string, as: Login = 'ben') => request('POST', API_ROUTES.deskAsk.path, as, { text });
   const eventCount = async () =>
@@ -427,34 +440,79 @@ describe('Ask the desk', () => {
         seeded.first.businessId,
       ])
     )[0]!.n;
+  const customerName = async () =>
+    (
+      await t.admin<{ name: string }>(
+        `select display_name as name from parties where business_id = $1 and id = $2`,
+        [seeded.first.businessId, seeded.first.parties.customer],
+      )
+    )[0]!.name;
 
-  it('says how many cards are waiting from the open queue', async () => {
-    const open = await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope));
-    const answer = await (await ask('What is waiting on me?')).json();
+  it('counts what is waiting as Today’s header does', async () => {
+    const queue = ExceptionsView.parse(
+      await (await request('GET', API_ROUTES.deskExceptions.path, 'ben')).json(),
+    );
+    const pile = pileSize(queue.items.filter((item) => item.assignee === 'desk'));
+    const answer = (await (await ask('What is waiting on me?')).json()) as AskReply;
     expect(answer.kind).toBe('answer');
-    expect(open.length).toBeGreaterThan(0);
-    expect(answer.text).toMatch(new RegExp(`^${open.length} cards? (is|are) waiting on you`));
+    expect(pile).toBeGreaterThan(0);
+    expect(answer.text).toMatch(new RegExp(`^${pile} customers? (is|are) waiting on you`));
   });
 
-  it('tidies through the watch and says what it did', async () => {
-    const answer = await (await ask('Tidy up')).json();
-    expect(answer).toEqual({
-      kind: 'done',
-      text: 'Nothing to tidy: no quoted chat is 30 days unaccepted and no held card sits on a finished job.',
+  it('proposes taking over one named customer’s chat and writes nothing until the button is pressed', async () => {
+    const before = await eventCount();
+    const name = await customerName();
+    const answer = (await (await ask(`take over ${name}`)).json()) as AskReply;
+    expect(answer).toMatchObject({
+      kind: 'proposal',
+      proposal: {
+        action: 'take_thread',
+        subjectName: name,
+        params: { conversationId: seeded.first.conversationId },
+      },
+    });
+    expect(answer.proposal!.words).toMatch(
+      /the desk stops replying until you hand it back\. Nothing is sent\./,
+    );
+    expect(await eventCount()).toBe(before);
+  });
+
+  it('proposes a note from the words after the colon and does not read them for refusals', async () => {
+    const name = await customerName();
+    const answer = (await (await ask(`note on ${name}: asked for a refund last year`)).json()) as AskReply;
+    expect(answer).toMatchObject({
+      kind: 'proposal',
+      proposal: { action: 'note_customer', body: { text: 'asked for a refund last year' } },
     });
   });
 
-  it('refuses a price, refund, message, booking or payment and writes nothing', async () => {
+  it('says so when no customer matches and offers nothing', async () => {
+    const answer = (await (await ask('take over Zebediah Nobody')).json()) as AskReply;
+    expect(answer).toMatchObject({ kind: 'answer', rows: [] });
+    expect(answer.proposal).toBeUndefined();
+  });
+
+  it('answers a question that holds a refused word and does not read it as an order', async () => {
+    const answer = (await (await ask('what is waiting on a refund?')).json()) as AskReply;
+    expect(answer.kind).toBe('answer');
+  });
+
+  it('refuses a price, refund, message, booking or payment, writes nothing, and runs no tidy-up', async () => {
     const before = await eventCount();
+    const name = await customerName();
     for (const line of [
-      'refund her fifty pounds',
+      `refund ${name}`,
       'send her a message',
       'give her a discount',
       'book Tuesday',
+      `take over ${name} and refund her`,
     ]) {
-      const answer = await (await ask(line)).json();
+      const answer = (await (await ask(line)).json()) as AskReply;
       expect(answer.kind, line).toBe('refused');
+      expect(answer.proposal, line).toBeUndefined();
     }
+    const tidy = (await (await ask('Tidy up')).json()) as AskReply;
+    expect(tidy.kind).toBe('answer');
     expect(await eventCount()).toBe(before);
   });
 
@@ -826,5 +884,89 @@ describe('what Activity reads', () => {
     expect(view.done).toHaveLength(HOME_DONE_LIMIT);
     expect(view.done[0]!.at).toBe(at(HOME_DONE_LIMIT).toISOString());
     expect(view.doneSince).toBe(at(1).toISOString());
+  });
+});
+
+/**
+ * Journey ask-the-desk-bar (rulebook T7), played through the real routes: the one test that the bar
+ * asks, proposes, refuses and tidies without writing, and that only Ben's press changes a chat.
+ * It runs last because its press takes the seeded customer's chat.
+ */
+describe('the signed Ask the desk journey', () => {
+  it('plays ask-the-desk-bar', async () => {
+    const loaded = loadJourneys();
+    expect(loaded.problems).toEqual([]);
+    const journey = loaded.journeys.find((candidate) => candidate.id === 'ask-the-desk-bar')!;
+    const eventCount = async () =>
+      (
+        await t.admin<{ n: number }>(`select count(*)::int as n from events where business_id = $1`, [
+          seeded.first.businessId,
+        ])
+      )[0]!.n;
+    const [customer] = await t.admin<{ name: string }>(
+      `select display_name as name from parties where business_id = $1 and id = $2`,
+      [seeded.first.businessId, seeded.first.parties.customer],
+    );
+    const name = customer!.name;
+    let last: AskReply | null = null;
+    const heldByBen = async () => {
+      const [row] = await t.admin<{ actor: string }>(
+        `select actor from events where business_id = $1 and type = 'human.took_thread' and subject_id = $2 order by seq desc limit 1`,
+        [seeded.first.businessId, seeded.first.conversationId],
+      );
+      const [conversation] = await t.admin<{ control: string }>(
+        `select control from conversations where business_id = $1 and id = $2`,
+        [seeded.first.businessId, seeded.first.conversationId],
+      );
+      return conversation!.control === 'human' && row?.actor === `party:${seeded.first.parties.operator}`;
+    };
+    const door: JourneyDoor = {
+      prepare: async () => undefined,
+      play: async (beat) => {
+        const seen = {
+          received: [] as string[],
+          channel: null,
+          template: null,
+          forBen: false,
+        } as BeatObservation;
+        if (beat.do === 'ben_asks') {
+          const before = await eventCount();
+          const queue = ExceptionsView.parse(
+            await (await request('GET', API_ROUTES.deskExceptions.path, 'ben')).json(),
+          );
+          const pile = pileSize(queue.items.filter((item) => item.assignee === 'desk'));
+          const response = await request('POST', API_ROUTES.deskAsk.path, 'ben', {
+            text: beat.text.replaceAll('{customer}', name),
+          });
+          expect(response.status).toBe(200);
+          last = (await response.json()) as AskReply;
+          seen.received = [last.text];
+          seen.askAnswered = last.kind;
+          seen.askWrites = (await eventCount()) - before;
+          seen.askCountsPile = last.text.startsWith(`${pile} customer`);
+          seen.noWatchEvents =
+            (
+              await t.admin<{ n: number }>(
+                `select count(*)::int as n from events where business_id = $1 and seq > (select max(seq) - $2 from events where business_id = $1)
+                   and (type = 'casefile.recorded' or (type = 'agent.decided' and payload->>'skill' = 'watch') or type = 'exception.resolved')`,
+                [seeded.first.businessId, seen.askWrites],
+              )
+            )[0]!.n === 0;
+        } else if (beat.do === 'ben_confirms_ask') {
+          const proposal = last?.proposal;
+          if (!proposal) throw new Error('there is no proposal to confirm');
+          const route = API_ROUTES[ASK_ACTION_ROUTES[proposal.action]];
+          const path = Object.entries(proposal.params).reduce(
+            (at: string, [key, value]) => at.replace(`:${key}`, value),
+            route.path as string,
+          );
+          expect((await request('POST', path, 'ben', proposal.body ?? {})).status).toBe(200);
+        }
+        seen.threadHeldByBen = await heldByBen();
+        return seen;
+      },
+    };
+    const report = await playJourney(door, journey);
+    expect(report.failures).toEqual([]);
   });
 });

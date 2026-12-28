@@ -529,6 +529,34 @@ export type DeskVitalsWeek = z.infer<typeof DeskVitalsWeek>;
 export const DeskVitalsView = z.object({ week: DeskVitalsWeek, previousWeek: DeskVitalsWeek });
 export type DeskVitalsView = z.infer<typeof DeskVitalsView>;
 
+/**
+ * What Ask the desk may propose, and nothing else: each is a button Ben already has, run on his click
+ * through that button's own route and capability. None sends, prices, refunds, books or closes a card.
+ */
+export const ASK_ACTIONS = ['take_thread', 'release_thread', 'note_customer', 'note_home'] as const;
+export type AskAction = (typeof ASK_ACTIONS)[number];
+
+/** The route each proposal runs on, by its key in `API_ROUTES`. */
+export const ASK_ACTION_ROUTES = {
+  take_thread: 'deskTakeThread',
+  release_thread: 'deskReleaseThread',
+  note_customer: 'deskCustomerNote',
+  note_home: 'deskHomeNote',
+} as const satisfies Record<AskAction, string>;
+
+export const AskProposal = z.object({
+  action: z.enum(ASK_ACTIONS),
+  /** The one customer it is about. */
+  subjectName: z.string(),
+  /** The route's own path words, such as the conversation or the customer. */
+  params: z.record(z.string(), z.string()),
+  /** The body of the route: a note's words. */
+  body: z.object({ text: z.string() }).optional(),
+  /** What it does, in words, for the confirm line. */
+  words: z.string(),
+});
+export type AskProposal = z.infer<typeof AskProposal>;
+
 export const DESK_HOME_ROUTES = {
   /** What is left on each prepaid service, read at most every 5 minutes. Stores nothing. */
   deskServices: { path: '/v1/desk/services', anyOf: ['approvals.decide'], response: ServicesView },
@@ -548,16 +576,22 @@ export const DESK_HOME_ROUTES = {
     response: z.object({ queued: z.boolean() }),
   },
   /**
-   * The Ask the desk bar on Ben's Today screen: a line he types, answered from what the desk holds or
-   * acted on within a short list (`tidy`: the watch skill's two tools). A line asking for anything else
-   * (a price, a refund, a message to a customer, a booking, a payment) is refused with the way to do
-   * it from its card. It calls no model.
+   * The Ask the desk bar on Ben's Today screen. It writes nothing: it answers from the record and, for
+   * a line that names one of `ASK_ACTIONS` for one customer, returns one proposal that Ben commits with
+   * his click on the button's own route (`ASK_ACTION_ROUTES`). A line asking for anything else (a
+   * price, refund, message, booking, payment, closing a card) is refused. It calls no model.
    */
   deskAsk: {
     path: '/v1/desk/ask',
     method: 'POST',
     anyOf: ['approvals.decide'],
     body: z.object({ text: z.string().trim().min(1).max(300) }),
-    response: z.object({ kind: z.enum(['answer', 'done', 'refused']), text: z.string() }),
+    response: z.object({
+      kind: z.enum(['answer', 'proposal', 'refused']),
+      text: z.string(),
+      /** What the answer names, each a customer Ben can open. */
+      rows: z.array(z.object({ label: z.string(), partyId: z.uuid() })),
+      proposal: AskProposal.optional(),
+    }),
   },
 } as const;

@@ -2554,9 +2554,19 @@ export function createV1Door(
       case 'job_ends': {
         const jobId = play.jobId;
         if (!jobId) throw new Error('there is no job to end');
-        await withBusiness(db, business, (scope) =>
-          transitionJobStage(scope, { jobId, to: 'cancelled', by: FIXTURE, evidence: 'journey', at: now() }),
-        );
+        // A quoted job reaches done only by being booked and worked, so these moves are the plain
+        // stage changes, not Ben's cancel, which clears its own placement cards by itself.
+        const routes = {
+          cancelled: ['cancelled'],
+          done: ['scheduled', 'done'],
+          closed: ['scheduled', 'done', 'closed'],
+        } as const;
+        const route: readonly ('scheduled' | 'done' | 'closed' | 'cancelled')[] =
+          routes[beat.stage ?? 'cancelled'];
+        await withBusiness(db, business, async (scope) => {
+          for (const to of route)
+            await transitionJobStage(scope, { jobId, to, by: FIXTURE, evidence: 'journey', at: now() });
+        });
         return;
       }
       case 'run': {

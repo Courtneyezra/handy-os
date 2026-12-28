@@ -375,11 +375,11 @@ describe('the activity panel', () => {
   it('sends a line typed in the Ask the desk box and shows the desk’s answer', async () => {
     const { calls } = open(
       [],
-      answer('deskAsk', { kind: 'answer', text: '3 cards are waiting on you: 2 held, 1 refund.' }),
+      answer('deskAsk', { kind: 'answer', rows: [], text: '3 customers are waiting on you.' }),
     );
     await userEvent.type(await screen.findByRole('textbox', { name: 'Ask the desk' }), 'what is waiting');
     await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
-    expect(await screen.findByText('3 cards are waiting on you: 2 held, 1 refund.')).toBeVisible();
+    expect(await screen.findByText('3 customers are waiting on you.')).toBeVisible();
     expect(calls).toContainEqual(
       expect.objectContaining({
         method: 'POST',
@@ -387,6 +387,78 @@ describe('the activity panel', () => {
         body: { text: 'what is waiting' },
       }),
     );
+  });
+
+  it('shows a proposal as a confirm line and sends the button’s own route only on Do it', async () => {
+    const conversationId = uuid(77);
+    const { calls } = open([], {
+      ...answer('deskAsk', {
+        kind: 'proposal',
+        rows: [{ label: 'Sarah Patel', partyId: uuid(78) }],
+        text: 'Take over Sarah Patel’s chat?',
+        proposal: {
+          action: 'take_thread',
+          subjectName: 'Sarah Patel',
+          params: { conversationId },
+          words:
+            'Take over Sarah Patel’s chat: the desk stops replying until you hand it back. Nothing is sent.',
+        },
+      }),
+      ...answer(
+        'deskTakeThread',
+        {
+          conversationId,
+          jobId: null,
+          control: 'human',
+          held: true,
+          by: null,
+          since: null,
+          partyId: uuid(78),
+          stop: null,
+          changed: true,
+        },
+        { conversationId },
+      ),
+    });
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Ask the desk' }),
+      'take over Sarah Patel',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText(/the desk stops replying until you hand it back/)).toBeVisible();
+    const takes = () =>
+      calls.filter(
+        (call) => call.path === API_ROUTES.deskTakeThread.path.replace(':conversationId', conversationId),
+      );
+    expect(takes()).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Do it' }));
+    expect(await screen.findByText('Done.')).toBeVisible();
+    expect(takes()).toHaveLength(1);
+  });
+
+  it('sends nothing when Ben cancels a proposal', async () => {
+    const { calls } = open(
+      [],
+      answer('deskAsk', {
+        kind: 'proposal',
+        rows: [],
+        text: 'x',
+        proposal: {
+          action: 'take_thread',
+          subjectName: 'Sarah Patel',
+          params: { conversationId: uuid(77) },
+          words: 'Take over Sarah Patel’s chat.',
+        },
+      }),
+    );
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Ask the desk' }),
+      'take over Sarah Patel',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Do it' })).toBeNull();
+    expect(calls.filter((call) => call.path.includes('/take'))).toHaveLength(0);
   });
 
   it('remembers the tab and the sort in this browser', async () => {

@@ -1,8 +1,8 @@
 # Watch skill
 
-Wakes on the clock and on a job that stopped moving. Takes the `held` card kind off Ben's pile for the
-reasons below, and nothing else. Its tools start at approve: each action is recorded as a decision
-with its reason for Ben to review, and the founder promotes a tool once its reviewed decisions hold.
+Wakes on the clock. Takes the `held` card kind off Ben's pile for the
+reasons below, and nothing else. Its two tools are rules: they run at approve and at auto alike, each action is recorded as a decision
+with its reason for Ben to review afterwards, and the founder stops one by setting its tool to never.
 
 ## close_quiet_chat (rule A11)
 
@@ -14,7 +14,7 @@ one's quote as context.
 ## clear_moot_hold
 
 Clears an open held card the rules raised on a job's own record when the work it asks about is over:
-the conversation was closed by A11, or the job ended. Reasons: `no_bookable_dates`, `address_missing`,
+the job ended. Reasons: `no_bookable_dates`, `address_missing`,
 `address_outside_quote`. Every other held card has a message to answer or an item to release, and stays
 on Ben's pile.
 

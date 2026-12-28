@@ -676,7 +676,7 @@ job, each with its own [read](../api/README.md#bens-team-tab), made when the tab
   place (working days open in the place of his record), on a phone his mobile to
   call, and his diary, whose days and evenings can be changed there.
 
-The foot of Today holds the Ask the desk box (`AskTheDesk.tsx`, `deskAsk`): Ben asks what is waiting on him, or asks the desk to tidy up (the watch skill's pass), and a line asking for a price, refund, message, booking or payment is refused with a pointer to its card. It calls no model. The other views leave the foot empty.
+The foot of Today holds the Ask the desk box (`AskTheDesk.tsx`, `deskAsk`): Ben asks what is waiting on him (counted as Today's header counts), finds a customer, or asks what the watch did, and the desk answers from its record. It proposes only taking over a chat, handing it back or an office note, for one named customer, and the proposal is sent through that button's own route when Ben presses Do it. The route writes nothing and calls no model; a line asking for a price, refund, message, booking, payment or card action is refused. The other views leave the foot empty.
 
 Today is the desk's one screen ([ruling 290](../../docs/rulings.md)). Its top bar (`shell/DeskShell.tsx`)
 holds four views (**Cards**, **Pipeline**, **Team**, **Landlords**; the Cards tab counts the customers

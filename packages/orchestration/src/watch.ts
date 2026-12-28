@@ -9,9 +9,12 @@
  *   clear_moot_hold    closes an open held card the rules raised on a job's own record
  *                      (`WATCH_HELD_REASONS`) once its job has ended.
  *
- * Both start at approve (`LAUNCH_AUTONOMY`) and are logged under their own name and the case's quote
- * category, so the ladder's reviews, promotion and demotion govern them. At never the watch leaves its
- * work to the pile. It sends nothing, prices nothing and moves no money.
+ * Both are the two named rules the founder chose to run without Ben and have him review afterwards
+ * (HAO-1113: "run only the two named rules; review afterwards"): they act at approve and at auto alike,
+ * and each act is logged as a decision under the tool's own ladder name and the case's quote category,
+ * so Ben's reviews, and a regression's demotion to never, govern them. At never the watch stands down
+ * and leaves the work to the pile, which is how the founder stops either rule. It sends nothing,
+ * prices nothing and moves no money.
  */
 import { STALE_QUOTE_DAYS, WATCH_HELD_REASONS, agentActor, type AutonomyLevel } from '@handy-os/contracts';
 import { ENDED_JOB_STAGES, customerContactHeld } from '@handy-os/comms';
@@ -28,9 +31,9 @@ import {
   saveCaseFile,
 } from '@handy-os/desk';
 import { quoteFirstSentAt } from '@handy-os/quoting';
-import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, or, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, notInArray, or } from 'drizzle-orm';
 
-const { caseFiles, checkouts, exceptions, jobs, quoteVersions, quotes } = schema;
+const { caseFiles, checkouts, conversations, exceptions, jobs, quoteVersions, quotes } = schema;
 
 /** The one Handy agent, acting in its watch skill. */
 export const WATCH_AGENT_ACTOR = agentActor('lead');
@@ -39,8 +42,8 @@ const DAY_MS = 24 * 60 * 60_000;
 /** The conversation's stages while its job's price is with the customer (the file stays at `ready` through a sent quote). */
 const OPEN_QUOTED_FILE_STAGES: readonly string[] = ['ready', 'quoted'];
 const WATCH_REASONS: readonly string[] = WATCH_HELD_REASONS;
-/** The most work one pass takes up; what is left waits for the next. */
-const PASS_LIMIT = 500;
+/** Rows one scan page reads; a pass walks the pages until it has seen every row or is told to stop. */
+const PAGE = 200;
 
 /**
  * When the customer last received a quote: the link of the newest version that reached them. A
@@ -70,20 +73,26 @@ async function quotedSince(scope: BusinessScope, jobId: string): Promise<Date | 
 }
 
 /** Whether a person is on this job: a card the watch would not clear, or money under way. */
-async function personIsOn(scope: BusinessScope, jobId: string): Promise<boolean> {
+async function personIsOn(scope: BusinessScope, jobId: string, conversationId: string): Promise<boolean> {
   const [card] = await scope.tx
     .select({ id: exceptions.id })
     .from(exceptions)
     .where(
       and(
         eq(exceptions.businessId, scope.businessId),
-        eq(exceptions.jobId, jobId),
+        // A card raised before the job was known (an ambiguous-job escalation) names the conversation only.
+        or(eq(exceptions.jobId, jobId), eq(exceptions.conversationId, conversationId)),
         isNull(exceptions.resolvedAt),
         or(ne(exceptions.kind, 'held'), notInArray(exceptions.reason, [...WATCH_REASONS])),
       ),
     )
     .limit(1);
   if (card) return true;
+  const [thread] = await scope.tx
+    .select({ control: conversations.control, held: conversations.humanHoldsThread })
+    .from(conversations)
+    .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, conversationId)));
+  if (thread?.control === 'human' || thread?.held) return true;
   const [paying] = await scope.tx
     .select({ id: checkouts.id })
     .from(checkouts)
@@ -107,11 +116,11 @@ async function levelFor(
   scope: BusinessScope,
   tool: 'close_quiet_chat' | 'clear_moot_hold',
   caseFileId: string,
-): Promise<AutonomyLevel | null> {
-  const segment = await caseSegment(scope, caseFileId);
-  await lockAutonomy(scope, tool, segment);
-  const level = await autonomyLevel(scope, tool, segment);
-  return level === 'never' ? null : level;
+): Promise<{ level: AutonomyLevel; category: string | null } | null> {
+  const category = await caseSegment(scope, caseFileId);
+  await lockAutonomy(scope, tool, category);
+  const level = await autonomyLevel(scope, tool, category);
+  return level === 'never' ? null : { level, category };
 }
 
 /** Close one open quoted conversation that has gone 30 days unaccepted. Whether it was closed. */
@@ -132,9 +141,9 @@ async function closeQuietChat(scope: BusinessScope, caseFileId: string, now: Dat
   if (job?.stage !== 'quoted') return false;
   const since = await quotedSince(scope, jobId);
   if (!since || now.getTime() - since.getTime() < STALE_QUOTE_DAYS * DAY_MS) return false;
-  if (await personIsOn(scope, jobId)) return false;
-  const autonomy = await levelFor(scope, 'close_quiet_chat', stored.file.id);
-  if (!autonomy) return false;
+  if (await personIsOn(scope, jobId, stored.conversationId)) return false;
+  const standing = await levelFor(scope, 'close_quiet_chat', stored.file.id);
+  if (!standing) return false;
   const closed = closeFile(
     stored.file,
     'done',
@@ -147,9 +156,13 @@ async function closeQuietChat(scope: BusinessScope, caseFileId: string, now: Dat
     skill: 'watch',
     action: 'close_quiet_chat',
     tool: 'close_quiet_chat',
-    arguments: { days: Math.floor((now.getTime() - since.getTime()) / DAY_MS) },
+    // The category the level was read under, so a later quote revision cannot move this decision's ladder.
+    arguments: {
+      days: Math.floor((now.getTime() - since.getTime()) / DAY_MS),
+      ...(standing.category ? { category: standing.category } : {}),
+    },
     rationale: `quoted ${STALE_QUOTE_DAYS} days ago and never accepted, so the conversation closes (rule A11)`,
-    autonomy,
+    autonomy: standing.level,
     caseFileId: stored.file.id,
     jobId,
     at: now,
@@ -175,8 +188,8 @@ async function clearMootHold(
   if (!job || !(ENDED_JOB_STAGES as readonly string[]).includes(job.stage)) return false;
   const file = await caseFileOfJob(scope, card.jobId);
   if (!file) return false;
-  const autonomy = await levelFor(scope, 'clear_moot_hold', file.file.id);
-  if (!autonomy) return false;
+  const standing = await levelFor(scope, 'clear_moot_hold', file.file.id);
+  if (!standing) return false;
   const resolved = await resolveException(scope, {
     key: card.key,
     id: card.id,
@@ -190,9 +203,9 @@ async function clearMootHold(
     skill: 'watch',
     action: 'clear_moot_hold',
     tool: 'clear_moot_hold',
-    arguments: { reason: card.reason },
+    arguments: { reason: card.reason, ...(standing.category ? { category: standing.category } : {}) },
     rationale: `the ${card.reason} card asks nothing now: its job has ended`,
-    autonomy,
+    autonomy: standing.level,
     caseFileId: file.file.id,
     jobId: card.jobId,
     at: now,
@@ -201,9 +214,19 @@ async function clearMootHold(
   return true;
 }
 
+export interface WatchPass {
+  closed: number;
+  cleared: number;
+  /** Pieces of work that failed, each told to `onError`; the next pass meets them again. */
+  failed: number;
+  /** False when the pass stopped before every row was seen (a stop) or a piece failed. */
+  complete: boolean;
+}
+
 /**
  * One pass of the watch. Each piece of work runs in its own transaction, so one failure strands no
- * other, and a stop (`draining`) ends the pass between pieces.
+ * other. Rows are read a page at a time past the last one seen, so rows the watch leaves alone never
+ * keep later ones from their turn, and a stop (`draining`) ends the pass between pieces.
  */
 export async function watchStuckWork(
   db: Database,
@@ -212,68 +235,109 @@ export async function watchStuckWork(
     now = new Date(),
     onError,
     draining = () => false,
-  }: { now?: Date; onError?: (error: unknown) => void; draining?: () => boolean } = {},
-): Promise<{ closed: number; cleared: number }> {
+    pageSize = PAGE,
+  }: { now?: Date; onError?: (error: unknown) => void; draining?: () => boolean; pageSize?: number } = {},
+): Promise<WatchPass> {
+  let failed = 0;
+  let stopped = false;
   const attempt = async (work: (scope: BusinessScope) => Promise<boolean>) => {
     try {
       return await withBusiness(db, context, work);
     } catch (error) {
+      failed += 1;
       onError?.(error);
       return false;
     }
   };
   // A chat quoted less than 30 days ago was opened less than 30 days ago, so only older ones can be due.
-  const quoted = await withBusiness(db, context, (scope) =>
-    scope.tx
-      .select({ id: caseFiles.id })
-      .from(caseFiles)
-      .innerJoin(jobs, and(eq(jobs.businessId, caseFiles.businessId), eq(jobs.id, caseFiles.jobId)))
-      .where(
-        and(
-          eq(caseFiles.businessId, scope.businessId),
-          eq(caseFiles.isOpen, true),
-          inArray(caseFiles.stage, [...OPEN_QUOTED_FILE_STAGES]),
-          eq(jobs.stage, 'quoted'),
-          lte(caseFiles.openedAt, new Date(now.getTime() - STALE_QUOTE_DAYS * DAY_MS)),
-        ),
-      )
-      .orderBy(caseFiles.openedAt, caseFiles.id)
-      .limit(PASS_LIMIT),
-  );
+  const oldest = new Date(now.getTime() - STALE_QUOTE_DAYS * DAY_MS);
   let closed = 0;
-  for (const { id } of quoted) {
-    if (draining()) break;
-    if (await attempt((scope) => closeQuietChat(scope, id, now))) closed += 1;
+  let after: { openedAt: Date; id: string } | null = null;
+  for (;;) {
+    const cursor: { openedAt: Date; id: string } | null = after;
+    const page: { id: string; openedAt: Date }[] = await withBusiness(db, context, (scope) =>
+      scope.tx
+        .select({ id: caseFiles.id, openedAt: caseFiles.openedAt })
+        .from(caseFiles)
+        .innerJoin(jobs, and(eq(jobs.businessId, caseFiles.businessId), eq(jobs.id, caseFiles.jobId)))
+        .where(
+          and(
+            eq(caseFiles.businessId, scope.businessId),
+            eq(caseFiles.isOpen, true),
+            inArray(caseFiles.stage, [...OPEN_QUOTED_FILE_STAGES]),
+            eq(jobs.stage, 'quoted'),
+            lte(caseFiles.openedAt, oldest),
+            ...(cursor
+              ? [
+                  or(
+                    gt(caseFiles.openedAt, cursor.openedAt),
+                    and(eq(caseFiles.openedAt, cursor.openedAt), gt(caseFiles.id, cursor.id)),
+                  )!,
+                ]
+              : []),
+          ),
+        )
+        .orderBy(asc(caseFiles.openedAt), asc(caseFiles.id))
+        .limit(pageSize),
+    );
+    for (const row of page) {
+      if (draining()) stopped = true;
+      if (stopped) break;
+      if (await attempt((scope) => closeQuietChat(scope, row.id, now))) closed += 1;
+    }
+    if (stopped || page.length < pageSize) break;
+    after = page.at(-1)!;
   }
 
-  const cards = await withBusiness(db, context, (scope) =>
-    scope.tx
-      .select({
-        key: exceptions.publicKey,
-        id: exceptions.id,
-        jobId: exceptions.jobId,
-        reason: exceptions.reason,
-      })
-      .from(exceptions)
-      .innerJoin(jobs, and(eq(jobs.businessId, exceptions.businessId), eq(jobs.id, exceptions.jobId)))
-      .where(
-        and(
-          eq(exceptions.businessId, scope.businessId),
-          eq(exceptions.kind, 'held'),
-          isNull(exceptions.resolvedAt),
-          inArray(exceptions.reason, [...WATCH_REASONS]),
-          inArray(jobs.stage, [...ENDED_JOB_STAGES]),
-        ),
-      )
-      .orderBy(exceptions.raisedAt, exceptions.id)
-      .limit(PASS_LIMIT),
-  );
   let cleared = 0;
-  for (const card of cards) {
-    if (draining() || !card.jobId) break;
-    if (await attempt((scope) => clearMootHold(scope, { ...card, jobId: card.jobId! }, now))) cleared += 1;
+  let afterCard: { raisedAt: Date; id: string } | null = null;
+  while (!stopped) {
+    const cursor: { raisedAt: Date; id: string } | null = afterCard;
+    const page: { key: string; id: string; jobId: string | null; reason: string; raisedAt: Date }[] =
+      await withBusiness(db, context, (scope) =>
+        scope.tx
+          .select({
+            key: exceptions.publicKey,
+            id: exceptions.id,
+            jobId: exceptions.jobId,
+            reason: exceptions.reason,
+            raisedAt: exceptions.raisedAt,
+          })
+          .from(exceptions)
+          .innerJoin(jobs, and(eq(jobs.businessId, exceptions.businessId), eq(jobs.id, exceptions.jobId)))
+          .where(
+            and(
+              eq(exceptions.businessId, scope.businessId),
+              eq(exceptions.kind, 'held'),
+              isNull(exceptions.resolvedAt),
+              inArray(exceptions.reason, [...WATCH_REASONS]),
+              inArray(jobs.stage, [...ENDED_JOB_STAGES]),
+              ...(cursor
+                ? [
+                    or(
+                      gt(exceptions.raisedAt, cursor.raisedAt),
+                      and(eq(exceptions.raisedAt, cursor.raisedAt), gt(exceptions.id, cursor.id)),
+                    )!,
+                  ]
+                : []),
+            ),
+          )
+          .orderBy(asc(exceptions.raisedAt), asc(exceptions.id))
+          .limit(pageSize),
+      );
+    for (const card of page) {
+      if (draining()) stopped = true;
+      if (stopped) break;
+      if (
+        card.jobId &&
+        (await attempt((scope) => clearMootHold(scope, { ...card, jobId: card.jobId! }, now)))
+      )
+        cleared += 1;
+    }
+    if (page.length < pageSize) break;
+    afterCard = page.at(-1)!;
   }
-  return { closed, cleared };
+  return { closed, cleared, failed, complete: !stopped && failed === 0 };
 }
 
 /** How often the worker runs the watch. */

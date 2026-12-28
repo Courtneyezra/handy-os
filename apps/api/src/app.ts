@@ -1905,7 +1905,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     nudgeHandyman(auth.db, principal, params.jobId ?? '', now),
   );
   servePost('deskAsk', ({ principal, body, now }) =>
-    askTheDesk(auth.db, principal, (body as { text: string }).text, now),
+    askTheDesk(auth.db, principal, (body as { text: string }).text, now, exceptionSources),
   );
   servePost('reassignException', ({ principal, params, body, now }) =>
     reassignDeskException(auth.db, principal, params.exceptionId ?? '', body as ReassignBody, now),
