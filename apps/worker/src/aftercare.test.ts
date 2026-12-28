@@ -32,7 +32,6 @@ import { eq } from 'drizzle-orm';
 import { runAftercare } from './aftercare';
 
 const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
 const BY = systemActor('test');
 const DONE_AT = new Date('2027-01-11T10:00:00Z');
 const URL = 'https://reviews.example.invalid/handy';
@@ -47,10 +46,11 @@ beforeEach(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   providers = createFakeProviders();
-  [{ phone }] = await t.admin<{ phone: string }>(
+  const [row] = await t.admin<{ phone: string }>(
     `select value as phone from party_identifiers where id = $1`,
     [business.customerPhoneIdentifierId],
   );
+  phone = row!.phone;
   // The seeded job has a paid deposit and a booking; it is done at DONE_AT, and the customer last wrote
   // before it, so her window is shut until a test has her write. The seeded customer has stopped
   // marketing; the tests start with it lifted, and the one about a stop puts it back.
@@ -215,6 +215,7 @@ describe('the check after a job is done', () => {
           takeThread(scope, {
             conversationId: business.conversationId,
             by: partyActor(business.parties.operator),
+            idempotencyKey: 'test:aftercare:ben-holds',
           }),
         ),
     ],

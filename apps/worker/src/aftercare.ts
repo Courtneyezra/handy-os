@@ -490,7 +490,7 @@ export async function runAftercare(
   const past = <T extends typeof events.occurredAt | typeof exceptions.raisedAt>(
     column: T,
     cursor: { at: Date; id: string } | null,
-    id: typeof events.id,
+    id: typeof events.id | typeof exceptions.id,
   ) => (cursor ? or(gt(column, cursor.at), and(eq(column, cursor.at), gt(id, cursor.id)))! : undefined);
 
   const checkedIn = await walk(
