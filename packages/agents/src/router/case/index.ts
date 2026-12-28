@@ -232,25 +232,30 @@ const RE_ASKS_TO_KNOW =
 const RE_ASKS_US_TO_CLAIM =
   /^(?:could|can|would|will)\s+(?:you|someone|somebody)\s+(?:please\s+)?(?:make|open|raise|start|submit|log|file|put in)\s+(?:a\s+|an\s+)?(?:\w+\s+){0,2}claim\b/i;
 
+/** Where each part of a sentence begins: its start, and after every comma, semicolon or "but". */
+function partStarts(sentence: string): number[] {
+  return [0, ...[...sentence.matchAll(/[,;]\s*|\bbut\s+/gi)].map((m) => m.index! + m[0].length)];
+}
+
+/** Where a sentence turns to asking: a question word opening it or any part after a comma, or wording that asks to know. -1 when it never does. */
+function askingFrom(sentence: string): number {
+  const opening = partStarts(sentence).find((at) => RE_QUESTION_START.test(sentence.slice(at)));
+  const indirect = sentence.search(RE_ASKS_TO_KNOW);
+  const found = [opening, indirect].filter((at): at is number => at !== undefined && at >= 0);
+  return found.length ? Math.min(...found) : -1;
+}
+
 /**
  * A claim on finished work: a claim asked to be opened, or a fault reported as having happened. A
  * clause that asks for information (what the guarantee covers, how a claim is made, whether
  * something would be covered) reports and asks for nothing, so neither its claim words nor its
  * fault words count; "the sealant is peeling and is that covered?" still does, by its first clause.
  */
-/** Where a sentence turns to asking: a question word opening it or any part after a comma, or wording that asks to know. -1 when it never does. */
-function askingFrom(sentence: string): number {
-  const starts = [0, ...[...sentence.matchAll(/[,;]\s*|\bbut\s+/gi)].map((m) => m.index! + m[0].length)];
-  const opening = starts.find((at) => RE_QUESTION_START.test(sentence.slice(at)));
-  const indirect = sentence.search(RE_ASKS_TO_KNOW);
-  const found = [opening, indirect].filter((at): at is number => at !== undefined && at >= 0);
-  return found.length ? Math.min(...found) : -1;
-}
-
 function isClaimOnFinishedWork(text: string): boolean {
   return text.split(/(?<=[.!?\n])\s+/).some((sentence) => {
     const whole = sentence.trim();
-    if (RE_ASKS_US_TO_CLAIM.test(whole)) return true;
+    // A request to open a claim, wherever it comes in the sentence ('Hi, could you open a claim?').
+    if (partStarts(whole).some((at) => RE_ASKS_US_TO_CLAIM.test(whole.slice(at)))) return true;
     // Where the sentence turns to asking, everything from there on is the question, lists and all
     // ("does it cover leaks, peeling and cracks?"); only what is said before it can report a fault.
     const asking = askingFrom(whole);

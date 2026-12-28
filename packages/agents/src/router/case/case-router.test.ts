@@ -2168,6 +2168,18 @@ describe('finished jobs under guarantee beside the open cases', () => {
       const cover = await routeCase(input(text, { finishedCases: [finished] }), client);
       expect({ text, intent: cover.intent }).toEqual({ text, intent: 'post_job' });
     }
+    const greetedRequest = await routeCase(
+      input('Hi, could you open a workmanship claim for the bath reseal?', { finishedCases: [finished] }),
+      client,
+    );
+    expect(greetedRequest.intent).toBe('complaint');
+    const greetedProcedure = await routeCase(
+      input('Hi, could you tell me how to open a workmanship claim for the bath reseal?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(greetedProcedure.intent).toBe('post_job');
     const politeProcedure = await routeCase(
       input('Could you tell me how to open a workmanship claim for the bath reseal?', {
         finishedCases: [finished],
