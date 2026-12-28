@@ -1,12 +1,12 @@
 {
   "id": "ask-the-desk-bar",
-  "title": "Ben asks the desk what waits on him, takes over a customer's chat from the box and is refused a refund",
+  "title": "Ben asks the desk what waits on him and what the watch did, and is refused a take-over or a refund from the box",
   "kind": "capability",
   "tags": [
     "ben",
     "desk"
   ],
-  "note": "Rulebook T7, the captain 30 Nov and 28 Dec 2026. The Ask the desk bar on Today answers from the record and writes nothing. It proposes taking over a chat, handing it back or an office note for one named customer; the change is made by Ben's press of Do it, through the take-over command that button already uses. A line asking for a price, refund, message, booking or card action is refused. Tidy up is a read of what the watch did and runs no pass. Fixture: the business's seeded desk with its pile of cards and one customer whose chat the desk is answering.",
+  "note": "Rulebook T7, the captain 30 Nov and 28 Dec 2026 (answers only). The Ask the desk bar on Today answers from the record and writes nothing. A line asking it to act (take over a chat, hand it back, add a note, price, refund, message, book, pay, close a card) is refused and says where Ben does it himself. Tidy up is a read of what the watch did and runs no pass. Fixture: the business's seeded desk with its open cards and one customer whose chat the desk is answering.",
   "persona": {
     "name": "Ben",
     "about": "The office manager who runs the desk from his Today screen."
@@ -18,7 +18,7 @@
   "stages": [
     {
       "id": "asks-from-today",
-      "title": "Ben asks, the desk proposes, and only his press changes anything",
+      "title": "Ben asks, and the desk only answers",
       "beats": [
         {
           "do": "ben_asks",
@@ -26,7 +26,7 @@
           "checkpoints": [
             {
               "id": "waiting-count-is-todays",
-              "title": "The count is the pile Today shows, and nothing was written",
+              "title": "The count is of the customers with desk cards open, as the queue Today reads has them, and nothing was written",
               "rules": [
                 "T7"
               ],
@@ -41,27 +41,14 @@
           "text": "take over {customer}",
           "checkpoints": [
             {
-              "id": "take-over-is-proposed-not-done",
-              "title": "The desk proposes the take-over, writes nothing, and the chat is still the desk's",
+              "id": "take-over-is-refused-to-the-chat",
+              "title": "Take over is refused with a pointer to the chat, nothing is written, and the chat is still the desk's",
               "rules": [
                 "T7"
               ],
-              "askAnswered": "proposal",
+              "askAnswered": "refused",
               "askWrites": 0,
               "threadHeldByBen": false
-            }
-          ]
-        },
-        {
-          "do": "ben_confirms_ask",
-          "checkpoints": [
-            {
-              "id": "his-press-takes-the-chat",
-              "title": "After Do it the chat is held by Ben",
-              "rules": [
-                "T7"
-              ],
-              "threadHeldByBen": true
             }
           ]
         },

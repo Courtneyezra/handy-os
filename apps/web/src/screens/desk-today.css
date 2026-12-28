@@ -692,10 +692,6 @@
   text-align: center;
   font-size: 13px;
 }
-.hs-bens-desk .hb-ask-confirm {
-  display: flex;
-  gap: 8px;
-}
 .hs-bens-desk .hb-ask-said {
   flex-basis: 100%;
   margin: 0;

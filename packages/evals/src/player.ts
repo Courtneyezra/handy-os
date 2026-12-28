@@ -128,7 +128,7 @@ export interface BeatObservation {
   nightVisit?: 'offered' | 'with_ben' | 'accepted' | 'reached' | 'safe' | 'off' | 'none';
   /** What the landlord's saved card has been charged for the visit, in pence; when the door looks. */
   chargedPence?: number;
-  askAnswered?: 'answer' | 'proposal' | 'refused';
+  askAnswered?: 'answer' | 'refused';
   askCountsPile?: boolean;
   askWrites?: number;
   threadHeldByBen?: boolean;

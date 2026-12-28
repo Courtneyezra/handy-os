@@ -8,7 +8,7 @@
     "copied": "2026-10-06"
   },
   "files": {
-    "ask-the-desk-bar.json": "1f04587dcd102ffdb13ae7902311b33aac4437f6fa8176374ec90f2312cc2ded",
+    "ask-the-desk-bar.json": "b28d18e2a529b62bd8c94b97579b58fe5ce537fded6d759543e9fc3cc3c67392",
     "ben-answers-the-customer-replies.json": "7550f8d27ec7fabb34342e9142a20d3d38769c776efe86725ed6ac4f51345e70",
     "booked-job-questions.json": "5ffeb24c364af419b5c9af817e1553cb535d77ed038ce0e326ee6e7cba9e52ee",
     "call-first.json": "b513c52f458f5454065ed3c2f0c3ea763d025be885e3a56c0329bb426bd6807e",
@@ -243,7 +243,7 @@
     },
     {
       "date": "2026-12-28",
-      "decision": "Ask the desk bar (rule T7, HAO-1118 with the spec from HAO-1798): ask-the-desk-bar is a new journey, played through the API's real routes by the ask-the-desk fixture, with the ben_asks and ben_confirms_ask beats. watch-clears-a-held-card now ends its job by the plain stage moves to closed, so the watch, not Ben's cancel, clears the card.",
+      "decision": "Ask the desk bar (rule T7, HAO-1118 with the spec from HAO-1798): ask-the-desk-bar is a new journey, played through the API's real routes by the ask-the-desk fixture, with the ben_asks beat; it answers only and takes no action (captain, 28 Dec 2026). watch-clears-a-held-card now ends its job by the plain stage moves to closed, so the watch, not Ben's cancel, clears the card.",
       "files": ["ask-the-desk-bar.json", "watch-clears-a-held-card.json"]
     }
   ]

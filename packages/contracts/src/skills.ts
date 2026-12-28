@@ -185,9 +185,9 @@ export const SKILLS = {
     built: true,
     stages: [],
     cardKinds: ['held'],
-    // Only the clock wake runs today; a stalled job reaches Ben as the existing stall card until the
-    // stuck-job wake is built (the captain chose the smaller Watch release).
-    wakes: ['stuck_job', 'clock'],
+    // Only the clock runs it today; a stalled job reaches Ben as the existing stall card until the
+    // stuck-job wake is built.
+    wakes: ['clock'],
     tools: { close_quiet_chat: 'approve', clear_moot_hold: 'approve' },
     seat: 'calls',
   },
@@ -203,16 +203,16 @@ export const SKILLS = {
 } as const satisfies Record<SkillId, SkillEntry>;
 
 /**
- * The held cards the watch skill clears with no person once their job has ended. Each is a card raised
- * by a rule on a job's own record, with no message to answer and no held item to release. Every other
- * `held` reason still needs a person.
- */
-/**
  * The two deterministic watch actions that run as rules: they act at approve and at auto alike, with
  * Ben reviewing afterwards, so only `never` stops them (HAO-1113's review, rules-review-after).
  */
 export const RULE_RUN_ACTIONS: readonly string[] = ['close_quiet_chat', 'clear_moot_hold'];
 
+/**
+ * The held cards the watch skill clears with no person once their job has ended. Each is a card raised
+ * by a rule on a job's own record, with no message to answer and no held item to release. Every other
+ * `held` reason still needs a person.
+ */
 export const WATCH_HELD_REASONS = ['no_bookable_dates', 'address_missing', 'address_outside_quote'] as const;
 
 /** Days a quoted chat may stand with no acceptance before the watch closes it (rule A11). */

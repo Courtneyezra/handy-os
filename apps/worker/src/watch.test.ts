@@ -201,6 +201,7 @@ describe('rule A11: a quoted conversation nobody takes up', () => {
           tool: 'close_quiet_chat',
           action: 'close_quiet_chat',
           autonomy: 'approve',
+          arguments: expect.objectContaining({ category: 'plumbing_minor' }),
         }),
       },
     ]);

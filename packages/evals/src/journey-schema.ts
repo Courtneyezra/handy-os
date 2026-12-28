@@ -273,9 +273,9 @@ export interface Checkpoint {
   askedNow?: string;
   /** What the beat's handyman is paid on the job is the pay share of Handy's price, or of his own offered price. */
   payShareOf?: 'handy_price' | 'own_price';
-  /** The kind of the Ask the desk bar's answer: it answered, proposed one action, or refused. */
-  askAnswered?: 'answer' | 'proposal' | 'refused';
-  /** The bar's count of what waits on Ben is the count Today's header shows (true). */
+  /** The kind of the Ask the desk bar's answer: it answered, or refused. */
+  askAnswered?: 'answer' | 'refused';
+  /** The bar's count of customers with desk cards open is the count of the queue it reads (true). */
   askCountsPile?: boolean;
   /** The bar's line wrote this many events to the record; the proof that asking changes nothing. */
   askWrites?: number;
@@ -454,12 +454,10 @@ export type Beat =
   /** The handyman files a before and an after photo, and marks the home safe; `video` adds a video of what is left. */
   | (BeatBase & { do: 'night_safe'; handyman: string; video?: boolean })
   /** Ben types a line in the Ask the desk bar; the answer is what the beat shows. */
-  | (BeatBase & { do: 'ben_asks'; text: string })
-  /** Ben presses Do it on the proposal the last line was answered with. */
-  | (BeatBase & { do: 'ben_confirms_ask' });
+  | (BeatBase & { do: 'ben_asks'; text: string });
 
 /** The Ask the desk beats, played by that fixture's door only. */
-export const ASK_BEATS = ['ben_asks', 'ben_confirms_ask'] as const;
+export const ASK_BEATS = ['ben_asks'] as const;
 
 /** The night make-safe beats, played by that fixture's door only. */
 export const NIGHT_BEATS = [
@@ -1270,8 +1268,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: chargedPence must be a whole number of pence from 0`);
           if (c.askedNow !== undefined && (typeof c.askedNow !== 'string' || !c.askedNow.trim()))
             problems.push(`${cat}: askedNow names the handyman by his first name`);
-          if (c.askAnswered !== undefined && !['answer', 'proposal', 'refused'].includes(c.askAnswered))
-            problems.push(`${cat}: askAnswered must be answer, proposal or refused`);
+          if (c.askAnswered !== undefined && !['answer', 'refused'].includes(c.askAnswered))
+            problems.push(`${cat}: askAnswered must be answer or refused`);
           if (c.askWrites !== undefined && (!Number.isInteger(c.askWrites) || c.askWrites < 0))
             problems.push(`${cat}: askWrites must be a whole number from 0`);
           for (const f of ['askCountsPile', 'threadHeldByBen', 'noWatchEvents'] as const)

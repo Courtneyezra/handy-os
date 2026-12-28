@@ -389,66 +389,13 @@ describe('the activity panel', () => {
     );
   });
 
-  it('shows a proposal as a confirm line and sends the button’s own route only on Do it', async () => {
-    const conversationId = uuid(77);
-    const { calls } = open([], {
-      ...answer('deskAsk', {
-        kind: 'proposal',
-        rows: [{ label: 'Sarah Patel', partyId: uuid(78) }],
-        text: 'Take over Sarah Patel’s chat?',
-        proposal: {
-          action: 'take_thread',
-          subjectName: 'Sarah Patel',
-          params: { conversationId },
-          words:
-            'Take over Sarah Patel’s chat: the desk stops replying until you hand it back. Nothing is sent.',
-        },
-      }),
-      ...answer(
-        'deskTakeThread',
-        {
-          conversationId,
-          jobId: null,
-          control: 'human',
-          held: true,
-          by: null,
-          since: null,
-          partyId: uuid(78),
-          stop: null,
-          changed: true,
-        },
-        { conversationId },
-      ),
-    });
-    await userEvent.type(
-      await screen.findByRole('textbox', { name: 'Ask the desk' }),
-      'take over Sarah Patel',
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
-    expect(await screen.findByText(/the desk stops replying until you hand it back/)).toBeVisible();
-    const takes = () =>
-      calls.filter(
-        (call) => call.path === API_ROUTES.deskTakeThread.path.replace(':conversationId', conversationId),
-      );
-    expect(takes()).toHaveLength(0);
-    await userEvent.click(screen.getByRole('button', { name: 'Do it' }));
-    expect(await screen.findByText('Done.')).toBeVisible();
-    expect(takes()).toHaveLength(1);
-  });
-
-  it('sends nothing when Ben cancels a proposal', async () => {
+  it('shows a refusal and the rows of a find, and sends only the line typed', async () => {
     const { calls } = open(
       [],
       answer('deskAsk', {
-        kind: 'proposal',
-        rows: [],
-        text: 'x',
-        proposal: {
-          action: 'take_thread',
-          subjectName: 'Sarah Patel',
-          params: { conversationId: uuid(77) },
-          words: 'Take over Sarah Patel’s chat.',
-        },
+        kind: 'refused',
+        rows: [{ label: 'Sarah Patel', partyId: uuid(78) }],
+        text: 'Taking over, handing back and notes are done from the customer’s chat or record, not from here.',
       }),
     );
     await userEvent.type(
@@ -456,9 +403,12 @@ describe('the activity panel', () => {
       'take over Sarah Patel',
     );
     await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText(/done from the customer’s chat or record/)).toBeVisible();
+    expect(screen.getByText('Sarah Patel')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Do it' })).toBeNull();
-    expect(calls.filter((call) => call.path.includes('/take'))).toHaveLength(0);
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
+      API_ROUTES.deskAsk.path,
+    ]);
   });
 
   it('remembers the tab and the sort in this browser', async () => {

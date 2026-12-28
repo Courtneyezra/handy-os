@@ -42,7 +42,7 @@ describe('the skill folders', () => {
 
   it('hold no stage for a built skill that only the clock wakes', () => {
     expect(SKILL_STAGES.watch).toEqual([]);
-    expect(SKILLS.watch.wakes).toEqual(['stuck_job', 'clock']);
+    expect(SKILLS.watch.wakes).toEqual(['clock']);
     expect(Object.keys(SKILLS.watch.tools).sort()).toEqual(['clear_moot_hold', 'close_quiet_chat']);
   });
 
