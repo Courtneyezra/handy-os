@@ -252,13 +252,10 @@ const RE_CONDITION_ON_COVER =
 const RE_CONDITIONS_THE_REQUEST =
   /\b(?:if(?!\s+(?:possible|you\s+can|you\s+could))|in case|should|ever|whenever|unless)\b/i;
 
-/** Whether a condition on cover also makes the fault itself conditional: it names the fault before the cover word, or says it may start. */
+/** Whether a condition on cover also makes the fault itself conditional: it names the fault before the cover word. */
 function faultMayHappen(condition: string): boolean {
   const cover = condition.search(RE_COVER_WORDS);
-  return (
-    RE_FINISHED_WORK_FAULT.test(cover < 0 ? condition : condition.slice(0, cover)) ||
-    /\b(?:ever|starts?|begins?)\b/i.test(condition)
-  );
+  return RE_FINISHED_WORK_FAULT.test(cover < 0 ? condition : condition.slice(0, cover));
 }
 
 /**
@@ -278,7 +275,7 @@ function isClaimOnFinishedWork(text: string): boolean {
     if (request) {
       // A condition about cover ("if it's still under warranty", "if the warranty covers peeling") asks what we
       // will do, and a fault it names after the cover word is what is covered. One that says the fault comes
-      // before the cover word ("if the seal peels while it's under warranty") or may start ("ever") is about
+      // before the cover word ("if the seal peels while it's under warranty") is about
       // whether it happens, which makes the request hypothetical; a fault named outside the condition is reported.
       const after = whole
         .slice(opening + request[0].length)
