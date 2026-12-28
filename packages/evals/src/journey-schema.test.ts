@@ -56,6 +56,7 @@ describe('journey files', () => {
     expect(loaded.problems).toEqual([]);
     expect(loaded.journeys.map((j) => j.id)).toEqual([
       'aftercare-complaint-chased',
+      'aftercare-failed-completion',
       'aftercare-happy-check',
       'aftercare-review-and-referral',
       'ask-the-desk-bar',
@@ -93,7 +94,7 @@ describe('journey files', () => {
       'web-form-lead',
       'yes-please-ring-me',
     ]);
-    expect(loaded.files).toHaveLength(37);
+    expect(loaded.files).toHaveLength(38);
   });
 
   it("the golden journey carries the captain's stages as customer picks revised them, each startable on its own", () => {

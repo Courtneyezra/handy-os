@@ -15,7 +15,7 @@
 import type { AgentTool, AutonomyLevel } from './agent-tools';
 import type { ExceptionKind } from './exceptions';
 import { LEAD_AUTONOMY_AT_LAUNCH, type LeadState, type LeadTool } from './lead-agent';
-import type { QueueJobType } from './queue';
+import { HANDYMAN_FIRST_MINUTES, type QueueJobType } from './queue';
 import type { JobStage, QuoteApprovalSource } from './vocabulary';
 
 export const SKILL_IDS = [
@@ -157,7 +157,10 @@ export const SKILLS = {
   aftercare: {
     piece: 3,
     built: true,
-    // The chat after the work is done is this skill's; the clock wakes its three tools.
+    // The chat after the work is done is this skill's; the clock wakes its three tools. A failed
+    // completion check is its wake too, handled by the existing completion check and backstop (the
+    // handyman first, Ben's card at two working hours): the skill asks its customer nothing while
+    // that card stands (rule B13).
     stages: ['post_job'],
     // A complaint stays a seat's card for good: the skill acts on it first (it chases the handyman it
     // was passed to) and raises it only when he stays silent, so it owns no card kind outright.
@@ -246,14 +249,18 @@ export const AFTERCARE_TIMING = {
   checkInAfterHours: 24,
   /** ...and lapses with the window still shut five days on. */
   checkInLapsesAfterDays: 5,
+  /** A finished job's conversation can take her reply, and a guarantee question, for this long after the job is done. */
+  finishedChatLapsesAfterDays: 30,
   /** The desk answers the customer's reply first; the ask for a review follows it by this long... */
   reviewAfterReplyMinutes: 30,
   /** ...and goes while the reply still holds the window open. */
   reviewWithinReplyHours: 20,
-  /** A complaint passed to a handyman is chased once after this long with no word from him... */
-  complaintChaseAfterHours: 24,
-  /** ...and goes to the complaints seat after this long. */
-  complaintToSeatAfterHours: 48,
+  /**
+   * A complaint passed to a handyman is chased once when he has said nothing to the customer for this
+   * many working minutes (on the contact hours the handyman's nudge uses), half of Ben's wait...
+   */
+  complaintReminderWorkingMinutes: HANDYMAN_FIRST_MINUTES / 2,
+  /** ...and goes to the complaints seat after `HANDYMAN_FIRST_MINUTES` of them (the founder's 18 Nov 2026 decision, ruling 248). */
 } as const;
 
 /** The reason on the complaint card the aftercare skill raises when the handyman stayed silent. */

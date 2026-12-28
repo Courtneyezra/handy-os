@@ -705,7 +705,10 @@ export function queueHandlers({
           idempotencyKey:
             kind === 'night_visit'
               ? `handyman.night_visit:${subjectId}:${contractorPartyId}:${round ?? 0}`
-              : `handyman.${kind}:${subjectId}`,
+              : // A complaint chased again is a message of its own, never the first notice replayed.
+                kind === 'complaint' && round
+                ? `handyman.complaint:${subjectId}:chase${round}`
+                : `handyman.${kind}:${subjectId}`,
         },
         { providers: providers ?? null, now: () => now },
       );

@@ -336,6 +336,10 @@ describe('setting-set', () => {
       ],
       'quote_wait.no_handyman_line': ["We'll be in touch.", "We'll be in touch."],
       'quote_wait.review_line': ['Leave it with us.', 'Leave it with us.'],
+      'aftercare.review_url': [
+        'https://reviews.example.invalid/handy',
+        'https://reviews.example.invalid/handy',
+      ],
       'matching.offer_timeout_minutes': ['10', 10],
       'picks.hand_back_minutes': ['90', 90],
       'availability.vouch_days': ['21', 21],
@@ -365,6 +369,15 @@ describe('setting-set', () => {
       expect(await loadRetentionPolicy(scope)).toMatchObject({ enabled: true, days: { call_recording: 60 } });
       expect((await loadCallSettings(scope)).poolNumbers).toEqual(['+447700900201', '+447700900202']);
     });
+    // The review link is an https address, and an empty value clears it so the ask for a review stands down.
+    await expect(
+      set('aftercare.review_url', 'http://reviews.example.invalid/handy', '--confirm'),
+    ).rejects.toThrow(/https address/);
+    expect(await settingRows('aftercare.review_url')).toEqual([
+      { value: 'https://reviews.example.invalid/handy' },
+    ]);
+    expect((await set('aftercare.review_url', '', '--confirm')).code).toBe(0);
+    expect(await settingRows('aftercare.review_url')).toEqual([{ value: '' }]);
     // The recording notice is cleared with an empty value (the founder, 23 Nov 2026): still recorded,
     // nothing said. It is the one text key that may be empty.
     const cleared = await set('call.recording_notice', '', '--confirm');

@@ -31,6 +31,7 @@ import {
   setUpkeepScoreEnabled,
   QuoteWaitSettingError,
   setHandBackMinutes,
+  setReviewUrl,
   setOfferTimeoutMinutes,
   setQuoteWaitSetting,
 } from '@handy-os/orchestration';
@@ -303,6 +304,14 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
   ),
   quoteWait('quote_wait.no_handyman_line', 'text', 'the wait message when nobody can be offered the job'),
   quoteWait('quote_wait.review_line', 'text', 'what the customer is told while a person checks their price'),
+  {
+    key: 'aftercare.review_url',
+    kind: 'text',
+    about:
+      'the https link the aftercare skill sends once to a customer whose job went well, to leave a review; empty clears it and the ask stands down',
+    blank: true,
+    write: (scope, value, by) => setReviewUrl(scope, value, by),
+  },
   {
     key: 'matching.offer_timeout_minutes',
     kind: 'integer',

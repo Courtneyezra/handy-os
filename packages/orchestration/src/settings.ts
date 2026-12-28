@@ -241,12 +241,16 @@ export async function readReviewUrl(scope: BusinessScope): Promise<string | null
   return typeof row?.value === 'string' && /^https:\/\/\S+$/.test(row.value) ? row.value : null;
 }
 
-/** Set the review link: a plain https address, with nothing in it a customer cannot open. */
+/**
+ * Set the review link: a plain https address, with nothing in it a customer cannot open. An empty
+ * value clears it, which stands the skill's ask down again.
+ */
 export async function setReviewUrl(
   scope: BusinessScope,
   url: unknown,
   by: Actor,
 ): Promise<{ changed: boolean }> {
+  if (url === '') return writeSetting(scope, { key: REVIEW_URL_SETTING, value: '', by });
   if (typeof url !== 'string' || !/^https:\/\/[^\s]+$/.test(url) || url.length > 300)
     throw new MatchingSettingError(`${REVIEW_URL_SETTING} is an https address`);
   const { changed } = await writeSetting(scope, { key: REVIEW_URL_SETTING, value: url, by });

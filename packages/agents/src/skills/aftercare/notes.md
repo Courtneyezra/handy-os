@@ -23,8 +23,15 @@ Marketing, so consent and every opt-out bar it.
 ## chase_complaint
 
 A complaint about finished work goes to the handyman who did it (rule H2). When he has said nothing to the
-customer for a day, he is told again once. After two days it goes to the complaints seat as a `complaint` card
-with the reason `handyman_silent`.
+customer for an hour of working time, he is reminded once. At two working hours it goes to the complaints seat
+as a `complaint` card with the reason `handyman_silent`.
+
+## A failed completion check
+
+A completion that fails the check on what only the handyman can put right (a photo of the finished work)
+goes back to him with what is missing, and reaches Ben as a completion card at two working hours if it still
+fails (rule B13). That is the existing completion check and its backstop; you add nothing to it. While that
+card stands the customer is asked nothing: no check-in, no review.
 
 ## Never
 

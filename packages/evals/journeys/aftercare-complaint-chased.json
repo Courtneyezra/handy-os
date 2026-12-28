@@ -20,7 +20,7 @@
       }
     }
   },
-  "note": "Rulebook B12, H2 and the aftercare skill's chase_complaint tool (HAO-1113 piece 3). A complaint about work done goes to the handyman who did it (H2). When he has said nothing to the customer for a day the skill tells him again; when he has still said nothing after two days it raises a complaint card for Ben's complaints seat. The customer is told nothing new and promised no refund, redo or day; each step is recorded as a decision with its reason. The tool starts at approve.",
+  "note": "Rulebook B12, H2 and the aftercare skill's chase_complaint tool (HAO-1113 piece 3). A complaint about work done goes to the handyman who did it (H2). When he has said nothing to the customer for an hour of working time the skill reminds him once, a second message to him; when he has still said nothing at two working hours (the founder's handyman-first rule) it raises a complaint card for Ben's complaints seat. The customer is told nothing new and promised no refund, redo or day; each step is recorded as a decision with its reason. The tool starts at approve.",
   "persona": {
     "name": "Ruth Adeyemi",
     "about": "A homeowner in Mapperley, Nottingham. Dave resealed her bath two weeks ago and the silicone is already peeling. She is annoyed but fair.",
@@ -55,44 +55,47 @@
               "aftercareActed": "none",
               "rules": [
                 "H2"
-              ]
+              ],
+              "handymanSends": 1
             }
           ]
         },
         {
           "do": "clock",
-          "hours": 25
+          "minutes": 70
         },
         {
           "do": "run",
           "checkpoints": [
             {
               "id": "handyman-chased",
-              "title": "The handyman is chased once; the customer is sent nothing and Ben has no new card",
+              "title": "The handyman is reminded once at one working hour: a second message reaches him; the customer is sent nothing and Ben has no new card",
               "replied": false,
               "aftercareActed": "chase_handyman",
               "rules": [
                 "B12"
-              ]
+              ],
+              "handymanSends": 2
             }
           ]
         },
         {
           "do": "clock",
-          "hours": 24
+          "minutes": 60
         },
         {
           "do": "run",
           "checkpoints": [
             {
               "id": "seat-has-the-complaint",
-              "title": "Ben's complaints seat is given a complaint card and the customer is sent nothing",
+              "title": "Ben's complaints seat is given a complaint card at two working hours; the handyman is not messaged a third time and the customer is sent nothing",
               "replied": false,
               "benNotified": "handyman_silent",
               "aftercareActed": "chase_handyman,hand_complaint_to_seat",
               "rules": [
                 "B12"
-              ]
+              ],
+              "handymanSends": 2
             }
           ]
         }

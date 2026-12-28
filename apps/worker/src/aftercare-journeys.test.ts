@@ -1,5 +1,5 @@
 /**
- * The aftercare skill's three signed journeys, played from the files under packages/evals/journeys as
+ * The aftercare skill's four signed journeys, played from the files under packages/evals/journeys as
  * written: the check a day after a job (rule B10), the review ask and a referral (B11), and a complaint
  * chased with the handyman and then handed to the seat (B12). The models are scripted, so this proves
  * what the skill and the desk's gates do with the signed words, not what a live model writes.
@@ -16,12 +16,18 @@ const aftercare = [
   'aftercare-happy-check',
   'aftercare-review-and-referral',
   'aftercare-complaint-chased',
+  'aftercare-failed-completion',
 ].map((id) => journeys.find((journey) => journey.id === id)!);
 
 describe('the aftercare skill’s signed journeys', () => {
   it('are in the catalogue and cite the rule they prove', () => {
     expect(aftercare.every(Boolean)).toBe(true);
-    expect(aftercare.map((journey) => journey.rules)).toEqual([['B10'], ['B10', 'B11'], ['B12', 'H2']]);
+    expect(aftercare.map((journey) => journey.rules)).toEqual([
+      ['B10'],
+      ['B10', 'B11'],
+      ['B12', 'H2'],
+      ['B13'],
+    ]);
   });
 
   it.each(aftercare.map((journey) => [journey.id, journey] as const))(

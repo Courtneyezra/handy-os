@@ -116,6 +116,7 @@ import {
   assignLead,
   attachClaimCheckout,
   claimJob,
+  confirmCustomerCompletion,
   instantBookingPaid,
   instantDays,
   PicksRefusal,
@@ -173,6 +174,7 @@ const PHONE: Record<string, string> = {
   'aftercare-happy-check': '+447700900812',
   'aftercare-review-and-referral': '+447700900813',
   'aftercare-complaint-chased': '+447700900814',
+  'aftercare-failed-completion': '+447700900815',
   'price-haggle': '+447700900811',
 };
 
@@ -292,6 +294,17 @@ const scriptCaseReading = (text: string, user: string) => {
   const cases = [...user.split('\nMessage:\n')[0]!.matchAll(/^- (case:[^:\s]+): /gm)].map(
     (match) => match[1]!,
   );
+  // After a finished job, as the live router reads a thank-you or a referral beside a case listed as
+  // done: the post_job intent on that case, a confident reading.
+  const finished = /^- (case:[^:\s]+): [^\n]*, done, last message/m.exec(user.split('\nMessage:\n')[0]!)?.[1];
+  if (finished && /everything is fine, thanks|neighbour/i.test(text))
+    return {
+      intent: 'post_job',
+      case_id: finished,
+      urgency: 'none',
+      confidence: 0.9,
+      entities: { job: null, location: null, when: null },
+    };
   // A greeting alone, as the live router read one: nothing to go on, at 0.3 (the local messaging bench, 22 Oct 2026).
   if (/^\s*(?:hi|hello)\s*$/i.test(text))
     return {
@@ -552,7 +565,7 @@ const oddJobsBrief = (n: number, fields: Record<string, string | boolean>) => ({
 });
 
 /** The lead agent's scripted rounds: what it calls on a customer's words, then its closing answer. */
-const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
+const scriptLead = (text: string, messages: AgentMessage[], system = ''): LeadStep => {
   const last = messages.at(-1);
   const opening = messages[0]?.role === 'user' ? messages[0].text : '';
   const n = (opening.match(/^\d+\. /gm) ?? []).length;
@@ -740,11 +753,14 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     };
   // The aftercare journeys' customer, after a finished job: thanked, with nothing promised and no
   // review asked for (that is the skill's own one message, never the desk's).
+  // They answer only in the post_job state, which the system prompt names: a reply that reached any
+  // other stage (a scoping enquiry) gets no scripted answer and so fails its checkpoint.
+  const afterJob = /^State: post_job /m.test(system);
   if (/looks great, thank you/i.test(text))
     return { tools: [leadSend("That's lovely to hear, thank you for letting us know.")] };
-  if (/everything is fine, thanks/i.test(text))
+  if (afterJob && /everything is fine, thanks/i.test(text))
     return { tools: [leadSend('Brilliant, thank you for telling us.')] };
-  if (/neighbour/i.test(text))
+  if (afterJob && /neighbour/i.test(text))
     return {
       tools: [leadSend("That's kind of you. She can message us here on WhatsApp and we'll price her job.")],
     };
@@ -1054,6 +1070,8 @@ export function createV1Door(
   let masked: Pick<BeatObservation, 'relayedTo' | 'maskedCall' | 'toldToUseApp'> | null = null;
   /** The finished job whose handyman a complaint goes to, in the complaint journey. */
   let finishedJobId: string | null = null;
+  let finishedPartyId: string | null = null;
+  let completionConfirmed = false;
   const client = new FakeModelClient({
     router: callRepliesRead({}, (call) =>
       call.system === CASE_ROUTER_SYSTEM
@@ -1328,7 +1346,7 @@ export function createV1Door(
           ? "Sorry to hear about the dip. What's the full postcode for the job?"
           : scriptComposer(currentText),
       ),
-    lead: ({ messages }) => scriptLead(currentText, messages ?? []),
+    lead: ({ messages, system }) => scriptLead(currentText, messages ?? [], system),
   });
   const deskDeps: DeskWorkerDeps = {
     publicBaseUrl: 'https://quotes.example.invalid',
@@ -1867,11 +1885,41 @@ export function createV1Door(
         const { conversationId } = await ensureConversation(scope, partyId, FIXTURE);
         const { file } = openConversation(
           { personId: partyId, text: 'Reseal the bath', at: now().toISOString() },
-          { now, newId: (prefix) => (prefix === 'case' ? randomUUID() : `${prefix}_${randomUUID()}`) },
+          { now, newId: () => randomUUID() },
         );
+        // The opening message is a fixture's invention: no turn row stands behind it, and the finished
+        // job's conversation keeps only the turns the desk really took.
+        file.turns = [];
         file.stage = 'done';
         await createCaseFile(scope, { file, conversationId, partyId, jobId, by: FIXTURE });
       }
+      // The handyman signed the job off with no photo of the finished work, so the completion check
+      // will fail on what only he can put right.
+      if (journey.start?.seed?.completionFailed === true) {
+        const completionId = randomUUID();
+        await scope.tx.insert(schema.jobCompletions).values({
+          id: completionId,
+          businessId: scope.businessId,
+          jobId,
+          verdict: 'happy',
+          nothingToReport: true,
+          completedBy: partyActor(business.parties.contractor),
+          completedAt: now(),
+        });
+        await appendEvent(scope, {
+          type: 'job.handyman_signed_off',
+          actor: partyActor(business.parties.contractor),
+          subjectId: completionId,
+          payload: { jobId },
+          idempotencyKey: `v1:handyman-signed-off:${jobId}`,
+          jobId,
+        });
+        await scope.tx
+          .update(schema.jobs)
+          .set({ progressStep: 'complete' })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      }
+      finishedPartyId = partyId;
       return jobId;
     });
     // His WhatsApp window is open, so the complaint's notice to him is a free-form service message.
@@ -2623,6 +2671,18 @@ export function createV1Door(
             if (failures.length) throw failures[0];
           }
           // The aftercare skill is a clock beside the queue too; its sends go through the door's one gate.
+          // Her sign-off of the job is the completion check: the first run after it fails on the photo.
+          if (journey.start?.seed?.completionFailed === true && !completionConfirmed) {
+            completionConfirmed = true;
+            // The completion check stamps its hand-over with the real time, so the door's clock catches up first.
+            clock.ms = Math.max(clock.ms, Date.now() + 1_000);
+            await confirmCustomerCompletion(
+              db,
+              business,
+              { jobId: finishedJobId!, byPartyId: finishedPartyId!, verdict: 'happy' },
+              mediaStore,
+            );
+          }
           if (journey.tags?.includes('aftercare')) {
             const failures: unknown[] = [];
             await runAftercare(
@@ -3146,10 +3206,14 @@ export function createV1Door(
         (
           await admin<{ acted: string | null }>(
             `select string_agg(distinct payload->>'action', ',' order by payload->>'action') as acted
-               from events where business_id = $1 and type = 'agent.decided' and payload->>'skill' = 'aftercare'`,
+               from events where business_id = $1 and type = 'agent.decided' and payload->>'skill' = 'aftercare'
+                and payload->>'tool' in ('check_in_after_job', 'ask_for_review', 'chase_complaint')`,
             [business.businessId],
           )
         )[0]?.acted ?? 'none',
+      handymanSends: providers.messaging.sent.filter((message) =>
+        message.to.includes(business.contractorPhone),
+      ).length,
       complaintWithHandyman,
       notices,
       quoteLines,
@@ -3188,6 +3252,8 @@ export function createV1Door(
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
       finishedJobId = null;
+      finishedPartyId = null;
+      completionConfirmed = false;
       if (journey.id === 'complaint' || journey.tags?.includes('aftercare')) await prepareFinished(journey);
       if (journey.start?.seed?.reviewUrl === true)
         await setTestSetting(

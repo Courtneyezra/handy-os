@@ -68,6 +68,7 @@ import {
   notOnWhatsApp,
 } from '@handy-os/comms';
 import {
+  AFTERCARE_TIMING,
   DESK_INBOUND_TOPIC,
   knownName,
   systemActor,
@@ -122,6 +123,7 @@ import {
   open,
   openConversationEscalation,
   openCaseFilesOf,
+  finishedCaseFilesOf,
   openEnquiryJob,
   partyOf,
   regulatedLineFor,
@@ -986,8 +988,21 @@ async function prepare(
   const picked = (await scopeReadPending(scope, row.id)) ? await readHeldTurn(scope, row.id) : null;
   const ownerRead = picked?.attributedJobId;
   const ownerHeld = picked?.attributedJobId ? picked.messages.map((m) => m.id) : [];
+  // A job finished within the guarantee's first month is still a conversation her words may belong to.
+  const aftercare =
+    router && !ownerRead
+      ? await finishedCaseFilesOf(
+          scope,
+          from.partyId,
+          new Date(now.getTime() - AFTERCARE_TIMING.finishedChatLapsesAfterDays * 86_400_000),
+        )
+      : [];
   const files =
-    router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
+    router || ownerRead
+      ? [...(await openCaseFilesOf(scope, from.partyId, true)), ...aftercare]
+      : standing
+        ? [standing]
+        : [];
   // A landlord's account conversation is theirs only from an address that proves them.
   const asLandlord =
     !!router && !!(await knownLandlordOf(scope, from.partyId)) && (await provesLandlord(scope, row.id));

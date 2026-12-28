@@ -1,10 +1,10 @@
 /**
  * Intent: HAO-1113's aftercare skill (piece 3). After a job is done the one agent checks once that it
  * went well, asks once for a review of a customer who answered kindly, and keeps a complaint passed to
- * a handyman from going quiet: chased after a day, a card for the complaints seat after two. Each is a
+ * a handyman from going quiet: a reminder at one working hour and a card for the complaints seat at two. Each is a
  * recorded decision at approve with the skill's name. The adverse cases are the ones that would annoy
  * a customer or hide work from Ben: a closed WhatsApp window (nothing ever goes outside it), a person
- * on the job, a complaint already passed, no review link, a handyman who did answer, and a founder who
+ * on the job, a complaint already passed, no review link, a handyman who did answer, one whose reply failed, and a founder who
  * set a tool to never. Every time and line is typed here, not read from the code.
  */
 import { randomUUID } from 'node:crypto';
@@ -24,6 +24,7 @@ import {
   listOpenExceptions,
   raiseComplaintWithHandyman,
   raiseException,
+  resolveException,
   takeThread,
 } from '@handy-os/desk';
 import { liftOptOut, recordOptOut } from '@handy-os/identity';
@@ -109,7 +110,7 @@ async function deskReplies(body: string, at: Date) {
   await outbound(body, systemActor('desk'), at);
 }
 
-async function outbound(body: string, approver: string, at: Date) {
+async function outbound(body: string, approver: string, at: Date, status = 'sent') {
   await withBusiness(t.db, business, async (scope) => {
     const id = randomUUID();
     await scope.tx.insert(schema.turns).values({
@@ -118,7 +119,7 @@ async function outbound(body: string, approver: string, at: Date) {
       conversationId: business.conversationId,
       direction: 'outbound',
       channel: 'whatsapp',
-      status: 'sent',
+      status,
       body,
       approver,
       retentionClass: 'conversation',
@@ -267,7 +268,7 @@ describe('the ask for a review', () => {
     expect(await run(afterDone(27.15))).toEqual(nothing);
     expect(await run(afterDone(27.6))).toEqual({ ...nothing, reviewsAsked: 1 });
     expect(sent().slice(asked)).toEqual([
-      `Thanks Test, we're glad it went well. If you have a minute, a short review helps other people find us: ${URL}`,
+      `Thanks for letting us know, Test. If you have a minute, a short review helps other people find us: ${URL}`,
     ]);
     expect((await decisions()).map((d) => d.payload.tool)).toEqual(['check_in_after_job', 'ask_for_review']);
     expect(await run(afterDone(28))).toEqual(nothing);
@@ -286,6 +287,27 @@ describe('the ask for a review', () => {
     await writesIn('Thanks', afterDone(25));
     await run(afterDone(26));
     expect(await run(afterDone(27))).toEqual(nothing);
+  });
+});
+
+describe('the ask for a review, tied to her answer to the check', () => {
+  beforeEach(() => withBusiness(t.db, business, (scope) => setReviewUrl(scope, URL, BY)));
+
+  it('is not asked when the desk reply to her answer never went', async () => {
+    await writesIn('Thanks', afterDone(25));
+    await run(afterDone(26));
+    await writesIn('Yes, all lovely, thank you', afterDone(27));
+    await outbound('Lovely to hear that.', systemActor('desk'), afterDone(27.1), 'failed');
+    expect(await run(afterDone(28))).toEqual(nothing);
+  });
+
+  it('is not asked when she has written about something else since her answer', async () => {
+    await writesIn('Thanks', afterDone(25));
+    await run(afterDone(26));
+    await writesIn('Yes, all lovely, thank you', afterDone(27));
+    await deskReplies('Lovely to hear that.', afterDone(27.1));
+    await writesIn('Actually the tap is leaking now', afterDone(27.3));
+    expect(await run(afterDone(28))).toEqual(nothing);
   });
 });
 
@@ -323,32 +345,77 @@ describe('a complaint passed to the handyman', () => {
       (await listOpenExceptions(scope)).map((card) => `${card.kind}:${card.reason}`),
     );
 
-  it('is chased once after a day of silence, and goes to the complaints seat after two', async () => {
+  it('is chased once at one working hour of silence, and goes to the complaints seat at two', async () => {
     await complaintPassed();
-    expect(await run(since(23))).toEqual(nothing);
+    expect(await run(since(0.9))).toEqual(nothing);
 
-    expect(await run(since(25))).toEqual({ ...nothing, chased: 1 });
+    expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
     expect(await notices()).toEqual([
-      { payload: expect.objectContaining({ kind: 'complaint', subjectId: business.inboundTurnId }) },
+      {
+        payload: expect.objectContaining({
+          kind: 'complaint',
+          subjectId: business.inboundTurnId,
+          round: 1,
+        }),
+      },
     ]);
     expect(await kinds()).toEqual(['held:complaint_with_handyman']);
     // Chased once, not on every pass.
-    expect(await run(since(30))).toEqual(nothing);
+    expect(await run(since(1.5))).toEqual(nothing);
 
-    expect(await run(since(49))).toEqual({ ...nothing, chased: 1 });
+    expect(await run(since(2.1))).toEqual({ ...nothing, chased: 1 });
     expect((await kinds()).sort()).toEqual(['complaint:handyman_silent', 'held:complaint_with_handyman']);
     expect((await decisions()).map((d) => [d.payload.tool, d.payload.action, d.payload.autonomy])).toEqual([
       ['chase_complaint', 'chase_handyman', 'approve'],
       ['chase_complaint', 'hand_complaint_to_seat', 'approve'],
     ]);
-    expect(await run(since(60))).toEqual(nothing);
+    expect(await run(since(5))).toEqual(nothing);
+  });
+
+  it('counts only working hours: a complaint passed at 19:00 is chased after the next 08:00', async () => {
+    const evening = new Date('2027-01-12T19:00:00Z');
+    await withBusiness(t.db, business, async (scope) => {
+      await appendEvent(scope, {
+        type: 'turn.complaint_passed',
+        actor: BY,
+        subjectId: business.inboundTurnId,
+        payload: { jobId: business.jobId, contractorPartyId: business.parties.contractor },
+        idempotencyKey: `test:aftercare:passed-evening:${business.inboundTurnId}`,
+        jobId: business.jobId,
+        occurredAt: evening,
+      });
+    });
+    expect(await run(new Date('2027-01-12T20:30:00Z'))).toEqual(nothing);
+    expect(await run(new Date('2027-01-13T08:30:00Z'))).toEqual({ ...nothing, chased: 1 });
+    expect(await run(new Date('2027-01-13T09:30:00Z'))).toEqual({ ...nothing, chased: 1 });
+    expect((await kinds()).sort()).toEqual(['complaint:handyman_silent']);
+  });
+
+  it('is still chased when Ben has dismissed the informational note on the complaint', async () => {
+    await complaintPassed();
+    await withBusiness(t.db, business, async (scope) => {
+      const [note] = (await listOpenExceptions(scope)).filter(
+        (card) => card.reason === 'complaint_with_handyman',
+      );
+      await resolveException(scope, { key: note!.key, resolution: 'cleared', by: BY, at: since(0.5) });
+    });
+    expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
+    expect(await run(since(2.1))).toEqual({ ...nothing, chased: 1 });
+    expect(await kinds()).toEqual(['complaint:handyman_silent']);
   });
 
   it('is left with the handyman once he has answered the customer', async () => {
     await complaintPassed();
-    await outbound('I will pop back on Thursday', partyActor(business.parties.contractor), since(5));
-    expect(await run(since(60))).toEqual(nothing);
+    await outbound('I will pop back on Thursday', partyActor(business.parties.contractor), since(0.5));
+    expect(await run(since(5))).toEqual(nothing);
     expect(await kinds()).toEqual(['held:complaint_with_handyman']);
+  });
+
+  it('is not answered by an unrelated message, a failed one or one from the desk on the job', async () => {
+    await complaintPassed();
+    await outbound('Your quote is attached', systemActor('desk'), since(0.2));
+    await outbound('On my way', partyActor(business.parties.contractor), since(0.3), 'failed');
+    expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
   });
 
   it('stands down when the founder has set the tool to never', async () => {

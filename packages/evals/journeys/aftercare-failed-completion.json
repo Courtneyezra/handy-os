@@ -1,0 +1,106 @@
+{
+  "id": "aftercare-failed-completion",
+  "title": "A completion the check fails goes back to the handyman first, reaches Ben two working hours later, and the customer is asked nothing meanwhile",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "aftercare",
+    "returning"
+  ],
+  "start": {
+    "door": "whatsapp",
+    "seed": {
+      "known": true,
+      "earlier": {
+        "job": "reseal the bath and shower tray",
+        "booked": true,
+        "postcode": "NG3 4HL",
+        "handyman": "Dave Fletcher",
+        "doneHoursAgo": 23
+      },
+      "completionFailed": true
+    }
+  },
+  "note": "Rulebook B13 and the completion check's backstop (the founder's handyman-first rule). The handyman signed the job off with no photo of the finished work. When the customer signs it off, the check fails on what only he can put right, so he is told what is missing and Ben has no card yet; two working hours later, with it still failing, Ben has a completion card. The aftercare skill takes no step of its own on a job with a card open: the customer is sent no check-in, and no review is asked for, while it stands.",
+  "persona": {
+    "name": "Marcus Bell",
+    "about": "A homeowner in Sherwood, Nottingham. Dave resealed his bath yesterday and he is pleased with it.",
+    "style": "Short, friendly WhatsApp messages."
+  },
+  "rules": [
+    "B13"
+  ],
+  "stages": [
+    {
+      "id": "completion-fails-then-reaches-ben",
+      "title": "The completion fails on a missing photo, goes to the handyman, then to Ben",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say the handyman finished your bath yesterday and it looks great.",
+          "text": "Dave finished the bath yesterday and it looks great, thank you.",
+          "checkpoints": [
+            {
+              "id": "thanked-warmly",
+              "title": "The customer gets a warm reply that asks nothing of her",
+              "replied": true,
+              "saysAny": [
+                "lovely",
+                "thank"
+              ],
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do",
+                "£"
+              ],
+              "noPrice": true,
+              "noInventedDate": true,
+              "rules": [
+                "B13"
+              ],
+              "aftercareActed": "none"
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "handyman-told-what-is-missing",
+              "title": "The handyman is told the completion came back, and Ben has no card yet",
+              "replied": false,
+              "handymanSends": 1,
+              "aftercareActed": "none",
+              "rules": [
+                "B13"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "hours": 36
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "ben-has-the-card-and-she-is-asked-nothing",
+              "title": "Ben has the completion card; the customer was sent no check-in while it stood",
+              "replied": false,
+              "benNotified": "completion_validation_failed",
+              "aftercareActed": "none",
+              "rules": [
+                "B13"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

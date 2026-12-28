@@ -8,9 +8,10 @@
  *   ask_for_review       once she has answered that check and the desk has replied, one ask for a
  *                        review, while her answer still holds the window open. Needs the business's
  *                        review link (`aftercare.review_url`); with none it stands down.
- *   chase_complaint      a complaint passed to the handyman who did the job: chased once when he has
- *                        said nothing for a day, and handed to the complaints seat as a `complaint`
- *                        card when he has still said nothing after two.
+ *   chase_complaint      a complaint passed to the handyman who did the job: he is reminded once when
+ *                        he has said nothing to the customer for an hour of working time, and it is
+ *                        handed to the complaints seat as a `complaint` card at two working hours
+ *                        (the founder's handyman-first rule, ruling 248), counted on contact hours.
  *
  * It never sends outside the window, prices nothing, refunds nothing and books nothing: a return visit
  * is the handyman's and Ben's. A customer a person is on, with a card open, a complaint passed or a
@@ -27,8 +28,8 @@ import {
 import {
   AFTERCARE_TIMING,
   COMPLAINT_HANDYMAN_SILENT_REASON,
+  HANDYMAN_FIRST_MINUTES,
   agentActor,
-  exceptionKey,
   greetingFirstName,
   partyActor,
   systemActor,
@@ -50,10 +51,12 @@ import {
   raiseComplaint,
   recordAgentDecision,
 } from '@handy-os/desk';
+import { addWorkingMinutes, CONTACT_HOURS } from '@handy-os/scheduling';
+import { StaleDeskInputError } from './desk-currentness';
 import { readReviewUrl } from '@handy-os/orchestration';
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
-const { assignments, events, exceptions, jobs, landlords, parties, turns } = schema;
+const { caseFiles, events, exceptions, jobs, landlords, parties, turns } = schema;
 
 /** The one Handy agent, acting in its aftercare skill. */
 export const AFTERCARE_AGENT_ACTOR = agentActor('lead');
@@ -61,6 +64,8 @@ export const AFTERCARE_AGENT_ACTOR = agentActor('lead');
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 const PAGE = 200;
+/** A complaint no handyman has answered after this long is no longer the skill's to chase: Ben's own queue holds it, as a card raised at two working hours. */
+const COMPLAINT_LAPSES_AFTER_DAYS = 14;
 
 /** How often the worker runs the aftercare skill. */
 export const AFTERCARE_INTERVAL_MS = 5 * 60_000;
@@ -71,9 +76,9 @@ type Tool = 'check_in_after_job' | 'ask_for_review' | 'chase_complaint';
 export const checkInWords = (firstName: string | null) =>
   `Hi ${firstName ?? 'there'}, it's Handy Services. We're checking that everything went well with your job. If anything isn't right, reply here and we'll look into it.`;
 
-/** The words of the one ask for a review. */
+/** The words of the one ask for a review. They claim no outcome: nothing in her answer was read for one. */
 export const reviewWords = (firstName: string | null, url: string) =>
-  `Thanks ${firstName ?? 'there'}, we're glad it went well. If you have a minute, a short review helps other people find us: ${url}`;
+  `Thanks for letting us know, ${firstName ?? 'there'}. If you have a minute, a short review helps other people find us: ${url}`;
 
 /** The level a tool stands at for this case, read under the ladder's own lock; null when it stands at never. */
 async function levelFor(
@@ -148,6 +153,7 @@ async function personIsOn(
 
 interface Due {
   jobId: string;
+  conversationId: string | null;
   caseFileId: string;
   partyId: string;
   firstName: string | null;
@@ -191,6 +197,7 @@ async function dueFor(scope: BusinessScope, jobId: string, tool: Tool, now: Date
   if (!standing) return null;
   return {
     jobId,
+    conversationId: conversation?.conversationId ?? null,
     caseFileId: file.file.id,
     partyId: customer.partyId,
     firstName: customer.firstName,
@@ -210,21 +217,33 @@ async function sendAndRecord(
   rationale: string,
   now: Date,
 ): Promise<boolean> {
-  const sent = await sendMessage(
-    db,
-    context,
-    {
-      sender: tool === 'check_in_after_job' ? 'system.aftercare_check_in' : 'system.aftercare_review',
-      preparedThrough: due.preparedThrough,
-      approver: systemActor(tool === 'check_in_after_job' ? 'aftercare_check_in' : 'aftercare_review'),
-      toPartyId: due.partyId,
-      channel: 'whatsapp',
-      body,
-      jobId: due.jobId,
-      idempotencyKey: `aftercare:${tool}:${due.jobId}`,
-    },
-    { ...deps.gate, now: () => now },
-  );
+  // The tool's level and the person-on-the-job checks are read again inside the gate's own dispatch
+  // transaction, so a stop or a card raised since this pass chose her still holds the message back.
+  const assertCurrent = async (scope: BusinessScope) => {
+    if (!(await levelFor(scope, tool, due.caseFileId))) throw new StaleDeskInputError();
+    if (await personIsOn(scope, due.jobId, due.conversationId)) throw new StaleDeskInputError();
+  };
+  let sent;
+  try {
+    sent = await sendMessage(
+      db,
+      context,
+      {
+        sender: tool === 'check_in_after_job' ? 'system.aftercare_check_in' : 'system.aftercare_review',
+        preparedThrough: due.preparedThrough,
+        approver: systemActor(tool === 'check_in_after_job' ? 'aftercare_check_in' : 'aftercare_review'),
+        toPartyId: due.partyId,
+        channel: 'whatsapp',
+        body,
+        jobId: due.jobId,
+        idempotencyKey: `aftercare:${tool}:${due.jobId}`,
+      },
+      { ...deps.gate, now: () => now, assertCurrent },
+    );
+  } catch (error) {
+    if (error instanceof StaleDeskInputError) return false;
+    throw error;
+  }
   if (sent.outcome !== 'sent') return false;
   await withBusiness(db, context, (scope) =>
     recordAgentDecision(scope, {
@@ -269,15 +288,17 @@ async function checkIn(
   );
 }
 
-/** The customer's newest inbound turn, and whether any turn followed it. */
-async function lastWord(scope: BusinessScope, conversationId: string) {
-  const [last] = await scope.tx
-    .select({ direction: turns.direction, at: turns.occurredAt })
-    .from(turns)
-    .where(and(eq(turns.businessId, scope.businessId), eq(turns.conversationId, conversationId)))
-    .orderBy(desc(turns.occurredAt), desc(turns.createdAt))
-    .limit(1);
-  const [reply] = await scope.tx
+/**
+ * Whether her answer to this very check was met by a delivered reply of the desk's with nothing
+ * said since: her first message after the check, then the first delivered desk turn after it, and no
+ * newer turn on the conversation. Returns when she wrote, or null.
+ */
+async function answeredTheCheck(
+  scope: BusinessScope,
+  conversationId: string,
+  checkedAt: Date,
+): Promise<Date | null> {
+  const [answer] = await scope.tx
     .select({ at: turns.occurredAt })
     .from(turns)
     .where(
@@ -285,11 +306,76 @@ async function lastWord(scope: BusinessScope, conversationId: string) {
         eq(turns.businessId, scope.businessId),
         eq(turns.conversationId, conversationId),
         eq(turns.direction, 'inbound'),
+        gt(turns.occurredAt, checkedAt),
       ),
     )
-    .orderBy(desc(turns.occurredAt), desc(turns.createdAt))
+    .orderBy(asc(turns.occurredAt), asc(turns.createdAt))
     .limit(1);
-  return { last, reply };
+  if (!answer) return null;
+  const [response] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, conversationId),
+        eq(turns.direction, 'outbound'),
+        inArray(turns.status, ['sent', 'delivered']),
+        gte(turns.occurredAt, answer.at),
+      ),
+    )
+    .orderBy(asc(turns.occurredAt))
+    .limit(1);
+  if (!response) return null;
+  const [newer] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, conversationId),
+        eq(turns.direction, 'inbound'),
+        gt(turns.occurredAt, answer.at),
+      ),
+    )
+    .limit(1);
+  return newer ? null : answer.at;
+}
+
+/** Whether a newer check of the skill's went to this customer for another job, or she has opened work since. */
+async function otherWorkSince(
+  scope: BusinessScope,
+  partyId: string,
+  jobId: string,
+  checkedAt: Date,
+): Promise<boolean> {
+  const [newerCheck] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .innerJoin(jobs, and(eq(jobs.businessId, events.businessId), eq(jobs.id, events.jobId)))
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'agent.decided'),
+        sql`${events.payload}->>'tool' = 'check_in_after_job'`,
+        eq(jobs.customerPartyId, partyId),
+        gt(events.occurredAt, checkedAt),
+      ),
+    )
+    .limit(1);
+  if (newerCheck) return true;
+  const [opened] = await scope.tx
+    .select({ id: caseFiles.id })
+    .from(caseFiles)
+    .where(
+      and(
+        eq(caseFiles.businessId, scope.businessId),
+        eq(caseFiles.partyId, partyId),
+        gt(caseFiles.openedAt, checkedAt),
+      ),
+    )
+    .limit(1);
+  return !!opened;
 }
 
 async function askForReview(
@@ -307,10 +393,11 @@ async function askForReview(
     if (!customer) return null;
     const conversation = await conversationOf(scope, customer.partyId);
     if (!conversation) return null;
-    // She answered the check, the desk has answered her, and her answer still holds the window open.
-    const { last, reply } = await lastWord(scope, conversation.conversationId);
-    if (!reply || reply.at <= row.checkedAt || last?.direction !== 'outbound') return null;
-    const age = now.getTime() - reply.at.getTime();
+    if (await otherWorkSince(scope, customer.partyId, row.jobId, row.checkedAt)) return null;
+    // She answered this check, the desk's reply reached her, and her answer still holds the window open.
+    const answeredAt = await answeredTheCheck(scope, conversation.conversationId, row.checkedAt);
+    if (!answeredAt) return null;
+    const age = now.getTime() - answeredAt.getTime();
     if (age < AFTERCARE_TIMING.reviewAfterReplyMinutes * 60_000) return null;
     if (age > AFTERCARE_TIMING.reviewWithinReplyHours * HOUR_MS) return null;
     const due = await dueFor(scope, row.jobId, 'ask_for_review', now);
@@ -324,77 +411,62 @@ async function askForReview(
     prepared.due,
     'ask_for_review',
     reviewWords(prepared.due.firstName, prepared.url),
-    'the customer answered the check after the job and nothing is open on it, so she is asked once for a review',
+    'the customer answered the check after the job, the desk replied and nothing is open, so she is asked once for a review',
     now,
   );
 }
 
-/** Chase the handyman a complaint went to, or hand it to the complaints seat. Whether it did either. */
+/**
+ * Chase the handyman a complaint was passed to, or hand it to the complaints seat. Whether it did
+ * either. It works from the recorded handoff (`turn.complaint_passed`, naming the handyman it went to),
+ * so Ben dismissing the informational note on the complaint changes nothing: only the handyman's own
+ * delivered reply to the customer on that job answers it.
+ */
 async function chaseComplaint(
   scope: BusinessScope,
-  card: { key: string; jobId: string; conversationId: string | null; raisedAt: Date },
+  passed: { turnId: string; jobId: string; contractorPartyId: string; at: Date },
   now: Date,
 ): Promise<boolean> {
-  const age = now.getTime() - card.raisedAt.getTime();
-  const [lead] = await scope.tx
-    .select({ party: assignments.contractorPartyId })
-    .from(assignments)
-    .where(
-      and(
-        eq(assignments.businessId, scope.businessId),
-        eq(assignments.jobId, card.jobId),
-        eq(assignments.role, 'lead'),
-        isNull(assignments.releasedAt),
-      ),
-    )
-    .limit(1);
-  if (!lead) return false;
-  const passed = await scope.tx
-    .select({ turnId: events.subjectId })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.jobId, card.jobId),
-        eq(events.type, 'turn.complaint_passed'),
-      ),
-    );
-  const turnId = passed.find((p) => exceptionKey.complaintWithHandyman(p.turnId) === card.key)?.turnId;
-  if (!turnId) return false;
-  // He has answered the customer since it was passed: it is with him, and nothing is chased.
+  const age = now.getTime() - passed.at.getTime();
   const [reply] = await scope.tx
-    .select({ at: turns.occurredAt })
+    .select({ id: turns.id })
     .from(turns)
     .where(
       and(
         eq(turns.businessId, scope.businessId),
-        eq(turns.jobId, card.jobId),
+        eq(turns.jobId, passed.jobId),
         eq(turns.direction, 'outbound'),
-        eq(turns.approver, partyActor(lead.party)),
+        eq(turns.approver, partyActor(passed.contractorPartyId)),
+        inArray(turns.status, ['sent', 'delivered']),
+        gte(turns.occurredAt, passed.at),
       ),
     )
-    .orderBy(desc(turns.occurredAt))
     .limit(1);
-  if (reply && reply.at >= card.raisedAt) return false;
-  const file = await caseFileOfJob(scope, card.jobId);
+  if (reply) return false;
+  const file = await caseFileOfJob(scope, passed.jobId);
   if (!file) return false;
   const standing = await levelFor(scope, 'chase_complaint', file.file.id);
   if (!standing) return false;
-  const toSeat = age >= AFTERCARE_TIMING.complaintToSeatAfterHours * HOUR_MS;
-  const nudge = age >= AFTERCARE_TIMING.complaintChaseAfterHours * HOUR_MS;
+  const toSeat = now >= addWorkingMinutes(passed.at, HANDYMAN_FIRST_MINUTES, CONTACT_HOURS);
+  const nudge =
+    now >= addWorkingMinutes(passed.at, AFTERCARE_TIMING.complaintReminderWorkingMinutes, CONTACT_HOURS);
   if (!toSeat && !nudge) return false;
   const action = toSeat ? 'hand_complaint_to_seat' : 'chase_handyman';
-  const key = `aftercare:chase_complaint:${action}:${turnId}`;
+  const key = `aftercare:chase_complaint:${action}:${passed.turnId}`;
   const [done] = await scope.tx
     .select({ id: events.id })
     .from(events)
     .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, `agent.decided:${key}`)));
   if (done) return false;
   if (toSeat) {
+    const [turn] = await scope.tx
+      .select({ conversationId: turns.conversationId })
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, passed.turnId)));
     await raiseComplaint(scope, {
-      jobId: card.jobId,
-      conversationId: card.conversationId,
-      subjectId: turnId,
+      jobId: passed.jobId,
+      conversationId: turn?.conversationId ?? null,
+      subjectId: passed.turnId,
       reason: COMPLAINT_HANDYMAN_SILENT_REASON,
       by: AFTERCARE_AGENT_ACTOR,
       at: now,
@@ -404,8 +476,16 @@ async function chaseComplaint(
       scope,
       {
         type: 'handyman.notify',
-        payload: { jobId: card.jobId, contractorPartyId: lead.party, kind: 'complaint', subjectId: turnId },
-        dedupeKey: `handyman.complaint_chase:${turnId}`,
+        // `round` gives the chase a delivery key of its own, so it is a second message and not the
+        // first notice answered from the record.
+        payload: {
+          jobId: passed.jobId,
+          contractorPartyId: passed.contractorPartyId,
+          kind: 'complaint',
+          subjectId: passed.turnId,
+          round: 1,
+        },
+        dedupeKey: `handyman.complaint_chase:${passed.turnId}`,
       },
       now,
     );
@@ -420,11 +500,11 @@ async function chaseComplaint(
       ...(standing.category ? { category: standing.category } : {}),
     },
     rationale: toSeat
-      ? 'the handyman has said nothing to the customer for two days, so the complaint goes to the complaints seat'
-      : 'the handyman has said nothing to the customer for a day, so he is told again',
+      ? 'the handyman has said nothing to the customer for two working hours, so the complaint goes to the complaints seat'
+      : 'the handyman has said nothing to the customer for an hour of working time, so he is reminded once',
     autonomy: standing.level,
     caseFileId: file.file.id,
-    jobId: card.jobId,
+    jobId: passed.jobId,
     at: now,
     idempotencyKey: key,
   });
@@ -487,10 +567,10 @@ export async function runAftercare(
     }
     return count;
   };
-  const past = <T extends typeof events.occurredAt | typeof exceptions.raisedAt>(
+  const past = <T extends typeof events.occurredAt>(
     column: T,
     cursor: { at: Date; id: string } | null,
-    id: typeof events.id | typeof exceptions.id,
+    id: typeof events.id,
   ) => (cursor ? or(gt(column, cursor.at), and(eq(column, cursor.at), gt(id, cursor.id)))! : undefined);
 
   const checkedIn = await walk(
@@ -544,34 +624,40 @@ export async function runAftercare(
     (scope, cursor) =>
       scope.tx
         .select({
-          id: exceptions.id,
-          at: exceptions.raisedAt,
-          key: exceptions.publicKey,
-          jobId: exceptions.jobId,
-          conversationId: exceptions.conversationId,
+          id: events.id,
+          at: events.occurredAt,
+          turnId: events.subjectId,
+          jobId: events.jobId,
+          contractorPartyId: sql<string>`${events.payload}->>'contractorPartyId'`,
         })
-        .from(exceptions)
+        .from(events)
         .where(
           and(
-            eq(exceptions.businessId, scope.businessId),
-            eq(exceptions.kind, 'held'),
-            eq(exceptions.reason, 'complaint_with_handyman'),
-            isNull(exceptions.resolvedAt),
+            eq(events.businessId, scope.businessId),
+            eq(events.type, 'turn.complaint_passed'),
             lte(
-              exceptions.raisedAt,
-              new Date(now.getTime() - AFTERCARE_TIMING.complaintChaseAfterHours * HOUR_MS),
+              events.occurredAt,
+              new Date(now.getTime() - AFTERCARE_TIMING.complaintReminderWorkingMinutes * 60_000),
             ),
-            past(exceptions.raisedAt, cursor, exceptions.id),
+            gt(events.occurredAt, new Date(now.getTime() - COMPLAINT_LAPSES_AFTER_DAYS * DAY_MS)),
+            sql`not exists (select 1 from events d where d.business_id = ${events.businessId}
+              and d.idempotency_key = 'agent.decided:aftercare:chase_complaint:hand_complaint_to_seat:' || ${events.subjectId})`,
+            past(events.occurredAt, cursor, events.id),
           ),
         )
-        .orderBy(asc(exceptions.raisedAt), asc(exceptions.id))
+        .orderBy(asc(events.occurredAt), asc(events.id))
         .limit(pageSize),
-    (card) =>
-      card.jobId
+    (passed) =>
+      passed.jobId
         ? withBusiness(db, context, (scope) =>
             chaseComplaint(
               scope,
-              { key: card.key, jobId: card.jobId!, conversationId: card.conversationId, raisedAt: card.at },
+              {
+                turnId: passed.turnId,
+                jobId: passed.jobId!,
+                contractorPartyId: passed.contractorPartyId,
+                at: passed.at,
+              },
               now,
             ),
           )
