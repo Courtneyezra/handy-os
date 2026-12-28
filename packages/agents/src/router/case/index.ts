@@ -244,6 +244,10 @@ function askingFrom(sentence: string): number {
   return found.length ? Math.min(...found) : -1;
 }
 
+/** A condition on cover ("if it is still under warranty"), which leaves the request itself unconditional. */
+const RE_CONDITION_ON_COVER =
+  /\b(?:if|in case|should|whenever|unless)\b[^,;.?]*\b(?:warranty|guarantee[ds]?|cover(?:s|ed|age)?)\b[^,;.?]*/gi;
+
 /** A condition on a request that is not yet met ("…if the seal ever starts peeling"), which makes it a question about cover; "if possible" is only polite. */
 const RE_CONDITIONS_THE_REQUEST =
   /\b(?:if(?!\s+(?:possible|you\s+can|you\s+could))|in case|should|ever|whenever|unless)\b/i;
@@ -262,7 +266,11 @@ function isClaimOnFinishedWork(text: string): boolean {
     // that opening is the condition and the request is only asked about.
     const opening = questionOpening(whole);
     const request = opening >= 0 ? RE_ASKS_US_TO_CLAIM.exec(whole.slice(opening)) : null;
-    if (request && !RE_CONDITIONS_THE_REQUEST.test(whole.slice(opening + request[0].length))) return true;
+    if (request) {
+      // A condition about cover ("if it's still under warranty") asks what we will do, not whether a fault will happen.
+      const after = whole.slice(opening + request[0].length).replace(RE_CONDITION_ON_COVER, '');
+      if (!RE_CONDITIONS_THE_REQUEST.test(after)) return true;
+    }
     // Where the sentence turns to asking, everything from there on is the question, lists and all
     // ("does it cover leaks, peeling and cracks?"); only what is said before it can report a fault.
     const asking = askingFrom(whole);
