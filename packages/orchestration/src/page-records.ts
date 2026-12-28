@@ -21,7 +21,7 @@ import {
   type PublicPageRecordsView,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { loadWebsiteTestsConfig } from '@handy-os/quoting';
+import { loadServiceTestStartedAt, loadWebsiteTestsConfig } from '@handy-os/quoting';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 
 const { pageRecords, growthDrafts } = schema;
@@ -152,8 +152,18 @@ export async function readPublicPageRecords(scope: BusinessScope): Promise<Publi
   const of = (state: 'published' | 'held') =>
     rows
       .filter((row) => row.state === state)
-      .map((row) => ({ path: row.path, fields: asFields(row.fields) }));
-  return { published: of('published'), revisions: of('held') };
+      .map((row) => ({
+        id: row.id,
+        path: row.path,
+        fields: asFields(row.fields),
+        approvedAt: row.createdAt.toISOString(),
+      }));
+  const started = await loadServiceTestStartedAt(scope);
+  return {
+    published: of('published').map(({ approvedAt: _approvedAt, ...record }) => record),
+    revisions: of('held'),
+    serviceTestStartedAt: started ? started.toISOString() : null,
+  };
 }
 
 /** The founder's list of live pages and revisions, each with a way to take it down. */

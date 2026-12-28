@@ -177,19 +177,31 @@ export function startWeb({
   }
 
   // The page records (HAO-1300): the published pages and the revisions a page test may show, as the API's
-  // public read says. A read that fails keeps the last one that came back, so a published page stays up
+  // private read says. A read that fails keeps the last one that came back, so a published page stays up
   // while the API is down; with none ever read, every code page is still served.
   let recordsRead = { at: -Infinity, view: null };
+  // Records the founder took down through this service. A record's id is its own for good, so a read that
+  // started before the verdict can never put one back, and the rest of the last good copy stays.
+  const withdrawn = new Set();
+  // Counts the verdicts seen, so a read that was in flight across one is read again at once.
+  let verdicts = 0;
+  const without = (view) =>
+    view && {
+      ...view,
+      published: view.published.filter((r) => !withdrawn.has(r.id)),
+      revisions: view.revisions.filter((r) => !withdrawn.has(r.id)),
+    };
   const RECORDS_RETRY_MS = 5_000;
   async function currentRecords(path, module) {
     if (Date.now() - recordsRead.at >= recordsTtlMs) {
       // Marked as read before the answer arrives, so a busy page does not start one read per request.
       recordsRead = { at: Date.now(), view: recordsRead.view };
+      const before = verdicts;
       const fresh = await readJson(path);
       // A whole answer that the renderer's own schema accepts replaces the last good one; anything else keeps it.
-      const usable = fresh ? module.readRecordsView(fresh) : null;
+      const usable = fresh ? without(module.readRecordsView(fresh)) : null;
       recordsRead = usable
-        ? { at: Date.now(), view: usable }
+        ? { at: before === verdicts ? Date.now() : -Infinity, view: usable }
         : {
             at: Date.now() - recordsTtlMs + Math.min(RECORDS_RETRY_MS, recordsTtlMs),
             view: recordsRead.view,
@@ -199,14 +211,21 @@ export function startWeb({
   }
 
   // A founder's verdict that changes what is live, seen on its way through this service: the next request
-  // reads the records again. Unpublish also forgets the last good copy, so a page that was taken down is not
-  // brought back by an API that then does not answer.
-  const RECORD_CHANGES = /^\/v1\/growth\/(pages\/[^/]+\/unpublish|drafts\/[^/]+\/(approve|change))$/;
+  // reads the records again. Unpublish also removes that record from the last good copy, so an API that then
+  // does not answer cannot bring the page back, while every other record stays.
+  // A change of the page tests is one of them too: whether a held revision is version B depends on when the test started.
+  const RECORD_CHANGES =
+    /^\/v1\/(?:growth\/(?:pages\/([^/]+)\/unpublish|drafts\/[^/]+\/(?:approve|change))|founder\/settings\/website_page_tests)$/;
   function noticeRecordChange(req, res, pathname) {
-    if (req.method !== 'POST' || !RECORD_CHANGES.test(pathname)) return;
+    if (req.method !== 'POST') return;
+    const verdict = RECORD_CHANGES.exec(pathname);
+    if (!verdict) return;
     res.on('finish', () => {
       if (res.statusCode !== 200) return;
-      recordsRead = { at: -Infinity, view: pathname.endsWith('/unpublish') ? null : recordsRead.view };
+      verdicts += 1;
+      if (verdict[1]) withdrawn.add(decodeURIComponent(verdict[1]));
+      recordsRead = { at: -Infinity, view: without(recordsRead.view) };
+      if (pathname.startsWith('/v1/founder/')) testsRead = { at: -Infinity, tests: testsRead.tests };
       crawlerOut = new WeakMap();
     });
   }
@@ -345,16 +364,26 @@ export function startWeb({
         ? await readJson(`${records.read}/preview/${encodeURIComponent(token)}`)
         : null;
       const entry = shown ? await draw(module, shown.fields, { preview: true }) : null;
-      if (!entry) return false;
-      sendDrawn(req, res, entry, {
-        vary: 'accept-encoding',
-        extra: {
-          'cache-control': 'private, no-store',
-          'x-robots-tag': 'noindex, nofollow',
-          // The signed address is a bearer token: no page it links to is told where the visitor came from.
-          'referrer-policy': 'no-referrer',
-        },
-      });
+      // The signed address is a bearer token: whatever answers it is never kept, indexed, counted or sent on
+      // as a referrer, an expired or unreadable link included, so a failure is a bare page, not the site's.
+      const private_ = {
+        'cache-control': 'private, no-store',
+        'x-robots-tag': 'noindex, nofollow',
+        'referrer-policy': 'no-referrer',
+      };
+      if (!entry) {
+        const gone = Buffer.from(
+          '<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>Preview not available</title><p>This preview link has expired or is not available.</p>',
+        );
+        res.writeHead(404, {
+          'content-type': 'text/html',
+          'content-length': gone.length,
+          ...private_,
+        });
+        res.end(req.method === 'HEAD' ? undefined : gone);
+        return true;
+      }
+      sendDrawn(req, res, entry, { vary: 'accept-encoding', extra: private_ });
       return true;
     }
 
@@ -390,7 +419,12 @@ export function startWeb({
     // A trade in a city is a service page of the page tests; a suburb has none.
     const tested = record.fields.pageKind === 'trade_city';
     const placed = tested ? await versionFor(req, 'service', pageTests) : null;
-    const revision = view.revisions.find((r) => r.path === bare);
+    // A revision is version B only if it was approved after the who-books start of the test now running,
+    // in the same snapshot of the records; one approved after the test was stopped waits for the next start.
+    const started = view.serviceTestStartedAt ? Date.parse(view.serviceTestStartedAt) : null;
+    const revision = view.revisions.find(
+      (r) => r.path === bare && started !== null && Date.parse(r.approvedAt) <= started,
+    );
     let entry;
     if (placed?.version === 'price-first') {
       // Version B is the revision approved beside this page, or the same page with the price-first opening.
@@ -478,7 +512,7 @@ export function startWeb({
     let entry;
     // The built versions are for the service to send in a page's place, never at an address of their own.
     const variants = `${base}/${pageTests.variants}`;
-    const test = pageTests.pages[bare];
+    const test = pageTests.pages[pageKey];
     let placed = null;
     if (test) placed = await versionFor(req, test, pageTests);
     // A page built with an offer is sent in its no-offer version once the offer's advertised close has
@@ -520,7 +554,7 @@ export function startWeb({
           const token = `${test}-${placed.version}`;
           entry =
             placed.version === 'price-first'
-              ? await load(`${variants}/price-first${bare === '/' ? '' : bare}/index.html`)
+              ? await load(`${variants}/price-first${pageKey === '/' ? '' : pageKey}/index.html`)
               : await loadTagged(candidate, token);
           file = candidate;
           break;
@@ -551,7 +585,7 @@ export function startWeb({
       'cache-control': placed
         ? 'private, no-store'
         : status === 200
-          ? REPLACEABLE.test(bare)
+          ? REPLACEABLE.test(pageKey) || CRAWLER_FILES[pageKey]
             ? 'public, max-age=0, must-revalidate'
             : `public, max-age=${carriesOffer && !closed ? Math.max(0, Math.min(300, Math.floor((Date.parse(offerClose.endsAt) - Date.now()) / 1000))) : 300}`
           : 'no-cache',

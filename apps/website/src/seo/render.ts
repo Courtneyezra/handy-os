@@ -54,10 +54,9 @@ function visibleWordCount(html: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
 
-/** Count internal links (href to an app-relative path) in body HTML. */
+/** Count the different internal links (href to an app-relative path) in body HTML: a link repeated is one. */
 function internalLinkCount(html: string): number {
-  const m = html.match(/href="\/[^"]*"/g);
-  return m ? m.length : 0;
+  return new Set(html.match(/href="\/[^"]*"/g) ?? []).size;
 }
 
 // ---- shared UI fragments ------------------------------------------------

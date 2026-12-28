@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   PAGE_PREVIEW_URL_PREFIX,
+  SEO_THIN_CONTENT,
   pageRecordsFeedPath,
   publicWebsiteTestsPath,
   type PublicPageRecordsView,
@@ -41,7 +42,30 @@ const BROWSER = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWeb
 const NO_OFFER_DAY = new Date('2027-02-15T10:00:00Z');
 const TOKEN = `${'a'.repeat(8)}-aaaa-4aaa-8aaa-${'a'.repeat(12)}.4102444800000.${'s'.repeat(43)}`;
 
-type PageRec = PublicPageRecordsView['published'][number];
+type PageRec = Pick<PublicPageRecordsView['published'][number], 'path' | 'fields'>;
+interface TestView {
+  published: PageRec[];
+  revisions: PageRec[];
+}
+/** A record's id: its own for good, here worked out from its address so a test can name it. */
+const idOf = (path: string, revision = false): string => {
+  const hex = Buffer.from(`${revision ? 'b' : 'a'}${path}`)
+    .toString('hex')
+    .padEnd(32, '0')
+    .slice(0, 32);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+let approvedAt = '2027-01-01T00:00:00.000Z';
+const STARTED = '2027-01-02T00:00:00.000Z';
+/** What the API's private feed says for a list: ids, when each revision was approved, and when the test started. */
+const feedOf = (list: TestView): PublicPageRecordsView =>
+  !Array.isArray(list.published)
+    ? (list as never)
+    : {
+        published: list.published.map((r) => ({ id: idOf(r.path), ...r })),
+        revisions: list.revisions.map((r) => ({ id: idOf(r.path, true), approvedAt, ...r })),
+        serviceTestStartedAt: tests.service && tests.service.state !== 'off' ? STARTED : null,
+      };
 const fieldsOf = (suburb: string | null, patch: Record<string, unknown> = {}) => {
   const draft = longPageDraft(suburb, patch);
   if (draft.kind !== 'page') throw new Error('a page draft');
@@ -57,10 +81,14 @@ let web: Server;
 let siteRoot: string;
 let appRoot: string;
 let port: number;
-let view: PublicPageRecordsView = { published: [], revisions: [] };
+let view: TestView = { published: [], revisions: [] };
 let apiDown = false;
 let tests: PublicWebsiteTestsView['tests'] = {};
 let drawn = 0.1;
+/** A read that began before a verdict, answered after it: what the API said then. */
+let staleFeed: PublicPageRecordsView | null = null;
+/** Holds the next feed answer until released, so a read can be in flight across a verdict. */
+let holdFeed: Promise<void> | null = null;
 let previewToken: string | null = null;
 const previewFields = fieldsOf('Beeston');
 const saved: Record<string, string | undefined> = {};
@@ -149,13 +177,28 @@ beforeAll(async () => {
     }
     if (req.method === 'POST' && /^\/v1\/growth\/pages\/[^/]+\/unpublish$/.test(req.url ?? '')) {
       // The founder's Unpublish, as the API answers it: the page is gone from every later read.
-      view = { published: [], revisions: [] };
+      const id = (req.url ?? '').split('/')[4];
+      const gone = view.published.find((r) => idOf(r.path) === id)?.path;
+      view = {
+        published: view.published.filter((r) => r.path !== gone),
+        revisions: view.revisions.filter((r) => r.path !== gone),
+      };
       res.end('{"state":"unpublished"}');
       return;
     }
+    if (req.method === 'POST' && /^\/v1\/growth\/drafts\/[^/]+\/approve$/.test(req.url ?? '')) {
+      res.end('{"state":"approved"}');
+      return;
+    }
     if (req.url === pageRecordsFeedPath(CONFIG.businessId)) {
-      res.statusCode = apiDown ? 500 : 200;
-      res.end(JSON.stringify(view));
+      const answer = staleFeed ?? feedOf(view);
+      staleFeed = null;
+      const held = holdFeed;
+      holdFeed = null;
+      void (held ?? Promise.resolve()).then(() => {
+        res.statusCode = apiDown ? 500 : 200;
+        res.end(JSON.stringify(answer));
+      });
       return;
     }
     if (req.url?.startsWith(`${pageRecordsFeedPath(CONFIG.businessId)}/preview/`)) {
@@ -194,9 +237,23 @@ beforeEach(() => {
   tests = {};
   drawn = 0.1;
   previewToken = null;
+  approvedAt = '2027-01-01T00:00:00.000Z';
+  staleFeed = null;
+  holdFeed = null;
 });
 
 describe('a published record', () => {
+  it('answers an expired or unreadable preview with a bare page: no analytics, no referrer, not kept, not indexed', async () => {
+    for (const path of [`${PAGE_PREVIEW_URL_PREFIX}${TOKEN}`, `${PAGE_PREVIEW_URL_PREFIX}not-a-token`]) {
+      const reply = await get(path, asBrowser());
+      expect(reply.status, path).toBe(404);
+      expect(reply.body, path).not.toMatch(/posthog|<script|attribution/i);
+      expect(reply.headers['cache-control'], path).toBe('private, no-store');
+      expect(reply.headers['x-robots-tag'], path).toBe('noindex, nofollow');
+      expect(reply.headers['referrer-policy'], path).toBe('no-referrer');
+    }
+  });
+
   it('is drawn at its path in the website’s own layout, with quote links, attribution and visit counting', async () => {
     view = { published: [recordOf('/nottingham/plumbing', null)], revisions: [] };
     const reply = await get('/nottingham/plumbing', asBrowser());
@@ -385,6 +442,16 @@ describe('page tests over records: version B', () => {
     expect(bot.body).toContain('<meta name="hs-page-version" content="">');
   });
 
+  it('shows a revision approved after the test was stopped to nobody, until the next start from the who-books screen', async () => {
+    view = { published: [published()], revisions: [revision()] };
+    tests = { service: { state: 'running', share: 50, lockedTo: 'standard' } };
+    // The test started on 2 January; this revision was approved on 3 January, after it was stopped and started again later.
+    approvedAt = '2027-01-03T00:00:00.000Z';
+    const reply = await get('/nottingham/plumbing', asBrowser());
+    expect(h1(reply)).toBe('Plumbing in Nottingham: a fixed price before you book');
+    expect(reply.body).not.toContain('Plumbing, fixed properly');
+  });
+
   it('shows the price-first opening of a record with no revision to a visitor in version B', async () => {
     view = { published: [published()], revisions: [] };
     tests = { service: { state: 'running', share: 50, lockedTo: 'standard' } };
@@ -409,11 +476,57 @@ describe('with the cache settings production runs', () => {
     expect((await at('/nottingham/plumbing')).status).toBe(200);
     expect((await at('/sitemap.xml')).body).toContain('/nottingham/plumbing</loc>');
     // The list on the API changes under a warm copy; nothing but the verdict through this service tells it.
-    expect((await send('POST', '/v1/growth/pages/abc/unpublish', APP_HOST, livePort)).status).toBe(200);
+    expect(
+      (await send('POST', `/v1/growth/pages/${idOf('/nottingham/plumbing')}/unpublish`, APP_HOST, livePort))
+        .status,
+    ).toBe(200);
     apiDown = true;
     expect((await at('/nottingham/plumbing')).status).toBe(404);
     expect((await at('/sitemap.xml')).body).not.toContain('/nottingham/plumbing</loc>');
     expect((await at('/llms.txt')).body).not.toContain('/nottingham/plumbing)');
+  });
+
+  it('keeps every other page when one is unpublished and the API then stops answering', async () => {
+    view = {
+      published: [
+        recordOf('/nottingham/plumbing', null),
+        recordOf('/nottingham/electrical', null, { trade: 'electrical' }),
+      ],
+      revisions: [],
+    };
+    expect((await at('/nottingham/electrical')).status).toBe(200);
+    expect(
+      (await send('POST', `/v1/growth/pages/${idOf('/nottingham/plumbing')}/unpublish`, APP_HOST, livePort))
+        .status,
+    ).toBe(200);
+    apiDown = true;
+    expect((await at('/nottingham/plumbing')).status).toBe(404);
+    expect((await at('/nottingham/electrical')).status).toBe(200);
+  });
+
+  it('is not brought back by a read that began before the unpublish and answers after it', async () => {
+    const list = { published: [recordOf('/nottingham/plumbing', null)], revisions: [] };
+    view = list;
+    expect((await at('/nottingham/plumbing')).status).toBe(200);
+    // An approval makes the next request read again; that read is held while the founder unpublishes.
+    expect((await send('POST', '/v1/growth/drafts/abc/approve', APP_HOST, livePort)).status).toBe(200);
+    let release!: () => void;
+    holdFeed = new Promise<void>((resolve) => (release = resolve));
+    staleFeed = feedOf(list);
+    const inFlight = at('/nottingham/plumbing');
+    const unpublish = `/v1/growth/pages/${idOf('/nottingham/plumbing')}/unpublish`;
+    expect((await send('POST', unpublish, APP_HOST, livePort)).status).toBe(200);
+    release();
+    await inFlight;
+    // The old answer is not the one kept: the page stays down even when the API then does not answer.
+    apiDown = true;
+    expect((await at('/nottingham/plumbing')).status).toBe(404);
+  });
+
+  it('asks the caches to revalidate the crawler files too while no record is published', async () => {
+    view = { published: [], revisions: [] };
+    for (const path of ['/sitemap.xml', '/llms.txt', '/llms-full.txt'])
+      expect((await at(path)).headers['cache-control'], path).toBe('public, max-age=0, must-revalidate');
   });
 
   it('asks the caches in front of it to revalidate a page that a record can replace, not to keep it for a minute', async () => {
@@ -487,6 +600,7 @@ describe('the pages a record links to', () => {
     view = { published: [recordOf(path, suburb, { trade })], revisions: [] };
     const page = await get(path);
     expect(page.status).toBe(200);
+    expect(new Set(links(page)).size).toBeGreaterThanOrEqual(SEO_THIN_CONTENT.minInternalLinks);
     for (const href of new Set(links(page))) {
       if (href === path) continue;
       const target = await get(href);

@@ -393,6 +393,30 @@ describe('previewing a page and taking a live page down', () => {
     };
     expect(sent.draft.fields.faq[1]!.a).toBe('Typed but not saved.');
     expect(calls.some((c) => c.path.endsWith('/change'))).toBe(false);
+    // Typing again makes the link one of words no longer on screen, so it goes.
+    await userEvent.type(answerBox, ' More.');
+    expect(within(panel).queryByRole('link', { name: 'Open the preview' })).toBeNull();
+  });
+
+  it('takes the preview link away when the editor is cancelled', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        ...answer(
+          'growthDraftPreview',
+          { url: 'https://site.example.invalid/_preview/edited', expiresAt: '2026-12-10T10:00:00.000Z' },
+          { id: DRAFT_ID },
+        ),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Change' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview these words' }));
+    expect(await within(panel).findByRole('link', { name: 'Open the preview' })).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(within(panel).queryByRole('link', { name: 'Open the preview' })).toBeNull();
   });
 
   it('says why an approval waits while a page test runs', async () => {
@@ -410,6 +434,7 @@ describe('previewing a page and taking a live page down', () => {
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     await userEvent.click(await within(panel).findByRole('button', { name: 'Approve' }));
     expect(await within(panel).findByRole('alert')).toHaveTextContent(/page test is running/);
+    expect(within(panel).getByRole('alert')).not.toHaveTextContent(/lock/);
   });
 
   it('says so, with a way to try again, when the live pages cannot be loaded', async () => {

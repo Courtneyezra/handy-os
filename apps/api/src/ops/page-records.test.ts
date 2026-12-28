@@ -10,6 +10,7 @@ import {
   partyActor,
   API_ROUTES,
   BUSINESS_HEADER,
+  PAGE_PREVIEW_EDIT_MAX,
   PAGE_PREVIEW_TTL_HOURS,
   pageRecordsFeedPath,
   systemActor,
@@ -161,6 +162,48 @@ describe('a founder’s preview link', () => {
     expect(other.status).toBe(404);
   });
 
+  it('refuses a preview too long for the website to read, and gives a long one that fits', async () => {
+    // Words that do not compress, so the signed link grows with the text; no vowels, so none is a word the content checks refuse.
+    const CONSONANTS = 'bcdfhjklmnpqrstvwxz';
+    let seed = 7;
+    const noise = (length: number) => {
+      let out = '';
+      while (out.length < length) {
+        seed = (seed * 1103515245 + 12345) % 2 ** 31;
+        out += `${[0, 1, 2, 3, 4, 5].map((n) => CONSONANTS[Math.floor(seed / 19 ** n) % 19]).join('')} `;
+      }
+      return out.slice(0, length).trim();
+    };
+    const sized = (sections: number, bodyLength: number, everyField: boolean) => ({
+      kind: 'page' as const,
+      fields: {
+        ...longPageDraft('Beeston').fields,
+        ...(everyField
+          ? {
+              intro: noise(800),
+              benefits: Array.from({ length: 6 }, () => noise(200)),
+              faq: Array.from({ length: 5 }, () => ({ q: noise(140), a: noise(600) })),
+            }
+          : {}),
+        sections: Array.from({ length: sections }, (_, i) => ({
+          heading: `Part ${'abcdef'[i]}`,
+          body: noise(bodyLength),
+        })),
+      },
+    });
+    const longest = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
+      draft: sized(6, 1200, true),
+    });
+    expect(longest.status).toBe(422);
+    expect(((await longest.json()) as { error: string }).error).toBe('preview_too_long');
+    const fits = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
+      draft: sized(3, 900, false),
+    });
+    expect(fits.status).toBe(200);
+    const token = ((await fits.json()) as PagePreviewLink).url.split('/_preview/')[1]!;
+    expect(token.split('.')[3]!.length).toBeLessThanOrEqual(PAGE_PREVIEW_EDIT_MAX);
+  });
+
   it('is refused with a clear answer when the service has no key to sign with', async () => {
     const res = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, false);
     expect(res.status).toBe(503);
@@ -179,7 +222,7 @@ describe('published pages', () => {
     const view = (await res.json()) as PublicPageRecordsView;
     expect(view.published.map((r) => r.path)).toEqual(['/nottingham/plumbing/beeston']);
     const other = (await (await publicRead(seeded.second.businessId)).json()) as PublicPageRecordsView;
-    expect(other).toEqual({ published: [], revisions: [] });
+    expect(other).toEqual({ published: [], revisions: [], serviceTestStartedAt: null });
     expect((await publicRead('00000000-0000-4000-8000-00000000dead')).status).toBe(404);
     expect((await publicRead('not-a-business')).status).toBe(404);
   });
@@ -198,6 +241,7 @@ describe('published pages', () => {
     expect(await (await publicRead(seeded.first.businessId)).json()).toEqual({
       published: [],
       revisions: [],
+      serviceTestStartedAt: null,
     });
     expect((await ask('pageRecordUnpublish', 'owner', { id: pageId })).status).toBe(409);
   });

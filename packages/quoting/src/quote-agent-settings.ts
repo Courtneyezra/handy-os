@@ -63,7 +63,7 @@ import {
   DEFAULT_CUSTOMER_PRICE,
   QuoteCheckoutSettings,
 } from '@handy-os/contracts';
-import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
+import { readSettingHistory, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { DEFAULT_PRICING_SETTINGS, loadPricingSettings } from './settings';
 import {
   DEFAULT_PAY_TIERS,
@@ -770,6 +770,21 @@ export const loadMeasuringAgentConfig = async (scope: BusinessScope): Promise<Me
 /** The website page tests: which are running or locked, and the share shown the price-first version. */
 export const loadWebsiteTestsConfig = async (scope: BusinessScope): Promise<WebsiteTestsConfig> =>
   (await read(scope, 'quoting.website_tests')) ?? DEFAULT_WEBSITE_TESTS;
+
+/**
+ * When the service page test now in force was started: the oldest version of the setting in the unbroken
+ * run of versions that have it running or locked, or null while it is off. A later edit of a running test
+ * does not restart it.
+ */
+export const loadServiceTestStartedAt = async (scope: BusinessScope): Promise<Date | null> => {
+  let started: Date | null = null;
+  for (const version of await readSettingHistory(scope, 'quoting.website_tests')) {
+    const parsed = QUOTING_SETTINGS['quoting.website_tests'].safeParse(version.value);
+    if (!parsed.success || parsed.data.tests.service.state === 'off') break;
+    started = version.changedAt;
+  }
+  return started;
+};
 
 /** The customer price record: off, the centre of each cell's factor, its reach and the agent's last report. */
 export const loadCustomerPriceConfig = async (scope: BusinessScope): Promise<CustomerPriceConfig> =>

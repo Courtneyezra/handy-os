@@ -18,6 +18,8 @@ it('redacts bearer paths on exported HTTP spans while preserving ordinary paths'
     '/prefix/q/' + token + '/preview.png',
     '/public/v1/invoices/' + token + '.pdf',
     '/prefix/public/v1/invoices/' + token + '.pdf?download=1',
+    '/internal/v1/website-pages/00000000-0000-4000-8000-0000000000aa/preview/' + token,
+    '/internal/v1/website-pages/00000000-0000-4000-8000-0000000000aa',
     '/health?ready=1',
     '/public/v1/quotes-extra/ordinary',
     '/ordinary/invoices/document.pdf',

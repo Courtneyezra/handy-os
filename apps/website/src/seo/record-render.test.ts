@@ -4,7 +4,7 @@
  * not; a page too thin to rank, or in a city the website does not list, is not drawn; and the crawler
  * files list a record once.
  */
-import { PAGE_CITY_SLUGS, type PageDraftFields } from '@handy-os/contracts';
+import { PAGE_CITY_SLUGS, pageRecordPath, SEO_THIN_CONTENT, type PageDraftFields } from '@handy-os/contracts';
 import { longPageDraft } from '@handy-os/contracts/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { useSiteConfig } from '../config';
@@ -13,6 +13,7 @@ import {
   configureSite,
   indexablePaths,
   llmsWithRecords,
+  readRecordsView,
   renderPageRecord,
   sitemapWithRecords,
 } from './record-render';
@@ -84,6 +85,44 @@ describe('a founder’s preview', () => {
   });
 });
 
+describe('the links on a record', () => {
+  it.each([
+    ['a trade in a city', null],
+    ['a trade in a suburb', 'Beeston'],
+  ])(
+    'lead to at least as many different pages as the thin-content guard asks for, for %s',
+    (_kind, suburb) => {
+      const page = renderPageRecord(fields(suburb))!;
+      const own = pageRecordPath(fields(suburb));
+      const links = new Set(
+        [...page.html.matchAll(/href="(\/[^"#?]*)"/g)]
+          .map((m) => m[1]!)
+          .filter((href) => href !== '/' && href !== own),
+      );
+      expect(links.size).toBeGreaterThanOrEqual(SEO_THIN_CONTENT.minInternalLinks);
+    },
+  );
+});
+
+describe('the records the service accepts from the API', () => {
+  const id = '00000000-0000-4000-8000-0000000000b1';
+  const record = (suburb: string | null, patch: Record<string, unknown> = {}) => ({
+    id,
+    path: pageRecordPath(fields(suburb, patch)),
+    fields: fields(suburb, patch),
+  });
+  const view = (published: unknown[]) => ({ published, revisions: [], serviceTestStartedAt: null });
+
+  it('takes a list whose every path is the one its fields make, once each', () => {
+    expect(readRecordsView(view([record(null), record('Beeston')]))).not.toBeNull();
+  });
+
+  it('refuses a list with two records at one path, or one at a path its fields do not make', () => {
+    expect(readRecordsView(view([record(null), record(null)]))).toBeNull();
+    expect(readRecordsView(view([{ ...record(null), path: '/nottingham/handyman' }]))).toBeNull();
+  });
+});
+
 describe('a record that cannot be drawn', () => {
   it('lists the cities the contract lists, so approval and the renderer agree on where a page can go', () => {
     expect([...PAGE_CITY_SLUGS].sort()).toEqual(SEO_CITIES.map((c) => c.slug).sort());
@@ -115,6 +154,16 @@ describe('a record that cannot be drawn', () => {
     } finally {
       configureSite(ENV);
     }
+  });
+
+  it('counts no visit on staging, where PostHog is never loaded whatever key it was given', () => {
+    configureSite({ ...ENV, WEBSITE_INDEXABLE: 'false' });
+    try {
+      expect(renderPageRecord(fields('Beeston'))!.html).not.toContain('posthog');
+    } finally {
+      configureSite(ENV);
+    }
+    expect(renderPageRecord(fields('Beeston'))!.html).toContain('posthog.init("phc_invented"');
   });
 
   it('is not drawn when its own words are thin, or its city is not one the website lists', () => {

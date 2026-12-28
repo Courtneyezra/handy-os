@@ -31,7 +31,12 @@ export function configureSite(env: Record<string, string | undefined>): void {
 /** The service's check of the API's answer: the whole view, or null when any part of it is not a record. */
 export function readRecordsView(value: unknown): PublicPageRecordsView | null {
   const parsed = PublicPageRecordsView.safeParse(value);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  // A record at a path its fields do not make, or two at one path, is a bad answer, not a page to draw.
+  const sound = (records: { path: string; fields: PageDraftFields }[]) =>
+    new Set(records.map((r) => r.path)).size === records.length &&
+    records.every((r) => r.path === pageRecordPath(r.fields));
+  return sound(parsed.data.published) && sound(parsed.data.revisions) ? parsed.data : null;
 }
 
 export interface RecordPage {

@@ -9,6 +9,7 @@
  */
 import {
   MAX_WAITING_GROWTH_DRAFTS,
+  PAGE_PREVIEW_EDIT_MAX,
   PAGE_PREVIEW_URL_PREFIX,
   partyActor,
   type GrowthDraftInput,
@@ -152,6 +153,8 @@ export function mountGrowth(ctx: OpsContext): void {
       now,
       edit ? fields : undefined,
     );
+    if ((token.split('.')[3]?.length ?? 0) > PAGE_PREVIEW_EDIT_MAX)
+      throw new OpsRefusal(422, 'preview_too_long');
     const path = `${PAGE_PREVIEW_URL_PREFIX}${token}`;
     return {
       url: preview.websiteOrigin ? `${preview.websiteOrigin}${path}` : path,

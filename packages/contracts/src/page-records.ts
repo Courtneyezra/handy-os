@@ -36,11 +36,18 @@ export const pagePreviewFeedPath = (businessId: string, token: string): string =
   `${pageRecordsFeedPath(businessId)}/preview/${encodeURIComponent(token)}`;
 /** The prefix of a preview link on the website's own address. */
 export const PAGE_PREVIEW_URL_PREFIX = '/_preview/';
+/**
+ * The most characters a preview link's edit part may have: the web service reads no more, so the API
+ * refuses a longer one instead of issuing a link that opens a 404. `deploy/railway/web.mjs` holds the same number.
+ */
+export const PAGE_PREVIEW_EDIT_MAX = 8000;
 /** How long a preview link works. */
 export const PAGE_PREVIEW_TTL_HOURS = 48;
 
 /** One page as the web service draws it. Carries no personal data and nothing the founder wrote to the agent. */
 export const PublicPageRecord = z.strictObject({
+  /** The record's own id, so a verdict seen by the service can never be undone by an older read. */
+  id: z.uuid(),
   path: z.string().regex(PAGE_RECORD_PATH),
   fields: PageDraftFields,
 });
@@ -50,7 +57,12 @@ export const PublicPageRecordsView = z.strictObject({
   /** The page at each path. */
   published: z.array(PublicPageRecord),
   /** A revision of a published page, shown only as version B of a running page test. */
-  revisions: z.array(PublicPageRecord),
+  revisions: z.array(PublicPageRecord.extend({ approvedAt: z.iso.datetime() })),
+  /**
+   * When the page test now running or locked was started from the who-books screen; null while it is off.
+   * A revision approved before that was not part of the start, so it is not shown.
+   */
+  serviceTestStartedAt: z.iso.datetime().nullable(),
 });
 export type PublicPageRecordsView = z.infer<typeof PublicPageRecordsView>;
 
@@ -90,6 +102,7 @@ export const PAGE_RECORD_REFUSALS = [
   'not_live',
   'preview_unavailable',
   'page_test_running',
+  'preview_too_long',
 ] as const;
 export type PageRecordRefusal = (typeof PAGE_RECORD_REFUSALS)[number];
 

@@ -210,6 +210,35 @@ describe('approving a page draft', () => {
     },
   );
 
+  it('tells the website when the page test now in force was started, and null once it is stopped', async () => {
+    const business = seeded.first;
+    await clearLive(business);
+    const founder = partyActor(business.parties.owner);
+    const set = (service: typeof OFF_TEST | { state: string; share: number; lockedTo: string }, at: string) =>
+      withBusiness(t.db, business, (scope) =>
+        writeSetting(scope, {
+          key: 'quoting.website_tests',
+          value: { tests: { home: OFF_TEST, city: OFF_TEST, service } },
+          by: founder,
+          at: new Date(at),
+        }),
+      );
+    const started = async () => (await records(business)).serviceTestStartedAt;
+    expect(await started()).toBeNull();
+    await set({ state: 'running', share: 50, lockedTo: 'standard' }, '2027-03-01T09:00:00Z');
+    expect(await started()).toBe('2027-03-01T09:00:00.000Z');
+    // A change of share, then a lock, are the same test going on.
+    await set({ state: 'running', share: 30, lockedTo: 'standard' }, '2027-03-02T09:00:00Z');
+    await set({ state: 'locked', share: 30, lockedTo: 'price-first' }, '2027-03-03T09:00:00Z');
+    expect(await started()).toBe('2027-03-01T09:00:00.000Z');
+    // Stopped, it is null; started again from the who-books screen, it is that later start.
+    await set(OFF_TEST, '2027-03-04T09:00:00Z');
+    expect(await started()).toBeNull();
+    await set({ state: 'running', share: 50, lockedTo: 'standard' }, '2027-03-05T09:00:00Z');
+    expect(await started()).toBe('2027-03-05T09:00:00.000Z');
+    await set(OFF_TEST, '2027-03-06T09:00:00Z');
+  });
+
   it('replaces a live suburb page at once, since a suburb has no page test', async () => {
     const business = seeded.first;
     await clearLive(business);
@@ -229,7 +258,7 @@ describe('Unpublish', () => {
     await approvePage(business, longPageDraft(null, { title: 'Plumbers in {city}, fixed properly' }));
     const page = (await live(business)).live.find((r) => r.state === 'published')!;
     await unpublish(business, page.id);
-    expect(await records(business)).toEqual({ published: [], revisions: [] });
+    expect(await records(business)).toEqual({ published: [], revisions: [], serviceTestStartedAt: null });
     await expect(unpublish(business, page.id)).rejects.toBeInstanceOf(PageRecordRefusedError);
     await expect(unpublish(business, 'not-an-id')).rejects.toMatchObject({ refusal: 'not_found' });
   });

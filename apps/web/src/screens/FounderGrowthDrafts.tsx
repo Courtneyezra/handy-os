@@ -44,8 +44,10 @@ function refusalWords(error: unknown): string {
   if (code === 'gift_changed')
     return 'The gift terms changed since you read them. They are shown again above: read them, then approve.';
   if (code === 'preview_unavailable') return 'Previews are not set up on this server yet.';
+  if (code === 'preview_too_long')
+    return 'That page is too long to preview before saving. Save the change, then preview the saved page.';
   if (code === 'page_test_running')
-    return 'A page test is running, so this version waits. Stop or lock the test on the who-books screen, then approve it.';
+    return 'A page test is running, so this version waits. Stop the test on the who-books screen, then approve it.';
   return 'That did not work. Try again.';
 }
 
@@ -165,6 +167,7 @@ function Editor({
   draft,
   onSave,
   onPreview,
+  onEdited,
   busy,
   cancel,
 }: {
@@ -172,6 +175,8 @@ function Editor({
   onSave: (input: GrowthDraftInput) => void;
   /** Preview the words as typed now, before Save and approve publishes them. */
   onPreview: (input: GrowthDraftInput) => void;
+  /** The typed words changed, so a preview link made before is of words no longer on screen. */
+  onEdited: () => void;
   busy: boolean;
   cancel: ReactNode;
 }) {
@@ -181,7 +186,10 @@ function Editor({
     draft.kind === 'page' ? (draft.fields as PageDraftFields).benefits.join('\n') : '',
   );
   const [snow, setSnow] = useState(draft.snow);
-  const set = (patch: Record<string, unknown>) => setFields((f) => ({ ...f, ...patch }) as typeof f);
+  const set = (patch: Record<string, unknown>) => {
+    onEdited();
+    setFields((f) => ({ ...f, ...patch }) as typeof f);
+  };
   if (draft.kind === 'offer') {
     const f = fields as OfferDraftViewFields;
     return (
@@ -237,7 +245,15 @@ function Editor({
         onChange={(metaDescription) => set({ metaDescription })}
       />
       <Field label="Introduction" long value={f.intro} onChange={(intro) => set({ intro })} />
-      <Field label="Benefits, one to a line" long value={benefitsText} onChange={setBenefitsText} />
+      <Field
+        label="Benefits, one to a line"
+        long
+        value={benefitsText}
+        onChange={(text) => {
+          onEdited();
+          setBenefitsText(text);
+        }}
+      />
       {f.sections.map((section, i) => (
         <div className="hs-stack" key={i}>
           <Field
@@ -307,6 +323,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
       onClick={() => {
         setMode('none');
         setRefused(null);
+        preview.reset();
       }}
     >
       Cancel
@@ -356,6 +373,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
           draft={draft}
           busy={change.isPending}
           cancel={back}
+          onEdited={preview.reset}
           onPreview={(input) => {
             setRefused(null);
             preview.mutate({ draft: input }, { onError: failed });

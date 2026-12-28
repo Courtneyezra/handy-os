@@ -12,16 +12,17 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   agentActor,
+  partyActor,
   BUSINESS_HEADER,
   PAGE_PREVIEW_URL_PREFIX,
   pageRecordsFeedPath,
-  partyActor,
   systemActor,
   type PagePreviewLink,
   type PageRecordsView,
 } from '@handy-os/contracts';
 import { longPageDraft } from '@handy-os/contracts/testing';
-import { withBusiness, writeSetting } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { eq } from 'drizzle-orm';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -29,9 +30,10 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
-import { saveGrowthDraft } from '@handy-os/orchestration';
+import { saveGrowthDraft, signPagePreview } from '@handy-os/orchestration';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../apps/api/src/app';
+import { previewSettingEdit, saveSettingEdit } from '../apps/api/src/founder-setting-edits';
 import { startWeb } from '../deploy/railway/web.mjs';
 import { buildRecordRenderer } from '../apps/website/src/build-server';
 import { readSiteConfig, useSiteConfig } from '../apps/website/src/config';
@@ -125,20 +127,45 @@ const saveDraft = async (suburb: string | null, patch: Record<string, unknown>, 
     )
   ).id;
 
-const setServiceTest = (state: 'off' | 'running') =>
-  withBusiness(t.db, seeded.first, (scope) =>
-    writeSetting(scope, {
-      key: 'quoting.website_tests',
-      value: {
-        tests: {
-          home: { state: 'off', share: 50, lockedTo: 'standard' },
-          city: { state: 'off', share: 50, lockedTo: 'standard' },
-          service: { state, share: 50, lockedTo: 'standard' },
-        },
-      },
-      by: partyActor(seeded.first.parties.owner),
-    }),
-  );
+/**
+ * The who-books screen's start, stop or lock. Through the web service, it is seen by that service at once;
+ * through the database alone, as another instance of it would be, the service has its minute-old copy.
+ */
+async function setServiceTest(
+  state: 'off' | 'running' | 'locked',
+  share = 50,
+  through: 'service' | 'database' = 'service',
+) {
+  const edit = {
+    home: { state: 'off', share: 50, lockedTo: 'standard' },
+    city: { state: 'off', share: 50, lockedTo: 'standard' },
+    service: { state, share, lockedTo: 'standard' },
+  };
+  if (through === 'service') {
+    const previewed = await founder('POST', '/v1/founder/settings/website_page_tests/preview', edit);
+    expect(previewed.status).toBe(200);
+    const saved = await founder('POST', '/v1/founder/settings/website_page_tests', {
+      edit,
+      previewKey: (JSON.parse(previewed.body) as { previewKey: string }).previewKey,
+    });
+    expect(saved.status).toBe(200);
+  } else {
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const { previewKey } = await previewSettingEdit(scope, 'website_page_tests', edit);
+      await saveSettingEdit(scope, 'website_page_tests', {
+        edit,
+        previewKey,
+        by: partyActor(seeded.first.parties.owner),
+      });
+    });
+  }
+  // The database stamps the change with the wall clock, so a later approval is later than this start.
+  await new Promise((resolve) => setTimeout(resolve, 15));
+}
+
+/** What the next read of the page list on the private network is held until, so a read can be in flight across a verdict. */
+let holdFeed: Promise<void> | null = null;
+let apiDown = false;
 
 beforeAll(async () => {
   t = await createTestDatabase();
@@ -216,6 +243,14 @@ beforeAll(async () => {
           }),
         ),
       ).then(async (answer: Response) => {
+        const held = req.url?.startsWith('/internal/v1/website-pages/') ? holdFeed : null;
+        if (held) holdFeed = null;
+        await held;
+        if (apiDown && req.url?.startsWith('/internal/')) {
+          res.writeHead(503);
+          res.end();
+          return;
+        }
         res.writeHead(answer.status, Object.fromEntries(answer.headers));
         res.end(Buffer.from(await answer.arrayBuffer()));
       });
@@ -252,6 +287,7 @@ afterAll(async () => {
 
 describe('from the founder’s yes to the page on the website, and back', () => {
   let pageId: string;
+  let waitingPreview: string;
 
   it('serves nothing at the address until the founder approves, and the page at once when they do', async () => {
     expect((await page('/nottingham/plumbing')).status).toBe(404);
@@ -263,13 +299,14 @@ describe('from the founder’s yes to the page on the website, and back', () => 
     expect(shown.status).toBe(200);
     expect(h1(shown)).toBe('Plumbing repairs in Nottingham');
     expect(shown.headers['cache-control']).toBe('public, max-age=0, must-revalidate');
+    expect(shown.body).toContain('posthog.init("phc_invented"');
     expect((await page('/sitemap.xml')).body).toContain('/nottingham/plumbing</loc>');
     const listed = JSON.parse((await founder('GET', '/v1/growth/pages')).body) as PageRecordsView;
     pageId = listed.live.find((r) => r.path === '/nottingham/plumbing')!.id;
   });
 
   it('refuses a new version of that page while its page test runs, and keeps the page and the test', async () => {
-    await setServiceTest('running');
+    await setServiceTest('running', 0);
     const draft = await saveDraft(null, { title: 'Plumbers in {city}, fixed properly' }, 'journey-revision');
     const refused = await founder('POST', `/v1/growth/drafts/${draft}/approve`);
     expect(refused.status).toBe(409);
@@ -284,7 +321,8 @@ describe('from the founder’s yes to the page on the website, and back', () => 
   });
 
   it('shows the founder’s unsaved words in a preview that counts no visit and is kept out of search', async () => {
-    const waiting = await saveDraft('Gedling', {}, 'journey-preview');
+    waitingPreview = await saveDraft('Gedling', {}, 'journey-preview');
+    const waiting = waitingPreview;
     const made = await founder('POST', `/v1/growth/drafts/${waiting}/preview`, {
       draft: longPageDraft('Gedling', { title: 'Typed but not saved in {place}' }),
     });
@@ -297,8 +335,67 @@ describe('from the founder’s yes to the page on the website, and back', () => 
     expect(shown.body).not.toContain('posthog');
     expect(shown.headers['x-robots-tag']).toBe('noindex, nofollow');
     expect(shown.headers['referrer-policy']).toBe('no-referrer');
+    // An expired or unreadable link of the same shape is a bare page, with nothing that counts the visit.
+    const gone = await page(`${PAGE_PREVIEW_URL_PREFIX}${path.split('.').slice(0, 3).join('.')}x`);
+    expect(gone.status).toBe(404);
+    expect(gone.body).not.toContain('posthog');
+    expect(gone.headers['referrer-policy']).toBe('no-referrer');
+    expect(gone.headers['cache-control']).toBe('private, no-store');
     // The page itself is not live: a preview publishes nothing.
     expect((await page('/nottingham/plumbing/gedling')).status).toBe(404);
+  });
+
+  it('refuses an expired link through the website with a bare page, whoever holds it', async () => {
+    const waiting = waitingPreview;
+    // Signed with the API's own key two days and an hour before the API's clock.
+    const { token } = signPagePreview(
+      'a-preview-key-for-tests-only',
+      seeded.first.businessId,
+      waiting,
+      new Date(NOW.getTime() - 49 * 3_600_000),
+    );
+    const expired = await page(`${PAGE_PREVIEW_URL_PREFIX}${token}`);
+    expect(expired.status).toBe(404);
+    expect(expired.body).not.toContain('posthog');
+    expect(expired.headers['cache-control']).toBe('private, no-store');
+    const live = await page(
+      `${PAGE_PREVIEW_URL_PREFIX}${signPagePreview('a-preview-key-for-tests-only', seeded.first.businessId, waiting, NOW).token}`,
+    );
+    expect(live.status).toBe(200);
+  });
+
+  it('opens the preview of a long edit that the API signs, through the website, and the API refuses one the website could not read', async () => {
+    const waiting = waitingPreview;
+    // Words that do not compress, with no vowel, so none is one the content checks refuse.
+    let seed = 11;
+    const noise = (length: number) => {
+      let out = '';
+      while (out.length < length) {
+        seed = (seed * 1103515245 + 12345) % 2 ** 31;
+        out += `${[0, 1, 2, 3, 4, 5].map((n) => 'bcdfhjklmnpqrstvwxz'[Math.floor(seed / 19 ** n) % 19]).join('')} `;
+      }
+      return out.slice(0, length).trim();
+    };
+    const sections = (count: number, length: number) =>
+      Array.from({ length: count }, (_, i) => ({ heading: `Part ${'abcdef'[i]}`, body: noise(length) }));
+    const fits = await founder('POST', `/v1/growth/drafts/${waiting}/preview`, {
+      draft: longPageDraft('Gedling', { sections: sections(3, 900) }),
+    });
+    expect(fits.status).toBe(200);
+    const link = JSON.parse(fits.body) as PagePreviewLink;
+    const shown = await page(link.url.slice(link.url.indexOf(PAGE_PREVIEW_URL_PREFIX)));
+    expect(shown.status).toBe(200);
+    expect(shown.body).toContain('Part a');
+    const tooLong = await founder('POST', `/v1/growth/drafts/${waiting}/preview`, {
+      draft: longPageDraft('Gedling', {
+        intro: noise(800),
+        benefits: Array.from({ length: 6 }, () => noise(200)),
+        sections: sections(6, 1200),
+        faq: Array.from({ length: 5 }, () => ({ q: noise(140), a: noise(600) })),
+      }),
+    });
+    expect(tooLong.status).toBe(422);
+    expect(JSON.parse(tooLong.body)).toMatchObject({ error: 'preview_too_long' });
   });
 
   it('takes the page and its listings down at once when the founder unpublishes it', async () => {
@@ -315,12 +412,89 @@ describe('from the founder’s yes to the page on the website, and back', () => 
   });
 });
 
+describe('a revision as version B, from a start on the who-books screen', () => {
+  const REVISED = 'Plumbers in Nottingham, fixed properly';
+  const visitor = () => page('/nottingham/plumbing', { cookie: '' });
+
+  it('is shown only to a test started after it was approved, though the website had the test running warm', async () => {
+    const live = await saveDraft(null, {}, 'journey-b-live');
+    expect((await founder('POST', `/v1/growth/drafts/${live}/approve`)).status).toBe(200);
+    // The test runs, and a visitor warms the website's copy of it.
+    await setServiceTest('running', 100);
+    expect(h1(await visitor())).toBe('Plumbing in Nottingham: a fixed price before you book');
+    // The founder stops it and approves a new version: the website still has the old running test in hand.
+    await setServiceTest('off', 50, 'database');
+    const revision = await saveDraft(null, { title: `${REVISED} {city}` }, 'journey-b-revision');
+    expect((await founder('POST', `/v1/growth/drafts/${revision}/approve`)).status).toBe(200);
+    expect(h1(await visitor())).not.toContain('fixed properly');
+    // Starting the test again from the who-books screen is what puts it in front of visitors.
+    await setServiceTest('running', 100);
+    expect(h1(await visitor())).toBe(`${REVISED} Nottingham`);
+    await setServiceTest('off');
+    expect(h1(await visitor())).toBe('Plumbing repairs in Nottingham');
+  });
+});
+
+describe('a record on a code page, over real verdicts', () => {
+  const CODED = '/nottingham/gutter-cleaning';
+  let built: string | undefined;
+  const idAt = async (path: string) =>
+    (JSON.parse((await founder('GET', '/v1/growth/pages')).body) as PageRecordsView).live.find(
+      (r) => r.path === path,
+    )!.id;
+
+  it('replaces the built page at once, and the built page returns when a read that began before the unpublish answers after it, with the API then gone', async () => {
+    // The business has a cleared handyman who does gutters, as a draft about that trade requires.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const [profile] = await scope.tx
+        .update(schema.contractorProfiles)
+        .set({ skills: ['plumbing', 'guttering'] })
+        .where(eq(schema.contractorProfiles.businessId, scope.businessId))
+        .returning({ id: schema.contractorProfiles.id, partyId: schema.contractorProfiles.partyId });
+      await appendEvent(scope, {
+        type: 'contractor.profile_set',
+        actor: agentActor('handy'),
+        subjectId: profile!.id,
+        payload: { partyId: profile!.partyId },
+        idempotencyKey: 'journey:skills-guttering',
+      });
+    });
+    built = h1(await page(CODED));
+    expect(built).toBeTruthy();
+    const takeover = await saveDraft(
+      null,
+      { trade: 'guttering', title: 'Own gutter words in {city}' },
+      'journey-gutter',
+    );
+    expect((await founder('POST', `/v1/growth/drafts/${takeover}/approve`)).status).toBe(200);
+    expect(h1(await page(CODED))).toBe('Own gutter words in Nottingham');
+    const codedId = await idAt(CODED);
+    // Another approval makes the next read of the list start afresh; that read is held while the unpublish goes through.
+    const other = await saveDraft('Arnold', {}, 'journey-arnold');
+    let release!: () => void;
+    holdFeed = new Promise<void>((resolve) => (release = resolve));
+    expect((await founder('POST', `/v1/growth/drafts/${other}/approve`)).status).toBe(200);
+    const inFlight = page(CODED);
+    expect((await founder('POST', `/v1/growth/pages/${codedId}/unpublish`)).status).toBe(200);
+    release();
+    await inFlight;
+    apiDown = true;
+    try {
+      expect(h1(await page(CODED))).toBe(built);
+      // Another record is not lost with the one that was taken down.
+      expect(h1(await page('/nottingham/plumbing/arnold'))).toBe('Plumbing repairs in Arnold');
+    } finally {
+      apiDown = false;
+    }
+  });
+});
+
 describe('who can read the page list', () => {
   it('is the web service on the private network alone, and only for the business it was asked about', async () => {
     const own = await send(apiPort, 'GET', pageRecordsFeedPath(seeded.first.businessId));
     expect(own.status).toBe(200);
     const other = await send(apiPort, 'GET', pageRecordsFeedPath(seeded.second.businessId));
-    expect(JSON.parse(other.body)).toEqual({ published: [], revisions: [] });
+    expect(JSON.parse(other.body)).toEqual({ published: [], revisions: [], serviceTestStartedAt: null });
     for (const host of [WEBSITE_HOST, APP_HOST]) {
       const outside = await send(webPort, 'GET', pageRecordsFeedPath(seeded.first.businessId), {
         host,
