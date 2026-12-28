@@ -21,7 +21,7 @@ import {
   type PublicPageRecordsView,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { loadServiceTestStartedAt, loadWebsiteTestsConfig } from '@handy-os/quoting';
+import { loadServiceTestStartedAt, loadWebsiteTestsConfig, lockWebsiteTests } from '@handy-os/quoting';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 
 const { pageRecords, growthDrafts } = schema;
@@ -88,9 +88,13 @@ export async function publishApprovedPage(
   const held = live.find((row) => row.state === 'held');
   const state = published && pageRecordTestable(fields) ? 'held' : 'published';
   // Version B is what the who-books screen started, so a running or locked service test keeps the revision
-  // it has: a new one waits until the founder stops the test.
-  if (state === 'held' && (await loadWebsiteTestsConfig(scope)).tests.service.state !== 'off')
-    throw new PageRecordRefusedError('page_test_running');
+  // it has: a new one waits until the founder stops the test. The lock makes "off" still true at commit, so
+  // a revision is held only if it was committed before any later start, which then adopts it.
+  if (state === 'held') {
+    await lockWebsiteTests(scope);
+    if ((await loadWebsiteTestsConfig(scope)).tests.service.state !== 'off')
+      throw new PageRecordRefusedError('page_test_running');
+  }
   // The row this one takes the place of: the held revision, or the live page when no test covers the address.
   const replaced = state === 'held' ? held : published;
   if (replaced) await takeDown(scope, replaced, by, now, 'replaced');

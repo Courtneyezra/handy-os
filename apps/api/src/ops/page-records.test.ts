@@ -162,7 +162,7 @@ describe('a founder’s preview link', () => {
     expect(other.status).toBe(404);
   });
 
-  it('refuses a preview too long for the website to read, and gives a long one that fits', async () => {
+  it('gives a link for the longest plain-words edit, and refuses one too long for the website to read', async () => {
     // Words that do not compress, so the signed link grows with the text; no vowels, so none is a word the content checks refuse.
     const CONSONANTS = 'bcdfhjklmnpqrstvwxz';
     let seed = 7;
@@ -191,17 +191,39 @@ describe('a founder’s preview link', () => {
         })),
       },
     });
+    // The longest draft of plain words still gives a link the website reads.
     const longest = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
       draft: sized(6, 1200, true),
     });
-    expect(longest.status).toBe(422);
-    expect(((await longest.json()) as { error: string }).error).toBe('preview_too_long');
-    const fits = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
-      draft: sized(3, 900, false),
-    });
-    expect(fits.status).toBe(200);
-    const token = ((await fits.json()) as PagePreviewLink).url.split('/_preview/')[1]!;
+    expect(longest.status).toBe(200);
+    const token = ((await longest.json()) as PagePreviewLink).url.split('/_preview/')[1]!;
     expect(token.split('.')[3]!.length).toBeLessThanOrEqual(PAGE_PREVIEW_EDIT_MAX);
+    // Text that takes several bytes a letter and does not compress can exceed it: refused, never a dead link.
+    const hanzi = (length: number) => {
+      let out = '';
+      for (let i = 0; i < length; i++) {
+        seed = (seed * 1103515245 + 12345) % 2 ** 31;
+        out += String.fromCodePoint(0x4e00 + (seed % 20_000));
+      }
+      return out;
+    };
+    const heavy = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
+      draft: {
+        kind: 'page' as const,
+        fields: {
+          ...longPageDraft('Beeston').fields,
+          intro: hanzi(800),
+          benefits: Array.from({ length: 6 }, () => hanzi(200)),
+          sections: Array.from({ length: 6 }, (_, i) => ({
+            heading: `Part ${'abcdef'[i]}`,
+            body: hanzi(1200),
+          })),
+          faq: Array.from({ length: 5 }, () => ({ q: hanzi(140), a: hanzi(600) })),
+        },
+      },
+    });
+    expect(heavy.status).toBe(422);
+    expect(((await heavy.json()) as { error: string }).error).toBe('preview_too_long');
   });
 
   it('is refused with a clear answer when the service has no key to sign with', async () => {

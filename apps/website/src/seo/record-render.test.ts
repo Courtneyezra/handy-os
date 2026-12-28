@@ -9,13 +9,14 @@ import { longPageDraft } from '@handy-os/contracts/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { useSiteConfig } from '../config';
 import { SEO_CITIES } from './contract';
+import { content } from './content';
+import { isThinContent } from './render';
 import {
   configureSite,
+  crawlerFiles,
   indexablePaths,
-  llmsWithRecords,
   readRecordsView,
   renderPageRecord,
-  sitemapWithRecords,
 } from './record-render';
 
 const ENV = {
@@ -104,6 +105,27 @@ describe('the links on a record', () => {
   );
 });
 
+describe('the four-link guard on a page body', () => {
+  const anchors = (hrefs: string[]) => hrefs.map((h) => `<a href="${h}">x</a>`).join(' ');
+  const words = 'word '.repeat(400);
+
+  it('counts different working destinations: a repeated or missing link leaves the body thin', () => {
+    expect(isThinContent(`${words}${anchors(['/a', '/b', '/c', '/d'])}`, 3).thin).toBe(false);
+    expect(isThinContent(`${words}${anchors(['/a', '/a', '/a', '/a', '/b'])}`, 3).thin).toBe(true);
+    expect(isThinContent(`${words}${anchors(['/a', '/b', '/c'])}`, 3).thin).toBe(true);
+  });
+
+  it.each(PAGE_CITY_SLUGS.flatMap((city) => [[city, false] as const, [city, true] as const]))(
+    'is met by every supported city: a record in %s (suburb page: %s) is drawn, not refused as thin',
+    (city, inSuburb) => {
+      const name = content.listCities().find((c) => c.slug === city)!.name;
+      const suburb = content.getSuburbs(city)[0]!;
+      const draft = fields(inSuburb ? suburb.name : null, { city: name });
+      expect(renderPageRecord(draft)).not.toBeNull();
+    },
+  );
+});
+
 describe('the records the service accepts from the API', () => {
   const id = '00000000-0000-4000-8000-0000000000b1';
   const record = (suburb: string | null, patch: Record<string, unknown> = {}) => ({
@@ -176,37 +198,60 @@ describe('a record that cannot be drawn', () => {
 });
 
 describe('the crawler files', () => {
-  const records = [{ fields: fields('Beeston') }, { fields: fields('Beeston', { title: 'Second take' }) }];
-  const xml = '<urlset>\n    <url><loc>https://site.example.invalid/</loc></url>\n</urlset>';
-
-  it('list a record once in the sitemap, and not again when the built one has it', () => {
-    const merged = sitemapWithRecords(xml, records);
-    expect(merged.match(/plumbing\/beeston/g)).toHaveLength(1);
-    expect(sitemapWithRecords(merged, records)).toBe(merged);
+  const count = (text: string, part: string): number => text.split(part).length - 1;
+  const base = 'https://site.example.invalid';
+  const service = content.getService('handyman')!;
+  const example = service.priceExamples![0]!;
+  const takeover = { fields: fields(null, { trade: 'handyman', title: 'Handyman, the new way in {city}' }) };
+  const suburb = { fields: fields('Beeston') };
+  let built: ReturnType<typeof crawlerFiles>;
+  beforeAll(() => {
+    built = crawlerFiles([]);
   });
 
-  it('add a record to llms.txt before its Optional section, and to the full file after its text', () => {
-    const text = '# Handy\n\n## Services\n\n- one\n\n## Optional\n\n- extra\n';
-    const short = llmsWithRecords(text, records, false);
-    expect(short.indexOf('## More pages')).toBeGreaterThan(short.indexOf('## Services'));
-    expect(short.indexOf('## More pages')).toBeLessThan(short.indexOf('## Optional'));
-    expect(short.match(/nottingham\/plumbing\/beeston/g)).toHaveLength(1);
-    const full = llmsWithRecords(text, records, true);
-    expect(full.indexOf('## More pages')).toBeGreaterThan(full.indexOf('## Optional'));
-    expect(full).toContain('URL: https://site.example.invalid/nottingham/plumbing/beeston');
+  it('list a record once in the sitemap and both AI files, a suburb record added and a code address taken over', () => {
+    const files = crawlerFiles([suburb, { fields: fields('Beeston', { title: 'Second take' }) }, takeover]);
+    for (const [name, text] of Object.entries(files)) {
+      const at = name === 'sitemap' ? '/nottingham/plumbing/beeston</loc>' : '/nottingham/plumbing/beeston';
+      expect(count(text, at), name).toBe(1);
+    }
+    expect(count(files.sitemap, '/nottingham/handyman</loc>')).toBe(1);
+    expect(count(built.sitemap, '/nottingham/handyman</loc>')).toBe(1);
+    expect(count(files.llms, `(${base}/nottingham/handyman)`)).toBe(1);
+    expect(count(files.llmsFull, `URL: ${base}/nottingham/handyman\n`)).toBe(1);
+    expect(count(files.llmsFull, `URL: ${base}/nottingham/plumbing/beeston\n`)).toBe(1);
   });
 
-  it('replace the built entry of the same address, in both files, rather than list a second', () => {
-    const url = 'https://site.example.invalid/nottingham/plumbing/beeston';
-    const short = `# Handy\n\n## Services\n\n- [Old plumbing title](${url}): Old summary words.\n- [Other](https://site.example.invalid/x): kept.\n\n## Optional\n\n- extra\n`;
-    const out = llmsWithRecords(short, records, false);
-    expect(out).not.toContain('Old summary words');
-    expect(out).toContain('kept.');
-    expect(out.split(`(${url})`)).toHaveLength(2);
-    const longText = `# Handy\n\n### Old plumbing title\n\nURL: ${url}\n\nOld full words.\n\n### Other\n\nURL: https://site.example.invalid/x\n\nKept words.\n`;
-    const fullOut = llmsWithRecords(longText, records, true);
-    expect(fullOut).not.toContain('Old full words');
-    expect(fullOut).toContain('Kept words.');
-    expect(fullOut.split(`URL: ${url}`)).toHaveLength(2);
+  it('put a record on a listed address in the place of the code entry, in both AI files', () => {
+    const files = crawlerFiles([takeover]);
+    expect(built.llms).toContain(`(${base}/nottingham/handyman)`);
+    expect(files.llms).toContain('Handyman, the new way in Nottingham');
+    expect(files.llms).not.toContain('## More pages');
+    expect(files.llmsFull).toContain('### Handyman, the new way in Nottingham');
+    const oldTitle = /\[([^\]]+)\]\(https:\/\/site\.example\.invalid\/nottingham\/handyman\)/.exec(
+      built.llms,
+    )![1]!;
+    expect(files.llms).not.toContain(`[${oldTitle}]`);
+    expect(files.llmsFull).not.toContain(`### ${oldTitle}`);
+  });
+
+  it('keep the code price examples and the universal questions of a taken-over service in the full file', () => {
+    expect(built.llmsFull).toContain(example);
+    const files = crawlerFiles([takeover]);
+    expect(files.llmsFull).toContain(`Price: from ${service.priceFrom}`);
+    expect(files.llmsFull).toContain('Typical jobs:');
+    expect(files.llmsFull).toContain('Is the quote free, and is the price really fixed?');
+    expect(files.llmsFull).toContain(takeover.fields.sections[0]!.heading);
+  });
+
+  it('are the built files exactly when no record is published', () => {
+    expect(count(built.llms, '## More pages')).toBe(0);
+    expect(built.sitemap).not.toContain('/nottingham/plumbing/beeston');
+  });
+
+  it('leave a record that cannot be drawn out of all three', () => {
+    const thin = { fields: fields('Beeston', { sections: [], benefits: [] }) };
+    const files = crawlerFiles([thin]);
+    expect(files).toEqual(built);
   });
 });

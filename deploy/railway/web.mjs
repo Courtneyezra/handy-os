@@ -191,15 +191,22 @@ export function startWeb({
       published: view.published.filter((r) => !withdrawn.has(r.id)),
       revisions: view.revisions.filter((r) => !withdrawn.has(r.id)),
     };
+  // Reads are numbered as they start; one that begins before a read already installed answers late and is
+  // dropped, so an old snapshot never replaces a newer one, whatever order the answers arrive in.
+  let readsStarted = 0;
+  let readsInstalled = 0;
   const RECORDS_RETRY_MS = 5_000;
   async function currentRecords(path, module) {
     if (Date.now() - recordsRead.at >= recordsTtlMs) {
       // Marked as read before the answer arrives, so a busy page does not start one read per request.
       recordsRead = { at: Date.now(), view: recordsRead.view };
       const before = verdicts;
+      const mine = (readsStarted += 1);
       const fresh = await readJson(path);
+      if (mine < readsInstalled) return recordsRead.view;
       // A whole answer that the renderer's own schema accepts replaces the last good one; anything else keeps it.
       const usable = fresh ? without(module.readRecordsView(fresh)) : null;
+      if (usable) readsInstalled = mine;
       recordsRead = usable
         ? { at: before === verdicts ? Date.now() : -Infinity, view: usable }
         : {
@@ -346,7 +353,7 @@ export function startWeb({
   // A built page at the address a record can take over is revalidated, so a new approval is seen at once.
   const REPLACEABLE = /^\/[a-z0-9-]+\/[a-z0-9-]+(\/[a-z0-9-]+)?$/;
   const CRAWLER_FILES = { '/sitemap.xml': 'sitemap', '/llms.txt': 'llms', '/llms-full.txt': 'llms-full' };
-  const PREVIEW_TOKEN = /^[0-9a-f-]{36}\.\d{10,16}\.[A-Za-z0-9_-]{20,64}(\.[A-Za-z0-9_-]{1,8000})?$/;
+  const PREVIEW_TOKEN = /^[0-9a-f-]{36}\.\d{10,16}\.[A-Za-z0-9_-]{20,64}(\.[A-Za-z0-9_-]{1,14000})?$/;
 
   /**
    * Draw a page record for this request. True when the request was answered. A path with no published
@@ -392,18 +399,20 @@ export function startWeb({
     if (!view) return false;
 
     if (crawler && view.published.length) {
+      // The three files are made together from one overlay, once for each good snapshot.
       let made = crawlerOut.get(view);
-      if (!made) crawlerOut.set(view, (made = new Map()));
-      let data = made.get(crawler);
-      if (!data) {
-        const built = (await load(resolve(siteRoot, '.' + bare))).data.toString('utf8');
-        data = Buffer.from(
-          crawler === 'sitemap'
-            ? module.sitemapWithRecords(built, view.published)
-            : module.llmsWithRecords(built, view.published, crawler === 'llms-full'),
+      if (!made) {
+        const files = module.crawlerFiles(view.published);
+        crawlerOut.set(
+          view,
+          (made = {
+            sitemap: Buffer.from(files.sitemap),
+            llms: Buffer.from(files.llms),
+            'llms-full': Buffer.from(files.llmsFull),
+          }),
         );
-        made.set(crawler, data);
       }
+      const data = made[crawler];
       res.writeHead(200, {
         'content-type': TYPES[extname(bare)],
         'content-length': data.length,
@@ -419,8 +428,9 @@ export function startWeb({
     // A trade in a city is a service page of the page tests; a suburb has none.
     const tested = record.fields.pageKind === 'trade_city';
     const placed = tested ? await versionFor(req, 'service', pageTests) : null;
-    // A revision is version B only if it was approved after the who-books start of the test now running,
-    // in the same snapshot of the records; one approved after the test was stopped waits for the next start.
+    // A revision is version B only if it was approved before the who-books start of the test now running, in
+    // the same snapshot of the records, so the start is what chose it. Approval is refused while a test runs
+    // and serialised with a start, so none lands after the start it would otherwise look part of.
     const started = view.serviceTestStartedAt ? Date.parse(view.serviceTestStartedAt) : null;
     const revision = view.revisions.find(
       (r) => r.path === bare && started !== null && Date.parse(r.approvedAt) <= started,
@@ -491,10 +501,14 @@ export function startWeb({
     // The one address a page has, whichever way it was asked for: decoded, without index.html or repeats.
     let pageKey;
     try {
-      pageKey = decodeURIComponent(pathname)
-        .replace(/\/index\.html$/, '')
-        .replace(/\/{2,}/g, '/')
-        .replace(/(.)\/+$/, '$1');
+      let key = decodeURIComponent(pathname).replace(/\/{2,}/g, '/');
+      // Trailing slashes and index.html in any order or number are one address: /x/index.html/ is /x.
+      for (let again = true; again;) {
+        const next = key.replace(/\/index\.html$/, '').replace(/(.)\/+$/, '$1');
+        again = next !== key;
+        key = next;
+      }
+      pageKey = key;
     } catch {
       pageKey = bare;
     }
@@ -596,7 +610,8 @@ export function startWeb({
     res.end(req.method === 'HEAD' ? undefined : body);
   }
 
-  const server = createServer((req, res) => {
+  // A preview link's edit part can be long (PAGE_PREVIEW_EDIT_MAX), so the request line may exceed Node's 16 KB default.
+  const server = createServer({ maxHeaderSize: 32_768 }, (req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://web').pathname;
     const requested = new URL(req.url ?? '/', 'http://web');
     const host = String(req.headers.host ?? '')

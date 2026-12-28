@@ -504,6 +504,7 @@ export {
   loadQuotePageConfig,
   loadMeasuringAgentConfig,
   loadServiceTestStartedAt,
+  lockWebsiteTests,
   loadWebsiteTestsConfig,
   loadCustomerPriceConfig,
   loadBusinessReviews,

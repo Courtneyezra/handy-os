@@ -82,7 +82,7 @@ import {
   type RateCard,
   FAST_TRACK_MAX_PREMIUM_BPS,
 } from '@handy-os/domain';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import flexTiersFile from '../flex-tiers.json' with { type: 'json' };
 
@@ -770,6 +770,16 @@ export const loadMeasuringAgentConfig = async (scope: BusinessScope): Promise<Me
 /** The website page tests: which are running or locked, and the share shown the price-first version. */
 export const loadWebsiteTestsConfig = async (scope: BusinessScope): Promise<WebsiteTestsConfig> =>
   (await read(scope, 'quoting.website_tests')) ?? DEFAULT_WEBSITE_TESTS;
+
+/**
+ * Takes the lock a change of the page tests holds while it is saved (the founder's settings edit takes the
+ * same one by the same key), so an approval that reads the test as off and a start from the who-books screen
+ * cannot both succeed in either order: one waits for the other to commit.
+ */
+export const lockWebsiteTests = (scope: BusinessScope) =>
+  scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${scope.businessId}), hashtext(${'founder-setting:website_page_tests'}))`,
+  );
 
 /**
  * When the service page test now in force was started: the oldest version of the setting in the unbroken

@@ -139,7 +139,7 @@ async function setServiceTest(
   const edit = {
     home: { state: 'off', share: 50, lockedTo: 'standard' },
     city: { state: 'off', share: 50, lockedTo: 'standard' },
-    service: { state, share, lockedTo: 'standard' },
+    service: { state, share, lockedTo: state === 'locked' ? 'price-first' : 'standard' },
   };
   if (through === 'service') {
     const previewed = await founder('POST', '/v1/founder/settings/website_page_tests/preview', edit);
@@ -378,20 +378,42 @@ describe('from the founder’s yes to the page on the website, and back', () => 
     };
     const sections = (count: number, length: number) =>
       Array.from({ length: count }, (_, i) => ({ heading: `Part ${'abcdef'[i]}`, body: noise(length) }));
-    const fits = await founder('POST', `/v1/growth/drafts/${waiting}/preview`, {
-      draft: longPageDraft('Gedling', { sections: sections(3, 900) }),
-    });
-    expect(fits.status).toBe(200);
-    const link = JSON.parse(fits.body) as PagePreviewLink;
-    const shown = await page(link.url.slice(link.url.indexOf(PAGE_PREVIEW_URL_PREFIX)));
-    expect(shown.status).toBe(200);
-    expect(shown.body).toContain('Part a');
-    const tooLong = await founder('POST', `/v1/growth/drafts/${waiting}/preview`, {
+    // The longest draft of plain words: its link is as long as a link gets, and the website still opens it.
+    const full = await founder('POST', `/v1/growth/drafts/${waiting}/preview`, {
       draft: longPageDraft('Gedling', {
         intro: noise(800),
         benefits: Array.from({ length: 6 }, () => noise(200)),
         sections: sections(6, 1200),
         faq: Array.from({ length: 5 }, () => ({ q: noise(140), a: noise(600) })),
+      }),
+    });
+    expect(full.status).toBe(200);
+    const link = JSON.parse(full.body) as PagePreviewLink;
+    const shown = await page(link.url.slice(link.url.indexOf(PAGE_PREVIEW_URL_PREFIX)));
+    expect(shown.status).toBe(200);
+    expect(shown.body).toContain('Part a');
+    // Four-character words, spaced, so the draft still passes the word counts; every character is three bytes.
+    const hanzi = (length: number) => {
+      const out: string[] = [];
+      for (let used = 0; used < length; used += 5) {
+        out.push(
+          Array.from({ length: 4 }, () => {
+            seed = (seed * 1103515245 + 12345) % 2 ** 31;
+            return String.fromCodePoint(0x4e00 + (seed % 20_000));
+          }).join(''),
+        );
+      }
+      return out.join(' ');
+    };
+    const tooLong = await founder('POST', `/v1/growth/drafts/${waiting}/preview`, {
+      draft: longPageDraft('Gedling', {
+        intro: hanzi(800),
+        benefits: Array.from({ length: 6 }, () => hanzi(200)),
+        sections: Array.from({ length: 6 }, (_, i) => ({
+          heading: `Part ${'abcdef'[i]}`,
+          body: hanzi(1200),
+        })),
+        faq: Array.from({ length: 5 }, () => ({ q: hanzi(140), a: hanzi(600) })),
       }),
     });
     expect(tooLong.status).toBe(422);
@@ -432,6 +454,20 @@ describe('a revision as version B, from a start on the who-books screen', () => 
     expect(h1(await visitor())).toBe(`${REVISED} Nottingham`);
     await setServiceTest('off');
     expect(h1(await visitor())).toBe('Plumbing repairs in Nottingham');
+  });
+
+  it('refuses a new version while the test is locked from the database while the website has it warm and running', async () => {
+    await setServiceTest('running', 100);
+    // The page approved in the test above was approved before this start, so a visitor sees it as version B.
+    expect(h1(await visitor())).toBe(`${REVISED} Nottingham`);
+    await setServiceTest('locked', 50, 'database');
+    const revision = await saveDraft(null, { title: `${REVISED} locked {city}` }, 'journey-b-locked');
+    const refused = await founder('POST', `/v1/growth/drafts/${revision}/approve`);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toContain('page_test_running');
+    expect(h1(await visitor())).not.toContain('locked');
+    await setServiceTest('off', 50, 'database');
+    await setServiceTest('off');
   });
 });
 

@@ -19,7 +19,7 @@ import { websiteVersionToken, type WebsitePageVersion } from '@handy-os/contract
 import { PRICE_FIRST } from '../content/page-tests';
 import { content } from './content';
 import { renderLayout, type OgTag } from './layout';
-import { absUrl, sitePagePaths } from './site-pages';
+import { absUrl, sitePagePaths, type PageOverlay } from './site-pages';
 import { site } from '../config';
 import { escapeHtml } from '../html';
 import { showcaseSlot } from '../pages/showcase';
@@ -816,12 +816,13 @@ export function renderJobSuburb(
 export function renderSitemapXml(
   publishedByCity?: Map<string, Set<string>>,
   opts?: { includeSuburbs?: boolean },
+  overlay?: PageOverlay,
 ): string {
   // One catalogue for the sitemap, llms.txt, llms-full.txt and the homepage's link block:
   // homepage, the audience pages, then each launched city's hub and its published service pages
   // (suburb pages only when they are indexable — they ship noindex during rollout, so a noindex
   // URL never appears here). See site-pages.ts.
-  const urls = sitePagePaths(publishedByCity, { includeSuburbs: opts?.includeSuburbs === true }).map(
+  const urls = sitePagePaths(publishedByCity, { includeSuburbs: opts?.includeSuburbs === true }, overlay).map(
     (p) => `    <url><loc>${escapeHtml(absUrl(p))}</loc></url>`,
   );
 

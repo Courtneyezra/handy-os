@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { agentActor, partyActor, type GrowthDraftInput, type GrowthReason } from '@handy-os/contracts';
 import { withBusiness, writeSetting } from '@handy-os/db';
+import { sql } from 'drizzle-orm';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -237,6 +238,32 @@ describe('approving a page draft', () => {
     await set({ state: 'running', share: 50, lockedTo: 'standard' }, '2027-03-05T09:00:00Z');
     expect(await started()).toBe('2027-03-05T09:00:00.000Z');
     await set(OFF_TEST, '2027-03-06T09:00:00Z');
+  });
+
+  it('holds the page-test lock while it reads the test as off, so a start waits for the revision to commit', async () => {
+    const business = seeded.first;
+    await clearLive(business);
+    await approvePage(business, longPageDraft(null));
+    const founder = partyActor(business.parties.owner);
+    const { id } = await withBusiness(t.db, business, (scope) =>
+      saveGrowthDraft(scope, {
+        draft: longPageDraft(null, { title: 'Plumbers in {city}, locked while held' }),
+        reason: reason([business.jobId]),
+        by: agentActor('handy'),
+        now: NOW,
+        idempotencyKey: `page-${(n += 1)}`,
+      }),
+    );
+    // The founder's start of a page test takes this lock by this key; in the approval's own transaction it is held.
+    const key = `founder-setting:website_page_tests`;
+    const held = await withBusiness(t.db, business, async (scope) => {
+      await approveGrowthDraft(scope, id, founder, NOW);
+      const rows = (await scope.tx.execute(
+        sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and classid = hashtext(${scope.businessId})::oid and objid = hashtext(${key})::oid`,
+      )) as unknown as { rows?: { n: number }[] } & { n: number }[];
+      return (rows.rows ?? rows)[0]!.n;
+    });
+    expect(held).toBe(1);
   });
 
   it('replaces a live suburb page at once, since a suburb has no page test', async () => {

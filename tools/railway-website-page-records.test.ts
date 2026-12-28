@@ -89,6 +89,8 @@ let drawn = 0.1;
 let staleFeed: PublicPageRecordsView | null = null;
 /** Holds the next feed answer until released, so a read can be in flight across a verdict. */
 let holdFeed: Promise<void> | null = null;
+/** Called when the held read has been given its answer, so a test knows the old snapshot is taken. */
+let feedCaptured: (() => void) | null = null;
 let previewToken: string | null = null;
 const previewFields = fieldsOf('Beeston');
 const saved: Record<string, string | undefined> = {};
@@ -195,6 +197,7 @@ beforeAll(async () => {
       staleFeed = null;
       const held = holdFeed;
       holdFeed = null;
+      if (held) feedCaptured?.();
       void (held ?? Promise.resolve()).then(() => {
         res.statusCode = apiDown ? 500 : 200;
         res.end(JSON.stringify(answer));
@@ -240,6 +243,7 @@ beforeEach(() => {
   approvedAt = '2027-01-01T00:00:00.000Z';
   staleFeed = null;
   holdFeed = null;
+  feedCaptured = null;
 });
 
 describe('a published record', () => {
@@ -523,6 +527,29 @@ describe('with the cache settings production runs', () => {
     expect((await at('/nottingham/plumbing')).status).toBe(404);
   });
 
+  it('does not let an older read that answers last replace a newer one, so another page survives the outage', async () => {
+    const plumbing = recordOf('/nottingham/plumbing', null);
+    const electrical = recordOf('/nottingham/electrical', null, { trade: 'electrical' });
+    view = { published: [plumbing], revisions: [] };
+    expect((await at('/nottingham/plumbing')).status).toBe(200);
+    const approve = () => send('POST', '/v1/growth/drafts/abc/approve', APP_HOST, livePort);
+    // The older read is started and given its answer (one page), then held before it is delivered.
+    await approve();
+    let release!: () => void;
+    holdFeed = new Promise<void>((resolve) => (release = resolve));
+    const captured = new Promise<void>((resolve) => (feedCaptured = resolve));
+    const older = at('/nottingham/plumbing');
+    await captured;
+    // A newer read, begun later, answers at once with two pages and is installed.
+    view = { published: [plumbing, electrical], revisions: [] };
+    await approve();
+    expect((await at('/nottingham/electrical')).status).toBe(200);
+    release();
+    await older;
+    apiDown = true;
+    expect((await at('/nottingham/electrical')).status).toBe(200);
+  });
+
   it('asks the caches to revalidate the crawler files too while no record is published', async () => {
     view = { published: [], revisions: [] };
     for (const path of ['/sitemap.xml', '/llms.txt', '/llms-full.txt'])
@@ -541,6 +568,8 @@ describe('one address, however it is written', () => {
     '/nottingham/plumbing/',
     '/nottingham//plumbing',
     '/nottingham/plumbing/index.html',
+    '/nottingham/plumbing/index.html/',
+    '/nottingham/plumbing//index.html//',
     '/nottingham/%70lumbing',
   ])('draws the record for %s, never the page beneath it', async (path) => {
     view = { published: [recordOf('/nottingham/plumbing', null)], revisions: [] };
@@ -549,18 +578,19 @@ describe('one address, however it is written', () => {
     expect(h1(reply)).toBe('Plumbing repairs in Nottingham');
   });
 
-  it.each(['/nottingham/gutter-cleaning/', '/nottingham/gutter-cleaning/index.html'])(
-    'draws a record on a code page’s path for %s',
-    async (path) => {
-      view = {
-        published: [
-          recordOf('/nottingham/gutter-cleaning', null, { trade: 'guttering', title: 'Own words in {city}' }),
-        ],
-        revisions: [],
-      };
-      expect(h1(await get(path))).toBe('Own words in Nottingham');
-    },
-  );
+  it.each([
+    '/nottingham/gutter-cleaning/',
+    '/nottingham/gutter-cleaning/index.html',
+    '/nottingham/gutter-cleaning/index.html/',
+  ])('draws a record on a code page’s path for %s', async (path) => {
+    view = {
+      published: [
+        recordOf('/nottingham/gutter-cleaning', null, { trade: 'guttering', title: 'Own words in {city}' }),
+      ],
+      revisions: [],
+    };
+    expect(h1(await get(path))).toBe('Own words in Nottingham');
+  });
 });
 
 describe('an answer that cannot be used', () => {
@@ -589,8 +619,11 @@ describe('an answer that cannot be used', () => {
 });
 
 describe('the pages a record links to', () => {
+  // The page's body, which the thin-content guard measures; the shared header and footer links are not counted.
   const links = (reply: Reply) =>
-    [...reply.body.matchAll(/href="(\/[^"#?]*)"/g)].map((m) => m[1]!).filter((href) => href !== '/');
+    [...(/<main>([\s\S]*)<\/main>/.exec(reply.body)?.[1] ?? '').matchAll(/href="(\/[^"#?]*)"/g)]
+      .map((m) => m[1]!)
+      .filter((href) => href !== '/');
 
   it.each([
     ['a trade the code has no page for', '/nottingham/shelving', 'shelving', null],

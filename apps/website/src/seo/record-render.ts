@@ -18,9 +18,11 @@ import {
 } from '@handy-os/contracts';
 import { type SeoCity, type SeoServiceContent, type SeoSuburb } from './contract';
 import { content } from './content';
-import { firstSentence, renderJobSuburb, renderServiceCity, subst } from './render';
+import { renderJobSuburb, renderServiceCity, renderSitemapXml, subst } from './render';
+import { renderLlmsFullTxt, renderLlmsTxt } from './llms';
+import { PUBLISHED_TRADES, ROLLOUT } from './rollout';
 import { escapeHtml } from '../html';
-import { absUrl } from './site-pages';
+import type { PageOverlay } from './site-pages';
 import { readSiteConfig, useSiteConfig } from '../config';
 
 /** Give the bundle the deployment's own variables; the web service passes its environment. */
@@ -144,79 +146,43 @@ export function indexablePaths(records: readonly { fields: PageDraftFields }[]):
   return paths;
 }
 
-/** The built sitemap with each indexable record added once, a record on a listed address not twice. */
-export function sitemapWithRecords(xml: string, records: readonly { fields: PageDraftFields }[]): string {
-  const extra = indexablePaths(records)
-    .filter((path) => !xml.includes(`<loc>${escapeHtml(absUrl(path))}</loc>`))
-    .map((path) => `    <url><loc>${escapeHtml(absUrl(path))}</loc></url>`);
-  return extra.length ? xml.replace('</urlset>', `${extra.join('\n')}\n</urlset>`) : xml;
-}
-
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /**
- * llms.txt, and llms-full.txt when `full`, with the records in them: a record on an address the built text
- * already lists takes that entry's place, so the old title, summary and words are not left beside the
- * published page; any other record is added after the built text, with its opening sentence, or for the
- * full file its words.
+ * The published records as the one overlay the sitemap and both AI files read: each indexable record once, by
+ * address, the first of two at one address winning.
  */
-export function llmsWithRecords(
-  text: string,
-  records: readonly { fields: PageDraftFields }[],
-  full: boolean,
-): string {
-  let out = text;
-  const added: string[] = [];
-  const seen = new Set<string>();
+export function pageOverlay(records: readonly { fields: PageDraftFields }[]): PageOverlay {
+  const overlay: PageOverlay = new Map();
   for (const { fields } of records) {
     const page = renderPageRecord(fields);
-    if (!page?.indexable || seen.has(page.path)) continue;
-    seen.add(page.path);
+    // The catalogue's own addresses have no leading slash.
+    const path = page?.path.replace(/^\//, '');
+    if (!page?.indexable || !path || overlay.has(path)) continue;
     const city = cityOf(fields)!;
-    const place = fields.suburb ?? city.name;
-    const v = { service: serviceOf(fields).label, place, city: city.name };
-    const url = absUrl(page.path);
-    const title = subst(fields.title, v);
-    const entry = full
-      ? [
-          `### ${title}`,
-          '',
-          `URL: ${url}`,
-          '',
-          subst(fields.intro, v),
-          '',
-          ...fields.sections.flatMap((s) => [`${subst(s.heading, v)}: ${subst(s.body, v)}`, '']),
-          'What you get:',
-          '',
-          ...fields.benefits.map((b) => `- ${subst(b, v)}`),
-          '',
-          'Questions customers ask:',
-          '',
-          ...fields.faq.flatMap((f) => [`- Q: ${subst(f.q, v)}`, `  A: ${subst(f.a, v)}`]),
-          '',
-        ].join('\n')
-      : `- [${title}](${url}): ${firstSentence(subst(fields.intro, v))}`;
-    if (full) {
-      const at = out.indexOf(`\nURL: ${url}\n`);
-      if (at >= 0) {
-        const start = out.lastIndexOf('\n### ', at) + 1;
-        const next = out.slice(at).search(/\n#{2,3} /);
-        out = out.slice(0, start) + entry + (next >= 0 ? out.slice(at + next) : '');
-        continue;
-      }
-    } else {
-      const line = new RegExp(`^- \\[[^\\]]*\\]\\(${escapeRegExp(url)}\\):.*$`, 'm');
-      if (line.test(out)) {
-        out = out.replace(line, () => entry);
-        continue;
-      }
-    }
-    added.push(entry);
+    overlay.set(path, {
+      path,
+      city,
+      place: fields.suburb ?? city.name,
+      service: serviceOf(fields),
+      sections: fields.sections,
+    });
   }
-  if (!added.length) return out;
-  const more = `## More pages\n\n${added.join('\n')}\n`;
-  // llms.txt ends with its Optional section by convention, so the pages go before it.
-  const optional = out.indexOf('\n## Optional');
-  if (!full && optional >= 0) return `${out.slice(0, optional)}\n${more}${out.slice(optional)}`;
-  return `${out.replace(/\n+$/, '')}\n\n${more}`;
+  return overlay;
+}
+
+/**
+ * sitemap.xml, llms.txt and llms-full.txt with the records in them, all made from the website's one page
+ * catalogue and one overlay, so a taken-over page keeps its code-sourced price examples and questions and
+ * leaves no old title or summary behind, and the three files list the same pages.
+ */
+export function crawlerFiles(records: readonly { fields: PageDraftFields }[]): {
+  sitemap: string;
+  llms: string;
+  llmsFull: string;
+} {
+  const overlay = pageOverlay(records);
+  return {
+    sitemap: renderSitemapXml(PUBLISHED_TRADES, { includeSuburbs: ROLLOUT.T3_INDEXABLE }, overlay),
+    llms: renderLlmsTxt(PUBLISHED_TRADES, overlay),
+    llmsFull: renderLlmsFullTxt(PUBLISHED_TRADES, overlay),
+  };
 }
