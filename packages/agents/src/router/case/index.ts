@@ -244,18 +244,22 @@ function askingFrom(sentence: string): number {
   return found.length ? Math.min(...found) : -1;
 }
 
-/** A condition on cover ("if it is still under warranty"), which leaves the request itself unconditional. */
-const RE_CONDITION_ON_COVER =
-  /\b(?:if|in case|should|whenever|unless)\b[^,;.?]*\b(?:warranty|guarantee[ds]?|cover(?:s|ed|age)?)\b[^,;.?]*/gi;
+/** A condition on whether the fault happens: it may start ("ever", "starts"), or it is named as a happening ("peels"), not as a noun or gerund. */
+const RE_FAULT_OCCURS =
+  /\b(?:ever|starts?|begins?|will|might|may|going to|were to|again|peel|peels|leak|leaks|crack|cracks|drip|drips|break|breaks|fail|fails)\b|\b(?:come|comes|fall|falls) (?:off|away|loose|apart|down)\b/i;
 
-/** A condition on a request that is not yet met ("…if the seal ever starts peeling"), which makes it a question about cover; "if possible" is only polite. */
-const RE_CONDITIONS_THE_REQUEST =
-  /\b(?:if(?!\s+(?:possible|you\s+can|you\s+could))|in case|should|ever|whenever|unless)\b/i;
+/** What is said about cover ("the warranty covers leaks", "if that peeling is covered") up to its clause's end: it names a fault as the thing covered, not as a happening. */
+const RE_TALK_OF_COVER = /\b(?:cover(?:s|ed|age)?|warranty|guarantee[ds]?)\b.*?(?=\band\b|[,;.?]|$)/gi;
 
-/** Whether a condition on cover also makes the fault itself conditional: it names the fault before the cover word. */
-function faultMayHappen(condition: string): boolean {
-  const cover = condition.search(RE_COVER_WORDS);
-  return RE_FINISHED_WORK_FAULT.test(cover < 0 ? condition : condition.slice(0, cover));
+/**
+ * Whether a request or fault is put under a condition on the fault happening ("…if the seal ever starts
+ * peeling", "should it peel"), which makes it a question about cover. A condition on cover alone ("if it's
+ * still under warranty", "if the warranty covers peeling") or on nothing ("if possible") leaves it a request.
+ */
+function isHypotheticalFault(text: string): boolean {
+  const condition =
+    /\b(?:if(?!\s+(?:possible|you\s+can|you\s+could))|in case|should|ever|whenever|unless)\b/i;
+  return condition.test(text) && RE_FAULT_OCCURS.test(text.replace(RE_TALK_OF_COVER, ''));
 }
 
 /**
@@ -273,14 +277,8 @@ function isClaimOnFinishedWork(text: string): boolean {
     const opening = questionOpening(whole);
     const request = opening >= 0 ? RE_ASKS_US_TO_CLAIM.exec(whole.slice(opening)) : null;
     if (request) {
-      // A condition about cover ("if it's still under warranty", "if the warranty covers peeling") asks what we
-      // will do, and a fault it names after the cover word is what is covered. One that says the fault comes
-      // before the cover word ("if the seal peels while it's under warranty") is about
-      // whether it happens, which makes the request hypothetical; a fault named outside the condition is reported.
-      const after = whole
-        .slice(opening + request[0].length)
-        .replace(RE_CONDITION_ON_COVER, (condition) => (faultMayHappen(condition) ? condition : ''));
-      if (!RE_CONDITIONS_THE_REQUEST.test(after)) return true;
+      const after = whole.slice(opening + request[0].length);
+      if (!isHypotheticalFault(after)) return true;
     }
     // Where the sentence turns to asking, everything from there on is the question, lists and all
     // ("does it cover leaks, peeling and cracks?"); only what is said before it can report a fault.
@@ -289,7 +287,12 @@ function isClaimOnFinishedWork(text: string): boolean {
     const asked = whole.endsWith('?');
     return stated.split(/[,;]|\b(?:but|and)\b/i).some((clause) => {
       const words = clause.trim();
-      if (RE_QUESTION_START.test(words) || (asked && RE_COVER_WORDS.test(words))) return false;
+      if (
+        RE_QUESTION_START.test(words) ||
+        (asked && RE_COVER_WORDS.test(words)) ||
+        isHypotheticalFault(words)
+      )
+        return false;
       return RE_CLAIM_ASKED.test(words) || RE_FINISHED_WORK_FAULT.test(words);
     });
   });
