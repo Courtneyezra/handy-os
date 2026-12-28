@@ -238,13 +238,22 @@ const RE_ASKS_US_TO_CLAIM =
  * something would be covered) reports and asks for nothing, so neither its claim words nor its
  * fault words count; "the sealant is peeling and is that covered?" still does, by its first clause.
  */
+/** Where a sentence turns to asking: a question word opening it or any part after a comma, or wording that asks to know. -1 when it never does. */
+function askingFrom(sentence: string): number {
+  const starts = [0, ...[...sentence.matchAll(/[,;]\s*|\bbut\s+/gi)].map((m) => m.index! + m[0].length)];
+  const opening = starts.find((at) => RE_QUESTION_START.test(sentence.slice(at)));
+  const indirect = sentence.search(RE_ASKS_TO_KNOW);
+  const found = [opening, indirect].filter((at): at is number => at !== undefined && at >= 0);
+  return found.length ? Math.min(...found) : -1;
+}
+
 function isClaimOnFinishedWork(text: string): boolean {
   return text.split(/(?<=[.!?\n])\s+/).some((sentence) => {
     const whole = sentence.trim();
     if (RE_ASKS_US_TO_CLAIM.test(whole)) return true;
     // Where the sentence turns to asking, everything from there on is the question, lists and all
     // ("does it cover leaks, peeling and cracks?"); only what is said before it can report a fault.
-    const asking = RE_QUESTION_START.test(whole) ? 0 : whole.search(RE_ASKS_TO_KNOW);
+    const asking = askingFrom(whole);
     const stated = asking < 0 ? whole : whole.slice(0, asking);
     const asked = whole.endsWith('?');
     return stated.split(/[,;]|\b(?:but|and)\b/i).some((clause) => {
