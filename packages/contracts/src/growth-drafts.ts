@@ -289,7 +289,7 @@ function unresolvedPlace(text: string, coverage: GrowthCoverage): string | null 
     // tail word such as "over" ends the list.
     const items = match[1]!
       .replace(/\{[A-Za-z]+\}/g, ' ')
-      .split(/\s*(?:,|&|\band\b|\bor\b|\bplus\b|\bas\s+well\s+as\b|\/)\s*/)
+      .split(/\s*(?:,|&|\band\b|\bor\b|\bplus\b|\bas\s+well\s+as\b|\/)\s*/i)
       .map((item) =>
         item
           .trim()

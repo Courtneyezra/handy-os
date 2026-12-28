@@ -147,6 +147,8 @@ describe('the growth content checks', () => {
       'Available in Nottingham and mansfield.',
       'Available in Nottingham, including Mansfield.',
       'Available in Nottingham as well as Mansfield.',
+      'AVAILABLE IN NOTTINGHAM AS WELL AS MANSFIELD',
+      'Available in Nottingham AND Mansfield.',
       'Available in Nottingham, mansfield, over {minimum}.',
     ])
       expect(checks(offer({ pageWords: words }))).toContain('place_not_covered');
@@ -165,6 +167,7 @@ describe('the growth content checks', () => {
       'Available in nottingham, with a booking.',
       'Available in Nottingham, including Beeston.',
       'Available in Nottingham as well as Beeston.',
+      'AVAILABLE IN NOTTINGHAM AS WELL AS BEESTON',
       'Available in Nottingham and Beeston, over {minimum}.',
     ])
       expect(checks(offer({ pageWords: words }))).toEqual([]);
