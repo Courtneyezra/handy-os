@@ -180,7 +180,9 @@ const MULTI_TRADE =
 /** One stem per trade; two joined by "and", "plus" or a comma offer the two trades as one piece of work. */
 const TRADE_STEM =
   '(?:plumb\\w*|wir(?:e|es|ed|ing)|rewir\\w*|electric\\w*|carpent\\w*|joiner\\w*|plaster\\w*|til(?:e|es|ing)|roof\\w*|paint\\w*|decorat\\w*|bricklay\\w*|glaz\\w*)';
-const TRADE_JOIN = String.raw`(?:\s*,\s*(?:and\s+|plus\s+|then\s+|with\s+|including\s+|also\s+)?|\s*&\s*|\s+(?:and|plus|then|with|including|also|as\s+well\s+as)\s+)`;
+/** "with X" bundles a trade only when X is work offered ("with plumbing included"), not a fitting met on the way ("with electrical sockets masked"). */
+const WITH_OFFERED = String.raw`with\s+(?=${TRADE_STEM}\s+(?:included|too|work|services?|jobs?|repairs?|as\s+well|thrown\s+in)\b)`;
+const TRADE_JOIN = String.raw`(?:\s*,\s*(?:and\s+|plus\s+|then\s+|${WITH_OFFERED}|including\s+|also\s+)?|\s*&\s*|\s+(?:and|plus|then|including|also|as\s+well\s+as)\s+|\s+${WITH_OFFERED})`;
 /** A run of trades joined into one list: "plumbing, wiring and tiling". */
 const TRADE_CHAIN = new RegExp(`\\b${TRADE_STEM}(?:${TRADE_JOIN}${TRADE_STEM})+`, 'gi');
 
@@ -287,7 +289,7 @@ function unresolvedPlace(text: string, coverage: GrowthCoverage): string | null 
     // tail word such as "over" ends the list.
     const items = match[1]!
       .replace(/\{[A-Za-z]+\}/g, ' ')
-      .split(/\s*(?:,|&|\band\b|\bor\b|\/)\s*/)
+      .split(/\s*(?:,|&|\band\b|\bor\b|\bplus\b|\bas\s+well\s+as\b|\/)\s*/)
       .map((item) =>
         item
           .trim()
