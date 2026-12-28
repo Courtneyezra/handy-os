@@ -340,7 +340,7 @@ export async function jobSheet(
     timeline: [],
   };
   if (viewer === 'assigned') {
-    const extra = await extraWorkForHandyman(scope, jobId);
+    const extra = await extraWorkForHandyman(scope, jobId, principal.partyId);
     if (extra) sheet.extraWork = extra;
     // Read here, not with the quote he can edit: a price held back must not hide what was paid for.
     if (lead?.partyId === principal.partyId) {

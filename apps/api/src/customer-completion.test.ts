@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { deskJobMoney } from './job-money.js';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
@@ -7,6 +8,7 @@ import {
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePageView,
+  partyActor,
   systemActor,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -34,6 +36,13 @@ import {
 } from '@handy-os/orchestration';
 import { completionWords, deliveryUnknownDue, notifyHandyman, receiveMessage } from '@handy-os/comms';
 import { and, eq } from 'drizzle-orm';
+import {
+  acceptContractorAgreement,
+  setMoneySetting,
+  jobStatementFor,
+  liveAgreedPayOf,
+  setContractorTaxProfile,
+} from '@handy-os/money';
 import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -883,4 +892,97 @@ it('completes the job at the backstop when his evidence is there by then, with n
       f.jobId,
     ]),
   ).toHaveLength(1);
+});
+
+// Intent: HAO-1274, a job he put right after the customer disputed it pays the agreed amount, recorded once
+// when the job reached him, through sign-off, the recorded payout and the statement he is sent.
+it('pays the agreed labour on the statement of a job the customer disputed and the handyman put right', async () => {
+  const f = await fixture();
+  const agreed = await withBusiness(t.db, f.business, (scope) => liveAgreedPayOf(scope, f.jobId));
+  // £88 of labour at the quote's approved share, the figure on the job's Work and Day before any dispute.
+  expect(agreed).toMatchObject({ contractorPartyId: f.handyman, labourPence: 8_800, totalPence: 8_800 });
+  await f.command('jobComplete', { nothingToReport: true });
+  expect((await f.publicPost('completion', unhappy)).status).toBe(200);
+  // The dispute moves nothing: no payout, and the same row.
+  expect(await t.admin('select id from payouts where job_id = $1', [f.jobId])).toEqual([]);
+  expect(await withBusiness(t.db, f.business, (scope) => liveAgreedPayOf(scope, f.jobId))).toEqual(agreed);
+  expect(await act(f, { action: 'ask_handyman' })).toEqual({ status: 200, body: { outcome: 'asked' } });
+  // The request reached the handyman who holds the job, about the completion.
+  expect(
+    await t.admin(
+      "select payload->>'contractorPartyId' as to, payload->>'about' as about from queue.jobs where type = 'handyman.notify' and payload->>'kind' = 'complaint' and payload->>'jobId' = $1",
+      [f.jobId],
+    ),
+  ).toEqual([{ to: f.handyman, about: 'completion' }]);
+  // His own job sheet carries the customer's words for him to put right.
+  expect((await sheetFor(f)).putRight).toEqual({ words: unhappy.reason });
+  // His papers, as Ben holds them before any payout: a verified tax standing and the signed agreement.
+  await withBusiness(t.db, f.business, async (scope) => {
+    await setContractorTaxProfile(scope, {
+      partyId: f.handyman,
+      legalName: 'Completion Handyman',
+      address: { line1: '3 Test Street', town: 'Nottingham', postcode: 'NG5 2BB' },
+      cisStatus: 'registered_net',
+      utr: '1234567890',
+      cisVerificationReference: 'V0000000001',
+      cisVerifiedAt: NOW,
+      by: TEST,
+    });
+    await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST);
+    await acceptContractorAgreement(scope, {
+      partyId: f.handyman,
+      acceptedAt: NOW,
+      by: partyActor(f.handyman),
+    });
+  });
+  // While the completion is rejected no payout is signed off, even with his papers in order; the balance is still unpaid at this point.
+  const refused = await f.post(API_ROUTES.signOffJob.path.replace(':jobId', f.jobId), {}, 'operator');
+  expect(refused.status).toBe(422);
+  expect(await withBusiness(t.db, f.business, (scope) => deskJobMoney(scope, f.jobId))).toMatchObject({
+    blockers: expect.arrayContaining(['completion_not_validated']),
+  });
+  expect(await t.admin('select id from payouts where job_id = $1', [f.jobId])).toEqual([]);
+  expect((await f.publicPost('completion', { verdict: 'happy' })).status).toBe(200);
+  // With the completion confirmed it no longer blocks; the unpaid balance still does, and sign-off is refused again.
+  const money = await withBusiness(t.db, f.business, (scope) => deskJobMoney(scope, f.jobId));
+  expect(money.blockers).toContain('balance_unpaid');
+  expect(money.blockers).not.toContain('completion_not_validated');
+  expect((await f.post(API_ROUTES.signOffJob.path.replace(':jobId', f.jobId), {}, 'operator')).status).toBe(
+    422,
+  );
+  expect(await t.admin('select id from payouts where job_id = $1', [f.jobId])).toEqual([]);
+  const page = QuotePageView.parse(await (await f.publicPost('completion', { verdict: 'happy' })).json());
+  const balanceRef = page.booking!.balancePayUrl!.split('/').at(-1)!;
+  f.payments.settlePayment(balanceRef, NOW);
+  expect((await f.webhook(balanceRef)).status).toBe(200);
+
+  const signed = await f.post(API_ROUTES.signOffJob.path.replace(':jobId', f.jobId), {}, 'operator');
+  expect(signed.status).toBe(200);
+  const [payout] = await t.admin<{ id: string; labour: number; contractor: string }>(
+    'select id, labour_pence as labour, contractor_party_id as contractor from payouts where job_id = $1',
+    [f.jobId],
+  );
+  expect(payout).toMatchObject({ contractor: f.handyman, labour: 8_800 });
+  const statement = await withBusiness(t.db, f.business, (scope) => jobStatementFor(scope, payout!.id));
+  expect(statement.labourPence).toBe(8_800);
+  // Ben's recorded bank transfer of exactly what was approved does not move the agreement or the statement.
+  const [owed] = await t.admin<{ net: number }>('select net_pence as net from payouts where id = $1', [
+    payout!.id,
+  ]);
+  // £88 less the scheme's 20% (£17.60) is what he is owed.
+  expect(owed!.net).toBe(7_040);
+  const transfer = await f.post(
+    API_ROUTES.recordManualPayout.path.replace(':jobId', f.jobId),
+    { reference: 'TEST-TRANSFER-1', paidOn: '2026-10-06', amountPence: owed!.net, verified: true },
+    'operator',
+  );
+  expect(transfer.status).toBe(200);
+  expect(await t.admin('select status from payouts where id = $1', [payout!.id])).toEqual([
+    { status: 'paid' },
+  ]);
+  expect(
+    (await withBusiness(t.db, f.business, (scope) => jobStatementFor(scope, payout!.id))).labourPence,
+  ).toBe(8_800);
+  // Still the one row, the amount he agreed to.
+  expect(await withBusiness(t.db, f.business, (scope) => liveAgreedPayOf(scope, f.jobId))).toEqual(agreed);
 });

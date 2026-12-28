@@ -183,6 +183,18 @@ export const ASSIGNMENT_ROLES = ['lead', 'specialist'] as const;
 export type AssignmentRole = (typeof ASSIGNMENT_ROLES)[number];
 
 /**
+ * Why an agreed pay row was written: `assigned` when the job became his, `quote_revised` when the
+ * customer approved a new version while he held it, `backfilled` for a lead who held the job before
+ * the record existed.
+ */
+export const AGREED_PAY_BASES = ['assigned', 'quote_revised', 'backfilled'] as const;
+export type AgreedPayBasis = (typeof AGREED_PAY_BASES)[number];
+
+/** Which of a quote version's own pay rules worked the figure out: his hourly card, the pay tiers, or his share of the labour. */
+export const PAY_RULES = ['rate_card', 'tiers', 'share'] as const;
+export type PayRule = (typeof PAY_RULES)[number];
+
+/**
  * Why a job went to the operator rather than to a handyman. `no_match`: nobody fitted on skills, area
  * and availability. `chain_exhausted`: everyone who fitted was offered it and declined or did not answer.
  * `expiries_exhausted`: offers ran out of time unanswered as many times as the business allows (three

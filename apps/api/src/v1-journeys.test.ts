@@ -738,10 +738,12 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
                 );
                 expect(queued).toHaveLength(1);
 
+                // His agreed pay is the same on every screen, but nothing is owed until sign-off makes a payout,
+                // and the unpaid balance holds that back (HAO-1274: agreed, owed and paid stay separate).
                 const work = HandymanWorkView.parse(await (await ask('handymanWork')).json());
-                expect(work.completed?.find((job) => job.jobId === fixture.jobId)?.pay?.owedPence).toBe(
-                  (await readPay()).approvedPayPence,
-                );
+                const pay = work.completed?.find((job) => job.jobId === fixture.jobId)?.pay;
+                expect(pay?.approvedPayPence).toBe((await readPay()).approvedPayPence);
+                expect(pay?.owedPence).toBe(0);
               }
               expect((await page()).visit).toBe('done');
               const photos = await t.admin<{ id: string }>(

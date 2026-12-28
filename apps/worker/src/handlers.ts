@@ -19,6 +19,8 @@ import {
   relayMaskedTurn,
   sendCallAlert,
   checkReady,
+  noticeFailureOf,
+  payNoticeAwaitsRecord,
   lineCheck,
   ringWaitingCall,
   sendNightVisitAlert,
@@ -31,7 +33,7 @@ import {
 } from '@handy-os/comms';
 import type { ModelClient } from '@handy-os/agents';
 import { queueMaxAttempts, quotePagePath, systemActor } from '@handy-os/contracts';
-import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { enqueueJob, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   CHECKOUT_CLOCK,
   completeJob as presentBalance,
@@ -694,6 +696,7 @@ export function queueHandlers({
           jobId,
           contractorPartyId,
           kind,
+          subjectId,
           ...(about ? { about } : {}),
           ...(answerWithinMinutes ? { answerWithinMinutes } : {}),
           // A night visit is asked of each handyman in turn and repeated: each ask is its own message.
@@ -914,6 +917,9 @@ const deadRetry = <T extends 'case.model_retry' | 'case.draft_retry'>(
     at,
   });
 
+/** How long after it ran out of tries a changed-work notice held for its pay is looked at again. */
+const NOTICE_RESUME_AFTER_MS = 60 * 60 * 1000;
+
 /** What the worker does once a job of these types is given up on. */
 export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadHandlers {
   return {
@@ -924,6 +930,40 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
         attempts: work.attempt,
         at,
       }),
+    // A notice of changed work that ran out of tries waiting for its pay stays the same notice: it is queued
+    // again, unchanged and under the same message key, so the gate sends it once with the amount once
+    // recorded. Ben closing its card ends it.
+    'handyman.notify': async (work, scope, at) => {
+      const { kind, subjectId } = work.payload;
+      if (kind !== 'work_changed' && kind !== 'extra_visit_booked') return;
+      const key = `handyman.${kind}:${subjectId}`;
+      // Its final failure was a wait for pay, or a worker losing its lease: the resumed try sends it with
+      // its amount once recorded (before or after this callback) and holds it for Ben when still unrecorded.
+      // A closed card, an answer the gate already holds for the key, an unmatched older notice, a notice of no accepted change and a notice that failed
+      // for another reason are not resumed.
+      const held = await payNoticeAwaitsRecord(
+        scope,
+        {
+          jobId: work.payload.jobId,
+          contractorPartyId: work.payload.contractorPartyId,
+          subjectId,
+          idempotencyKey: key,
+        },
+        at,
+        noticeFailureOf(work.lastError),
+      );
+      if (!held) return;
+      await enqueueJob(
+        scope,
+        {
+          type: 'handyman.notify',
+          payload: work.payload,
+          dedupeKey: `handyman.${kind}:${subjectId}:resume:${work.id}`,
+          runAt: new Date(at.getTime() + NOTICE_RESUME_AFTER_MS),
+        },
+        at,
+      );
+    },
     'case.model_retry': (work, scope, at) => deadRetry('case.model_retry', work, scope, at),
     'case.draft_retry': (work, scope, at) => deadRetry('case.draft_retry', work, scope, at),
     'home_visit.finding': (work, scope, at) => escalateUnpricedFinding(scope, work.payload, at),

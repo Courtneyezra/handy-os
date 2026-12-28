@@ -111,10 +111,14 @@ async function price(token: string, body: unknown): Promise<QuoteChoicePrice> {
   expect(response.status).toBe(200);
   return QuoteChoicePrice.parse(await response.json());
 }
-async function pay(payUrl: string) {
+/**
+ * The provider settles the payment and signs its news at `at`; the endpoint receives it when the
+ * page's `clock` reads, which the signature tolerance requires to be close to `at`.
+ */
+async function deliver(payUrl: string, at = NOW) {
   const reference = payUrl.split('/').at(-1)!;
-  payments.settlePayment(reference, NOW);
-  const delivery = payments.webhookFor(reference, SECRET, NOW);
+  payments.settlePayment(reference, at);
+  const delivery = payments.webhookFor(reference, SECRET, at);
   const response = await routes(
     new Request(`${API}/webhooks/payments/${business.businessId}`, {
       method: 'POST',
@@ -123,7 +127,9 @@ async function pay(payUrl: string) {
     }),
   );
   expect(response.status).toBe(200);
+  return (await response.json()) as { ok: boolean; outcome: string };
 }
+const pay = (payUrl: string) => deliver(payUrl);
 const currentOf = (fixture: QuoteFixture) =>
   withBusiness(t.db, business, async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!);
 /** Pick a Day begins after the dates reserved for Priority. */
@@ -362,6 +368,53 @@ describe('the priced service options', () => {
       ),
     );
     expect(paid!.approvedPayPence).toBeGreaterThan(payAtRateCard(kept.slice(0, 2), card));
+  });
+
+  // Intent: HAO-1274 (the captain chose "use paid checkout work"): his agreed pay is for the work the customer
+  // paid for, so an option a competing checkout added to the same version before the first payment landed
+  // does not enter the pay of the checkout that was settled.
+  it('agrees pay on the checkout that was paid, not on the option a competing checkout added', async () => {
+    const fixture = await quoted();
+    const view = await page(fixture.token);
+    const door = doorOf(view);
+    const day = pickADayOf(view);
+    const choice = {
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+      declined: [door],
+    };
+    const started = async (body: unknown) => {
+      const response = await post(path('checkout', fixture.token), body);
+      expect(response.status).toBe(200);
+      return QuoteCheckoutStarted.parse(await response.json()).payUrl;
+    };
+    const plain = await started(choice);
+    // Her payment window passes before the provider's news of the first payment arrives; she opens another
+    // checkout, which adds the option to the same version.
+    clock = new Date(NOW.getTime() + 25 * 60_000);
+    const competing = await started({ ...choice, options: ['alarm_check'] });
+    clock = NOW;
+    await pay(plain);
+
+    const agreedRows = () =>
+      t.admin(
+        `select revision, labour_pence::int as labour, route_band_pence::int as route, gift_pence::int as gift from agreed_pay where job_id = $1 order by revision`,
+        [fixture.jobId],
+      );
+    // The lead held the job on the full quote (3,300p) before she paid; the payment settles on the work its
+    // own checkout charged, 2,500p, which has no option and no route band or gift.
+    const afterFirst = await agreedRows();
+    expect(afterFirst.at(-1)).toMatchObject({ labour: 2_500, route: 0, gift: 0 });
+
+    // The competing checkout's payment arrives next: the job is already booked, so it is held, not agreed.
+    clock = new Date(NOW.getTime() + 27 * 60_000);
+    expect(await deliver(competing, new Date(NOW.getTime() + 26 * 60_000))).toEqual({
+      ok: true,
+      outcome: 'unallocated',
+    });
+    clock = NOW;
+    expect(await agreedRows()).toEqual(afterFirst);
   });
 
   // Intent: the captain's "the paid two-hour window becomes real": she picks the two hours inside

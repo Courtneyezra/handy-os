@@ -1296,6 +1296,20 @@
       "when": 1798440447450,
       "tag": "0184_guard_growth_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1798486278379,
+      "tag": "0185_agreed_pay",
+      "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1798486288630,
+      "tag": "0186_guard_agreed_pay",
+      "breakpoints": true
     }
   ]
 }

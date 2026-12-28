@@ -38,7 +38,7 @@ import {
   requireCapability,
   type Principal,
 } from '@handy-os/identity';
-import { loadCheckout } from '@handy-os/money';
+import { agreePay, loadCheckout } from '@handy-os/money';
 import { loadQuoteForJob, loadQuoteVersion, priceDraft } from '@handy-os/quoting';
 import {
   confirmBooking,
@@ -160,6 +160,8 @@ export interface AssignLeadOptions {
   tellCustomer?: boolean;
   /** Send him the notice that someone else placed him. False when a fuller notice goes instead. */
   tellHandyman?: boolean;
+  /** The checkout the customer paid, when the job is placed on what it bought: his pay is agreed on it, not on a quote that has changed since. */
+  paidCheckoutId?: string;
 }
 
 /**
@@ -200,6 +202,17 @@ export async function assignLead(
     occurredAt: now,
     jobId: input.jobId,
     partyId: input.contractorPartyId,
+  });
+  // The pay he takes the job at is written with the assignment, worked out fresh from the approved
+  // version; a job with no approved version yet gets its row when one is approved.
+  await agreePay(scope, {
+    assignmentId,
+    jobId: input.jobId,
+    contractorPartyId: input.contractorPartyId,
+    basis: 'assigned',
+    by: input.by,
+    at: now,
+    ...(options.paidCheckoutId ? { checkoutId: options.paidCheckoutId } : {}),
   });
   // A job the customer has already booked comes with its place: the same day, now in his diary.
   const booked = await loadJobBooking(scope, input.jobId);

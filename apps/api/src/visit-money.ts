@@ -78,11 +78,14 @@ export const visitPayView = (finished: {
   visit: Finished['visit'];
   payout: Finished['payout'];
 }): JobPayView =>
-  payView({
-    payout: finished.payout ?? undefined,
-    approvedPayPence: finished.visit.payPence ?? HOME_VISIT_PAY_PENCE,
-    materialsPence: 0,
-  });
+  payView(
+    {
+      payout: finished.payout ?? undefined,
+      approvedPayPence: finished.visit.payPence ?? HOME_VISIT_PAY_PENCE,
+      materialsPence: 0,
+    },
+    true,
+  );
 
 async function deskView(scope: BusinessScope, finished: Finished, now: Date): Promise<DeskVisitPayView> {
   const { visit, payout } = finished;

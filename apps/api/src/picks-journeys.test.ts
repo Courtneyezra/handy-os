@@ -13,7 +13,7 @@
  * WhatsApp alerts to handymen). The door plays them in full and holds every checkpoint to green
  * except the ones named in `WAITING`, each with whose build it waits on.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   notifyCustomerOfHandyman,
@@ -24,6 +24,7 @@ import {
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
+  partyActor,
   APPROVED_TEMPLATE_SETTING,
   BUSINESS_HEADER,
   EARLY_START_REQUEST,
@@ -80,17 +81,21 @@ import {
 import {
   alertUnclaimed,
   assignByOperator,
+  confirmJobFile,
+  prepareJobFile,
   bookUnpickedFlexible,
   holdsOrMayTake,
   barredUntil,
   choosePicksAlerts,
   closeInstantCheckout,
   dropClaim,
+  feedMine,
   lapseGap,
   lapseOffer,
   memoryObjectStore,
   postJobToFeed,
   runDayMove,
+  suggestedDay,
   raiseIfNothingToBook,
   sendGapAsk,
   sendAvailabilityNotice,
@@ -118,7 +123,17 @@ import {
   QUOTE_LINK_RETRY_DELAY_MS,
   tagJobWithOffer,
 } from '@handy-os/quoting';
-import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
+import {
+  acceptContractorAgreement,
+  jobStatementFor,
+  liveAgreedPayOf,
+  payoutLines,
+  pricedLinesOfQuote,
+  setContractorTaxProfile,
+  setMoneySetting,
+} from '@handy-os/money';
+import { handymanWork } from './views/handyman';
+import { quoteForHandyman } from './views/quotes';
 import {
   capacityOverDays,
   holdSlot,
@@ -228,6 +243,13 @@ type PicksDoor = JourneyDoor & {
     tap: (as: string, step: 'on_my_way' | 'arrived') => Promise<Response>;
     /** Ben, at the desk. */
     desk: (key: ApiRouteKey, params: Record<string, string>, body: unknown) => Promise<Response>;
+    /** A handyman's own command on this job, as his job sheet sends it. */
+    command: (as: string, key: ApiRouteKey, body: unknown) => Promise<Response>;
+    /** The first name a handyman logs in as. */
+    nameOf: (partyId: string) => string;
+    photos: ReturnType<typeof memoryObjectStore>;
+    /** She pays the balance at the provider, and its webhook arrives. */
+    settleBalance: (reference: string) => Promise<string>;
     handymanId: (first: string) => string;
     /** A handyman's own diary, as their screen reads it. */
     ownDiary: (first: string) => Promise<HandymanAvailabilityView>;
@@ -820,6 +842,13 @@ function picksDoor(
       drop: async (as) => call('feedDrop', as, { postId: await postId() }, {}),
       tap: async (as, step) => call('jobProgress', as, { jobId }, { step }),
       desk: async (key, params, body) => call(key, 'operator', params, body),
+      command: async (as, key, body) => call(key, as, { jobId }, body),
+      nameOf: (partyId) => [...handymen].find(([, id]) => id === partyId)![0],
+      photos: store,
+      settleBalance: async (reference) => {
+        payments.settlePayment(reference, new Date());
+        return deliver(reference);
+      },
       handymanId: (first) => handymen.get(first)!,
       ownDiary: async (first) => {
         const answer = await call('handymanAvailability', first, { partyId: handymen.get(first)! });
@@ -1051,7 +1080,21 @@ describe('the offer’s gift under customer picks', () => {
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
     const door = picksDoor();
     await door.prepare(journey);
-    const { app, jobId, quotePath, publicPost, pay, runQueue } = door.probe();
+    const {
+      app,
+      jobId,
+      quotePath,
+      publicPost,
+      pay,
+      runQueue,
+      command,
+      nameOf,
+      photos,
+      settleBalance,
+      desk,
+      claim,
+      drop,
+    } = door.probe();
     await runQueue();
     await publicPost(quotePath('open'));
     const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
@@ -1151,6 +1194,186 @@ describe('the offer’s gift under customer picks', () => {
       [jobId],
     );
     expect(Math.abs(Number(gifts!.pence))).toBeGreaterThan(0);
+
+    // One figure for the handyman on every screen: the pay he agreed, with the gift's pay in it.
+    const handyman = booking!.handyman;
+    const agreed = await scoped((scope) => liveAgreedPayOf(scope, jobId));
+    expect(agreed).toMatchObject({ contractorPartyId: handyman, basis: 'assigned' });
+    // The gift is £65 with £10.83 VAT inside, paid at 100% of his share: half of the £54.17 left, to the whole pound.
+    expect(
+      await t.admin(
+        `select welcome_gift->>'listPricePence' as list, welcome_gift->>'vatPence' as vat from checkouts where job_id = $1`,
+        [jobId],
+      ),
+    ).toEqual([{ list: '6500', vat: '1083' }]);
+    expect(agreed!.giftPence).toBe(2_700);
+    expect(agreed!.labourPence).toBe(8_800);
+    expect(agreed!.totalPence).toBe(11_500);
+    expect(agreed!.totalPence).toBe(agreed!.labourPence + agreed!.routeBandPence + agreed!.giftPence);
+    const now = new Date();
+    expect((await scoped((scope) => quoteForHandyman(scope, handyman, jobId)))?.payPence).toBe(
+      agreed!.totalPence,
+    );
+    const work = await scoped((scope) => handymanWork(scope, handyman));
+    const onWork = [
+      ...(work.booked ?? []),
+      ...work.quoted,
+      ...(work.verifying ?? []),
+      ...(work.completed ?? []),
+    ].find((card) => card.jobId === jobId);
+    expect(onWork?.pay?.approvedPayPence).toBe(agreed!.totalPence);
+    const day = await scoped((scope) => suggestedDay(scope, handyman, now));
+    expect(day.stops.find((stop) => stop.jobId === jobId)?.payPence).toBe(agreed!.totalPence);
+    // The Feed after the booking shows the same figure, not the quote's.
+    const mine = await scoped((scope) => feedMine(scope, handyman, now));
+    const [post] = (await t.admin(`select id from feed_posts where job_id = $1`, [jobId])) as Array<{
+      id: string;
+    }>;
+    const postId = post?.id;
+    expect(mine.items.find((item) => item.postId === postId)?.picks.handyPayPence).toBe(agreed!.totalPence);
+
+    // He hands it back inside the hour, and another cleared handyman claims the reopened job. The first
+    // handyman's row stays as history; the second gets his own row of the same pay, and sees it on every screen.
+    const [hold] = await t.admin<{ id: string }>(
+      `select id from job_claims where job_id = $1 and status = 'claimed'`,
+      [jobId],
+    );
+    expect(hold).toBeTruthy();
+    expect((await drop(nameOf(handyman))).status).toBe(200);
+    expect(await scoped((scope) => liveAgreedPayOf(scope, jobId))).toBeNull();
+    const history = await t.admin<{ contractor: string; total: string }>(
+      `select contractor_party_id as contractor, (labour_pence + route_band_pence + gift_pence)::text as total from agreed_pay where job_id = $1 order by revision`,
+      [jobId],
+    );
+    expect(history).toEqual([{ contractor: handyman, total: '11500' }]);
+    // The first of the other cleared handymen whose diary has the day takes it up.
+    const reclaimedAt = new Date();
+    let other: string | null = null;
+    for (const candidate of profiles.filter((profile) => profile.party_id !== handyman)) {
+      // A seeded profile the door never registered by name cannot act through it.
+      let name: string;
+      try {
+        name = nameOf(candidate.party_id);
+      } catch {
+        continue;
+      }
+      if ((await claim(name)).status === 200) {
+        other = candidate.party_id;
+        break;
+      }
+    }
+    expect(other).not.toBeNull();
+    await runQueue();
+    const second = await scoped((scope) => liveAgreedPayOf(scope, jobId));
+    expect(second).toMatchObject({ contractorPartyId: other, totalPence: 11_500 });
+    // Each assignment counts its own revisions from 1, so the two rows have no order to read: two distinct rows.
+    const rows = await t.admin<{ contractor: string }>(
+      `select contractor_party_id as contractor from agreed_pay where job_id = $1`,
+      [jobId],
+    );
+    expect(rows.map((r) => r.contractor).sort()).toEqual([handyman, other!].sort());
+    const seen = async (who: string) => {
+      const work = await scoped((scope) => handymanWork(scope, who));
+      const card = [...(work.booked ?? []), ...work.quoted, ...(work.verifying ?? [])].find(
+        (c) => c.jobId === jobId,
+      );
+      const stop = (await scoped((scope) => suggestedDay(scope, who, reclaimedAt))).stops.find(
+        (s) => s.jobId === jobId,
+      );
+      const feed = (await scoped((scope) => feedMine(scope, who, reclaimedAt))).items.find(
+        (item) => item.postId === postId,
+      );
+      return { work: card?.pay?.approvedPayPence, day: stop?.payPence, feed: feed?.picks.handyPayPence };
+    };
+    expect(await seen(other!)).toEqual({ work: 11_500, day: 11_500, feed: 11_500 });
+    // The handyman who handed it back keeps no pay on his Work or Day, and his Feed shows the job's quote
+    // figure (the labour alone, before the gift), never the next handyman's 11,500p.
+    expect(await seen(handyman)).toEqual({ work: undefined, day: undefined, feed: agreed!.labourPence });
+
+    // The job goes on to the end with the second handyman alone: his pay, with the gift's in it, is what
+    // is signed off, paid out and put on his statement; the one who handed it back is owed nothing.
+    const successor = nameOf(other!);
+    for (const step of ['on_my_way', 'arrived'] as const)
+      expect((await command(successor, 'jobProgress', { step })).status).toBe(200);
+    const png = Uint8Array.from(
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    );
+    const tasks = await t.admin<{ id: string }>(`select id from tasks where job_id = $1`, [jobId]);
+    for (const task of tasks)
+      for (const kind of ['before', 'after'] as const) {
+        const input = {
+          jobId,
+          byPartyId: other!,
+          taskId: task.id,
+          kind,
+          contentType: 'image/png',
+          byteLength: png.length,
+          sha256: createHash('sha256').update(png).digest('hex'),
+        };
+        const upload = await prepareJobFile(t.db, business, input, photos);
+        if (!('durability' in upload))
+          expect(await photos.receive(upload.url.slice('/object-uploads/'.length), png, 'image/png')).toBe(
+            true,
+          );
+        await confirmJobFile(t.db, business, { ...input, documentId: upload.documentId }, photos);
+      }
+    expect((await command(successor, 'jobComplete', { nothingToReport: true })).status).toBe(200);
+    const verdict = await publicPost(quotePath('completion'), { verdict: 'happy' });
+    expect(verdict.status).toBe(200);
+    const balanceRef = QuotePageView.parse(await verdict.json())
+      .booking!.balancePayUrl!.split('/')
+      .at(-1)!;
+    expect(await settleBalance(balanceRef)).toBeTruthy();
+    await scoped(async (scope) => {
+      await setContractorTaxProfile(scope, {
+        partyId: other!,
+        legalName: 'Picks Successor',
+        address: { line1: '3 Test Street', town: 'Nottingham', postcode: 'NG5 2BB' },
+        cisStatus: 'registered_net',
+        utr: '1234567890',
+        cisVerificationReference: 'V0000000001',
+        cisVerifiedAt: new Date(),
+        by: BY,
+      });
+      await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', BY);
+      await acceptContractorAgreement(scope, {
+        partyId: other!,
+        acceptedAt: new Date(),
+        by: partyActor(other!),
+      });
+    });
+    const signed = await desk('signOffJob', { jobId }, {});
+    expect(signed.status).toBe(200);
+    // The gift's pay is in his labour (11,500p), less the scheme's 20% (9,200p to transfer); nothing is owed to the first handyman.
+    const payouts = await t.admin<{ id: string; contractor: string; labour: number; net: number }>(
+      `select id, contractor_party_id as contractor, labour_pence as labour, net_pence as net from payouts where job_id = $1`,
+      [jobId],
+    );
+    expect(payouts).toEqual([
+      expect.objectContaining({ contractor: other, labour: agreed!.totalPence, net: 9_200 }),
+    ]);
+    const statement = await scoped((scope) => jobStatementFor(scope, payouts[0]!.id));
+    expect(statement.labourPence).toBe(payouts[0]!.labour);
+    const transfer = await desk(
+      'recordManualPayout',
+      { jobId },
+      {
+        reference: 'PICKS-TRANSFER-1',
+        paidOn: new Date().toISOString().slice(0, 10),
+        amountPence: payouts[0]!.net,
+        verified: true,
+      },
+    );
+    expect(transfer.status).toBe(200);
+    expect(await t.admin('select status from payouts where id = $1', [payouts[0]!.id])).toEqual([
+      { status: 'paid' },
+    ]);
+    expect((await scoped((scope) => jobStatementFor(scope, payouts[0]!.id))).labourPence).toBe(
+      payouts[0]!.labour,
+    );
   }, 300_000);
 });
 
