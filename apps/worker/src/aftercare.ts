@@ -54,7 +54,7 @@ import {
 import { addWorkingMinutes, CONTACT_HOURS } from '@handy-os/scheduling';
 import { StaleDeskInputError } from './desk-currentness';
 import { readReviewUrl } from '@handy-os/orchestration';
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 
 const { caseFiles, events, exceptions, jobCompletions, jobs, landlords, parties, turns } = schema;
 
@@ -366,6 +366,48 @@ async function answeredTheCheck(
       ),
     );
   return delivered ? answer.at : null;
+}
+
+/**
+ * Whether the skill's check on this finished job went out and she has written nothing since, so her
+ * message arriving at `before` is the answer to it. The desk reads this before routing, so a short "Great, thanks"
+ * reaches the finished job whatever the router's confidence.
+ */
+export async function awaitingCheckAnswer(
+  scope: BusinessScope,
+  jobId: string,
+  conversationId: string,
+  before: Date,
+): Promise<boolean> {
+  const [check] = await scope.tx
+    .select({ at: turns.occurredAt })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.jobId, jobId),
+        eq(turns.direction, 'outbound'),
+        eq(turns.approver, systemActor('aftercare_check_in')),
+        inArray(turns.status, ['sent', 'delivered']),
+      ),
+    )
+    .orderBy(desc(turns.occurredAt))
+    .limit(1);
+  if (!check) return false;
+  const [since] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, conversationId),
+        eq(turns.direction, 'inbound'),
+        gt(turns.occurredAt, check.at),
+        lt(turns.occurredAt, before),
+      ),
+    )
+    .limit(1);
+  return !since;
 }
 
 /** Whether a newer check of the skill's went to this customer for another job, or she has opened work since. */

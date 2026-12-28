@@ -2129,6 +2129,47 @@ describe('finished jobs under guarantee beside the open cases', () => {
       intent: 'post_job',
       id: 'case:finished',
     });
+    // Mentioning a possible fault inside a question about cover reports none; an explicit claim is one.
+    const hypothetical = await routeCase(
+      input('Would the warranty cover leaks in the bath seal?', { finishedCases: [finished] }),
+      client,
+    );
+    expect(hypothetical.intent).toBe('post_job');
+    const asked = await routeCase(
+      input('Please open a workmanship claim for the bath reseal', { finishedCases: [finished] }),
+      client,
+    );
+    expect(asked.intent).toBe('complaint');
+    expect(asked.belts.complaint).toBeNull();
+  });
+
+  it('reads a short thanks as the answer to the check we sent on the one finished job awaiting it, whatever the reading', async () => {
+    const waiting = { ...finished, awaitsCheckAnswer: true as const };
+    const unnamed = new FakeModelClient({
+      router: () => reading({ intent: 'unclear', case_id: null, confidence: 0.3 }),
+    });
+    const route = await routeCase(input('Great, thanks', { finishedCases: [waiting] }), unnamed);
+    expect({ id: route.caseId, intent: route.intent, toHuman: route.toHuman }).toEqual({
+      id: 'case:finished',
+      intent: 'post_job',
+      toHuman: false,
+    });
+    // No check awaiting, an open case beside it, or more than a thanks: read as before.
+    const plain = await routeCase(input('Great, thanks', { finishedCases: [finished] }), unnamed);
+    expect(plain.caseId).not.toBe('case:finished');
+    const beside = await routeCase(
+      input('Great, thanks', {
+        finishedCases: [waiting],
+        openCases: [open('case:current', 'shelf', 'booked', 1)],
+      }),
+      unnamed,
+    );
+    expect(beside.caseId).not.toBe('case:finished');
+    const more = await routeCase(
+      input('Great, thanks. Can you also fit a shelf?', { finishedCases: [waiting] }),
+      unnamed,
+    );
+    expect(more.caseId).not.toBe('case:finished');
   });
 
   it('takes a guarantee claim on the finished job as a complaint whichever way it was read, and a thank-you as it was', async () => {

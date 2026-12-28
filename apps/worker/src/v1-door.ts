@@ -299,7 +299,20 @@ const scriptCaseReading = (text: string, user: string) => {
   const finished = /^- (case:[^:\s]+): [^\n]*, done, finished, last message/m.exec(
     user.split('\nMessage:\n')[0]!,
   )?.[1];
-  if (finished && /everything is fine, thanks|great, thanks|neighbour|covered by your guarantee/i.test(text))
+  // A bare thanks names no job and reads below the floor, as the live router reads one: the desk knows
+  // it answers the check we sent, from the record, not from the reading.
+  if (/^\s*great, thanks\.?\s*$/i.test(text))
+    return {
+      intent: 'unclear',
+      case_id: null,
+      urgency: 'none',
+      confidence: 0.3,
+      entities: { job: null, location: null, when: null },
+    };
+  if (
+    finished &&
+    /everything is fine, thanks|finished the bath yesterday|neighbour|covered by your guarantee/i.test(text)
+  )
     return {
       // A claim under the guarantee is read as post_job, which the router must still take as a complaint.
       intent: 'post_job',

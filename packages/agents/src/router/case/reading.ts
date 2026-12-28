@@ -73,6 +73,8 @@ export interface OpenCase {
    * question is read as one. Absent when none is known. Never put on an event.
    */
   recent?: readonly { from: 'us' | 'customer'; words: string }[];
+  /** A finished job only: we asked how it went and she has not written since, so her next message answers that. */
+  awaitsCheckAnswer?: true;
 }
 
 /** One inbound message, as the router reads it. */

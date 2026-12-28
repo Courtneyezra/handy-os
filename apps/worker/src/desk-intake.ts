@@ -190,6 +190,7 @@ import {
   type CaseRouterDeps,
   readAsSpam,
 } from './case-routing';
+import { awaitingCheckAnswer } from './aftercare';
 import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
 import { forBen, noteEmergency, raiseRouterCard, routeCallTurn } from './call-case-routing';
@@ -1014,6 +1015,14 @@ async function prepare(
     aftercare.filter((f) => !f.file.landlordAccount),
     [],
   );
+  for (const finished of aftercare)
+    if (
+      finished.jobId &&
+      (await awaitingCheckAnswer(scope, finished.jobId, finished.conversationId, row.occurredAt))
+    ) {
+      const shown = finishedCases.find((c) => c.ref === `case:${finished.jobId}`);
+      if (shown) shown.awaitsCheckAnswer = true;
+    }
   const contact = routerContact(role, asLandlord);
   if (ownerRead) {
     standing = files.find((f) => f.jobId === ownerRead) ?? null;

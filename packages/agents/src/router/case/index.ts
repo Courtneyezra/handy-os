@@ -219,6 +219,28 @@ const STAGE_INTENT: Readonly<Record<string, RouterIntent>> = {
 const RE_FINISHED_WORK_FAULT =
   /\b(?:peel(?:ing|ed|s)?|leak(?:ing|ed|s)?|crack(?:ing|ed|s)?|loose|came (?:off|away|loose|apart)|come (?:off|away|loose|apart)|coming (?:off|away|loose|apart)|fall(?:ing|en|s)? (?:off|down|apart)|fell (?:off|down|apart)|broke(?:n)?|stopped working|not working|isn['’]?t working|doesn['’]?t work|damp|mou?ld|drip(?:ping|s)?)\b/i;
 
+const RE_COVER_WORDS = /\b(?:warranty|guarantee[ds]?|cover(?:s|ed|age)?)\b/i;
+const RE_QUESTION_START = /^(?:would|will|does|do|is|are|can|could|how|what|which|if|whether)\b/i;
+const RE_CLAIM_ASKED =
+  /\b(?:make|open|raise|start|submit|log|file|put in)\s+(?:a\s+|an\s+)?(?:\w+\s+){0,2}claim\b|\bclaim (?:under|on|for)\b/i;
+
+/**
+ * A claim on finished work: an actual claim asked for, or a fault reported as having happened. A
+ * clause that only asks what the guarantee covers ("would the warranty cover leaks?") reports
+ * nothing, so its fault words do not count; "the sealant is peeling, is that covered?" still does.
+ */
+function isClaimOnFinishedWork(text: string): boolean {
+  if (RE_CLAIM_ASKED.test(text)) return true;
+  return text.split(/(?<=[.!?\n])\s+/).some((sentence) => {
+    const asked = sentence.trim().endsWith('?');
+    return sentence.split(/[,;]|\bbut\b/i).some((clause) => {
+      const words = clause.trim();
+      const coverQuestion = RE_COVER_WORDS.test(words) && (asked || RE_QUESTION_START.test(words));
+      return !coverQuestion && RE_FINISHED_WORK_FAULT.test(words);
+    });
+  });
+}
+
 const NO_BELTS: CaseBelts = { complaint: null, safety: null, legal: null, urgency: null };
 
 /**
@@ -396,7 +418,7 @@ async function readRoute(
     read === 'post_job' &&
     !!reading?.case_id &&
     (input.finishedCases ?? []).some((c) => c.ref === reading.case_id) &&
-    RE_FINISHED_WORK_FAULT.test(input.text);
+    isClaimOnFinishedWork(input.text);
   const intent: RouterIntent =
     raisedToComplaint || guaranteeClaim
       ? 'complaint'
@@ -500,7 +522,23 @@ async function readRoute(
     !stressMatch(input.text) &&
     !trustDoubtMatch(input.text) &&
     input.openCases.length <= 1;
-  const carried =
+  // Her short thanks to the check we sent on a finished job answers that check, read in code whatever
+  // the model's confidence; with any open case, or any other message, it is read as before.
+  const checkAnswered =
+    customer &&
+    input.channel === 'whatsapp' &&
+    !forBen &&
+    intent !== 'complaint' &&
+    urgency === 'none' &&
+    !questions.length &&
+    !input.openCases.length &&
+    plainAcknowledgement(input.text, input.mediaCount)
+      ? (() => {
+          const waiting = (input.finishedCases ?? []).filter((c) => c.awaitsCheckAnswer);
+          return waiting.length === 1 ? waiting[0]! : null;
+        })()
+      : null;
+  const carriedUnless =
     ownCase && (confidence < floor || !customer)
       ? ownCase
       : customer &&
@@ -514,6 +552,7 @@ async function readRoute(
           plainAcknowledgement(input.text, input.mediaCount)
         ? acknowledgementContinuation(input.openCases)
         : null;
+  const carried = carriedUnless ?? checkAnswered;
   const continuing = carried ?? (unsure ? (input.openCases[0] ?? null) : null);
   // A photo or video with no words, from someone with no open case: a first enquiry shown rather than
   // told (golden conversation 109), which the desk looks at and asks about, never Ben's to read first.
