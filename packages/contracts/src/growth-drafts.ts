@@ -79,6 +79,13 @@ export const OfferDraftFields = z.strictObject({
 });
 export type OfferDraftFields = z.infer<typeof OfferDraftFields>;
 
+/**
+ * An offer draft's fields as a read carries them: without `snow`, which the read adds beside them. A
+ * browser from before snow parses these fields strictly and would reject a draft that held it.
+ */
+export const OfferDraftViewFields = OfferDraftFields.omit({ snow: true });
+export type OfferDraftViewFields = z.infer<typeof OfferDraftViewFields>;
+
 export const GrowthDraftInput = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('page'), fields: PageDraftFields }),
   z.strictObject({ kind: z.literal('offer'), fields: OfferDraftFields }),
@@ -469,7 +476,9 @@ export const GrowthDraftView = z.object({
   id,
   kind: z.enum(GROWTH_DRAFT_KINDS),
   state: z.enum(GROWTH_DRAFT_STATES),
-  fields: z.union([PageDraftFields, OfferDraftFields]),
+  fields: z.union([PageDraftFields, OfferDraftViewFields]),
+  /** An offer draft's snow, beside its fields so an older browser's strict parse of them still holds. */
+  snow: z.boolean().default(false),
   reason: GrowthReason,
   createdAt: z.iso.datetime(),
   /** When a draft nobody answers lapses. */

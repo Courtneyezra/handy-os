@@ -10,7 +10,7 @@ import {
   type GrowthDraftInput,
   type GrowthDraftsView,
   type GrowthDraftView,
-  type OfferDraftFields,
+  type OfferDraftViewFields,
   type PageDraftFields,
 } from '@handy-os/contracts';
 import { useQueryClient } from '@tanstack/react-query';
@@ -46,21 +46,26 @@ function refusalWords(error: unknown): string {
 
 function Preview({ draft }: { draft: GrowthDraftView }) {
   if (draft.kind === 'offer') {
-    const f = draft.fields as OfferDraftFields;
+    const f = draft.fields as OfferDraftViewFields;
     return (
       <div className="hs-stack">
         <h3>{f.name}</h3>
         <p>{f.pageWords}</p>
         <p className="hs-mut">
           Live {f.startDay} to {f.endDay}
-          {f.snow ? ', with snow on the website' : ''}. WhatsApp opens with: “{f.whatsappWords}”
+          {draft.snow ? ', with snow on the website' : ''}. WhatsApp opens with: “{f.whatsappWords}”
         </p>
         {draft.gift ? (
           <p className="hs-mut">
             Gift terms, copied by code from the last offer you approved, or from the welcome gift if you have
             approved none: one job of up to {draft.gift.maxMinutes} minutes on a booking of £
             {draft.gift.minQuotePence / 100} or more
-            {draft.gift.firstTimeOnly ? ', for first-time customers only' : ''}. The agent does not set them.
+            {draft.gift.firstTimeOnly ? ', for first-time customers only' : ''}
+            {draft.gift.excludeQuotedCategories
+              ? ', in a category the quote does not already have'
+              : ', in any category'}
+            , and the handyman paid {draft.gift.handymanPayBps / 100}% of the normal rate for it. The agent
+            does not set them.
           </p>
         ) : null}
       </div>
@@ -167,16 +172,17 @@ function Editor({
   const [benefitsText, setBenefitsText] = useState(
     draft.kind === 'page' ? (draft.fields as PageDraftFields).benefits.join('\n') : '',
   );
+  const [snow, setSnow] = useState(draft.snow);
   const set = (patch: Record<string, unknown>) => setFields((f) => ({ ...f, ...patch }) as typeof f);
   if (draft.kind === 'offer') {
-    const f = fields as OfferDraftFields;
+    const f = fields as OfferDraftViewFields;
     return (
       <form
         className="hs-stack"
         aria-label="Change the offer"
         onSubmit={(e) => {
           e.preventDefault();
-          onSave({ kind: 'offer', fields: { ...f, snow: Boolean(f.snow) } });
+          onSave({ kind: 'offer', fields: { ...f, snow } });
         }}
       >
         <Field label="Name" value={f.name} onChange={(name) => set({ name })} />
@@ -191,11 +197,7 @@ function Editor({
           onChange={(whatsappWords) => set({ whatsappWords })}
         />
         <label className="hs-row">
-          <input
-            type="checkbox"
-            checked={Boolean(f.snow)}
-            onChange={(e) => set({ snow: e.target.checked })}
-          />
+          <input type="checkbox" checked={snow} onChange={(e) => setSnow(e.target.checked)} />
           Snow falls on the website while it is live
         </label>
         <Button type="submit" busy={busy}>

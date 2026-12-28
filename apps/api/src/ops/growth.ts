@@ -72,7 +72,11 @@ async function answer(
   } catch (error) {
     if (!(error instanceof GrowthDraftRefusedError)) throw error;
     const detail = error.problems.map((p) => p.message).join('; ');
-    throw new OpsRefusal(STATUS[error.refusal], detail ? `${error.refusal}: ${detail}` : error.refusal);
+    // Only a failed content check carries its words; every other refusal is its bare code, which the panel reads.
+    throw new OpsRefusal(
+      STATUS[error.refusal],
+      error.refusal === 'content' && detail ? `content: ${detail}` : error.refusal,
+    );
   }
   return { id, state };
 }

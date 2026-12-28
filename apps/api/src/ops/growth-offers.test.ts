@@ -12,6 +12,7 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   CHRISTMAS_OFFER,
+  offerDeskWords,
   offerGiftRevision,
   PublicOfferView,
   publicOfferPath,
@@ -32,7 +33,7 @@ import {
 } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
-import { setOffers } from '@handy-os/quoting';
+import { readLiveOffer, setOffers } from '@handy-os/quoting';
 import { createApp } from '../app';
 import type { Auth } from '../auth';
 
@@ -164,6 +165,29 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
     expect(await offersOf(seeded.first)).toHaveLength(1);
   });
 
+  it('sends an offer draft’s snow beside its fields, so a browser that parses the fields strictly still reads them', async () => {
+    const shown = (await (await ask('growthDrafts', 'owner')).json()) as {
+      waiting: { id: string; snow: boolean; fields: object }[];
+    };
+    const draft = shown.waiting.find((d) => d.id === january)!;
+    expect(draft.snow).toBe(true);
+    expect(Object.keys(draft.fields).sort()).toEqual(
+      ['endDay', 'name', 'pageWords', 'startDay', 'whatsappWords'].sort(),
+    );
+  });
+
+  it('refuses an approval of a gift other than the one shown with the bare code the panel reads, and records no verdict', async () => {
+    const res = await ask(
+      'growthDraftApprove',
+      'owner',
+      { id: january },
+      { giftRevision: '1/true/true/45/10000' },
+    );
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe('gift_changed');
+    expect(await stateOf(january)).toBe('waiting');
+  });
+
   it('refuses Ben an approval and keeps him able to add an offer by hand', async () => {
     expect((await ask('growthDraftApprove', 'ben', { id: january })).status).toBe(403);
     expect(await stateOf(january)).toBe('waiting');
@@ -223,6 +247,16 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
       name: 'January fix list',
       minQuotePence: 20_000,
     });
+    // The desk's current_offer words and the gift a quote reads come from the same live offer.
+    const live = await withBusiness(t.db, seeded.first, (scope) => readLiveOffer(scope, clock));
+    expect(live?.gift).toEqual({
+      minQuotePence: 20_000,
+      firstTimeOnly: true,
+      excludeQuotedCategories: true,
+      maxMinutes: 45,
+      handymanPayBps: 10_000,
+    });
+    expect(offerDeskWords(live!)).toContain('first-time customers only');
   });
 
   it('copies the next draft’s gift from the last offer the founder approved, and one business’s never reaches another’s', async () => {
@@ -310,6 +344,40 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
     expect((await offersOf(seeded.first)).find((o) => o.key === february.key)!.pageWords).toBe(
       'Over £120 gets a job on us.',
     );
+  });
+
+  it('does not rewrite a matching amount a person typed after a release that keeps no filled-words record replaced the words', async () => {
+    const april = await draftOffer(seeded.first, 'april', fields('April offer', '2027-04-05', '2027-04-10'));
+    expect((await approve(april, 'owner')).status).toBe(200);
+    const added = (await offersOf(seeded.first)).find((o) => o.name === 'April offer')!;
+    const amount = added.pageWords.match(/£\d+/)![0];
+    // A rollback's writer replaces the field and leaves the record as it was.
+    const typed = `Spend ${amount} or more and a small job is on us.`;
+    await withBusiness(t.db, seeded.first, async (scope) =>
+      setOffers(
+        scope,
+        {
+          offers: (await readOffers(scope)).offers.map((o) =>
+            o.key === added.key ? { ...o, pageWords: typed } : o,
+          ),
+        },
+        systemActor('test'),
+      ),
+    );
+    const request: OfferSaveRequest = {
+      key: added.key,
+      name: added.name,
+      pageWords: typed,
+      whatsappWords: added.whatsappWords,
+      startDay: '2027-04-05',
+      endDay: '2027-04-10',
+      snow: false,
+      gift: { ...added.gift, minQuotePence: added.gift.minQuotePence + 5_000 },
+    };
+    expect((await ask('deskOfferSave', 'owner', {}, request)).status).toBe(200);
+    const after = (await offersOf(seeded.first)).find((o) => o.key === added.key)!;
+    expect(after.pageWords).toBe(typed);
+    expect(after.name).toBe('April offer');
   });
 
   it('refuses a placeholder the code does not fill, at save and when a stored draft is approved as it is', async () => {

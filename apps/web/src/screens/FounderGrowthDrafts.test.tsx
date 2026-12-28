@@ -37,8 +37,8 @@ const waiting: GrowthDraftsView = {
         whatsappWords: 'Hi Handy, I would like the offer',
         startDay: '2027-03-01',
         endDay: '2027-03-21',
-        snow: false,
       },
+      snow: false,
       reason: {
         figures: [
           {
@@ -135,26 +135,48 @@ describe('Waiting for your yes', () => {
     expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/approve'))).toBe(true);
   });
 
-  it('sends the gift it showed with Approve and with Change, and shows the terms again when they have changed', async () => {
+  it('sends the gift it showed with Approve and with Change, and shows the new terms when the gift has changed', async () => {
     const shown = offerGiftRevision(waiting.waiting[0]!.gift!);
+    const changed: GrowthDraftsView = {
+      ...waiting,
+      waiting: [{ ...waiting.waiting[0]!, gift: { ...waiting.waiting[0]!.gift!, minQuotePence: 15_000 } }],
+    };
+    let refused = false;
     const { calls } = renderApp({
       answers: {
         ...answer('me', meAs('owner', 'Test Owner')),
         ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
-        ...answer('growthDrafts', waiting),
-        [`POST /v1/growth/drafts/${DRAFT_ID}/approve`]: refusal(409, 'gift_changed'),
-      },
+        // The panel reads the terms again only once the API has refused the stale approval.
+        get '/v1/growth/drafts'() {
+          return refused ? changed : waiting;
+        },
+        get [`POST /v1/growth/drafts/${DRAFT_ID}/approve`]() {
+          refused = true;
+          return refusal(409, 'gift_changed');
+        },
+      } as never,
     });
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
-    await userEvent.click(await within(panel).findByRole('button', { name: 'Approve' }));
-    expect(await within(panel).findByRole('alert')).toHaveTextContent(
-      'The gift terms changed since you read',
-    );
+    expect(await within(panel).findByText(/booking of £100 or more/)).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByText(/booking of £150 or more/)).toBeInTheDocument();
+    expect(within(panel).getByRole('alert')).toHaveTextContent('The gift terms changed since you read');
     expect(calls.find((c) => c.path.endsWith('/approve'))?.body).toEqual({ giftRevision: shown });
-    expect(calls.filter((c) => c.path === '/v1/growth/drafts').length).toBeGreaterThan(1);
     await userEvent.click(within(panel).getByRole('button', { name: 'Change' }));
     await userEvent.click(within(panel).getByRole('button', { name: 'Save and approve' }));
-    expect(calls.find((c) => c.path.endsWith('/change'))?.body).toMatchObject({ giftRevision: shown });
+    expect(calls.find((c) => c.path.endsWith('/change'))?.body).toMatchObject({
+      giftRevision: offerGiftRevision(changed.waiting[0]!.gift!),
+    });
+  });
+
+  it('shows all five copied terms before either approval', async () => {
+    setup();
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    const terms = await within(panel).findByText(/Gift terms, copied by code/);
+    expect(terms).toHaveTextContent('up to 45 minutes');
+    expect(terms).toHaveTextContent('£100 or more');
+    expect(terms).toHaveTextContent('in a category the quote does not already have');
+    expect(terms).toHaveTextContent('paid 100% of the normal rate');
   });
 
   it('offers only Reject for an offer a server from before publishing sent with no gift', async () => {

@@ -324,7 +324,12 @@ export async function readWaitingGrowthDrafts(scope: BusinessScope, now: Date): 
     id: row.id,
     kind: row.kind,
     state: row.state,
-    fields: row.fields as GrowthDraftView['fields'],
+    // An offer's snow rides beside its fields, never inside them (see `OfferDraftViewFields`).
+    ...(row.kind === 'offer'
+      ? (({ snow, ...rest }) => ({ fields: rest as GrowthDraftView['fields'], snow: snow === true }))(
+          row.fields as { snow?: boolean },
+        )
+      : { fields: row.fields as GrowthDraftView['fields'], snow: false }),
     reason: row.reason as GrowthDraftView['reason'],
     createdAt: row.createdAt.toISOString(),
     lapsesAt: row.lapsesAt.toISOString(),

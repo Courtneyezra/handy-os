@@ -499,7 +499,7 @@ offers refuse it and a started offer never changes. It carries words, dates and 
 code from the last Offers version the founder saved (its reason ends `FOUNDER_SAVED_REASON`, or, for a version older
 than the marker, its writer held a role granting `growth.approve` at that moment by the grants' history) that added an offer or changed a gift against the list before it, else from
 `quoting.welcome_gift`; Ben's edits, later role changes and End now never count. The only placeholder in an offer's words
-is `{minimum}`, filled from the gift, and the setting `marketing.offer_filled_words` records which words of each offer it filled, so only those follow a
-later change of the minimum. Approve and Change carry the gift revision the founder saw (`offerGiftRevision`); a
+is `{minimum}`, filled from the gift, and the setting `marketing.offer_filled_words` records the text it last filled into each offer's words, so only words still exactly so follow a
+later change of the minimum. A draft's snow is read beside its fields, not inside them, so a browser from before snow still parses them. Approve and Change carry the gift revision the founder saw (`offerGiftRevision`); a
 different gift now refuses with `gift_changed` and records no verdict. A draft not approved by the end of its start day lapses. An approved page publishes
 nothing yet. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.

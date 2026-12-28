@@ -61,12 +61,20 @@ export type Offer = z.infer<typeof Offer>;
 export const MAX_OFFERS = 24;
 
 /**
- * The words of each offer that an approved draft wrote with {minimum}, which the code filled from the
- * gift (`marketing.offer_filled_words`, by offer key): only these follow the gift's minimum when it
- * changes, and a person who rewrites one takes it off the list. It is a record of its own, not a field
- * of the offer, because a release that reads each offer strictly would otherwise hide every offer.
+ * The words of each offer that an approved draft wrote with {minimum}, as the code last filled them
+ * (`marketing.offer_filled_words`, by offer key): only words still exactly so follow the gift's minimum
+ * when it changes. A person's rewrite, or a write by a release that does not know this record, leaves
+ * them different and takes them off. It is a record of its own, not a field of the offer, because a
+ * release that reads each offer strictly would otherwise hide every offer.
  */
-export const OfferFilledWords = z.record(OfferKey, z.array(z.enum(OFFER_WORD_FIELDS)).min(1));
+export const OfferFilledWords = z.record(
+  OfferKey,
+  z.strictObject({
+    name: z.string().optional(),
+    pageWords: z.string().optional(),
+    whatsappWords: z.string().optional(),
+  }),
+);
 export type OfferFilledWords = z.infer<typeof OfferFilledWords>;
 
 /** The setting's value. A refusal's words are the plain reason the desk shows. */

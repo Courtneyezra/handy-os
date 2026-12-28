@@ -11,6 +11,7 @@
 import {
   liveOffer,
   FOUNDER_SAVED_REASON,
+  OFFER_WORD_FIELDS,
   offerLastMoment,
   type OfferWordField,
   OfferDraftFields,
@@ -86,7 +87,7 @@ async function viewOf(scope: BusinessScope, now: Date): Promise<DeskOffersView> 
     offers: [...offers].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).map((o) => rowOf(o, now)),
     drafts: waiting.map((draft) => ({
       id: draft.id,
-      ...OfferDraftFields.parse(draft.fields),
+      ...OfferDraftFields.parse({ ...draft.fields, snow: draft.snow }),
       gift: draft.gift!,
     })),
   };
@@ -156,17 +157,19 @@ export async function saveOffer(
     if (!same) return refuse('terms_fixed');
   } else if (request.startDay < ukDay(now)) return refuse('past_start');
 
-  // Only the words an approved draft wrote with {minimum} follow the gift's minimum, and only while
-  // nobody has rewritten them; other pound amounts in manual words are never touched.
+  // Only the words an approved draft wrote with {minimum} follow the gift's minimum, and only while they
+  // are still exactly what the code filled: a person's rewrite, or an edit by a release that keeps no
+  // such record, takes them off. Other pound amounts in manual words are never touched.
   const words = { name: request.name, pageWords: request.pageWords, whatsappWords: request.whatsappWords };
-  const was = existing
-    ? { name: existing.name, pageWords: existing.pageWords, whatsappWords: existing.whatsappWords }
-    : null;
   const filled = await readOfferFilledWords(scope);
-  const bound =
-    (existing ? filled[existing.key] : opts.minimumIn)?.filter(
-      (field) => !was || words[field] === was[field],
-    ) ?? [];
+  const bound = existing
+    ? OFFER_WORD_FIELDS.filter(
+        (field) =>
+          filled[existing.key]?.[field] !== undefined &&
+          filled[existing.key]![field] === existing[field] &&
+          words[field] === existing[field],
+      )
+    : (opts.minimumIn ?? []);
   if (existing && request.gift.minQuotePence !== existing.gift.minQuotePence)
     for (const field of bound)
       words[field] = words[field].replaceAll(
@@ -197,9 +200,10 @@ export async function saveOffer(
     if (error instanceof OffersSettingError) return refuse('invalid');
     throw error;
   }
-  if (JSON.stringify(filled[offer.key] ?? []) !== JSON.stringify(bound)) {
+  const record = Object.fromEntries(bound.map((field) => [field, words[field]]));
+  if (JSON.stringify(filled[offer.key] ?? {}) !== JSON.stringify(record)) {
     const others = Object.fromEntries(Object.entries(filled).filter(([key]) => key !== offer.key));
-    await setOfferFilledWords(scope, bound.length ? { ...others, [offer.key]: [...bound] } : others, by, now);
+    await setOfferFilledWords(scope, bound.length ? { ...others, [offer.key]: record } : others, by, now);
   }
   return offer.key;
 }
