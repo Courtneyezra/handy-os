@@ -30,7 +30,7 @@ import {
 
 const NOW = new Date('2026-12-08T07:00:00Z');
 /** Publishing an offer is the API's (it is the Offers page's own save); these tests are about the record. */
-const approval = { publishOffer: async () => 'an-offer-key' };
+const approval = { publishOffer: async () => {} };
 const DAY = 86_400_000;
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -55,6 +55,7 @@ const offer = (name: string, patch: Record<string, unknown> = {}): GrowthDraftIn
     whatsappWords: 'Hi Handy, I would like the offer',
     startDay: '2027-03-01',
     endDay: '2027-03-21',
+    snow: false,
     ...patch,
   },
 });

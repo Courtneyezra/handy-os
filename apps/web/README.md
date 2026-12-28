@@ -546,6 +546,9 @@ desk's Knowledge base page; the
 **Calendar and offers** (`/desk/offers`, in the desk's Settings) shows the seasonal offers on a month calendar, each
 with its days, and lets the founder or Ben add one, change one or end a live one now. An offer switches on
 and off by its dates; the [Offers routes](../api/src/ops/README.md#the-offers-page) own the rules, and
+Offer drafts the agent wrote and the founder has not yet answered show as dashed rows marked Draft and as
+dashed marks on every calendar day they cover, with their snow and the gift the code copied (first-time rule
+included); Ben sees them and cannot answer them, and the founder approves them in Waiting for your yes.
 `DeskOffers.test.tsx` proves the page.
 
 ## The scoreboard

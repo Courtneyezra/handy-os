@@ -48,13 +48,14 @@ function Preview({ draft }: { draft: GrowthDraftView }) {
         <h3>{f.name}</h3>
         <p>{f.pageWords}</p>
         <p className="hs-mut">
-          Live {f.startDay} to {f.endDay}. WhatsApp opens with: “{f.whatsappWords}”
+          Live {f.startDay} to {f.endDay}
+          {f.snow ? ', with snow on the website' : ''}. WhatsApp opens with: “{f.whatsappWords}”
         </p>
         {draft.gift ? (
           <p className="hs-mut">
             Gift terms, copied from the last offer you approved (or the welcome gift): one job of up to{' '}
-            {draft.gift.maxMinutes} minutes on a booking of £{draft.gift.minQuotePence / 100} or more. The
-            agent does not set them.
+            {draft.gift.maxMinutes} minutes on a booking of £{draft.gift.minQuotePence / 100} or more
+            {draft.gift.firstTimeOnly ? ', for first-time customers only' : ''}. The agent does not set them.
           </p>
         ) : null}
       </div>
@@ -170,7 +171,7 @@ function Editor({
         aria-label="Change the offer"
         onSubmit={(e) => {
           e.preventDefault();
-          onSave({ kind: 'offer', fields: f });
+          onSave({ kind: 'offer', fields: { ...f, snow: Boolean(f.snow) } });
         }}
       >
         <Field label="Name" value={f.name} onChange={(name) => set({ name })} />
@@ -184,6 +185,14 @@ function Editor({
           value={f.whatsappWords}
           onChange={(whatsappWords) => set({ whatsappWords })}
         />
+        <label className="hs-row">
+          <input
+            type="checkbox"
+            checked={Boolean(f.snow)}
+            onChange={(e) => set({ snow: e.target.checked })}
+          />
+          Snow falls on the website while it is live
+        </label>
         <Button type="submit" busy={busy}>
           Save and approve
         </Button>

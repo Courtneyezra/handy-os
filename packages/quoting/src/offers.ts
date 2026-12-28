@@ -10,11 +10,19 @@
 import { liveOffer, OffersSetting, type Actor, type Offer } from '@handy-os/contracts';
 import { readOffers } from '@handy-os/desk';
 import { appendEvent, schema, writeSetting, type BusinessScope } from '@handy-os/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 
 const { jobs } = schema;
 
 export { readOffers, readLiveOffer } from '@handy-os/desk';
+
+/**
+ * One lock per business for every read–validate–write of the Offers record: a manual save, End now and
+ * an approved draft each read the calendar, check it and write the whole list back, so two at once
+ * would keep only the later write. Held to the end of the transaction; taking it twice is harmless.
+ */
+export const lockOffers = (scope: BusinessScope) =>
+  scope.tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`marketing.offers:${scope.businessId}`}))`);
 
 /** The offer a key names, live or not. */
 export async function loadOfferByKey(scope: BusinessScope, key: string): Promise<Offer | null> {
@@ -58,6 +66,7 @@ export async function endOfferNow(
   by: Actor,
   now: Date,
 ): Promise<{ changed: boolean }> {
+  await lockOffers(scope);
   const current = await readOffers(scope);
   const offer = current.offers.find((o) => o.key === key);
   if (!offer) throw new OffersSettingError(`no offer is called ${key}`);

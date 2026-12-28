@@ -51,6 +51,17 @@ describe('the Offers page', () => {
           whatsappWords: 'Hi Handy, I would like the offer',
           startDay: '2027-03-01',
           endDay: '2027-03-03',
+          snow: true,
+          gift: { ...CHRISTMAS_OFFER.gift, firstTimeOnly: true },
+        },
+        {
+          id: '7c2d1a5f-8e2f-4b66-8b63-2a7a4a2d3b21',
+          name: 'Second spring idea',
+          pageWords: 'Book a job over £100 and get one small job on us.',
+          whatsappWords: 'Hi Handy, I would like the other offer',
+          startDay: '2027-03-03',
+          endDay: '2027-03-05',
+          snow: false,
           gift: CHRISTMAS_OFFER.gift,
         },
       ],
@@ -67,7 +78,18 @@ describe('the Offers page', () => {
     expect(
       within(march).getByRole('gridcell', { name: '2 March 2027, draft: Spring tidy-up' }),
     ).toHaveAttribute('data-draft', drafted.drafts[0]!.id);
-    expect(within(march).getByRole('gridcell', { name: '4 March 2027' })).not.toHaveAttribute('data-draft');
+    expect(
+      within(march).getByRole('gridcell', { name: '4 March 2027, draft: Second spring idea' }),
+    ).toBeInTheDocument();
+    // Two drafts share 3 March: both are named, neither hidden by the other.
+    expect(
+      within(march).getByRole('gridcell', {
+        name: '3 March 2027, draft: Spring tidy-up, draft: Second spring idea',
+      }),
+    ).toHaveAttribute('data-draft', `${drafted.drafts[0]!.id} ${drafted.drafts[1]!.id}`);
+    expect(within(march).getByRole('gridcell', { name: '6 March 2027' })).not.toHaveAttribute('data-draft');
+    expect(row).toHaveTextContent('first-time customers only');
+    expect(within(row).getByText('Snow')).toBeInTheDocument();
   });
 
   it('marks every day of an offer on the month calendar, and today', async () => {

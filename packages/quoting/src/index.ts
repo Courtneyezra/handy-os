@@ -531,6 +531,7 @@ export {
   endOfferNow,
   readLiveOffer,
   loadOfferByKey,
+  lockOffers,
   readOffers,
   offerKeyOfJob,
   OffersSettingError,

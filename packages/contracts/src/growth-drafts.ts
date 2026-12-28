@@ -15,7 +15,7 @@
  */
 import { z } from 'zod';
 import type { ApiRoute } from './api';
-import { OfferGift } from './offers';
+import { OfferGift, offerPounds } from './offers';
 import { HANDYMAN_SKILLS } from './vocabulary';
 
 export const GROWTH_DRAFT_KINDS = ['page', 'offer'] as const;
@@ -74,6 +74,8 @@ export const OfferDraftFields = z.strictObject({
   whatsappWords: words(200, 8),
   startDay: day,
   endDay: day,
+  /** Whether the website falls snow while it is live; a drafts stored before it existed has none. */
+  snow: z.boolean().default(false),
 });
 export type OfferDraftFields = z.infer<typeof OfferDraftFields>;
 
@@ -240,14 +242,12 @@ const norm = (value: string) => value.trim().toLowerCase();
 /** The one token an offer's words may carry: the code fills it from the gift's own minimum spend. */
 export const OFFER_FILLABLE_TOKEN = 'minimum';
 
-const poundsOf = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : pence / 100}`;
-
 /**
  * An offer draft's words as they enter the Offers record: {minimum} becomes the gift's minimum spend.
  * The words never carry a typed figure, so the gift's terms are the only source of a pound in them.
  */
 export const fillOfferWords = (text: string, gift: Pick<OfferGift, 'minQuotePence'>): string =>
-  text.replace(/\{minimum\}/g, poundsOf(gift.minQuotePence));
+  text.replaceAll(`{${OFFER_FILLABLE_TOKEN}}`, offerPounds(gift.minQuotePence));
 
 /** Words that follow a targeting cue without naming a place ("available in any month"). */
 const NOT_A_PLACE =
@@ -394,14 +394,13 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
   if (draft.kind === 'offer') {
     const { startDay, endDay } = draft.fields;
     if (endDay < startDay) problems.push({ check: 'dates', message: 'the offer ends before it starts' });
-    // The code fills only {minimum} from the gift; any other token would reach the website unfilled.
+    // The code fills exactly {minimum}: any other brace, malformed or not, would reach customers as typed.
     for (const { field, text } of growthDraftWords(draft))
-      for (const [, name] of text.matchAll(TOKEN))
-        if (name !== OFFER_FILLABLE_TOKEN && ALLOWED_TOKENS.includes(name!))
-          problems.push({
-            check: 'unknown_token',
-            message: `${field} uses {${name}}, which an offer's words cannot carry: only {${OFFER_FILLABLE_TOKEN}}`,
-          });
+      if (/[{}]/.test(text.replaceAll(`{${OFFER_FILLABLE_TOKEN}}`, '')))
+        problems.push({
+          check: 'unknown_token',
+          message: `${field} has a placeholder the code does not fill: an offer's words carry only {${OFFER_FILLABLE_TOKEN}}`,
+        });
     // An offer is business-wide, but its words may not target a place or a trade the business does not cover.
     for (const { field, text } of growthDraftWords(draft)) {
       const place = unresolvedPlace(text, coverage);

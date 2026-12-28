@@ -20,7 +20,8 @@ import {
   type OfferSaveRequest,
 } from '@handy-os/contracts';
 import { readOffers } from '@handy-os/desk';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
 import { saveGrowthDraft } from '@handy-os/orchestration';
 import {
   createTestDatabase,
@@ -137,7 +138,7 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
     january = await draftOffer(
       seeded.first,
       'january',
-      fields('January fix list', '2027-01-04', '2027-01-10'),
+      fields('January fix list', '2027-01-04', '2027-01-10', { snow: true }),
     );
     for (const person of ['owner', 'ben']) {
       const view = await deskView(person);
@@ -170,13 +171,13 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
     expect((await offersOf(seeded.first)).map((o) => o.name)).toContain('Ben’s spring offer');
   });
 
-  it('is the live offer on its start day, with the gift copied and {minimum} filled, and the public offer read shows it', async () => {
+  it('is the live offer on its start day, with its snow, the gift copied and {minimum} filled, and the public offer read shows it', async () => {
     expect((await ask('growthDraftApprove', 'owner', { id: january })).status).toBe(200);
     expect(await stateOf(january)).toBe('approved');
     const added = (await offersOf(seeded.first)).find((o) => o.name === 'January fix list')!;
     expect(added).toMatchObject({
       pageWords: 'Book a job over £200 and get one small job on us.',
-      snow: false,
+      snow: true,
       start: '2027-01-04T00:00:00.000Z',
       gift: { minQuotePence: 20_000, maxMinutes: 45, handymanPayBps: 10_000, firstTimeOnly: true },
     });
@@ -212,6 +213,12 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
       minQuotePence: 15_000,
       firstTimeOnly: false,
     });
+    // Ben then edits the founder's January offer: that is not the founder's yes, so it is never copied.
+    expect(
+      (await ask('deskOfferSave', 'ben', {}, { ...changed, gift: { ...changed.gift, minQuotePence: 7_000 } }))
+        .status,
+    ).toBe(200);
+    expect((await deskView('owner')).drafts[0]!.gift.minQuotePence).toBe(15_000);
     expect((await ask('growthDraftApprove', 'owner', { id: february })).status).toBe(200);
     expect((await offersOf(seeded.first)).find((o) => o.name === 'February offer')).toMatchObject({
       pageWords: 'Book a job over £150 and get one small job on us.',
@@ -226,6 +233,70 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
     expect(otherView.drafts[0]!.gift.minQuotePence).toBe(20_000);
     expect((await ask('growthDraftApprove', 'owner', { id: other })).status).toBe(404);
     expect(await offersOf(seeded.second)).toHaveLength(1);
+  });
+
+  it('keeps the filled minimum in words the founder left alone when the gift’s minimum later changes, and leaves edited words be', async () => {
+    const february = (await offersOf(seeded.first)).find((o) => o.name === 'February offer')!;
+    const request: OfferSaveRequest = {
+      key: february.key,
+      name: february.name,
+      pageWords: february.pageWords,
+      whatsappWords: february.whatsappWords,
+      startDay: '2027-02-01',
+      endDay: '2027-02-07',
+      snow: false,
+      gift: { ...february.gift, minQuotePence: 12_000 },
+    };
+    expect((await ask('deskOfferSave', 'owner', {}, request)).status).toBe(200);
+    expect((await offersOf(seeded.first)).find((o) => o.key === february.key)!.pageWords).toBe(
+      'Book a job over £120 and get one small job on us.',
+    );
+    const reworded = {
+      ...request,
+      pageWords: 'Over £120 gets a job on us.',
+      gift: { ...request.gift, minQuotePence: 13_000 },
+    };
+    expect((await ask('deskOfferSave', 'owner', {}, reworded)).status).toBe(200);
+    expect((await offersOf(seeded.first)).find((o) => o.key === february.key)!.pageWords).toBe(
+      'Over £120 gets a job on us.',
+    );
+  });
+
+  it('refuses a placeholder the code does not fill, at save and when a stored draft is approved as it is', async () => {
+    for (const bad of ['{ minimum }', '{Minimum}', '{guarantee}', 'over {minimum', 'over minimum}']) {
+      await expect(
+        draftOffer(
+          seeded.first,
+          `bad-${bad}`,
+          fields('Bad', '2027-06-01', '2027-06-02', { pageWords: `Book ${bad} and win.` }),
+        ),
+      ).rejects.toThrow(/placeholder/);
+    }
+    const stored = await draftOffer(seeded.first, 'stored', fields('Stored', '2027-06-01', '2027-06-02'));
+    // A draft saved before the placeholder check existed: written back through the one event path.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await appendEvent(scope, {
+        type: 'growth_draft.saved',
+        actor: agentActor('handy'),
+        subjectId: stored,
+        payload: { kind: 'offer' },
+        idempotencyKey: `legacy-${stored}`,
+        occurredAt: clock,
+      });
+      await scope.tx
+        .update(schema.growthDrafts)
+        .set({
+          fields: {
+            ...fields('Stored', '2027-06-01', '2027-06-02'),
+            whatsappWords: 'Hi Handy, the {guarantee} offer',
+          },
+        })
+        .where(and(eq(schema.growthDrafts.businessId, scope.businessId), eq(schema.growthDrafts.id, stored)));
+    });
+    const res = await ask('growthDraftApprove', 'owner', { id: stored });
+    expect(res.status).toBe(422);
+    expect(await stateOf(stored)).toBe('waiting');
+    await ask('growthDraftReject', 'owner', { id: stored }, { reason: 'Bad words.' });
   });
 
   it('refuses a draft that overlaps the live offer in the Offers page’s words, and leaves the started offer and the draft as they were', async () => {

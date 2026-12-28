@@ -62,9 +62,9 @@ const pounds = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : 
 /** The offer whose days include this one, if any: offers never overlap, so there is at most one. */
 const offerOn = (offers: readonly OfferRowView[], day: string) =>
   offers.find((o) => day >= o.startDay && day <= o.lastDay) ?? null;
-/** The first draft whose days include this one; a draft may overlap an offer, since it is only a draft. */
-const draftOn = (drafts: readonly OfferDraftRowView[], day: string) =>
-  drafts.find((d) => day >= d.startDay && day <= d.endDay) ?? null;
+/** Every draft whose days include this one: drafts may overlap each other and an offer, since they are only drafts. */
+const draftsOn = (drafts: readonly OfferDraftRowView[], day: string) =>
+  drafts.filter((d) => day >= d.startDay && day <= d.endDay);
 
 function Calendar({ view }: { view: DeskOffersView }) {
   const [year0, month0] = view.today.split('-').map(Number);
@@ -106,22 +106,26 @@ function Calendar({ view }: { view: DeskOffersView }) {
         ))}
         {cells.map(({ day, date, inMonth }) => {
           const offer = offerOn(view.offers, day);
-          const draft = draftOn(view.drafts, day);
+          const drafted = draftsOn(view.drafts, day);
           return (
             <div
               key={day}
               role="gridcell"
-              aria-label={`${prettyDay(day)}${offer ? `, ${offer.name}` : ''}${draft ? `, draft: ${draft.name}` : ''}`}
+              aria-label={`${prettyDay(day)}${offer ? `, ${offer.name}` : ''}${drafted.map((d) => `, draft: ${d.name}`).join('')}`}
               data-outside={!inMonth}
               data-today={day === view.today}
               data-offer={offer?.key}
               data-status={offer?.status}
-              data-draft={draft?.id}
+              data-draft={drafted.length ? drafted.map((d) => d.id).join(' ') : undefined}
               aria-current={day === view.today ? 'date' : undefined}
             >
               {date}
               {offer ? <small>{offer.name}</small> : null}
-              {draft ? <small data-draft-name>Draft: {draft.name}</small> : null}
+              {drafted.map((d) => (
+                <small key={d.id} data-draft-name>
+                  Draft: {d.name}
+                </small>
+              ))}
             </div>
           );
         })}
@@ -397,11 +401,13 @@ function DraftCard({ draft }: { draft: OfferDraftRowView }) {
     <li className="hs-card hs-stack hs-offer-draft" aria-label={`Draft: ${draft.name}`}>
       <p>
         <strong>{draft.name}</strong> <Chip tone="a">Draft</Chip>
+        {draft.snow ? <Chip tone="s">Snow</Chip> : null}
       </p>
       <p>{draft.pageWords}</p>
       <Muted>
         {prettyDay(draft.startDay)} to {prettyDay(draft.endDay)} · gift of up to {draft.gift.maxMinutes}{' '}
-        minutes on a job of {pounds(draft.gift.minQuotePence)} or more, copied from the last approved offer ·
+        minutes on a job of {pounds(draft.gift.minQuotePence)} or more
+        {draft.gift.firstTimeOnly ? ', first-time customers only' : ''}, copied from the last approved offer ·
         waiting for the founder’s yes
       </Muted>
     </li>

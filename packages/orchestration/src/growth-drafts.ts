@@ -19,6 +19,8 @@ import {
   GROWTH_DRAFT_LAPSE_DAYS,
   GrowthDraftInput,
   GrowthReason,
+  OfferDraftFields,
+  OffersSetting,
   MAX_WAITING_GROWTH_DRAFTS,
   systemActor,
   type Actor,
@@ -27,16 +29,16 @@ import {
   type GrowthDraftView,
   type GrowthProblem,
   type GrowthRefusal,
-  type OfferDraftFields,
   type OfferGift,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { loadWelcomeGiftConfig, readOffers } from '@handy-os/quoting';
+import { can, loadPrincipal } from '@handy-os/identity';
+import { loadWelcomeGiftConfig, lockOffers } from '@handy-os/quoting';
 import { addDays, ukInstant, vettedHandymen } from '@handy-os/scheduling';
-import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { readServiceAreas } from '@handy-os/desk';
 
-const { growthDrafts, decisionRationales, jobs } = schema;
+const { growthDrafts, decisionRationales, jobs, settingVersions } = schema;
 
 export class GrowthDraftRefusedError extends Error {
   constructor(
@@ -73,27 +75,40 @@ const lockGrowth = (scope: BusinessScope) =>
 const LAPSER = systemActor('clock');
 
 /**
- * The gift terms an offer draft takes, copied by code and never written by the agent: the gift of the
- * offer the founder last approved from a draft (as it stands in the Offers record now), or the
- * welcome gift's rules when none was approved or that offer is gone from the record.
+ * The gift terms an offer draft takes, copied by code and never written by the agent: the gift of
+ * the offer the founder last approved, or the welcome gift's rules when none was. "Approved" is read
+ * from the Offers history: the newest version written by a person who holds `growth.approve` that
+ * added an offer or changed its gift. A later edit by Ben to that offer, or an offer only Ben added,
+ * is not the founder's yes and is never copied.
  */
 export async function growthOfferGift(scope: BusinessScope): Promise<OfferGift> {
-  const [last] = await scope.tx
-    .select({ offerKey: growthDrafts.offerKey })
-    .from(growthDrafts)
-    .where(
-      and(
-        eq(growthDrafts.businessId, scope.businessId),
-        eq(growthDrafts.kind, 'offer'),
-        inArray(growthDrafts.state, ['approved', 'changed']),
-        isNotNull(growthDrafts.offerKey),
-      ),
-    )
-    .orderBy(desc(growthDrafts.decidedAt));
-  const approved = last?.offerKey
-    ? (await readOffers(scope)).offers.find((offer) => offer.key === last.offerKey)
-    : undefined;
-  if (approved) return approved.gift;
+  const versions = await scope.tx
+    .select({ value: settingVersions.value, changedBy: settingVersions.changedBy })
+    .from(settingVersions)
+    .where(and(eq(settingVersions.businessId, scope.businessId), eq(settingVersions.key, 'marketing.offers')))
+    .orderBy(asc(settingVersions.version));
+  const founders = new Map<string, boolean>();
+  const isFounder = async (actor: string) => {
+    const partyId = /^party:(.+)$/.exec(actor)?.[1];
+    if (!partyId) return false;
+    if (!founders.has(partyId)) {
+      const principal = await loadPrincipal(scope, partyId);
+      founders.set(partyId, principal !== null && can(principal, 'growth.approve'));
+    }
+    return founders.get(partyId)!;
+  };
+  let before = new Map<string, string>();
+  let approved: OfferGift | null = null;
+  for (const version of versions) {
+    const parsed = OffersSetting.safeParse(version.value);
+    if (!parsed.success) continue;
+    const now = new Map(parsed.data.offers.map((offer) => [offer.key, JSON.stringify(offer.gift)]));
+    if (await isFounder(version.changedBy))
+      for (const offer of parsed.data.offers)
+        if (before.get(offer.key) !== now.get(offer.key)) approved = offer.gift;
+    before = now;
+  }
+  if (approved) return approved;
   const welcome = await loadWelcomeGiftConfig(scope);
   return {
     minQuotePence: welcome.minQuotePence,
@@ -300,9 +315,9 @@ type Verdict = Extract<GrowthDraftState, 'approved' | 'changed' | 'rejected'>;
 /**
  * Puts an approved offer into the Offers record, with the gift code copied for it. It is the Offers
  * page's own save (the API passes it), so its refusals (overlap, a start in the past, too many offers)
- * hold: it throws, and the verdict is not recorded. It returns the offer's key.
+ * hold: it throws, and the verdict is not recorded.
  */
-export type PublishOffer = (offer: OfferDraftFields & { gift: OfferGift }) => Promise<string>;
+export type PublishOffer = (offer: OfferDraftFields & { gift: OfferGift }) => Promise<void>;
 
 export interface GrowthApproval {
   publishOffer: PublishOffer;
@@ -338,15 +353,24 @@ async function decide(
     const problems = checkGrowthDraft(edit, await growthCoverage(scope, now));
     if (problems.length) throw new GrowthDraftRefusedError('content', problems);
   }
-  let offerKey: string | null = null;
   if (verdict !== 'rejected' && row.kind === 'offer') {
+    // The words a customer will read are checked again as stored, so a draft saved before a check
+    // existed cannot reach the Offers record with a placeholder the code does not fill.
+    if (!edit) {
+      const problems = checkGrowthDraft(
+        { kind: 'offer', fields: row.fields },
+        await growthCoverage(scope, now),
+      );
+      if (problems.length) throw new GrowthDraftRefusedError('content', problems);
+    }
+    await lockOffers(scope);
     if (!approval)
       throw new GrowthDraftRefusedError('content', [
         { check: 'shape', message: 'an offer draft is approved into the Offers record' },
       ]);
-    const fields = (edit?.fields ?? row.fields) as OfferDraftFields;
+    const fields = OfferDraftFields.parse(edit?.fields ?? row.fields);
     const gift = await growthOfferGift(scope);
-    offerKey = await approval.publishOffer({
+    await approval.publishOffer({
       ...fields,
       name: fillOfferWords(fields.name, gift),
       pageWords: fillOfferWords(fields.pageWords, gift),
@@ -369,7 +393,6 @@ async function decide(
       state: verdict,
       decidedBy: by,
       decidedAt: now,
-      ...(offerKey ? { offerKey } : {}),
       ...(edit ? { fields: edit.fields, originalFields: row.fields } : {}),
     })
     .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)));

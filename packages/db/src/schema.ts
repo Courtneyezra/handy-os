@@ -4816,8 +4816,6 @@ export const growthDrafts = pgTable(
     state: text('state', { enum: GROWTH_DRAFT_STATES }).notNull().default('waiting'),
     decidedBy: text('decided_by'),
     decidedAt: at('decided_at'),
-    /** The offer an approved offer draft became in `marketing.offers`; its gift is the next draft's. */
-    offerKey: text('offer_key'),
     createdAt: createdAt(),
     lapsesAt: at('lapses_at').notNull(),
   },

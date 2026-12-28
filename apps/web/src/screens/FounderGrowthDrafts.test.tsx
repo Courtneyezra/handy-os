@@ -37,6 +37,7 @@ const waiting: GrowthDraftsView = {
         whatsappWords: 'Hi Handy, I would like the offer',
         startDay: '2027-03-01',
         endDay: '2027-03-21',
+        snow: false,
       },
       reason: {
         figures: [

@@ -34,6 +34,13 @@ describe('the Christmas offer a business holds until it sets its own', () => {
     expect(offerCloseDay(CHRISTMAS_OFFER)).toBe('Sunday 20 December');
     expect(offerDeskWords(CHRISTMAS_OFFER)).toContain('£100');
     expect(offerDeskWords(CHRISTMAS_OFFER)).toContain('45 minutes');
+    expect(offerDeskWords(CHRISTMAS_OFFER)).not.toContain('first-time');
+    expect(
+      offerDeskWords({ ...CHRISTMAS_OFFER, gift: { ...CHRISTMAS_OFFER.gift, firstTimeOnly: true } }),
+    ).toContain('for first-time customers only');
+    expect(
+      publicOfferOf({ ...CHRISTMAS_OFFER, gift: { ...CHRISTMAS_OFFER.gift, firstTimeOnly: true } }).offer,
+    ).toMatchObject({ firstTimeOnly: true });
   });
 });
 
@@ -126,6 +133,7 @@ describe('the public read', () => {
       [
         'end',
         'excludeQuotedCategories',
+        'firstTimeOnly',
         'key',
         'maxMinutes',
         'minQuotePence',

@@ -11,18 +11,19 @@
 import {
   liveOffer,
   offerLastMoment,
+  OfferDraftFields,
+  offerPounds,
   OffersSetting,
   partyActor,
   type DeskOffersView,
   type Offer,
-  type OfferDraftFields,
   type OfferRefusal,
   type OfferRowView,
   type OfferSaveRequest,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
 import { readWaitingGrowthDrafts } from '@handy-os/orchestration';
-import { endOfferNow, OffersSettingError, readOffers, setOffers } from '@handy-os/quoting';
+import { endOfferNow, lockOffers, OffersSettingError, readOffers, setOffers } from '@handy-os/quoting';
 import { addDays, isDay, ukDay, ukInstant } from '@handy-os/scheduling';
 import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
 
@@ -74,7 +75,7 @@ async function viewOf(scope: BusinessScope, now: Date): Promise<DeskOffersView> 
     offers: [...offers].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).map((o) => rowOf(o, now)),
     drafts: waiting.map((draft) => ({
       id: draft.id,
-      ...(draft.fields as OfferDraftFields),
+      ...OfferDraftFields.parse(draft.fields),
       gift: draft.gift!,
     })),
   };
@@ -101,8 +102,9 @@ function refusalOf(offers: Offer[]): OfferRefusal | null {
   if (parsed.success) return null;
   const issue = parsed.error.issues[0]!;
   if (issue.path.at(-1) === 'end') return 'ends_before_start';
-  if (issue.path.length === 1 && issue.path[0] === 'offers') return 'overlap';
+  // The size error is on the same path as an overlap, so it is told apart by its code first.
   if (issue.code === 'too_big' && issue.path.length === 1) return 'too_many';
+  if (issue.path.length === 1 && issue.path[0] === 'offers') return 'overlap';
   return 'invalid';
 }
 
@@ -117,6 +119,7 @@ export async function saveOffer(
   request: OfferSaveRequest,
 ): Promise<string> {
   if (!isDay(request.startDay) || !isDay(request.endDay)) return refuse('invalid');
+  await lockOffers(scope);
   const { offers } = await readOffers(scope);
   const existing = request.key === null ? null : (offers.find((o) => o.key === request.key) ?? null);
   if (request.key !== null && !existing) return refuse('not_found');
@@ -134,11 +137,20 @@ export async function saveOffer(
     if (!same) return refuse('terms_fixed');
   } else if (request.startDay < ukDay(now)) return refuse('past_start');
 
+  // The minimum spend in words the person did not touch follows the gift's: a draft's {minimum} was
+  // filled when it was approved, and a later change of the minimum must not leave the old sum in them.
+  const rebind = (words: string, was: string) =>
+    existing && words === was && request.gift.minQuotePence !== existing.gift.minQuotePence
+      ? words.replace(
+          new RegExp(`${offerPounds(existing.gift.minQuotePence).replace('.', '\\.')}(?![\\d]|\\.\\d)`, 'g'),
+          offerPounds(request.gift.minQuotePence),
+        )
+      : words;
   const offer: Offer = {
     key: existing?.key ?? keyFor(request.name, request.startDay, new Set(offers.map((o) => o.key))),
     name: request.name,
-    pageWords: request.pageWords,
-    whatsappWords: request.whatsappWords,
+    pageWords: rebind(request.pageWords, existing?.pageWords ?? ''),
+    whatsappWords: rebind(request.whatsappWords, existing?.whatsappWords ?? ''),
     start: start.toISOString(),
     end: end.toISOString(),
     ...(existing?.endedAt ? { endedAt: existing.endedAt } : {}),
@@ -167,6 +179,7 @@ export function mountOffers(ctx: OpsContext): void {
 
   opsWrite(ctx, 'deskOfferEnd', async ({ scope, principal, now, params }) => {
     const key = params.key ?? '';
+    await lockOffers(scope);
     const { offers } = await readOffers(scope);
     const offer = offers.find((o) => o.key === key);
     if (!offer) return refuse('not_found');

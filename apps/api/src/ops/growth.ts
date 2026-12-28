@@ -77,23 +77,24 @@ async function answer(
 }
 
 /**
- * An approved offer draft is added through the Offers page's own save: words and dates from the
- * draft, the gift code copied, no snow. Its refusals (overlap, a past start, too many offers) are the
+ * An approved offer draft is added through the Offers page's own save: words, dates and snow from the
+ * draft, the gift code copied. Its refusals (overlap, a past start, too many offers) are the
  * page's, and they undo the verdict. It adds a new offer, so it can never change one that has started.
  */
 const publishWith =
   (scope: BusinessScope, by: ReturnType<typeof partyActor>, now: Date): GrowthApproval['publishOffer'] =>
-  (offer) =>
-    saveOffer(scope, by, now, {
+  async (offer) => {
+    await saveOffer(scope, by, now, {
       key: null,
       name: offer.name,
       pageWords: offer.pageWords,
       whatsappWords: offer.whatsappWords,
       startDay: offer.startDay,
       endDay: offer.endDay,
-      snow: false,
+      snow: offer.snow,
       gift: offer.gift,
     });
+  };
 
 export function mountGrowth(ctx: OpsContext): void {
   opsRead(ctx, 'growthDrafts', ({ scope, now }) => viewOf(scope, now));

@@ -49,6 +49,7 @@ const offer = (patch: Record<string, unknown> = {}): GrowthDraftInput => ({
     whatsappWords: 'Hi Handy, I would like the spring offer',
     startDay: '2027-03-01',
     endDay: '2027-03-21',
+    snow: false,
     ...patch,
   },
 });

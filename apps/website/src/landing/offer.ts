@@ -19,6 +19,8 @@ export interface PublicOffer {
   maxMinutes: number;
   /** The gift is a different kind of work from the job booked. */
   excludeQuotedCategories: boolean;
+  /** A returning customer is left out, as the quote enforces. */
+  firstTimeOnly?: boolean;
 }
 
 /** What the hero, the strip and the buttons say, all written from one {@link PublicOffer}. */
@@ -70,7 +72,7 @@ export function toLiveOffer(offer: PublicOffer): LiveOffer {
     headline: 'Send us your list. One more small job is on us.',
     lede: offer.pageWords,
     datePill: `Book by ${long}`,
-    terms: `A job over ${minimum}, booked with its deposit paid by 11:59 pm on ${long}. Pick one job of up to ${offer.maxMinutes} minutes from our small-jobs list${offer.excludeQuotedCategories ? ', in a different kind of work from the job you book,' : ','} done on the same visit. One per booking.`,
+    terms: `A job over ${minimum}, booked with its deposit paid by 11:59 pm on ${long}. Pick one job of up to ${offer.maxMinutes} minutes from our small-jobs list${offer.excludeQuotedCategories ? ', in a different kind of work from the job you book,' : ','} done on the same visit. One per booking${offer.firstTimeOnly ? ', for first-time customers only' : ''}.`,
     strip: `${offer.snow ? '❄ ' : ''}${offer.name}: book a job over ${minimum} by ${short} and pick one small job on us.`,
     whatsapp: offer.whatsappWords,
     endsAt: offer.end,

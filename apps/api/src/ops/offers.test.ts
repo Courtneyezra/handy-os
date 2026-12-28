@@ -203,4 +203,29 @@ describe('the Offers page routes', () => {
     expect(upcoming.status).toBe(409);
     expect((await ask('deskOfferEnd', 'owner', { key: 'nope' })).status).toBe(404);
   });
+
+  it('refuses a 25th offer as too many, not as an overlap, and keeps the list', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setOffers(
+        scope,
+        {
+          offers: Array.from({ length: 24 }, (_, i) => ({
+            ...CHRISTMAS_OFFER,
+            key: `offer-${i + 1}`,
+            name: `Offer ${i + 1}`,
+            start: `2027-${String((i % 12) + 1).padStart(2, '0')}-${i < 12 ? '01' : '15'}T00:00:00.000Z`,
+            end: `2027-${String((i % 12) + 1).padStart(2, '0')}-${i < 12 ? '05' : '20'}T23:59:59.999Z`,
+          })),
+        },
+        systemActor('test'),
+      ),
+    );
+    const res = await ask(
+      'deskOfferSave',
+      'owner',
+      {},
+      { ...newYear, startDay: '2028-01-01', endDay: '2028-01-03' },
+    );
+    expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([409, 'too_many']);
+  });
 });

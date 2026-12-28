@@ -45,6 +45,7 @@ export const OfferDraftRowView = z.object({
   whatsappWords: z.string(),
   startDay: day,
   endDay: day,
+  snow: z.boolean(),
   gift: OfferGift,
 });
 export type OfferDraftRowView = z.infer<typeof OfferDraftRowView>;

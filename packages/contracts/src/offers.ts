@@ -119,7 +119,8 @@ export function offerNamedByWords(setting: OffersSetting, words: string, now: Da
   return squash(words).includes(squash(live.whatsappWords)) ? live : null;
 }
 
-const pounds = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : pence / 100}`;
+/** A sum as the customer reads it: `£100`, `£150.50`. */
+export const offerPounds = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : pence / 100}`;
 
 /** An offer's closing moment as the customer reads it: "Sunday 20 December", UK time. */
 export const offerCloseDay = (offer: Pick<Offer, 'end'>): string =>
@@ -149,7 +150,7 @@ export const offerCloseTime = (offer: Pick<Offer, 'end'>): string =>
  * so a reply that cites the entry states no figure the record cannot back.
  */
 export const offerDeskWords = (offer: Offer): string =>
-  `${offer.name}: ${offer.pageWords.replace(/[.\s]+$/, '')}. It runs until ${offerCloseTime(offer)} on ${offerCloseDay(offer)}, and it's one small job of up to ${offer.gift.maxMinutes} minutes from our small-jobs list, once per booking, on a booking of ${pounds(offer.gift.minQuotePence)} or more.`;
+  `${offer.name}: ${offer.pageWords.replace(/[.\s]+$/, '')}. It runs until ${offerCloseTime(offer)} on ${offerCloseDay(offer)}, and it's one small job of up to ${offer.gift.maxMinutes} minutes from our small-jobs list, once per booking, on a booking of ${offerPounds(offer.gift.minQuotePence)} or more${offer.gift.firstTimeOnly ? ', for first-time customers only' : ''}.`;
 
 /** The Christmas 2026 offer: one small job on us with any job over £100, until 11:59 pm on Sunday 20 December. */
 export const CHRISTMAS_OFFER: Offer = {
@@ -217,6 +218,8 @@ export const PublicOfferView = z.strictObject({
       maxMinutes: z.number().int().positive(),
       /** Whether the gift is a different kind of work from the job booked: the page's terms say so only then. */
       excludeQuotedCategories: z.boolean(),
+      /** Whether a returning customer is left out: the page's terms say so, since the quote enforces it. */
+      firstTimeOnly: z.boolean(),
     })
     .nullable(),
 });
@@ -241,6 +244,7 @@ export const publicOfferOf = (offer: Offer | null): PublicOfferView => ({
         minQuotePence: offer.gift.minQuotePence,
         maxMinutes: offer.gift.maxMinutes,
         excludeQuotedCategories: offer.gift.excludeQuotedCategories,
+        firstTimeOnly: offer.gift.firstTimeOnly,
       }
     : null,
 });

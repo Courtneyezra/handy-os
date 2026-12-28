@@ -21,8 +21,16 @@ Each area of the console in its own file, mounted from `index.ts` and served by 
 are UK days: an offer opens at the start of its first day and closes at the end of its last. An overlap,
 a last day before the first and a first day already gone are refused (`overlap`, `ends_before_start`,
 `past_start`). Once an offer has started its dates and gift are fixed and only its words and snow change
-(`terms_fixed`); End now takes only a live offer (`finished` otherwise). Proved by `offers.test.ts` and
-the web test `DeskOffers.test.tsx`.
+(`terms_fixed`); End now takes only a live offer (`finished` otherwise). A 25th offer is `too_many`, never
+`overlap`. A save, End now and an approved draft each read, check and write the whole list under one lock
+(`lockOffers`), so none loses another's write. The minimum spend in words a save leaves as they were
+follows a changed gift minimum.
+
+`deskOffers` also lists the offer drafts waiting for the founder's yes (`drafts`): words, dates, snow and the gift
+the code would copy, shown to Ben as well and drawn dashed and marked Draft. Only the founder, who alone holds
+`growth.approve`, approves one, in `growth.ts` through the same `saveOffer`, so every refusal above holds for a
+draft too; a draft always adds an offer and never changes one that has started. Proved by `offers.test.ts`,
+`growth-offers.test.ts` and the web tests `DeskOffers.test.tsx` and `FounderGrowthDrafts.test.tsx`.
 
 Balance failure webhooks check the outstanding invoice balance under the same invoice lock used by
 settlement. A paid invoice clears its failure card even after delayed failures. Proved by
