@@ -266,14 +266,14 @@ export function queueHandlers({
       retryInboundReceipt(db, { businessId: work.businessId }, work.payload.receiptId, { now: () => now }),
     'call.recording.store': async (work) => {
       if (!recordings) throw new Error('recording storage is not configured');
-      await storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);
+      return storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);
     },
     'call.summarise': async (work, now) => {
-      if (callSummaries)
-        await summariseCall(db, { businessId: work.businessId }, work.payload.turnId, {
-          client: callSummaries,
-          now,
-        });
+      if (!callSummaries) return 'skipped';
+      return summariseCall(db, { businessId: work.businessId }, work.payload.turnId, {
+        client: callSummaries,
+        now,
+      });
     },
     'call.remind': (work, now) =>
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
@@ -292,12 +292,12 @@ export function queueHandlers({
     'night_visit.tick': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, async (scope) => {
         await work.claim?.assertCurrent(scope);
-        await runNightTick(scope, work.payload, now);
+        return runNightTick(scope, work.payload, now);
       }),
     'night_visit.told': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the night visit's notice has no transport configured");
-      await sendNightVisitNotices(db, { businessId: work.businessId }, work.payload, {
+      return sendNightVisitNotices(db, { businessId: work.businessId }, work.payload, {
         ...gate,
         now: () => now,
       });
@@ -312,11 +312,14 @@ export function queueHandlers({
       lineNotice(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
     'call.ring': async (work, now) => {
       // With no voice provider nothing can ring, and ringWaitingCall makes the call a miss.
-      await ringWaitingCall(db, { businessId: work.businessId }, work.payload, {
+      const outcome = await ringWaitingCall(db, { businessId: work.businessId }, work.payload, {
         publicBaseUrl: '',
         ...bridge,
         now: () => now,
       });
+      // A call a newer message or a takeover superseded is ended here (a state change), while the same
+      // word from any other handler means nothing was done.
+      return outcome === 'refused' ? 'superseded' : outcome;
     },
     'home_visit.report': (work, now) => {
       const transport = providers ?? comms?.providers;
@@ -436,6 +439,7 @@ export function queueHandlers({
         now: () => now,
       });
       if (outcome === 'retry') throw new Error('the Gas Safe card ask has not gone yet');
+      return outcome;
     },
     'home_paper.notice': (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
@@ -760,18 +764,25 @@ export function queueHandlers({
       withBusiness(db, { businessId: work.businessId }, async (scope) => {
         const { checkoutId } = work.payload;
         const expired = await expireCheckout(scope, checkoutId, now);
-        await closeInstantCheckout(scope, { checkoutId, by: CHECKOUT_CLOCK }, now);
-        return expired;
+        const released = await closeInstantCheckout(scope, { checkoutId, by: CHECKOUT_CLOCK }, now);
+        // A checkout already closed can still hold a claim's day; that release is the rule's action too.
+        return expired || released ? 'expired' : 'unchanged';
       }),
     // The provider is asked outside any transaction, after the close has committed.
     'checkout.cancel_payment': async (work, now) => {
-      const checkout = await withBusiness(db, { businessId: work.businessId }, async (scope) => {
+      const closed = await withBusiness(db, { businessId: work.businessId }, async (scope) => {
         // Every close but a refused payment queues this, a replaced or superseded checkout's among them.
-        await closeInstantCheckout(scope, { checkoutId: work.payload.checkoutId, by: CHECKOUT_CLOCK }, now);
-        return loadCheckout(scope, work.payload.checkoutId);
+        const released = await closeInstantCheckout(
+          scope,
+          { checkoutId: work.payload.checkoutId, by: CHECKOUT_CLOCK },
+          now,
+        );
+        return { released, checkout: await loadCheckout(scope, work.payload.checkoutId) };
       });
-      if (!checkout?.providerReference || checkout.provider !== payments.name) return false;
-      if (checkout.status === 'open' || checkout.status === 'paid') return false;
+      // A day released here is the rule's action whether or not the provider had a payment to cancel.
+      const { checkout, released } = closed;
+      if (!checkout?.providerReference || checkout.provider !== payments.name) return released;
+      if (checkout.status === 'open' || checkout.status === 'paid') return released;
       await payments.cancelPayment(checkout.providerReference);
       return true;
     },
@@ -916,8 +927,11 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
     'home_visit.late_notice': async (work, scope, at) => {
       const { visitId, day, fits } = work.payload;
       const by = systemActor('running_late');
-      if (!fits) await raiseLateVisit(scope, { visitId, day, why: 'no_fit', by, at });
-      await raiseLateVisit(scope, { visitId, day, why: 'untold', by, at });
+      const raised = [
+        ...(fits ? [] : [await raiseLateVisit(scope, { visitId, day, why: 'no_fit', by, at })]),
+        await raiseLateVisit(scope, { visitId, day, why: 'untold', by, at }),
+      ];
+      return raised.some(Boolean);
     },
   };
 }

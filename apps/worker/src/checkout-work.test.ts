@@ -17,6 +17,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  cancelCheckout,
   closeCheckoutsOfVersion,
   createFakePaymentProvider,
   loadCheckout,
@@ -117,7 +118,7 @@ async function awaitingClaim(scope: BusinessScope, jobId: string, checkoutId: st
  * A checkout for a new job, its payment asked of the provider as the quote page asks it. `instant`:
  * at Handy's price, so the checkout names no booking and the held day is its claim's.
  */
-async function checkoutWaiting(options: { instant?: boolean } = {}) {
+async function checkoutWaiting(options: { instant?: boolean; unasked?: boolean } = {}) {
   const jobId = await addTestJob(t.db, seeded.first, {
     customerPartyId: seeded.first.parties.customer,
     skills: [],
@@ -155,6 +156,7 @@ async function checkoutWaiting(options: { instant?: boolean } = {}) {
     if (options.instant) await awaitingClaim(scope, jobId, opened.checkout.id);
     return opened;
   });
+  if (options.unasked) return { jobId, checkoutId: checkout.id, reference: null };
   const asked = await payments.requestPayment({
     idempotencyKey: checkout.id,
     amountPence: checkout.amountPence,
@@ -207,7 +209,7 @@ describe('a checkout on the queue', () => {
     // Before the lock lapses, nothing is due.
     await worker(at).runDue();
     expect(await checkoutStatus(checkoutId)).toBe('open');
-    expect(await payments.getPayment(reference)).toMatchObject({
+    expect(await payments.getPayment(reference!)).toMatchObject({
       status: 'pending',
       expiresAt: LOCKED_UNTIL,
     });
@@ -215,7 +217,7 @@ describe('a checkout on the queue', () => {
     at.now = LOCKED_UNTIL;
     expect(await worker(at).runDue()).toMatchObject({ retried: 0, dead: 0 });
     expect(await checkoutStatus(checkoutId)).toBe('expired');
-    expect(await payments.getPayment(reference)).toMatchObject({ status: 'cancelled' });
+    expect(await payments.getPayment(reference!)).toMatchObject({ status: 'cancelled' });
   });
 
   it('has its payment withdrawn when its quote version is superseded', async () => {
@@ -227,7 +229,7 @@ describe('a checkout on the queue', () => {
 
     expect(await worker(at).runDue()).toMatchObject({ retried: 0, dead: 0 });
     expect(await checkoutStatus(checkoutId)).toBe('superseded');
-    expect(await payments.getPayment(reference)).toMatchObject({ status: 'cancelled' });
+    expect(await payments.getPayment(reference!)).toMatchObject({ status: 'cancelled' });
     // Its clock, run later, finds nothing left to close.
     at.now = LOCKED_UNTIL;
     expect(await worker(at).runDue()).toMatchObject({ retried: 0, dead: 0 });
@@ -258,5 +260,59 @@ describe('a checkout on the queue', () => {
 
     expect(await worker(at).runDue()).toMatchObject({ retried: 0, dead: 0 });
     expect(await claimAndDay(jobId)).toEqual({ claim: 'cancelled', booking: 'released', reason: 'replaced' });
+  });
+});
+
+describe('what the checkout clock records as a rule action', () => {
+  // Intent: HAO-1117 review, "the decision record counts what a rule did, not that its callback returned".
+  const expireRecords = async (jobId: string) =>
+    t.admin<{ payload: unknown }>(
+      `select payload from events where business_id = $1 and job_id = $2 and type = 'rule.acted'
+         and payload->>'rule' = 'checkout.expire'`,
+      [seeded.first.businessId, jobId],
+    );
+
+  it('records the expiry that closed a checkout, on its job', async () => {
+    const at = { now: T0 };
+    const { jobId } = await checkoutWaiting();
+    at.now = LOCKED_UNTIL;
+    await worker(at).runDue();
+    expect(await expireRecords(jobId)).toEqual([{ payload: { rule: 'checkout.expire', skill: 'money' } }]);
+  });
+
+  it('records nothing when the checkout was already closed and no claim waited on it', async () => {
+    const at = { now: T0 };
+    const { jobId } = await checkoutWaiting();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      closeCheckoutsOfVersion(scope, { quoteVersionId: seeded.first.quoteVersionId, by: TEST }, T0),
+    );
+    at.now = LOCKED_UNTIL;
+    await worker(at).runDue();
+    expect(await expireRecords(jobId)).toEqual([]);
+  });
+
+  it('records the release of a claim’s day when the customer had already abandoned the checkout', async () => {
+    const at = { now: T0 };
+    const { jobId, checkoutId } = await checkoutWaiting({ instant: true });
+    await withBusiness(t.db, seeded.first, (scope) => cancelCheckout(scope, { checkoutId, by: TEST }, T0));
+    at.now = LOCKED_UNTIL;
+    await worker(at).runDue();
+    expect((await claimAndDay(jobId))?.claim).toBe('cancelled');
+    expect(await expireRecords(jobId)).toEqual([{ payload: { rule: 'checkout.expire', skill: 'money' } }]);
+  });
+
+  // No payment was ever asked of the provider, so the handler had nothing to withdraw while the day went free.
+  it('records the day a payment-cancel job released, though it had no payment to withdraw', async () => {
+    const at = { now: T0 };
+    const { jobId, checkoutId } = await checkoutWaiting({ instant: true, unasked: true });
+    await withBusiness(t.db, seeded.first, (scope) => cancelCheckout(scope, { checkoutId, by: TEST }, T0));
+    await worker(at).runDue();
+    expect((await claimAndDay(jobId))?.claim).toBe('cancelled');
+    const rows = await t.admin<{ payload: unknown }>(
+      `select payload from events where business_id = $1 and job_id = $2 and type = 'rule.acted'
+         and payload->>'rule' = 'checkout.cancel_payment'`,
+      [seeded.first.businessId, jobId],
+    );
+    expect(rows).toEqual([{ payload: { rule: 'checkout.cancel_payment', skill: 'money' } }]);
   });
 });

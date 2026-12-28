@@ -333,7 +333,7 @@ as proved by [the ops thread tests](../../apps/api/src/ops/threads.test.ts) and 
 (`LEAD_STATES` in @handy-os/contracts) with the instruction block, the tools mounted, the tool-call
 and question budgets and the nudges. `putStateConfig` writes the row and `state_config.set`
 together; a change must raise the version, and the same version with other content is refused.
-`syncStateConfig` puts the repository's file (`packages/agents/src/turn/state-config.json`). Proved
+`syncStateConfig` puts the repository's stage blocks (the skill folders in `packages/agents/src/skills`). Proved
 by [`state-config.test.ts`](src/state-config.test.ts). `not_serviceable` belongs to the job lifecycle. At the ladder's launch level the lead agent's proposal closes a quiet case by rule (still scoping, nothing quoted or paid, nothing held for Ben or handed to him on the turn; `quietToClose` in @handy-os/agents) and waits for Ben's approval on any other; once the ladder has `transition.not_serviceable` at auto the lead agent closes every one itself. The conversation
 stages stay separate; `leadStateOf` reads their lead state ([`state-config.test.ts`](src/state-config.test.ts)).
 Ben's **Approve closure** action on an unsupported-work proposal moves the job through `transitionJobStage`
@@ -402,6 +402,31 @@ co-sign (the captain's answer D8). Ben co-signs on his queue; a second staff sig
 share. The settings page's edits make it live, with both names in the setting's history, only when
 someone other than the asker co-signs it and only while the setting still holds the value it
 replaces; otherwise it goes stale (`apps/api` `routes.test.ts`).
+
+## Job owners and the decision record (HAO-1117)
+
+Every live job has an owner on the event record: the skill its stage picks, the rules while that skill
+is not built, or a seat of people while a card only a person keeps is open on it (`jobOwner` in
+`@handy-os/contracts`). `recordJobOwner` writes `job.owner_set` when the owner changes; the worker
+sweeps live jobs every five minutes and reads each job's last owner by `jobId`. An owner is a record
+for Oversee and the 8am brief, not the contact lock, not a capability and not authority to charge or
+change anything: every action still passes `can` and the one-path rules.
+
+A rule-run piece of queued work is `rule.acted` with its skill and its own name as the reason, written
+only when the work changed something: a handler answers with an explicit outcome (checked and skipped
+work, a reminder not due, a notice already sent, a checkout that was not open, record none), and work
+the queue gave up on and then recovered records its own `rule.acted` with `phase: 'recovered'`, whose
+failure never undoes the recovery. The agent's choices are `agent.decided`. The clocks outside the
+queue write no `rule.acted`: `readClockActions` reads what they already did from their events with
+the clock's skill and reason (`CLOCK_ACTORS`, `CLOCK_EFFECTS`): the unsent-quote watch's own events and
+its approvals, and the home-visit clock's planning and its tenant and landlord notices. `ruleJobId` finds the job a piece of work is about, from the
+payload's `jobId` or the invoice, checkout, booking, claim, offer, extra work, assignment, case file,
+turn, exception, bridge call, document, quote version or home check it names, so Oversee reads rule
+actions by job. The founder's week counts a job when its invoice was finally paid in the week, and a
+card, a person taking the thread or a person's own reply counts only when it came before that payment,
+against the job the conversation was linked to at that moment (`conversation.job_linked`, and before
+its first link the job its turns were attributed to, if that was made before the job's final payment),
+so a link made later never changes a closed week.
 
 ## The house rules
 

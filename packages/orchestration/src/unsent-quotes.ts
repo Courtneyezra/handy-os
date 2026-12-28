@@ -467,7 +467,7 @@ async function sendStandingDraft(scope: BusinessScope, versionId: string, now: D
       attemptKey: `unsent:${version.id}`,
       now,
     });
-  if (!(await priceDraft(scope, jobId, version.id, now))) return false;
+  if (!(await priceDraft(scope, jobId, version.id, now, undefined, 'unsent_quote_watch'))) return false;
   // No turn of the desk's is under way to ask for them.
   if (state === 'awaiting_days') await tellAvailability(scope, jobId, versionId, 'tenant_days', now);
   if (!led) await afterSending(scope, jobId, UNSENT_QUOTES, now);

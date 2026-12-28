@@ -19,6 +19,7 @@ import {
   ROLES,
   roleGrants,
   type Channel,
+  type ExceptionKind,
   type FounderMonth,
   type FounderView,
   type FounderWeek,
@@ -30,7 +31,20 @@ import { quoteLinkKeyIn } from './quote-link-sql';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readRefundLimit } from '@handy-os/desk';
 import { ringWeek } from '@handy-os/quoting';
-import { and, eq, gte, inArray, isNotNull, isNull, lt, notInArray, sql, aliasedTable } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  sql,
+  aliasedTable,
+} from 'drizzle-orm';
 import { loadJobs, type JobRecord } from './jobs';
 import { customerMediaTimes } from './media';
 import { lastClosedMonth, lastClosedWeek, previousMonth, previousWeek, type DateWindow } from './london';
@@ -204,6 +218,277 @@ async function checkoutSteps(scope: BusinessScope, jobIds: readonly string[], en
   return { paid, booked };
 }
 
+/**
+ * The jobs fully paid for in the window, and what touched each before that payment. A job is fully
+ * paid when the last thing its invoice did before the window's end was to be paid: added work that
+ * reopened a paid invoice leaves it unpaid until the balance is paid, and the cutoff is that final
+ * payment, so what happens after it never changes a closed week.
+ *
+ * A touch is a card raised, a person taking the conversation, or a person's own reply, each read from
+ * the event record as it was made. One naming a job belongs to it. One naming only a conversation
+ * belongs to the job that conversation was linked to at the time (`conversation.job_linked`), or, before
+ * its first link, the job its turns were attributed to, so long as that was done before the job's final
+ * payment. A customer's one chat then never lends an earlier job's take-over
+ * to a later job, whichever paid first. A job with no touch was nobody's but the system's.
+ */
+async function paidTouches(scope: BusinessScope, window: DateWindow) {
+  const candidates = await scope.tx
+    .selectDistinct({ jobId: events.jobId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'invoice.paid'),
+        isNotNull(events.jobId),
+        gte(events.occurredAt, window.start),
+        lt(events.occurredAt, window.end),
+      ),
+    );
+  const candidateIds = candidates.flatMap((row) => (row.jobId ? [row.jobId] : []));
+  const touches = new Map<string, FounderWeek['touched'][number]['touches']>();
+  if (!candidateIds.length) return { paid: [] as string[], untouched: [] as string[], touches };
+  const invoiceEvents = await scope.tx
+    .select({
+      type: events.type,
+      jobId: events.jobId,
+      at: events.occurredAt,
+      balance: sql<string | null>`${events.payload}->>'balancePence'`,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.type, ['invoice.paid', 'invoice.extended']),
+        inArray(events.jobId, candidateIds),
+        lt(events.occurredAt, window.end),
+      ),
+    )
+    .orderBy(asc(events.occurredAt), asc(events.seq));
+  const settledAt = new Map<string, Date | null>();
+  for (const row of invoiceEvents) {
+    if (!row.jobId) continue;
+    if (row.type === 'invoice.paid') settledAt.set(row.jobId, row.at);
+    else if (Number(row.balance) > 0) settledAt.set(row.jobId, null);
+  }
+  const cutoff = new Map(
+    [...settledAt].flatMap(([jobId, at]) =>
+      at && at.getTime() >= window.start.getTime() ? [[jobId, at] as const] : [],
+    ),
+  );
+  const paid = [...cutoff.keys()];
+  if (!paid.length) return { paid, untouched: [] as string[], touches };
+
+  // The chats of the paid jobs, from events that are never rewritten: a turn's attribution to a job
+  // (`turn.recorded` or `turn.job_attributed` naming it) and the chat's links. A turn moved to another
+  // job afterwards is one more attribution, so it never takes a closed week's touch away.
+  const attributionTypes = ['turn.recorded', 'turn.job_attributed'];
+  const turnLinkTypes = [...attributionTypes, 'turn.job_unattributed'];
+  const paidTurns = await scope.tx
+    .selectDistinct({ turnId: events.subjectId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.type, attributionTypes),
+        inArray(events.jobId, paid),
+      ),
+    );
+  const turnChats = paidTurns.length
+    ? await scope.tx
+        .selectDistinct({ conversationId: schema.turns.conversationId })
+        .from(schema.turns)
+        .where(
+          and(
+            eq(schema.turns.businessId, scope.businessId),
+            inArray(
+              schema.turns.id,
+              paidTurns.map((row) => row.turnId),
+            ),
+          ),
+        )
+    : [];
+  const fileLinks = await scope.tx
+    .select({ conversationId: schema.caseFiles.conversationId, jobId: schema.caseFiles.jobId })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), inArray(schema.caseFiles.jobId, paid)));
+  const ownLinks = await scope.tx
+    .selectDistinct({ conversationId: events.subjectId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'conversation.job_linked'),
+        inArray(events.jobId, paid),
+      ),
+    );
+  const conversationIds = [
+    ...new Set([...turnChats, ...fileLinks, ...ownLinks].map((row) => row.conversationId)),
+  ];
+  // Every job each of those chats' turns was attributed to, whether or not it was paid, in order.
+  const chatTurns = conversationIds.length
+    ? await scope.tx
+        .select({ id: schema.turns.id, conversationId: schema.turns.conversationId })
+        .from(schema.turns)
+        .where(
+          and(
+            eq(schema.turns.businessId, scope.businessId),
+            inArray(schema.turns.conversationId, conversationIds),
+          ),
+        )
+    : [];
+  const chatOfTurn = new Map(chatTurns.map((row) => [row.id, row.conversationId]));
+  const attributed = chatTurns.length
+    ? await scope.tx
+        .select({ turnId: events.subjectId, type: events.type, jobId: events.jobId, at: events.occurredAt })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            inArray(events.type, turnLinkTypes),
+            lt(events.occurredAt, window.end),
+            inArray(
+              events.subjectId,
+              chatTurns.map((row) => row.id),
+            ),
+          ),
+        )
+        .orderBy(asc(events.occurredAt), asc(events.seq))
+    : [];
+  // Each turn's links as they were made, a removal as a link to no job. Only what was recorded before
+  // the week's end counts, so a link made once it is closed cannot reach back into it.
+  const attributions = new Map<string, { turnId: string; jobId: string | null; at: Date }[]>();
+  for (const row of attributed) {
+    const chat = chatOfTurn.get(row.turnId);
+    if (!chat) continue;
+    // A turn arrives recorded with no job, which says nothing; only an explicit removal unlinks it.
+    if (row.type === 'turn.recorded' && !row.jobId) continue;
+    const jobId = row.type === 'turn.job_unattributed' ? null : row.jobId;
+    attributions.set(chat, [...(attributions.get(chat) ?? []), { turnId: row.turnId, jobId, at: row.at }]);
+  }
+  // A conversation is on one job at a time and `conversation.job_linked` records each move, so the
+  // job a touch belongs to is the one the chat was on when it happened, however it is linked today.
+  const linked = conversationIds.length
+    ? await scope.tx
+        .select({
+          conversationId: events.subjectId,
+          jobId: sql<string>`${events.payload}->>'jobId'`,
+          at: events.occurredAt,
+        })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            eq(events.type, 'conversation.job_linked'),
+            lt(events.occurredAt, window.end),
+            inArray(events.subjectId, conversationIds),
+          ),
+        )
+        .orderBy(asc(events.occurredAt), asc(events.seq))
+    : [];
+  const historyOf = new Map<string, { jobId: string; at: Date }[]>();
+  for (const row of linked)
+    historyOf.set(row.conversationId, [...(historyOf.get(row.conversationId) ?? []), row]);
+  const jobAtTime = (conversationId: string, at: Date): string | null => {
+    const history = historyOf.get(conversationId);
+    const known = history?.filter((row) => row.at.getTime() <= at.getTime()).at(-1);
+    if (known) return known.jobId;
+    // Before the chat's first recorded link (or with none) it was on the job its turns were attributed
+    // to, as of the touch, else the earliest they were: a later job's link or a turn moved afterwards
+    // takes nothing from the touch's own job.
+    const turned = attributions.get(conversationId) ?? [];
+    const latestPerTurn = new Map<string, { jobId: string | null; at: Date }>();
+    for (const row of turned) if (row.at.getTime() <= at.getTime()) latestPerTurn.set(row.turnId, row);
+    const standing = [...latestPerTurn.values()]
+      .filter((row) => row.jobId)
+      .sort((a, b) => a.at.getTime() - b.at.getTime())
+      .at(-1);
+    // A turn whose link was removed before the touch leaves it with no job; only a touch that came
+    // before every recorded link falls back to the earliest one.
+    if (latestPerTurn.size) return standing?.jobId ?? null;
+    // The job the chat's earliest evidence points to, whether or not it was paid this week; that job
+    // keeps the touch only if the evidence predates its own final payment. A chat first tied to a job once
+    // it was paid takes no earlier card with it, and no other job is searched for instead.
+    const turnedFirst = turned.find((row) => row.jobId);
+    const linkedFirst = history?.[0];
+    const first =
+      turnedFirst && linkedFirst
+        ? linkedFirst.at.getTime() < turnedFirst.at.getTime()
+          ? linkedFirst
+          : turnedFirst
+        : (turnedFirst ?? linkedFirst);
+    const settled = first ? cutoff.get(first.jobId!) : undefined;
+    return first && settled && first.at.getTime() < settled.getTime() ? first.jobId : null;
+  };
+
+  const record = await scope.tx
+    .select({
+      type: events.type,
+      at: events.occurredAt,
+      jobId: events.jobId,
+      subjectId: events.subjectId,
+      payload: events.payload,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        lt(events.occurredAt, window.end),
+        or(
+          and(
+            eq(events.type, 'exception.raised'),
+            or(
+              inArray(events.jobId, paid),
+              inArray(sql`${events.payload}->>'jobId'`, paid),
+              conversationIds.length
+                ? inArray(sql`${events.payload}->>'conversationId'`, conversationIds)
+                : sql`false`,
+            ),
+          ),
+          and(
+            eq(events.type, 'human.took_thread'),
+            or(
+              inArray(events.jobId, paid),
+              conversationIds.length ? inArray(events.subjectId, conversationIds) : sql`false`,
+            ),
+          ),
+          and(
+            eq(events.type, 'turn.recorded'),
+            sql`${events.payload}->>'sender' = 'desk.human_reply'`,
+            or(
+              inArray(events.jobId, paid),
+              conversationIds.length
+                ? inArray(sql`${events.payload}->>'conversationId'`, conversationIds)
+                : sql`false`,
+            ),
+          ),
+        ),
+      ),
+    );
+  for (const row of record) {
+    const field = (key: string) => {
+      const value = (row.payload as Record<string, unknown>)[key];
+      return typeof value === 'string' ? value : null;
+    };
+    const conversationId = row.type === 'human.took_thread' ? row.subjectId : field('conversationId');
+    const jobId = row.jobId ?? field('jobId') ?? (conversationId ? jobAtTime(conversationId, row.at) : null);
+    const settled = jobId ? cutoff.get(jobId) : undefined;
+    if (!jobId || !settled || row.at.getTime() >= settled.getTime()) continue;
+    const entry: FounderWeek['touched'][number]['touches'][number] =
+      row.type === 'exception.raised'
+        ? {
+            by: 'card',
+            why: field('kind') as ExceptionKind,
+            ...(field('reason') ? { reason: field('reason')! } : {}),
+          }
+        : { by: 'person', why: row.type === 'human.took_thread' ? 'took_thread' : 'replied' };
+    const have = touches.get(jobId) ?? [];
+    if (!have.some((one) => one.by === entry.by && one.why === entry.why && one.reason === entry.reason))
+      have.push(entry);
+    touches.set(jobId, have);
+  }
+  return { paid, untouched: paid.filter((jobId) => !touches.has(jobId)), touches };
+}
+
 /** The week's flexible bookings: the jobs paid for as one, and those a handyman picked the day of. */
 async function flexibleBookings(scope: BusinessScope, window: DateWindow) {
   const inWeek = async (column: typeof jobClaims.openedAt | typeof jobClaims.pickedAt) => {
@@ -313,8 +598,10 @@ export async function weekStats(scope: BusinessScope, window: DateWindow): Promi
   const raisedJobIds = raised.flatMap((row) => (row.jobId ? [row.jobId] : []));
 
   const flexible = await flexibleBookings(scope, window);
+  const share = await paidTouches(scope, window);
 
   const records = await loadJobs(scope, [
+    ...share.paid,
     ...flexible.booked,
     ...flexible.picked,
     ...cohortIds,
@@ -433,6 +720,16 @@ export async function weekStats(scope: BusinessScope, window: DateWindow): Promi
       booked: { count: flexible.booked.length, jobs: refs(flexible.booked, records) },
       picked: { count: flexible.picked.length, jobs: refs(flexible.picked, records) },
     },
+    untouched: {
+      rate: rateOf(share.untouched.length, share.paid.length),
+      numerator: share.untouched.length,
+      denominator: share.paid.length,
+      jobs: refs(share.untouched, records),
+    },
+    touched: [...share.touches].flatMap(([jobId, touches]) => {
+      const title = records.get(jobId)?.card.title;
+      return title ? [{ jobId, title, touches }] : [];
+    }),
     enquiries: { count: cohortIds.length, jobs: refs(cohortIds, records) },
     quoteToBooking: {
       rate: rateOf(sentAndBooked.length, sentIds.length),

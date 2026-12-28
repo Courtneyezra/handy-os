@@ -23,13 +23,12 @@ export async function priceVisitFinding(
   input: { checkId: string },
   now: Date,
   deps: FindingDeps,
-): Promise<'skipped' | 'drafted'> {
+): Promise<'skipped' | 'drafted' | 'raised'> {
   const repair = await withBusiness(db, context, (scope) => openFindingRepair(scope, input.checkId));
   if (!repair) return 'skipped';
   // As in work found on a job, gas work and asbestos are never priced by Handy: Ben has the card.
   if (namesGasWork(repair.note) || namesAsbestos(`${repair.note}\n${repair.clipWords ?? ''}`)) {
-    await withBusiness(db, context, (scope) => escalateUnpricedFinding(scope, input, now));
-    return 'skipped';
+    return withBusiness(db, context, (scope) => escalateUnpricedFinding(scope, input, now));
   }
   const seen = await Promise.all(
     repair.photos.map((photo) =>
@@ -45,8 +44,7 @@ export async function priceVisitFinding(
   const photoWords = seen.flatMap((photo) => (photo?.ok ? [photo.description] : []));
   // A photo read as asbestos stops the find as it does in found work, before any model is asked for a price.
   if (photoWords.some(namesAsbestos)) {
-    await withBusiness(db, context, (scope) => escalateUnpricedFinding(scope, input, now));
-    return 'skipped';
+    return withBusiness(db, context, (scope) => escalateUnpricedFinding(scope, input, now));
   }
   const result = await draftWithQuoteAgent(
     db,
@@ -77,20 +75,21 @@ export async function priceVisitFinding(
 async function raiseUnlessQuoted(
   scope: BusinessScope,
   input: { jobId: string; cardKey: string; by: ReturnType<typeof systemActor>; at: Date },
-): Promise<void> {
+): Promise<boolean> {
   const { quotes } = schema;
   const [quoted] = await scope.tx
     .select({ id: quotes.id })
     .from(quotes)
     .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)))
     .limit(1);
-  if (quoted) return;
+  if (quoted) return false;
   await raiseFindingUnpriced(scope, {
     jobId: input.jobId,
     checkId: input.cardKey,
     by: input.by,
     at: input.at,
   });
+  return true;
 }
 
 /**
@@ -101,15 +100,16 @@ export async function escalateUnpricedFinding(
   scope: BusinessScope,
   input: { checkId: string },
   at: Date,
-): Promise<void> {
+): Promise<'raised' | 'skipped'> {
   const repair = await openFindingRepair(scope, input.checkId);
-  if (!repair) return;
-  await raiseUnlessQuoted(scope, {
+  if (!repair) return 'skipped';
+  const raised = await raiseUnlessQuoted(scope, {
     jobId: repair.jobId,
     cardKey: input.checkId,
     by: systemActor('home_visit'),
     at,
   });
+  return raised ? 'raised' : 'skipped';
 }
 
 /**
@@ -153,13 +153,14 @@ export async function escalateUnpricedIssue(
   scope: BusinessScope,
   input: { issueId: string },
   at: Date,
-): Promise<void> {
+): Promise<'raised' | 'skipped'> {
   const repair = await issueRepairToPrice(scope, input.issueId);
-  if (!repair) return;
-  await raiseUnlessQuoted(scope, {
+  if (!repair) return 'skipped';
+  const raised = await raiseUnlessQuoted(scope, {
     jobId: repair.jobId,
     cardKey: input.issueId,
     by: systemActor('home_issue'),
     at,
   });
+  return raised ? 'raised' : 'skipped';
 }

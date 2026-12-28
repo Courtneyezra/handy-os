@@ -15,8 +15,8 @@ import {
   ringWaitingCall,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceProvider, setTestSetting } from '@handy-os/comms/testing';
-import { partyActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { partyActor, RULE_SKILL } from '@handy-os/contracts';
+import { enqueueJob, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -25,7 +25,10 @@ import {
 } from '@handy-os/db/testing';
 import { listOpenExceptions, takeThread } from '@handy-os/desk';
 import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
+import { createFakePaymentProvider } from '@handy-os/money';
 import { benMissed, ringCallback } from './call-first';
+import { queueHandlers } from './handlers';
+import { createWorker } from './queue';
 
 const BEN = '+441632960811';
 let t: TestDatabase;
@@ -275,5 +278,57 @@ describe('before Ben is rung again', () => {
       (row) => row.key === `call.remind:${booked.exceptionId}`,
     );
     expect(reminders).toHaveLength(what ? 1 : 0);
+  });
+});
+
+describe('what the call.ring clock records as a rule action', () => {
+  // Intent: HAO-1117 review, "the decision record counts what a rule did, not that its callback returned":
+  // a call a takeover superseded is ended, which is an action; one already gone is nothing.
+  const ringRecords = async () =>
+    t.admin<{ payload: unknown }>(
+      `select payload from events where business_id = $1 and type = 'rule.acted' and payload->>'rule' = 'call.ring'`,
+      [business.businessId],
+    );
+  const ring = async (bridgeId: string) => {
+    await withBusiness(t.db, business, (scope) =>
+      enqueueJob(
+        scope,
+        {
+          type: 'call.ring',
+          payload: { bridgeId, via: 'button' },
+          dedupeKey: `call.ring:${bridgeId}`,
+          runAt: at,
+        },
+        at,
+      ),
+    );
+    await createWorker({
+      db: t.db,
+      handlers: queueHandlers({ db: t.db, payments: createFakePaymentProvider(), bridge: deps() }),
+      clock: () => at,
+    }).runDue();
+    // The row this ring was queued as, so a job that never ran or died cannot pass for one that did nothing.
+    const [row] = await t.admin<{ status: string }>('select status from queue.jobs where dedupe_key = $1', [
+      `call.ring:${bridgeId}`,
+    ]);
+    return row?.status;
+  };
+
+  it('records the ending of a call a takeover superseded, and nothing for a call that is gone', async () => {
+    const placed = await placeBenCall(
+      t.db,
+      business,
+      { conversationId: business.conversationId, runId: `desk:${randomUUID()}:call_now` },
+      deps(),
+    );
+    if (!placed.ok) throw new Error(placed.reason);
+    await interruptions['a takeover']();
+    expect(await ring(placed.bridgeId)).toBe('done');
+    expect(await status(placed.bridgeId)).toEqual({ status: 'refused', error: 'superseded' });
+    expect(await ringRecords()).toEqual([{ payload: { rule: 'call.ring', skill: RULE_SKILL['call.ring'] } }]);
+
+    // A call that is gone: its ring row finished, and nothing was done, so nothing is recorded.
+    expect(await ring(randomUUID())).toBe('done');
+    expect(await ringRecords()).toHaveLength(1);
   });
 });
