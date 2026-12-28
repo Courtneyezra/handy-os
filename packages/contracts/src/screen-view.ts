@@ -30,6 +30,28 @@ const count = z.number().int().min(0);
 /** An identifier an owner assigns, which v4 reports as a number or a string. */
 const ownerKey = z.union([z.number().int(), text]);
 
+/** A button a screen offers: never a price, only a label and whether it is the quieter one. */
+const screenAction = z.strictObject({ id, label: text, quiet: z.boolean().optional() });
+
+/** One line of a handyman's scope: what it covers and the time on site, never an amount. */
+const scopeItem = z.strictObject({
+  id,
+  title: text,
+  detail: text.optional(),
+  time: text.optional(),
+  status: z.enum(['agreed', 'proposed', 'waiting', 'approved', 'declined', 'pending-send']),
+  changed: z.boolean(),
+});
+
+/** One line of the payer's page, the only place a line's amount is drawn. */
+const payerLine = z.strictObject({
+  id,
+  title: text,
+  detail: text.optional(),
+  price_pence: pence,
+  kind: z.enum(['agreed', 'new', 'removed']),
+});
+
 /**
  * Subject facts by family. Names in the v4 families (urgent, callback, quote, booking, duty, view,
  * visit, repair, finance, picker, messages, tv, legacy, tools, other) are the fixture's own: fixture
@@ -71,6 +93,8 @@ export const SubjectFactFamilies = {
     old_version: ownerKey,
     preview: z.union([text, z.number()]).nullable(),
     preview_pence: pence,
+    /** The payer's lines of a changed scope, with an amount each. A price fact, so a handyman's view refuses it. */
+    lines: z.array(payerLine),
     verified_evidence: z.array(text),
   }),
   booking: z.strictObject({
@@ -94,7 +118,15 @@ export const SubjectFactFamilies = {
     evidence: z.array(text),
     subjects: z.array(id),
   }),
-  visit: z.strictObject({ id: id.nullable(), status: text }),
+  visit: z.strictObject({
+    id: id.nullable(),
+    status: text,
+    /** The arrival slot, such as "10:30 to 12:30". */
+    slot: text,
+    area: text,
+    chips: z.array(z.strictObject({ text, tone: z.enum(['ok', 'warn', 'bad', 'none']) })),
+    actions: z.array(screenAction),
+  }),
   repair: z.strictObject({ status: text }),
   finance: z.strictObject({ owner: id.nullable(), status: text }),
   picker: z.strictObject({ decision: text.nullable(), visible_subject: id.nullable() }),
@@ -110,11 +142,23 @@ export const SubjectFactFamilies = {
   tools: z.strictObject({ global_mount: z.boolean(), unrelated_subject_access_count: count }),
   other: z.strictObject({ reminder_state: text }),
   handycam: z.strictObject({
-    status: z.enum(['recording', 'waiting', 'approved', 'declined', 'offline']),
+    status: z.enum(['recording', 'read', 'waiting', 'approved', 'declined', 'offline', 'checked']),
     scope_revision: count,
     answers: z.record(z.string(), z.union([z.string(), z.number()])),
     evidence: z.array(text),
     drafts_pending: count,
+    scope_items: z.array(scopeItem),
+    /** The voice note's length, such as "0:42". */
+    recording_elapsed: text,
+    /** Handy's read of the note: what it heard and the scope change it made of it. */
+    heard: text,
+    made: text,
+    /** A draft held on the phone: when it was saved, the scope version it was checked against, and what moved. */
+    draft_saved_at: text,
+    draft_checked_against: count,
+    draft_changed_since: text,
+    note: text,
+    actions: z.array(screenAction),
   }),
   payer: z.strictObject({
     spending_limit_pence: pence,
@@ -122,6 +166,10 @@ export const SubjectFactFamilies = {
     budget_pence: pence.nullable(),
     budget_spent_pence: pence,
     budget_reserved_pence: pence,
+    /** The words of the payer's approval page: its heading, the greeting under it and who looks after the job. */
+    heading: text,
+    intro: text,
+    contact: text,
   }),
   founder: z.strictObject({
     // The four money powers: a limit that is present means the power is on, absent means it is off.
@@ -233,6 +281,10 @@ export const ScreenObligation = z.strictObject({
   accountableRole: z.enum(ROLES),
   holder: Holder.nullable(),
   dueAt: iso.optional(),
+  /** How the holder is named on screen, such as "You, on site"; the role alone does not say it. */
+  accountableLabel: text.optional(),
+  /** The due time in the owner's words, such as "Answer by 17:00, or Ben phones". */
+  dueLabel: text.optional(),
   nextAction: z.strictObject({ id, label: text }).optional(),
   closingEvidence: text.optional(),
   acknowledgement: z.strictObject({
@@ -352,7 +404,7 @@ export const NO_PRICE_ROLES: readonly Role[] = ['contractor', 'tenant'];
 
 /** A fact is a price when its field is money in pence, or is the quote's preview of one. */
 export function isPriceFact(name: string): boolean {
-  return /_pence$/.test(name) || name === 'quote.preview';
+  return /_pence$/.test(name) || name === 'quote.preview' || name === 'quote.lines';
 }
 
 export type ViewIssueCode =
