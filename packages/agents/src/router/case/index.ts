@@ -226,7 +226,7 @@ const RE_CLAIM_ASKED =
 
 /** Words that ask to know something rather than report it, wherever they sit in a clause. */
 const RE_ASKS_TO_KNOW =
-  /\bhow (?:do|can|would|should|to)\b|\b(?:whether|like to know|want to know|wondering)\b/i;
+  /\bhow (?:do|can|would|should|to)\b|\b(?:i(?:['’]d| would) like to know|i want to know|i(?:['’]m| am| was) wondering|wondering|whether)\b/i;
 
 /** A request that Handy open a claim, put as a question ("could you open a claim?"); "could you tell me how to open one" is not. */
 const RE_ASKS_US_TO_CLAIM =
@@ -239,22 +239,19 @@ const RE_ASKS_US_TO_CLAIM =
  * fault words count; "the sealant is peeling and is that covered?" still does, by its first clause.
  */
 function isClaimOnFinishedWork(text: string): boolean {
-  const isInformation = (words: string, asked: boolean) =>
-    RE_QUESTION_START.test(words) || RE_ASKS_TO_KNOW.test(words) || (asked && RE_COVER_WORDS.test(words));
   return text.split(/(?<=[.!?\n])\s+/).some((sentence) => {
-    const asked = sentence.trim().endsWith('?');
-    return sentence.split(/[,;]|\bbut\b/i).some((segment) => {
-      // A question that opens as one keeps its "and" lists ("cover leaks and peeling?") whole; only a
-      // statement splits on "and", so a fault reported beside a cover question still counts.
-      if (RE_ASKS_US_TO_CLAIM.test(segment.trim())) return true;
-      if (RE_QUESTION_START.test(segment.trim())) return false;
-      return segment.split(/\band\b/i).some((clause) => {
-        const words = clause.trim();
-        if (RE_ASKS_US_TO_CLAIM.test(words)) return true;
-        return (
-          !isInformation(words, asked) && (RE_CLAIM_ASKED.test(words) || RE_FINISHED_WORK_FAULT.test(words))
-        );
-      });
+    const whole = sentence.trim();
+    if (RE_ASKS_US_TO_CLAIM.test(whole)) return true;
+    // Where the sentence turns to asking, everything from there on is the question, lists and all
+    // ("does it cover leaks, peeling and cracks?"); only what is said before it can report a fault.
+    const asking = RE_QUESTION_START.test(whole) ? 0 : whole.search(RE_ASKS_TO_KNOW);
+    const stated = asking < 0 ? whole : whole.slice(0, asking);
+    const asked = whole.endsWith('?');
+    return stated.split(/[,;]|\b(?:but|and)\b/i).some((clause) => {
+      const words = clause.trim();
+      if (RE_ASKS_US_TO_CLAIM.test(words)) return true;
+      if (RE_QUESTION_START.test(words) || (asked && RE_COVER_WORDS.test(words))) return false;
+      return RE_CLAIM_ASKED.test(words) || RE_FINISHED_WORK_FAULT.test(words);
     });
   });
 }

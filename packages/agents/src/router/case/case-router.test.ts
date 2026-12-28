@@ -2159,6 +2159,13 @@ describe('finished jobs under guarantee beside the open cases', () => {
       client,
     );
     expect(list.intent).toBe('post_job');
+    for (const text of [
+      'Does the warranty cover leaks, peeling and cracks?',
+      'I was wondering whether the warranty covers leaks and peeling',
+    ]) {
+      const cover = await routeCase(input(text, { finishedCases: [finished] }), client);
+      expect({ text, intent: cover.intent }).toEqual({ text, intent: 'post_job' });
+    }
     const politeProcedure = await routeCase(
       input('Could you tell me how to open a workmanship claim for the bath reseal?', {
         finishedCases: [finished],
