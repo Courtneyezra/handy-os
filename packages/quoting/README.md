@@ -144,7 +144,7 @@ post follows the work quoted. The headline
 and explanation of the standing quote are kept while its jobs are the same, unless the request
 carries Handy's words for these jobs ([below](#handy-drafts-it-for-ben)).
 
-Emergency communication follows the [product policy](../../README.md#notification-and-message-tone). When Ben prices one, **Price as an
+Emergency communication follows the [product policy](../../docs/desk-rulebook.md#notification-and-message-tone). When Ben prices one, **Price as an
 emergency** prices every line's labour at the business's published emergency attendance rate
 (`quoting.emergency_rate`: an hourly rate and a job-level minimum). There is no default:
 until the business configures its rate, preview and send refuse with “Set the emergency attendance

@@ -7,7 +7,7 @@ builds.
 
 This sits on top of [deploy.md](deploy.md), which owns the mechanics of the first deploy (its ten
 steps), the operator program and the provider accounts. Where the two differ, the code decides; the
-differences found while writing this are listed under [Corrections to deploy.md](#corrections-to-deploydmd).
+differences found while writing this are listed under [Corrections to deploy.md](#corrections-to-deploymd).
 
 No credential value belongs in this file, in a commit or in a chat. Variables are named, never shown.
 

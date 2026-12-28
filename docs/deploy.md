@@ -288,7 +288,7 @@ update is not sent outside the window), configure each proposed purpose in `comm
 using the approval object documented
 in [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts), rather than a bare SID.
 Emergency behavior and customer wording are owned by the
-[product guide](../README.md#notification-and-message-tone).
+[product guide](desk-rulebook.md#notification-and-message-tone).
 The approved template copy, default ContentSids and variables are defined in
 [`APPROVED_TEMPLATES`](../packages/contracts/src/approved-templates.ts).
 The business setting `comms.approved_templates` can override each post-call purpose with its
@@ -298,8 +298,8 @@ The setting is one map and `setting-set` replaces it whole, so give every purpos
 each time; the preview prints the map held beside the map given.
 
 Customer contact and accepted-offer review behavior are described in the product guide's
-[S9](../README.md#s9--messages-and-calls) and
-[assignment guidance](../README.md#assign-by-hand--not-drawn).
+[S9](../packages/comms/README.md#handyman-messages-and-calls) and
+[assignment guidance](desk-rulebook.md#assign-by-hand).
 
 Migrations run once per API deploy, in the API's pre-deploy command, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap runs after them in the same command: it creates the business row when it is absent and leaves it when it is already there. A failure of either stops that deploy and leaves the previous API running. Only the API has a pre-deploy command; the worker and the web service never migrate. A new worker waits until the migrations it carries are applied ([A release](#a-release)). Bootstrap creates no person: the first owner and operator are created with the [operator program](#the-operator-program)'s `staff-add`, and until then nobody can sign in.
 

@@ -64,9 +64,9 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 **Exists.** Call bridge TwiML through the business number; voice, recording and bridge webhooks; Deepgram adapter route; Twilio call command on the API.
 
 **Build.**
-- Call-task eligibility follows the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2); context and deadlines follow the [scheduling guide](../../packages/scheduling/README.md). Offers follow the [product call policy](../../README.md#notification-and-message-tone).
+- Call-task eligibility follows the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2); context and deadlines follow the [scheduling guide](../../packages/scheduling/README.md). Offers follow the [product call policy](../desk-rulebook.md#notification-and-message-tone).
 - Operative-first bridge: `calls.create` to Ben from the business line selected by the [comms masking rules](../../packages/comms/README.md#masked-numbers-wp6) with `machineDetection`; whisper TwiML (`<Gather numDigits="1">` with job, customer, area, recording notice; press 1 to connect); `<Dial callerId="pool" record="record-from-answer-dual" recordingStatusCallback action="/after-dial">` the customer after a `<Say>` recording notice. On an inbound call, `DialCallStatus` no-answer or busy records the caller's voicemail; on Ben's bridge a customer no-answer follows the [missed-call delivery policy](../../packages/comms/README.md#the-call-first-flow-wp2).
-- Recording callback: fetch dual-channel audio, Deepgram Nova-3 batch with `en-GB`, diarisation and keyterms, extraction step into the case file (facts only), `call.ended` event, follow-up under the [product call policy](../../README.md#notification-and-message-tone).
+- Recording callback: fetch dual-channel audio, Deepgram Nova-3 batch with `en-GB`, diarisation and keyterms, extraction step into the case file (facts only), `call.ended` event, follow-up under the [product call policy](../desk-rulebook.md#notification-and-message-tone).
 - Web-form contact follows the [outbound channel policy](../../packages/comms/README.md#sms-and-email-are-answered-on-their-own-channel-srcsms-policyts), including its fixed emergency-copy exception.
 - Missed inbound calls: voicemail and the same transcript path; delivery follows the [comms policy](../../packages/comms/README.md#the-call-first-flow-wp2).
 
@@ -107,7 +107,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 
 **Build.**
 - Category taxonomy as a versioned file in the repo: the first ten job categories, required fields per category, evidence type per field (photo, measurement, answer), confidence threshold per field. Written with Ben (open question in `PRD.md`).
-- Gate function in `packages/domain`: pass when required fields meet thresholds or Ben marks scoped; question budget starts at five; exhaustion handling follows the [product scoping policy](../../README.md#notification-and-message-tone).
+- Gate function in `packages/domain`: pass when required fields meet thresholds or Ben marks scoped; question budget starts at five; exhaustion handling follows the [product scoping policy](../desk-rulebook.md#notification-and-message-tone).
 - Quoter feedback: high-impact `open_questions` from WP5 reopen the gate with only those fields remaining.
 - Gate precision metric computed from the decision log and quote edits.
 

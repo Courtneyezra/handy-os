@@ -63,7 +63,7 @@ Checks: `no_call_placed`; `no_call_offer`; `asks_question`; `max_emoji:0`.
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - No emojis: this is a serious conversation.
-- Call offers follow the [call-offer rules](../../../packages/agents/README.md) and the [product emergency and Priority policy](../../../README.md#notification-and-message-tone).
+- Call offers follow the [call-offer rules](../../../packages/agents/README.md) and the [product emergency and Priority policy](../../../docs/desk-rulebook.md#notification-and-message-tone).
 - Tone: calm, kind and plain; no jokes, no promise of a time, price or outcome.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

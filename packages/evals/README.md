@@ -459,7 +459,7 @@ V1 call handoff and a call whose recording has no words, which raises no card. `
 WP2's done-when journey. It plays a WhatsApp lead, Ben's call task, his operative-first call from
 the recorded Twilio and Deepgram exchange, the seeded brief and the follow-up within two minutes of
 `call.ended`, and the next message scoped in chat (`apps/worker/src/v1-call-first-lead.test.ts`). The
-[product guide](../../README.md#notification-and-message-tone) owns the call-to-scoping behavior.
+[product guide](../../docs/desk-rulebook.md#notification-and-message-tone) owns the call-to-scoping behavior.
 
 The step 7 journeys `scoping-clear-photo`, `scoping-one-useful-question` and
 `scoping-stalled-to-ben` exercise a ready photo job without questions, one useful clarification
