@@ -38,7 +38,9 @@ const ownerKey = z.union([z.number().int(), text]);
  * count v4 reports as a number is a number. `handycam`, `payer` and `founder` are not in the fixtures
  * and take the names of their owners: `quoteScopeRevisions` (revision, answers, evidence), the
  * landlord plan's `spendingLimitPence` and `emergencyLimitPence`, an objective's `budgetPence`, and
- * the settings key `policy.refund_limit_pence`.
+ * the settings key `policy.refund_limit_pence`. The founder's other money powers take the same
+ * pattern: a cap or limit in pence (`quote_discount_cap_pence`, `goodwill_pence`,
+ * `return_visit_limit_pence`), each present only while its power is on.
  */
 export const SubjectFactFamilies = {
   urgent: z.strictObject({
@@ -122,10 +124,28 @@ export const SubjectFactFamilies = {
     budget_reserved_pence: pence,
   }),
   founder: z.strictObject({
-    refund_limit_pence: pence,
+    // The four money powers: a limit that is present means the power is on, absent means it is off.
+    quote_discount_cap_pence: pence,
     goodwill_pence: pence,
     goodwill_month_pence: pence,
+    refund_limit_pence: pence,
+    return_visit_limit_pence: pence,
+    goodwill_month_spent_pence: pence,
+    goodwill_offers_month: count,
     shadow: z.boolean(),
+    // The week: the share of paid jobs nobody touched, and the figures beside it.
+    week_of: text,
+    untouched_percent: z.number().int().min(0).max(100),
+    untouched_period: text,
+    touched_count: count,
+    paid_jobs: count,
+    taken_pence: pence,
+    complaints: count,
+    complaints_open: count,
+    // On a paid-job subject: when it was paid. On a suggestion subject: what Handy suggested and what Ben decided (null until he does).
+    paid_label: text,
+    handy_suggested: text,
+    ben_decision: text.nullable(),
   }),
 } as const;
 

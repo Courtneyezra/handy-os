@@ -27,6 +27,7 @@ export const SCREEN_MOMENTS = {
   handycam: ['record', 'waiting', 'approved', 'declined', 'offline'],
   homes: ['on', 'extra', 'paused'],
   founder: ['shadow', 'goodwill'],
+  'founder-week': ['steady', 'drifting'],
 } as const;
 
 export type ScreenId = keyof typeof SCREEN_MOMENTS;
@@ -41,6 +42,7 @@ const SURFACE_OF: Record<ScreenId, { surface: ScreenSurface; role: Role; title: 
   handycam: { surface: 'handyman', role: 'contractor', title: 'HandyCam' },
   homes: { surface: 'homes', role: 'landlord', title: 'Your homes' },
   founder: { surface: 'founder', role: 'owner', title: 'Controls' },
+  'founder-week': { surface: 'founder', role: 'owner', title: 'The week' },
 };
 
 /**
@@ -419,26 +421,112 @@ function homes(moment: 'on' | 'extra' | 'paused'): Body {
   };
 }
 
-/** The founder's money powers: Handy only suggests, then goodwill on with a limit. */
-function founder(moment: 'shadow' | 'goodwill'): Body {
-  const goodwill = moment === 'goodwill';
+const paidJob = (id: string, title: string, paid: string) =>
+  subject(id, 'job', title, { finance: { status: 'paid' }, founder: { paid_label: paid } });
+
+const suggestion = (id: string, title: string, handy: string, ben: string | null) =>
+  subject(id, 'complaint', title, { founder: { handy_suggested: handy, ben_decision: ben } });
+
+/**
+ * The founder's money powers, the week's untouched share and Handy's suggestions beside Ben's
+ * decisions. A power's limit is present only while the power is on; Ben's decision is null until he
+ * decides, and the screen then keeps Handy's suggestion hidden.
+ */
+function founderBody(
+  goodwill: boolean,
+  week: {
+    of: string;
+    period: string;
+    untouched: number;
+    touched: number;
+    paid: number;
+    takenPence: number;
+    complaints: number;
+    open: number;
+  },
+  withFigures: boolean,
+): Body {
   const money = subject('founder-demo-money', 'founder_money', 'What Handy may do with money', {
-    founder: goodwill
-      ? { shadow: false, goodwill_pence: 2500, goodwill_month_pence: 20000 }
-      : { shadow: true },
+    founder: {
+      ...(goodwill
+        ? {
+            shadow: false,
+            goodwill_pence: 2500,
+            goodwill_month_pence: 20000,
+            goodwill_month_spent_pence: 7500,
+            goodwill_offers_month: 3,
+          }
+        : { shadow: true }),
+      week_of: week.of,
+      untouched_percent: week.untouched,
+      untouched_period: week.period,
+      touched_count: week.touched,
+      // Only the week page shows the week's figures, so Controls carries no money total.
+      ...(withFigures
+        ? {
+            paid_jobs: week.paid,
+            taken_pence: week.takenPence,
+            complaints: week.complaints,
+            complaints_open: week.open,
+          }
+        : {}),
+    },
   });
+  const jobs = [
+    paidJob('JOB-101', 'Dripping tap, 4 Example Row', 'Paid Mon'),
+    paidJob('JOB-104', 'Door handle, Flat 2 Test House', 'Paid Tue'),
+    paidJob('JOB-109', 'Shelf fitting, 9 Sample Close', 'Paid Wed'),
+  ];
+  const suggestions = [
+    suggestion('s1', 'Late arrival, 3 Test Lane', 'Goodwill £20', 'Goodwill £25'),
+    suggestion('s2', 'Marked wall, Flat 6', 'Refund £40', 'No refund'),
+    suggestion('s3', 'Second visit, 7 Sample Way', 'Goodwill £15', goodwill ? 'Goodwill £15' : null),
+  ];
   return {
-    subjects: [money],
+    subjects: [money, ...jobs, ...suggestions],
     obligations: [
       obligation([money.id], 'owner', 'open', {
         holder: { kind: 'party', id: 'party-demo-founder' },
         dueAt: goodwill ? '2027-03-31T09:00:00+01:00' : undefined,
         nextAction: goodwill
-          ? { id: 'pause-goodwill', label: 'Pause goodwill' }
+          ? {
+              id: 'read-goodwill-offers',
+              label: 'Read the month’s offers, each with its reason and evidence',
+            }
           : { id: 'preview-goodwill', label: 'Preview a goodwill limit' },
+        closingEvidence: goodwill ? 'You renew the limit or turn it off at the review' : undefined,
       }),
     ],
   };
+}
+
+const STEADY_WEEK = {
+  of: '21 December',
+  period: 'last week · sample',
+  untouched: 71,
+  touched: 6,
+  paid: 21,
+  takenPence: 418000,
+  complaints: 2,
+  open: 0,
+};
+const DRIFTING_WEEK = {
+  of: '28 December',
+  period: 'this week · sample',
+  untouched: 48,
+  touched: 9,
+  paid: 17,
+  takenPence: 326000,
+  complaints: 5,
+  open: 2,
+};
+
+function founder(moment: 'shadow' | 'goodwill'): Body {
+  return founderBody(moment === 'goodwill', STEADY_WEEK, false);
+}
+
+function founderWeek(moment: 'steady' | 'drifting'): Body {
+  return moment === 'steady' ? founderBody(false, STEADY_WEEK, true) : founderBody(true, DRIFTING_WEEK, true);
 }
 
 /** The contract value for one moment of the approved preview. */
@@ -458,6 +546,8 @@ export function screenViewFixture(m: ScreenMoment): ScreenView {
         return homes(m.moment);
       case 'founder':
         return founder(m.moment);
+      case 'founder-week':
+        return founderWeek(m.moment);
     }
   })();
   return { surface, role, business: FIXTURE_BUSINESS, ...body };
