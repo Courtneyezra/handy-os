@@ -8,7 +8,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { API_ROUTES, type GrowthDraftsView } from '@handy-os/contracts';
-import { emptyFounderView, job, meAs } from '../test/fixtures';
+import { emptyFounderView, job, meAs, sheet } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
 import { jobHref } from './HandymanWork';
 
@@ -177,12 +177,21 @@ describe('one verdict at a time', () => {
 });
 
 describe('the jobs behind a number and the count', () => {
-  it('opens the job behind a number on its own page', async () => {
-    const { path } = setup();
+  it('opens the job behind a number and shows that job’s own details', async () => {
+    const { path } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', waiting),
+        ...answer('jobSheet', sheet({ job: job(1, { title: 'Hang a door' }) }), { jobId: job(1).jobId }),
+      },
+    });
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     await userEvent.click(await within(panel).findByText(/Paid jobs from the autumn offer/));
     await userEvent.click(within(panel).getByRole('link', { name: 'Hang a door' }));
     expect(path()).toBe(jobHref(job(1).jobId));
+    expect(await screen.findByText('Rake out the old grout')).toBeInTheDocument();
+    expect(screen.queryByText(/not found/i)).toBeNull();
   });
 
   it('shows the lower count and an empty list once the founder approves', async () => {

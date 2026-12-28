@@ -84,6 +84,13 @@ describe('the growth content checks', () => {
       { intro: 'We can plumb and wire your new bathroom as one job.' },
       'multi_trade',
     ],
+    ['a fourteen business day guarantee', { intro: 'A fourteen business day guarantee.' }, 'typed_figure'],
+    [
+      'plumbing and wiring offered together',
+      { intro: 'Plumbing and wiring, sorted together.' },
+      'multi_trade',
+    ],
+    ['a bathroom upgrade', { intro: 'Upgrade your bathroom with us.' }, 'multi_trade'],
     ['gas work', { intro: 'We also service your gas boiler.' }, 'gas_work'],
     ['a multi-trade project', { intro: 'A full renovation, project managed across trades.' }, 'multi_trade'],
     ['a token the code does not fill', { intro: 'Shelves from {price} in Beeston.' }, 'unknown_token'],
@@ -128,6 +135,44 @@ describe('the growth content checks', () => {
     expect(checks(offer({ pageWords: 'Free shelving in Nottingham with a job over {minimum}.' }))).toEqual(
       [],
     );
+  });
+
+  it('refuse an offer that targets a place the business cannot resolve, in any case, or a trade nobody holds', () => {
+    for (const words of [
+      'Available in leeds only, over {minimum}.',
+      'Only in Narnia, over {minimum}.',
+      'Serving Leeds homes, over {minimum}.',
+    ])
+      expect(checks(offer({ pageWords: words }))).toContain('place_not_covered');
+    const none: GrowthCoverage = { ...coverage, coversTrade: () => false };
+    expect(
+      checkGrowthDraft(offer({ pageWords: 'Book an electrician, over {minimum}.' }), none).map(
+        (p) => p.check,
+      ),
+    ).toContain('trade_not_covered');
+    for (const words of [
+      'Available in Nottingham, over {minimum}.',
+      'Serving Beeston homes, over {minimum}.',
+      'Available in March and April, over {minimum}.',
+    ])
+      expect(checks(offer({ pageWords: words }))).toEqual([]);
+  });
+
+  it('pass ordinary single-trade copy that mentions other trades’ things', () => {
+    expect(
+      checks(page({ intro: 'We protect painted walls and electrical sockets while fitting shelves.' })),
+    ).toEqual([]);
+  });
+
+  it('keep a job id as one lower-case spelling', () => {
+    const job = '5B1C0F4E-7D1E-4A55-9A52-1F6F3F1C2A10';
+    const parsed = GrowthFigure.parse({
+      source: 'paid_jobs_by_page',
+      label: 'Paid',
+      value: 1,
+      jobIds: [job],
+    });
+    expect(parsed.jobIds).toEqual([job.toLowerCase()]);
   });
 
   it('keep a single-trade page with a token guarantee valid', () => {

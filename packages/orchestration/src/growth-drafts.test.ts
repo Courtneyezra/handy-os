@@ -5,7 +5,7 @@
  * sees or answers another's drafts.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { agentActor, partyActor, type GrowthDraftInput, type GrowthReason } from '@handy-os/contracts';
+import { agentActor, GrowthReason, partyActor, type GrowthDraftInput } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -22,6 +22,7 @@ import {
   GrowthDraftRefusedError,
   lapseGrowthDraft,
   lapseGrowthDrafts,
+  lapseListedGrowthDrafts,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
   saveGrowthDraft,
@@ -288,16 +289,16 @@ describe('the growth drafts', () => {
     expect(rows).toEqual([{ state: 'lapsed', n: 1 }]);
   });
 
-  it('lets a lapse the clock already made pass under a later save and a later verdict without failing either', async () => {
+  it('skips a draft the clock lapsed after the sweep listed it, instead of failing the request', async () => {
     const business = seeded.first;
     await clear(business);
     const old = await save(business, offer('Old one'), 'race1');
     const due = new Date(NOW.getTime() + 14 * DAY);
+    // The sweep listed the draft as due; before it writes, the queue's clock commits the lapse.
     expect(await withBusiness(t.db, business, (s) => lapseGrowthDraft(s, old.id, due))).toBe('lapsed');
-    // The sweep inside a save finds nothing left to lapse, so the save is not rolled back by a duplicate event.
+    expect(await withBusiness(t.db, business, (s) => lapseListedGrowthDrafts(s, [old.id], due))).toBe(0);
     const fresh = await save(business, offer('New one'), 'race2', due);
     expect(fresh.id).toBeTruthy();
-    expect(await withBusiness(t.db, business, (s) => lapseGrowthDrafts(s, due))).toBe(0);
     await expect(
       withBusiness(t.db, business, (s) =>
         approveGrowthDraft(s, old.id, partyActor(business.parties.owner), due),
@@ -308,6 +309,34 @@ describe('the growth drafts', () => {
       [business.businessId, old.id],
     );
     expect(row!.n).toBe(1);
+  });
+
+  it('stores a backing job id in lower case whatever its spelling, so it opens and erasure finds it', async () => {
+    const business = seeded.first;
+    await clear(business);
+    const saved = await withBusiness(t.db, business, (scope) =>
+      saveGrowthDraft(scope, {
+        draft: offer('Upper case ids'),
+        reason: GrowthReason.parse({
+          figures: [
+            {
+              source: 'paid_jobs_by_page',
+              label: 'Paid jobs',
+              value: 1,
+              jobIds: [business.jobId.toUpperCase()],
+            },
+          ],
+        }),
+        by: agentActor('handy'),
+        now: NOW,
+        idempotencyKey: 'upper',
+      }),
+    );
+    const [row] = await t.admin<{ ids: string[] }>(
+      "select array(select jsonb_array_elements_text(f->'jobIds')) as ids from growth_drafts g, jsonb_array_elements(g.reason->'figures') f where g.business_id = $1 and g.id = $2",
+      [business.businessId, saved.id],
+    );
+    expect(row!.ids).toEqual([business.jobId.toLowerCase()]);
   });
 
   it('refuses a figure that counts more jobs than it lists, and an offer promising a place the business does not cover', async () => {

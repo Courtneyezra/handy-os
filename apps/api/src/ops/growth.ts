@@ -1,7 +1,7 @@
 /**
  * The founder's "Waiting for your yes" panel: the growth drafts waiting now, with the title of each
  * job behind a figure, and the three answers the founder gives: approve, change then approve, reject
- * with a reason. `growth.approve` is the founder's alone. The record, its content checks and the
+ * with a reason. `growth.approve` is the founder's alone. The record and the
  * verdict on the decision record are in @handy-os/orchestration (`growth-drafts.ts`), and the verdicts are read
  * back per draft with `readGrowthDecisions` (@handy-os/desk), outside the autonomy ladder; an approved draft
  * publishes nothing yet.
@@ -14,16 +14,19 @@ import {
   type GrowthDraftsView,
   type GrowthRefusal,
 } from '@handy-os/contracts';
-import type { BusinessScope } from '@handy-os/db';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { and, eq, inArray } from 'drizzle-orm';
 import {
   approveGrowthDraft,
+  BIND_BATCH,
   changeGrowthDraft,
   GrowthDraftRefusedError,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
 } from '@handy-os/orchestration';
-import { loadJobs } from '../views/jobs';
 import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
+
+const { jobs, objectives } = schema;
 
 const STATUS: Record<GrowthRefusal, 404 | 409 | 422> = {
   not_found: 404,
@@ -32,18 +35,27 @@ const STATUS: Record<GrowthRefusal, 404 | 409 | 422> = {
   too_many_waiting: 409,
 };
 
+/** The title of each job a figure lists, read a batch at a time and with nothing else about the job. */
+async function jobTitles(scope: BusinessScope, ids: readonly string[]) {
+  const titles: GrowthDraftsView['jobs'] = [];
+  for (let i = 0; i < ids.length; i += BIND_BATCH) {
+    const rows = await scope.tx
+      .select({ jobId: jobs.id, title: objectives.title })
+      .from(jobs)
+      .innerJoin(
+        objectives,
+        and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+      )
+      .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, ids.slice(i, i + BIND_BATCH))));
+    titles.push(...rows);
+  }
+  return titles;
+}
+
 async function viewOf(scope: BusinessScope, now: Date): Promise<GrowthDraftsView> {
   const waiting = await readWaitingGrowthDrafts(scope, now);
   const ids = [...new Set(waiting.flatMap((d) => d.reason.figures.flatMap((f) => f.jobIds)))];
-  const records = ids.length ? await loadJobs(scope, ids) : new Map();
-  return {
-    waiting,
-    jobs: ids.flatMap((jobId) => {
-      const title = records.get(jobId)?.card.title;
-      return title ? [{ jobId, title }] : [];
-    }),
-    max: MAX_WAITING_GROWTH_DRAFTS,
-  };
+  return { waiting, jobs: await jobTitles(scope, ids), max: MAX_WAITING_GROWTH_DRAFTS };
 }
 
 /** A verdict answers with the draft's new state; the panel reads the waiting list again itself. */

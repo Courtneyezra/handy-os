@@ -48,6 +48,8 @@ export class GrowthDraftRefusedError extends Error {
 }
 
 const DAY_MS = 86_400_000;
+/** How many ids one query binds; the database allows far fewer than a large figure can list. */
+export const BIND_BATCH = 1000;
 
 /**
  * What the business covers now: its service area as it set it, and the trades somebody cleared to
@@ -107,8 +109,24 @@ export async function lapseGrowthDrafts(scope: BusinessScope, now: Date): Promis
         lte(growthDrafts.lapsesAt, now),
       ),
     );
+  return lapseListedGrowthDrafts(
+    scope,
+    due.map((row) => row.id),
+    now,
+  );
+}
+
+/**
+ * Lapse the listed drafts that are still waiting and due. The list may be stale by the time it is
+ * used (the queue's clock can have lapsed one meanwhile): such a draft is skipped, not failed.
+ */
+export async function lapseListedGrowthDrafts(
+  scope: BusinessScope,
+  ids: readonly string[],
+  now: Date,
+): Promise<number> {
   let lapsed = 0;
-  for (const { id } of due) if (await lapseOne(scope, id, now)) lapsed += 1;
+  for (const id of ids) if (await lapseOne(scope, id, now)) lapsed += 1;
   return lapsed;
 }
 
@@ -143,16 +161,19 @@ export async function saveGrowthDraft(scope: BusinessScope, input: NewGrowthDraf
   if (problems.length) throw new GrowthDraftRefusedError('content', problems);
   const draft = GrowthDraftInput.parse(input.draft);
   const backing = [...new Set(reason.figures.flatMap((figure) => figure.jobIds))];
-  if (backing.length) {
-    const found = await scope.tx
+  // In batches: a figure may list every job it counts, and one query holds only so many bind values.
+  let found = 0;
+  for (let i = 0; i < backing.length; i += BIND_BATCH) {
+    const rows = await scope.tx
       .select({ id: jobs.id })
       .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, backing)));
-    if (found.length !== backing.length)
-      throw new GrowthDraftRefusedError('content', [
-        { check: 'shape', message: 'a figure names a job that is not this business’s' },
-      ]);
+      .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, backing.slice(i, i + BIND_BATCH))));
+    found += rows.length;
   }
+  if (found !== backing.length)
+    throw new GrowthDraftRefusedError('content', [
+      { check: 'shape', message: 'a figure names a job that is not this business’s' },
+    ]);
   if ((await countWaitingGrowthDrafts(scope, input.now)) >= MAX_WAITING_GROWTH_DRAFTS)
     throw new GrowthDraftRefusedError('too_many_waiting');
   const id = randomUUID();

@@ -211,7 +211,11 @@ export interface DecisionLogEntry {
   tags: ReviewTag[];
 }
 
-/** The decisions on a case, oldest first, each with its rationale and its latest verdict. */
+/**
+ * The decisions on a case, oldest first, each with its rationale and its latest verdict. The founder's
+ * verdicts on growth drafts are not here: they are a person's, read per draft by `readGrowthDecisions`,
+ * and never reach the autonomy ladder.
+ */
 export async function readDecisionLog(scope: BusinessScope, caseFileId: string): Promise<DecisionLogEntry[]> {
   const rows = await scope.tx
     .select({
