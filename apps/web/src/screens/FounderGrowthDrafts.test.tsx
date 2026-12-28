@@ -170,9 +170,13 @@ describe('Waiting for your yes', () => {
   });
 
   it('shows all five copied terms before either approval', async () => {
-    setup();
+    setup({
+      ...waiting,
+      waiting: [{ ...waiting.waiting[0]!, gift: { ...waiting.waiting[0]!.gift!, firstTimeOnly: true } }],
+    });
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     const terms = await within(panel).findByText(/Gift terms, copied by code/);
+    expect(terms).toHaveTextContent('for first-time customers only');
     expect(terms).toHaveTextContent('up to 45 minutes');
     expect(terms).toHaveTextContent('£100 or more');
     expect(terms).toHaveTextContent('in a category the quote does not already have');

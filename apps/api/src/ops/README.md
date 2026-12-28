@@ -25,7 +25,7 @@ a last day before the first and a first day already gone are refused (`overlap`,
 `overlap`. A save, End now and an approved draft each read, check and write the whole list under one lock
 (`lockOffers`), so none loses another's write. Only the words an approved draft wrote with `{minimum}` and
 nobody has rewritten follow a changed gift minimum; words a person wrote, and any pound amount in them, never
-change. The text the code last filled lives in its own setting, `marketing.offer_filled_words`, not in the offers, so a
+change. The text and the minimum the code last filled live in its own setting, `marketing.offer_filled_words`, not in the offers, so a
 release that reads each offer strictly still reads them all; words that no longer match it (a person's rewrite, or
 a rollback's edit) are left alone.
 

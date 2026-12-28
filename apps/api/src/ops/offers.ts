@@ -162,18 +162,22 @@ export async function saveOffer(
   // such record, takes them off. Other pound amounts in manual words are never touched.
   const words = { name: request.name, pageWords: request.pageWords, whatsappWords: request.whatsappWords };
   const filled = await readOfferFilledWords(scope);
+  const recorded = existing ? filled[existing.key] : undefined;
   const bound = existing
     ? OFFER_WORD_FIELDS.filter(
         (field) =>
-          filled[existing.key]?.[field] !== undefined &&
-          filled[existing.key]![field] === existing[field] &&
+          recorded?.[field] !== undefined &&
+          recorded[field] === existing[field] &&
           words[field] === existing[field],
       )
     : (opts.minimumIn ?? []);
-  if (existing && request.gift.minQuotePence !== existing.gift.minQuotePence)
+  // The amount in the words is the one the code wrote, which a release that changes the gift without
+  // the words may have left behind: rebind from the recorded minimum, not from the offer's.
+  const written = recorded?.minQuotePence ?? request.gift.minQuotePence;
+  if (existing && request.gift.minQuotePence !== written)
     for (const field of bound)
       words[field] = words[field].replaceAll(
-        new RegExp(`${offerPounds(existing.gift.minQuotePence).replace('.', '\\.')}(?!\\d|\\.\\d)`, 'g'),
+        new RegExp(`${offerPounds(written).replace('.', '\\.')}(?!\\d|\\.\\d)`, 'g'),
         offerPounds(request.gift.minQuotePence),
       );
   const offer: Offer = {
@@ -200,8 +204,12 @@ export async function saveOffer(
     if (error instanceof OffersSettingError) return refuse('invalid');
     throw error;
   }
-  const record = Object.fromEntries(bound.map((field) => [field, words[field]]));
-  if (JSON.stringify(filled[offer.key] ?? {}) !== JSON.stringify(record)) {
+  const record = {
+    minQuotePence: request.gift.minQuotePence,
+    ...Object.fromEntries(bound.map((field) => [field, words[field]])),
+  };
+  const stable = (value: object) => JSON.stringify(Object.entries(value).sort());
+  if (stable(bound.length ? record : {}) !== stable(filled[offer.key] ?? {})) {
     const others = Object.fromEntries(Object.entries(filled).filter(([key]) => key !== offer.key));
     await setOfferFilledWords(scope, bound.length ? { ...others, [offer.key]: record } : others, by, now);
   }

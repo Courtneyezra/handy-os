@@ -380,6 +380,39 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
     expect(after.name).toBe('April offer');
   });
 
+  it('rebinds the amount the code wrote when a release without the record changed only the gift', async () => {
+    const may = await draftOffer(seeded.first, 'may', fields('May offer', '2027-05-03', '2027-05-09'));
+    expect((await approve(may, 'owner')).status).toBe(200);
+    const added = (await offersOf(seeded.first)).find((o) => o.name === 'May offer')!;
+    const written = added.gift.minQuotePence;
+    // A rollback's writer raises the gift and leaves the words as the code wrote them.
+    await withBusiness(t.db, seeded.first, async (scope) =>
+      setOffers(
+        scope,
+        {
+          offers: (await readOffers(scope)).offers.map((o) =>
+            o.key === added.key ? { ...o, gift: { ...o.gift, minQuotePence: written + 5_000 } } : o,
+          ),
+        },
+        systemActor('test'),
+      ),
+    );
+    const request: OfferSaveRequest = {
+      key: added.key,
+      name: added.name,
+      pageWords: added.pageWords,
+      whatsappWords: added.whatsappWords,
+      startDay: '2027-05-03',
+      endDay: '2027-05-09',
+      snow: false,
+      gift: { ...added.gift, minQuotePence: written + 7_500 },
+    };
+    expect((await ask('deskOfferSave', 'owner', {}, request)).status).toBe(200);
+    const after = (await offersOf(seeded.first)).find((o) => o.key === added.key)!;
+    expect(after.pageWords).toBe(`Book a job over £${(written + 7_500) / 100} and get one small job on us.`);
+    expect(after.pageWords).not.toContain(`£${written / 100} `);
+  });
+
   it('refuses a placeholder the code does not fill, at save and when a stored draft is approved as it is', async () => {
     for (const bad of ['{ minimum }', '{Minimum}', '{guarantee}', 'over {minimum', 'over minimum}']) {
       await expect(
@@ -437,6 +470,52 @@ describe('an offer the agent drafted, approved into the Offers record', () => {
       endDay: '2026-12-20',
     });
     await ask('growthDraftReject', 'owner', { id: overlapping }, { reason: 'Clashes with Christmas.' });
+  });
+
+  it('refuses to approve a draft into a full calendar as too many, and leaves the 24 offers and the draft as they were', async () => {
+    await withBusiness(t.db, seeded.second, (scope) =>
+      setOffers(
+        scope,
+        {
+          offers: Array.from({ length: 24 }, (_, i) => ({
+            ...CHRISTMAS_OFFER,
+            key: `offer-${i + 1}`,
+            name: `Offer ${i + 1}`,
+            start: `2029-${String((i % 12) + 1).padStart(2, '0')}-${i < 12 ? '01' : '15'}T00:00:00.000Z`,
+            end: `2029-${String((i % 12) + 1).padStart(2, '0')}-${i < 12 ? '05' : '20'}T23:59:59.999Z`,
+          })),
+        },
+        systemActor('test'),
+      ),
+    );
+    const before = await withBusiness(t.db, seeded.second, (scope) => readOffers(scope));
+    const draft = await draftOffer(seeded.second, 'full', fields('Twenty fifth', '2030-01-01', '2030-01-03'));
+    const res = await approve(draft, 'ownerTwo');
+    expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([409, 'too_many']);
+    expect(await stateOf(draft)).toBe('waiting');
+    expect(await withBusiness(t.db, seeded.second, (scope) => readOffers(scope))).toEqual(before);
+    expect(before.offers).toHaveLength(24);
+  });
+
+  it('refuses to approve a still-waiting draft changed to a start day that has gone, with no verdict and no new offer', async () => {
+    const before = await offersOf(seeded.first);
+    const draft = await draftOffer(seeded.first, 'went', fields('Gone day', '2027-06-01', '2027-06-05'));
+    const shown = (await (await ask('growthDrafts', 'owner')).json()) as {
+      waiting: { id: string; gift: Parameters<typeof offerGiftRevision>[0] }[];
+    };
+    const res = await ask(
+      'growthDraftChange',
+      'owner',
+      { id: draft },
+      {
+        draft: { kind: 'offer', fields: fields('Gone day', '2026-12-01', '2026-12-03') },
+        giftRevision: offerGiftRevision(shown.waiting.find((d) => d.id === draft)!.gift),
+      },
+    );
+    expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([422, 'past_start']);
+    expect(await stateOf(draft)).toBe('waiting');
+    expect(await offersOf(seeded.first)).toEqual(before);
+    await ask('growthDraftReject', 'owner', { id: draft }, { reason: 'Not needed.' });
   });
 
   it('refuses a draft that carries gift terms or a date range that ends before it starts', async () => {

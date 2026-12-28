@@ -70,6 +70,8 @@ export const MAX_OFFERS = 24;
 export const OfferFilledWords = z.record(
   OfferKey,
   z.strictObject({
+    /** The minimum the code filled into the words below, which may differ from the gift's now. */
+    minQuotePence: z.number().int().min(0),
     name: z.string().optional(),
     pageWords: z.string().optional(),
     whatsappWords: z.string().optional(),
