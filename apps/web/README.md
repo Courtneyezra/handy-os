@@ -94,7 +94,7 @@ tracker and the web form:
   arrival, completion and calls. Extra work proposed does not mean a quote was sent to the customer.
   Calls use their latest recorded status: no answer, busy or failed appears as Missed call.
   See
-  [S9 in the product guide](../../README.md#s9--messages-and-calls) for messaging behavior when the WhatsApp window closes.
+  [S9 in the product guide](../../packages/comms/README.md#handyman-messages-and-calls) for messaging behavior when the WhatsApp window closes.
 - **The handyman's Statements** (`/statements`), opened from My pay on Me, shows weekly pay, monthly
   deduction statements and per-job statements or self-billed invoices. Weekly pay lists each job’s
   labour, materials, tax withheld, VAT and net pay, with paid and still-owed totals. Bank failures,
@@ -179,7 +179,7 @@ tracker and the web form:
   then mark it Done. The [worker guide](../worker/README.md#the-call-first-flow-wp2) owns call-card
   routing and follow-up behavior. Accepted-offer review cards provide a handyman picker,
   Assign, Offer it round again and Done with a note; see the
-  [product guide](../../README.md#assign-by-hand--not-drawn) for eligibility and timing. Above the queue, speed to lead: each lead of the last week,
+  [product guide](../../docs/desk-rulebook.md#assign-by-hand) for eligibility and timing. Above the queue, speed to lead: each lead of the last week,
   how long it waited for first human contact, flagged once overdue. The live jobs are on the Pipeline
   (the old `/desk/jobs` address opens it), and a job's card has **Make a quote** for Ben on a job
   being scoped and **Change quote** on one whose quote has gone, each opening the quote card below.
@@ -779,7 +779,7 @@ post-call reading. Ben can edit them, choose **Yes, it fits**, **Needs a check**
 **Confirm call facts**. Refreshed facts update fields he has not edited, preserving unsaved edits. Saving
 refreshes the queue. Calls for customers with live assigned work stay with the handyman.
 
-The [product guide](../../README.md#notification-and-message-tone) owns the fit, acknowledgement and
+The [product guide](../../docs/desk-rulebook.md#notification-and-message-tone) owns the fit, acknowledgement and
 scoping sequence.
 
 ## How it is put together

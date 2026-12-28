@@ -361,7 +361,7 @@ invoice collection and its stricter opt-out rules are owned by
   gets the invoice once, on that one channel, and gets no reminder; the unpaid invoice is on the
   operator's list from day 7
   (ruling 214). Call-only preferences do not change this text/email plan. The
-  [communication preference policy](../../README.md#notification-and-message-tone) owns how incoming
+  [communication preference policy](../../docs/desk-rulebook.md#notification-and-message-tone) owns how incoming
   messages map to these scopes, including bare STOP and UNSUBSCRIBE.
 - Inside the 24-hour WhatsApp window the full notice goes as free text. Outside it the invoice and
   each reminder go as an approved template, configured by `invoice.whatsapp_template` and
@@ -508,3 +508,15 @@ the snapshot and never substitute the current setting. Price-card versions follo
 Refunds, payout transitions and reversals serialize on the job row before locking payouts or
 posting money. The lock lasts through anomaly checks and the ops reversal’s card cleanup. Weekly
 pickup locks jobs in id order before payout transitions. Proved by `job-money-contention.test.ts`.
+
+## Handyman pay and materials
+
+**Status: new.** **Source:** V1 brief, "Handyman pay and materials" (README.md lines 1382 to 1390 at 56170d92f), copied word for word.
+
+The founder settled that every handyman screen, including quote approval, shows his pay only,
+never the customer's price. He sees material costs where the existing data provides them.
+This replaces ruling 263's customer-price visibility for the handyman.
+For the weekly payout run, CIS statements and the current bank-provider limitation, see
+[the money guide](README.md#the-rules).
+See [the web app README](../../apps/web/README.md) for the implemented quote-check behavior.
+For approved pay, payout approval and manual bank-transfer recording, see [the money guide](README.md#the-balance-invoice).

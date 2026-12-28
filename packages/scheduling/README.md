@@ -227,7 +227,7 @@ using `OFFICE_HOURS` in `src/working-hours.ts`, the system's single source of bu
 (Monday to Friday 08:00 to 18:00 UK time; PRD.md requirement 5). A per-business hours setting is
 separate work. Out of hours, or on an
 England bank holiday, it is due that long into the next working morning, while the desk scopes in
-chat. Customer-facing offers follow the [product call policy](../../README.md#notification-and-message-tone). A task due now ranks at 85, one for the
+chat. Customer-facing offers follow the [product call policy](../../docs/desk-rulebook.md#notification-and-message-tone). A task due now ranks at 85, one for the
 morning at 50. `outOfCallHours` and `callHoursReopen` use the same office clock and England bank
 holidays for inbound routing and the spoken reopening promise.
 

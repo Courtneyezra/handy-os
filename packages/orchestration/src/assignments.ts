@@ -156,7 +156,7 @@ export async function liveLeads(scope: BusinessScope, jobIds: readonly string[])
 }
 
 export interface AssignLeadOptions {
-  /** Tell the customer his first name now (ruling 276). False while the customer is still paying. */
+  /** Tell the customer his first name now (ruling 276). False where the caller tells her his name another way (the booking's confirmation or its own notice). */
   tellCustomer?: boolean;
   /** Send him the notice that someone else placed him. False when a fuller notice goes instead. */
   tellHandyman?: boolean;

@@ -3,8 +3,9 @@
 Who does the work: customer picks (`picks.ts`: who is eligible, the claims on the handymen's Feed,
 their clocks and WhatsApp alerts), the one writer of a job's lead
 (`assignments.ts`), matching for suggested days, and the job's progress from booked to done. It reads
-a diary only through `@handy-os/scheduling`'s resolver, sends nothing itself (notices leave through
-the one gate from queue work the worker runs), and runs its clocks on the queue.
+a diary only through `@handy-os/scheduling`'s resolver. It hands each notice to the one gate
+(`sendMessage` in `@handy-os/comms`) from queue work the worker runs, calls no provider itself, and runs
+its clocks on the queue.
 
 The one-at-a-time offer chain (an offer to one handyman, his accept or decline, the offer clock, the
 offer pack, three expiries to Ben) was retired for customer picks on 21 Nov 2026 (the founder's

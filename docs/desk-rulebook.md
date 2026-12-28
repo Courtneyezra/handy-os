@@ -225,6 +225,201 @@ are `landlord-asks-about-their-home`, `landlord-several-properties` and `landlor
 | L11  | Gives a tenant no price, estimate or payment link and never asks them to pay.                                                                                                                                                                                                                                                    | 26                                          | signed       |
 | L12  | For a tenant's repair, first offers one safe, simple thing to try (never anything with gas, electrics, water under pressure or working at height) and asks for a photo. If it still needs a handyman, it asks which days they are in. The price goes to their landlord, and the tenant is told they will hear when it is booked. | 26; built                                   | new          |
 
+## 14. Carried from the V1 front-end brief
+
+The rules the old front-end brief ([the history file](handover/v1-front-end-brief.md), copied from its README at 56170d92f) still stated, copied word for word. Each block is status `new` until the captain signs it here. Channel rules (calls, stops, call-offer policy, handyman messages) sit in [the comms guide](../packages/comms/README.md#carried-from-the-v1-brief-channel-rules), not here. Links are rewritten for this file; the old brief keeps the original text.
+
+### Notification and message tone
+
+**Status: new.** **Source:** V1 brief, section 4, "Notification and message tone" (README.md lines 1011 to 1220 at 56170d92f). Channel bullets moved to the comms guide.
+
+Customer messages sound like a friendly local Nottingham handyman: warm, brief, and specific to what she
+just said. The desk writes for the business as "we" ("We'll give you a ring"), never "I", "me" or "the
+handyman", never about Ben in the third person and never as a faceless business (ruling 269, superseding
+the first person of ruling 89). The lead agent's reply is refused if it says "I", "me", "my" or "the handyman".
+Use UK English, contractions and the customer's words for the work. How formal and how long a reply is follows how the customer writes (the lead's reply style in `packages/agents/src/turn/reply-style.ts`): it never copies their slang, lower case or spelling, and never tells them what it read. Ask “What's the postcode?”
+or “How many doors need doing?” Warmth comes from paying attention, without stock enquiry thanks,
+corporate reassurance or repeated “Perfect” and “Great” openings. Avoid forced slang, pet names,
+sales patter and claims that a job is easy. Introductions, exception replies and callback
+confirmations use the same plain voice; safety referrals and promises stay within their existing limits.
+Automated desk and call-bridge text on WhatsApp and SMS has dash punctuation removed, including
+spaced or unspaced repeated hyphens and WhatsApp delivery fallback to SMS. HTTP and HTTPS links
+retain their exact text. On WhatsApp each bubble of a desk or call-bridge reply goes as its own
+message, in order, each later one after roughly its typing time (rulings 2 and 91). On SMS the
+bubbles are joined into one message with paragraph breaks. The [comms guide](../packages/comms/README.md#split-whatsapp-replies)
+owns authorization, receipts and fallback for split replies.
+Human-authored messages, email subjects, signed knowledge-base lines and approved template copy,
+including its variables, retain their punctuation.
+
+- A bare WhatsApp greeting with no open case gets the [case router's greeting reply](../packages/agents/README.md#the-case-router-wp1).
+  Unclassified openings stay neutral, without requests for work details, a postcode or
+  photos, or a call offer. Quote intake starts when the customer describes work or asks for a
+  quote; a general question stays conversational.
+
+- At most three bubbles in a turn, about 160 characters each, one or two sentences, one question (rulings 82 and 93).
+  A call offer is a bubble of its own. By default, at most one emoji, only a wave, a smile or a laugh where it is
+  natural, and none in a serious message (ruling 264).
+
+- Each lead-agent reply bubble needs at least two letters or digits, except for an allowed emoji
+  on its own. Short greetings such as "Hi" pass; a lone "x", punctuation or a wordless second
+  bubble causes the whole reply to be refused before staging. Placeholder words and unfilled tokens
+  also cause the reply to be refused.
+
+- Photo and video requests, their ordering after a call offer, and quoting without media follow the
+  [lead-agent media policy](../packages/agents/README.md#the-quote-agent-wp5).
+
+- One light detail from a photo, then move on (ruling 92). If an image or video turn is still
+  waiting for a reply after five seconds, the desk can send one receipt acknowledgement before
+  the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.
+  Opt-out, routing silence and human control still apply. The [media guide](object-storage.md)
+  owns automatic descriptions and the timed review fallback.
+
+- Simple practical safety or how-to advice can be answered without a knowledge-base entry.
+  Business claims, policy, timing and prices still need approved sources.
+
+- Prices come only from the customer’s quote, to the penny (ruling 35). Availability comes only
+  from the diary and is offered without promising a booking; the customer books on the quote page.
+
+- No parking, keys, access or who will be in before the job is booked (V1 step 7). Volunteered details are kept.
+
+- The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
+
+- The [house-rule contract](../packages/contracts/src/settings.ts) owns the quote link's closing
+  and call lines and the shared enquiry/quote threshold. Outside the messaging window, the approved
+  quote template retains its approved copy.
+
+- Existing asks follow [the lead agent's invitations](../packages/agents/README.md).
+
+- A holding line while the quote is prepared, then silence until the link (rulings 155 and 247),
+  with one exception (the captain, 6 Nov 2026): where a handyman has to price the job, the holding
+  line says honestly when the price will come, and one fixed update follows if it is slow
+  ([the quote wait](../packages/orchestration/README.md#the-quote-wait)). A quote that sends itself
+  keeps the shorter line.
+  Exceptions when drafting cannot proceed follow the [lead-agent guide](../packages/agents/README.md#the-lead-agent-wp3).
+
+- Corrections, withdrawal or replacement of quoted work go to human scope review before further
+  quote or payment actions. Uncertain changes temporarily withhold those actions; the named owner's
+  confirmation that the work is unchanged can restore an approved quote. Confirmed changes require
+  scope and price review, preserving the old quote history. Before any quote exists, or while the
+  only version is an unsent draft, a correction
+  ("two shelves not three") is ordinary scoping input and gets a reply; an unsent draft reopens
+  scoping for the corrected work. An approved but unsent quote still goes to Ben for amendment review.
+  The [quote writer contract](../packages/quoting/README.md#the-rules) owns the version rules.
+
+- A complaint about work done goes to the handyman who did the job: her message is put on that job's thread in his app, he is told with a link and not her words, and Ben is told on a card that holds nothing. The desk replies warmly in its own words that the handyman who did the job (by his first name, ruling 276) has it and will be in touch. Finished work is a job he signed off, done or paid for. With no handyman on a finished job of hers, a later job of hers booked or under way with a handyman (the complaint may be about that one), or a complaint about us such as slow replies, Ben has it and the reply says we are looking into it. No time, refund, redo or price is promised in the desk's words, and the rest of the conversation continues (ruling 247; the founder, 26 Nov 2026).
+
+- A discount ask gets a polite reply holding the price, naming only a saving her own quote page
+  shows, with no invented figure or discount and no hold for Ben (ruling 277). The multi-quote page
+  (Handy's one price) has no Flex dates; its savings are paying in full and, only while that page
+  offers it, Let us pick. Flex and Relax are named only on a handyman's quote where he selected them (the founder, 26 Nov 2026). If that turn answers the last outbound message's figure written by Ben or the
+  handyman themselves, it goes to Ben silently for repricing instead; an approved desk draft
+  does not count as their own offer. Payment terms, including instalments, payment plans and
+  deposits, are noted for Ben in his Activity list and hold nothing.
+
+- Asked who or what priced a quote they have been sent, the customer gets one fixed sentence chosen
+  by who approved its price: it names Handy AI for a price the system or a person approved from the
+  job, and says a handyman's own price is theirs. Where no sentence would be true, the desk says it
+  does not have that detail to hand (the founder, 30 Nov 2026: "say AI only when asked"; the
+  [lead-agent guide](../packages/agents/README.md) owns the cases).
+
+- Business questions use only approved knowledge-base words. When no approved answer exists, the
+  desk says it does not have that detail to hand, promises no later reply, and offers a quick call
+  only if one is still due under the call policy below. Scoping continues without a hold; the
+  question becomes a draft for Ben under the [knowledge-base workflow](../packages/desk/README.md#the-knowledge-base)
+  (ruling 277).
+
+- Once the facts support a draft, a price request produces the draft and queues handyman review
+  or matching before the desk reports progress. If it cannot draft, the customer gets a plain
+  explanation that Ben needs to check it, with a visible exception.
+  No acknowledgement promises an unqueued price.
+
+- An emergency written to us by WhatsApp, SMS or the web form gets its safety advice (the gas line
+  first) and a push to ring us now on the business's own number for calls, its sender identity
+  (ruling 279, the captain, 26 Oct 2026: "push user to call us just incase ... but still rpoceed with
+  messaging"), at any hour. Ben gets a note in his Activity list, with nothing for him to do, and the
+  conversation carries on: the next message is scoped as any other. A web form's and an SMS's go by SMS,
+  and an email's by email (the founder's decision of 18 Nov 2026). A request to ring them follows the call path: an immediate request rings the recorded Ben
+  bridge at any hour; a stated time is answered by carrying on in the chat. With no number of its own, the business offers the
+  call with Ben now instead and rings on their yes (the captain, 23 Oct 2026: "(a) Offer then ring").
+  The trouble a connected call already covered (the post-call template's job) is no emergency; a
+  new one after it is. [Ruling 283](rulings.md) owns the danger-now boundary and the urgent
+  work that continues through scoping. An emergency a model reads that the words do not show is
+  answered too, and noted for Ben the same way. For urgent work, the desk offers
+  Priority only when Priority capacity is confirmed, never from a knowledge-base entry alone. The one
+  confirmation is a Handy's price page that offers Priority: `read_quote` then gives the page's own
+  sentence for it, which the desk sends word for word. Where that page also sells part of today at
+  Priority's price, `read_quote` adds the page's sentence naming which part. The current `propose_slots` output cannot
+  confirm that tier: without that signal, the desk says “We can check
+  for a sooner option” only when the customer asked for a sooner time or said the job is urgent, offers no
+  sooner day, and carries on without promising an option or follow-up. The approved knowledge-base line for it
+  is the `priority` entry. (Corrected from the V1 brief's line, which had the desk say it in every case.
+  Source: `packages/agents/src/tools/lead/tools.ts`, the Priority rule; `docs/knowledge-base-drafts.md`, `priority`.) The job's urgency is recorded through the
+  [customer timeframe](customer-timeframe.md), whose display the [web guide](../apps/web/README.md) owns;
+  a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, nothing is booked and the customer is asked to tell us what is happening in the chat.
+  A missed Ben bridge retries once after five minutes, then tells the customer we could not get to
+  the phone and carries on in the chat; a card goes up for Ben only when that could not be said to
+  them. A customer who misses Ben's call is asked to tell us about the job in the chat, and a reply
+  asking to be rung rings again.
+  An emergency follow-up carries the advice for that missed bridge, including its original attempt on a retry.
+
+- Ben's brief is short, numbered, and links to the same queue he will see on the desk (ruling 260).
+
+### Scoping thread: empty, error, expired and waiting
+
+**Status: new.** **Source:** V1 brief, section 3, screen S1 "Scoping thread" (README.md lines 283 to 372 at 56170d92f). The scoping rules themselves are sections 2 and 3 above.
+
+- **Empty.** A new thread. If the enquiry does not identify the work, the first reply asks what
+  it is and names no price and no date. An explicit call request or emergency follows the
+  [call-first rules](handover/v1-front-end-brief.md#notification-and-message-tone). Known work is not asked again.
+
+- **Error.** Send failures follow the [delivery recovery rules](comms-recovery.md#delivery-uncertainty-and-reconciliation).
+  Unanswered open cases, and unanswered messages read as not from a customer, have a
+  [customer waiting safety net](comms-recovery.md#customer-waiting-safety-net)
+  on Ben’s desk. She is not shown an error code. Missing photos follow the
+  [lead-agent media policy](../packages/agents/README.md#the-quote-agent-wp5).
+
+- **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
+  The mini preview may have to be the template's image, so the preview still shows on that send.
+
+- **Waiting.** The holding line, until the price goes. No second chase. If she goes
+  quiet on her own, the lead agent follows the state's configured nudge schedule; a reply cancels
+  the remaining nudges. The [worker guide](../apps/worker/README.md#the-lead-agents-nudge-schedule-wp3)
+  owns durable scheduling and recovery. Once her quote link has gone, the quoted stage has no nudge:
+  the [quote follow-ups](../apps/worker/README.md#follow-ups-to-a-quote-nobody-has-booked) send her two
+  fixed lines inside a day and an approved reminder on day 3.
+
+- **Further states.** Stop follows the [communication preference policy](handover/v1-front-end-brief.md#notification-and-message-tone). Emergency:
+  see the [emergency call rules](handover/v1-front-end-brief.md#notification-and-message-tone).
+  Complaint about work done: it goes to the handyman who did the job, who is told and deals with it,
+  Ben is told on a card that holds nothing, and she is told warmly that he has it and will be in touch.
+  With no handyman on a finished job of hers, a later job of hers booked or under way with a
+  handyman, or a complaint about us, Ben has it. Any other question is still
+  answered (`complaint`, ruling 247; the founder, 26 Nov 2026).
+
+### Assign by hand
+
+**Status: new.** **Source:** V1 brief, section 3, "Assign by hand, not drawn" (README.md lines 886 to 906 at 56170d92f).
+
+From an unassigned card on S10, or an accepted-offer review card. Accepted work without a human
+quote approval or edit reaches Ben after two working hours, except an accepted offer covering the exact
+[catalogue auto-authorized version](sku-auto-send.md). The clock counts Monday–Friday, 08:00–18:00 UK
+time. Customer acceptance also ends eligibility. This is assistance on Ben's queue: no general
+nudge or penalty. Ben can choose an eligible handyman and Assign, offer it round again, or mark
+it Done with a note; quote review or release clears the reminder.
+
+- **Purpose.** Place a job the chain could not place.
+- **Who.** Ben.
+- **Shown.** Who was offered it, what each did (declined, no answer, does not cover the area), and the handymen he can still choose, with area and whether they are free.
+- **Actions.** Assign. Offer again. Ring the customer through the [contact paths](../packages/comms/README.md).
+- **Empty.** Nobody left who covers the area. The screen says so and leaves ring-the-customer as the action.
+- **Loading.** Availability is being read.
+- **Error.** The assignment did not save. The previous assignment state remains.
+- **Expired.** The customer's wait keeps growing. The card stays.
+- **Waiting.** He has offered it again and the new clock is running. The card shows that clock.
+- **Rules.** Re-offers and automatic retries follow the
+  [offer-chain rules](../packages/orchestration/README.md#the-rules-and-what-proves-each).
+  The customer is not told the names of the handymen who declined.
+
 ## Open conflicts
 
 | Conflict                | What disagrees                                                                                                                                                                                                                                                                                                                                                                          |

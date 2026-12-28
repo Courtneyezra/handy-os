@@ -49,7 +49,7 @@ projection on the durable save. Closing a recovery does not certify a provider d
 customer received an answer; those require their own evidence. General recovery disposition does not resume automation; approved agent replies use the
 [worker’s follow-up schedule](../apps/worker/README.md#the-lead-agents-nudge-schedule-wp3). STOP
 holds are not projected as generic failures; their acknowledgement follows the
-[product communication policy](../README.md#notification-and-message-tone). A human-controlled
+[product communication policy](desk-rulebook.md#notification-and-message-tone). A human-controlled
 conversation remains under human control throughout recovery.
 
 ## Work that is run again by itself
