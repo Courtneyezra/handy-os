@@ -97,7 +97,7 @@ his standing, typed and imported days), and the business's blocked dates by one 
 `blockDate`, `unblockDate`). The same business-wide lock (`lockBusinessCapacity`, @handy-os/db) is taken by what
 decides who may take work and how much: a write of `area.coverage`, `availability.vouch_days`,
 `scheduling.between_jobs_minutes` or `scheduling.collection_minutes` through `writeSetting`, a handyman's profile,
-vetting, a grant or removal of a role that answers offers, a home's let-room count (it sets a booked home visit's length, `correctLetRooms` and
+vetting, a grant or removal of a role that answers offers, booking a home visit (its visitors' diaries are taken in preference order, so it takes this lock first), a home's let-room count (it sets a booked home visit's length, `correctLetRooms` and
 `setHomeFacts`) (a write that leaves the count as it was read never writes it). A reader that must see capacity as it stands once it holds the locks takes
 `lockCapacity`: that lock, then the diary of every handyman who is or can become vetted (`possibleHandymen`: a working role, an approval and an insurance date on file, not erased), once, in id order, the one order a booking transfer takes two; the clock is read only after those are held, and it returns
 that instant, which it then reads at. Writers that only free room are not fenced. All are held to the end of the transaction. A write waits for it and it waits for a write in hand, so nothing that changes

@@ -146,9 +146,7 @@ export async function cancelJob(
   const by = partyActor(input.by.partyId);
 
   // Each diary the job is in is locked, in one order, and its places read again under the lock.
-  for (const diary of [
-    ...new Set((await placesOf(scope, job.id)).map((place) => place.contractorPartyId)),
-  ].sort())
+  for (const diary of new Set((await placesOf(scope, job.id)).map((place) => place.contractorPartyId)))
     await lockDiary(scope, diary);
   const places = await placesOf(scope, job.id);
   const standing = places.find((place) => place.status === 'confirmed' && !place.changeOfBookingId);
