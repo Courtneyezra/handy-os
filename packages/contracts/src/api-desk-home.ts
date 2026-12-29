@@ -338,6 +338,22 @@ export const HomeRing = z.strictObject({
 export type HomeRing = z.infer<typeof HomeRing>;
 
 /**
+ * A customer Ben owes a call: a call they asked for went untaken, or they asked for one when none
+ * could ring. Pressing Ring places the call; the call that connects takes them off the list.
+ */
+export const HomeCallback = z.strictObject({
+  conversationId: id,
+  jobId: id.nullable(),
+  who: title,
+  owedAt: at,
+  /** The summary of the customer's latest call, when it has one. */
+  call: z.string().nullable(),
+  /** The chat so far, oldest first. */
+  chat: z.array(z.strictObject({ from: z.enum(['customer', 'us']), at: z.string(), text: z.string() })),
+});
+export type HomeCallback = z.infer<typeof HomeCallback>;
+
+/**
  * The places of the pipeline, in order. Each live job from first contact to booked is in exactly one:
  *
  *   calls      a call is ringing, was missed, or has just ended, and nothing has moved the job on
@@ -471,6 +487,8 @@ export const DeskHomeView = z.strictObject({
   quietQuotes: z.array(HomeQuietQuote),
   /** Customers Ben is to ring, the longest-waiting first. */
   rings: z.array(HomeRing),
+  /** Customers owed a call back, the longest-waiting first. */
+  callbacks: z.array(HomeCallback),
 });
 export type DeskHomeView = z.infer<typeof DeskHomeView>;
 
