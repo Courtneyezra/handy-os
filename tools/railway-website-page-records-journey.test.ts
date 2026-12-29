@@ -169,8 +169,8 @@ let holdFeed: Promise<void> | null = null;
 /** Called once a held read has the API's answer in hand, so a test knows which snapshot the read holds. */
 let feedCaptured: (() => void) | null = null;
 let apiDown = false;
-/** Every address the API stand-in has been asked for, to show what a public host did and did not forward. */
-const received: string[] = [];
+/** Requests that carried a public visitor's marker header: a proxy forwards a request's headers, the web service's own reads do not. */
+const forwarded: string[] = [];
 /** The page draft the preview tests keep waiting. */
 let waitingPreview: string;
 
@@ -234,7 +234,8 @@ beforeAll(async () => {
   });
   // The API as the web service reaches it over the private network: a plain HTTP server over the app.
   api = createServer((req, res) => {
-    received.push(req.url ?? '');
+    const marker = req.headers['x-public-probe'];
+    if (typeof marker === 'string') forwarded.push(`${marker} ${req.url ?? ''}`);
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
@@ -471,6 +472,8 @@ describe('from the founder’s yes to the page on the website, and back', () => 
         WEBSITE_MAIN_NUMBER: '+447700900123',
         WEBSITE_BUSINESS_ID: seeded.first.businessId,
         WEBSITE_INDEXABLE: 'false',
+        // A key is set: staging counts nothing because it is staging, not because no key was given.
+        WEBSITE_POSTHOG_KEY: 'phc_invented',
       }),
     );
     vi.useFakeTimers({ toFake: ['Date'], now: NO_OFFER_DAY });
@@ -487,7 +490,7 @@ describe('from the founder’s yes to the page on the website, and back', () => 
         await writeFile(join(stagingRoot, path), body);
       }
     const was = { key: process.env.WEBSITE_POSTHOG_KEY, indexable: process.env.WEBSITE_INDEXABLE };
-    delete process.env.WEBSITE_POSTHOG_KEY;
+    process.env.WEBSITE_POSTHOG_KEY = 'phc_invented';
     process.env.WEBSITE_INDEXABLE = 'false';
     const staging = startWeb({
       port: 0,
@@ -590,7 +593,7 @@ describe('a revision as version B, from a start on the who-books screen', () => 
 
   it('shows every visitor the locked version when the founder locks a test the website had warm and running', async () => {
     await setServiceTest('running', 100);
-    // A visitor in version A by cookie is still placed by the running test, which has only version B at a hundred.
+    // A visitor with no cookie is placed by the running test, which sends everyone to version B at a hundred.
     expect(h1(await visitor())).toBe(`${REVISED} Nottingham`);
     await setServiceTest('locked', 50);
     // Locked to the price-first page, it is shown whatever version the visitor first drew.
@@ -752,12 +755,15 @@ describe('who can read the page list', () => {
       serviceTest: null,
     });
     for (const host of [WEBSITE_HOST, APP_HOST]) {
-      const outside = await send(webPort, 'GET', pageRecordsFeedPath(seeded.first.businessId), {
+      const feedUrl = pageRecordsFeedPath(seeded.first.businessId);
+      const outside = await send(webPort, 'GET', feedUrl, {
         host,
         'user-agent': BROWSER,
+        'x-public-probe': `feed ${host}`,
       });
       expect(outside.headers['content-type'] ?? '', host).not.toContain('json');
       expect(outside.body, host).not.toContain('"published"');
+      expect(forwarded, host).not.toContain(`feed ${host} ${feedUrl}`);
       // A link the API itself would honour, asked of the private route through each public address.
       const valid = signPagePreview(
         'a-preview-key-for-tests-only',
@@ -765,19 +771,17 @@ describe('who can read the page list', () => {
         waitingPreview,
         NOW,
       );
-      const privately = await send(apiPort, 'GET', pagePreviewFeedPath(seeded.first.businessId, valid.token));
+      const previewUrl = pagePreviewFeedPath(seeded.first.businessId, valid.token);
+      const privately = await send(apiPort, 'GET', previewUrl);
       expect(privately.status).toBe(200);
-      const asked = received.length;
-      const preview = await send(webPort, 'GET', pagePreviewFeedPath(seeded.first.businessId, valid.token), {
+      const preview = await send(webPort, 'GET', previewUrl, {
         host,
         'user-agent': BROWSER,
+        'x-public-probe': `preview ${host}`,
       });
       expect(preview.headers['content-type'] ?? '', host).not.toContain('json');
       expect(preview.body, host).not.toContain('"fields"');
-      // Nothing the public host did reached the API at that address: it was asked for it by no one since.
-      expect(received.slice(asked), host).not.toContain(
-        pagePreviewFeedPath(seeded.first.businessId, valid.token),
-      );
+      expect(forwarded, host).not.toContain(`preview ${host} ${previewUrl}`);
     }
   });
 });

@@ -576,6 +576,12 @@ export const SURFACES: Record<string, Shot[]> = {
       changes: WHO_BOOKS_TESTED,
       tall: true,
     },
+    ...as('owner', FOUNDER_OTHER),
+    ...light(as('owner', { ...FOUNDER_OWN, ...FOUNDER_OTHER })),
+  ],
+  // The growth drafts panel alone, so its pictures can be retaken without the rest of the founder's screens.
+  'founder-growth': [
+    { ...GROWTH_DRAFT_SHOT, name: 'growth-drafts-open' } as Shot,
     {
       ...GROWTH_DRAFT_SHOT,
       name: 'growth-drafts-previewed',
@@ -586,8 +592,6 @@ export const SURFACES: Record<string, Shot[]> = {
       name: 'growth-drafts-editing',
       press: ['Change', 'Preview these words'],
     } as Shot,
-    ...as('owner', FOUNDER_OTHER),
-    ...light(as('owner', { ...FOUNDER_OWN, ...FOUNDER_OTHER })),
   ],
   gallery: [
     ...as(

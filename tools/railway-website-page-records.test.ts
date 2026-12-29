@@ -64,8 +64,8 @@ const feedOf = (list: TestView): PublicPageRecordsView =>
     : {
         published: list.published.map((r) => ({ id: idOf(r.path), ...r })),
         revisions: list.revisions.map((r) => ({ id: idOf(r.path, true), approvedAt, ...r })),
-        serviceTestStartedAt: tests.service ? STARTED : null,
-        serviceTest: tests.service ?? null,
+        serviceTestStartedAt: (feedTest === undefined ? tests.service : feedTest) ? STARTED : null,
+        serviceTest: (feedTest === undefined ? tests.service : feedTest) ?? null,
       };
 const fieldsOf = (suburb: string | null, patch: Record<string, unknown> = {}) => {
   const draft = longPageDraft(suburb, patch);
@@ -85,6 +85,8 @@ let port: number;
 let view: TestView = { published: [], revisions: [] };
 let apiDown = false;
 let tests: PublicWebsiteTestsView['tests'] = {};
+/** What the private feed says about the service test when it differs from the public settings; undefined means the same. */
+let feedTest: PublicWebsiteTestsView['tests']['service'] | null | undefined;
 let drawn = 0.1;
 /** A read that began before a verdict, answered after it: what the API said then. */
 let staleFeed: PublicPageRecordsView | null = null;
@@ -252,6 +254,7 @@ beforeEach(() => {
   view = { published: [], revisions: [] };
   apiDown = false;
   tests = {};
+  feedTest = undefined;
   drawn = 0.1;
   previewToken = null;
   approvedAt = '2027-01-01T00:00:00.000Z';
@@ -437,6 +440,22 @@ describe('page tests over records: version B', () => {
   const published = (): PageRec => recordOf('/nottingham/plumbing', null);
   const revision = (): PageRec =>
     recordOf('/nottingham/plumbing', null, { title: 'Plumbing, fixed properly in {city}' });
+
+  it('places a visitor by the test in the records snapshot, not by the public settings, when the two disagree', async () => {
+    view = { published: [published()], revisions: [revision()] };
+    // The public settings would draw this visitor into version A; the snapshot's test locks everyone to version B.
+    tests = { service: { state: 'running', share: 50, lockedTo: 'standard' } };
+    feedTest = { state: 'locked', share: 50, lockedTo: 'price-first' };
+    drawn = 0.9;
+    const b = await get('/nottingham/plumbing', asBrowser());
+    expect(h1(b)).toBe('Plumbing, fixed properly in Nottingham');
+    // The other way round: the public settings would draw version B, the snapshot locks to version A.
+    tests = { service: { state: 'running', share: 50, lockedTo: 'standard' } };
+    feedTest = { state: 'locked', share: 50, lockedTo: 'standard' };
+    drawn = 0.1;
+    const a = await get('/nottingham/plumbing', asBrowser());
+    expect(h1(a)).toBe('Plumbing repairs in Nottingham');
+  });
 
   it('shows a held revision only to a visitor a running service test places in version B', async () => {
     view = { published: [published()], revisions: [revision()] };

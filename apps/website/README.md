@@ -88,6 +88,11 @@ the version in a first-party cookie (`hs_pt_<test>`, 90 days). A stopped test, a
 browser that sends Global Privacy Control or Do Not Track, and a visitor with no cookie while the test
 is off are all shown the standard page, untagged. Both versions have the one canonical address and
 the same indexing, and the folder of built versions is closed in `robots.txt` and never served by address.
+That describes the built path: the home page, city pages and code-built service pages, placed from the public
+read. A page drawn from a page record is placed differently: its version B is the held revision, and both
+the test (its state, share and locked version) and the revision come from the one private snapshot the records
+arrive in, never from the public read, so a locked test shows its winner, a running one places by its share,
+and until the snapshot is confirmed after a verdict nobody is placed (see Page records).
 
 A tested page carries `<meta name="hs-page-version">`: empty on the standard page, which the service
 fills in (`home-standard`) only for a visitor it placed in a running test, and set on the price-first
@@ -128,7 +133,8 @@ not saved, the API keeps them in the draft's row until the link expires and the 
 every valid edit can be previewed; a newer preview of the draft replaces the kept words, and the copy is deleted when the link expires (a queued job `growth.preview_clear` at that moment, with no other write needed) or the draft is answered. A suburb record's page links the city's service pages, which every build writes, whether or not the website's content lists that suburb. The API's trace export hides the link's token as it does a quote's.
 
 A revision approved beside a live trade-in-a-city page is held as version B of the `service` page test
-and shown only to visitors a running test places in `price-first`, which only the who-books screen starts: while
+and shown to visitors the test in the records' own snapshot places in `price-first` (a running test by its share,
+a locked test to its locked version), which only the who-books screen starts: while
 the service test is running or locked, approving such a revision is refused (`page_test_running`) so a version B
 that is being measured is never swapped. The private read carries when the test now in force was started and when
 each revision was approved, and the service shows a revision only when it was approved before that start, in the
