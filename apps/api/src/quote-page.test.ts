@@ -123,6 +123,7 @@ import {
   retryBookingConfirmation,
   setStandingDay,
   setTypedDay,
+  ukDay,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
@@ -4634,8 +4635,12 @@ describe('the seasonal offer’s gift', () => {
         BY,
       ),
     );
-    const today = new Date().toISOString().slice(0, 10);
-    const endDay = new Date(Date.now() + 5 * DAY).toISOString().slice(0, 10);
+    // One instant for the whole proof: the offer's UK days, the approval, the tags, the quote page and
+    // the desk's words all read it, so no step sits on a different day from another.
+    const at = new Date();
+    now = at;
+    const today = ukDay(at);
+    const endDay = ukDay(new Date(at.getTime() + 5 * DAY));
     const owner = partyActor(seeded.first.parties.owner);
     await withBusiness(t.db, seeded.first, async (scope) => {
       const saved = await saveGrowthDraft(scope, {
@@ -4656,15 +4661,15 @@ describe('the seasonal offer’s gift', () => {
           ],
         },
         by: agentActor('handy'),
-        now: new Date(),
+        now: at,
         idempotencyKey: 'quote-gift-draft',
       });
-      await approveGrowthDraft(scope, saved.id, owner, new Date(), {
+      await approveGrowthDraft(scope, saved.id, owner, at, {
         publishOffer: async (offer) => {
           await saveOffer(
             scope,
             owner,
-            new Date(),
+            at,
             { key: null, ...offer },
             { founder: true, minimumIn: offer.minimumIn },
           );
@@ -4673,20 +4678,31 @@ describe('the seasonal offer’s gift', () => {
       });
     });
     const key = (await withBusiness(t.db, seeded.first, (scope) => readOffers(scope))).offers[0]!.key;
-    for (const job of [fresh.jobId, returning.jobId])
-      await withBusiness(t.db, seeded.first, (scope) =>
-        tagJobWithOffer(scope, {
-          jobId: job,
-          offerKey: key,
-          source: 'form',
-          by: BY,
-          at: new Date(),
-          whileLive: false,
-        }),
+    // The welcome gift now also fits the returning customer, so only the seasonal offer's own
+    // first-time rule can keep the gift from her.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(
+        scope,
+        'quoting.welcome_gift',
+        {
+          enabled: true,
+          firstTimeOnly: false,
+          minQuotePence: freshTotal,
+          maxMinutes: 45,
+          handymanPayBps: 10_000,
+        },
+        BY,
+      ),
+    );
+    for (const job of [fresh.jobId, returning.jobId]) {
+      const tagged = await withBusiness(t.db, seeded.first, (scope) =>
+        tagJobWithOffer(scope, { jobId: job, offerKey: key, source: 'form', by: BY, at, whileLive: false }),
       );
+      expect(tagged.tagged).toBe(true);
+    }
     expect((await page(fresh.token)).welcomeGift?.offerName).toBe('Drafted offer');
     expect((await page(returning.token)).welcomeGift).toBeUndefined();
-    const words = await withBusiness(t.db, seeded.first, (scope) => knowledgeTokenValues(scope, new Date()));
+    const words = await withBusiness(t.db, seeded.first, (scope) => knowledgeTokenValues(scope, at));
     expect(words.current_offer).toContain('first-time customers only');
     await withBusiness(t.db, seeded.first, (scope) =>
       setQuotingSetting(

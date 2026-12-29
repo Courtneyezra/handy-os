@@ -46,7 +46,7 @@
 }
 
 /* A drafted offer is not yet an offer: dashed, like an empty slot, so it never reads as live. */
-.hs-offer-draft {
+.hs-bens-desk .hs-card.hs-offer-draft {
   border: 1px dashed var(--desk-fg-3);
   background: none;
 }
