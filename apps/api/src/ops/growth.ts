@@ -3,8 +3,8 @@
  * job behind a figure, and the three answers the founder gives: approve, change then approve, reject
  * with a reason. `growth.approve` is the founder's alone. The record and the
  * verdict on the decision record are in @handy-os/orchestration (`growth-drafts.ts`), and the verdicts are read
- * back per draft with `readGrowthDecisions` (@handy-os/desk), outside the autonomy ladder; an approved draft
- * publishes nothing yet.
+ * back per draft with `readGrowthDecisions` (@handy-os/desk), outside the autonomy ladder. An approved offer
+ * draft is added to the Offers record; an approved page publishes nothing yet.
  */
 import {
   MAX_WAITING_GROWTH_DRAFTS,
@@ -21,9 +21,11 @@ import {
   BIND_BATCH,
   changeGrowthDraft,
   GrowthDraftRefusedError,
+  type GrowthApproval,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
 } from '@handy-os/orchestration';
+import { saveOffer } from './offers';
 import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
 
 const { jobs, objectives } = schema;
@@ -33,6 +35,7 @@ const STATUS: Record<GrowthRefusal, 404 | 409 | 422> = {
   not_waiting: 409,
   content: 422,
   too_many_waiting: 409,
+  gift_changed: 409,
 };
 
 /** The title of each job a figure lists, read a batch at a time and with nothing else about the job. */
@@ -69,17 +72,50 @@ async function answer(
   } catch (error) {
     if (!(error instanceof GrowthDraftRefusedError)) throw error;
     const detail = error.problems.map((p) => p.message).join('; ');
-    throw new OpsRefusal(STATUS[error.refusal], detail ? `${error.refusal}: ${detail}` : error.refusal);
+    // Only a failed content check carries its words; every other refusal is its bare code, which the panel reads.
+    throw new OpsRefusal(
+      STATUS[error.refusal],
+      error.refusal === 'content' && detail ? `content: ${detail}` : error.refusal,
+    );
   }
   return { id, state };
 }
 
+/**
+ * An approved offer draft is added through the Offers page's own save: words, dates and snow from the
+ * draft, the gift code copied. Its refusals (overlap, a past start, too many offers) are the
+ * page's, and they undo the verdict. It adds a new offer, so it can never change one that has started.
+ */
+const publishWith =
+  (scope: BusinessScope, by: ReturnType<typeof partyActor>, now: Date): GrowthApproval['publishOffer'] =>
+  async (offer) => {
+    await saveOffer(
+      scope,
+      by,
+      now,
+      {
+        key: null,
+        name: offer.name,
+        pageWords: offer.pageWords,
+        whatsappWords: offer.whatsappWords,
+        startDay: offer.startDay,
+        endDay: offer.endDay,
+        snow: offer.snow,
+        gift: offer.gift,
+      },
+      { founder: true, minimumIn: offer.minimumIn },
+    );
+  };
+
 export function mountGrowth(ctx: OpsContext): void {
   opsRead(ctx, 'growthDrafts', ({ scope, now }) => viewOf(scope, now));
 
-  opsWrite(ctx, 'growthDraftApprove', ({ scope, principal, now, params }) =>
+  opsWrite(ctx, 'growthDraftApprove', ({ scope, principal, now, params, body }) =>
     answer(params.id ?? '', 'approved', () =>
-      approveGrowthDraft(scope, params.id ?? '', partyActor(principal.partyId), now),
+      approveGrowthDraft(scope, params.id ?? '', partyActor(principal.partyId), now, {
+        publishOffer: publishWith(scope, partyActor(principal.partyId), now),
+        giftRevision: (body as { giftRevision?: string }).giftRevision,
+      }),
     ),
   );
 
@@ -91,6 +127,10 @@ export function mountGrowth(ctx: OpsContext): void {
         (body as { draft: GrowthDraftInput }).draft,
         partyActor(principal.partyId),
         now,
+        {
+          publishOffer: publishWith(scope, partyActor(principal.partyId), now),
+          giftRevision: (body as { giftRevision?: string }).giftRevision,
+        },
       ),
     ),
   );

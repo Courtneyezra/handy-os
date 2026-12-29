@@ -15,6 +15,7 @@
  */
 import { z } from 'zod';
 import type { ApiRoute } from './api';
+import { OfferGift, offerPounds } from './offers';
 import { HANDYMAN_SKILLS } from './vocabulary';
 
 export const GROWTH_DRAFT_KINDS = ['page', 'offer'] as const;
@@ -73,8 +74,17 @@ export const OfferDraftFields = z.strictObject({
   whatsappWords: words(200, 8),
   startDay: day,
   endDay: day,
+  /** Whether the website falls snow while it is live; a drafts stored before it existed has none. */
+  snow: z.boolean().default(false),
 });
 export type OfferDraftFields = z.infer<typeof OfferDraftFields>;
+
+/**
+ * An offer draft's fields as a read carries them: without `snow`, which the read adds beside them. A
+ * browser from before snow parses these fields strictly and would reject a draft that held it.
+ */
+export const OfferDraftViewFields = OfferDraftFields.omit({ snow: true });
+export type OfferDraftViewFields = z.infer<typeof OfferDraftViewFields>;
 
 export const GrowthDraftInput = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('page'), fields: PageDraftFields }),
@@ -211,19 +221,37 @@ const namesSeveralTrades = (text: string) =>
       ).size > 1,
   );
 
-function problemsInWords(field: string, text: string): GrowthProblem[] {
+/** The tokens the code fills for a kind of draft: a page's figures and names, an offer's {minimum} alone. */
+const PAGE_TOKENS: readonly string[] = ALLOWED_TOKENS;
+const OFFER_TOKENS: readonly string[] = ['minimum'];
+
+function problemsInWords(
+  field: string,
+  text: string,
+  tokens: readonly string[] = PAGE_TOKENS,
+): GrowthProblem[] {
   const found: GrowthProblem[] = [];
   const unknown = new Set<string>();
   const bare = text.replace(TOKEN, (_all, name: string) => {
-    if (!ALLOWED_TOKENS.includes(name)) unknown.add(name);
+    if (!tokens.includes(name)) unknown.add(name);
     return ' ';
   });
+  const only = tokens.map((name) => `{${name}}`).join(', ');
   for (const name of unknown)
-    found.push({ check: 'unknown_token', message: `${field} uses {${name}}, which the code does not fill` });
+    found.push({
+      check: 'unknown_token',
+      message: `${field} uses {${name}}, which the code does not fill${tokens === OFFER_TOKENS ? `: only ${only}` : ''}`,
+    });
+  // Any brace left over is a placeholder written wrongly, which would reach customers as typed.
+  if (/[{}]/.test(bare))
+    found.push({
+      check: 'unknown_token',
+      message: `${field} has a placeholder the code does not fill; the only ones are ${only}`,
+    });
   if (TYPED_FIGURE.test(bare))
     found.push({
       check: 'typed_figure',
-      message: `${field} types a figure or a rate; a figure enters only as {insuredAmount}, {guarantee} or {minimum}`,
+      message: `${field} types a figure or a rate; a figure enters only as ${only}`,
     });
   if (AI_WORD.test(bare))
     found.push({ check: 'ai_word', message: `${field} names AI or a machine as the writer` });
@@ -235,6 +263,16 @@ function problemsInWords(field: string, text: string): GrowthProblem[] {
 }
 
 const norm = (value: string) => value.trim().toLowerCase();
+
+/** The one token an offer's words may carry: the code fills it from the gift's own minimum spend. */
+export const OFFER_FILLABLE_TOKEN = 'minimum';
+
+/**
+ * An offer draft's words as they enter the Offers record: {minimum} becomes the gift's minimum spend.
+ * The words never carry a typed figure, so the gift's terms are the only source of a pound in them.
+ */
+export const fillOfferWords = (text: string, gift: Pick<OfferGift, 'minQuotePence'>): string =>
+  text.replaceAll(`{${OFFER_FILLABLE_TOKEN}}`, offerPounds(gift.minQuotePence));
 
 /** Words that follow a targeting cue without naming a place ("available in any month"). */
 const NOT_A_PLACE =
@@ -377,7 +415,9 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
       message: `${issue.path.join('.') || 'draft'}: ${issue.message}`,
     }));
   const draft = parsed.data;
-  const problems = growthDraftWords(draft).flatMap(({ field, text }) => problemsInWords(field, text));
+  const problems = growthDraftWords(draft).flatMap(({ field, text }) =>
+    problemsInWords(field, text, draft.kind === 'offer' ? OFFER_TOKENS : PAGE_TOKENS),
+  );
   if (draft.kind === 'offer') {
     const { startDay, endDay } = draft.fields;
     if (endDay < startDay) problems.push({ check: 'dates', message: 'the offer ends before it starts' });
@@ -436,13 +476,17 @@ export const GrowthDraftView = z.object({
   id,
   kind: z.enum(GROWTH_DRAFT_KINDS),
   state: z.enum(GROWTH_DRAFT_STATES),
-  fields: z.union([PageDraftFields, OfferDraftFields]),
+  fields: z.union([PageDraftFields, OfferDraftViewFields]),
+  /** An offer draft's snow, beside its fields so an older browser's strict parse of them still holds. */
+  snow: z.boolean().default(false),
   reason: GrowthReason,
   createdAt: z.iso.datetime(),
   /** When a draft nobody answers lapses. */
   lapsesAt: z.iso.datetime(),
   /** The founder changed the words before approving them. */
   edited: z.boolean(),
+  /** An offer draft's gift terms, as the code would copy them now; null on a page. Never written by the agent. */
+  gift: OfferGift.nullable().default(null),
 });
 export type GrowthDraftView = z.infer<typeof GrowthDraftView>;
 
@@ -461,15 +505,28 @@ export const GrowthAnswered = z.strictObject({
 });
 export type GrowthAnswered = z.infer<typeof GrowthAnswered>;
 
-export const GrowthApproveRequest = z.strictObject({});
+/**
+ * `giftRevision` is `offerGiftRevision` of the gift the panel showed on an offer draft: the server
+ * chooses the gift and refuses the approval when it is no longer that one. A page draft sends none.
+ */
+export const GrowthApproveRequest = z.strictObject({ giftRevision: z.string().max(100).optional() });
 /** Change, then approve: the founder's edit, checked like any save. */
-export const GrowthChangeRequest = z.strictObject({ draft: GrowthDraftInput });
+export const GrowthChangeRequest = z.strictObject({
+  draft: GrowthDraftInput,
+  giftRevision: z.string().max(100).optional(),
+});
 export const GrowthRejectRequest = z.strictObject({
   reason: words(300).regex(/^[^\n\r]*$/, 'a reason is one line'),
 });
 
 /** Why the API refused a verdict. */
-export const GROWTH_REFUSALS = ['not_found', 'not_waiting', 'content', 'too_many_waiting'] as const;
+export const GROWTH_REFUSALS = [
+  'not_found',
+  'not_waiting',
+  'content',
+  'too_many_waiting',
+  'gift_changed',
+] as const;
 export type GrowthRefusal = (typeof GROWTH_REFUSALS)[number];
 
 /** The routes the founder's panel uses. Spread into `API_ROUTES` (./api); only types come from ./api. */

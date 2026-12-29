@@ -1,5 +1,6 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
 import { seedLadderPromotion } from './ops-fixtures';
+import { seedOfferDraft } from './growth-fixtures';
 import { deskQuoteModel, seedDeskQuoteJob } from './desk-quote-fixtures';
 import { mock } from 'node:test';
 import { seedOfferQuote } from './quote-review-fixtures';
@@ -186,6 +187,7 @@ await withBusiness(database.db, business, async (scope) => {
   });
 });
 await seedLadderPromotion(database.db, business);
+await seedOfferDraft(database.db, business, now());
 // One handyman's job, from the Feed to the paid balance (the journey is being ported to customer picks).
 const journey = await seedHandymanJourney(database.db, business, now());
 // Customer picks on the Feed: an invented handyman, eligible for the picks jobs seeded after the app.

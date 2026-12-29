@@ -5,7 +5,16 @@
  * sees or answers another's drafts.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { agentActor, partyActor, type GrowthDraftInput, type GrowthReason } from '@handy-os/contracts';
+import {
+  agentActor,
+  CHRISTMAS_OFFER,
+  DEFAULT_OFFERS,
+  offerGiftRevision,
+  partyActor,
+  type GrowthDraftInput,
+  type GrowthReason,
+} from '@handy-os/contracts';
+import { setOffers } from '@handy-os/quoting';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -20,6 +29,7 @@ import {
   changeGrowthDraft,
   countWaitingGrowthDrafts,
   GrowthDraftRefusedError,
+  growthOfferGift,
   lapseGrowthDraft,
   lapseGrowthDrafts,
   lapseListedGrowthDrafts,
@@ -29,6 +39,12 @@ import {
 } from './growth-drafts';
 
 const NOW = new Date('2026-12-08T07:00:00Z');
+/** Publishing an offer is the API's (it is the Offers page's own save); these tests are about the record. */
+/** An approval as the panel sends it: the gift it was shown is the one the code copies now. */
+const approval = async (scope: Parameters<typeof growthOfferGift>[0]) => ({
+  publishOffer: async () => {},
+  giftRevision: offerGiftRevision(await growthOfferGift(scope)),
+});
 const DAY = 86_400_000;
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -53,6 +69,7 @@ const offer = (name: string, patch: Record<string, unknown> = {}): GrowthDraftIn
     whatsappWords: 'Hi Handy, I would like the offer',
     startDay: '2027-03-01',
     endDay: '2027-03-21',
+    snow: false,
     ...patch,
   },
 });
@@ -148,13 +165,14 @@ describe('the growth drafts', () => {
       'v3',
     );
     await withBusiness(t.db, business, async (scope) => {
-      await approveGrowthDraft(scope, a.id, founder, NOW);
+      await approveGrowthDraft(scope, a.id, founder, NOW, await approval(scope));
       await changeGrowthDraft(
         scope,
         b.id,
         offer('Changed words', { startDay: '2027-05-01', endDay: '2027-05-10' }),
         founder,
         NOW,
+        await approval(scope),
       );
       await rejectGrowthDraft(scope, c.id, 'Not a season we want to sell in.', founder, NOW);
     });
@@ -379,8 +397,8 @@ describe('the growth drafts', () => {
     const business = seeded.first;
     await clear(business);
     const draft = await save(business, offer('Answered first'), 'q2');
-    await withBusiness(t.db, business, (s) =>
-      approveGrowthDraft(s, draft.id, partyActor(business.parties.owner), NOW),
+    await withBusiness(t.db, business, async (s) =>
+      approveGrowthDraft(s, draft.id, partyActor(business.parties.owner), NOW, await approval(s)),
     );
     expect(
       await withBusiness(t.db, business, (s) =>
@@ -455,5 +473,163 @@ describe('the growth drafts', () => {
       problems: expect.arrayContaining([expect.objectContaining({ check: 'trade_not_covered' })]),
     });
     await save(seeded.first, page(), 'cov4');
+  });
+});
+
+describe('an offer draft’s gift and deadline', () => {
+  it('takes its gift from the welcome gift when no offer was approved, and lapses at the end of its start day when that is sooner than 14 days', async () => {
+    const business = seeded.second;
+    const soon = await withBusiness(t.db, business, (scope) =>
+      saveGrowthDraft(scope, {
+        draft: offer('Soon', { startDay: '2026-12-10', endDay: '2026-12-12' }),
+        reason: reason([business.jobId]),
+        by: agentActor('handy'),
+        now: NOW,
+        idempotencyKey: 'soon',
+      }),
+    );
+    const [row] = await t.admin<{ lapses_at: Date }>('select lapses_at from growth_drafts where id = $1', [
+      soon.id,
+    ]);
+    expect(row!.lapses_at.toISOString()).toBe('2026-12-11T00:00:00.000Z');
+    const view = await withBusiness(t.db, business, (scope) => readWaitingGrowthDrafts(scope, NOW));
+    expect(view.find((d) => d.id === soon.id)!.gift).toEqual({
+      minQuotePence: 20_000,
+      firstTimeOnly: true,
+      excludeQuotedCategories: true,
+      maxMinutes: 45,
+      handymanPayBps: 10_000,
+    });
+  });
+
+  it('refuses an offer that starts on a day that has gone', async () => {
+    const business = seeded.second;
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        saveGrowthDraft(scope, {
+          draft: offer('Gone', { startDay: '2026-12-07', endDay: '2026-12-12' }),
+          reason: reason([business.jobId]),
+          by: agentActor('handy'),
+          now: NOW,
+          idempotencyKey: 'gone',
+        }),
+      ),
+    ).rejects.toMatchObject({ refusal: 'content', problems: [{ check: 'dates' }] });
+  });
+
+  it('records no verdict when the Offers save refuses the offer', async () => {
+    const business = seeded.second;
+    const saved = await withBusiness(t.db, business, (scope) =>
+      saveGrowthDraft(scope, {
+        draft: offer('Refused', { startDay: '2026-12-20', endDay: '2026-12-22' }),
+        reason: reason([business.jobId]),
+        by: agentActor('handy'),
+        now: NOW,
+        idempotencyKey: 'refused',
+      }),
+    );
+    const boom = new Error('overlap');
+    await expect(
+      withBusiness(t.db, business, async (scope) =>
+        approveGrowthDraft(scope, saved.id, partyActor(business.parties.owner), NOW, {
+          publishOffer: async () => {
+            throw boom;
+          },
+          giftRevision: offerGiftRevision(await growthOfferGift(scope)),
+        }),
+      ),
+    ).rejects.toBe(boom);
+    const [row] = await t.admin<{ state: string }>('select state from growth_drafts where id = $1', [
+      saved.id,
+    ]);
+    expect(row!.state).toBe('waiting');
+  });
+});
+
+describe('an approval of the gift the founder saw', () => {
+  it('is refused with no verdict when the gift is no longer the one shown, and when none was named', async () => {
+    const business = seeded.second;
+    await clear(business);
+    const saved = await withBusiness(t.db, business, (scope) =>
+      saveGrowthDraft(scope, {
+        draft: offer('Stale gift', { startDay: '2027-08-02', endDay: '2027-08-05' }),
+        reason: reason([business.jobId]),
+        by: agentActor('handy'),
+        now: NOW,
+        idempotencyKey: 'stale-gift',
+      }),
+    );
+    const owner = partyActor(business.parties.owner);
+    for (const giftRevision of ['1/true/true/45/10000', undefined])
+      await expect(
+        withBusiness(t.db, business, (scope) =>
+          approveGrowthDraft(scope, saved.id, owner, NOW, { publishOffer: async () => {}, giftRevision }),
+        ),
+      ).rejects.toMatchObject({ refusal: 'gift_changed' });
+    const [row] = await t.admin<{ state: string }>('select state from growth_drafts where id = $1', [
+      saved.id,
+    ]);
+    expect(row!.state).toBe('waiting');
+  });
+});
+
+describe('the gift an offer draft copies', () => {
+  const FOUNDER = ' (saved by the founder)';
+  const gift = (minQuotePence: number) => ({
+    minQuotePence,
+    firstTimeOnly: false,
+    excludeQuotedCategories: true,
+    maxMinutes: 45,
+    handymanPayBps: 10_000,
+  });
+
+  it('counts only a version saved by the founder that adds an offer or changes a gift against the list before it', async () => {
+    const business = seeded.first;
+    const ben = partyActor(business.parties.operator);
+    const owner = partyActor(business.parties.owner);
+    const read = () => withBusiness(t.db, business, (scope) => growthOfferGift(scope));
+    const save = (offers: unknown, by: ReturnType<typeof partyActor>, reason: string, at: Date) =>
+      withBusiness(t.db, business, (scope) => setOffers(scope, { offers }, by, reason, at));
+    const offerOf = (key: string, minQuotePence: number, day: number) => ({
+      ...CHRISTMAS_OFFER,
+      key,
+      name: key,
+      start: `2027-0${day}-01T00:00:00.000Z`,
+      end: `2027-0${day}-05T23:59:59.999Z`,
+      gift: gift(minQuotePence),
+    });
+    // The founder's first save only carries the default offers forward: no yes, so the welcome gift stands.
+    await save(DEFAULT_OFFERS.offers, owner, `Defaults${FOUNDER}`, NOW);
+    expect((await read()).minQuotePence).toBe(20_000);
+    // An end-now style edit by the founder changes no gift.
+    await save(
+      [{ ...DEFAULT_OFFERS.offers[0]!, endedAt: NOW.toISOString() }, DEFAULT_OFFERS.offers[1]!],
+      owner,
+      'Christmas offer ended early',
+      NOW,
+    );
+    expect((await read()).minQuotePence).toBe(20_000);
+    // Ben's offer is not a yes; the founder's is, and Ben's later edit of it does not move it.
+    const withBen = [...DEFAULT_OFFERS.offers, offerOf('ben', 9_000, 3)];
+    await save(withBen, ben, 'ben added', NOW);
+    expect((await read()).minQuotePence).toBe(20_000);
+    const withFounder = [...withBen, offerOf('founder', 15_000, 5)];
+    await save(withFounder, owner, `founder added${FOUNDER}`, NOW);
+    expect((await read()).minQuotePence).toBe(15_000);
+    await save(
+      withFounder.map((o) => (o.key === 'founder' ? { ...o, gift: gift(7_000) } : o)),
+      ben,
+      'ben changed',
+      NOW,
+    );
+    expect((await read()).minQuotePence).toBe(15_000);
+    // A founder's save from before the marker existed has no suffix: the owner's grant at that moment counts.
+    await save(
+      [...withFounder, offerOf('legacy', 12_000, 7)],
+      owner,
+      'founder added before the marker',
+      new Date(Date.now() + 60_000),
+    );
+    expect((await read()).minQuotePence).toBe(12_000);
   });
 });

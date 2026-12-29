@@ -10,7 +10,12 @@
  */
 import {
   liveOffer,
+  FOUNDER_SAVED_REASON,
+  OFFER_WORD_FIELDS,
   offerLastMoment,
+  type OfferWordField,
+  OfferDraftFields,
+  offerPounds,
   OffersSetting,
   partyActor,
   type DeskOffersView,
@@ -20,7 +25,17 @@ import {
   type OfferSaveRequest,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
-import { endOfferNow, OffersSettingError, readOffers, setOffers } from '@handy-os/quoting';
+import { can } from '@handy-os/identity';
+import { readWaitingGrowthDrafts } from '@handy-os/orchestration';
+import {
+  endOfferNow,
+  lockOffers,
+  OffersSettingError,
+  readOfferFilledWords,
+  readOffers,
+  setOfferFilledWords,
+  setOffers,
+} from '@handy-os/quoting';
 import { addDays, isDay, ukDay, ukInstant } from '@handy-os/scheduling';
 import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
 
@@ -66,9 +81,15 @@ function rowOf(offer: Offer, now: Date): OfferRowView {
 
 async function viewOf(scope: BusinessScope, now: Date): Promise<DeskOffersView> {
   const { offers } = await readOffers(scope);
+  const waiting = (await readWaitingGrowthDrafts(scope, now)).filter((draft) => draft.kind === 'offer');
   return {
     today: ukDay(now),
     offers: [...offers].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).map((o) => rowOf(o, now)),
+    drafts: waiting.map((draft) => ({
+      id: draft.id,
+      ...OfferDraftFields.parse({ ...draft.fields, snow: draft.snow }),
+      gift: draft.gift!,
+    })),
   };
 }
 
@@ -93,18 +114,32 @@ function refusalOf(offers: Offer[]): OfferRefusal | null {
   if (parsed.success) return null;
   const issue = parsed.error.issues[0]!;
   if (issue.path.at(-1) === 'end') return 'ends_before_start';
-  if (issue.path.length === 1 && issue.path[0] === 'offers') return 'overlap';
+  // The size error is on the same path as an overlap, so it is told apart by its code first.
   if (issue.code === 'too_big' && issue.path.length === 1) return 'too_many';
+  if (issue.path.length === 1 && issue.path[0] === 'offers') return 'overlap';
   return 'invalid';
 }
 
-async function save(
+export interface SaveOfferOptions {
+  /** The saver held `growth.approve` now: the version's reason says so, as roles change later. */
+  founder: boolean;
+  /** For a new offer from a draft: the words the code filled {minimum} into. */
+  minimumIn?: readonly OfferWordField[];
+}
+
+/**
+ * The Offers page's one save: add an offer (`request.key` null) or change one. A draft the founder
+ * approves goes through here too, so every refusal on this page holds for it. Returns the offer's key.
+ */
+export async function saveOffer(
   scope: BusinessScope,
   by: ReturnType<typeof partyActor>,
   now: Date,
   request: OfferSaveRequest,
-): Promise<DeskOffersView> {
+  opts: SaveOfferOptions,
+): Promise<string> {
   if (!isDay(request.startDay) || !isDay(request.endDay)) return refuse('invalid');
+  await lockOffers(scope);
   const { offers } = await readOffers(scope);
   const existing = request.key === null ? null : (offers.find((o) => o.key === request.key) ?? null);
   if (request.key !== null && !existing) return refuse('not_found');
@@ -122,11 +157,32 @@ async function save(
     if (!same) return refuse('terms_fixed');
   } else if (request.startDay < ukDay(now)) return refuse('past_start');
 
+  // Only the words an approved draft wrote with {minimum} follow the gift's minimum, and only while they
+  // are still exactly what the code filled: a person's rewrite, or an edit by a release that keeps no
+  // such record, takes them off. Other pound amounts in manual words are never touched.
+  const words = { name: request.name, pageWords: request.pageWords, whatsappWords: request.whatsappWords };
+  const filled = await readOfferFilledWords(scope);
+  const recorded = existing ? filled[existing.key] : undefined;
+  const bound = existing
+    ? OFFER_WORD_FIELDS.filter(
+        (field) =>
+          recorded?.[field] !== undefined &&
+          recorded[field] === existing[field] &&
+          words[field] === existing[field],
+      )
+    : (opts.minimumIn ?? []);
+  // The amount in the words is the one the code wrote, which a release that changes the gift without
+  // the words may have left behind: rebind from the recorded minimum, not from the offer's.
+  const written = recorded?.minQuotePence ?? request.gift.minQuotePence;
+  if (existing && request.gift.minQuotePence !== written)
+    for (const field of bound)
+      words[field] = words[field].replaceAll(
+        new RegExp(`${offerPounds(written).replace('.', '\\.')}(?!\\d|\\.\\d)`, 'g'),
+        offerPounds(request.gift.minQuotePence),
+      );
   const offer: Offer = {
     key: existing?.key ?? keyFor(request.name, request.startDay, new Set(offers.map((o) => o.key))),
-    name: request.name,
-    pageWords: request.pageWords,
-    whatsappWords: request.whatsappWords,
+    ...words,
     start: start.toISOString(),
     end: end.toISOString(),
     ...(existing?.endedAt ? { endedAt: existing.endedAt } : {}),
@@ -137,23 +193,42 @@ async function save(
   const refused = refusalOf(next);
   if (refused) return refuse(refused);
   try {
-    await setOffers(scope, { offers: next }, by, `${offer.name} ${existing ? 'changed' : 'added'}`, now);
+    await setOffers(
+      scope,
+      { offers: next },
+      by,
+      `${offer.name} ${existing ? 'changed' : 'added'}${opts.founder ? FOUNDER_SAVED_REASON : ''}`,
+      now,
+    );
   } catch (error) {
     if (error instanceof OffersSettingError) return refuse('invalid');
     throw error;
   }
-  return viewOf(scope, now);
+  const record = {
+    minQuotePence: request.gift.minQuotePence,
+    ...Object.fromEntries(bound.map((field) => [field, words[field]])),
+  };
+  const stable = (value: object) => JSON.stringify(Object.entries(value).sort());
+  if (stable(bound.length ? record : {}) !== stable(filled[offer.key] ?? {})) {
+    const others = Object.fromEntries(Object.entries(filled).filter(([key]) => key !== offer.key));
+    await setOfferFilledWords(scope, bound.length ? { ...others, [offer.key]: record } : others, by, now);
+  }
+  return offer.key;
 }
 
 export function mountOffers(ctx: OpsContext): void {
   opsRead(ctx, 'deskOffers', ({ scope, now }) => viewOf(scope, now));
 
-  opsWrite(ctx, 'deskOfferSave', ({ scope, principal, now, body }) =>
-    save(scope, partyActor(principal.partyId), now, body as OfferSaveRequest),
-  );
+  opsWrite(ctx, 'deskOfferSave', async ({ scope, principal, now, body }) => {
+    await saveOffer(scope, partyActor(principal.partyId), now, body as OfferSaveRequest, {
+      founder: can(principal, 'growth.approve'),
+    });
+    return viewOf(scope, now);
+  });
 
   opsWrite(ctx, 'deskOfferEnd', async ({ scope, principal, now, params }) => {
     const key = params.key ?? '';
+    await lockOffers(scope);
     const { offers } = await readOffers(scope);
     const offer = offers.find((o) => o.key === key);
     if (!offer) return refuse('not_found');
