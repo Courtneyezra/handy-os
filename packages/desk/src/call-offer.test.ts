@@ -560,20 +560,15 @@ describe('what a reply does to the offer', () => {
     expect(offerAnswerOf(read('now'), 'Give me a buzz. Found the stopcock')).toEqual({ kind: 'yes' });
   });
 
-  // HAO-952 part 7: only a stated time is a time. "Not a good time" or "after dinner" names none, so
-  // "we don't book times" would be false of it and the callback is owed instead.
+  // The captain unticked callbacks as a reason for Ben (5 Dec 2026): a time is answered in the chat.
   it.each([
-    ['later', '', "Yes please, it's not a good time", false],
-    ['later', 'after I finish dinner', 'Yes ring me after I finish dinner', false],
-    ['later', '', "Yes please. In five minutes since I'm at work.", true],
-    ['at_time', '11am', '11am works', true],
-    ['at_time', 'Tuesday at 11', 'Tuesday at 11 works', true],
-  ] as const)(
-    'takes a deferral or a stated time as later, booking nothing: %s %s',
-    (kind, time, body, timed) => {
-      expect(offerAnswerOf(read(kind, time), body)).toEqual({ kind: 'later', timed });
-    },
-  );
+    ['later', '', "Yes please, it's not a good time"],
+    ['later', 'after I finish dinner', 'Yes ring me after I finish dinner'],
+    ['at_time', '11am', '11am works'],
+    ['at_time', 'Tuesday at 11', 'Tuesday at 11 works'],
+  ] as const)('takes a deferral or a stated time as later, booking nothing: %s %s', (kind, time, body) => {
+    expect(offerAnswerOf(read(kind, time), body)).toEqual({ kind: 'later' });
+  });
 });
 
 describe('the one nudge', () => {

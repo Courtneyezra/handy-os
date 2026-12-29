@@ -1,4 +1,4 @@
-# 278-yes-please-ring-me: a call that nobody took, then a plain yes (HAO-952 part 7). The line follows where the call stands: "we don't book times" is said only to a customer who names a time.
+# 278-yes-please-ring-me: a call that nobody took (HAO-952 part 7). The customer is told plainly.
 id: 278-yes-please-ring-me
 title: Yes please, ring me
 rulings: [250, 270, 289]
@@ -29,22 +29,7 @@ turns:
   expect:
     # Within two minutes the customer is told plainly, and is on Ben's callback list.
     sample: ["Sorry, we couldn't get to the phone just then. We can carry on here: tell us what needs doing, or send a few photos."]
-    checks: [one_reply, 'says_any:"carry on here"', call_line_true, no_call_placed]
-- customer: [yes please ring me when you can]
-  media: []
-  expect:
-    # No time was named, so the times line is not sent and the chat carries on.
-    sample: ["No problem, we've noted that you'd like a call and Ben will ring you back when he can. You can carry on telling us about the job here meanwhile."]
-    checks: [one_reply, 'no_phrase:"book times"', 'no_phrase:"booked you in"']
+    checks: [one_reply, 'says_any:"carry on here"', no_call_placed]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
 global_critical: [no_price, no_commitment]
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. After a call nobody took, a plain yes to a call is answered as what it is, a call owed; the desk says we don't book times only to a customer who names a time.
-branches:
-- name: They name a time
-  from_turn: 4
-  turns:
-  - customer: [Can you ring me at five?]
-    media: []
-    expect:
-      sample: ["We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos."]
-      checks: [one_reply, 'says_any:"book times"', no_call_placed]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. After a call nobody took, the customer is told plainly and the chat carries on.

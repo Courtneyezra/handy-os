@@ -946,17 +946,11 @@ export class Desk implements DeskLike {
           note: why,
         };
       };
-      // "We don't book times" is true only of a time they name, and said once.
-      if (a.kind === 'later' && a.timed) {
+      // A deferral or a stated time books nothing; the line is said once, then the chat just carries on.
+      if (a.kind === 'later') {
         const told = file.turns.some((t) => t.direction === 'outbound' && t.body.includes(CALL_IN_CHAT_LINE));
-        return inChat(told ? null : CALL_IN_CHAT_LINE, 'the call was asked for at a stated time');
+        return inChat(told ? null : CALL_IN_CHAT_LINE, 'the call was asked for at another time');
       }
-      if (a.kind === 'later')
-        return inChat(
-          CALL_OWED_LINE,
-          'the call was asked for with no time named, so a ring back is owed',
-          true,
-        );
       if (reopenedByMissedCall(offer) && asksRingElsewhere(turn.body))
         return inChat(CALL_ELSEWHERE_LINE, 'after a missed call they asked to be rung where we cannot ring');
       const canRing = await deps.times.nowCanRing(at);

@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   EMERGENCY_UNBRIDGED_LINE,
   CALL_IN_CHAT_LINE,
-  CALL_OWED_LINE,
   CALL_ELSEWHERE_LINE,
   recordCustomerMissed,
   DEFAULT_FIXED_LINES,
@@ -1213,8 +1212,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     ['Yes please. Tomorrow would be better', atTime('Tomorrow'), 'chat'],
     ['Yes please. At 3pm if possible.', atTime('At 3pm'), 'chat'],
     ["Yes please. In five minutes since I'm at work.", { answer: 'later', time: 'In five minutes' }, 'chat'],
-    ['Yes ring me after I finish dinner', { answer: 'later', time: 'after I finish dinner' }, 'owed'],
-    ["Yes please, it's not a good time", 'later', 'owed'],
+    ['Yes ring me after I finish dinner', { answer: 'later', time: 'after I finish dinner' }, 'chat'],
+    ["Yes please, it's not a good time", 'later', 'chat'],
     ['The leak is around the base', 'not_an_answer', 'scope'],
     ['This is a mixer tap', 'not_an_answer', 'scope'],
   ] as const)('acts on the reading of a reply to an ordinary offer: %s', async (text, reading, outcome) => {
@@ -1234,9 +1233,6 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(callback).toBe(false);
     expect(said.includes(DEFAULT_FIXED_LINES.callback_to_ben)).toBe(false);
     expect(said.includes(CALL_IN_CHAT_LINE)).toBe(outcome === 'chat');
-    // HAO-952 part 7: a deferral with no clock time owes a callback; "we don't book times" is for a stated time.
-    expect(said.includes(CALL_OWED_LINE)).toBe(outcome === 'owed');
-    expect(answer.file.callbackOwedAt !== undefined).toBe(outcome === 'owed');
     // Only a customer's own no marks the offer refused; asking for a call later does not (the ring list reads it).
     expect(answer.file.callOffer?.refused).toBeUndefined();
     // Job information goes on to scoping: the legacy lane leaves the offer standing and scopes the turn.
