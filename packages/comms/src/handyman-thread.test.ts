@@ -305,7 +305,7 @@ describe("the assigned handyman's message", () => {
           type: 'turn.complaint_passed',
           actor: TEST,
           subjectId: turnId,
-          payload: { jobId: business().jobId, contractorPartyId: contractor() },
+          payload: { jobId: business().jobId, contractorPartyId: contractor(), burstFirstTurnId: first },
           idempotencyKey: `test:thread:passed:${turnId}`,
           jobId: business().jobId,
         });
@@ -334,6 +334,15 @@ describe("the assigned handyman's message", () => {
     const words = 'Morning, the isolator is under the sink.';
     // The thread offers the burst's card turn, not its last message.
     expect(await open()).toBe(first);
+    const offered = await withBusiness(t.db, business(), (scope) =>
+      readHandymanThread(scope, {
+        jobId: business().jobId,
+        partyId: contractor(),
+        desk: false,
+        now: openedAt,
+      }),
+    );
+    expect(offered?.openComplaintTurnIds?.sort()).toEqual([first, second].sort());
     await send({ jobId: business().jobId, text: words });
     await send({ jobId: business().jobId, text: words, answersComplaint: second });
     expect(await open()).toBe(first);

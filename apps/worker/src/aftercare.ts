@@ -420,7 +420,7 @@ export async function awaitingCheckAnswer(
 
 /**
  * Whether we asked her on this finished job whether the fault has happened: the question is on the record as a
- * sent turn (`turn.claim_asked`), no message of hers and no other sent reply of ours came after it, so her message
+ * sent turn whose gate record names the message it asks about (`claimQuestionFor`), no message of hers and no other sent reply of ours came after it, so her message
  * arriving at `before` is the answer. Asked once: an answer that does not confirm the fault closes the question.
  */
 export async function awaitingClaimAnswer(
@@ -438,8 +438,8 @@ export async function awaitingClaimAnswer(
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        eq(events.type, 'turn.claim_asked'),
-        eq(events.jobId, jobId),
+        eq(events.type, 'turn.recorded'),
+        sql`${events.payload}->>'claimQuestionFor' is not null`,
         eq(turns.conversationId, conversationId),
         eq(turns.direction, 'outbound'),
         eq(turns.jobId, jobId),

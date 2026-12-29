@@ -62,15 +62,7 @@ import {
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
 import { CLAIM_QUESTION, systemActor } from '@handy-os/contracts';
-import {
-  appendEvent,
-  DuplicateEventError,
-  schema,
-  withBusiness,
-  type BusinessContext,
-  type BusinessScope,
-  type Database,
-} from '@handy-os/db';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
@@ -713,6 +705,19 @@ export async function workDeskQueue(
                   number: ringUs?.address,
                 })
               : null;
+            if (kind === 'claim_question' && jobIds?.[0])
+              return {
+                claimQuestion: await sendClaimQuestion(
+                  db,
+                  context,
+                  { partyId, turnId, jobId: jobIds[0], channel: answerChannel(source?.channel) },
+                  {
+                    providers: deps.providers,
+                    now: deps.now,
+                    ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+                  },
+                ),
+              };
             const first = await sendMessage(
               db,
               context,
@@ -721,25 +726,18 @@ export async function workDeskQueue(
                 preparedThrough: turnId,
                 approver: systemActor('case_router'),
                 toPartyId: partyId,
-                // A text or an email is answered on the channel it came on (the founder's decision of 18 Nov 2026).
-                channel:
-                  emergencyReply?.channel ??
-                  (source?.channel === 'sms' || source?.channel === 'email' ? source.channel : 'whatsapp'),
+                channel: emergencyReply?.channel ?? answerChannel(source?.channel),
                 body:
                   emergencyReply?.body ??
                   (kind === 'question'
                     ? question
-                    : kind === 'claim_question'
-                      ? CLAIM_QUESTION
-                      : kind === 'greeting'
-                        ? DEFAULT_FIXED_LINES.greeting
-                        : kind === 'complaint'
-                          ? DEFAULT_FIXED_LINES.complaint
-                          : DEFAULT_FIXED_LINES.escalation_ack),
+                    : kind === 'greeting'
+                      ? DEFAULT_FIXED_LINES.greeting
+                      : kind === 'complaint'
+                        ? DEFAULT_FIXED_LINES.complaint
+                        : DEFAULT_FIXED_LINES.escalation_ack),
                 // Its own key beside an emergency's: the which-job question for the same turn follows it.
                 idempotencyKey: `case_${emergencyReply ? 'emergency' : kind}:${turnId}`,
-                // The guarantee question belongs to the finished job it asks about, not to a newer job of hers.
-                ...(kind === 'claim_question' && jobIds?.[0] ? { jobId: jobIds[0] } : {}),
               },
               {
                 providers: deps.providers,
@@ -747,23 +745,6 @@ export async function workDeskQueue(
                 ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
               },
             );
-            // The receipt that opens the wait for her answer: this exact sent turn, on this finished job. A replay
-            // after the receipt committed finds it there and sends nothing.
-            if (kind === 'claim_question' && first.outcome === 'sent' && jobIds?.[0])
-              try {
-                await withBusiness(db, context, (scope) =>
-                  appendEvent(scope, {
-                    type: 'turn.claim_asked',
-                    actor: systemActor('case_router'),
-                    subjectId: first.turnId,
-                    payload: { jobId: jobIds[0]!, answers: turnId },
-                    idempotencyKey: `turn.claim_asked:${first.turnId}`,
-                    jobId: jobIds[0]!,
-                  }),
-                );
-              } catch (error) {
-                if (!(error instanceof DuplicateEventError)) throw error;
-              }
             if (emergencyReply && jobIds && jobIds.length > 1)
               await sendMessage(
                 db,
@@ -784,17 +765,52 @@ export async function workDeskQueue(
                 },
               );
             if (emergency && callbackTurnId) await placeEmergencyCallback(callbackTurnId, claim);
-            if (kind === 'claim_question')
-              return {
-                claimQuestion:
-                  first.outcome === 'sent' ? 'sent' : first.outcome === 'failed' ? 'failed' : 'held',
-              };
             return emergency ? { emergencySent: first.outcome === 'sent' } : undefined;
           },
         }
       : {}),
   };
   return runDeskQueue(db, context, queueDeps);
+}
+
+/** A text or an email is answered on the channel it came on (the founder's decision of 18 Nov 2026). */
+const answerChannel = (channel: string | undefined): 'whatsapp' | 'sms' | 'email' =>
+  channel === 'sms' || channel === 'email' ? channel : 'whatsapp';
+
+/**
+ * The one fixed guarantee question, sent on its own through the gate. Its gate record carries the finished job and
+ * the message it answers, so the sent turn is itself the proof it went and the wait for her answer needs no second
+ * write. A failed send is final for its key and never reached her, so it gets one more attempt under its own key;
+ * one still in flight is left alone, as it may yet settle as sent.
+ */
+export async function sendClaimQuestion(
+  db: Database,
+  context: BusinessContext,
+  input: { partyId: string; turnId: string; jobId: string; channel: 'whatsapp' | 'sms' | 'email' },
+  deps: Parameters<typeof sendMessage>[3],
+): Promise<'sent' | 'failed' | 'held' | 'in_flight'> {
+  const send = (keySuffix: string) =>
+    sendMessage(
+      db,
+      context,
+      {
+        sender: 'system.case_router',
+        preparedThrough: input.turnId,
+        approver: systemActor('case_router'),
+        toPartyId: input.partyId,
+        channel: input.channel,
+        body: CLAIM_QUESTION,
+        idempotencyKey: `case_claim_question:${input.turnId}${keySuffix}`,
+        jobId: input.jobId,
+        claimQuestionFor: input.turnId,
+      },
+      deps,
+    );
+  let result = await send('');
+  if (result.outcome === 'failed' && result.duplicate) result = await send(':again');
+  if (result.outcome === 'sent') return 'sent';
+  if (result.outcome === 'failed') return 'failed';
+  return result.outcome === 'pending' || result.outcome === 'unknown' ? 'in_flight' : 'held';
 }
 
 /** Each job's display title, in the order asked, for the which-job question; null where a job has none. */

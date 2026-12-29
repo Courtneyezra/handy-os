@@ -270,6 +270,11 @@ interface MessageContent {
   quoteVersionId?: string;
   /** The complaint's first turn this handyman reply answers; kept on the send's own record, never added later. */
   answersComplaint?: string;
+  /**
+   * The customer message this send is the one fixed guarantee question for, on `jobId`. It rides on the send's own
+   * record, so a sent or delivered turn is itself the proof the question went, even after an interruption.
+   */
+  claimQuestionFor?: string;
 }
 
 export type PreparedThrough = number | string | readonly string[];
@@ -1111,6 +1116,7 @@ async function decide(
       ...(postCallFollowup ? { postCallFollowup: true } : {}),
       ...(message.mediaReplyRequired ? { mediaReplyRequired: true } : {}),
       ...(message.answersComplaint ? { answersComplaint: message.answersComplaint } : {}),
+      ...(message.claimQuestionFor ? { claimQuestionFor: message.claimQuestionFor } : {}),
       ...(jobId ? { jobId } : {}),
     },
     idempotencyKey: recordedKey(key),

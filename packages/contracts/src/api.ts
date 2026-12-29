@@ -3822,6 +3822,8 @@ export const HandymanThreadView = z.object({
   ),
   /** The newest complaint passed to him on this job that no reply of his has answered yet. */
   openComplaintTurnId: id.nullable().optional(),
+  /** Every turn of the offered complaint's own burst, the first included, as it was recorded. */
+  openComplaintTurnIds: z.array(id).optional(),
 });
 export type HandymanThreadView = z.infer<typeof HandymanThreadView>;
 

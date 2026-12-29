@@ -36,18 +36,17 @@ function withoutBlocked(body: string, explanations: readonly string[]): string {
 }
 
 /**
- * The words of the complaint the box answers: its first message, which names it, and the customer's messages
- * that follow it unanswered, which is where a burst such as "Hi" then "The bath seal is peeling" says what it is.
+ * The words of the complaint the box answers: every message of the burst it was recorded with, so "Hi" then
+ * "The bath seal is peeling" says what it is, and never a neighbouring message that belongs to another complaint.
  */
 function complaintWordsOf(view: HandymanThreadView): string | null {
-  const at = view.messages.findIndex((message) => message.id === view.openComplaintTurnId);
-  if (at < 0) return null;
-  const burst: string[] = [];
-  for (const message of view.messages.slice(at)) {
-    if (message.direction !== 'in') break;
-    if (message.body) burst.push(message.body);
-  }
-  const words = burst.join(' ').replace(/\s+/g, ' ').trim();
+  const own = new Set(view.openComplaintTurnIds ?? [view.openComplaintTurnId]);
+  const words = view.messages
+    .filter((message) => message.direction === 'in' && own.has(message.id) && message.body)
+    .map((message) => message.body)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   return words ? (words.length > 120 ? `${words.slice(0, 117)}...` : words) : null;
 }
 

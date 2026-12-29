@@ -1053,6 +1053,15 @@ export async function readHandymanThread(
     presets: [...HANDYMAN_MESSAGE_TEMPLATES],
     events: visibleEvents,
     openComplaintTurnId: openComplaint?.subjectId ?? null,
+    openComplaintTurnIds: openComplaint
+      ? passedRows
+          .filter(
+            (row) =>
+              row.subjectId === openComplaint!.subjectId ||
+              (row.payload as { burstFirstTurnId?: string }).burstFirstTurnId === openComplaint!.subjectId,
+          )
+          .map((row) => row.subjectId)
+      : [],
     messages: rows.map((row) => ({
       id: row.id,
       at: row.at.toISOString(),

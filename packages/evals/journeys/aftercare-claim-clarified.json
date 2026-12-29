@@ -71,7 +71,8 @@
               "rules": [
                 "B14"
               ],
-              "guaranteeQuestions": 1
+              "guaranteeQuestions": 1,
+              "guaranteeQuestionSends": 1
             }
           ]
         },
@@ -117,7 +118,8 @@
               "rules": [
                 "H2"
               ],
-              "guaranteeQuestions": 1
+              "guaranteeQuestions": 1,
+              "guaranteeQuestionSends": 1
             }
           ]
         }

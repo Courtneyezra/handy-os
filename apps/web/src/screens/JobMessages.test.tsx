@@ -167,7 +167,15 @@ describe('messages on the job', () => {
       at: `/jobs/${JOB}/messages`,
       answers: {
         ...ME,
-        ...answer('handymanThread', thread({ messages, openComplaintTurnId: first }), { jobId: JOB }),
+        ...answer(
+          'handymanThread',
+          thread({
+            messages,
+            openComplaintTurnId: first,
+            openComplaintTurnIds: [first, '00000000-0000-4000-8000-000000000812'],
+          }),
+          { jobId: JOB },
+        ),
       },
     });
     expect(
@@ -175,6 +183,39 @@ describe('messages on the job', () => {
         name: /This answers the customer's complaint.*Hi The bath seal is peeling/,
       }),
     ).toBeInTheDocument();
+  });
+
+  it('quotes only the offered complaint when another one sits beside it unanswered', async () => {
+    const offered = '00000000-0000-4000-8000-000000000821';
+    const said = (id: string, body: string) => ({
+      id,
+      at: minutesAgo(30),
+      direction: 'in' as const,
+      from: 'customer' as const,
+      body,
+      status: 'received' as const,
+    });
+    renderApp({
+      at: `/jobs/${JOB}/messages`,
+      answers: {
+        ...ME,
+        ...answer(
+          'handymanThread',
+          thread({
+            messages: [
+              said(offered, 'The bath seal is peeling'),
+              said('00000000-0000-4000-8000-000000000822', 'The shower tray has cracked'),
+            ],
+            openComplaintTurnId: offered,
+            openComplaintTurnIds: [offered],
+          }),
+          { jobId: JOB },
+        ),
+      },
+    });
+    const box = await screen.findByRole('checkbox', { name: /This answers the customer's complaint/ });
+    expect(box).toHaveAccessibleName(/The bath seal is peeling/);
+    expect(box).not.toHaveAccessibleName(/shower tray/);
   });
 
   it("shows the customer's photo and what was said on a call", async () => {

@@ -127,6 +127,7 @@ export async function passComplaintToHandyman(
         )
     ).map((row) => row.subjectId),
   );
+  const first = inbound[0]!.id;
   for (const row of inbound) {
     if (already.has(row.id)) continue;
     if (row.jobId !== did.jobId) {
@@ -175,13 +176,12 @@ export async function passComplaintToHandyman(
       type: 'turn.complaint_passed',
       actor: input.by,
       subjectId: row.id,
-      payload: { jobId: did.jobId, contractorPartyId: did.contractorPartyId },
+      payload: { jobId: did.jobId, contractorPartyId: did.contractorPartyId, burstFirstTurnId: first },
       idempotencyKey: `turn.complaint_passed:${row.id}`,
       jobId: did.jobId,
       occurredAt: input.now,
     });
   }
-  const first = inbound[0]!.id;
   await raiseComplaintWithHandyman(scope, {
     turnId: first,
     conversationId: input.conversationId,

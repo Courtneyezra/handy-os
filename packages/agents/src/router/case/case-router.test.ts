@@ -2422,6 +2422,35 @@ describe('finished jobs under guarantee beside the open cases', () => {
     });
   });
 
+  // A clause that doubts something else does not weaken a plain report beside it.
+  it('keeps a clear report a claim when another clause of the answer doubts something else', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    for (const answer of [
+      'Yes, the tap leaked yesterday and may need a new washer.',
+      'Yes, the tap leaked yesterday, it might need a new washer.',
+      'Yes. The tap leaked yesterday. It may need a new washer.',
+    ])
+      expect(await routeOf(answer, asked), answer).toMatchObject({
+        intent: 'complaint',
+        caseId: 'case:finished',
+      });
+    // The same doubt about the fault itself, with no report beside it, is no claim.
+    expect((await routeOf('Yes, it may leak tomorrow and may need a new washer.', asked)).intent).toBe(
+      'post_job',
+    );
+  });
+
+  it('reads a request whose fault is only a possibility in a comma clause as no claim, and a present one as a claim', async () => {
+    expect(
+      await intentOf(
+        'Please open a workmanship claim for the bath seal, it may start peeling over the winter.',
+      ),
+    ).toBe('post_job');
+    expect(
+      await intentOf('Please open a workmanship claim for the bath seal, it is peeling away from the tray.'),
+    ).toBe('complaint');
+  });
+
   it('reads the polite and the imperative claim request by the same finding of a possible fault', async () => {
     expect(
       await intentOf(

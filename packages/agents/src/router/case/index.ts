@@ -239,7 +239,7 @@ const RE_ACKNOWLEDGES =
 
 /** Her answer's first sentence says it has not happened, or is only asked about in case it does. */
 const RE_CLAIM_DENIED =
-  /^(?:no\b|nope|not\b|nothing\b)|\b(?:(?:has|had|have|did|does|is|was)(?:n['’]t| not)|never|not yet|just (?:asking|wondering|checking)|only (?:asking|wondering|checking)|in case|if it (?:ever|does|happens|starts)|might|may)\b/i;
+  /^(?:no\b|nope|not\b|nothing\b)|\b(?:(?:has|had|have|did|does|is|was)(?:n['’]t| not)|never|not yet|just (?:asking|wondering|checking)|only (?:asking|wondering|checking)|in case|if it (?:ever|does|happens|starts))\b/i;
 
 /** A sentence that says a fault has not happened. */
 const RE_FAULT_NOT_HAPPENED = /\b(?:(?:has|had|have|did|does|is|was)(?:n['’]t| not)|never|not yet)\b/i;
@@ -255,46 +255,66 @@ const RE_HAPPENED = /\bhappen(?:ed|s|ing)?\b/i;
 
 const sentencesOf = (text: string): string[] => text.trim().split(/(?<=[.!?\n])\s+/);
 
-/**
- * Whether her answer says the fault has not happened, or only asks about it. Each sentence is read for whether
- * it says the fault happened: an acknowledgement, or a negation that only ends a recurrence, says nothing either way.
- */
-const deniesClaim = (text: string): boolean =>
-  sentencesOf(text).some((sentence, index) => {
-    const says = RE_FAULT_NOT_HAPPENED.test(sentence);
-    if (says && RE_RECURRENCE_ENDED.test(sentence) && !/\bnot yet\b/i.test(sentence)) return false;
-    if (index === 0) return RE_CLAIM_DENIED.test(sentence);
-    // Past her first words, only a plain negation about the fault or its happening is a denial: "It may need a
-    // new washer" is no denial that it leaks.
-    return says && (RE_FINISHED_WORK_FAULT.test(sentence) || RE_HAPPENED.test(sentence));
-  });
-
-/** Whether every fault she names is one that may happen ("it may leak tomorrow"), and she names one. */
-function onlyPossibleFault(text: string): boolean {
-  const named = sentencesOf(text).filter((sentence) => RE_FINISHED_WORK_FAULT.test(sentence));
-  return named.length > 0 && named.every((sentence) => RE_FAULT_POSSIBLE.test(sentence));
+/** What a message says about whether the fault happened, from each clause alone. */
+interface FaultReading {
+  /** A fault said to have happened ("the tap leaked yesterday"). */
+  reported: boolean;
+  /** A fault said only to be possible ("it may leak tomorrow", "if it ever peels"). */
+  possible: boolean;
+  /** A fault or its happening said not to have happened ("it hasn't leaked yet"). */
+  negated: boolean;
 }
 
+const CLAUSE_SPLIT = /[,;]|\b(?:and|but|so|though|although|while|because)\b/i;
+const CONDITION = /\b(?:if|in case|should|unless|whenever)\b[^,;.?]*/gi;
+
 /**
- * Whether her answer to the one question says the fault has happened: a yes that is not only an
- * acknowledgement, or a report of it in a statement, and no denial or future fault. A question about
- * cover ("are leaks covered?") reports nothing.
+ * The one reading of whether a fault happened, for her answers and for a request to open a claim alike. Each
+ * clause is judged alone, so one clause's uncertainty ("and may need a new washer") never qualifies another's
+ * report, and a fault named only inside a condition on it happening is possible, not reported.
  */
+function faultReadingOf(text: string): FaultReading {
+  const reading: FaultReading = { reported: false, possible: false, negated: false };
+  for (const sentence of sentencesOf(text)) {
+    if (isHypotheticalFault(sentence)) reading.possible = true;
+    for (const clause of sentence.replace(CONDITION, ' ').split(CLAUSE_SPLIT)) {
+      const notHappened = RE_FAULT_NOT_HAPPENED.test(clause) && !RE_RECURRENCE_ENDED.test(clause);
+      if (!RE_FINISHED_WORK_FAULT.test(clause)) {
+        if (notHappened && RE_HAPPENED.test(clause)) reading.negated = true;
+      } else if (RE_FAULT_POSSIBLE.test(clause)) reading.possible = true;
+      else if (notHappened) reading.negated = true;
+      else reading.reported = true;
+    }
+  }
+  return reading;
+}
+
+/** Her answer's sentences that report or deny: a question about cover ("are leaks covered?") does neither. */
+const statementsOf = (text: string): string =>
+  sentencesOf(text)
+    .filter((s) => !s.trim().endsWith('?'))
+    .join(' ');
+
+/**
+ * Whether the fault happened, as her answer to the one question says it: a report outranks any denial or
+ * possibility beside it; otherwise a denial, a negation or only a possible fault says it has not; an
+ * acknowledgement or a bare yes says nothing either way.
+ */
+function answerOccurrence(text: string): 'happened' | 'not_happened' | 'unknown' {
+  const statements = statementsOf(text);
+  const reading = faultReadingOf(statements);
+  if (reading.reported) return 'happened';
+  const [first = ''] = sentencesOf(statements);
+  if (reading.possible || reading.negated || RE_CLAIM_DENIED.test(first)) return 'not_happened';
+  return 'unknown';
+}
+
+/** Whether her answer to the one question says the fault has happened: a report, or a yes that is no acknowledgement. */
 function confirmsClaim(text: string): boolean {
-  if (deniesClaim(text)) return false;
-  const sentences = sentencesOf(text);
-  const [first = ''] = sentences;
-  // "Yes, it may leak tomorrow" answers yes and says the fault has not happened.
-  const onlyPossible = (sentence: string) =>
-    RE_FINISHED_WORK_FAULT.test(sentence) && RE_FAULT_POSSIBLE.test(sentence);
-  if (RE_CLAIM_CONFIRMED.test(first) && !RE_ACKNOWLEDGES.test(first) && !onlyPossible(first)) return true;
-  return sentences.some(
-    (sentence) =>
-      !sentence.trim().endsWith('?') &&
-      RE_FINISHED_WORK_FAULT.test(sentence) &&
-      !RE_FAULT_POSSIBLE.test(sentence) &&
-      !isHypotheticalFault(sentence),
-  );
+  const occurrence = answerOccurrence(text);
+  if (occurrence !== 'unknown') return occurrence === 'happened';
+  const [first = ''] = sentencesOf(statementsOf(text));
+  return RE_CLAIM_CONFIRMED.test(first) && !RE_ACKNOWLEDGES.test(first);
 }
 
 /** A request that Handy open a claim, put as a question ("could you open a claim?"); "could you tell me how to open one" is not. */
@@ -384,18 +404,12 @@ function isHypotheticalFault(text: string): boolean {
  * keeps the request a claim whatever its cover wording says. Both request forms ask this one question.
  */
 function requestOnlyPossible(after: string): boolean {
-  const conditionAt = after.search(/\b(?:if|in case|should|unless|whenever)\b/i);
-  const modal =
-    /,?\s*\b(?:which|that|where|when)\s+(?:\w+\s+)?(?:could|might|may|would|can|should|will)\b.*$/i;
-  // The thing the claim is for ("a claim for small leaks around the tap"), up to a clause that reports on it, is what is asked about.
-  const beforeCondition = (conditionAt < 0 ? after : after.slice(0, conditionAt)).replace(
-    /^\s*(?:for|about|over|on)\s+.*?(?=,|\b(?:which|that|where|when)\b|$)/i,
-    '',
+  // The thing the claim is for ("a claim for small leaks around the tap") is what is asked about, up to a
+  // clause that reports on it.
+  const reading = faultReadingOf(
+    after.replace(/^\s*(?:for|about|over|on)\s+.*?(?=,|\b(?:which|that|where|when)\b|\bif\b|$)/i, ''),
   );
-  const reported = beforeCondition.replace(modal, '');
-  if (RE_FINISHED_WORK_FAULT.test(reported)) return false;
-  const possible = RE_FINISHED_WORK_FAULT.test(beforeCondition.match(modal)?.[0] ?? '');
-  return possible || isHypotheticalFault(after);
+  return !reading.reported && (reading.possible || isHypotheticalFault(after));
 }
 
 /**
@@ -436,7 +450,7 @@ function isClaimOnFinishedWork(text: string): boolean {
       // The request is judged on all that follows it in the sentence, as the polite form is.
       if (claim && !RE_FINISHED_WORK_FAULT.test(words.slice(0, claim.index)))
         return !requestOnlyPossible(whole.slice(whole.indexOf(claim[0]) + claim[0].length));
-      return RE_FINISHED_WORK_FAULT.test(words);
+      return faultReadingOf(words).reported;
     });
   });
 }
@@ -649,7 +663,7 @@ async function readRoute(
   const questioned = (input.finishedCases ?? []).filter((c) => c.awaitsClaimAnswer);
   const claimConfirmed = questioned.length === 1 && confirmsClaim(input.text) ? questioned[0]! : null;
   // A denial of the fault, or a fault only asked about, answers the question: it starts no claim.
-  const denied = questioned.length > 0 && (deniesClaim(input.text) || onlyPossibleFault(input.text));
+  const denied = questioned.length > 0 && answerOccurrence(input.text) === 'not_happened';
   // Wording that does not say whether the fault has happened is asked about once, on the finished job,
   // before any handoff; only a clear claim goes to the handyman at once.
   const guaranteeUnclear = onFinishedJob && isUnclearClaimOnFinishedWork(input.text);

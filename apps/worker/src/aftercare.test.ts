@@ -33,6 +33,8 @@ import { liftOptOut, recordOptOut } from '@handy-os/identity';
 import { setReviewUrl } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
 import { awaitingCheckAnswer, awaitingClaimAnswer, runAftercare } from './aftercare';
+import { claimQuestionUnsent } from './desk-intake';
+import { sendClaimQuestion } from './desk-worker';
 
 const HOUR = 60 * 60_000;
 const BY = systemActor('test');
@@ -214,7 +216,13 @@ async function handymanAnswers(body: string, at: Date, status: 'sent' | 'failed'
   }
 }
 
-async function outbound(body: string, approver: string, at: Date, status: 'sent' | 'failed' = 'sent') {
+async function outbound(
+  body: string,
+  approver: string,
+  at: Date,
+  status: 'sent' | 'failed' = 'sent',
+  recorded: { claimQuestionFor?: string; jobId?: string } = {},
+) {
   const id = randomUUID();
   await withBusiness(t.db, business, async (scope) => {
     await scope.tx.insert(schema.turns).values({
@@ -239,6 +247,7 @@ async function outbound(body: string, approver: string, at: Date, status: 'sent'
         direction: 'outbound',
         channel: 'whatsapp',
         jobId: business.jobId,
+        ...(recorded.claimQuestionFor ? { claimQuestionFor: recorded.claimQuestionFor } : {}),
       },
       idempotencyKey: `test:aftercare:turn:${id}`,
       partyId: business.parties.customer,
@@ -345,6 +354,95 @@ describe('the check after a job is done', () => {
     );
     expect(await run(afterDone(26))).toEqual(nothing);
     expect(sent()).toEqual([]);
+  });
+
+  describe('the guarantee question as the worker sends it', () => {
+    const since = (hours: number) => new Date(new Date('2027-01-12T09:00:00Z').getTime() + hours * HOUR);
+    /** The message of hers the question answers: the newest she has sent. */
+    const hers = async () =>
+      (
+        await t.admin<{ id: string }>(
+          `select id from turns where business_id = $1 and conversation_id = $2 and direction = 'inbound'
+            order by occurred_at desc limit 1`,
+          [business.businessId, business.conversationId],
+        )
+      )[0]!.id;
+    const ask = async (at: Date) =>
+      sendClaimQuestion(
+        t.db,
+        business,
+        {
+          partyId: business.parties.customer,
+          turnId: await hers(),
+          jobId: business.jobId,
+          channel: 'whatsapp',
+        },
+        { providers, now: () => at },
+      );
+    const waiting = (at: Date) =>
+      withBusiness(t.db, business, (scope) =>
+        awaitingClaimAnswer(scope, business.jobId, business.conversationId, at),
+      );
+    const questionWires = () => providers.messaging.sent.filter((wire) => wire.body === CLAIM_QUESTION);
+
+    it('sends one question whose own record names the finished job and her message, and waits for her answer from it', async () => {
+      await writesIn('Could you open a claim for the bath seal?', since(0));
+      expect(await ask(since(0.1))).toBe('sent');
+      const [recorded] = await t.admin<{ payload: { claimQuestionFor: string; jobId: string } }>(
+        `select e.payload from events e join turns q on q.id = e.subject_id and q.business_id = e.business_id
+          where e.business_id = $1 and e.type = 'turn.recorded' and q.body = $2`,
+        [business.businessId, CLAIM_QUESTION],
+      );
+      expect(recorded!.payload).toMatchObject({
+        claimQuestionFor: await hers(),
+        jobId: business.jobId,
+      });
+      expect(await waiting(since(1))).toBe(true);
+      // The worker coming back to the same message sends nothing more and finds the wait where it was.
+      expect(await ask(since(0.2))).toBe('sent');
+      expect(questionWires()).toHaveLength(1);
+      expect(await waiting(since(1))).toBe(true);
+    });
+
+    it('tries a failed question once more under its own key, and waits only for the one that went', async () => {
+      await writesIn('Could you open a claim for the bath seal?', since(0));
+      providers.messaging.failNext('whatsapp', phone, 131049);
+      expect(await ask(since(0.1))).toBe('failed');
+      expect(await waiting(since(1))).toBe(false);
+      // The queue's retry finds the saved failure for the first key and recovers under the second.
+      providers.messaging.stopFailing('whatsapp', phone);
+      expect(await ask(since(0.2))).toBe('sent');
+      expect(await waiting(since(1))).toBe(true);
+      expect(await ask(since(0.3))).toBe('sent');
+      // The refused attempt never reached the wire: she has the question once.
+      expect(questionWires()).toHaveLength(1);
+    });
+
+    it('leaves no answer waiting when she has opted out, and settles that as unsent', async () => {
+      await writesIn('Could you open a claim for the bath seal?', since(0));
+      await withBusiness(t.db, business, (scope) =>
+        recordOptOut(scope, {
+          identifierId: business.customerPhoneIdentifierId,
+          partyId: business.parties.customer,
+          scope: 'all',
+          by: BY,
+        }),
+      );
+      const went = await ask(since(0.1));
+      expect(went).toBe('held');
+      expect(questionWires()).toHaveLength(0);
+      expect(await waiting(since(1))).toBe(false);
+      expect(claimQuestionUnsent({ claimQuestion: went })).toEqual({
+        outcome: 'skipped',
+        reason: 'claim_unsent',
+      });
+    });
+
+    it('is left to settle when the provider has not yet said, and retried only when it failed', () => {
+      expect(claimQuestionUnsent({ claimQuestion: 'sent' })).toBeNull();
+      expect(claimQuestionUnsent({ claimQuestion: 'in_flight' })).toBeNull();
+      expect(() => claimQuestionUnsent({ claimQuestion: 'failed' })).toThrow('did not send');
+    });
   });
 
   it('stands down when the founder has set the tool to never', async () => {
@@ -712,22 +810,11 @@ describe('a complaint passed to the handyman', () => {
       withBusiness(t.db, business, (scope) =>
         awaitingClaimAnswer(scope, business.jobId, business.conversationId, before),
       );
-    /** The one question as the case router sends it, with its receipt on the record. */
-    const questionSent = async (at: Date, status: 'sent' | 'failed' = 'sent') => {
-      const id = await outbound(CLAIM_QUESTION, systemActor('case_router'), at, status);
-      await withBusiness(t.db, business, (scope) =>
-        appendEvent(scope, {
-          type: 'turn.claim_asked',
-          actor: systemActor('case_router'),
-          subjectId: id,
-          payload: { jobId: business.jobId, answers: business.inboundTurnId },
-          idempotencyKey: `test:aftercare:claim-asked:${id}`,
-          jobId: business.jobId,
-          occurredAt: at,
-        }),
-      );
-      return id;
-    };
+    /** The one question as the case router's gate record has it: its own turn carries the job and the message it asks about. */
+    const questionSent = (at: Date, status: 'sent' | 'failed' = 'sent') =>
+      outbound(CLAIM_QUESTION, systemActor('case_router'), at, status, {
+        claimQuestionFor: business.inboundTurnId,
+      });
 
     it('holds once the question went and she has not answered', async () => {
       await questionSent(since(0.1));

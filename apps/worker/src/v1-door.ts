@@ -3284,21 +3284,27 @@ export function createV1Door(
       handymanSends: providers.messaging.sent.filter((message) =>
         message.to.includes(business.contractorPhone),
       ).length,
-      // The receipt of the one question: a sent turn on the finished job whose words are the fixed question and
-      // whose event names a message of hers in that conversation.
+      // The one question as its own gate record has it: a sent turn on the finished job, with the fixed words,
+      // that names the customer message it asks about, and that message is the newest of hers before it.
       guaranteeQuestions: finishedJobId
         ? (
             await admin<{ n: number }>(
               `select count(*)::int as n from events e
                  join turns q on q.business_id = e.business_id and q.id = e.subject_id
-                 join turns a on a.business_id = e.business_id and a.id = (e.payload->>'answers')::uuid
-                where e.business_id = $1 and e.type = 'turn.claim_asked' and e.job_id = $2
-                  and q.job_id = $2 and q.direction = 'outbound' and q.status in ('sent', 'delivered')
-                  and q.body = $3 and a.direction = 'inbound' and a.conversation_id = q.conversation_id`,
+                 join turns a on a.business_id = e.business_id and a.id = (e.payload->>'claimQuestionFor')::uuid
+                where e.business_id = $1 and e.type = 'turn.recorded' and q.job_id = $2
+                  and q.direction = 'outbound' and q.status in ('sent', 'delivered') and q.body = $3
+                  and a.direction = 'inbound' and a.conversation_id = q.conversation_id
+                  and a.id = (select i.id from turns i
+                               where i.business_id = q.business_id and i.conversation_id = q.conversation_id
+                                 and i.direction = 'inbound' and i.occurred_at <= q.occurred_at
+                               order by i.occurred_at desc limit 1)`,
               [business.businessId, finishedJobId, CLAIM_QUESTION],
             )
           )[0]!.n
         : 0,
+      // What the provider was asked to send: one question reaches her, however many records say so.
+      guaranteeQuestionSends: providers.messaging.sent.filter((wire) => wire.body === CLAIM_QUESTION).length,
       complaintWithHandyman,
       notices,
       quoteLines,

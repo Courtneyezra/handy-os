@@ -142,7 +142,11 @@ describe('a complaint about work done goes to the handyman who did the job', () 
             eq(schema.events.subjectId, arrived.turnId),
           ),
         );
-      expect(event?.payload).toEqual({ jobId, contractorPartyId: business().parties.contractor });
+      expect(event?.payload).toEqual({
+        jobId,
+        contractorPartyId: business().parties.contractor,
+        burstFirstTurnId: arrived.turnId,
+      });
       expect(JSON.stringify(event?.payload)).not.toMatch(/sealant/i);
 
       // He is told, with a link to the job's messages and never her words.

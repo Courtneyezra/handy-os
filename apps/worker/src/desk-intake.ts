@@ -342,7 +342,9 @@ export interface IntakeDeps {
     jobIds?: readonly string[],
     callbackTurnId?: string,
     /** For an emergency: whether its safety line was sent; for the guarantee question: whether it went. */
-  ) => Promise<void | { emergencySent: boolean } | { claimQuestion: 'sent' | 'failed' | 'held' }>;
+  ) => Promise<
+    void | { emergencySent: boolean } | { claimQuestion: 'sent' | 'failed' | 'held' | 'in_flight' }
+  >;
 }
 
 export type TurnRow = typeof turns.$inferSelect;
@@ -356,7 +358,8 @@ export function claimQuestionUnsent(
   replied: Awaited<ReturnType<NonNullable<IntakeDeps['routerReply']>>>,
 ): { outcome: 'skipped'; reason: 'claim_unsent' } | null {
   const went = replied && 'claimQuestion' in replied ? replied.claimQuestion : 'held';
-  if (went === 'sent') return null;
+  // In flight may still settle as sent: whether her next message is an answer is read from the question's own turn.
+  if (went === 'sent' || went === 'in_flight') return null;
   if (went === 'failed') throw new Error('the guarantee question did not send');
   return { outcome: 'skipped', reason: 'claim_unsent' };
 }
