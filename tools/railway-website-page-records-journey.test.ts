@@ -281,6 +281,10 @@ beforeAll(async () => {
   });
   await once(web, 'listening');
   webPort = (web.address() as { port: number }).port;
+  // The first record page loads the renderer bundle and the first founder call warms the API; both happen here,
+  // under the hook's long limit, not inside the first test's.
+  await send(webPort, 'GET', '/nottingham/plumbing', { 'user-agent': BROWSER });
+  await founder('GET', '/v1/growth/pages');
 }, 240_000);
 
 afterAll(async () => {
