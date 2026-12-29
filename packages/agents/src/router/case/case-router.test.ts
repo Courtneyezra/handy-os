@@ -2592,6 +2592,22 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toBe('complaint');
   });
 
+  it('keeps a bare fault verb with "again next winter" after a passive cover list as a future fault', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and leaks again next winter?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps a relative clause with "when I" on a passively covered item inside the cover, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered for faulty fittings and leaks that happen when I turn it on?",
+      ),
+    ).toBe('complaint');
+  });
+
   it('reads a short thanks as the answer to the check we sent on the one finished job awaiting it, whatever the reading', async () => {
     const waiting = { ...finished, awaitsCheckAnswer: true as const };
     const unnamed = new FakeModelClient({
