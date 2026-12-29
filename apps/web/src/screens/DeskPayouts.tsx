@@ -91,7 +91,7 @@ export function PaymentsDue({ view }: { view: ApiResponse<'deskPayouts'> }) {
       <h2>Payments due</h2>
       <ul className="dd-list">
         {view.jobs.map(({ jobId, title, handymanName, leftJobPartyId, money }) => (
-          <li key={`${jobId}:${money.payoutId ?? 'lead'}`}>
+          <li key={`${jobId}:${leftJobPartyId ?? 'lead'}`}>
             {row(
               title,
               handymanName ?? 'No lead handyman',
@@ -169,8 +169,8 @@ export function DeskPayouts() {
       )}
       {jobs.length > 0 && (
         <ul className="hs-stack">
-          {jobs.map(({ jobId, title, handymanName, money }) => (
-            <li key={`${jobId}:${money.payoutId ?? 'lead'}`}>
+          {jobs.map(({ jobId, title, handymanName, leftJobPartyId, money }) => (
+            <li key={`${jobId}:${leftJobPartyId ?? 'lead'}`}>
               <OwedCard
                 href={jobHref(jobId)}
                 title={title}

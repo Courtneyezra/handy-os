@@ -136,7 +136,8 @@ describe('POST /v1/desk/payouts/:payoutId/reverse', () => {
     expect(await books(jobId)).toEqual(kept);
   });
 
-  it('keeps an anomaly open while another paid payout of the job still breaks its rule, and closes it with the last', async () => {
+  /** A job whose first handyman was paid and then replaced, the second paid as well, and a refund after both. */
+  const twoPaid = async () => {
     const { jobId, payoutId } = await payout(true);
     // The job changed hands after the first handyman was paid, and the second was paid as well.
     await first(async (scope) => {
@@ -169,6 +170,11 @@ describe('POST /v1/desk/payouts/:payoutId/reverse', () => {
     await first((scope) =>
       refundCustomer(scope, { jobId, amountPence: 1000, by: TEST, at: NOW, idempotencyKey: `ops2:${jobId}` }),
     );
+    return { jobId, payoutId, second };
+  };
+
+  it('keeps an anomaly open while another paid payout of the job still breaks its rule, and closes it with the last', async () => {
+    const { jobId, payoutId, second } = await twoPaid();
     const open = async () =>
       (await first(listOpenExceptions)).filter((e) => e.jobId === jobId && e.kind === 'anomaly');
     expect((await open()).map((e) => e.reason).sort()).toEqual([
@@ -178,13 +184,31 @@ describe('POST /v1/desk/payouts/:payoutId/reverse', () => {
 
     expect((await reverse(payoutId, { reason: 'job_refunded' })).status).toBe(200);
     // The second payout is still paid, so a refund after payout still stands; the paid total is back within receipts.
-    expect(await open()).toEqual([expect.objectContaining({ reason: 'refund_after_payout' })]);
+    expect(await open()).toEqual([
+      expect.objectContaining({
+        reason: 'refund_after_payout',
+        context: expect.objectContaining({ payoutId: second }),
+      }),
+    ]);
     // Ben clears what stands; retrying the reversal already made posts nothing and raises nothing again.
     const [standing] = await open();
     await first((scope) =>
       resolveException(scope, { key: standing!.key, resolution: 'cleared', by, at: NOW }),
     );
     expect((await reverse(payoutId, { reason: 'job_refunded' })).status).toBe(200);
+    expect(await open()).toEqual([]);
+    expect((await reverse(second, { reason: 'job_refunded' })).status).toBe(200);
+    expect(await open()).toEqual([]);
+  });
+
+  it('does not bring back an alert Ben already cleared when another payout of the job is reversed', async () => {
+    const { jobId, payoutId, second } = await twoPaid();
+    const open = async () =>
+      (await first(listOpenExceptions)).filter((e) => e.jobId === jobId && e.kind === 'anomaly');
+    const refund = (await open()).find((e) => e.reason === 'refund_after_payout');
+    await first((scope) => resolveException(scope, { key: refund!.key, resolution: 'cleared', by, at: NOW }));
+    expect((await reverse(payoutId, { reason: 'job_refunded' })).status).toBe(200);
+    // The second payout is still paid and the refund stands, but Ben cleared that alert and nothing new happened to it.
     expect(await open()).toEqual([]);
     expect((await reverse(second, { reason: 'job_refunded' })).status).toBe(200);
     expect(await open()).toEqual([]);

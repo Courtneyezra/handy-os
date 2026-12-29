@@ -704,26 +704,42 @@ describe('the part of a started job (HAO-1274 part 2)', () => {
   });
 
   it('holds a positive part on his missing paperwork, but not a decision of £0', async () => {
-    const jobId = await leftAfterStarting();
-    // His tax record is moved off him for this test (triggers skipped), as if it had never been taken.
-    const parked = randomUUID();
-    const move = async (from: string, to: string) => {
-      await client.exec(`set session_replication_role = replica`);
-      await client.query(`update contractor_tax_profiles set party_id = $2 where party_id = $1`, [from, to]);
-      await client.exec(`set session_replication_role = origin`);
-    };
-    await move(joel(), parked);
-    try {
-      const view = await first((scope) => deskJobMoney(scope, jobId, NOW));
-      expect(view.leftJob![0]!.blockers).toContain('tax_profile_missing');
-      await expect(leftPart(jobId, joel(), 1_000)).rejects.toThrow();
-      expect(await rows(`select 1 from payouts where job_id = $1`, [jobId])).toEqual([]);
-      expect((await leftPart(jobId, joel(), 0)).leftJob![0]).toEqual(
-        expect.objectContaining({ partPence: 0, blockers: [] }),
-      );
-    } finally {
-      await move(parked, joel());
-    }
+    // A handyman who never had a tax record taken.
+    const newcomer = await first(async (scope) => {
+      const id = randomUUID();
+      await scope.tx
+        .insert(schema.parties)
+        .values({
+          id,
+          businessId: scope.businessId,
+          kind: 'person',
+          displayName: 'Newcomer',
+          createdFrom: 'seed',
+        });
+      await appendEvent(scope, {
+        type: 'party.created',
+        actor: BY,
+        subjectId: id,
+        payload: { kind: 'person', createdFrom: 'seed' },
+        idempotencyKey: `test:party:${id}`,
+        partyId: id,
+      });
+      return id;
+    });
+    const { jobId } = await unheldJob();
+    await take(jobId, newcomer);
+    await tapped(jobId, newcomer, 'arrived');
+    await release(jobId, new Date(NOW.getTime() + 1000));
+    await take(jobId, callum(), new Date(NOW.getTime() + 2000));
+    await readyToSignOff(jobId);
+
+    const view = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    expect(view.leftJob![0]!.blockers).toContain('tax_profile_missing');
+    await expect(leftPart(jobId, newcomer, 1_000)).rejects.toThrow();
+    expect(await rows(`select 1 from payouts where job_id = $1`, [jobId])).toEqual([]);
+    expect((await leftPart(jobId, newcomer, 0)).leftJob![0]).toEqual(
+      expect.objectContaining({ partPence: 0, blockers: [] }),
+    );
   });
 
   it('reverses a paid part through its own payout and leaves the lead’s payout paid', async () => {

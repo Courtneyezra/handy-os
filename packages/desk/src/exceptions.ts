@@ -1245,7 +1245,6 @@ export const raiseAnomaly = (
     expectedPence: number;
     actualPence: number;
     payoutId?: string;
-    payoutNetPence?: number;
     by: Actor;
     at?: Date;
   },
@@ -1259,7 +1258,6 @@ export const raiseAnomaly = (
       expectedPence: input.expectedPence,
       actualPence: input.actualPence,
       ...(input.payoutId ? { payoutId: input.payoutId } : {}),
-      ...(input.payoutNetPence === undefined ? {} : { payoutNetPence: input.payoutNetPence }),
     },
     key: exceptionKey.anomaly(input.check, input.jobId),
     by: input.by,

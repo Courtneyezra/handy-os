@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import type { DeskJobMoneyView } from '@handy-os/contracts';
 import { job, meAs, sheet } from '../test/fixtures';
+import { pathOf } from '../api/client';
 import { answer, renderApp } from '../test/harness';
 
 const jobId = sheet().job.jobId;
@@ -258,22 +259,37 @@ it('pays, records and reverses the part through the same payment controls, again
   );
 });
 
-it('offers reversal of a paid part from its own payment', async () => {
-  open({
-    ...money,
-    leftJob: [
-      {
-        ...left,
-        partPence: 4000,
-        payoutId: '00000000-0000-4000-8000-000000000b22',
-        status: 'paid' as const,
-        paidPence: 3200,
-        paidOn: '2026-10-06',
-        transferReference: 'PART-REF',
-      },
-    ],
-  });
+it('reverses a paid part against its own payout, not the lead’s', async () => {
+  const partPayoutId = '00000000-0000-4000-8000-000000000b22';
+  const { calls } = open(
+    {
+      ...money,
+      payoutId: '00000000-0000-4000-8000-000000000b11',
+      leftJob: [
+        {
+          ...left,
+          partPence: 4000,
+          payoutId: partPayoutId,
+          status: 'paid' as const,
+          paidPence: 3200,
+          paidOn: '2026-10-06',
+          transferReference: 'PART-REF',
+        },
+      ],
+    },
+    answer(
+      'deskReversePayout',
+      { payoutId: partPayoutId, reversed: true, netPence: 3200 },
+      { payoutId: partPayoutId },
+    ),
+  );
   const region = await screen.findByRole('region', { name: 'Payment to Joel Example' });
   expect(region).toHaveTextContent('Paid on 2026-10-06. Reference: PART-REF');
-  expect(within(region).getByRole('button', { name: /reverse/i })).toBeInTheDocument();
+  await userEvent.selectOptions(within(region).getByLabelText('Why it is reversed'), 'paid_in_error');
+  await userEvent.click(within(region).getByRole('button', { name: 'Reverse the payout' }));
+  await waitFor(() =>
+    expect(calls.filter((call) => call.path.endsWith('/reverse')).map((call) => call.path)).toEqual([
+      pathOf('deskReversePayout', { payoutId: partPayoutId }),
+    ]),
+  );
 });

@@ -1237,8 +1237,9 @@ export const AnomalyException = z.object({
   actualPence: z.number().int().nonnegative(),
   /** The paid payout the break is about, which may be reversed from the console. */
   payoutId: id.optional(),
-  /** That payout's own net, which the figures above may sum with other payouts of the job. */
+  /** That payout's own net and payee, read from the payout; the figures above may sum several payouts of the job. */
   payoutNetPence: z.number().int().nonnegative().optional(),
+  payoutHandymanName: z.string().optional(),
 });
 export type AnomalyException = z.infer<typeof AnomalyException>;
 

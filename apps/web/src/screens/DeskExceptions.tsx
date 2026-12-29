@@ -1910,6 +1910,7 @@ export function ExceptionCard({
           key={item.payoutId}
           payoutId={item.payoutId}
           {...(item.payoutNetPence === undefined ? {} : { netPence: item.payoutNetPence })}
+          {...(item.payoutHandymanName ? { handymanName: item.payoutHandymanName } : {})}
           changes={['deskExceptions', 'deskJobMoney', 'deskPayouts']}
         />
       )}
