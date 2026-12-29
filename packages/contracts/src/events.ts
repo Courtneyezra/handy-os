@@ -1725,6 +1725,16 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id, contractorPartyId: id }),
   },
+  /**
+   * The handyman answered a complaint passed to him: his reply was sent as an answer to that handoff, from the
+   * job thread. The subject is the complaint's turn; the payload names the reply turn. Only this stops the
+   * aftercare follow-up of that complaint, whatever else he sends on the job.
+   */
+  'turn.complaint_answered': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ jobId: id, contractorPartyId: id, replyTurnId: id }),
+  },
   /** Ben closed a held message's card without putting it on a job: he answered her himself. Its subject is the hold's first turn. */
   'turn.hold_done': { subject: 'turns', version: 1, payload: none },
   /** The gate refused a send before any provider was asked. Its subject is the party it was for. */

@@ -2600,6 +2600,26 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toBe('post_job');
   });
 
+  it('asks once when a request to open a claim joins cover to a fault no closed adverb marks ("leaks heavily")', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again next winter?',
+      ),
+    ).toBe('unclear');
+  });
+
+  it('asks once when a request to open a claim joins cover to another fault wording ("leaks heavily again this year")', async () => {
+    expect(
+      await intentOf(
+        'Could you open a claim if the shower is covered for the seal and leaks heavily again this year?',
+      ),
+    ).toBe('unclear');
+  });
+
+  it('hands a reported fault to the handyman at once, with no question', async () => {
+    expect(await intentOf('The tap leaks heavily.')).toBe('complaint');
+  });
+
   it('keeps a fault verb with an adverb before "again next winter" after a passive cover list as a future fault', async () => {
     expect(
       await intentOf(

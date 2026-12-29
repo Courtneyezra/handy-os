@@ -166,10 +166,29 @@ async function onFile(turn: {
 }
 
 /** The handyman writes to her from his app: a sent turn, and his own message on the case file. */
-async function handymanWrites(body: string, at: Date, status: 'sent' | 'failed' = 'sent') {
+async function handymanWrites(body: string, at: Date, status: 'sent' | 'failed' = 'sent'): Promise<string> {
   const approver = partyActor(business.parties.contractor);
   const id = await outbound(body, approver, at, status);
   await onFile({ id, at, direction: 'outbound', body, approver, sentAs: 'handyman' });
+  return id;
+}
+
+/** What the job thread records when his send names the complaint it answers (`answersComplaint`). */
+async function linkedToComplaint(replyTurnId: string) {
+  await withBusiness(t.db, business, (scope) =>
+    appendEvent(scope, {
+      type: 'turn.complaint_answered',
+      actor: partyActor(business.parties.contractor),
+      subjectId: business.inboundTurnId,
+      payload: {
+        jobId: business.jobId,
+        contractorPartyId: business.parties.contractor,
+        replyTurnId,
+      },
+      idempotencyKey: `test:aftercare:answered:${replyTurnId}`,
+      jobId: business.jobId,
+    }),
+  );
 }
 
 async function outbound(body: string, approver: string, at: Date, status: 'sent' | 'failed' = 'sent') {
@@ -565,9 +584,23 @@ describe('a complaint passed to the handyman', () => {
 
   it('is left with the handyman once he has answered the customer', async () => {
     await complaintPassed();
-    await handymanWrites('I will pop back on Thursday', since(0.5));
+    await linkedToComplaint(await handymanWrites('I will pop back on Thursday', since(0.5)));
     expect(await run(since(5))).toEqual(nothing);
     expect(await kinds()).toEqual(['held:complaint_with_handyman']);
+  });
+
+  it('is not answered by a delivered message of his on the job that names no complaint', async () => {
+    await complaintPassed();
+    await handymanWrites('Invoice attached, thanks for having me', since(0.5));
+    expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
+    expect(await run(since(2.1))).toEqual({ ...nothing, chased: 1 });
+    expect((await kinds()).sort()).toEqual(['complaint:handyman_silent', 'held:complaint_with_handyman']);
+  });
+
+  it('is not answered by a linked reply the gate failed to send', async () => {
+    await complaintPassed();
+    await linkedToComplaint(await handymanWrites('I will pop back on Thursday', since(0.5), 'failed'));
+    expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
   });
 
   it('is not answered by something the handyman wrote to her before the complaint', async () => {
@@ -625,6 +658,32 @@ describe('a complaint passed to the handyman', () => {
     expect(await notices()).toHaveLength(1);
     expect(await run(since(2.1))).toEqual({ ...nothing, chased: 1 });
     expect((await kinds()).sort()).toEqual(['complaint:handyman_silent', 'held:complaint_with_handyman']);
+  });
+
+  it('is answered by a linked reply on a job with no desk file, and by an unlinked one is not', async () => {
+    await complaintPassed();
+    await withBusiness(t.db, business, async (scope) => {
+      const held = (await caseFileOfJob(scope, business.jobId))!;
+      await scope.tx
+        .update(schema.caseFiles)
+        .set({ jobId: null })
+        .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, held.file.id)));
+      await appendEvent(scope, {
+        type: 'casefile.recorded',
+        actor: BY,
+        subjectId: held.file.id,
+        payload: { revision: held.revision + 1, stage: held.file.stage, open: false },
+        idempotencyKey: `test:aftercare:detached-linked:${held.file.id}`,
+      });
+    });
+    await outbound('Invoice attached', partyActor(business.parties.contractor), since(0.2));
+    const reply = await outbound(
+      'I will pop back on Thursday',
+      partyActor(business.parties.contractor),
+      since(0.5),
+    );
+    await linkedToComplaint(reply);
+    expect(await run(since(5))).toEqual(nothing);
   });
 
   it('stands down when the founder has set the tool to never', async () => {

@@ -54,7 +54,7 @@ import {
 import { addWorkingMinutes, CONTACT_HOURS } from '@handy-os/scheduling';
 import { StaleDeskInputError } from './desk-currentness';
 import { readReviewUrl } from '@handy-os/orchestration';
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 
 const { caseFiles, events, exceptions, jobCompletions, jobs, landlords, parties, turns } = schema;
 
@@ -486,43 +486,40 @@ async function askForReview(
 }
 
 /**
- * Whether the handyman wrote to the customer after her complaint. On the job's case file it is his
- * own message (`sentAs: 'handyman'`) placed after the complaint turn, so a message he sent earlier
- * about something else covers nothing; a job with no case file has only the time of the handoff to
- * go by. Either way the gate must have sent or delivered it.
+ * Whether the handyman answered this complaint: he sent a reply from the job thread linked to this handoff
+ * (`turn.complaint_answered`), and the gate sent or delivered it. Any other message he sends on the job,
+ * about an invoice or access, answers nothing here, so it never stops the follow-up.
  */
 async function handymanAnswered(
   scope: BusinessScope,
-  passed: { turnId: string; jobId: string; contractorPartyId: string; at: Date },
-  fileTurns: ReadonlyArray<{
-    id: string;
-    direction: string;
-    sentAs?: string;
-    approver: string | null;
-  }> | null,
+  passed: { turnId: string; jobId: string; contractorPartyId: string },
 ): Promise<boolean> {
-  const wrote = (turnId: string | null) =>
-    scope.tx
+  const linked = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.complaint_answered'),
+        eq(events.subjectId, passed.turnId),
+      ),
+    );
+  for (const row of linked) {
+    const replyTurnId = (row.payload as { replyTurnId?: string }).replyTurnId;
+    if (!replyTurnId) continue;
+    const [reply] = await scope.tx
       .select({ id: turns.id })
       .from(turns)
       .where(
         and(
           eq(turns.businessId, scope.businessId),
+          eq(turns.id, replyTurnId),
           eq(turns.direction, 'outbound'),
           eq(turns.approver, partyActor(passed.contractorPartyId)),
           inArray(turns.status, ['sent', 'delivered']),
-          turnId
-            ? eq(turns.id, turnId)
-            : and(eq(turns.jobId, passed.jobId), gte(turns.occurredAt, passed.at)),
         ),
-      )
-      .limit(1);
-  if (!fileTurns) return (await wrote(null)).length > 0;
-  const from = fileTurns.findIndex((turn) => turn.id === passed.turnId);
-  if (from < 0) return false;
-  for (const turn of fileTurns.slice(from + 1)) {
-    if (turn.direction !== 'outbound' || turn.sentAs !== 'handyman') continue;
-    if ((await wrote(turn.id)).length > 0) return true;
+      );
+    if (reply) return true;
   }
   return false;
 }
@@ -531,7 +528,7 @@ async function handymanAnswered(
  * Chase the handyman a complaint was passed to, or hand it to the complaints seat. Whether it did
  * either. It works from the recorded handoff (`turn.complaint_passed`, naming the handyman it went to),
  * so Ben dismissing the informational note on the complaint changes nothing: only the handyman's own
- * delivered reply to the customer on that job answers it.
+ * delivered reply linked to that handoff answers it.
  */
 async function chaseComplaint(
   scope: BusinessScope,
@@ -540,7 +537,7 @@ async function chaseComplaint(
 ): Promise<boolean> {
   const age = now.getTime() - passed.at.getTime();
   const file = await caseFileOfJob(scope, passed.jobId);
-  if (await handymanAnswered(scope, passed, file?.file.turns ?? null)) return false;
+  if (await handymanAnswered(scope, passed)) return false;
   const standing = await levelFor(scope, 'chase_complaint', file?.file.id ?? null);
   if (!standing) return false;
   const toSeat = now >= addWorkingMinutes(passed.at, HANDYMAN_FIRST_MINUTES, CONTACT_HOURS);

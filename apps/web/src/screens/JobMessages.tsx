@@ -43,6 +43,8 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
   const [lastSend, setLastSend] = useState<Send | null>(null);
   const [held, setHeld] = useState<{ body: string; explanations: string[] } | null>(null);
   const [stripError, setStripError] = useState<string | null>(null);
+  // Ticked while a complaint is waiting for him: his next message then answers it. Untick for anything else.
+  const [answersComplaint, setAnswersComplaint] = useState(true);
 
   const back = (
     <Link
@@ -79,7 +81,13 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
     setStripError(null);
     setLastSend(body);
     send.mutate(
-      { ...body, idempotencyKey: freshKey() },
+      {
+        ...body,
+        ...(view.openComplaintTurnId && answersComplaint
+          ? { answersComplaint: view.openComplaintTurnId }
+          : {}),
+        idempotencyKey: freshKey(),
+      },
       {
         onSuccess: (result) => {
           if (result.outcome === 'sent') {
@@ -221,6 +229,16 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
               </button>
             ))}
           </div>
+        )}
+        {view.openComplaintTurnId && (
+          <label className="hs-chat-answers">
+            <input
+              type="checkbox"
+              checked={answersComplaint}
+              onChange={(event) => setAnswersComplaint(event.target.checked)}
+            />{' '}
+            This answers the customer's complaint
+          </label>
         )}
         <div className="hs-chat-compose">
           <textarea

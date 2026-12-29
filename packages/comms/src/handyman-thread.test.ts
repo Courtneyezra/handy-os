@@ -74,6 +74,7 @@ async function send(
     preset?: 'on_my_way' | 'running_late' | 'arrived' | 'need_access' | 'ask_for_photos';
     idempotencyKey?: string;
     contractorPartyId?: string;
+    answersComplaint?: string;
   },
   now = openedAt,
   side: SeededBusiness = business(),
@@ -86,6 +87,7 @@ async function send(
       contractorPartyId: input.contractorPartyId ?? contractor(),
       ...(input.text !== undefined ? { text: input.text } : {}),
       ...(input.preset !== undefined ? { preset: input.preset } : {}),
+      ...(input.answersComplaint !== undefined ? { answersComplaint: input.answersComplaint } : {}),
       idempotencyKey: input.idempotencyKey ?? `test:${randomUUID()}`,
     },
     { providers, now: () => now },
@@ -291,6 +293,48 @@ describe("the assigned handyman's message", () => {
       }),
     );
     expect(seededThread?.messages.map((message) => message.body)).not.toContain('The worktop is measured.');
+  });
+
+  it('records a reply as the answer to a complaint passed to him only when he names that complaint', async () => {
+    const complaint = business().inboundTurnId;
+    await withBusiness(t.db, business(), (scope) =>
+      appendEvent(scope, {
+        type: 'turn.complaint_passed',
+        actor: TEST,
+        subjectId: complaint,
+        payload: { jobId: business().jobId, contractorPartyId: contractor() },
+        idempotencyKey: `test:thread:passed:${complaint}`,
+        jobId: business().jobId,
+      }),
+    );
+    const open = async () =>
+      (
+        await withBusiness(t.db, business(), (scope) =>
+          readHandymanThread(scope, {
+            jobId: business().jobId,
+            partyId: contractor(),
+            desk: false,
+            now: openedAt,
+          }),
+        )
+      )?.openComplaintTurnId;
+    const answered = () =>
+      t.admin<{ n: number }>(
+        `select count(*)::int as n from events where type = 'turn.complaint_answered' and subject_id = $1`,
+        [complaint],
+      );
+    expect(await open()).toBe(complaint);
+    await send({ jobId: business().jobId, text: 'Morning, the isolator is under the sink.' });
+    expect(await open()).toBe(complaint);
+    expect((await answered())[0]!.n).toBe(0);
+    const reply = await send({
+      jobId: business().jobId,
+      text: 'Morning, the isolator is under the sink.',
+      answersComplaint: complaint,
+    });
+    expect(reply.outcome).toBe('sent');
+    expect(await open()).toBeNull();
+    expect((await answered())[0]!.n).toBe(1);
   });
 
   it('sends the same message once, and a blocked one never uses the key up', async () => {

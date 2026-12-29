@@ -66,6 +66,26 @@ describe('messages on the job', () => {
     expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', `/jobs/${JOB}`);
   });
 
+  it('links his message to a waiting complaint, unless he unticks it', async () => {
+    const complaint = '00000000-0000-4000-8000-000000000801';
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/messages`,
+      answers: {
+        ...ME,
+        ...answer('handymanThread', thread({ openComplaintTurnId: complaint }), { jobId: JOB }),
+        ...answer('handymanMessage', sent, { jobId: JOB }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'On my way' }));
+    await screen.findByText(/Sent/);
+    await userEvent.click(screen.getByRole('checkbox', { name: "This answers the customer's complaint" }));
+    await userEvent.click(screen.getByRole('button', { name: 'Arrived' }));
+    const posts = calls.filter((call) => call.method === 'POST' && call.path.endsWith('/messages'));
+    expect(posts[0]?.body).toMatchObject({ preset: 'on_my_way', answersComplaint: complaint });
+    expect(posts[1]?.body).toMatchObject({ preset: 'arrived' });
+    expect(posts[1]?.body).not.toHaveProperty('answersComplaint');
+  });
+
   it("shows the customer's photo and what was said on a call", async () => {
     renderApp({
       at: `/jobs/${JOB}/messages`,

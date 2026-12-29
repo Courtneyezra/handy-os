@@ -274,6 +274,8 @@ const FOR_COVERED_ITEMS = String.raw`(?:for(?!\s+(?:(?!${RE_FINISHED_WORK_FAULT.
 // cover timing elsewhere ("again next winter"). Any other word beside it ("small leaks", "costly leaks", "leak
 // damage") is a modifier of a covered noun. No pattern can tell an open-class adjective from an adverb, so a
 // manner adverb outside the set reads as a covered item, which hands a claim to the handyman rather than losing it.
+const JOB_ADVERBS =
+  'quite|very|really|rather|pretty|so|too|just|now|also|still|often|sometimes|always|suddenly|badly|slowly|slightly|constantly|regularly|occasionally|little|bit|lot';
 const AND_SHARES_JOB_SUBJECT = String.raw`\band\s+(?:(?:quite|very|really|rather|pretty|so|too|just|now|also|still|often|sometimes|always|suddenly|badly|slowly|slightly|constantly|regularly|occasionally|a\s+(?:little|bit|lot))\s+){0,2}${RE_FINISHED_WORK_FAULT.source}(?:\s+(?:quite|very|really|rather|pretty|so|too|just|now|also|still|often|sometimes|always|suddenly|badly|slowly|slightly|constantly|regularly|occasionally|a\s+(?:little|bit|lot))){0,3}\s+again\b|\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}(?:(?!\b(?:that|which|who)\b)[^,;.?])*?\b(?:again(?!\s+(?:(?:this|for|until)\b|next\s+(?:year|summer|winter)\b))|(?:the\s+)?next\s+time|every\s+time|each\s+time|when(?:ever)?\s+(?:i|we|you|it|someone)\b)`;
 const ACTIVE_COVER_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN})[^,;.?])*`;
 const COVERED_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN}|${AND_SHARES_JOB_SUBJECT})[^,;.?])*`;
@@ -344,6 +346,33 @@ function isClaimOnFinishedWork(text: string): boolean {
         return false;
       return RE_CLAIM_ASKED.test(words) || RE_FINISHED_WORK_FAULT.test(words);
     });
+  });
+}
+
+/**
+ * A request to open a claim under a condition that joins cover to a fault word ("could you open a claim if the
+ * tap is covered for parts and leaks heavily again next winter?"): wording cannot say whether the fault has
+ * happened or is only imagined, so the customer is asked once instead of the request being handed to the handyman
+ * or answered as a cover question. A clear claim never reaches here.
+ */
+function isUnclearClaimOnFinishedWork(text: string): boolean {
+  return text.split(/(?<=[.!?\n])\s+/).some((sentence) => {
+    const whole = sentence.trim();
+    const opening = questionOpening(whole);
+    const request = opening >= 0 ? RE_ASKS_US_TO_CLAIM.exec(whole.slice(opening)) : null;
+    if (!request) return false;
+    const after = whole.slice(opening + request[0].length);
+    // Only where the closed adverbs leave a fault word after "and" undecided: wording of the customer's own
+    // stands between it and "again" ("and leaks heavily again next winter"). A fault word with only
+    // listed adverbs beside it is the job's own verb, and with none a covered noun or a future fault: both clear.
+    const joined = new RegExp(
+      String.raw`\b(?:covered|under\s+(?:the\s+)?(?:warranty|guarantee))\b[^,;.?]*?\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}((?:\s+\w+){1,3})\s+again\b`,
+      'i',
+    ).exec(after);
+    // A fault already reported before the condition makes it a claim whatever the cover list says.
+    if (!joined || RE_FINISHED_WORK_FAULT.test(after.slice(0, joined.index))) return false;
+    const between = joined[1]!.trim().split(/\s+/);
+    return between.some((word) => !new RegExp(`^(?:${JOB_ADVERBS})$`, 'i').test(word) && word !== 'a');
   });
 }
 
@@ -520,17 +549,22 @@ async function readRoute(
   const raisedToComplaint = !!belts.complaint;
   // A fault in the finished job's work, on the job the reading names, is a claim whichever of the two
   // intents the model read it as, so it takes the one handyman-first path; a question about cover is not.
-  const guaranteeClaim =
+  const onFinishedJob =
     read === 'post_job' &&
     !!reading?.case_id &&
-    (input.finishedCases ?? []).some((c) => c.ref === reading.case_id) &&
-    isClaimOnFinishedWork(input.text);
+    (input.finishedCases ?? []).some((c) => c.ref === reading.case_id);
+  // Wording that does not say whether the fault has happened is asked about once, on the finished job,
+  // before any handoff; only a clear claim goes to the handyman at once.
+  const guaranteeUnclear = onFinishedJob && isUnclearClaimOnFinishedWork(input.text);
+  const guaranteeClaim = onFinishedJob && !guaranteeUnclear && isClaimOnFinishedWork(input.text);
   const intent: RouterIntent =
     raisedToComplaint || guaranteeClaim
       ? 'complaint'
-      : !CUSTOMER_INTENTS.has(read) && (belts.safety || belts.legal || belts.urgency)
+      : guaranteeUnclear
         ? 'unclear'
-        : read;
+        : !CUSTOMER_INTENTS.has(read) && (belts.safety || belts.legal || belts.urgency)
+          ? 'unclear'
+          : read;
   const customer = CUSTOMER_INTENTS.has(intent);
   // The model's judgements of a customer's message, with the word lists beside them adding only.
   const modelDanger = customer && reading && reading.danger !== 'none' ? reading.danger : null;

@@ -37,6 +37,7 @@ import {
   type MessageChannel,
 } from '@handy-os/contracts';
 import {
+  appendEvent,
   jobContactPartyId,
   schema,
   withBusiness,
@@ -480,6 +481,8 @@ export interface HandymanSendInput {
   contractorPartyId: string;
   text?: string;
   preset?: HandymanPresetId;
+  /** The complaint handoff (`turn.complaint_passed` subject) this message answers; unlinked messages answer none. */
+  answersComplaint?: string;
   idempotencyKey: string;
 }
 
@@ -782,6 +785,10 @@ export async function sendHandymanMessage(
       now,
     ),
   );
+  if (input.answersComplaint)
+    await withBusiness(db, context, (scope) =>
+      recordComplaintAnswered(scope, input, input.answersComplaint!, sent.turnId, ready.approver),
+    );
   return {
     outcome: 'sent',
     turnId: sent.turnId,
@@ -789,6 +796,40 @@ export async function sendHandymanMessage(
     fellBackToSms: sent.fellBack,
     body: sent.duplicate ? sent.body : ready.message.body,
   };
+}
+
+/**
+ * Links a sent reply to the complaint handoff it answers. Only a handoff to this handyman on this job can be
+ * answered, and the key makes a retried send record it once.
+ */
+async function recordComplaintAnswered(
+  scope: BusinessScope,
+  input: HandymanSendInput,
+  complaintTurnId: string,
+  replyTurnId: string,
+  by: Actor,
+): Promise<void> {
+  const [passed] = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.complaint_passed'),
+        eq(events.subjectId, complaintTurnId),
+      ),
+    )
+    .limit(1);
+  const handoff = passed?.payload as { jobId?: string; contractorPartyId?: string } | undefined;
+  if (handoff?.jobId !== input.jobId || handoff.contractorPartyId !== input.contractorPartyId) return;
+  await appendEvent(scope, {
+    type: 'turn.complaint_answered',
+    actor: by,
+    subjectId: complaintTurnId,
+    payload: { jobId: input.jobId, contractorPartyId: input.contractorPartyId, replyTurnId },
+    idempotencyKey: `turn.complaint_answered:${complaintTurnId}`,
+    jobId: input.jobId,
+  });
 }
 
 function speaker(
@@ -905,6 +946,12 @@ export async function readHandymanThread(
     for (const row of statusRows)
       callStatuses.set(row.subjectId, (row.payload as Record<string, unknown>).to);
   }
+  const answered = new Set(
+    eventRows.filter((row) => row.type === 'turn.complaint_answered').map((row) => row.subjectId),
+  );
+  const openComplaint = eventRows
+    .filter((row) => row.type === 'turn.complaint_passed' && !answered.has(row.subjectId))
+    .at(-1);
   const visibleEvents = eventRows.flatMap((row) => {
     const payload = row.payload as Record<string, unknown>;
     let label: string | null = null;
@@ -956,6 +1003,7 @@ export async function readHandymanThread(
     },
     presets: [...HANDYMAN_MESSAGE_TEMPLATES],
     events: visibleEvents,
+    openComplaintTurnId: openComplaint?.subjectId ?? null,
     messages: rows.map((row) => ({
       id: row.id,
       at: row.at.toISOString(),
