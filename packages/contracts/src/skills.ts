@@ -202,16 +202,17 @@ export const SKILLS = {
     seat: 'outreach',
   },
   /**
-   * The drafts of pages and offers the founder approves (HAO-1300). Only its drafts' record is built
-   * (`growth_drafts`); the skill, its tools and its weekly clock land in a later piece.
+   * The drafts of pages and offers the founder approves (HAO-1300). It has no job stage and no card
+   * kind from Ben's pile: a weekly clock wakes it, it reads figures and job ids, and it drafts for the
+   * founder's sign-off. Both drafting tools stay at approve for good (`CLOSED_AT_APPROVE`).
    */
   growth: {
     piece: 8,
-    built: false,
+    built: true,
     stages: [],
     cardKinds: [],
     wakes: ['clock'],
-    tools: {},
+    tools: { read_growth: 'auto', draft_page: 'approve', draft_offer: 'approve' },
     seat: 'sign_offs',
   },
 } as const satisfies Record<SkillId, SkillEntry>;
@@ -457,6 +458,7 @@ export const RULE_SKILL = {
   'payout.weekly_run': 'money',
   'measuring_agent.weekly': 'watch',
   'growth.draft_lapse': 'growth',
+  'growth.weekly': 'growth',
 } as const satisfies Record<QueueJobType, SkillId>;
 
 /** Every lead state's skill: the one whose folder holds that state's block. */

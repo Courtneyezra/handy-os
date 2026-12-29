@@ -19,6 +19,7 @@
     "emergency-any-hour.json": "d5413b6097f9db9c26767985b606acf7e143023d80032cf1d22d281ed82256cb",
     "flexible-job-picked.json": "2556bb101638992f495762a27c93196704416bf14b061817b315063f0d59580a",
     "goes-quiet-then-returns.json": "4e9fc9ebaa739bb4b819ffe961937c7f3a4cf4ddec2b3dd6431e0c95cf7650ac",
+    "growth-draft-to-paid.json": "519f69a758d7a9232b18eb7dae13dd3c4391b80c63292d2b0a6247f04b2b3aa5",
     "handyman-feed.json": "f01db38dfdfb359a3128ba212a712c1da9746da73233cf77ef683bd6562114e3",
     "instant-booking-claimed.json": "d4582d0af1263d0d39bb7f424c9aca09a26a8a05d953dd2ad17c91db2e041ce2",
     "knowledge-base-question.json": "79dc6f2e0148c88c764a97b9298611bc49ab7b39f7e34c853b527ff9559139c0",
@@ -245,6 +246,11 @@
       "date": "2026-12-28",
       "decision": "Ask the desk bar (rule T7, HAO-1118 with the spec from HAO-1798): ask-the-desk-bar is a new journey, played through the API's real routes by the ask-the-desk fixture, with the ben_asks beat; it answers only and takes no action (captain, 28 Dec 2026). watch-clears-a-held-card now ends its job by the plain stage moves to closed, so the watch, not Ben's cancel, clears the card.",
       "files": ["ask-the-desk-bar.json", "watch-clears-a-held-card.json"]
+    },
+    {
+      "date": "2026-12-29",
+      "decision": "Growth skill (HAO-1300, piece 8 of the skill register): growth-draft-to-paid is a new journey, played through the API's real routes by the growth fixture, with the growth_wake, growth_founder_approves and growth_offer_job_paid beats. The weekly wake drafts a page and an offer, nothing reaches a customer until the founder approves it, and a job from the offer reaches invoice.paid under it. No signed file changed.",
+      "files": ["growth-draft-to-paid.json"]
     }
   ]
 }

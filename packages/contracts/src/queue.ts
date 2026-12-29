@@ -616,6 +616,12 @@ export const QUEUE_REGISTRY = {
    * booked and shifts their splits; the handler enqueues the next Monday's run.
    */
   'measuring_agent.weekly': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
+  /**
+   * The growth skill's weekly wake, named for the Monday of the measuring agent's run it follows: the
+   * measuring agent's handler queues it once its run is on the record. A run with `growth.drafting`
+   * off drafts nothing.
+   */
+  'growth.weekly': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
   /** A growth draft's fourteen days are up: it lapses unless the founder answered it. Queued at the draft's deadline. */
   'growth.draft_lapse': { payload: z.strictObject({ draftId: id }) },
   /**

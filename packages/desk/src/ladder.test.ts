@@ -224,6 +224,34 @@ describe('the autonomy ladder, read from the decision log', () => {
     expect(rung).toMatchObject({ level: 'never', launchLevel: 'never', canPromote: false, canDemote: false });
   });
 
+  // HAO-1300: the founder approves every growth draft for good, however clean the record.
+  it('never promotes a growth draft past approve, per category or for all, nor reads a saved auto as auto', async () => {
+    for (const action of ['draft_page', 'draft_offer']) {
+      await inFirst((scope) =>
+        decide(scope, {
+          count: 100,
+          action,
+          distinct: true,
+          segment: 'plumbing_minor',
+          verdicts: () => 'approved',
+        }),
+      );
+      for (const segment of ['plumbing_minor', null])
+        await expect(
+          inFirst((scope) => promoteAction(scope, { action, segment, by: founder() })),
+        ).rejects.toMatchObject({ code: 'closed_at_approve' });
+      await inFirst((scope) =>
+        writeSetting(scope, { key: autonomySettingKey(action, null), value: 'auto', by: founder() }),
+      );
+      const rung = (await inFirst(readLadder)).find((r) => r.action === action && r.segment === null);
+      expect(rung).toMatchObject({ level: 'approve', canPromote: false });
+      await inFirst(async (scope) => {
+        expect(await autonomyLevel(scope, action, null)).toBe('approve');
+        expect(await autonomyLevel(scope, action, 'plumbing_minor')).toBe('approve');
+      });
+    }
+  });
+
   it('demotes on its own when a review is a regression on an action at auto', async () => {
     const [eventId] = await inFirst((scope) =>
       decide(scope, { count: 1, segment: 'plumbing_minor', verdicts: () => 'unreviewed' }),

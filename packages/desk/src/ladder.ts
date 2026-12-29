@@ -27,6 +27,7 @@ import { randomUUID } from 'node:crypto';
 import {
   AUTONOMY_LEVELS,
   autonomySettingKey,
+  CLOSED_AT_APPROVE,
   launchAutonomy,
   LAUNCH_AUTONOMY,
   type Actor,
@@ -194,10 +195,17 @@ const resolvedLevel = (
   global: AutonomyLevel | undefined,
   pooled = false,
 ): AutonomyLevel => {
-  if (segment === null) return pooled ? launchAutonomy(action) : (global ?? launchAutonomy(action));
-  const local = own ?? (pooled && global ? global : launchAutonomy(action));
-  return global !== undefined && RANK[global] < RANK[local] ? global : local;
+  const level = ((): AutonomyLevel => {
+    if (segment === null) return pooled ? launchAutonomy(action) : (global ?? launchAutonomy(action));
+    const local = own ?? (pooled && global ? global : launchAutonomy(action));
+    return global !== undefined && RANK[global] < RANK[local] ? global : local;
+  })();
+  // A saved `auto` on a closed action (written by hand, never by the ladder) is read as approve.
+  return level === 'auto' && isClosedAtApprove(action) ? 'approve' : level;
 };
+
+/** Whether the founder's yes on every use of the action is permanent: no promotion exists for it. */
+export const isClosedAtApprove = (action: string): boolean => CLOSED_AT_APPROVE.includes(action);
 
 /**
  * An action pooling is open to: one named in `LAUNCH_AUTONOMY` that starts at approve (the only
@@ -210,6 +218,7 @@ const resolvedLevel = (
 export const poolable = (action: string): boolean =>
   Object.hasOwn(LAUNCH_AUTONOMY, action) &&
   launchAutonomy(action) === 'approve' &&
+  !isClosedAtApprove(action) &&
   action !== SKU_AUTO_SEND_ACTION;
 
 /**
@@ -277,7 +286,12 @@ async function setLevels(scope: BusinessScope): Promise<Map<string, AutonomyLeve
 export class AutonomyChangeRefusedError extends Error {
   constructor(
     readonly code:
-      'never_agentic' | 'promotion_not_held' | 'already_there' | 'not_a_segment' | 'capped_by_global',
+      | 'never_agentic'
+      | 'closed_at_approve'
+      | 'promotion_not_held'
+      | 'already_there'
+      | 'not_a_segment'
+      | 'capped_by_global',
     readonly reason: string,
   ) {
     super(`${code}: ${reason}`);
@@ -372,6 +386,11 @@ export async function promoteAction(
   checkSegment(change.segment);
   if (launchAutonomy(change.action) === 'never')
     throw new AutonomyChangeRefusedError('never_agentic', `${change.action} is never agentic`);
+  if (isClosedAtApprove(change.action))
+    throw new AutonomyChangeRefusedError(
+      'closed_at_approve',
+      `${change.action} stays at approve: the founder says yes to every draft`,
+    );
   if (change.segment === null) {
     await lockAutonomy(scope, change.action, null);
     const from = await wildcardLevel(scope, change.action);
@@ -536,7 +555,9 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
       // A pooled wildcard row shows its own level; a case with no category stays at launch.
       const level =
         segment === null
-          ? (global ?? launchAutonomy(action))
+          ? global === 'auto' && isClosedAtApprove(action)
+            ? 'approve'
+            : (global ?? launchAutonomy(action))
           : resolvedLevel(action, segment, own, global, isPooled);
       const launchLevel = launchAutonomy(action);
       const uncapped = segment === null ? level : (own ?? (isPooled ? global! : launchLevel));

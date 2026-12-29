@@ -139,6 +139,10 @@ export interface BeatObservation {
   watchCleared?: number;
   /** The handyman, by first name, the visit is offered to now, or null; when the door looks. */
   askedNow?: string | null;
+  growthDrafted?: Array<'page' | 'offer'>;
+  growthLive?: Array<'page' | 'offer'>;
+  growthPaidUnderOffer?: number;
+  growthWordsClean?: boolean;
 }
 
 /** The customer's price page as they see it. `shown` is every word it shows them, one per line. */
@@ -574,6 +578,19 @@ export function scoreCheckpoint(
           ? 'they are charged the full price'
           : 'they are charged less than the full price',
       );
+  }
+  for (const key of ['growthDrafted', 'growthLive'] as const) {
+    if (checkpoint[key] === undefined) continue;
+    const wanted = [...checkpoint[key]].sort().join(',');
+    if (observed[key] === undefined) fail(`the door did not look at ${key}`);
+    else if ([...observed[key]].sort().join(',') !== wanted)
+      fail(`${key} was [${observed[key].join(', ')}], wanted [${checkpoint[key].join(', ')}]`);
+  }
+  for (const key of ['growthPaidUnderOffer', 'growthWordsClean'] as const) {
+    if (checkpoint[key] === undefined) continue;
+    if (observed[key] === undefined) fail(`the door did not look at ${key}`);
+    else if (observed[key] !== checkpoint[key])
+      fail(`${key} was ${observed[key]}, wanted ${checkpoint[key]}`);
   }
   for (const key of [
     'askAnswered',

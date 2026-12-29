@@ -1,0 +1,115 @@
+/**
+ * What the growth skill reads and what it is briefed with (HAO-1300). The read is figures and job
+ * ids: no customer's name, number, address or words ever enter it, so the model that words a draft
+ * cannot repeat one, and an erasure finds a figure's jobs by their ids alone. The founder's own
+ * words (a verdict's reason, an offer's name) are the only text in it.
+ *
+ * Pure: the read is @handy-os/orchestration's `readGrowth`, the weekly run is its `runGrowthWeek`, and the
+ * model-backed drafter is @handy-os/agents' `modelGrowthDrafter`.
+ */
+import { z } from 'zod';
+import { GrowthFigure, GROWTH_DRAFT_KINDS } from './growth-drafts';
+import type { OfferDraftFields, PageDraftFields } from './growth-drafts';
+
+/** How far back paid jobs are counted, in weeks. */
+export const GROWTH_PAID_WEEKS = 12;
+/** How far ahead the diary's room is counted, in days (four weeks). */
+export const GROWTH_ROOM_DAYS = 28;
+/** The founder's last verdicts the skill reads back. */
+export const GROWTH_VERDICTS_READ = 20;
+/** A rejected offer draft holds the skill off drafting another offer for this many days. */
+export const GROWTH_OFFER_COOLDOWN_DAYS = 28;
+/** A day with this many free minutes or more counts as room. */
+export const GROWTH_ROOM_MINUTES = 60;
+
+const id = z.uuid();
+
+/** Paid jobs (`invoice.paid`) in one group, each listed by id. */
+export const GrowthPaidGroup = z.strictObject({
+  group: z.string().min(1).max(200),
+  paid: z.number().int().min(0),
+  jobIds: z.array(id),
+});
+export type GrowthPaidGroup = z.infer<typeof GrowthPaidGroup>;
+
+export const GrowthOfferLine = z.strictObject({
+  key: z.string(),
+  name: z.string(),
+  startDay: z.iso.date(),
+  endDay: z.iso.date(),
+});
+
+/** Free days a trade has in an area over the next four weeks: summed over the handymen who hold it. */
+export const GrowthRoom = z.strictObject({
+  trade: z.string(),
+  area: z.string(),
+  freeDays: z.number().int().min(0),
+  handymen: z.number().int().min(0),
+});
+export type GrowthRoom = z.infer<typeof GrowthRoom>;
+
+/** What a draft was, as the founder answered it: the identity of the work, never the words. */
+export const GrowthVerdictLine = z.strictObject({
+  draftId: id,
+  kind: z.enum(GROWTH_DRAFT_KINDS),
+  state: z.enum(['approved', 'changed', 'rejected']),
+  /** The founder's own words; null once erasure removed them. */
+  reason: z.string().nullable(),
+  decidedAt: z.iso.datetime(),
+  subject: z.strictObject({
+    trade: z.string().nullable(),
+    city: z.string().nullable(),
+    suburb: z.string().nullable(),
+    startDay: z.iso.date().nullable(),
+    endDay: z.iso.date().nullable(),
+  }),
+});
+export type GrowthVerdictLine = z.infer<typeof GrowthVerdictLine>;
+
+export const GrowthRead = z.strictObject({
+  asOf: z.iso.datetime(),
+  paidByPage: z.array(GrowthPaidGroup),
+  paidByCampaign: z.array(GrowthPaidGroup),
+  /** By the version token of a page test (`websiteVersionToken`), with the test it belongs to. */
+  pageTests: z.array(GrowthPaidGroup.extend({ test: z.string() })),
+  paidByOffer: z.array(GrowthPaidGroup.extend({ name: z.string() })),
+  liveOffer: GrowthOfferLine.nullable(),
+  upcomingOffers: z.array(GrowthOfferLine),
+  /** Search Console figures arrive with their own part; until then there are none. */
+  searchConsole: z.null(),
+  verdicts: z.array(GrowthVerdictLine).max(GROWTH_VERDICTS_READ),
+  room: z.array(GrowthRoom),
+});
+export type GrowthRead = z.infer<typeof GrowthRead>;
+
+// ---------------------------------------------------------------- what a drafter is given
+
+const Figures = z.array(GrowthFigure);
+
+/** Code chose the trade and the place; the drafter words the page. */
+export const GrowthPageBrief = z.strictObject({
+  trade: z.string(),
+  city: z.string(),
+  places: z.array(z.string()),
+  figures: Figures,
+  /** The founder's reasons for turning earlier drafts down, to avoid repeating them. */
+  turnedDown: z.array(z.string()),
+});
+export type GrowthPageBrief = z.infer<typeof GrowthPageBrief>;
+
+/** Code chose the dates; the drafter words the offer. The gift's terms are never in it. */
+export const GrowthOfferBrief = z.strictObject({
+  startDay: z.iso.date(),
+  endDay: z.iso.date(),
+  figures: Figures,
+  turnedDown: z.array(z.string()),
+  /** The names of earlier offers, so a new one is not a repeat. */
+  earlierNames: z.array(z.string()),
+});
+export type GrowthOfferBrief = z.infer<typeof GrowthOfferBrief>;
+
+/** Words a draft, or nothing. A drafter that cannot word one returns null and the week drafts none. */
+export interface GrowthDrafter {
+  draftPage(brief: GrowthPageBrief): Promise<PageDraftFields | null>;
+  draftOffer(brief: GrowthOfferBrief): Promise<OfferDraftFields | null>;
+}

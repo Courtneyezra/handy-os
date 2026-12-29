@@ -1,0 +1,241 @@
+/**
+ * Intent: HAO-1300's signed journey growth-draft-to-paid, played through the real routes. A weekly wake
+ * drafts a page and an offer; the founder approves both; a job from the offer reaches `invoice.paid`
+ * and the skill's next read counts it under that offer. The drafter is scripted: it words what code chose.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  API_ROUTES,
+  BUSINESS_HEADER,
+  offerGiftRevision,
+  partyActor,
+  systemActor,
+  type ApiRouteKey,
+  type GrowthDrafter,
+  type PageDraftFields,
+} from '@handy-os/contracts';
+import { readOffers } from '@handy-os/desk';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { lapseGrowthDrafts, readGrowth, runGrowthWeek } from '@handy-os/orchestration';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { loadJourneys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
+import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { memoryObjectStore } from '@handy-os/money';
+import { setOffers } from '@handy-os/quoting';
+import { setStandingDay, ukDay } from '@handy-os/scheduling';
+import { createApp } from '../app';
+import type { Auth } from '../auth';
+
+const ORIGIN = 'https://api.handy-os.example.invalid';
+/** A Monday, the day the weekly clock wakes the skill. */
+const MONDAY = new Date('2026-12-14T07:00:00Z');
+let clock = MONDAY;
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let auth: Auth;
+
+const identity = (subject: string): AuthIdentity => ({
+  provider: 'clerk',
+  subject,
+  expiresAt: new Date('2030-01-01T00:00:00Z'),
+});
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  const business = seeded.first;
+  for (const dayOfWeek of [1, 2, 3, 4, 5])
+    await withBusiness(t.db, business, (scope) =>
+      setStandingDay(
+        scope,
+        {
+          partyId: business.parties.contractor,
+          dayOfWeek,
+          startTime: '09:00',
+          endTime: '18:00',
+          isActive: true,
+          by: partyActor(business.parties.owner),
+        },
+        MONDAY,
+      ),
+    );
+  await withBusiness(t.db, business, async (scope) => {
+    await setOffers(scope, { offers: [] }, systemActor('test'));
+    await linkLogin(scope, {
+      partyId: business.parties.owner,
+      provider: 'clerk',
+      subject: 'owner_one',
+      by: systemActor('test'),
+    });
+  });
+  // The seed's own waiting draft lapses, so the journey starts from none.
+  await withBusiness(t.db, business, (scope) =>
+    lapseGrowthDrafts(scope, new Date(MONDAY.getTime() + 400 * 86_400_000)),
+  );
+  auth = {
+    db: t.db,
+    provider: createStubAuthProvider({ owner: identity('owner_one') }),
+    clerkWebhookSigningSecret: null,
+    now: () => clock,
+  };
+}, 180_000);
+afterAll(() => t.close());
+
+const app = () => createApp({ auth, photos: memoryObjectStore() });
+
+const ask = (key: ApiRouteKey, params: Record<string, string> = {}, body?: unknown) => {
+  const route = API_ROUTES[key];
+  const path = route.path.replace(/:([a-zA-Z]+)/g, (_, name: string) => params[name]!);
+  const post = 'method' in route && route.method === 'POST';
+  return app().request(`${ORIGIN}${path}`, {
+    method: post ? 'POST' : 'GET',
+    headers: {
+      authorization: 'Bearer owner',
+      [BUSINESS_HEADER]: seeded.first.businessId,
+      ...(post ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(post ? { body: JSON.stringify(body ?? {}) } : {}),
+  });
+};
+
+type Waiting = {
+  id: string;
+  kind: 'page' | 'offer';
+  reason: { figures: unknown[] };
+  fields: object;
+  gift: never;
+};
+const waiting = async () => ((await (await ask('growthDrafts')).json()) as { waiting: Waiting[] }).waiting;
+
+/** Words what code chose; the trade, place and dates are never the drafter's. */
+const drafter: GrowthDrafter = {
+  draftPage: async (brief): Promise<PageDraftFields> => ({
+    pageKind: 'trade_city',
+    trade: brief.trade,
+    city: brief.city,
+    suburb: null,
+    title: `${brief.trade} repairs in ${brief.city}`,
+    metaDescription: 'Tidy repairs by a vetted handyman, quoted for the job and covered by {guarantee}.',
+    intro: `We put right ${brief.trade} faults in ${brief.city} homes, with the right parts for the job.`,
+    benefits: ['A vetted handyman', 'A tidy finish', 'Covered by {guarantee}'],
+    sections: [{ heading: 'How a visit goes', body: 'We look, fix and clear up before we leave.' }],
+    faq: [
+      { q: 'Do you bring parts?', a: 'Yes, for the job you have.' },
+      { q: 'How is a price given?', a: 'Each job is quoted for its own work.' },
+      { q: 'Who does the work?', a: 'A handyman we have vetted.' },
+    ],
+  }),
+  draftOffer: async (brief) => ({
+    name: 'Winter catch-up jobs',
+    pageWords: 'Book a job over {minimum} and get one small job on us.',
+    whatsappWords: 'Hi Handy, I would like the winter offer',
+    startDay: brief.startDay,
+    endDay: brief.endDay,
+    snow: false,
+  }),
+};
+
+const AI_WORDS = /\b(ai|a\.i\.|artificial|chatbot|bot|language model|gpt|machine learning)\b/i;
+
+describe('the signed growth journey', () => {
+  it('plays growth-draft-to-paid', async () => {
+    const loaded = loadJourneys();
+    expect(loaded.problems).toEqual([]);
+    const journey = loaded.journeys.find((candidate) => candidate.id === 'growth-draft-to-paid')!;
+    let offerKey: string | null = null;
+    const approvedPage = { is: false };
+
+    const door: JourneyDoor = {
+      prepare: async () => undefined,
+      play: async (beat) => {
+        if (beat.do === 'growth_wake') {
+          const on = await ask('growthDraftingSet', {}, { on: true });
+          expect(on.status).toBe(200);
+          await withBusiness(t.db, seeded.first, (scope) =>
+            runGrowthWeek(scope, { now: clock, runOn: ukDay(clock), drafter }),
+          );
+        }
+        if (beat.do === 'growth_founder_approves') {
+          const draft = (await waiting()).find((d) => d.kind === beat.draft)!;
+          const gift = (draft as unknown as { gift: Parameters<typeof offerGiftRevision>[0] | null }).gift;
+          const res = await ask(
+            'growthDraftApprove',
+            { id: draft.id },
+            gift ? { giftRevision: offerGiftRevision(gift) } : {},
+          );
+          expect(res.status).toBe(200);
+          if (beat.draft === 'page') approvedPage.is = true;
+        }
+        if (beat.do === 'growth_offer_job_paid') {
+          const offers = await withBusiness(
+            t.db,
+            seeded.first,
+            async (scope) => (await readOffers(scope)).offers,
+          );
+          offerKey = offers[0]!.key;
+          const jobId = randomUUID();
+          clock = new Date(clock.getTime() + 8 * 86_400_000);
+          await withBusiness(t.db, seeded.first, async (scope) => {
+            await scope.tx.insert(schema.jobs).values({
+              id: jobId,
+              businessId: seeded.first.businessId,
+              objectiveId: seeded.first.objectiveId,
+              customerPartyId: seeded.first.parties.customer,
+              propertyId: seeded.first.propertyId,
+              stage: 'closed',
+              firstTouch: { via: 'form' },
+              offerKey: offerKey!,
+            });
+            await appendEvent(scope, {
+              type: 'job.created',
+              actor: systemActor('test'),
+              subjectId: jobId,
+              payload: { objectiveId: seeded.first.objectiveId, stage: 'closed' },
+              idempotencyKey: `journey:growth:job:${jobId}`,
+            });
+            await appendEvent(scope, {
+              type: 'invoice.paid',
+              actor: systemActor('test'),
+              subjectId: randomUUID(),
+              payload: {},
+              idempotencyKey: `journey:growth:paid:${jobId}`,
+              occurredAt: new Date(clock.getTime() - 60_000),
+              jobId,
+            });
+          });
+        }
+
+        const shown = await waiting();
+        const offers = await withBusiness(
+          t.db,
+          seeded.first,
+          async (scope) => (await readOffers(scope)).offers,
+        );
+        const read = await withBusiness(t.db, seeded.first, (scope) => readGrowth(scope, clock));
+        return {
+          received: [],
+          channel: null,
+          template: null,
+          growthDrafted: shown.map((d) => d.kind),
+          growthLive: [
+            ...(approvedPage.is ? (['page'] as const) : []),
+            ...(offers.length ? (['offer'] as const) : []),
+          ],
+          growthWordsClean:
+            shown.length > 0
+              ? shown.every((d) => d.reason.figures.length > 0 && !AI_WORDS.test(JSON.stringify(d.fields)))
+              : undefined,
+          growthPaidUnderOffer: read.paidByOffer.find((line) => line.group === offerKey)?.paid ?? 0,
+        } as unknown as BeatObservation;
+      },
+    };
+    const report = await playJourney(door, journey);
+    expect(report.failures).toEqual([]);
+  });
+});

@@ -20,6 +20,7 @@ const LEVEL_WORDS: Record<LadderRungView['level'], string> = {
 
 const REFUSAL_WORDS: Record<string, string> = {
   never_agentic: 'This action is never agentic.',
+  closed_at_approve: 'The founder approves every draft: this action stays at approval.',
   promotion_not_held: 'Promotion does not hold over the decision log yet.',
   already_there: 'It is already there.',
   capped_by_global: 'Capped by the business-wide level.',

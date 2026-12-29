@@ -21,6 +21,8 @@ import {
   BIND_BATCH,
   changeGrowthDraft,
   GrowthDraftRefusedError,
+  growthDraftingOn,
+  setGrowthDrafting,
   type GrowthApproval,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
@@ -109,6 +111,14 @@ const publishWith =
 
 export function mountGrowth(ctx: OpsContext): void {
   opsRead(ctx, 'growthDrafts', ({ scope, now }) => viewOf(scope, now));
+
+  // The switch on the weekly run: off until the founder says so, written through the one settings writer.
+  opsRead(ctx, 'growthDrafting', async ({ scope }) => ({ on: await growthDraftingOn(scope) }));
+  opsWrite(ctx, 'growthDraftingSet', async ({ scope, principal, now, body }) => {
+    const { on } = body as { on: boolean };
+    await setGrowthDrafting(scope, on, partyActor(principal.partyId), now);
+    return { on };
+  });
 
   opsWrite(ctx, 'growthDraftApprove', ({ scope, principal, now, params, body }) =>
     answer(params.id ?? '', 'approved', () =>

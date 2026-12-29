@@ -377,6 +377,26 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   );
 }
 
+/** The founder's switch on the weekly run: the Handy agent drafts nothing until it is on. */
+function DraftingSwitch() {
+  const state = useRoute('growthDrafting');
+  const set = usePost('growthDraftingSet', {}, ['growthDrafting']);
+  if (state.isPending || state.isError) return null;
+  const on = set.isPending ? (set.variables as { on: boolean }).on : state.data.on;
+  return (
+    <label className="hs-mut" style={{ display: 'block' }}>
+      <input
+        type="checkbox"
+        checked={on}
+        disabled={set.isPending}
+        onChange={(event) => set.mutate({ on: event.target.checked })}
+      />{' '}
+      Draft pages and offers each week
+      {set.isError ? <span role="alert"> That did not save. Try again.</span> : null}
+    </label>
+  );
+}
+
 export function GrowthDrafts({ waiting }: { waiting: number }) {
   const drafts = useRoute('growthDrafts', undefined, { enabled: waiting > 0 });
   const view: GrowthDraftsView | undefined = drafts.data;
@@ -387,6 +407,7 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
       <p className="fp-num" aria-label="Drafts waiting">
         {waiting} of {MAX_WAITING_GROWTH_DRAFTS} places in use
       </p>
+      <DraftingSwitch />
       {waiting === 0 ? (
         <p className="hs-mut">No page or offer is waiting for you.</p>
       ) : drafts.isPending ? (

@@ -78,4 +78,16 @@ describe('the weekly clock', () => {
     expect(again.report).toEqual(first.report);
     expect(await versions()).toBe(1);
   });
+
+  // HAO-1300: the growth skill wakes after the measuring agent's run, once for its Monday.
+  it('queues the growth skill’s weekly wake for the same Monday once the run is on the record', async () => {
+    const growth = () =>
+      t.admin<{ dedupe_key: string }>(
+        `select dedupe_key from queue.jobs where business_id = $1 and type = 'growth.weekly' order by dedupe_key`,
+        [seeded.first.businessId],
+      );
+    expect(await growth()).toEqual([{ dedupe_key: 'growth.weekly:2026-12-07' }]);
+    await weeklyMeasuringAgent(t.db, seeded.first, new Date('2026-12-07T06:45:00Z'), '2026-12-07');
+    expect(await growth()).toEqual([{ dedupe_key: 'growth.weekly:2026-12-07' }]);
+  });
 });

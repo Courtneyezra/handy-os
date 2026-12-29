@@ -1,7 +1,8 @@
 /**
  * The measuring agent's weekly run on the queue. The clock is the queue row: a `measuring_agent.weekly`
  * job named for its Monday, which puts the next Monday's on the queue before it reads. A week where the run fails
- * is retried by the queue and, past its attempts, the next Monday's run reads the same links.
+ * is retried by the queue and, past its attempts, the next Monday's run reads the same links. Once the run is
+ * on the record it queues the growth skill's `growth.weekly` for the same Monday, so growth always follows it.
  */
 import { enqueueJob, withBusiness, type Database } from '@handy-os/db';
 import { runCustomerPrice, runMeasuringAgent } from '@handy-os/quoting';
@@ -17,6 +18,7 @@ export function nextAgentRun(now: Date): { runOn: string; at: Date } {
   return { runOn: at.toISOString().slice(0, 10), at };
 }
 
+export const GROWTH_WEEKLY_DEDUPE = (runOn: string) => `growth.weekly:${runOn}`;
 export const MEASURING_AGENT_DEDUPE = (runOn: string) => `measuring_agent.weekly:${runOn}`;
 
 export async function scheduleMeasuringAgent(db: Database, business: { businessId: string }, now: Date) {
@@ -49,5 +51,13 @@ export async function weeklyMeasuringAgent(
   // Its own transaction: a failed price run is retried with the queue's delivery, and the page-test
   // run above is already on record and answers itself the second time.
   const customerPrice = await withBusiness(db, business, (scope) => runCustomerPrice(scope, now, runOn));
+  // The growth skill wakes after the measuring agent's run is on the record; its own switch decides whether it drafts.
+  await withBusiness(db, business, (scope) =>
+    enqueueJob(
+      scope,
+      { type: 'growth.weekly', payload: { runOn }, dedupeKey: GROWTH_WEEKLY_DEDUPE(runOn), runAt: now },
+      now,
+    ),
+  );
   return { report, customerPrice, next };
 }

@@ -69,6 +69,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.welcome_gift': value('quoting'),
   'quoting.quote_page': value('quoting'),
   'quoting.measuring_agent': value('quoting'),
+  /** Whether the growth skill's weekly run drafts pages and offers. Off until the founder switches it on (HAO-1300). */
+  'growth.drafting': flag('orchestration'),
   'quoting.website_tests': value('quoting'),
   'quoting.customer_price': value('quoting'),
   'quoting.reviews': value('quoting'),

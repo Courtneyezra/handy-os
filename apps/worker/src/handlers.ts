@@ -32,7 +32,7 @@ import {
   type PushProvider,
 } from '@handy-os/comms';
 import type { ModelClient } from '@handy-os/agents';
-import { queueMaxAttempts, quotePagePath, systemActor } from '@handy-os/contracts';
+import { queueMaxAttempts, quotePagePath, systemActor, type GrowthDrafter } from '@handy-os/contracts';
 import { enqueueJob, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   CHECKOUT_CLOCK,
@@ -82,6 +82,7 @@ import {
   sendLandlordPlanNotice,
   sendGasCardRenewal,
   lapseGrowthDraft,
+  runGrowthWeek,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -164,6 +165,8 @@ export interface HandlerDependencies {
   callSummaries?: ModelClient;
   /** Writes quote follow-ups for the customer. Without it the approved fixed words go. */
   quoteFollowUps?: ModelClient;
+  /** Words the pages and offers the growth skill drafts each week. Absent, the week drafts nothing. */
+  growthDrafter?: GrowthDrafter;
   /** The photo description route, for extra work a handyman photographed. */
   describeMedia?: FoundWorkDeps['describe'];
   /**
@@ -199,6 +202,7 @@ export function queueHandlers({
   describeMedia,
   callSummaries,
   quoteFollowUps,
+  growthDrafter,
   quoteMessage,
   leadNudges,
   scopedCase,
@@ -823,6 +827,12 @@ export function queueHandlers({
     'growth.draft_lapse': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         lapseGrowthDraft(scope, work.payload.draftId, now),
+      ),
+    'growth.weekly': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, async (scope) =>
+        growthDrafter
+          ? runGrowthWeek(scope, { now, runOn: work.payload.runOn, drafter: growthDrafter })
+          : { status: 'no_drafter' as const },
       ),
     'measuring_agent.weekly': (work, now) =>
       weeklyMeasuringAgent(db, { businessId: work.businessId }, now, work.payload.runOn),

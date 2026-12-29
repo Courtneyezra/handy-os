@@ -493,7 +493,7 @@ The Handy agent's growth drafts (a page or an offer, with the figures and jobs t
 At most three wait, and one unanswered for 14 days lapses through the delayed job `growth.draft_lapse`. Every
 save and edit passes the content checks in `@handy-os/contracts` (no typed figure, no AI words, no gas work, no
 multi-trade project, a place and trade the business covers). A verdict is kept on the decision record with skill
-`growth` (`readGrowthDecisions` in `@handy-os/desk`) and never feeds the autonomy ladder. Nothing yet drafts a draft. An approved offer
+`growth` (`readGrowthDecisions` in `@handy-os/desk`) and never feeds the autonomy ladder. The weekly run below drafts them. An approved offer
 draft is added to the Offers page through `setOffers` (the API passes its save in), so overlap, a past start and too many
 offers refuse it and a started offer never changes. It carries words, dates and snow only. Its gift terms are copied by
 code from the last Offers version the founder saved (its reason ends `FOUNDER_SAVED_REASON`, or, for a version older
@@ -503,3 +503,27 @@ is `{minimum}`, filled from the gift, and the setting `marketing.offer_filled_wo
 later change of the minimum. A draft's snow is read beside its fields, not inside them, so a browser from before snow still parses them. Approve and Change carry the gift revision the founder saw (`offerGiftRevision`); a
 different gift now refuses with `gift_changed` and records no verdict. A draft not approved by the end of its start day lapses. An approved page publishes
 nothing yet. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.
+
+## The growth skill's weekly run (`growth-skill.ts`)
+
+`growth` is the eleventh skill on the register (piece 8): no job stage, no card kind from Ben's pile, a clock as
+its one wake, the sign-offs as its seat. The queue job `growth.weekly` (`RULE_SKILL` growth) is put on the queue
+for a Monday by the measuring agent's handler once that run is on the record, so growth always follows it.
+`runGrowthWeek` does nothing, and never asks the drafter, while the setting `growth.drafting` is off; it is off
+until the founder switches it on, through `setGrowthDrafting` and the one settings writer (`growthDraftingSet`).
+
+Code decides first, the drafter only words it. Code picks the trade and place (the most paid jobs, then the
+most room, among trades the business covers in areas it serves) or the dates of an offer, and drafts nothing for
+a trade or area with no room over the next four weeks (`capacityOverDays`), outside the service area, outside the
+work covered, or already waiting, approved or rejected. A page the founder rejected is never drafted again;
+an offer turned down holds off the next for four weeks. A draft goes through `saveGrowthDraft`, so its content
+checks, its limit of three and its reason (every figure with the job ids that opened it) hold.
+
+`readGrowth` is the skill's `read_growth` tool at auto: paid jobs (`invoice.paid`) by landing page, campaign,
+page-test version and offer, the live and upcoming offers, the founder's last 20 verdicts with their reasons and
+room by trade and area. It returns counts, labels, dates and ids, never a customer's name, contact detail or
+words. `draft_page` and `draft_offer` stay at approve for good: they are in `CLOSED_AT_APPROVE`, and the ladder
+refuses to promote them (`closed_at_approve`). Proved in `src/growth-skill.test.ts`,
+`apps/worker/src/growth-weekly.test.ts`, `packages/desk/src/ladder.test.ts` and the signed journey
+`growth-draft-to-paid` (`apps/api/src/ops/growth-journey.test.ts`). Search Console and page-test figures join
+the read when those parts land.
