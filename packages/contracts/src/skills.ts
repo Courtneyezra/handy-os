@@ -456,6 +456,7 @@ export const RULE_SKILL = {
   'invoice.remind': 'money',
   'payout.weekly_run': 'money',
   'measuring_agent.weekly': 'watch',
+  'desk_score.nightly': 'watch',
   'growth.draft_lapse': 'growth',
 } as const satisfies Record<QueueJobType, SkillId>;
 
