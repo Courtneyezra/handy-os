@@ -316,16 +316,25 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   // waits and is sent when the one before it has answered; typing again drops it.
   const flying = useRef(false);
   const waitingFor = useRef<{ draft?: GrowthDraftInput } | null>(null);
+  // Counts the edits and cancels; a reply to a request sent before the latest one describes words no longer
+  // on screen, so its error is not shown.
+  const epoch = useRef(0);
+  const supersede = () => {
+    epoch.current += 1;
+    waitingFor.current = null;
+    preview.reset();
+  };
   const requestPreview = async (body: { draft?: GrowthDraftInput }) => {
     if (flying.current) {
       waitingFor.current = body;
       return;
     }
     flying.current = true;
+    const sent = epoch.current;
     try {
       await preview.mutateAsync(body);
     } catch (error) {
-      failed(error);
+      if (sent === epoch.current) failed(error);
     } finally {
       flying.current = false;
       const next = waitingFor.current;
@@ -343,8 +352,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
       onClick={() => {
         setMode('none');
         setRefused(null);
-        waitingFor.current = null;
-        preview.reset();
+        supersede();
       }}
     >
       Cancel
@@ -394,10 +402,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
           draft={draft}
           busy={change.isPending}
           cancel={back}
-          onEdited={() => {
-            waitingFor.current = null;
-            preview.reset();
-          }}
+          onEdited={supersede}
           onPreview={(input) => {
             setRefused(null);
             void requestPreview({ draft: input });

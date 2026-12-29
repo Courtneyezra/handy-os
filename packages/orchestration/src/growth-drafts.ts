@@ -174,14 +174,18 @@ async function lapseOne(scope: BusinessScope, id: string, now: Date): Promise<bo
   return true;
 }
 
-/** Delete the kept words of every preview link that has expired, whatever the draft's state. */
-async function clearExpiredPreviews(scope: BusinessScope, now: Date): Promise<void> {
+/**
+ * Delete the kept words of every preview link that has expired, whatever the draft's state; with `only`, of
+ * that draft alone. A copy a newer preview link replaced has a later expiry and stays.
+ */
+async function clearExpiredPreviews(scope: BusinessScope, now: Date, only?: string): Promise<void> {
   const cleared = await scope.tx
     .update(growthDrafts)
     .set({ previewEdit: null })
     .where(
       and(
         eq(growthDrafts.businessId, scope.businessId),
+        ...(only ? [eq(growthDrafts.id, only)] : []),
         sql`${growthDrafts.previewEdit} is not null and (${growthDrafts.previewEdit}->>'expiresAt')::timestamptz <= ${now.toISOString()}::timestamptz`,
       ),
     )
@@ -195,6 +199,11 @@ async function clearExpiredPreviews(scope: BusinessScope, now: Date): Promise<vo
       idempotencyKey: `growth_draft.preview_cleared:${id}:${now.getTime()}`,
       occurredAt: now,
     });
+}
+
+/** The queue's clock at a preview link's expiry: the unsaved words kept for it go, the saved draft stays. */
+export async function clearGrowthPreview(scope: BusinessScope, draftId: string, now: Date): Promise<void> {
+  await clearExpiredPreviews(scope, now, draftId);
 }
 
 /** Close every waiting draft whose fourteen days are up. Returns how many lapsed. */

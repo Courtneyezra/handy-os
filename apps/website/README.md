@@ -125,7 +125,7 @@ A founder's preview of a draft is a signed link (`/_preview/<token>`) that expir
 is noindex, is never cached, carries no PostHog or attribution script and sends no referrer; an expired or
 unreadable link gets a bare 404 with the same headers and no script. When the founder previews words they have
 not saved, the API keeps them in the draft's row until the link expires and the link carries only their short name, so
-every valid edit can be previewed; a newer preview of the draft replaces the kept words, and the copy is deleted when the link expires or the draft is answered. A suburb record's page links the city's service pages, which every build writes, whether or not the website's content lists that suburb. The API's trace export hides the link's token as it does a quote's.
+every valid edit can be previewed; a newer preview of the draft replaces the kept words, and the copy is deleted when the link expires (a queued job `growth.preview_clear` at that moment, with no other write needed) or the draft is answered. A suburb record's page links the city's service pages, which every build writes, whether or not the website's content lists that suburb. The API's trace export hides the link's token as it does a quote's.
 
 A revision approved beside a live trade-in-a-city page is held as version B of the `service` page test
 and shown only to visitors a running test places in `price-first`, which only the who-books screen starts: while

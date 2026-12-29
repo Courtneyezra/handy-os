@@ -165,13 +165,20 @@ export function startWeb({
   }
   // Which website page tests run, as the API's public read says. Unreadable counts as none running, so
   // every visitor is shown the standard page.
-  let testsRead = { at: -Infinity, tests: {} };
+  // `gen` is the test generation the read belongs to: a change of the tests starts a new one, so an answer
+  // that began before the change is never installed, and a version-B revision is chosen only on a read of
+  // the generation now current.
+  let testsGen = 0;
+  let testsRead = { at: -Infinity, tests: {}, gen: 0 };
   const readTests = async (path) => (await readJson(path))?.tests ?? {};
   async function runningTests(path) {
     if (Date.now() - testsRead.at >= testsTtlMs) {
+      const gen = testsGen;
       // Marked as read before the answer arrives, so a busy page does not start one read per request.
-      testsRead = { at: Date.now(), tests: testsRead.tests };
-      testsRead = { at: Date.now(), tests: await readTests(path) };
+      testsRead = { at: Date.now(), tests: testsRead.tests, gen: testsRead.gen };
+      const tests = await readTests(path);
+      if (gen !== testsGen) return {};
+      testsRead = { at: Date.now(), tests, gen };
     }
     return testsRead.tests;
   }
@@ -238,7 +245,11 @@ export function startWeb({
       verdicts += 1;
       if (verdict[1]) withdrawn.add(decodeURIComponent(verdict[1]).toLowerCase());
       recordsRead = { at: -Infinity, view: without(recordsRead.view) };
-      if (pathname.startsWith('/v1/founder/')) testsRead = { at: -Infinity, tests: testsRead.tests };
+      if (pathname.startsWith('/v1/founder/')) {
+        // Until a read after the change comes back, every visitor is shown the standard page.
+        testsGen += 1;
+        testsRead = { at: -Infinity, tests: {}, gen: -1 };
+      }
       crawlerOut = new WeakMap();
     });
   }
@@ -433,6 +444,7 @@ export function startWeb({
     if (!record) return false;
     // A trade in a city is a service page of the page tests; a suburb has none.
     const tested = record.fields.pageKind === 'trade_city';
+    const placedGen = testsGen;
     const placed = tested ? await versionFor(req, 'service', pageTests) : null;
     // A revision is version B only if it was approved before the who-books start of the test now running, in
     // the same snapshot of the records, so the start is what chose it. Approval is refused while a test runs
@@ -443,6 +455,8 @@ export function startWeb({
     // standard page's price-first opening.
     const revision =
       viewStart.get(view) === verdicts &&
+      placedGen === testsGen &&
+      testsRead.gen === testsGen &&
       view.revisions.find((r) => r.path === bare && started !== null && Date.parse(r.approvedAt) <= started);
     let entry;
     if (placed?.version === 'price-first') {

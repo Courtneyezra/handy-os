@@ -89,6 +89,9 @@ let drawn = 0.1;
 let staleFeed: PublicPageRecordsView | null = null;
 /** Holds the next feed answer until released, so a read can be in flight across a verdict. */
 let holdFeed: Promise<void> | null = null;
+/** What the next read of the running page tests is held until, with the answer it already has. */
+let holdTests: Promise<void> | null = null;
+let testsCaptured: (() => void) | null = null;
 /** Called when the held read has been given its answer, so a test knows the old snapshot is taken. */
 let feedCaptured: (() => void) | null = null;
 let previewToken: string | null = null;
@@ -174,7 +177,12 @@ beforeAll(async () => {
   api = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.url === publicWebsiteTestsPath(CONFIG.businessId)) {
-      res.end(JSON.stringify({ tests }));
+      // The answer is the tests as they stand when the read arrives, released later when a test holds it.
+      const answer = JSON.stringify({ tests });
+      const held = holdTests;
+      holdTests = null;
+      if (held) testsCaptured?.();
+      void (held ?? Promise.resolve()).then(() => res.end(answer));
       return;
     }
     if (req.method === 'POST' && /^\/v1\/growth\/pages\/[^/]+\/unpublish$/.test(req.url ?? '')) {
@@ -249,6 +257,8 @@ beforeEach(() => {
   staleFeed = null;
   holdFeed = null;
   feedCaptured = null;
+  holdTests = null;
+  testsCaptured = null;
 });
 
 describe('a published record', () => {
@@ -603,6 +613,32 @@ describe('with the cache settings production runs', () => {
     expect(h1(meanwhile)).not.toBe('Plumbing, fixed properly in Nottingham');
     release();
     await reading;
+  });
+
+  it('does not let a read of the page tests that began before a stop install the test it saw, so nobody is placed in a test that was stopped', async () => {
+    const asVisitor = asBrowser();
+    view = {
+      published: [recordOf('/nottingham/plumbing', null)],
+      revisions: [recordOf('/nottingham/plumbing', null, { title: 'Plumbing, fixed properly in {city}' })],
+    };
+    tests = { service: { state: 'running', share: 50, lockedTo: 'standard' } };
+    drawn = 0.1;
+    // A change of the tests starts a new generation; the read that follows is held with the running test it saw.
+    await send('POST', '/v1/founder/settings/website_page_tests', APP_HOST, livePort);
+    let release!: () => void;
+    holdTests = new Promise<void>((resolve) => (release = resolve));
+    const captured = new Promise<void>((resolve) => (testsCaptured = resolve));
+    const reading = at('/nottingham/plumbing', asVisitor);
+    await captured;
+    // The founder stops the test while that read is on its way.
+    tests = {};
+    await send('POST', '/v1/founder/settings/website_page_tests', APP_HOST, livePort);
+    release();
+    // The visitor who was waiting is shown the standard page, and so is the next one: the old answer was dropped.
+    expect(h1(await reading)).toBe('Plumbing repairs in Nottingham');
+    const next = await at('/nottingham/plumbing', asBrowser());
+    expect(h1(next)).toBe('Plumbing repairs in Nottingham');
+    expect(next.body).toContain('<meta name="hs-page-version" content="">');
   });
 
   it('asks the caches to revalidate the crawler files too while no record is published', async () => {

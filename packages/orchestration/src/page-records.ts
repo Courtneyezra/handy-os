@@ -19,7 +19,7 @@ import {
   type PageRecordsView,
   type PublicPageRecordsView,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { loadServiceTestStartedAt, loadWebsiteTestsConfig, lockWebsiteTests } from '@handy-os/quoting';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 
@@ -273,6 +273,17 @@ export async function savePagePreviewEdit(
     )
     .returning({ id: growthDrafts.id });
   if (!updated.length) return null;
+  // Its own clock: the copy goes at the link's expiry whether or not the founder does anything after.
+  await enqueueJob(
+    scope,
+    {
+      type: 'growth.preview_clear',
+      payload: { draftId },
+      dedupeKey: `growth.preview_clear:${draftId}:${expiresAt.getTime()}`,
+      runAt: expiresAt,
+    },
+    now,
+  );
   await appendEvent(scope, {
     type: 'growth_draft.preview_saved',
     actor,

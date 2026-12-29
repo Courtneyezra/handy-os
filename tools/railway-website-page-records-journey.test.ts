@@ -500,6 +500,9 @@ describe('from the founder’s yes to the page on the website, and back', () => 
 
   it('takes the page and its listings down at once when the founder unpublishes it', async () => {
     expect((await page('/nottingham/plumbing')).status).toBe(200);
+    // The full catalogue lists a page on a line of its own, `URL: <address>`; it is there before the takedown.
+    const fullEntry = /^URL: \S*\/nottingham\/plumbing$/m;
+    expect((await page('/llms-full.txt')).body).toMatch(fullEntry);
     const live = JSON.parse((await founder('GET', '/v1/growth/pages')).body) as PageRecordsView;
     for (const record of live.live.filter((r) => r.path === '/nottingham/plumbing'))
       expect((await founder('POST', `/v1/growth/pages/${record.id}/unpublish`)).status).toBe(200);
@@ -507,7 +510,7 @@ describe('from the founder’s yes to the page on the website, and back', () => 
     expect((await page('/nottingham/plumbing')).status).toBe(404);
     expect((await page('/sitemap.xml')).body).not.toContain('/nottingham/plumbing</loc>');
     expect((await page('/llms.txt')).body).not.toContain('/nottingham/plumbing)');
-    expect((await page('/llms-full.txt')).body).not.toContain('/nottingham/plumbing)');
+    expect((await page('/llms-full.txt')).body).not.toMatch(fullEntry);
     // The suburb page that stayed live is still there, and the list names only it.
     expect(h1(await page('/nottingham/plumbing/beeston'))).toBe('Plumbing repairs in Beeston');
   });

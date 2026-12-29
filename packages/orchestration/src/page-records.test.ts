@@ -18,6 +18,7 @@ import {
 import {
   approveGrowthDraft,
   changeGrowthDraft,
+  clearGrowthPreview,
   GrowthDraftRefusedError,
   lapseGrowthDrafts,
   pageDraftForPreview,
@@ -488,6 +489,51 @@ describe('the founder’s preview link', () => {
         await rejectGrowthDraft(scope, id, 'not for us', partyActor(business.parties.owner), NOW);
     });
     expect((await stored(answered)).kept).toBe(false);
+  });
+
+  it('deletes the kept words at the link’s expiry from its own queued job, with no other write after', async () => {
+    const business = seeded.first;
+    const { id } = await withBusiness(t.db, business, (scope) =>
+      saveGrowthDraft(scope, {
+        draft: longPageDraft('Beeston'),
+        reason: reason([business.jobId]),
+        by: agentActor('handy'),
+        now: NOW,
+        idempotencyKey: 'preview-own-clock',
+      }),
+    );
+    const edit = (
+      longPageDraft('Beeston', { title: 'Words kept on their own clock' }) as Extract<
+        GrowthDraftInput,
+        { kind: 'page' }
+      >
+    ).fields;
+    const first = new Date(NOW.getTime() + HOUR);
+    const second = new Date(NOW.getTime() + 2 * HOUR);
+    for (const [at, expiresAt] of [
+      [NOW, first],
+      [new Date(NOW.getTime() + 1), second],
+    ] as const)
+      await withBusiness(t.db, business, (scope) =>
+        savePagePreviewEdit(scope, id, edit, expiresAt, partyActor(business.parties.owner), at),
+      );
+    const jobs = await t.admin<{ run_at: Date }>(
+      "select run_at from queue.jobs where business_id = $1 and type = 'growth.preview_clear' and payload->>'draftId' = $2 order by run_at",
+      [business.businessId, id],
+    );
+    expect(jobs.map((job) => job.run_at.getTime())).toEqual([first.getTime(), second.getTime()]);
+    const kept = () =>
+      withBusiness(t.db, business, async (scope) => {
+        const result = (await scope.tx.execute(
+          sql`select preview_edit is not null as kept from growth_drafts where id = ${id}`,
+        )) as unknown as { rows?: { kept: boolean }[] } & { kept: boolean }[];
+        return (result.rows ?? result)[0]!.kept;
+      });
+    // The older link's job runs after a newer link replaced it: the newer copy stays.
+    await withBusiness(t.db, business, (scope) => clearGrowthPreview(scope, id, first));
+    expect(await kept()).toBe(true);
+    await withBusiness(t.db, business, (scope) => clearGrowthPreview(scope, id, second));
+    expect(await kept()).toBe(false);
   });
 
   it('reads a waiting page draft of its own business and nothing else', async () => {

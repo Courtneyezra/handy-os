@@ -4,7 +4,7 @@
  * "Waiting for your yes" panel shows each draft with a preview, its reason with each number opening
  * its jobs, and Approve, Change (edit, then approve) and Reject with a reason.
  */
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -432,6 +432,31 @@ describe('previewing a page and taking a live page down', () => {
     await vi.waitFor(() => expect(previews()).toHaveLength(2));
     const last = previews()[1]!.body as { draft: { fields: { faq: { a: string }[] } } };
     expect(last.draft.fields.faq[1]!.a).toBe('First words. More words.');
+  });
+
+  it('shows no error for a preview request that failed after the founder cancelled it', async () => {
+    let failFirst!: () => void;
+    const slow = new Promise<{ url: string; expiresAt: string }>((_, reject) => {
+      failFirst = () => reject(new Error('the preview could not be made'));
+    });
+    const route = API_ROUTES.growthDraftPreview;
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        [`${route.method ?? 'GET'} ${route.path.replace(':id', DRAFT_ID)}`]: slow,
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Change' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview these words' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    await act(async () => {
+      failFirst();
+      await slow.catch(() => undefined);
+    });
+    expect(within(panel).queryByRole('alert')).toBeNull();
   });
 
   it('takes the preview link away when the editor is cancelled', async () => {
