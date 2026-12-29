@@ -2396,6 +2396,22 @@ describe('finished jobs under guarantee beside the open cases', () => {
     });
   });
 
+  it('reads a clarification answer that acknowledges and then denies the fault as no claim', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    expect(await routeOf("Yes, I understand. It hasn't leaked yet.", asked)).toMatchObject({
+      intent: 'post_job',
+    });
+  });
+
+  it('keeps a fault named in a could-relative clause of a claim request a possibility, not a report', async () => {
+    const text =
+      'Could you open a workmanship claim for the bath seal, which could start peeling if it ever gets wet?';
+    expect(await intentOf(text)).toBe('post_job');
+    expect(
+      await intentOf('Could you open a workmanship claim for the bath seal, which is already peeling?'),
+    ).toBe('complaint');
+  });
+
   it('keeps a claim for small leaks around the tap, if they ever appear, an ordinary question', async () => {
     expect(
       await intentOf(

@@ -9,9 +9,9 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { receiveMessage } from '@handy-os/comms';
+import { deliveryReported, receiveMessage, sendMessage } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { CLAIM_QUESTION, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -111,7 +111,13 @@ async function writesIn(body: string, at: Date) {
  * The desk's reply to her newest message: a sent turn, and on the case file the record that it
  * answers that message (`Turn.answers`), as the desk writes it.
  */
-async function deskReplies(body: string, at: Date, status: 'sent' | 'failed' = 'sent') {
+async function deskReplies(
+  body: string,
+  at: Date,
+  status: 'sent' | 'failed' = 'sent',
+  /** The turn it answers, where that is not her newest message. */
+  answering?: string,
+) {
   const [newest] = await t.admin<{ id: string }>(
     `select id from turns where business_id = $1 and conversation_id = $2 and direction = 'inbound' and occurred_at <= $3
      order by occurred_at desc, created_at desc limit 1`,
@@ -131,7 +137,7 @@ async function deskReplies(body: string, at: Date, status: 'sent' | 'failed' = '
       media: [],
       runId: null,
       approver: systemActor('desk'),
-      answers: [newest!.id],
+      answers: [answering ?? newest!.id],
     });
     await saveCaseFile(scope, held, { by: BY, now: at });
   });
@@ -173,22 +179,53 @@ async function handymanWrites(body: string, at: Date, status: 'sent' | 'failed' 
   return id;
 }
 
-/** What the job thread records when his send names the complaint it answers (`answersComplaint`). */
-async function linkedToComplaint(replyTurnId: string) {
+/**
+ * His reply to the complaint as the job thread sends it: the choice recorded before the send, then the gate's own
+ * send under that key. A failed one is what the provider reports after it went.
+ */
+async function handymanAnswers(body: string, at: Date, status: 'sent' | 'failed' = 'sent') {
+  // Free text goes only inside her 24 hours: she has just written.
+  await writesIn('Thanks', new Date(at.getTime() - 60_000));
+  const key = `contractor.message:${business.jobId}:${business.parties.contractor}:test:${randomUUID()}`;
+  const approver = partyActor(business.parties.contractor);
   await withBusiness(t.db, business, (scope) =>
     appendEvent(scope, {
-      type: 'turn.complaint_answered',
-      actor: partyActor(business.parties.contractor),
-      subjectId: business.inboundTurnId,
+      type: 'turn.complaint_answer_intended',
+      actor: approver,
+      subjectId: business.jobId,
       payload: {
         jobId: business.jobId,
         contractorPartyId: business.parties.contractor,
-        replyTurnId,
+        complaintTurnId: business.inboundTurnId,
       },
-      idempotencyKey: `test:aftercare:answered:${replyTurnId}`,
+      idempotencyKey: `turn.complaint_answer_intended:${key}`,
       jobId: business.jobId,
     }),
   );
+  const result = await sendMessage(
+    t.db,
+    business,
+    {
+      sender: 'contractor.message',
+      approver,
+      toPartyId: business.parties.customer,
+      jobId: business.jobId,
+      channel: 'whatsapp',
+      body,
+      idempotencyKey: key,
+    },
+    { providers, now: () => at },
+  );
+  if (result.outcome !== 'sent') throw new Error(`the reply did not go: ${JSON.stringify(result)}`);
+  if (status === 'failed') {
+    const wire = providers.messaging.sent.at(-1)!;
+    await deliveryReported(
+      t.db,
+      business,
+      { deliveryId: wire.id, status: 'failed', code: 131049 },
+      { providers, now: () => at },
+    );
+  }
 }
 
 async function outbound(body: string, approver: string, at: Date, status: 'sent' | 'failed' = 'sent') {
@@ -584,7 +621,7 @@ describe('a complaint passed to the handyman', () => {
 
   it('is left with the handyman once he has answered the customer', async () => {
     await complaintPassed();
-    await linkedToComplaint(await handymanWrites('I will pop back on Thursday', since(0.5)));
+    await handymanAnswers('I will pop back on Thursday', since(0.5));
     expect(await run(since(5))).toEqual(nothing);
     expect(await kinds()).toEqual(['held:complaint_with_handyman']);
   });
@@ -599,7 +636,7 @@ describe('a complaint passed to the handyman', () => {
 
   it('is not answered by a linked reply the gate failed to send', async () => {
     await complaintPassed();
-    await linkedToComplaint(await handymanWrites('I will pop back on Thursday', since(0.5), 'failed'));
+    await handymanAnswers('I will pop back on Thursday', since(0.5), 'failed');
     expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
   });
 
@@ -679,12 +716,7 @@ describe('a complaint passed to the handyman', () => {
     await outbound('Invoice attached', partyActor(business.parties.contractor), since(0.2));
     // His unlinked message alone leaves the clock running: the reminder goes at one hour.
     expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
-    const reply = await outbound(
-      'I will pop back on Thursday',
-      partyActor(business.parties.contractor),
-      since(1.5),
-    );
-    await linkedToComplaint(reply);
+    await handymanAnswers('I will pop back on Thursday', since(1.5));
     expect(await run(since(2.1))).toEqual(nothing);
     expect(await kinds()).toEqual(['held:complaint_with_handyman']);
   });
@@ -710,7 +742,7 @@ describe('a complaint passed to the handyman', () => {
 
     it('holds once the question went and she has not answered', async () => {
       await claimAsked(RAISED);
-      await deskReplies('Has it started leaking?', since(0.1));
+      await deskReplies(CLAIM_QUESTION, since(0.1));
       expect(await asked(since(1))).toBe(true);
     });
 
@@ -718,7 +750,13 @@ describe('a complaint passed to the handyman', () => {
       await claimAsked(RAISED);
       await deskReplies('Thanks, that is covered for twelve months.', since(0.1));
       expect(await asked(since(1))).toBe(false);
-      await deskReplies('Has it started leaking?', since(0.2));
+      // A question of the desk's own is not the one the route asked for.
+      await deskReplies('Would you like me to explain the cover?', since(0.12));
+      expect(await asked(since(1))).toBe(false);
+      // The question, but as the reply to another message of hers.
+      await deskReplies(CLAIM_QUESTION, since(0.14), 'sent', randomUUID());
+      expect(await asked(since(1))).toBe(false);
+      await deskReplies(CLAIM_QUESTION, since(0.2));
       expect(await asked(since(1))).toBe(true);
       await outbound('Your quote is attached', systemActor('desk'), since(0.3));
       expect(await asked(since(1))).toBe(false);
@@ -726,9 +764,9 @@ describe('a complaint passed to the handyman', () => {
 
     it('does not hold when the question never went, or after she answered, or after three days', async () => {
       await claimAsked(RAISED);
-      await deskReplies('Has it started leaking?', since(0.1), 'failed');
+      await deskReplies(CLAIM_QUESTION, since(0.1), 'failed');
       expect(await asked(since(1))).toBe(false);
-      await deskReplies('Has it started leaking?', since(0.2));
+      await deskReplies(CLAIM_QUESTION, since(0.2));
       expect(await asked(since(1))).toBe(true);
       // Three days on, the question has lapsed.
       expect(await asked(since(24 * 3 + 1))).toBe(false);

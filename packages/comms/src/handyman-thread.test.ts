@@ -25,6 +25,7 @@ import {
   HANDYMAN_MESSAGE_TEMPLATES,
   HANDYMAN_PHOTO_REQUEST,
   HANDYMAN_THREAD_BANNER,
+  complaintAnswered,
   readHandymanThread,
   sendHandymanMessage,
 } from './handyman-thread';
@@ -373,48 +374,99 @@ describe("the assigned handyman's message", () => {
     // failing a delivery here would leave a card on the shared file for later tests.
   });
 
-  it('links a delivered reply from the intent written before it went, when the link itself was not recorded', async () => {
-    const first = randomUUID();
-    const key = `test:${randomUUID()}`;
+  /** A canonical complaint handoff to this handyman, as the desk raises it for a burst's first message. */
+  async function raiseComplaint(): Promise<string> {
+    const turnId = randomUUID();
     await withBusiness(t.db, business(), async (scope) => {
       await appendEvent(scope, {
         type: 'turn.complaint_passed',
         actor: TEST,
-        subjectId: first,
+        subjectId: turnId,
         payload: { jobId: business().jobId, contractorPartyId: contractor() },
-        idempotencyKey: `test:thread:passed:${first}`,
+        idempotencyKey: `test:thread:passed:${turnId}`,
         jobId: business().jobId,
       });
       await raiseComplaintWithHandyman(scope, {
-        turnId: first,
+        turnId,
         conversationId: business().conversationId,
         jobId: business().jobId,
         by: TEST,
         at: openedAt,
       });
-      await appendEvent(scope, {
+    });
+    return turnId;
+  }
+  const keyOf = (key: string) => `contractor.message:${business().jobId}:${contractor()}:${key}`;
+  const intend = (key: string, complaintTurnId: string | null) =>
+    withBusiness(t.db, business(), (scope) =>
+      appendEvent(scope, {
         type: 'turn.complaint_answer_intended',
         actor: TEST,
-        subjectId: first,
-        payload: { jobId: business().jobId, contractorPartyId: contractor() },
-        idempotencyKey: `turn.complaint_answer_intended:contractor.message:${business().jobId}:${contractor()}:${key}`,
+        subjectId: business().jobId,
+        payload: { jobId: business().jobId, contractorPartyId: contractor(), complaintTurnId },
+        idempotencyKey: `turn.complaint_answer_intended:${keyOf(key)}`,
         jobId: business().jobId,
-      });
+      }),
+    );
+  const stands = (complaintTurnId: string) =>
+    withBusiness(t.db, business(), (scope) => complaintAnswered(scope, complaintTurnId, contractor()));
+
+  it('counts a reply that went and was never linked afterwards, from the choice recorded before it', async () => {
+    const complaint = await raiseComplaint();
+    const key = `test:${randomUUID()}`;
+    await intend(key, complaint);
+    // The worker stopped right after the gate sent it: no link was written, and no one submits again.
+    const gone = await sendMessage(
+      t.db,
+      business(),
+      {
+        sender: 'contractor.message',
+        approver: approver(),
+        toPartyId: business().parties.customer,
+        jobId: business().jobId,
+        channel: 'whatsapp',
+        body: 'Morning, the stopcock is behind the panel.',
+        idempotencyKey: keyOf(key),
+      },
+      { providers, now: () => openedAt },
+    );
+    expect(gone.outcome).toBe('sent');
+    expect(await stands(complaint)).toBe(true);
+    // The same request replayed sends nothing more and still answers it once.
+    const sentBefore = providers.messaging.sent.length;
+    await send({
+      jobId: business().jobId,
+      text: 'Morning, the stopcock is behind the panel.',
+      idempotencyKey: key,
     });
-    // The worker stopped after his intent was written; the request comes again with no link of its own.
+    expect(providers.messaging.sent.length).toBe(sentBefore);
+    expect(await stands(complaint)).toBe(true);
+  });
+
+  it('keeps the first request choice for a key, none included, whatever a same-key request carries', async () => {
+    const complaint = await raiseComplaint();
+    const key = `test:${randomUUID()}`;
+    await intend(key, null);
     const sentBefore = providers.messaging.sent.length;
     const reply = await send({
       jobId: business().jobId,
-      text: 'Morning, the isolator is under the sink.',
+      text: 'Evening, the meter is in the porch.',
       idempotencyKey: key,
+      answersComplaint: complaint,
     });
     expect(reply.outcome).toBe('sent');
     expect(providers.messaging.sent.length).toBe(sentBefore + 1);
-    const linked = await t.admin<{ n: number }>(
-      `select count(*)::int as n from events where type = 'turn.complaint_answered' and subject_id = $1`,
-      [first],
+    expect(await stands(complaint)).toBe(false);
+  });
+
+  it('records no link for an unlinked send, and a link to a complaint that is not his to answer', async () => {
+    const key = `test:${randomUUID()}`;
+    await send({ jobId: business().jobId, text: 'Noon, the gate code is 4321.', idempotencyKey: key });
+    const [row] = await t.admin<{ complaint: string | null }>(
+      `select payload->>'complaintTurnId' as complaint from events where type = 'turn.complaint_answer_intended' and idempotency_key = $1`,
+      [`turn.complaint_answer_intended:${keyOf(key)}`],
     );
-    expect(linked[0]!.n).toBe(1);
+    expect(row).toEqual({ complaint: null });
   });
 
   it('is not turned into an answer by replaying an unlinked message with a complaint named', async () => {
@@ -430,12 +482,14 @@ describe("the assigned handyman's message", () => {
         `select count(*)::int as n from events where type = 'turn.complaint_answered'`,
       )
     )[0]!.n;
+    const sentBefore = providers.messaging.sent.length;
     await send({
       jobId: business().jobId,
       text: 'Afternoon, the stopcock is behind the panel.',
       idempotencyKey: key,
       answersComplaint: business().inboundTurnId,
     });
+    expect(providers.messaging.sent.length).toBe(sentBefore);
     const after = (
       await t.admin<{ n: number }>(
         `select count(*)::int as n from events where type = 'turn.complaint_answered'`,
@@ -447,7 +501,7 @@ describe("the assigned handyman's message", () => {
       [replayTurn],
     );
     expect(linkedToOld[0]!.n).toBe(0);
-    expect(after - before).toBeLessThanOrEqual(1);
+    expect(after).toBe(before);
   });
 
   it('sends the same message once, and a blocked one never uses the key up', async () => {

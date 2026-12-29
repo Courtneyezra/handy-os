@@ -512,3 +512,10 @@ export function skillOfState(state: LeadState): SkillId {
   if (!skill) throw new Error(`the lead state ${state} belongs to no skill`);
   return skill;
 }
+
+/**
+ * The one question aftercare asks when a guarantee request does not say whether the fault has happened. The
+ * stage tells the desk to ask it in these words, and her next message is read as its answer only when the
+ * outbound reply that went to her carries them, so another question the desk happens to ask never stands for it.
+ */
+export const CLAIM_QUESTION = 'Has the fault already happened, and what do you see?';

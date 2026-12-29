@@ -237,11 +237,21 @@ const RE_CLAIM_CONFIRMED = /^(?:yes|yeah|yep|yup|unfortunately|sadly|it (?:has|d
 const RE_CLAIM_DENIED =
   /^(?:no\b|nope|not\b|nothing\b)|\b(?:(?:has|had|have|did|does|is|was)(?:n['’]t| not)|never|not yet|just (?:asking|wondering|checking)|only (?:asking|wondering|checking)|in case|if it (?:ever|does|happens|starts)|might|may)\b/i;
 
+/** A sentence that says a fault has not happened, wherever it stands in her answer. */
+const RE_FAULT_NOT_HAPPENED = /\b(?:(?:has|had|have|did|does|is|was)(?:n['’]t| not)|never|not yet)\b/i;
+
 /** Her answer's first sentence is what answers the question; a later sentence cannot undo it. */
 const answerOpening = (text: string): string => text.trim().split(/(?<=[.!?\n])\s+/)[0] ?? '';
 
 /** Whether her answer says it has not happened, or only asks about it. */
-const deniesClaim = (text: string): boolean => RE_CLAIM_DENIED.test(answerOpening(text));
+const deniesClaim = (text: string): boolean =>
+  RE_CLAIM_DENIED.test(answerOpening(text)) ||
+  // A later sentence can still say it has not happened ("Yes, I understand. It hasn't leaked yet.").
+  text
+    .trim()
+    .split(/(?<=[.!?\n])\s+/)
+    .slice(1)
+    .some((sentence) => RE_FAULT_NOT_HAPPENED.test(sentence) && RE_FINISHED_WORK_FAULT.test(sentence));
 
 /**
  * Whether her answer to the one question says the fault has happened: a yes, or a report of it in a
@@ -356,10 +366,12 @@ function isClaimOnFinishedWork(text: string): boolean {
       // sits only inside a condition ("if the seal ever starts peeling") is not a report.
       const conditionAt = after.search(/\b(?:if|in case|should|unless|whenever)\b/i);
       // The thing the claim is for ("a claim for small leaks around the tap"), up to a clause that reports on it, is what is asked about.
-      const reported = (conditionAt < 0 ? after : after.slice(0, conditionAt)).replace(
-        /^\s*(?:for|about|over|on)\s+.*?(?=,|\b(?:which|that|where|when)\b|$)/i,
-        '',
-      );
+      const reported = (conditionAt < 0 ? after : after.slice(0, conditionAt))
+        .replace(/^\s*(?:for|about|over|on)\s+.*?(?=,|\b(?:which|that|where|when)\b|$)/i, '')
+        .replace(
+          /,?\s*\b(?:which|that|where|when)\s+(?:\w+\s+)?(?:could|might|may|would|can|should|will)\b.*$/i,
+          '',
+        );
       if (RE_FINISHED_WORK_FAULT.test(reported) || !isHypotheticalFault(after)) return true;
     }
     // Where the sentence turns to asking, everything from there on is the question, lists and all

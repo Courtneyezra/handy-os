@@ -28,6 +28,7 @@ import {
 } from '@handy-os/comms';
 import {
   AFTERCARE_TIMING,
+  CLAIM_QUESTION,
   COMPLAINT_HANDYMAN_SILENT_REASON,
   HANDYMAN_FIRST_MINUTES,
   agentActor,
@@ -418,6 +419,9 @@ export async function awaitingCheckAnswer(
   return !since;
 }
 
+const squash = (text: string) => text.replace(/[\s’‘]+/g, ' ').toLowerCase();
+const carriesClaimQuestion = (body: string) => squash(body).includes(squash(CLAIM_QUESTION));
+
 /**
  * Whether we asked her on this finished job whether the fault has happened (`turn.claim_asked`), a reply of
  * ours went out after it and she has written nothing since, so her message arriving at `before` is the answer.
@@ -453,10 +457,10 @@ export async function awaitingClaimAnswer(
     (turn) =>
       turn.direction === 'outbound' &&
       !turn.sentAs &&
-      // The reply to the very message the route found unclear, and one that asks something.
+      // The reply to the very message the route found unclear, and one that carries the clarification itself.
       !!asked.askedTurnId &&
       !!turn.answers?.includes(asked.askedTurnId) &&
-      turn.body.includes('?') &&
+      carriesClaimQuestion(turn.body) &&
       new Date(turn.at).getTime() > asked.at.getTime() &&
       new Date(turn.at).getTime() < before.getTime(),
   );
