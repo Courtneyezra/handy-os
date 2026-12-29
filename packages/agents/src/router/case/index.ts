@@ -258,12 +258,15 @@ const RE_FAULT_MAY_START = /\b(?:ever|starts?|begins?|will|might|may|going to|we
 // An "and" that opens a clause of its own, sharing or naming its own subject: "and it …", "and the tap leaks",
 // "and the seal is peeling". "and the occasional leak" and "and any peeling" are still items of a list.
 const AND_OPENS_CLAUSE = String.raw`\band\s+(?:(?:it|they|there)\b|(?:the|a|an|my|our|this|that|these|those)\s+(?:\w+\s+){1,3}?(?:(?:is|are|was|were|has|have|had|\w+n['’]t|ever|starts?|begins?|keeps?|will|may|might|also|still|then)\s|(?=[a-z]+(?:s|ed|ing)\b)${RE_FINISHED_WORK_FAULT.source}))`;
+// "for" names covered items ("for leaks and drips"), but "for another year" says how long cover lasts and
+// takes no list.
+const FOR_COVERED_ITEMS = String.raw`(?:for(?!\s+(?:another|an?|one|two|three|four|five|\d+)\s+(?:\w+\s+)?(?:years?|months?|weeks?|days?)\b)|against)`;
 const COVERED_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE})[^,;.?])*`;
 
 const RE_TALK_OF_COVER = new RegExp(
   String.raw`(?:\b(?:warranty|guarantee[ds]?)\s+(?:(?:will|may|might|would|should|can|could)\s+)?)?\bcover(?:s|age)?\b${COVERED_TAIL}` +
-    String.raw`|\bcovered\b(?:\s+by\s+(?:the\s+)?(?:\w+\s+)?(?:warranty|guarantee[ds]?))?(?:\s+(?:for|against)\b${COVERED_TAIL})?` +
-    String.raw`|\b(?:warranty|guarantee[ds]?)\s+(?:for|against)\b${COVERED_TAIL}` +
+    String.raw`|\bcovered\b(?:\s+by\s+(?:the\s+)?(?:\w+\s+)?(?:warranty|guarantee[ds]?))?(?:\s+${FOR_COVERED_ITEMS}\b${COVERED_TAIL})?` +
+    String.raw`|\b(?:warranty|guarantee[ds]?)\s+${FOR_COVERED_ITEMS}\b${COVERED_TAIL}` +
     String.raw`|\b(?:warranty|guarantee[ds]?)\b.*?(?=\band\b|[,;.?]|$)` +
     String.raw`|\b(?:that|this|those|these|the same|such)\s+(?:\w+\s+)?${RE_FINISHED_WORK_FAULT.source}\s+(?:is|are|would be|will be)\s+(?:covered|under\s+(?:the\s+)?(?:warranty|guarantee))\b`,
   'gi',
