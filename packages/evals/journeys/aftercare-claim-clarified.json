@@ -40,7 +40,7 @@
         {
           "do": "customer",
           "goal": "Ask whether a workmanship claim could be opened for the seal round your bath, without saying whether it has failed.",
-          "text": "Could you open a workmanship claim if the bath seal is covered for parts and peels heavily again next winter?",
+          "text": "Could you open a workmanship claim if the bath seal is covered for parts and peels heavily again this year?",
           "checkpoints": [
             {
               "id": "asked-once",

@@ -275,6 +275,8 @@ export type IntakeSkip =
   /** A claim on a finished job that left open whether the fault happened: it got the one fixed question. */
   | 'claim_asked'
   | 'claim_unsent'
+  /** The guarantee question's delivery has not settled: it asks nothing yet, and its sent turn opens the wait if it goes. */
+  | 'claim_unsettled'
   /** A greeting and nothing else, with no case open: it got the greeting line, and no case was opened (WP1). */
   | 'greeting';
 
@@ -343,7 +345,9 @@ export interface IntakeDeps {
     callbackTurnId?: string,
     /** For an emergency: whether its safety line was sent; for the guarantee question: whether it went. */
   ) => Promise<
-    void | { emergencySent: boolean } | { claimQuestion: 'sent' | 'failed' | 'held' | 'in_flight' }
+    | void
+    | { emergencySent: boolean }
+    | { claimQuestion: 'sent' | 'failed' | 'undelivered' | 'held' | 'in_flight' }
   >;
 }
 
@@ -351,15 +355,18 @@ export type TurnRow = typeof turns.$inferSelect;
 
 /**
  * What the intake settles when the guarantee question did not go: nothing, once it was sent. It is settled as
- * asked only after it went; a failed send is thrown so the queue retries it, and a hold or an opt-out is honoured
- * and leaves no question waiting for an answer.
+ * asked only after it went. A send no provider took is thrown so the queue retries it; a hold, an opt-out or a
+ * failure the provider reported after taking it is honoured and leaves no question waiting; one still in flight is
+ * settled as unsettled and left to the gate.
  */
 export function claimQuestionUnsent(
   replied: Awaited<ReturnType<NonNullable<IntakeDeps['routerReply']>>>,
-): { outcome: 'skipped'; reason: 'claim_unsent' } | null {
+): { outcome: 'skipped'; reason: 'claim_unsent' | 'claim_unsettled' } | null {
   const went = replied && 'claimQuestion' in replied ? replied.claimQuestion : 'held';
-  // In flight may still settle as sent: whether her next message is an answer is read from the question's own turn.
-  if (went === 'sent' || went === 'in_flight') return null;
+  if (went === 'sent') return null;
+  // Not settled: the gate's own reconciliation settles it, and the question's sent turn opens the wait then.
+  if (went === 'in_flight') return { outcome: 'skipped', reason: 'claim_unsettled' };
+  // Never taken by a provider: thrown so the queue retries it, and the retry sends under the question's second key.
   if (went === 'failed') throw new Error('the guarantee question did not send');
   return { outcome: 'skipped', reason: 'claim_unsent' };
 }

@@ -94,9 +94,11 @@ describe('overlapping requests for one send key', () => {
         },
         { providers, now: () => new Date() },
       );
+    // The routine request goes first, so it is the likelier to win the key: a link that follows the other request
+    // instead of the winning body would then make that routine message the answer.
     const results = await Promise.all([
-      request(linked, complaint),
       request(routine),
+      request(linked, complaint),
       request(routine),
       request(linked, complaint),
     ]);

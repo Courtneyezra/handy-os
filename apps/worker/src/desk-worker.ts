@@ -58,10 +58,11 @@ import {
   whichJobLine,
   emergencyDelivery,
   stopcockSentenceFor,
+  resolveException,
   type EnquiryLocation,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
-import { CLAIM_QUESTION, systemActor } from '@handy-os/contracts';
+import { CLAIM_QUESTION, exceptionKey, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
@@ -780,15 +781,17 @@ const answerChannel = (channel: string | undefined): 'whatsapp' | 'sms' | 'email
 /**
  * The one fixed guarantee question, sent on its own through the gate. Its gate record carries the finished job and
  * the message it answers, so the sent turn is itself the proof it went and the wait for her answer needs no second
- * write. A failed send is final for its key and never reached her, so it gets one more attempt under its own key;
- * one still in flight is left alone, as it may yet settle as sent.
+ * write. A failure no provider took (no delivery id on the turn) is final for its key and never reached her, so it
+ * gets one more attempt under its own key, and the message-unsent card of the first is closed once the second goes.
+ * A failure the provider reported after taking the message stays with the gate's recovery card and is never sent
+ * again, and one still in flight is left to settle as sent or failed.
  */
 export async function sendClaimQuestion(
   db: Database,
   context: BusinessContext,
   input: { partyId: string; turnId: string; jobId: string; channel: 'whatsapp' | 'sms' | 'email' },
   deps: Parameters<typeof sendMessage>[3],
-): Promise<'sent' | 'failed' | 'held' | 'in_flight'> {
+): Promise<'sent' | 'failed' | 'undelivered' | 'held' | 'in_flight'> {
   const send = (keySuffix: string) =>
     sendMessage(
       db,
@@ -806,10 +809,32 @@ export async function sendClaimQuestion(
       },
       deps,
     );
+  const providerTook = (turnId: string) =>
+    withBusiness(db, context, async (scope) => {
+      const [row] = await scope.tx
+        .select({ deliveryId: schema.turns.deliveryId })
+        .from(schema.turns)
+        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
+      return !!row?.deliveryId;
+    });
   let result = await send('');
-  if (result.outcome === 'failed' && result.duplicate) result = await send(':again');
+  if (result.outcome === 'failed') {
+    if (await providerTook(result.turnId)) return 'undelivered';
+    if (result.duplicate) {
+      const first = result.turnId;
+      result = await send(':again');
+      if (result.outcome === 'sent')
+        await withBusiness(db, context, (scope) =>
+          resolveException(scope, {
+            key: exceptionKey.messageUnsent(first),
+            resolution: 'cleared',
+            by: systemActor('case_router'),
+          }),
+        );
+    }
+  }
   if (result.outcome === 'sent') return 'sent';
-  if (result.outcome === 'failed') return 'failed';
+  if (result.outcome === 'failed') return (await providerTook(result.turnId)) ? 'undelivered' : 'failed';
   return result.outcome === 'pending' || result.outcome === 'unknown' ? 'in_flight' : 'held';
 }
 

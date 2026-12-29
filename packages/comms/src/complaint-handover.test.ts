@@ -177,6 +177,55 @@ describe('a complaint about work done goes to the handyman who did the job', () 
     expect(cards.filter((card) => card.jobId === jobId)).toHaveLength(1);
   });
 
+  it('anchors every message of a complaint burst on the first one she sent, and offers the whole burst to him', async () => {
+    const phone = `+447700900${serial++}`;
+    const wrote = async (body: string, offset: number) => {
+      const arrived = await receiveMessage(
+        t.db,
+        business(),
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${phone}`,
+          to: `whatsapp:${business().businessPhone}`,
+          body,
+          providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+        },
+        { now: () => new Date(at.getTime() + offset) },
+      );
+      if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+      return arrived;
+    };
+    const hi = await wrote('Hi', 0);
+    const peeling = await wrote('The sealant you did round my bath is already peeling', 1000);
+    const jobId = await jobOf(hi.partyId, 'done', true);
+    await withBusiness(t.db, business(), (scope) =>
+      passComplaintToHandyman(scope, {
+        customerPartyId: hi.partyId,
+        turnIds: [hi.turnId, peeling.turnId],
+        conversationId: hi.conversationId,
+        jobId,
+        by: BY,
+        now: at,
+      }),
+    );
+    const anchors = await t.admin<{ subject_id: string; anchor: string | null }>(
+      `select subject_id, payload->>'burstFirstTurnId' as anchor from events
+        where business_id = $1 and type = 'turn.complaint_passed' and subject_id = any($2)`,
+      [business().businessId, [hi.turnId, peeling.turnId]],
+    );
+    expect(anchors.map((a) => [a.subject_id, a.anchor]).sort()).toEqual(
+      [
+        [hi.turnId, hi.turnId],
+        [peeling.turnId, hi.turnId],
+      ].sort(),
+    );
+    const thread = await withBusiness(t.db, business(), (scope) =>
+      readHandymanThread(scope, { jobId, partyId: business().parties.contractor, desk: false, now: at }),
+    );
+    expect(thread?.openComplaintTurnId).toBe(hi.turnId);
+    expect([...(thread?.openComplaintTurnIds ?? [])].sort()).toEqual([hi.turnId, peeling.turnId].sort());
+  });
+
   it('passes nothing when no handyman did a job of hers, so the complaint stays Ben’s', async () => {
     for (const [stage, held] of [
       [null, false],

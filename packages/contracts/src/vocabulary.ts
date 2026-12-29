@@ -462,6 +462,8 @@ export const INTAKE_REASONS = [
   'claim_asked',
   /** The guarantee question was held or refused by the gate, so no answer is waited for. */
   'claim_unsent',
+  /** The guarantee question's delivery had not settled when intake finished. */
+  'claim_unsettled',
   'acknowledgement',
   'greeting',
   'send',

@@ -432,7 +432,11 @@ export async function awaitingClaimAnswer(
   except: string[] = [],
 ): Promise<boolean> {
   const [asked] = await scope.tx
-    .select({ turnId: events.subjectId, at: turns.occurredAt })
+    .select({
+      turnId: events.subjectId,
+      at: turns.occurredAt,
+      source: sql<string>`${events.payload}->>'claimQuestionFor'`,
+    })
     .from(events)
     .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
     .where(
@@ -451,6 +455,35 @@ export async function awaitingClaimAnswer(
     .orderBy(desc(turns.occurredAt))
     .limit(1);
   if (!asked) return false;
+  // The marker only counts when it names the message the question answers: an inbound turn of this
+  // conversation that was the newest of hers when the question went. A marker naming anything else is no wait.
+  const [source] = await scope.tx
+    .select({ at: turns.occurredAt })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.id, asked.source),
+        eq(turns.conversationId, conversationId),
+        eq(turns.direction, 'inbound'),
+        lt(turns.occurredAt, asked.at),
+      ),
+    );
+  if (!source) return false;
+  const [newerInbound] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, conversationId),
+        eq(turns.direction, 'inbound'),
+        gt(turns.occurredAt, source.at),
+        lt(turns.occurredAt, asked.at),
+      ),
+    )
+    .limit(1);
+  if (newerInbound) return false;
   const [since] = await scope.tx
     .select({ id: turns.id })
     .from(turns)

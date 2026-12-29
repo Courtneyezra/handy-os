@@ -2355,7 +2355,7 @@ describe('finished jobs under guarantee beside the open cases', () => {
       new FakeModelClient({ router: () => reading({ intent: 'post_job', case_id: 'case:finished' }) }),
     );
   const UNCLEAR =
-    'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again next winter?';
+    'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?';
 
   it('asks once on the finished job when the wording does not say the fault has happened, handing nothing off', async () => {
     const route = await routeOf(UNCLEAR);
@@ -2367,6 +2367,24 @@ describe('finished jobs under guarantee beside the open cases', () => {
     expect(await routeOf(UNCLEAR, asked)).not.toHaveProperty('claimClarify');
     const yes = await routeOf('Yes, it has started leaking', asked);
     expect(yes).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+  });
+
+  it('reads a denial that names the fault only to ask about it as no claim, so nothing goes to the handyman', async () => {
+    const no = await routeOf('No, I was just asking about leaks', { awaitsClaimAnswer: true });
+    expect(no).toMatchObject({ intent: 'post_job', caseId: 'case:finished' });
+    expect(no).not.toHaveProperty('claimClarify');
+  });
+
+  it('hands a plain report that the extractor is not working to the handyman, with or without a waiting question', async () => {
+    expect(await routeOf("The extractor isn't working")).toMatchObject({ intent: 'complaint' });
+    expect(await routeOf("Yes, the extractor isn't working", { awaitsClaimAnswer: true })).toMatchObject({
+      intent: 'complaint',
+    });
+  });
+
+  it('still reads "it hasn\'t leaked yet" as no fault, beside the extractor that is not working', async () => {
+    const no = await routeOf("It hasn't leaked yet", { awaitsClaimAnswer: true });
+    expect(no).toMatchObject({ intent: 'post_job' });
   });
 
   it('answers a no as an ordinary question and hands nothing on', async () => {
@@ -2770,15 +2788,20 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toBe('post_job');
   });
 
-  it('asks once, on the finished job, when a request to open a claim joins cover to a fault no closed adverb marks ("leaks heavily")', async () => {
+  it('starts neither a question nor a handoff when the request puts the fault in the future ("leaks heavily again next winter")', async () => {
+    const route = await routeOf(
+      'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again next winter?',
+    );
+    expect(route).toMatchObject({ intent: 'post_job', caseId: 'case:finished' });
+    expect(route).not.toHaveProperty('claimClarify');
+  });
+
+  it('asks once, on the finished job, when the fault word has no wording that dates it ("leaks heavily again")', async () => {
     expect(
       await routeOf(
-        'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again next winter?',
+        'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again?',
       ),
-    ).toMatchObject({
-      intent: 'post_job',
-      claimClarify: true,
-    });
+    ).toMatchObject({ intent: 'post_job', claimClarify: true });
   });
 
   it('asks once, on the finished job, when a request to open a claim joins cover to another fault wording ("leaks heavily again this year")', async () => {

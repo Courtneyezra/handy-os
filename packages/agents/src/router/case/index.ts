@@ -261,27 +261,39 @@ interface FaultReading {
   reported: boolean;
   /** A fault said only to be possible ("it may leak tomorrow", "if it ever peels"). */
   possible: boolean;
-  /** A fault or its happening said not to have happened ("it hasn't leaked yet"). */
+  /** The fault or its happening said not to have happened ("it hasn't leaked yet"). */
   negated: boolean;
+  /** A fault named only to ask about it ("I was just asking about leaks"): it is reported by nobody. */
+  asked: boolean;
 }
 
 const CLAUSE_SPLIT = /[,;]|\b(?:and|but|so|though|although|while|because)\b/i;
 const CONDITION = /\b(?:if|in case|should|unless|whenever)\b[^,;.?]*/gi;
+const FAULT_PHRASES = new RegExp(RE_FINISHED_WORK_FAULT.source, 'gi');
+
+/** A clause that names a fault to ask about it: its words say what she wants to know, not what happened. */
+const RE_ASKS_ABOUT =
+  /\b(?:(?:just |only )?(?:asking|wondering|checking|curious|enquiring|inquiring)|i(?:['’]d| would) like to know|i want to know)\b/i;
 
 /**
- * The one reading of whether a fault happened, for her answers and for a request to open a claim alike. Each
- * clause is judged alone, so one clause's uncertainty ("and may need a new washer") never qualifies another's
- * report, and a fault named only inside a condition on it happening is possible, not reported.
+ * The one reading of whether a fault happened, for the named report, the enquiry and her answer to the one
+ * question alike. Each clause is judged alone, so one clause's uncertainty ("and may need a new washer") never
+ * qualifies another's report. A fault named inside a condition on it happening is possible, not reported; a fault
+ * named to ask about it is asked, not reported; and a negation counts only when it sits outside the fault's own
+ * words, so "isn't working" is the fault, while "hasn't leaked yet" says it did not happen.
  */
 function faultReadingOf(text: string): FaultReading {
-  const reading: FaultReading = { reported: false, possible: false, negated: false };
+  const reading: FaultReading = { reported: false, possible: false, negated: false, asked: false };
   for (const sentence of sentencesOf(text)) {
     if (isHypotheticalFault(sentence)) reading.possible = true;
     for (const clause of sentence.replace(CONDITION, ' ').split(CLAUSE_SPLIT)) {
-      const notHappened = RE_FAULT_NOT_HAPPENED.test(clause) && !RE_RECURRENCE_ENDED.test(clause);
-      if (!RE_FINISHED_WORK_FAULT.test(clause)) {
+      const naming = RE_FINISHED_WORK_FAULT.test(clause);
+      const notHappened =
+        RE_FAULT_NOT_HAPPENED.test(clause.replace(FAULT_PHRASES, ' ')) && !RE_RECURRENCE_ENDED.test(clause);
+      if (!naming) {
         if (notHappened && RE_HAPPENED.test(clause)) reading.negated = true;
-      } else if (RE_FAULT_POSSIBLE.test(clause)) reading.possible = true;
+      } else if (RE_ASKS_ABOUT.test(clause)) reading.asked = true;
+      else if (RE_FAULT_POSSIBLE.test(clause)) reading.possible = true;
       else if (notHappened) reading.negated = true;
       else reading.reported = true;
     }
@@ -305,7 +317,8 @@ function answerOccurrence(text: string): 'happened' | 'not_happened' | 'unknown'
   const reading = faultReadingOf(statements);
   if (reading.reported) return 'happened';
   const [first = ''] = sentencesOf(statements);
-  if (reading.possible || reading.negated || RE_CLAIM_DENIED.test(first)) return 'not_happened';
+  if (reading.possible || reading.negated || reading.asked || RE_CLAIM_DENIED.test(first))
+    return 'not_happened';
   return 'unknown';
 }
 
@@ -409,6 +422,8 @@ function requestOnlyPossible(after: string): boolean {
   const reading = faultReadingOf(
     after.replace(/^\s*(?:for|about|over|on)\s+.*?(?=,|\b(?:which|that|where|when)\b|\bif\b|$)/i, ''),
   );
+  const joined = joinedFault(after);
+  if (joined && faultReadingOf(joined.tail).possible) return true;
   return !reading.reported && (reading.possible || isHypotheticalFault(after));
 }
 
@@ -456,8 +471,23 @@ function isClaimOnFinishedWork(text: string): boolean {
 }
 
 /**
+ * What follows a condition that joins cover to a fault word ("covered for parts and leaks heavily again next
+ * winter"): the fault wording after the "and", its words beside "again" and where it starts. Null where the
+ * request has no such joined fault or reports the fault before the condition.
+ */
+function joinedFault(after: string): { at: number; between: string; tail: string } | null {
+  const joined = new RegExp(
+    String.raw`\b(?:covered|under\s+(?:the\s+)?(?:warranty|guarantee))\b[^,;.?]*?\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}((?:\s+\w+){1,3})\s+again\b`,
+    'i',
+  ).exec(after);
+  // A fault already reported before the condition makes it a claim whatever the cover list says.
+  if (!joined || RE_FINISHED_WORK_FAULT.test(after.slice(0, joined.index))) return null;
+  return { at: joined.index, between: joined[1]!.trim(), tail: after.slice(joined.index) };
+}
+
+/**
  * A request to open a claim under a condition that joins cover to a fault word ("could you open a claim if the
- * tap is covered for parts and leaks heavily again next winter?"): wording cannot say whether the fault has
+ * tap is covered for parts and leaks heavily again?"): wording cannot say whether the fault has
  * happened or is only imagined, so the customer is asked once instead of the request being handed to the handyman
  * or answered as a cover question. A clear claim never reaches here.
  */
@@ -468,16 +498,14 @@ function isUnclearClaimOnFinishedWork(text: string): boolean {
     const request = opening >= 0 ? RE_ASKS_US_TO_CLAIM.exec(whole.slice(opening)) : null;
     if (!request) return false;
     const after = whole.slice(opening + request[0].length);
+    const joined = joinedFault(after);
+    if (!joined) return false;
+    // Wording that puts the fault in the future ("again next winter") already says it has not happened: clear, no question.
+    if (faultReadingOf(joined.tail).possible) return false;
     // Only where the closed adverbs leave a fault word after "and" undecided: wording of the customer's own
-    // stands between it and "again" ("and leaks heavily again next winter"). A fault word with only
-    // listed adverbs beside it is the job's own verb, and with none a covered noun or a future fault: both clear.
-    const joined = new RegExp(
-      String.raw`\b(?:covered|under\s+(?:the\s+)?(?:warranty|guarantee))\b[^,;.?]*?\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}((?:\s+\w+){1,3})\s+again\b`,
-      'i',
-    ).exec(after);
-    // A fault already reported before the condition makes it a claim whatever the cover list says.
-    if (!joined || RE_FINISHED_WORK_FAULT.test(after.slice(0, joined.index))) return false;
-    return !new RegExp(String.raw`^(?:(?:${JOB_ADVERBS})\s*)+$`, 'i').test(joined[1]!.trim());
+    // stands between it and "again" ("and leaks heavily again"). A fault word with only listed adverbs beside
+    // it is the job's own verb, and with none a covered noun or a future fault: both clear.
+    return !new RegExp(String.raw`^(?:(?:${JOB_ADVERBS})\s*)+$`, 'i').test(joined.between);
   });
 }
 

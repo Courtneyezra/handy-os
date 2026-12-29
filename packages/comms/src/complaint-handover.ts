@@ -127,7 +127,8 @@ export async function passComplaintToHandyman(
         )
     ).map((row) => row.subjectId),
   );
-  const first = inbound[0]!.id;
+  // The burst's first message is the first she sent, as the caller listed them, not the first row the database returns.
+  const first = turnIds.find((id) => inbound.some((row) => row.id === id))!;
   for (const row of inbound) {
     if (already.has(row.id)) continue;
     if (row.jobId !== did.jobId) {
