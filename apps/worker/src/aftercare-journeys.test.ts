@@ -1,7 +1,8 @@
 /**
- * The aftercare skill's five signed journeys, played from the files under packages/evals/journeys as
+ * The aftercare skill's seven signed journeys, played from the files under packages/evals/journeys as
  * written: the check a day after a job (rule B10), the review ask and a referral (B11), and a complaint
- * chased with the handyman and then handed to the seat (B12). The models are scripted, so this proves
+ * chased with the handyman and then handed to the seat or stopped by his answer (B12), and a guarantee
+ * request asked once before it is handed on (B14). The models are scripted, so this proves
  * what the skill and the desk's gates do with the signed words, not what a live model writes.
  *
  * Intent: HAO-1113's aftercare piece: a signed journey for each thing the skill does with no person.
@@ -18,6 +19,8 @@ const aftercare = [
   'aftercare-complaint-chased',
   'aftercare-failed-completion',
   'aftercare-guarantee-claim',
+  'aftercare-complaint-answered',
+  'aftercare-claim-clarified',
 ].map((id) => journeys.find((journey) => journey.id === id)!);
 
 describe('the aftercare skill’s signed journeys', () => {
@@ -28,6 +31,8 @@ describe('the aftercare skill’s signed journeys', () => {
       ['B10', 'B11'],
       ['B12', 'H2'],
       ['B13'],
+      ['B14', 'H2'],
+      ['B12', 'H2'],
       ['B14', 'H2'],
     ]);
   });

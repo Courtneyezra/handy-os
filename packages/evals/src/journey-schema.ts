@@ -385,7 +385,11 @@ export type Beat =
   /** Ben decides a quote the handyman could not approve himself. */
   | (BeatBase & { do: 'ben_decide'; decision: 'approve' | 'decline' })
   /** The assigned handyman writes to the customer, through the business number. */
-  | (BeatBase & { do: 'handyman_message'; text: string })
+  /**
+   * The handyman's own message to the customer from the job thread. `answers: 'complaint'` sends it as the answer to the
+   * complaint passed to him; `fails` has the provider report it failed after it went.
+   */
+  | (BeatBase & { do: 'handyman_message'; text: string; answers?: 'complaint'; fails?: true })
   /** A step of a visit. The door does not play one until a journey can book. */
   | (BeatBase & { do: 'handyman_progress'; step: ProgressStep })
   /** The handyman rings the customer through the business number. */
@@ -1116,6 +1120,10 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: ben_decide decision must be approve or decline`);
       if (b.do === 'handyman_message' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: handyman_message needs text`);
+      if (b.do === 'handyman_message' && b.answers !== undefined && b.answers !== 'complaint')
+        problems.push(`${bat}: handyman_message answers can only be complaint`);
+      if (b.do === 'handyman_message' && b.fails !== undefined && b.fails !== true)
+        problems.push(`${bat}: handyman_message fails can only be true`);
       if (b.do === 'masked_text' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: masked_text needs text`);
       if ((b.do === 'masked_text' || b.do === 'masked_call') && !MASKED_SIDES.includes(b.from))

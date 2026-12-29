@@ -28,7 +28,6 @@ import {
 } from '@handy-os/comms';
 import {
   AFTERCARE_TIMING,
-  CLAIM_QUESTION,
   COMPLAINT_HANDYMAN_SILENT_REASON,
   HANDYMAN_FIRST_MINUTES,
   agentActor,
@@ -55,7 +54,7 @@ import {
 import { addWorkingMinutes, CONTACT_HOURS } from '@handy-os/scheduling';
 import { StaleDeskInputError } from './desk-currentness';
 import { readReviewUrl } from '@handy-os/orchestration';
-import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 
 const { caseFiles, events, exceptions, jobCompletions, jobs, landlords, parties, turns } = schema;
 
@@ -419,13 +418,10 @@ export async function awaitingCheckAnswer(
   return !since;
 }
 
-const squash = (text: string) => text.replace(/[\s’‘]+/g, ' ').toLowerCase();
-const carriesClaimQuestion = (body: string) => squash(body).includes(squash(CLAIM_QUESTION));
-
 /**
- * Whether we asked her on this finished job whether the fault has happened (`turn.claim_asked`), a reply of
- * ours went out after it and she has written nothing since, so her message arriving at `before` is the answer.
- * Asked once: an answer that does not confirm the fault leaves the question closed.
+ * Whether we asked her on this finished job whether the fault has happened: the question is on the record as a
+ * sent turn (`turn.claim_asked`), no message of hers and no other sent reply of ours came after it, so her message
+ * arriving at `before` is the answer. Asked once: an answer that does not confirm the fault closes the question.
  */
 export async function awaitingClaimAnswer(
   scope: BusinessScope,
@@ -436,37 +432,26 @@ export async function awaitingClaimAnswer(
   except: string[] = [],
 ): Promise<boolean> {
   const [asked] = await scope.tx
-    .select({ at: events.occurredAt, askedTurnId: events.subjectId })
+    .select({ turnId: events.subjectId, at: turns.occurredAt })
     .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
     .where(
       and(
         eq(events.businessId, scope.businessId),
         eq(events.type, 'turn.claim_asked'),
         eq(events.jobId, jobId),
-        lt(events.occurredAt, before),
-        gt(events.occurredAt, new Date(before.getTime() - CLAIM_QUESTION_LAPSES_AFTER_DAYS * DAY_MS)),
+        eq(turns.conversationId, conversationId),
+        eq(turns.direction, 'outbound'),
+        inArray(turns.status, ['sent', 'delivered']),
+        lt(turns.occurredAt, before),
+        gt(turns.occurredAt, new Date(before.getTime() - CLAIM_QUESTION_LAPSES_AFTER_DAYS * DAY_MS)),
       ),
     )
-    .orderBy(desc(events.occurredAt))
+    .orderBy(desc(turns.occurredAt))
     .limit(1);
   if (!asked) return false;
-  // The question is the desk's reply on this finished job's own file to the message asked about, and it must
-  // have gone: another job's talk, a notice or a reply that failed never stands for it.
-  const file = await caseFileOfJob(scope, jobId);
-  const replied = (file?.file.turns ?? []).filter(
-    (turn) =>
-      turn.direction === 'outbound' &&
-      !turn.sentAs &&
-      // The reply to the very message the route found unclear, and one that carries the clarification itself.
-      !!asked.askedTurnId &&
-      !!turn.answers?.includes(asked.askedTurnId) &&
-      carriesClaimQuestion(turn.body) &&
-      new Date(turn.at).getTime() > asked.at.getTime() &&
-      new Date(turn.at).getTime() < before.getTime(),
-  );
-  if (!replied.length) return false;
-  const after = await scope.tx
-    .select({ id: turns.id, direction: turns.direction })
+  const [since] = await scope.tx
+    .select({ id: turns.id })
     .from(turns)
     .where(
       and(
@@ -474,19 +459,13 @@ export async function awaitingClaimAnswer(
         eq(turns.conversationId, conversationId),
         gt(turns.occurredAt, asked.at),
         lt(turns.occurredAt, before),
+        ne(turns.id, asked.turnId),
         ...(except.length ? [notInArray(turns.id, except)] : []),
         or(eq(turns.direction, 'inbound'), inArray(turns.status, ['sent', 'delivered'])),
       ),
     )
-    .orderBy(asc(turns.occurredAt), asc(turns.createdAt));
-  // Nothing of ours went after the question that could have changed what her next words answer.
-  const sentAfter = after.filter((turn) => turn.direction === 'outbound');
-  const lastSent = sentAfter.at(-1);
-  return (
-    !!lastSent &&
-    replied.some((turn) => turn.id === lastSent.id) &&
-    !after.some((turn) => turn.direction === 'inbound')
-  );
+    .limit(1);
+  return !since;
 }
 
 /** Whether a newer check of the skill's went to this customer for another job, or she has opened work since. */

@@ -47,6 +47,7 @@ import {
   receiveMessage,
   conversationOf,
   ensureConversation,
+  deliveryReported,
   sendHandymanMessage,
   sendMessage,
   setMaskedNumber,
@@ -311,7 +312,9 @@ const scriptCaseReading = (text: string, user: string) => {
     };
   if (
     finished &&
-    /everything is fine, thanks|finished the bath yesterday|neighbour|covered by your guarantee/i.test(text)
+    /everything is fine, thanks|finished the bath yesterday|neighbour|covered by your guarantee|workmanship claim|bath is peeling away/i.test(
+      text,
+    )
   )
     return {
       // A claim under the guarantee is read as post_job, which the router must still take as a complaint.
@@ -1088,6 +1091,7 @@ export function createV1Door(
   let finishedJobId: string | null = null;
   let finishedPartyId: string | null = null;
   let completionConfirmed = false;
+  let handymanMessages = 0;
   const client = new FakeModelClient({
     router: callRepliesRead({}, (call) =>
       call.system === CASE_ROUTER_SYSTEM
@@ -2372,6 +2376,16 @@ export function createV1Door(
         const jobId = finishedJobId ?? play.jobId;
         if (!jobId) throw new Error('there is no job to write about');
         play.messageText = beat.text;
+        // The complaint passed to him: the first message of its burst, which carries the handoff card.
+        const [complaint] = beat.answers
+          ? await admin<{ id: string }>(
+              `select subject_id as id from events where business_id = $1 and job_id = $2
+                 and type = 'turn.complaint_passed' order by seq limit 1`,
+              [business.businessId, jobId],
+            )
+          : [];
+        if (beat.answers && !complaint) throw new Error('no complaint was passed to the handyman');
+        // Free text goes only inside her 24 hours: the play walks the door's own clock, so she has just written.
         const result = await sendHandymanMessage(
           db,
           business,
@@ -2379,12 +2393,20 @@ export function createV1Door(
             jobId,
             contractorPartyId: business.parties.contractor,
             text: beat.text,
-            idempotencyKey: `v1:${journey.id}:message`,
+            idempotencyKey: `v1:${journey.id}:message:${handymanMessages++}`,
+            ...(complaint ? { answersComplaint: complaint.id } : {}),
           },
           { providers, now },
         );
         if (result.outcome !== 'sent')
           throw new Error(`the handyman's message was ${result.outcome}: ${JSON.stringify(result)}`);
+        if (beat.fails)
+          await deliveryReported(
+            db,
+            business,
+            { deliveryId: providers.messaging.sent.at(-1)!.id, status: 'failed', code: 131049 },
+            { providers, now },
+          );
         return;
       }
       case 'masked_text': {

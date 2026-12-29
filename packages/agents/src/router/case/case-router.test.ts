@@ -2403,6 +2403,28 @@ describe('finished jobs under guarantee beside the open cases', () => {
     });
   });
 
+  it('reads whether the fault happened from what her answer says, not from an acknowledgement or an ended recurrence', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    expect((await routeOf("Yes, I understand. It hasn't happened.", asked)).intent).toBe('post_job');
+    expect(await routeOf("Yes, the tap leaked yesterday. It hasn't leaked since.", asked)).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:finished',
+    });
+  });
+
+  it('keeps a fault that could start over the winter a possibility, and a present one a claim, with cover uncertain', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the bath seal, which could start peeling over the winter?',
+      ),
+    ).toBe('post_job');
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the bath seal, which is already peeling, if the warranty would cover it?',
+      ),
+    ).toBe('complaint');
+  });
+
   it('keeps a fault named in a could-relative clause of a claim request a possibility, not a report', async () => {
     const text =
       'Could you open a workmanship claim for the bath seal, which could start peeling if it ever gets wet?';

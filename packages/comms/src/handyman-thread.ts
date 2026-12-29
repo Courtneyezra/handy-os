@@ -37,8 +37,6 @@ import {
   type MessageChannel,
 } from '@handy-os/contracts';
 import {
-  appendEvent,
-  DuplicateEventError,
   jobContactPartyId,
   schema,
   withBusiness,
@@ -747,14 +745,13 @@ export async function sendHandymanMessage(
       key = `${baseKey}:retry:${attempt}`;
     }
   });
-  await withBusiness(db, context, async (scope) => {
-    // A send that already went keeps the choice it had; a replay never gives it one.
-    if (await sendResultOf(scope, sendKey)) return;
-    await recordAnswerIntent(scope, input, sendKey, ready.approver);
-  }).catch((error: unknown) => {
-    // The first request's choice stands, whatever a concurrent request with the same key carries.
-    if (!(error instanceof DuplicateEventError)) throw error;
-  });
+  // The link rides on the send itself, so the gate's one reservation of this key decides both the words and
+  // the complaint they answer: a replay or a concurrent request with other input gets the first send back.
+  const answersComplaint = input.answersComplaint
+    ? (await withBusiness(db, context, (scope) => answerableComplaint(scope, input, input.answersComplaint!)))
+      ? input.answersComplaint
+      : undefined
+    : undefined;
   const sent = await sendMessage(
     db,
     context,
@@ -770,6 +767,7 @@ export async function sendHandymanMessage(
       // His key is namespaced so it cannot match another send in the business.
       idempotencyKey: sendKey,
       jobId: input.jobId,
+      ...(answersComplaint ? { answersComplaint } : {}),
     },
     { providers: deps.providers, now: () => now },
   );
@@ -797,13 +795,6 @@ export async function sendHandymanMessage(
       now,
     ),
   );
-  // The link is the one his first request recorded, whether this call sent the message or replays it.
-  await withBusiness(db, context, (scope) =>
-    recordComplaintAnswered(scope, input, sendKey, sent.turnId, ready.approver),
-  ).catch((error: unknown) => {
-    // A concurrent request recorded this same reply's link first.
-    if (!(error instanceof DuplicateEventError)) throw error;
-  });
   return {
     outcome: 'sent',
     turnId: sent.turnId,
@@ -841,61 +832,23 @@ export async function complaintAnswered(
   complaintTurnId: string,
   contractorPartyId: string,
 ): Promise<boolean> {
-  // Read from the choice recorded before each send and the gate's own result for that send, so a reply that
-  // went and was never linked afterwards still answers.
-  const intents = await scope.tx
-    .select({ key: events.idempotencyKey })
+  // The link is on the send's own record, so a reply that went and was never landed on the case file still answers.
+  const [reply] = await scope.tx
+    .select({ id: turns.id })
     .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        eq(events.type, 'turn.complaint_answer_intended'),
-        sql`${events.payload}->>'complaintTurnId' = ${complaintTurnId}`,
-        sql`${events.payload}->>'contractorPartyId' = ${contractorPartyId}`,
+        eq(events.type, 'turn.recorded'),
+        sql`${events.payload}->>'answersComplaint' = ${complaintTurnId}`,
+        eq(turns.direction, 'outbound'),
+        eq(turns.approver, partyActor(contractorPartyId)),
+        inArray(turns.status, ['sent', 'delivered']),
       ),
-    );
-  for (const row of intents) {
-    const prior = await sendResultOf(scope, row.key.slice(INTENT_PREFIX.length));
-    if (prior?.outcome !== 'sent') continue;
-    const [reply] = await scope.tx
-      .select({ id: turns.id })
-      .from(turns)
-      .where(
-        and(
-          eq(turns.businessId, scope.businessId),
-          eq(turns.id, prior.turnId),
-          eq(turns.direction, 'outbound'),
-          eq(turns.approver, partyActor(contractorPartyId)),
-          inArray(turns.status, ['sent', 'delivered']),
-        ),
-      );
-    if (reply) return true;
-  }
-  return false;
-}
-
-const INTENT_PREFIX = 'turn.complaint_answer_intended:';
-
-/**
- * Writes down which complaint a send answers, before it goes; the first request for a key decides, none included.
- * Only a canonical handoff of this job to this handyman can be answered; anything else is recorded as no link.
- */
-async function recordAnswerIntent(
-  scope: BusinessScope,
-  input: HandymanSendInput,
-  sendKey: string,
-  by: Actor,
-): Promise<void> {
-  const named = input.answersComplaint ?? null;
-  const complaintTurnId = named && (await answerableComplaint(scope, input, named)) ? named : null;
-  await appendEvent(scope, {
-    type: 'turn.complaint_answer_intended',
-    actor: by,
-    subjectId: input.jobId,
-    payload: { jobId: input.jobId, contractorPartyId: input.contractorPartyId, complaintTurnId },
-    idempotencyKey: `${INTENT_PREFIX}${sendKey}`,
-    jobId: input.jobId,
-  });
+    )
+    .limit(1);
+  return !!reply;
 }
 
 async function answerableComplaint(
@@ -917,53 +870,6 @@ async function answerableComplaint(
   const handoff = passed?.payload as { jobId?: string; contractorPartyId?: string } | undefined;
   if (handoff?.jobId !== input.jobId || handoff.contractorPartyId !== input.contractorPartyId) return false;
   return (await canonicalComplaints(scope, [complaintTurnId])).has(complaintTurnId);
-}
-
-/**
- * Links a sent reply to the complaint its send was meant to answer, as recorded before it went. Only a
- * canonical handoff to this handyman on this job can be answered, and the key makes a retry record it once.
- */
-async function recordComplaintAnswered(
-  scope: BusinessScope,
-  input: HandymanSendInput,
-  sendKey: string,
-  replyTurnId: string,
-  by: Actor,
-): Promise<void> {
-  const [intent] = await scope.tx
-    .select({ payload: events.payload })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'turn.complaint_answer_intended'),
-        eq(events.idempotencyKey, `${INTENT_PREFIX}${sendKey}`),
-      ),
-    )
-    .limit(1);
-  const complaintTurnId = (intent?.payload as { complaintTurnId?: string | null } | undefined)
-    ?.complaintTurnId;
-  if (!complaintTurnId) return;
-  const [already] = await scope.tx
-    .select({ id: events.id })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'turn.complaint_answered'),
-        eq(events.idempotencyKey, `turn.complaint_answered:${replyTurnId}`),
-      ),
-    )
-    .limit(1);
-  if (already) return;
-  await appendEvent(scope, {
-    type: 'turn.complaint_answered',
-    actor: by,
-    subjectId: complaintTurnId,
-    payload: { jobId: input.jobId, contractorPartyId: input.contractorPartyId, replyTurnId },
-    idempotencyKey: `turn.complaint_answered:${replyTurnId}`,
-    jobId: input.jobId,
-  });
 }
 
 function speaker(
@@ -1089,7 +995,8 @@ export async function readHandymanThread(
   let openComplaint: { subjectId: string } | undefined;
   for (const row of passedRows.filter((passed) => canonical.has(passed.subjectId)).reverse()) {
     const to = (row.payload as { contractorPartyId?: string }).contractorPartyId;
-    if (to && !(await complaintAnswered(scope, row.subjectId, to))) {
+    // Offered only to the handyman the handoff was recorded for: a former assignee's complaint is not his to answer.
+    if (to && !input.desk && to === input.partyId && !(await complaintAnswered(scope, row.subjectId, to))) {
       openComplaint = row;
       break;
     }

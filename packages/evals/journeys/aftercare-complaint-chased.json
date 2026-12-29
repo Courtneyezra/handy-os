@@ -20,7 +20,7 @@
       }
     }
   },
-  "note": "Rulebook B12, H2 and the aftercare skill's chase_complaint tool (HAO-1113 piece 3). A complaint about work done goes to the handyman who did it (H2). When he has said nothing to the customer for an hour of working time the skill reminds him once, a second message to him; when he has still said nothing at two working hours (the founder's handyman-first rule) it raises a complaint card for Ben's complaints seat. The customer is told nothing new and promised no refund, redo or day; each step is recorded as a decision with its reason. The tool starts at approve.",
+  "note": "Rulebook B12, H2 and the aftercare skill's chase_complaint tool (HAO-1113 piece 3). A complaint about work done goes to the handyman who did it (H2). When he has said nothing to the customer for an hour of working time the skill reminds him once, a second message to him; when he has still said nothing at two working hours (the founder's handyman-first rule) it raises a complaint card for Ben's complaints seat. The customer is told nothing new and promised no refund, redo or day; each step is recorded as a decision with its reason. The tool starts at approve. Only a reply he sends from the job thread as the answer to the complaint, and that reaches her, stops the chase: an ordinary message to her, such as an invoice or a gate code, and a linked reply the provider reports failed, both leave the clock running.",
   "persona": {
     "name": "Ruth Adeyemi",
     "about": "A homeowner in Mapperley, Nottingham. Dave resealed her bath two weeks ago and the silicone is already peeling. She is annoyed but fair.",
@@ -33,7 +33,7 @@
   "stages": [
     {
       "id": "play",
-      "title": "The complaint is with the handyman, chased at one working hour and handed to the seat at two",
+      "title": "The complaint is with the handyman; an ordinary message and a failed answer do not stop the chase, which reminds him at one working hour and hands to the seat at two",
       "beats": [
         {
           "do": "customer",
@@ -78,6 +78,16 @@
               "handymanSends": 2
             }
           ]
+        },
+        {
+          "do": "handyman_message",
+          "text": "Invoice attached, and the gate code is 4321."
+        },
+        {
+          "do": "handyman_message",
+          "text": "I will pop back to look at the seal.",
+          "answers": "complaint",
+          "fails": true
         },
         {
           "do": "clock",

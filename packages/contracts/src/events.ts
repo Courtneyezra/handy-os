@@ -1168,6 +1168,11 @@ export const EVENT_REGISTRY = {
       inboundSequence: z.number().int().nonnegative().optional(),
       postCallFollowup: z.boolean().optional(),
       mediaReplyRequired: z.boolean().optional(),
+      /**
+       * A handyman's job-thread reply sent as the answer to this complaint (its first turn). Only such a reply, once
+       * sent or delivered, stops the aftercare follow-up of that complaint.
+       */
+      answersComplaint: id.optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),
       candidateJobIds: z.array(id).optional(),
@@ -1726,33 +1731,14 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ jobId: id, contractorPartyId: id }),
   },
   /**
-   * A customer's message on a finished job asked for a claim in words that do not say whether the fault has
-   * happened, so she was asked once. The subject is her message's last turn; her next message is the answer.
+   * The one question put to a customer whose claim on a finished job did not say whether the fault has happened,
+   * sent and on the record: the subject is that sent turn and `answers` the message it was sent to. Her next
+   * message, with nothing of ours or hers between, is read as the answer.
    */
   'turn.claim_asked': {
     subject: 'turns',
     version: 1,
-    payload: z.strictObject({ jobId: id }),
-  },
-  /**
-   * The handyman answered a complaint passed to him: his reply was sent as an answer to that handoff, from the
-   * job thread. The subject is the complaint's turn; the payload names the reply turn. Only this stops the
-   * aftercare follow-up of that complaint, whatever else he sends on the job.
-   */
-  'turn.complaint_answered': {
-    subject: 'turns',
-    version: 1,
-    payload: z.strictObject({ jobId: id, contractorPartyId: id, replyTurnId: id }),
-  },
-  /**
-   * What a handyman's job-thread send was meant to answer, written before it goes and bound to that send's key:
-   * the complaint's first turn, or none. A send the worker stops after delivery can then be linked from the
-   * record alone, and a replay can neither add a link nor take one away. Its subject is the job.
-   */
-  'turn.complaint_answer_intended': {
-    subject: 'jobs',
-    version: 1,
-    payload: z.strictObject({ jobId: id, contractorPartyId: id, complaintTurnId: id.nullable() }),
+    payload: z.strictObject({ jobId: id, answers: id }),
   },
   /** Ben closed a held message's card without putting it on a job: he answered her himself. Its subject is the hold's first turn. */
   'turn.hold_done': { subject: 'turns', version: 1, payload: none },

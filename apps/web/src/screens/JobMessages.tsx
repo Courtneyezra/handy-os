@@ -35,6 +35,12 @@ function withoutBlocked(body: string, explanations: readonly string[]): string {
   return next.replace(/\s+/g, ' ').trim();
 }
 
+/** The complaint's own opening words, so the box says which complaint it answers. */
+function excerpt(body: string | null | undefined): string | null {
+  const words = body?.replace(/\s+/g, ' ').trim();
+  return words ? (words.length > 80 ? `${words.slice(0, 77)}...` : words) : null;
+}
+
 export function JobMessages({ jobId, embedded = false }: { jobId: string; embedded?: boolean }) {
   const fromInbox = new URLSearchParams(useSearch()).get('from') === 'messages';
   const thread = useRoute('handymanThread', { jobId });
@@ -74,6 +80,9 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
 
   const view: HandymanThreadView = thread.data;
   const shut = view.window.state === 'shut';
+  const complaintWords = excerpt(
+    view.messages.find((message) => message.id === view.openComplaintTurnId)?.body,
+  );
 
   const wordsOf = (body: Send): string =>
     'text' in body ? body.text : (view.presets.find((preset) => preset.id === body.preset)?.body ?? '');
@@ -242,6 +251,7 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
               }
             />{' '}
             This answers the customer's complaint
+            {complaintWords && <q className="hs-chat-answers-words">{complaintWords}</q>}
           </label>
         )}
         <div className="hs-chat-compose">

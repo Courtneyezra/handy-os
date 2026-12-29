@@ -35,7 +35,7 @@ import {
   type ModelClient,
   type OpenCase,
 } from '@handy-os/agents';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { schema, type BusinessScope } from '@handy-os/db';
 import {
   recordAgentDecision,
   type CaseFile,
@@ -242,6 +242,7 @@ export function decisionArguments(route: CaseRoute): Record<string, string | num
     escalated: route.escalations.length > 0,
     ...(route.escalations.length ? { escalations: route.escalations.join('.') } : {}),
     ...(route.greeting ? { greeting: true } : {}),
+    ...(route.claimClarify ? { claimClarify: true } : {}),
     ...(route.continuation ? { continuation: true } : {}),
     ...(route.unsure ? { unsure: true } : {}),
     ...(route.pressedForPrice ? { pressedForPrice: true } : {}),
@@ -291,6 +292,8 @@ export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations
   intent?: string;
   /** How sure it was, 0 to 1, when it recorded that. */
   confidence?: number;
+  /** A claim on the finished job it names that does not say whether the fault has happened: she is asked once. */
+  claimClarify?: true;
 };
 
 /** A reading the desk may tag the sender on: selling to us, with nothing in it Ben has to see. */
@@ -348,6 +351,7 @@ async function routingOnRecord(scope: BusinessScope, turnId: string): Promise<Ro
       ...(typeof args.confidence === 'number' ? { confidence: args.confidence } : {}),
       ask: args.ask === true,
       greeting: args.greeting === true,
+      ...(args.claimClarify === true ? { claimClarify: true as const } : {}),
       prefiltered: args.prefiltered === true,
       ...(args.urgency === 'urgent' || args.urgency === 'emergency' || args.urgency === 'none'
         ? { urgency: args.urgency }
@@ -389,19 +393,6 @@ export async function classifyBurst(
   if (prior) return prior;
   const route = await routeCase(input, router.client, { lowConfidence: await lowConfidenceFloor(scope) });
   await recordRouting(scope, { turnId, route, at });
-  // Remembered, so her next message is read as the answer to the one question asked on this finished job.
-  if (route.claimClarify && route.caseId?.startsWith('case:')) {
-    const jobId = route.caseId.slice('case:'.length);
-    await appendEvent(scope, {
-      type: 'turn.claim_asked',
-      actor: CASE_ROUTER,
-      subjectId: turnId,
-      payload: { jobId },
-      idempotencyKey: `turn.claim_asked:${turnId}`,
-      jobId,
-      occurredAt: at,
-    });
-  }
   const routed = { ...route, prefiltered: !!route.prefiltered };
   return (await releasedBurst(scope, turnId)) ? asReleased(routed) : routed;
 }

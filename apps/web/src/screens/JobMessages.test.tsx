@@ -89,6 +89,56 @@ describe('messages on the job', () => {
     expect(posts[1]?.body).toMatchObject({ preset: 'arrived', answersComplaint: complaint });
   });
 
+  it('names the complaint the box answers, and drops his tick when a refresh shows another one', async () => {
+    const first = '00000000-0000-4000-8000-000000000801';
+    const second = '00000000-0000-4000-8000-000000000802';
+    const said = (id: string, body: string) => ({
+      id,
+      at: minutesAgo(30),
+      direction: 'in' as const,
+      from: 'customer' as const,
+      body,
+      status: 'received' as const,
+    });
+    const messages = [
+      said(first, 'The bath seal has started peeling.'),
+      said(second, 'The tap is dripping again.'),
+    ];
+    const answers = {
+      ...ME,
+      ...answer('handymanThread', thread({ messages, openComplaintTurnId: first }), { jobId: JOB }),
+      ...answer('handymanMessage', sent, { jobId: JOB }),
+    };
+    const { calls } = renderApp({ at: `/jobs/${JOB}/messages`, answers });
+    const box = await screen.findByRole('checkbox', {
+      name: /This answers the customer's complaint.*The bath seal has started peeling/,
+    });
+    await userEvent.click(box);
+    expect(box).toBeChecked();
+    // A blocked send leaves his tick standing; the thread then refreshes with a newer complaint.
+    Object.assign(
+      answers,
+      answer('handymanThread', thread({ messages, openComplaintTurnId: second }), { jobId: JOB }),
+      answer(
+        'handymanMessage',
+        { outcome: 'blocked', explanations: ['No phone numbers.'], presets: thread().presets },
+        { jobId: JOB },
+      ),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Arrived' }));
+    const next = await screen.findByRole('checkbox', {
+      name: /This answers the customer's complaint.*The tap is dripping again/,
+    });
+    expect(next).not.toBeChecked();
+    Object.assign(answers, answer('handymanMessage', sent, { jobId: JOB }));
+    await userEvent.click(screen.getByRole('button', { name: 'Need access' }));
+    await screen.findByText(/Sent/);
+    const posts = calls.filter((call) => call.method === 'POST' && call.path.endsWith('/messages'));
+    expect(posts[0]?.body).toMatchObject({ preset: 'arrived', answersComplaint: first });
+    expect(posts[1]?.body).toMatchObject({ preset: 'need_access' });
+    expect(posts[1]?.body).not.toHaveProperty('answersComplaint');
+  });
+
   it("shows the customer's photo and what was said on a call", async () => {
     renderApp({
       at: `/jobs/${JOB}/messages`,

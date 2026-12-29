@@ -233,37 +233,53 @@ const RE_ASKS_TO_KNOW =
 /** Her yes to "has it already happened?": the first words of an answer saying it has. */
 const RE_CLAIM_CONFIRMED = /^(?:yes|yeah|yep|yup|unfortunately|sadly|it (?:has|did|is|does|was)\b)/i;
 
-/** Her answer says it has not happened, or is only asked about in case it does. */
+/** A "yes" that only acknowledges ("Yes, I understand."): it says nothing about the fault. */
+const RE_ACKNOWLEDGES =
+  /^(?:yes|yeah|yep|yup)\b[,.!\s]*(?:i\s+)?(?:understand|see|know|get it|got it|thanks|thank you|ok|okay|cheers)\b/i;
+
+/** Her answer's first sentence says it has not happened, or is only asked about in case it does. */
 const RE_CLAIM_DENIED =
   /^(?:no\b|nope|not\b|nothing\b)|\b(?:(?:has|had|have|did|does|is|was)(?:n['’]t| not)|never|not yet|just (?:asking|wondering|checking)|only (?:asking|wondering|checking)|in case|if it (?:ever|does|happens|starts)|might|may)\b/i;
 
-/** A sentence that says a fault has not happened, wherever it stands in her answer. */
+/** A sentence that says a fault has not happened. */
 const RE_FAULT_NOT_HAPPENED = /\b(?:(?:has|had|have|did|does|is|was)(?:n['’]t| not)|never|not yet)\b/i;
 
-/** Her answer's first sentence is what answers the question; a later sentence cannot undo it. */
-const answerOpening = (text: string): string => text.trim().split(/(?<=[.!?\n])\s+/)[0] ?? '';
+/** Wording that ends a fault's recurrence ("hasn't leaked since"): it says the fault did happen. */
+const RE_RECURRENCE_ENDED = /\b(?:since|again|any\s?more|any longer|now)\b/i;
 
-/** Whether her answer says it has not happened, or only asks about it. */
-const deniesClaim = (text: string): boolean =>
-  RE_CLAIM_DENIED.test(answerOpening(text)) ||
-  // A later sentence can still say it has not happened ("Yes, I understand. It hasn't leaked yet.").
-  text
-    .trim()
-    .split(/(?<=[.!?\n])\s+/)
-    .slice(1)
-    .some((sentence) => RE_FAULT_NOT_HAPPENED.test(sentence) && RE_FINISHED_WORK_FAULT.test(sentence));
+const RE_HAPPENED = /\bhappen(?:ed|s|ing)?\b/i;
+
+const sentencesOf = (text: string): string[] => text.trim().split(/(?<=[.!?\n])\s+/);
 
 /**
- * Whether her answer to the one question says the fault has happened: a yes, or a report of it in a
- * statement, and no denial or future fault. A question about cover ("are leaks covered?") reports nothing.
+ * Whether her answer says the fault has not happened, or only asks about it. Each sentence is read for whether
+ * it says the fault happened: an acknowledgement, or a negation that only ends a recurrence, says nothing either way.
+ */
+const deniesClaim = (text: string): boolean =>
+  sentencesOf(text).some((sentence, index) => {
+    const says = RE_FAULT_NOT_HAPPENED.test(sentence);
+    if (says && RE_RECURRENCE_ENDED.test(sentence) && !/\bnot yet\b/i.test(sentence)) return false;
+    if (index === 0) return RE_CLAIM_DENIED.test(sentence);
+    // Past her first words, only a plain negation about the fault or its happening is a denial: "It may need a
+    // new washer" is no denial that it leaks.
+    return says && (RE_FINISHED_WORK_FAULT.test(sentence) || RE_HAPPENED.test(sentence));
+  });
+
+/**
+ * Whether her answer to the one question says the fault has happened: a yes that is not only an
+ * acknowledgement, or a report of it in a statement, and no denial or future fault. A question about
+ * cover ("are leaks covered?") reports nothing.
  */
 function confirmsClaim(text: string): boolean {
   if (deniesClaim(text)) return false;
-  if (RE_CLAIM_CONFIRMED.test(answerOpening(text))) return true;
-  return text
-    .trim()
-    .split(/(?<=[.!?\n])\s+/)
-    .some((sentence) => !sentence.trim().endsWith('?') && RE_FINISHED_WORK_FAULT.test(sentence));
+  const sentences = sentencesOf(text);
+  if (RE_CLAIM_CONFIRMED.test(sentences[0] ?? '') && !RE_ACKNOWLEDGES.test(sentences[0] ?? '')) return true;
+  return sentences.some(
+    (sentence) =>
+      !sentence.trim().endsWith('?') &&
+      RE_FINISHED_WORK_FAULT.test(sentence) &&
+      !isHypotheticalFault(sentence),
+  );
 }
 
 /** A request that Handy open a claim, put as a question ("could you open a claim?"); "could you tell me how to open one" is not. */
@@ -366,13 +382,17 @@ function isClaimOnFinishedWork(text: string): boolean {
       // sits only inside a condition ("if the seal ever starts peeling") is not a report.
       const conditionAt = after.search(/\b(?:if|in case|should|unless|whenever)\b/i);
       // The thing the claim is for ("a claim for small leaks around the tap"), up to a clause that reports on it, is what is asked about.
-      const reported = (conditionAt < 0 ? after : after.slice(0, conditionAt))
-        .replace(/^\s*(?:for|about|over|on)\s+.*?(?=,|\b(?:which|that|where|when)\b|$)/i, '')
-        .replace(
-          /,?\s*\b(?:which|that|where|when)\s+(?:\w+\s+)?(?:could|might|may|would|can|should|will)\b.*$/i,
-          '',
-        );
-      if (RE_FINISHED_WORK_FAULT.test(reported) || !isHypotheticalFault(after)) return true;
+      const modal =
+        /,?\s*\b(?:which|that|where|when)\s+(?:\w+\s+)?(?:could|might|may|would|can|should|will)\b.*$/i;
+      const beforeCondition = (conditionAt < 0 ? after : after.slice(0, conditionAt)).replace(
+        /^\s*(?:for|about|over|on)\s+.*?(?=,|\b(?:which|that|where|when)\b|$)/i,
+        '',
+      );
+      const reported = beforeCondition.replace(modal, '');
+      // A fault the thing "could start" having is a possibility whichever way the sentence is built, the same
+      // finding as a fault only inside an "if".
+      const possible = RE_FINISHED_WORK_FAULT.test(beforeCondition.match(modal)?.[0] ?? '');
+      if (RE_FINISHED_WORK_FAULT.test(reported) || (!possible && !isHypotheticalFault(after))) return true;
     }
     // Where the sentence turns to asking, everything from there on is the question, lists and all
     // ("does it cover leaks, peeling and cracks?"); only what is said before it can report a fault.

@@ -268,6 +268,8 @@ interface MessageContent {
   unansweredSince?: string;
   jobId?: string;
   quoteVersionId?: string;
+  /** The complaint's first turn this handyman reply answers; kept on the send's own record, never added later. */
+  answersComplaint?: string;
 }
 
 export type PreparedThrough = number | string | readonly string[];
@@ -1104,6 +1106,7 @@ async function decide(
       ...(message.quoteVersionId ? { quoteVersionId: message.quoteVersionId } : {}),
       ...(postCallFollowup ? { postCallFollowup: true } : {}),
       ...(message.mediaReplyRequired ? { mediaReplyRequired: true } : {}),
+      ...(message.answersComplaint ? { answersComplaint: message.answersComplaint } : {}),
       ...(jobId ? { jobId } : {}),
     },
     idempotencyKey: recordedKey(key),

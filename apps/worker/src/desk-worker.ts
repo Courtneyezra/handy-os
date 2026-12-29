@@ -61,8 +61,15 @@ import {
   type EnquiryLocation,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
-import { systemActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import { CLAIM_QUESTION, systemActor } from '@handy-os/contracts';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
@@ -721,11 +728,13 @@ export async function workDeskQueue(
                   emergencyReply?.body ??
                   (kind === 'question'
                     ? question
-                    : kind === 'greeting'
-                      ? DEFAULT_FIXED_LINES.greeting
-                      : kind === 'complaint'
-                        ? DEFAULT_FIXED_LINES.complaint
-                        : DEFAULT_FIXED_LINES.escalation_ack),
+                    : kind === 'claim_question'
+                      ? CLAIM_QUESTION
+                      : kind === 'greeting'
+                        ? DEFAULT_FIXED_LINES.greeting
+                        : kind === 'complaint'
+                          ? DEFAULT_FIXED_LINES.complaint
+                          : DEFAULT_FIXED_LINES.escalation_ack),
                 // Its own key beside an emergency's: the which-job question for the same turn follows it.
                 idempotencyKey: `case_${emergencyReply ? 'emergency' : kind}:${turnId}`,
               },
@@ -735,6 +744,18 @@ export async function workDeskQueue(
                 ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
               },
             );
+            // The receipt that opens the wait for her answer: this exact sent turn, on this finished job.
+            if (kind === 'claim_question' && first.outcome === 'sent' && jobIds?.[0])
+              await withBusiness(db, context, (scope) =>
+                appendEvent(scope, {
+                  type: 'turn.claim_asked',
+                  actor: systemActor('case_router'),
+                  subjectId: first.turnId,
+                  payload: { jobId: jobIds[0]!, answers: turnId },
+                  idempotencyKey: `turn.claim_asked:${first.turnId}`,
+                  jobId: jobIds[0]!,
+                }),
+              );
             if (emergencyReply && jobIds && jobIds.length > 1)
               await sendMessage(
                 db,

@@ -180,28 +180,13 @@ async function handymanWrites(body: string, at: Date, status: 'sent' | 'failed' 
 }
 
 /**
- * His reply to the complaint as the job thread sends it: the choice recorded before the send, then the gate's own
- * send under that key. A failed one is what the provider reports after it went.
+ * His reply to the complaint as the job thread sends it: the gate's own send, carrying the complaint it answers. A failed one is what the provider reports after it went.
  */
 async function handymanAnswers(body: string, at: Date, status: 'sent' | 'failed' = 'sent') {
   // Free text goes only inside her 24 hours: she has just written.
   await writesIn('Thanks', new Date(at.getTime() - 60_000));
   const key = `contractor.message:${business.jobId}:${business.parties.contractor}:test:${randomUUID()}`;
   const approver = partyActor(business.parties.contractor);
-  await withBusiness(t.db, business, (scope) =>
-    appendEvent(scope, {
-      type: 'turn.complaint_answer_intended',
-      actor: approver,
-      subjectId: business.jobId,
-      payload: {
-        jobId: business.jobId,
-        contractorPartyId: business.parties.contractor,
-        complaintTurnId: business.inboundTurnId,
-      },
-      idempotencyKey: `turn.complaint_answer_intended:${key}`,
-      jobId: business.jobId,
-    }),
-  );
   const result = await sendMessage(
     t.db,
     business,
@@ -213,6 +198,7 @@ async function handymanAnswers(body: string, at: Date, status: 'sent' | 'failed'
       channel: 'whatsapp',
       body,
       idempotencyKey: key,
+      answersComplaint: business.inboundTurnId,
     },
     { providers, now: () => at },
   );
@@ -726,47 +712,44 @@ describe('a complaint passed to the handyman', () => {
       withBusiness(t.db, business, (scope) =>
         awaitingClaimAnswer(scope, business.jobId, business.conversationId, before),
       );
-    const claimAsked = async (at: Date) => {
-      await withBusiness(t.db, business, async (scope) => {
-        await appendEvent(scope, {
+    /** The one question as the case router sends it, with its receipt on the record. */
+    const questionSent = async (at: Date, status: 'sent' | 'failed' = 'sent') => {
+      const id = await outbound(CLAIM_QUESTION, systemActor('case_router'), at, status);
+      await withBusiness(t.db, business, (scope) =>
+        appendEvent(scope, {
           type: 'turn.claim_asked',
-          actor: BY,
-          subjectId: business.inboundTurnId,
-          payload: { jobId: business.jobId },
-          idempotencyKey: `test:aftercare:claim-asked:${at.getTime()}`,
+          actor: systemActor('case_router'),
+          subjectId: id,
+          payload: { jobId: business.jobId, answers: business.inboundTurnId },
+          idempotencyKey: `test:aftercare:claim-asked:${id}`,
           jobId: business.jobId,
           occurredAt: at,
-        });
-      });
+        }),
+      );
+      return id;
     };
 
     it('holds once the question went and she has not answered', async () => {
-      await claimAsked(RAISED);
-      await deskReplies(CLAIM_QUESTION, since(0.1));
+      await questionSent(since(0.1));
       expect(await asked(since(1))).toBe(true);
     });
 
-    it('does not hold for a reply that asks nothing, one to another message, or after a later notice', async () => {
-      await claimAsked(RAISED);
-      await deskReplies('Thanks, that is covered for twelve months.', since(0.1));
+    it('does not hold for the same words sent by the desk with no receipt, or after other talk of ours that went', async () => {
+      await deskReplies(CLAIM_QUESTION, since(0.1));
       expect(await asked(since(1))).toBe(false);
-      // A question of the desk's own is not the one the route asked for.
-      await deskReplies('Would you like me to explain the cover?', since(0.12));
-      expect(await asked(since(1))).toBe(false);
-      // The question, but as the reply to another message of hers.
-      await deskReplies(CLAIM_QUESTION, since(0.14), 'sent', randomUUID());
-      expect(await asked(since(1))).toBe(false);
-      await deskReplies(CLAIM_QUESTION, since(0.2));
+      await questionSent(since(0.2));
+      expect(await asked(since(1))).toBe(true);
+      // A reply of ours that failed was never seen by her, so the question is still the last thing she read.
+      await outbound('Your quote is attached', systemActor('desk'), since(0.25), 'failed');
       expect(await asked(since(1))).toBe(true);
       await outbound('Your quote is attached', systemActor('desk'), since(0.3));
       expect(await asked(since(1))).toBe(false);
     });
 
     it('does not hold when the question never went, or after she answered, or after three days', async () => {
-      await claimAsked(RAISED);
-      await deskReplies(CLAIM_QUESTION, since(0.1), 'failed');
+      await questionSent(since(0.1), 'failed');
       expect(await asked(since(1))).toBe(false);
-      await deskReplies(CLAIM_QUESTION, since(0.2));
+      await questionSent(since(0.2));
       expect(await asked(since(1))).toBe(true);
       // Three days on, the question has lapsed.
       expect(await asked(since(24 * 3 + 1))).toBe(false);

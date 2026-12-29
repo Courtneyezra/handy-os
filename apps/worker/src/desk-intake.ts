@@ -272,6 +272,8 @@ export type IntakeSkip =
   | 'week_confirmed'
   | 'communication_held'
   | 'acknowledgement'
+  /** A claim on a finished job that left open whether the fault happened: it got the one fixed question. */
+  | 'claim_asked'
   /** A greeting and nothing else, with no case open: it got the greeting line, and no case was opened (WP1). */
   | 'greeting';
 
@@ -345,7 +347,7 @@ export interface IntakeDeps {
 export type TurnRow = typeof turns.$inferSelect;
 
 /** What the case router itself says where the desk does not run. */
-export type RouterReplyKind = 'question' | 'acknowledgement' | 'greeting' | 'complaint';
+export type RouterReplyKind = 'question' | 'acknowledgement' | 'greeting' | 'complaint' | 'claim_question';
 
 function ambiguousEmergency(text: string, classification: RoutedBurst): Emergency | undefined {
   const danger = classification.danger;
@@ -1217,6 +1219,23 @@ async function prepare(
         routerReply: { partyId: from.partyId, turnId: burst.at(-1)!.id, kind: 'greeting' },
       };
     }
+    // A claim on a finished job that does not say whether the fault happened gets the one fixed question on its
+    // own, sent through the gate and recorded with its sent turn; nothing else is said and nothing goes to the handyman.
+    if (
+      classification.claimClarify &&
+      classification.caseId?.startsWith('case:') &&
+      !classification.escalations.length
+    )
+      return {
+        go: false,
+        outcome: { outcome: 'skipped', reason: 'claim_asked' },
+        routerReply: {
+          partyId: from.partyId,
+          turnId: burst.at(-1)!.id,
+          kind: 'claim_question',
+          jobIds: [classification.caseId.slice('case:'.length)],
+        },
+      };
     if (
       classification.attachment === 'ambiguous' &&
       !classification.escalations.length &&

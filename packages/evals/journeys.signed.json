@@ -8,7 +8,9 @@
     "copied": "2026-10-06"
   },
   "files": {
-    "aftercare-complaint-chased.json": "fbb3849a347624fbb7683f1c5f9d491aa1a187ebd4eed36be0923dc3a7894448",
+    "aftercare-complaint-chased.json": "3464adf10642177b3aaf62a81d0ac70f30c868797195f0f7d078b732c4b416e1",
+    "aftercare-complaint-answered.json": "37abbebb6e1c6a751abc280edff29ff5aa036ea03dbc884e1d69018d256b0a02",
+    "aftercare-claim-clarified.json": "e6011ff6daa2a8582624ff09ce3d1a30e0b598dc57b5eda182cedd03341fc256",
     "aftercare-failed-completion.json": "613c63c13d47e3f3b7e85c5ba1d3aa13fb63af48370fb783fb770240f12f3f51",
     "aftercare-guarantee-claim.json": "a69ec577e3fe36e973b7590e0e822aa0f2ad08cf3f00ac6726dc0bbd6ab4b2fe",
     "aftercare-happy-check.json": "08e98d0ec7fcbc5e69dcdc7b9b5c369cd4d09f65f46851b835051ad4aac4c957",
@@ -260,6 +262,15 @@
         "aftercare-guarantee-claim.json",
         "aftercare-happy-check.json",
         "aftercare-review-and-referral.json"
+      ]
+    },
+    {
+      "date": "2026-12-29",
+      "decision": "Aftercare review fixes (HAO-1119, captain's choices): aftercare-complaint-answered and aftercare-claim-clarified are new journeys; aftercare-complaint-chased gains an ordinary message and a failed linked answer, which leave the chase running. A reply stops the chase only when it is sent as the answer to the complaint and reaches the customer; an unclear guarantee request is asked once by a recorded question before it goes to the handyman.",
+      "files": [
+        "aftercare-claim-clarified.json",
+        "aftercare-complaint-answered.json",
+        "aftercare-complaint-chased.json"
       ]
     }
   ]
