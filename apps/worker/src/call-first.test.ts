@@ -55,7 +55,6 @@ import {
   ringUsLineText,
   CALL_ELSEWHERE_LINE,
   CALL_IN_CHAT_LINE,
-  CALL_OWED_LINE,
   CALL_LINE_WAIT_LINE,
   CALL_UNCONNECTED_LINE,
   CUSTOMER_MISSED_LINE,
@@ -464,7 +463,7 @@ describe('production call-first', () => {
       );
       expect(voice.placed.slice(before)).toEqual([]);
       expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
-        text.includes('not now') ? CALL_OWED_LINE : CALL_IN_CHAT_LINE,
+        CALL_IN_CHAT_LINE,
       );
       const stored = await withBusiness(t.db, seeded.first, (scope) =>
         openCaseFileOf(scope, arrived.partyId),
@@ -700,8 +699,7 @@ describe('production call-first', () => {
     await write(phone, 'Sorry, missed you, can you call me later?');
     await work(client);
     const sent = providers.messaging.sent.filter((message) => message.to === phone);
-    // "Call me later" names no time, so the call is owed and the no-times line is not said.
-    expect(sent.at(-1)?.body).toBe(CALL_OWED_LINE);
+    expect(sent.at(-1)?.body).toBe(CALL_IN_CHAT_LINE);
     expect((await read()).held.some((item) => item.exception === 'callback')).toBe(false);
   });
 
@@ -1139,7 +1137,7 @@ describe('production call-first', () => {
       desks.flatMap((production) =>
         (
           [
-            ['Actually not now, I am driving', CALL_OWED_LINE, false, false],
+            ['Actually not now, I am driving', CALL_IN_CHAT_LINE, false, false],
             ['Can you ring me tomorrow at 9?', CALL_IN_CHAT_LINE, false, true],
             ["I can't answer my mobile while driving, ring me in 10", CALL_IN_CHAT_LINE, false, false],
             ['No thanks, text me instead', null, true, false],
@@ -1147,7 +1145,7 @@ describe('production call-first', () => {
             ["Please don't call me on WhatsApp", null, true, false],
             ['Please don’t call me on WhatsApp', null, true, true],
             ["Please don't ever call me on WhatsApp", null, true, false],
-            ["Not now, I'm driving. The tap is under the kitchen sink.", CALL_OWED_LINE, false, false],
+            ["Not now, I'm driving. The tap is under the kitchen sink.", CALL_IN_CHAT_LINE, false, false],
             ['Ring me on WhatsApp please', CALL_ELSEWHERE_LINE, false, false],
             ["Please don't call this number, ring my other number", CALL_ELSEWHERE_LINE, false, true],
             ["Don't ring this one, call my landline", CALL_ELSEWHERE_LINE, false, false],
@@ -1179,7 +1177,7 @@ describe('production call-first', () => {
           expect(told()).toContain(LEAD_REPLY);
           if (line) expect(told().at(-1)).toBe(line);
         }
-        for (const other of [CALL_IN_CHAT_LINE, CALL_OWED_LINE, CALL_ELSEWHERE_LINE, CALL_UNCONNECTED_LINE])
+        for (const other of [CALL_IN_CHAT_LINE, CALL_ELSEWHERE_LINE, CALL_UNCONNECTED_LINE])
           expect(told().includes(other)).toBe(other === line);
         const offer = (await call.read()).callOffer!;
         expect(offer.history.some((h) => h.event === 'call_now_failed')).toBe(true);
