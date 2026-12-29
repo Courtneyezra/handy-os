@@ -2450,6 +2450,22 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toBe('post_job');
   });
 
+  it('reads a duration of cover in any wording as taking no list, in the polite request', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is still under warranty for the next six months and starts leaking again?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('reads a duration of cover in any wording as taking no list, in the imperative request', async () => {
+    expect(
+      await intentOf(
+        "Please open a workmanship claim if it's covered by the warranty for twelve months and starts leaking again.",
+      ),
+    ).toBe('post_job');
+  });
+
   it('reads a short thanks as the answer to the check we sent on the one finished job awaiting it, whatever the reading', async () => {
     const waiting = { ...finished, awaitsCheckAnswer: true as const };
     const unnamed = new FakeModelClient({
