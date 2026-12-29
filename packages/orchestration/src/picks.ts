@@ -2378,7 +2378,11 @@ export async function choosePicksAlerts(
     } else {
       fits = await claimFits(
         candidates.map((h) => h.partyId),
-        { ...base, onDay: claim.day, ...(claim.slot === 'full_day' ? {} : { slot: claim.slot }) },
+        {
+          ...base,
+          onDay: claim.day,
+          ...(claim.slot === 'am' || claim.slot === 'pm' ? { slot: claim.slot } : {}),
+        },
       );
       // The packer's fit only ranks. Whether he can take the claim is the booking check itself, the
       // one claiming and transferring run, so a handyman it would refuse never gets the head start.

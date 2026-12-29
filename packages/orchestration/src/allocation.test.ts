@@ -965,7 +965,7 @@ describe('the handyman a sold day was priced for', () => {
       return first.versionId;
     });
     const until = new Date(NOW.getTime() + 60 * 60_000);
-    const place = { jobId, day: WEDNESDAY_AFTER, slot: 'pm' as const, minutes: 60 };
+    const place = { jobId, day: WEDNESDAY_AFTER, slot: 'pm' as const, minutes: 60, earlyStartRequest: null };
     // Bea, whose diary the packer favours that day, holds it for another way.
     await inBusiness((scope) => holdClaimDay(scope, place, BY, until, NOW, false, people.bea));
     const holder = () => inBusiness(async (scope) => (await loadJobBooking(scope, jobId))?.contractorPartyId);
@@ -1136,6 +1136,8 @@ describe('the handymen a quote is routed for', () => {
 describe("the desk's suggested dates", () => {
   it('list the earliest first under Soonest, and the grouped Thursday first as built', async () => {
     const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    // Bea holds the job, so only the order of her days differs between the two strategies.
+    await lead(jobId, people.bea, null);
     const days = async () =>
       (await inBusiness((scope) => suggestedDates(scope, jobId, NOW))).map((date) => date.day);
     await strategy('as_built');
