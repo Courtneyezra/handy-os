@@ -530,8 +530,6 @@ export const GROWTH_REFUSALS = [
 ] as const;
 export type GrowthRefusal = (typeof GROWTH_REFUSALS)[number];
 
-/** The founder's switch on the weekly run of the growth skill (`growth.drafting`). */
-
 /** The routes the founder's panel uses. Spread into `API_ROUTES` (./api); only types come from ./api. */
 export const GROWTH_ROUTES = {
   growthDrafts: { path: '/v1/growth/drafts', anyOf: ['growth.approve'], response: GrowthDraftsView },

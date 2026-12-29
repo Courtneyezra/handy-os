@@ -9,6 +9,7 @@
  * its kind for the writer and a future founder settings page.
  */
 import { z } from 'zod';
+import type { Capability } from './roles';
 import type { SettingKind } from './vocabulary';
 
 export interface SettingEntry {
@@ -378,6 +379,14 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
   },
   { id: 'autonomy', group: 'policies', label: 'How much the AI does', keys: [], signer: 'founder' },
 ];
+
+/**
+ * The right a setting needs beyond `settings.manage`. Growth drafts starts weekly paid model calls, so
+ * only the one who may approve a growth draft (the owner) turns it on or off; an admin cannot.
+ */
+export const FOUNDER_SETTING_CAPABILITY: Readonly<Record<string, Capability>> = {
+  growth_drafts: 'growth.approve',
+};
 
 /**
  * The business's cancellation terms (the captain's answer D2, 25 Oct 2026): free to cancel until

@@ -43,6 +43,15 @@ name is the offer's short name (at most 60 characters, not one of earlierNames).
 const figuresFor = (figures: readonly GrowthFigure[]) =>
   figures.map(({ label, value }) => ({ label, value }));
 
+/**
+ * A provider failure comes back as a result, not a throw. It must reach the queue as an error so the
+ * week is retried; a refusal or an unusable answer is no draft this week.
+ */
+function unusable(failure: 'provider' | 'output' | undefined): null {
+  if (failure === 'provider') throw new Error('the model provider failed, so the week is retried');
+  return null;
+}
+
 /** A drafter whose words come from `client`. An unusable answer is no draft; a failed call throws, so the queue retries the week. */
 export function modelGrowthDrafter(client: ModelClient): GrowthDrafter {
   return {
@@ -62,7 +71,7 @@ export function modelGrowthDrafter(client: ModelClient): GrowthDrafter {
         schema: PageWords,
         maxTokens: 3000,
       });
-      if (!result.output) return null;
+      if (!result.output) return unusable(result.failure);
       // The trade and place are code's, never the model's.
       return { pageKind: 'trade_city', trade: brief.trade, city: brief.city, suburb: null, ...result.output };
     },
@@ -80,7 +89,7 @@ export function modelGrowthDrafter(client: ModelClient): GrowthDrafter {
         schema: OfferWords,
         maxTokens: 600,
       });
-      if (!result.output) return null;
+      if (!result.output) return unusable(result.failure);
       return { ...result.output, startDay: brief.startDay, endDay: brief.endDay, snow: false };
     },
   };

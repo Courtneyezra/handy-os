@@ -510,16 +510,21 @@ nothing yet. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-d
 its one wake, the sign-offs as its seat. The queue job `growth.weekly` (`RULE_SKILL` growth) is put on the queue
 for a Monday by the measuring agent's handler once that run is on the record, and only while the setting
 `growth.drafting` is on. The setting is off until the founder switches it on in Founder settings (`growth_drafts`,
-with the preview of what it does), which writes it through `setGrowthDrafting` and the one settings writer.
+with the preview of what it does, and only for who holds `growth.approve`: the owner, never an admin), which
+writes it through `setGrowthDrafting` and the one settings writer.
 
 Code decides first, the drafter only words it. `runGrowthWeek` is two short transactions with the model calls
-between them: the first chooses, the second confirms the switch, the choice and the queue's claim again and saves.
+between them: the first chooses, the second takes the growth lock, then confirms the queue's claim, the switch and
+the choice again and saves, so a switch change waits for a save in hand (`setGrowthDrafting` takes the same lock).
+A diary booking has no such lock: the capacity read is a snapshot taken just before the save.
 Each kind of draft has one receipt per business and week (`growth.weekly:<Monday>:<kind>`), so a replay drafts
-nothing twice, and a switch-off or a booked-up diary while the words are written stops the save. Code picks the
+nothing twice, and a switch-off or a booked-up diary while the words are written stops the save. It asks for words only
+for the places the founder has left of the three (a page first), and none when three wait. Code picks the
 trade and place (the most distinct paid jobs, then the most room, among trades the business covers in areas it
 serves) or the dates of an offer, and drafts nothing for a trade or area with no room over the next four weeks
-(`capacityOverDays`), nor an offer when no handyman has room on the offer's own dates (each handyman-day counted
-once, for work covered in a place served), outside the service area or the work covered, or already waiting,
+(`capacityOverDays`; a day has room when one half of it can take a visit), nor an offer when no handyman has room on
+the offer's own dates (each handyman-day counted once, for work covered in a place served), and an offer's words may
+speak only of the trades and places with room on its dates; outside the service area or the work covered, or already waiting,
 approved or rejected. A page or offer the founder rejected is refused at save time whatever it is called (a page by
 trade and place, an offer by its page and WhatsApp words), and a rejected offer holds off the next for four weeks.
 A draft goes through `saveGrowthDraft`, so its content checks, its limit of three and its reason (every figure with
@@ -528,10 +533,13 @@ the job ids that opened it, a job counted once) hold.
 `readGrowth` is the skill's `read_growth` tool at auto: paid jobs (`invoice.paid`) by landing page, campaign,
 page-test version (first-touch version tokens, with the test they belong to) and offer, the live and upcoming
 offers, the founder's last 20 verdicts with their reasons, and room by trade and area. It returns counts, labels,
-dates and ids, never a customer's name, contact detail or words: a page or campaign tag that looks like a number
-reads as `unknown`, and the founder's notes lose any number, address or link before the skill or either model
-prompt sees them. `draft_page` and `draft_offer` stay at approve for good (`CLOSED_AT_APPROVE`): the ladder
+dates and ids, never a customer's name, contact detail or words: a visitor's first page reads as `<city>/<trade>`
+only when its first segment is one of the business's service areas and its second names a trade by a whole word
+(`painter-decorator` is painting, `paintball` is nothing), a campaign as `trade:<trade>` likewise, and anything else
+as `unknown` with its jobs counted and its words never echoed. A verdict's reason is a line code builds from the
+draft's own identity: the founder's note is free text, so it reaches neither the read nor either model prompt.
+`draft_page` and `draft_offer` stay at approve for good (`CLOSED_AT_APPROVE`): the ladder
 refuses to promote them (`closed_at_approve`) and shows these rows, and `read_growth`'s, as fixed levels with no
-control. Search Console figures join the read when that part lands. Proved in `src/growth-skill.test.ts`,
+control, and the ladder service refuses to demote them (`fixed_level`) and reads any stored level as the fixed one. Search Console figures join the read when that part lands. Proved in `src/growth-skill.test.ts`,
 `apps/worker/src/growth-weekly.test.ts`, `packages/desk/src/ladder.test.ts` and the signed journey
-`growth-draft-to-paid` (`apps/api/src/ops/growth-journey.test.ts`).
+`growth-draft-to-paid` (`tools/v1/growth-draft-to-paid.test.ts`).

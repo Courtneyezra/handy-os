@@ -196,13 +196,13 @@ const resolvedLevel = (
   global: AutonomyLevel | undefined,
   pooled = false,
 ): AutonomyLevel => {
-  const level = ((): AutonomyLevel => {
+  // A fixed action reads its fixed level whatever is stored: nothing here moves it.
+  if (FIXED_LEVEL_ACTIONS.includes(action)) return launchAutonomy(action);
+  return ((): AutonomyLevel => {
     if (segment === null) return pooled ? launchAutonomy(action) : (global ?? launchAutonomy(action));
     const local = own ?? (pooled && global ? global : launchAutonomy(action));
     return global !== undefined && RANK[global] < RANK[local] ? global : local;
   })();
-  // A saved `auto` on a closed action (written by hand, never by the ladder) is read as approve.
-  return level === 'auto' && isClosedAtApprove(action) ? 'approve' : level;
 };
 
 /** Whether the founder's yes on every use of the action is permanent: no promotion exists for it. */
@@ -289,6 +289,7 @@ export class AutonomyChangeRefusedError extends Error {
     readonly code:
       | 'never_agentic'
       | 'closed_at_approve'
+      | 'fixed_level'
       | 'promotion_not_held'
       | 'already_there'
       | 'not_a_segment'
@@ -449,6 +450,11 @@ export async function demoteAction(
   change: LadderChange,
 ): Promise<{ from: AutonomyLevel; to: AutonomyLevel }> {
   checkSegment(change.segment);
+  if (FIXED_LEVEL_ACTIONS.includes(change.action))
+    throw new AutonomyChangeRefusedError(
+      'fixed_level',
+      `${change.action} has a fixed level; growth drafting is switched in Founder settings`,
+    );
   await lockAutonomy(scope, change.action, change.segment);
   const from =
     change.segment === null
@@ -556,8 +562,8 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
       // A pooled wildcard row shows its own level; a case with no category stays at launch.
       const level =
         segment === null
-          ? global === 'auto' && isClosedAtApprove(action)
-            ? 'approve'
+          ? FIXED_LEVEL_ACTIONS.includes(action)
+            ? launchAutonomy(action)
             : (global ?? launchAutonomy(action))
           : resolvedLevel(action, segment, own, global, isPooled);
       const launchLevel = launchAutonomy(action);

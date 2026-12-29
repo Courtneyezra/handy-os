@@ -252,6 +252,29 @@ describe('the autonomy ladder, read from the decision log', () => {
     }
   });
 
+  // HAO-1300: the growth levels are fixed in the service, not only hidden in the page.
+  it('refuses to demote a growth action, and reads a stored lower level as the fixed one', async () => {
+    for (const [action, fixed] of [
+      ['draft_page', 'approve'],
+      ['draft_offer', 'approve'],
+      ['read_growth', 'auto'],
+    ] as const) {
+      for (const segment of ['plumbing_minor', null])
+        await expect(
+          inFirst((scope) => demoteAction(scope, { action, segment, by: founder() })),
+        ).rejects.toMatchObject({ code: 'fixed_level' });
+      await inFirst((scope) =>
+        writeSetting(scope, { key: autonomySettingKey(action, null), value: 'never', by: founder() }),
+      );
+      await inFirst(async (scope) => {
+        expect(await autonomyLevel(scope, action, null)).toBe(fixed);
+        expect(await autonomyLevel(scope, action, 'plumbing_minor')).toBe(fixed);
+      });
+      const rung = (await inFirst(readLadder)).find((r) => r.action === action && r.segment === null);
+      expect(rung).toMatchObject({ level: fixed, canDemote: false, fixed: true });
+    }
+  });
+
   it('demotes on its own when a review is a regression on an action at auto', async () => {
     const [eventId] = await inFirst((scope) =>
       decide(scope, { count: 1, segment: 'plumbing_minor', verdicts: () => 'unreviewed' }),

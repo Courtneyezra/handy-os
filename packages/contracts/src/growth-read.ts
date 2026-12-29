@@ -53,7 +53,7 @@ export const GrowthVerdictLine = z.strictObject({
   draftId: id,
   kind: z.enum(GROWTH_DRAFT_KINDS),
   state: z.enum(['approved', 'changed', 'rejected']),
-  /** The founder's own words; null once erasure removed them. */
+  /** A line code builds from the draft's identity and the verdict; the founder's note never reaches the read. */
   reason: z.string().nullable(),
   decidedAt: z.iso.datetime(),
   subject: z.strictObject({

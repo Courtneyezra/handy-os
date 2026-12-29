@@ -75,7 +75,8 @@ export async function growthCoverage(scope: BusinessScope, now: Date): Promise<G
 }
 
 /** One lock per business so two saves cannot both take the last of the three places. */
-const lockGrowth = (scope: BusinessScope) =>
+/** The one lock every growth write takes, so a switch change, a save and a verdict wait for each other. */
+export const lockGrowth = (scope: BusinessScope) =>
   scope.tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`growth_drafts:${scope.businessId}`}))`);
 
 const LAPSER = systemActor('clock');
@@ -226,6 +227,8 @@ export interface NewGrowthDraft {
   now: Date;
   /** The same draft handed over twice is saved once. */
   idempotencyKey: string;
+  /** What the words may speak of, when narrower than the business's own coverage (an offer: where there is room). */
+  coverage?: GrowthCoverage;
 }
 
 const sameWords = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -271,7 +274,7 @@ export async function saveGrowthDraft(scope: BusinessScope, input: NewGrowthDraf
   await lockGrowth(scope);
   await lapseGrowthDrafts(scope, input.now);
   const reason = GrowthReason.parse(input.reason);
-  const problems = checkGrowthDraft(input.draft, await growthCoverage(scope, input.now));
+  const problems = checkGrowthDraft(input.draft, input.coverage ?? (await growthCoverage(scope, input.now)));
   if (problems.length) throw new GrowthDraftRefusedError('content', problems);
   const draft = GrowthDraftInput.parse(input.draft);
   await refuseRepeatOfRejected(scope, draft);

@@ -3,7 +3,7 @@
  * founder has switched `growth.drafting` on. Run as the production worker runs it: the job claimed by
  * the real worker, with a scripted drafter that counts how often it is asked.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   partyActor,
   type GrowthDrafter,
@@ -17,12 +17,9 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createFakeProviders } from '@handy-os/comms/testing';
-import { createFakePaymentProvider } from '@handy-os/money';
 import { lapseGrowthDrafts, setGrowthDrafting } from '@handy-os/orchestration';
 import { setStandingDay } from '@handy-os/scheduling';
-import { queueHandlers } from './handlers';
-import { createWorker } from './queue';
+import { runDueQueue } from './testing';
 
 const MONDAY = new Date('2026-12-14T07:00:00Z');
 let t: TestDatabase;
@@ -57,9 +54,11 @@ const drafter: GrowthDrafter = {
   draftOffer: async () => null,
 };
 
-beforeAll(async () => {
-  t = await createTestDatabase();
-  seeded = await seedTestBusinesses(t.db);
+/** A standing day lapses unless its handyman vouches again, so each wake vouches for its own day once. */
+let vouchedAt = 0;
+const vouch = async () => {
+  if (vouchedAt === clock.getTime()) return;
+  vouchedAt = clock.getTime();
   for (const dayOfWeek of [1, 2, 3, 4, 5])
     await withBusiness(t.db, seeded.first, (scope) =>
       setStandingDay(
@@ -72,16 +71,26 @@ beforeAll(async () => {
           isActive: true,
           by: partyActor(seeded.first.parties.owner),
         },
-        MONDAY,
+        clock,
       ),
     );
-  await withBusiness(t.db, seeded.first, (scope) =>
-    lapseGrowthDrafts(scope, new Date(MONDAY.getTime() + 400 * 86_400_000)),
-  );
+};
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
 }, 180_000);
 afterAll(() => t.close());
+// Each case starts with nothing waiting, so none leans on what an earlier one drafted.
+beforeEach(async () => {
+  for (const business of [seeded.first, seeded.second])
+    await withBusiness(t.db, business, (scope) =>
+      lapseGrowthDrafts(scope, new Date(MONDAY.getTime() + 900 * 86_400_000)),
+    );
+});
 
 const wake = async (runOn: string, tag = 'first') => {
+  await vouch();
   await withBusiness(t.db, seeded.first, (scope) =>
     enqueueJob(
       scope,
@@ -89,18 +98,7 @@ const wake = async (runOn: string, tag = 'first') => {
       clock,
     ),
   );
-  const providers = createFakeProviders();
-  await createWorker({
-    db: t.db,
-    clock: () => clock,
-    handlers: queueHandlers({
-      db: t.db,
-      providers,
-      comms: { providers, now: () => clock },
-      payments: createFakePaymentProvider(),
-      growthDrafter: drafter,
-    }),
-  }).runDue();
+  await runDueQueue(t.db, { clock: () => clock, growthDrafter: drafter });
 };
 
 const drafts = async (businessId: string) =>
@@ -130,11 +128,19 @@ describe('the growth weekly wake on the worker', () => {
     expect(await drafts(seeded.second.businessId)).toBe(secondBefore);
   });
 
-  it('drafts a week once however often it is delivered', async () => {
-    const before = await drafts(seeded.first.businessId);
-    await wake('2026-12-21', 'again');
-    expect(await drafts(seeded.first.businessId)).toBe(before);
-    expect(asked).toHaveLength(1);
+  it('drafts a week once however often it is delivered, though nothing else holds it back', async () => {
+    clock = new Date(MONDAY.getTime() + 21 * 86_400_000);
+    await wake('2027-01-04');
+    const askedAfterFirst = asked.length;
+    expect(await drafts(seeded.first.businessId)).toBe(1);
+    // The draft is gone from the waiting list, so only the week's own receipt stands in the way.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      lapseGrowthDrafts(scope, new Date(clock.getTime() + 400 * 86_400_000)),
+    );
+    expect(await drafts(seeded.first.businessId)).toBe(0);
+    await wake('2027-01-04', 'again');
+    expect(await drafts(seeded.first.businessId)).toBe(0);
+    expect(asked).toHaveLength(askedAfterFirst);
   });
 
   it('saves nothing when the founder switches it off while the words are being written', async () => {
@@ -143,10 +149,11 @@ describe('the growth weekly wake on the worker', () => {
       withBusiness(t.db, seeded.first, async (scope) => {
         await setGrowthDrafting(scope, false, partyActor(seeded.first.parties.owner), clock);
       });
-    clock = new Date(MONDAY.getTime() + 14 * 86_400_000);
-    await wake('2026-12-28');
+    clock = new Date(MONDAY.getTime() + 28 * 86_400_000);
+    const askedBefore = asked.length;
+    await wake('2027-01-11');
     whileAsking = null;
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(askedBefore + 1);
     expect(await drafts(seeded.first.businessId)).toBe(before);
   });
 });

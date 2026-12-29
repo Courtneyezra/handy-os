@@ -1,7 +1,9 @@
 /**
- * Intent: HAO-1300's signed journey growth-draft-to-paid, played through the real routes. A weekly wake
- * drafts a page and an offer; the founder approves both; a job from the offer reaches `invoice.paid`
- * and the skill's next read counts it under that offer. The drafter is scripted: it words what code chose.
+ * Intent: HAO-1300's signed journey growth-draft-to-paid, played through the real routes and the real
+ * worker. The measuring agent's weekly job is queued, the worker runs it and dispatches `growth.weekly`,
+ * which drafts a page and an offer; the founder approves both; a job from the offer reaches
+ * `invoice.paid` and the skill's next read counts it under that offer. It lives here because this is the
+ * one place that imports both the API and the worker. The drafter is scripted: it words what code chose.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,8 +18,8 @@ import {
   type PageDraftFields,
 } from '@handy-os/contracts';
 import { readOffers } from '@handy-os/desk';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { lapseGrowthDrafts, readGrowth, runGrowthWeek } from '@handy-os/orchestration';
+import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
+import { lapseGrowthDrafts, memoryObjectStore, readGrowth } from '@handy-os/orchestration';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -26,11 +28,11 @@ import {
 } from '@handy-os/db/testing';
 import { loadJourneys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
-import { issueInvoice, memoryObjectStore, pricedLine, recordCustomerPayment } from '@handy-os/money';
+import { issueInvoice, pricedLine, recordCustomerPayment } from '@handy-os/money';
 import { setOffers, tagJobWithOffer } from '@handy-os/quoting';
 import { setStandingDay, ukDay } from '@handy-os/scheduling';
-import { createApp } from '../app';
-import type { Auth } from '../auth';
+import { createApp } from '@handy-os/api';
+import { runDueQueue } from '@handy-os/worker/testing';
 
 const ORIGIN = 'https://api.handy-os.example.invalid';
 /** A Monday, the day the weekly clock wakes the skill. */
@@ -38,7 +40,7 @@ const MONDAY = new Date('2026-12-14T07:00:00Z');
 let clock = MONDAY;
 let t: TestDatabase;
 let seeded: SeededBusinesses;
-let auth: Auth;
+let auth: Parameters<typeof createApp>[0]['auth'];
 
 const identity = (subject: string): AuthIdentity => ({
   provider: 'clerk',
@@ -150,6 +152,7 @@ describe('the signed growth journey', () => {
     const journey = loaded.journeys.find((candidate) => candidate.id === 'growth-draft-to-paid')!;
     let offerKey: string | null = null;
     let offerName: string | null = null;
+    let offerDays: { startDay: string; endDay: string } | null = null;
     let paidJobId: string | null = null;
 
     const draftState = async (kind: 'page' | 'offer') =>
@@ -174,12 +177,35 @@ describe('the signed growth journey', () => {
             { edit: { enabled: true }, previewKey: preview.previewKey },
           );
           expect(on.status).toBe(200);
-          // The queue handler's own call: the worker's test runs the queued job itself.
-          await runGrowthWeek(
-            t.db,
-            { businessId: seeded.first.businessId },
-            { now: clock, runOn: ukDay(clock), drafter },
+          // The weekly clock's own job: the worker runs it, and its handler queues the growth week.
+          await withBusiness(t.db, seeded.first, (scope) =>
+            enqueueJob(
+              scope,
+              {
+                type: 'measuring_agent.weekly',
+                payload: { runOn: ukDay(clock) },
+                dedupeKey: `journey:measuring:${ukDay(clock)}`,
+                runAt: clock,
+              },
+              clock,
+            ),
           );
+          await runDueQueue(t.db, { clock: () => clock, growthDrafter: drafter });
+          const queued = await t.admin<{ status: string }>(
+            `select status from queue.jobs where business_id = $1 and type = 'growth.weekly'`,
+            [seeded.first.businessId],
+          );
+          expect(queued.map((job) => job.status)).toEqual(['done']);
+          const drafted = (await waiting()).find((d) => d.kind === 'offer')!;
+          offerName = (drafted.fields as { name: string }).name;
+          offerDays = drafted.fields as { startDay: string; endDay: string };
+          // Before the founder's yes the offer is not in the Offers record.
+          const before = await withBusiness(
+            t.db,
+            seeded.first,
+            async (scope) => (await readOffers(scope)).offers,
+          );
+          expect(before.some((candidate) => candidate.name === offerName)).toBe(false);
         }
         if (beat.do === 'growth_founder_approves') {
           const draft = (await waiting()).find((d) => d.kind === beat.draft)!;
@@ -190,7 +216,6 @@ describe('the signed growth journey', () => {
             gift ? { giftRevision: offerGiftRevision(gift) } : {},
           );
           expect(res.status).toBe(200);
-          if (beat.draft === 'offer') offerName = (draft.fields as { name: string }).name;
         }
         if (beat.do === 'growth_offer_job_paid') {
           const offers = await withBusiness(
@@ -199,6 +224,8 @@ describe('the signed growth journey', () => {
             async (scope) => (await readOffers(scope)).offers,
           );
           const offer = offers.find((candidate) => candidate.name === offerName)!;
+          // The record holds the draft the founder answered, on the dates code chose.
+          expect(ukDay(new Date(offer.start))).toBe(offerDays!.startDay);
           offerKey = offer.key;
           // The offer is live from its start day: the customer comes then, is tagged, quoted and pays.
           clock = new Date(Date.parse(offer.start) + 3_600_000);

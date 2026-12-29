@@ -252,6 +252,7 @@ import { founderBookings } from './views/founder-bookings';
 import {
   founderSetting,
   founderSettings,
+  mayEdit,
   settingProposals,
   type SettingsViewer,
 } from './views/founder-settings';
@@ -1308,6 +1309,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   const viewerOf = (principal: Principal): SettingsViewer => ({
     actor: partyActor(principal.partyId),
     mayCosign: (signer) => can(principal, signer === 'ben' ? 'approvals.decide' : 'settings.manage'),
+    may: (capability) => can(principal, capability),
   });
   for (const key of ['founderSettingPreview', 'founderSettingSave'] as const) {
     const route = API_ROUTES[key];
@@ -1316,6 +1318,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
       const settingId = c.req.param('settingId');
       if (!isFounderSettingEditId(settingId)) return refuse(404, 'not_found');
+      if (!mayEdit(settingId, viewerOf(principal))) return refuse(403, 'forbidden');
       const raw: unknown = await c.req.json().catch(() => null);
       try {
         if (key === 'founderSettingPreview') {

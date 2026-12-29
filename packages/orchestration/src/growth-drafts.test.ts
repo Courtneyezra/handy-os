@@ -115,6 +115,45 @@ const clear = async (business: SeededBusinesses['first']) => {
 };
 
 describe('the growth drafts', () => {
+  // HAO-1300: an offer's words may speak only of the trades and places that have room on its dates.
+  it('refuses an offer that names a trade or place outside the coverage it is saved with', async () => {
+    const business = seeded.first;
+    await clear(business);
+    const narrow = {
+      areas: [{ name: 'Nottingham', places: [] }],
+      coversTrade: (trade: string) => trade === 'painting',
+    };
+    const withCoverage = (draft: GrowthDraftInput, key: string, coverage = narrow) =>
+      withBusiness(t.db, business, (scope) =>
+        saveGrowthDraft(scope, {
+          draft,
+          reason: reason([business.jobId]),
+          by: agentActor('handy'),
+          now: NOW,
+          idempotencyKey: key,
+          coverage,
+        }),
+      );
+    await expect(
+      withCoverage(
+        offer('Plumbing spring', {
+          pageWords: 'Book a plumbing job over {minimum} and get a small one on us.',
+        }),
+        'cov-a',
+      ),
+    ).rejects.toMatchObject({ refusal: 'content' });
+    await expect(
+      withCoverage(
+        offer('Derby spring', {
+          pageWords: 'Book a job over {minimum} for homes in Derby and get a small one on us.',
+        }),
+        'cov-b',
+      ),
+    ).rejects.toMatchObject({ refusal: 'content' });
+    await expect(withCoverage(offer('Open spring'), 'cov-c')).resolves.toHaveProperty('id');
+    await clear(business);
+  });
+
   // HAO-1300: the founder's no stands when the same offer comes back under a new name.
   it('refuses an offer with a rejected offer’s words under a new name, and allows fresh words', async () => {
     const business = seeded.first;
