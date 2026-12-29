@@ -258,17 +258,22 @@ const RE_FAULT_MAY_START = /\b(?:ever|starts?|begins?|will|might|may|going to|we
 // An "and" that opens a clause of its own, sharing or naming its own subject: "and it …", "and starts leaking",
 // "and the tap leaks",
 // "and the seal is peeling", "and leaks again". An adverb alone ("and also leaks around the base") opens
-// nothing: what the "and" joins is decided by a verb start, a fault word with recurrence wording ("again", "the next time"), or a subject, never by the first
-// word. "again" after a non-fault ("covers parts and labour again") describes renewed cover, not a recurring fault.
+// nothing: what the "and" joins is decided by a verb start, or a subject, never by the first word.
 // "and the occasional leak" and "and any peeling" are still items of a list.
-const AND_OPENS_CLAUSE = String.raw`\band\s+(?:(?:it|they|there)\b|(?:(?:also|still|then)\s+)?(?:starts?|begins?|keeps?|will|may|might|\w+n['’]t)\b|(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}[^,;.?]*?\b(?:again|(?:the\s+)?next\s+time|every\s+time|each\s+time)\b|(?:the|a|an|my|our|this|that|these|those)\s+(?:\w+\s+){1,3}?(?:(?:is|are|was|were|has|have|had|\w+n['’]t|ever|starts?|begins?|keeps?|will|may|might|also|still|then)\s|(?=[a-z]+(?:s|ed|ing)\b)${RE_FINISHED_WORK_FAULT.source}))`;
+const AND_OPENS_CLAUSE_OF_ITS_OWN = String.raw`\band\s+(?:(?:it|they|there)\b|(?:(?:also|still|then)\s+)?(?:starts?|begins?|keeps?|will|may|might|\w+n['’]t)\b|(?:the|a|an|my|our|this|that|these|those)\s+(?:\w+\s+){1,3}?(?:(?:is|are|was|were|has|have|had|\w+n['’]t|ever|starts?|begins?|keeps?|will|may|might|also|still|then)\s|(?=[a-z]+(?:s|ed|ing)\b)${RE_FINISHED_WORK_FAULT.source}))`;
 // "for" names covered items ("for faulty fittings and leaks", "for any small leaks") unless it only measures
 // how long cover lasts: a time unit comes before any fault word ("for another year", "for the next six months").
 const FOR_COVERED_ITEMS = String.raw`(?:for(?!\s+(?:(?!${RE_FINISHED_WORK_FAULT.source})\w+\s+){0,5}(?:years?|months?|weeks?|days?|hours?|while)\b)|against)`;
-const COVERED_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE})[^,;.?])*`;
+// After a passive or status phrase the job is the subject ("the tap is covered for parts and leaks the next
+// time I use it"), so a bare fault verb with recurrence wording is a predicate of its own. After an active cover
+// verb the warranty is the subject and cannot leak: there a fault word is a covered item whatever timing
+// follows ("covers faulty fittings and leaks around the base again this year").
+const AND_SHARES_JOB_SUBJECT = String.raw`\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}[^,;.?]*?\b(?:again|(?:the\s+)?next\s+time|every\s+time|each\s+time|when(?:ever)?\s+(?:i|we|you|it|someone)\b)`;
+const ACTIVE_COVER_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN})[^,;.?])*`;
+const COVERED_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN}|${AND_SHARES_JOB_SUBJECT})[^,;.?])*`;
 
 const RE_TALK_OF_COVER = new RegExp(
-  String.raw`(?:\b(?:warranty|guarantee[ds]?)\s+(?:(?:will|may|might|would|should|can|could)\s+)?)?\bcover(?:s|age)?\b${COVERED_TAIL}` +
+  String.raw`(?:\b(?:warranty|guarantee[ds]?)\s+(?:(?:will|may|might|would|should|can|could)\s+)?)?\bcover(?:s|age)?\b${ACTIVE_COVER_TAIL}` +
     String.raw`|\bcovered\b(?:\s+by\s+(?:the\s+)?(?:\w+\s+)?(?:warranty|guarantee[ds]?))?(?:\s+${FOR_COVERED_ITEMS}\b${COVERED_TAIL})?` +
     String.raw`|\b(?:warranty|guarantee[ds]?)\s+${FOR_COVERED_ITEMS}\b${COVERED_TAIL}` +
     String.raw`|\b(?:warranty|guarantee[ds]?)\b.*?(?=\band\b|[,;.?]|$)` +
