@@ -2421,6 +2421,22 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toBe('complaint');
   });
 
+  it('keeps a contracted fault predicate after cover a condition on the fault happening', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim if the warranty covers it and the tap isn't working?",
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps the whole list attached to a warranty named after "covered by"', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered by the warranty for leaks and drips?",
+      ),
+    ).toBe('complaint');
+  });
+
   it('reads a short thanks as the answer to the check we sent on the one finished job awaiting it, whatever the reading', async () => {
     const waiting = { ...finished, awaitsCheckAnswer: true as const };
     const unnamed = new FakeModelClient({
