@@ -2466,6 +2466,22 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toBe('post_job');
   });
 
+  it('keeps a covered list that opens with modifiers or other nouns attached to the cover wording', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered by the warranty for faulty fittings and leaks?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a covered list with two modifiers and no separator attached to the cover wording', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered for any small leaks?",
+      ),
+    ).toBe('complaint');
+  });
+
   it('reads a short thanks as the answer to the check we sent on the one finished job awaiting it, whatever the reading', async () => {
     const waiting = { ...finished, awaitsCheckAnswer: true as const };
     const unnamed = new FakeModelClient({
