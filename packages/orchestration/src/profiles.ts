@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { isUuid, type Actor } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, lockBusinessCapacity, schema, type BusinessScope } from '@handy-os/db';
 import { MAX_RATING, MIN_RATING } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
 import { normaliseSkill, type LatLng } from '@handy-os/scheduling';
@@ -57,6 +57,7 @@ export async function setContractorProfile(
   if (intro && intro.length > MAX_INTRO_LENGTH)
     throw new TypeError(`an introduction is at most ${MAX_INTRO_LENGTH} characters`);
 
+  await lockBusinessCapacity(scope);
   const profile = {
     skills: normalised(input.skills),
     accreditations: normalised(input.accreditations ?? []),

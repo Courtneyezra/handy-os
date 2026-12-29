@@ -40,3 +40,4 @@ export {
   type SettingWrite,
   type SettingWritten,
 } from './settings';
+export { CAPACITY_SETTING_KEYS, lockBusinessCapacity } from './capacity-lock';

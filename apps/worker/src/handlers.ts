@@ -167,6 +167,8 @@ export interface HandlerDependencies {
   quoteFollowUps?: ModelClient;
   /** Words the pages and offers the growth skill drafts each week. Absent, the week drafts nothing. */
   growthDrafter?: GrowthDrafter;
+  /** The time the growth week reads once it holds the diary locks. Absent, the real clock. */
+  clock?: () => Date;
   /** The photo description route, for extra work a handyman photographed. */
   describeMedia?: FoundWorkDeps['describe'];
   /**
@@ -203,6 +205,7 @@ export function queueHandlers({
   callSummaries,
   quoteFollowUps,
   growthDrafter,
+  clock = () => new Date(),
   quoteMessage,
   leadNudges,
   scopedCase,
@@ -837,6 +840,7 @@ export function queueHandlers({
           now,
           runOn: work.payload.runOn,
           drafter: growthDrafter,
+          clock,
           ...(work.claim ? { assertCurrent: (scope) => work.claim!.assertCurrent(scope) } : {}),
         },
       );

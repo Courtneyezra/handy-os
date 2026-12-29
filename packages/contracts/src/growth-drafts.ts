@@ -280,6 +280,48 @@ export const OFFER_FILLABLE_TOKEN = 'minimum';
 export const fillOfferWords = (text: string, gift: Pick<OfferGift, 'minQuotePence'>): string =>
   text.replaceAll(`{${OFFER_FILLABLE_TOKEN}}`, offerPounds(gift.minQuotePence));
 
+/**
+ * The only words an offer the agent drafts may be named with: seasons, weather and plain nouns, none a
+ * trade, a place or a promise. The agent names an offer; code writes the words a customer reads around
+ * the name, so the offer's text can never promise work or a place the diary has not got.
+ */
+export const OFFER_NAME_WORDS: readonly string[] = [
+  ...'spring summer autumn winter festive holiday seasonal new fresh early late another'.split(' '),
+  ...'frosty misty breezy sunny windy rainy stormy golden crisp balmy snowy foggy cloudy chilly mellow'.split(
+    ' ',
+  ),
+  ...'bright damp dry warm cool leafy blossom harvest ember amber silver copper velvet hazel maple'.split(
+    ' ',
+  ),
+  ...'catch up jobs job offer small little home season tidy treat'.split(' '),
+];
+const MAX_OFFER_NAME_WORDS = 5;
+
+/** Why an offer name is not one the agent may use, or null. */
+export function offerNameProblem(name: string): string | null {
+  const parts = name.toLowerCase().match(/[^\s-]+/g) ?? [];
+  if (!/^[A-Za-z][A-Za-z -]*$/.test(name.trim())) return 'the name uses more than plain words';
+  if (parts.length > MAX_OFFER_NAME_WORDS) return 'the name is too long';
+  const stray = parts.find((part) => !OFFER_NAME_WORDS.includes(part));
+  return stray === undefined ? null : 'the name uses words an offer name may not use';
+}
+
+/**
+ * An offer's words as the agent's drafts carry them: code's, built around a vetted name. They promise
+ * one small job on us for a larger booking, and name no trade, place or figure of their own.
+ */
+export function genericOfferFields(name: string, startDay: string, endDay: string): OfferDraftFields {
+  const label = name.trim();
+  return {
+    name: label,
+    pageWords: `${label}: book a job over {${OFFER_FILLABLE_TOKEN}} and get one small job on us.`,
+    whatsappWords: `Hi Handy, I would like the ${label} offer`,
+    startDay,
+    endDay,
+    snow: false,
+  };
+}
+
 /** Words that follow a targeting cue without naming a place ("available in any month"). */
 const NOT_A_PLACE =
   /^(?:the|your|any|all|every|each|our|one|two|three|this|that|these|those|most|some|a|an|store|stores|selected|participating|january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|winter|weekdays?|weekends?|evenings?|mornings?|term|time|full|part)$/i;

@@ -4,7 +4,7 @@
  * `lockCapacity` (./capacity-lock).
  */
 import { sql } from 'drizzle-orm';
-import type { BusinessScope } from '@handy-os/db';
+import { lockBusinessCapacity, type BusinessScope } from '@handy-os/db';
 
 /** One handyman's diary is written by one transaction at a time. Held until the transaction ends. */
 export async function lockDiary(scope: BusinessScope, contractorPartyId: string): Promise<void> {
@@ -13,9 +13,5 @@ export async function lockDiary(scope: BusinessScope, contractorPartyId: string)
   );
 }
 
-/** The business's blocked dates are written by one transaction at a time: a block shuts every diary. */
-export async function lockBusinessDays(scope: BusinessScope): Promise<void> {
-  await scope.tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`days:${scope.businessId}`}, 0))`,
-  );
-}
+/** The business-wide capacity lock: blocked dates, who may take work and where, and the diary settings. */
+export const lockBusinessDays = lockBusinessCapacity;

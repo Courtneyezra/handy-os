@@ -22,6 +22,7 @@ export async function runDueQueue(db: Database, input: { clock: () => Date; grow
       providers,
       comms: { providers, now: input.clock },
       payments: createFakePaymentProvider(),
+      clock: input.clock,
       ...(input.growthDrafter ? { growthDrafter: input.growthDrafter } : {}),
     }),
   }).runDue();

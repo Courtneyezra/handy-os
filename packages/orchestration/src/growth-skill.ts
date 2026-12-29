@@ -15,8 +15,10 @@
  * a customer until the founder says yes. With `growth.drafting` off it reads nothing and drafts
  * nothing.
  */
+import { createHash } from 'node:crypto';
 import {
   agentActor,
+  genericOfferFields,
   GROWTH_OFFER_COOLDOWN_DAYS,
   GROWTH_PAID_WEEKS,
   GROWTH_ROOM_DAYS,
@@ -28,6 +30,7 @@ import {
   holdsTrade,
   liveOffer,
   offerLastMoment,
+  offerNameProblem,
   parseWebsiteVersionToken,
   POSTCODE_DISTRICT_POINTS,
   type Actor,
@@ -41,6 +44,9 @@ import {
   type GrowthVerdictLine,
   type OfferDraftFields,
   type PageDraftFields,
+  WEBSITE_SERVICE_SLUGS,
+  websiteCampaignKey,
+  websitePageKey,
 } from '@handy-os/contracts';
 import { schema, withBusiness, writeSetting, type BusinessScope, type Database } from '@handy-os/db';
 import { readGrowthDecisions, readOffers, readServiceAreas } from '@handy-os/desk';
@@ -101,8 +107,8 @@ const norm = (value: string) => value.trim().toLowerCase();
 const slug = (value: string) => norm(value).replace(/[^a-z0-9]+/g, '-');
 
 /**
- * The website's service pages and the trade each is for (null: no growth trade). A closed list, so the
- * only words a page or campaign group can carry are these, the business's service areas and their places.
+ * The trade each website service page is for (null: no growth trade). It only rolls a page up to a trade
+ * for a candidate; which pages and campaigns exist is the website's own list (`websitePageKey`).
  */
 const SERVICE_TRADES: Readonly<Record<string, string | null>> = {
   handyman: null,
@@ -125,37 +131,9 @@ const SERVICE_TRADES: Readonly<Record<string, string | null>> = {
   'loft-boarding': 'carpentry',
 };
 const isService = (part: string | undefined): part is string =>
-  part !== undefined && Object.hasOwn(SERVICE_TRADES, part);
+  part !== undefined && Object.hasOwn(SERVICE_TRADES, part) && WEBSITE_SERVICE_SLUGS.includes(part);
 
 type Areas = Awaited<ReturnType<typeof readServiceAreas>>;
-
-/**
- * What a visitor's first page was, as an identity the website and the business own: `home`, `<city>`,
- * `<city>/<service>` or `<city>/<service>/<place>`, each part one of its own. Anything else, what the
- * visitor typed included, is unknown and never carried into the read.
- */
-const pageKey = (path: string | null, areas: Areas): string | null => {
-  if (path === '/') return 'home';
-  const [city, service, place, ...rest] = (path ?? '').split('/').filter(Boolean);
-  const area = areas.find((a) => slug(a.name) === city);
-  if (!city || !area || rest.length) return null;
-  if (service === undefined) return city;
-  if (!isService(service)) return null;
-  if (place === undefined) return `${city}/${service}`;
-  return area.places.some((name) => slug(name) === place) ? `${city}/${service}/${place}` : null;
-};
-/** A campaign the website's links carry: `<service>-<city>`, or `<city>`; anything else is unknown. */
-const campaignKey = (campaign: string | null, areas: Areas): string | null => {
-  if (!campaign) return null;
-  return areas.some((area) => {
-    const city = slug(area.name);
-    return (
-      campaign === city || (campaign.endsWith(`-${city}`) && isService(campaign.slice(0, -city.length - 1)))
-    );
-  })
-    ? campaign
-    : null;
-};
 
 /** The trade a page group (`<city>/<service>`) is for, when it is that city's service page itself. */
 const servicePageOf = (group: string, city: string): string | null => {
@@ -172,6 +150,9 @@ const campaignTradeOf = (group: string, city: string): string | null => {
 /**
  * Why the founder said no, as one of a few plain causes code chooses. The note is free text and may
  * carry a customer's words, so it is only ever matched, never copied: a model reads the cause, not it.
+ * A cause is named only when the note says exactly one thing; a note that sets one thing against
+ * another, or denies one ("the price is fine, it starts too late"), gets the neutral line, since a
+ * keyword match there would assert a reason the founder did not give.
  */
 const CAUSES: readonly (readonly [RegExp, string])[] = [
   [/\b(?:too (?:like|similar)|same as|already|duplicate|repeat\w*)\b/i, 'it was too like another one'],
@@ -187,16 +168,21 @@ const CAUSES: readonly (readonly [RegExp, string])[] = [
   [/\b(?:area|areas|town|place|places|where|cover|covered|far|city|suburb)\b/i, 'the place was wrong'],
   [/\b(?:trade|trades|job|jobs|work|service|services)\b/i, 'the work was wrong'],
 ];
-const causeOf = (note: string | null): string =>
-  note === null || !note.trim()
-    ? 'no reason was kept'
-    : (CAUSES.find(([pattern]) => pattern.test(note))?.[1] ?? 'for another reason');
+const CONTRAST =
+  /n['’]t\b|\b(?:not|no|never|but|though|although|however|yet|except|otherwise|fine|ok|okay|good|great|nice|right)\b|[;,]/i;
+const NO_CAUSE = 'for a reason the founder gave in their own words';
+export const causeOf = (note: string | null): string => {
+  if (note === null || !note.trim()) return 'no reason was kept';
+  if (CONTRAST.test(note)) return NO_CAUSE;
+  const matched = CAUSES.filter(([pattern]) => pattern.test(note));
+  return matched.length === 1 ? matched[0]![1] : NO_CAUSE;
+};
 
 /**
- * What the founder decided, in a line code builds from the draft's own identity and the cause it
- * chose for a no. Approvals carry no cause: the founder's yes is the reason.
+ * What the founder decided, in a line code builds from the draft's own identity and, for a no, the
+ * cause it chose. An approval or a change carries no cause: the audit line a change leaves is not a reason.
  */
-const verdictLine = (kind: 'page' | 'offer', state: string, subject: string, cause: string | null) =>
+export const verdictLine = (kind: 'page' | 'offer', state: string, subject: string, cause: string | null) =>
   `The founder ${state === 'rejected' ? 'turned down' : state === 'changed' ? 'changed' : 'approved'} the ${kind === 'page' ? 'page' : 'offer'} ${subject}${cause ? `: ${cause}` : ''}`;
 
 /** A figure's label fits `GrowthFigure`'s limit whatever name it carries. */
@@ -319,43 +305,15 @@ export async function growthRoom(scope: BusinessScope, now: Date): Promise<Growt
 
 /**
  * The room an offer running `from` to `to` has, sliced from the same diary read: each handyman-day with
- * a bookable slot once. What the offer's words may speak of is a trade and a place together, so it is
- * the covered trades and areas only when every trade of those has room in every one of those areas;
- * otherwise the offer's words name none, and any place the business covers without room is refused by name.
+ * a bookable slot once. The offer's words are code's and name no trade or place, so a count is all it needs.
  */
-function offerRoom(
-  snapshot: Eligible,
-  from: string,
-  to: string,
-): { freeDays: number; coverage: GrowthCoverage } {
-  const pairs = new Set<string>();
-  const trades = new Set<string>();
-  const roomy = new Set<string>();
+function offerFreeDays(snapshot: Eligible, from: string, to: string): number {
   let freeDays = 0;
   for (const handyman of snapshot.handymen) {
-    const open = handyman.open.filter((d) => d >= from && d <= to).length;
-    if (open === 0) continue;
-    const works = handyman.trades.filter((trade) => snapshot.coverage.coversTrade(trade));
-    freeDays += open;
-    for (const trade of works) {
-      trades.add(trade);
-      for (const area of handyman.areas) {
-        roomy.add(area.name);
-        pairs.add(`${trade}\u0000${area.name}`);
-      }
-    }
+    if (!handyman.trades.some((trade) => snapshot.coverage.coversTrade(trade))) continue;
+    freeDays += handyman.open.filter((d) => d >= from && d <= to).length;
   }
-  const everyPair = pairs.size === trades.size * roomy.size;
-  const named = everyPair ? snapshot.areas.filter((area) => roomy.has(area.name)) : [];
-  const kept = new Set(named.flatMap((area) => [area.name, ...area.places]));
-  return {
-    freeDays,
-    coverage: {
-      areas: named,
-      coversTrade: (trade) => everyPair && trades.has(trade),
-      withoutRoom: snapshot.areas.flatMap((area) => [area.name, ...area.places]).filter((n) => !kept.has(n)),
-    },
-  };
+  return freeDays;
 }
 
 /** The founder's latest verdicts, newest first, each with their reason. */
@@ -380,7 +338,11 @@ async function recentVerdicts(scope: BusinessScope): Promise<GrowthVerdictLine[]
   const lines: GrowthVerdictLine[] = [];
   for (const row of rows) {
     const fields = row.fields as Partial<PageDraftFields & OfferDraftFields>;
-    const [latest] = (await readGrowthDecisions(scope, row.id)).slice(-1);
+    // Only a no has a cause, so only a no's note is read.
+    const note =
+      row.state === 'rejected'
+        ? ((await readGrowthDecisions(scope, row.id)).slice(-1)[0]?.rationale ?? null)
+        : null;
     lines.push({
       draftId: row.id,
       kind: row.kind,
@@ -391,7 +353,7 @@ async function recentVerdicts(scope: BusinessScope): Promise<GrowthVerdictLine[]
         row.kind === 'page'
           ? `for ${fields.trade ?? 'a trade'} in ${[fields.suburb, fields.city].filter(Boolean).join(', ') || 'a place'}`
           : `for ${fields.startDay ?? 'a start'} to ${fields.endDay ?? 'an end'}`,
-        row.state === 'approved' ? null : causeOf(latest?.rationale ?? null),
+        row.state === 'rejected' ? causeOf(note) : null,
       ),
       decidedAt: row.decidedAt!.toISOString(),
       subject:
@@ -415,39 +377,48 @@ async function recentVerdicts(scope: BusinessScope): Promise<GrowthVerdictLine[]
   return lines;
 }
 
-/** The skill's `read_growth` tool. */
-export async function readGrowth(scope: BusinessScope, now: Date, snapshot?: Eligible): Promise<GrowthRead> {
+/** An offer's opaque reference: a hash of its key, so the founder's typed name never has to travel. */
+export const offerRef = (key: string) => createHash('sha256').update(key).digest('hex').slice(0, 12);
+
+/** The skill's `read_growth` tool. The prompt-only verdict history is left out when `verdicts` is false. */
+export async function readGrowth(
+  scope: BusinessScope,
+  now: Date,
+  snapshot?: Eligible,
+  options: { verdicts?: boolean } = {},
+): Promise<GrowthRead> {
   const start = new Date(now.getTime() - GROWTH_PAID_WEEKS * 7 * DAY_MS);
   const paid = await paidJobs(scope, start, now);
   const eligible = snapshot ?? (await eligibleSnapshot(scope, now));
   const offers = await readOffers(scope);
-  const names = new Map(offers.offers.map((offer) => [offer.key, offer.name]));
+  const labelOf = (offer: (typeof offers.offers)[number]) =>
+    `the offer of ${day(offer.start)} to ${ukDay(new Date(offerLastMoment(offer)))}`;
+  const labels = new Map(offers.offers.map((offer) => [offerRef(offer.key), labelOf(offer)]));
   const line = (offer: (typeof offers.offers)[number]) => ({
-    key: offer.key,
-    name: offer.name,
+    ref: offerRef(offer.key),
+    label: labelOf(offer),
     startDay: day(offer.start),
     endDay: ukDay(new Date(offerLastMoment(offer))),
   });
   const live = liveOffer(offers, now);
   return {
     asOf: now.toISOString(),
-    paidByPage: groupPaid(paid, (row) => pageKey(row.page, eligible.areas)),
-    paidByCampaign: groupPaid(paid, (row) => campaignKey(row.campaign, eligible.areas)),
+    paidByPage: groupPaid(paid, (row) => websitePageKey(row.page)),
+    paidByCampaign: groupPaid(paid, (row) => websiteCampaignKey(row.campaign)),
     pageTests: groupPaid(paid, (row) => row.version, false).flatMap((group) => {
       const parsed = parseWebsiteVersionToken(group.group);
       return parsed ? [{ ...group, test: parsed.test }] : [];
     }),
-    paidByOffer: groupPaid(paid, (row) => row.offerKey, false).map((group) => ({
-      ...group,
-      name: names.get(group.group) ?? group.group,
-    })),
+    paidByOffer: groupPaid(paid, (row) => (row.offerKey ? offerRef(row.offerKey) : null), false).map(
+      (group) => ({ ...group, label: labels.get(group.group) ?? 'an earlier offer' }),
+    ),
     liveOffer: live ? line(live) : null,
     upcomingOffers: offers.offers
       .filter((offer) => Date.parse(offer.start) > now.getTime() && offerLastMoment(offer) > now.getTime())
       .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
       .map(line),
     searchConsole: null,
-    verdicts: await recentVerdicts(scope),
+    verdicts: options.verdicts === false ? [] : await recentVerdicts(scope),
     room: roomOf(eligible),
   };
 }
@@ -543,14 +514,16 @@ interface PagePlan {
   room: GrowthRoom;
   brief: GrowthPageBrief;
   figures: GrowthFigure[];
+  /** The chosen trade and area alone: the page's words may speak of nothing else the business covers. */
+  coverage: GrowthCoverage;
 }
 interface OfferPlan {
   start: string;
   end: string;
-  /** The trades and places with a bookable slot on the offer's dates: all its words may speak of. */
-  coverage: GrowthCoverage;
   brief: GrowthOfferBrief;
   figures: GrowthFigure[];
+  /** Names of earlier offers, kept for the repeat check and never sent to a model. */
+  earlierNames: string[];
 }
 interface WeekPlan {
   page: PagePlan | null;
@@ -562,7 +535,12 @@ interface WeekPlan {
  * What the week may draft, read now: code decides first. Null while the switch is off. Run once to
  * choose and again, in the write, to confirm the choice still stands.
  */
-async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): Promise<WeekPlan | null> {
+async function planGrowthWeek(
+  scope: BusinessScope,
+  now: Date,
+  runOn: string,
+  options: { offerDays?: { start: string; end: string }; verdicts?: boolean } = {},
+): Promise<WeekPlan | null> {
   if (!(await growthDraftingOn(scope))) return null;
   const plan: WeekPlan = { page: null, offer: null, skipped: [] };
   const waiting = await readWaitingGrowthDrafts(scope, now);
@@ -585,7 +563,7 @@ async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): P
   }
   const eligible = await eligibleSnapshot(scope, now);
   const { coverage, areas } = eligible;
-  const read = await readGrowth(scope, now, eligible);
+  const read = await readGrowth(scope, now, eligible, { verdicts: options.verdicts });
   const known = await scope.tx
     .select({
       kind: growthDrafts.kind,
@@ -630,9 +608,18 @@ async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): P
       plan.skipped.push('page: no trade has room in an area the business covers that is not already drafted');
     else {
       places -= 1;
+      const own = areas.find((area) => norm(area.name) === norm(pick.room.area));
+      const ownNames = new Set([own?.name, ...(own?.places ?? [])].map((name) => norm(name ?? '')));
       plan.page = {
         room: pick.room,
         figures: pick.figures,
+        coverage: {
+          areas: own ? [own] : [],
+          coversTrade: (trade) => trade === pick.room.trade,
+          withoutRoom: areas
+            .flatMap((area) => [area.name, ...area.places])
+            .filter((name) => !ownNames.has(norm(name))),
+        },
         brief: {
           trade: pick.room.trade,
           city: pick.room.area,
@@ -645,9 +632,10 @@ async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): P
   }
 
   // ---- an offer: none live or upcoming over the window, none waiting, none turned down lately, room on its dates
-  const start = addDays(ukDay(now), OFFER_LEAD_DAYS);
-  const end = addDays(start, OFFER_LENGTH_DAYS - 1);
+  const start = options.offerDays?.start ?? addDays(ukDay(now), OFFER_LEAD_DAYS);
+  const end = options.offerDays?.end ?? addDays(start, OFFER_LENGTH_DAYS - 1);
   const offerLines = [...(read.liveOffer ? [read.liveOffer] : []), ...read.upcomingOffers];
+  const offerNames = (await readOffers(scope)).offers.map((offer) => offer.name);
   const overlaps = offerLines.some((offer) => offer.startDay <= end && offer.endDay >= start);
   const coolingFrom = now.getTime() - GROWTH_OFFER_COOLDOWN_DAYS * DAY_MS;
   const coolingDown = known.some(
@@ -660,7 +648,7 @@ async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): P
   else if (overlaps) plan.skipped.push('offer: an offer is live or upcoming over that window');
   else if (coolingDown) plan.skipped.push('offer: the founder turned an offer down in the last four weeks');
   else {
-    const { freeDays, coverage: roomy } = offerRoom(eligible, start, end);
+    const freeDays = offerFreeDays(eligible, start, end);
     if (freeDays === 0) plan.skipped.push('offer: no handyman has room on the offer’s dates');
     else {
       const earlier = read.paidByOffer;
@@ -669,7 +657,7 @@ async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): P
           ? [
               {
                 source: 'paid_jobs_by_offer' as const,
-                label: bounded(`Paid jobs from ${earlier[0]!.name}, last ${GROWTH_PAID_WEEKS} weeks`),
+                label: bounded(`Paid jobs from ${earlier[0]!.label}, last ${GROWTH_PAID_WEEKS} weeks`),
                 value: earlier[0]!.paid,
                 jobIds: [...earlier[0]!.jobIds],
               },
@@ -685,22 +673,14 @@ async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): P
       plan.offer = {
         start,
         end,
-        coverage: roomy,
         figures,
-        brief: {
-          startDay: start,
-          endDay: end,
-          figures,
-          turnedDown,
-          earlierNames: [
-            ...new Set([
-              ...offerLines.map((offer) => offer.name),
-              ...known
-                .filter((row) => row.kind === 'offer' && taken(row))
-                .map((row) => offerFields(row).name),
-            ]),
-          ],
-        },
+        brief: { startDay: start, endDay: end, figures, turnedDown },
+        earlierNames: [
+          ...new Set([
+            ...offerNames,
+            ...known.filter((row) => row.kind === 'offer' && taken(row)).map((row) => offerFields(row).name),
+          ]),
+        ],
       };
     }
   }
@@ -712,7 +692,8 @@ async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): P
  * is off, with no room, or for anything the founder has turned down. The choosing and the writing are
  * two short transactions with the model calls between them, so no transaction waits on a model; the
  * write confirms the switch, the choice and the queue's claim again, and each kind of draft has one
- * receipt per business and week, so a replay drafts nothing twice.
+ * receipt per business and week, so a replay drafts nothing twice. A run that has nothing to save
+ * (the switch off, both receipts won, no words back) ends before it takes a diary lock.
  */
 export async function runGrowthWeek(
   db: Database,
@@ -723,6 +704,8 @@ export async function runGrowthWeek(
     drafter: GrowthDrafter;
     /** Locks and checks the queue's claim in the transaction that writes. */
     assertCurrent?: (scope: BusinessScope) => Promise<void>;
+    /** The time once the locks are held: the booking cutoff of the room that stands at the save. */
+    clock?: () => Date;
   },
 ): Promise<GrowthWeekReport> {
   const { now, runOn, drafter } = input;
@@ -732,24 +715,34 @@ export async function runGrowthWeek(
   const offerWords = plan.offer ? await drafter.draftOffer(plan.offer.brief) : null;
 
   return withBusiness(db, business, async (scope) => {
-    // The growth lock fences the switch and the other growth writes; the capacity locks fence every booking,
-    // block and change to a diary, so the room read below is the room standing when these drafts commit.
-    // Nothing is held while the model words them.
+    // The growth lock fences the switch and the other growth writes. Nothing is held while the model words them.
     await lockGrowth(scope);
     await input.assertCurrent?.(scope);
-    await lockCapacity(scope, now);
     const report: GrowthWeekReport = { status: 'ran', drafted: [], skipped: [...plan.skipped] };
-    const fresh = await planGrowthWeek(scope, now, runOn);
+    if (!(await growthDraftingOn(scope))) return { status: 'off', drafted: [], skipped: [] };
+    const toPage = plan.page && pageWords && !(await alreadyDrafted(scope, runOn, 'page'));
+    const toOffer = plan.offer && offerWords && !(await alreadyDrafted(scope, runOn, 'offer'));
+    if (plan.page && !pageWords) report.skipped.push('page: the drafter wrote nothing');
+    if (plan.offer && !offerWords) report.skipped.push('offer: the drafter wrote nothing');
+    if (!toPage && !toOffer) return report;
+
+    // The capacity locks fence every booking, block and change to a diary or to the settings, profiles,
+    // vetting and roles the room is read from, so the room read below is the room standing at commit.
+    await lockCapacity(scope, now);
+    const at = input.clock?.() ?? now;
+    const fresh = await planGrowthWeek(scope, at, runOn, {
+      offerDays: plan.offer ? { start: plan.offer.start, end: plan.offer.end } : undefined,
+      verdicts: false,
+    });
     if (!fresh) return { status: 'off', drafted: [], skipped: [] };
 
-    if (plan.page) {
-      const chosen = plan.page;
+    if (toPage) {
+      const chosen = plan.page!;
       const still =
         fresh.page &&
         pageIdentity(fresh.page.room.trade, fresh.page.room.area, null) ===
           pageIdentity(chosen.room.trade, chosen.room.area, null);
-      if (!pageWords) report.skipped.push('page: the drafter wrote nothing');
-      else if (!still) report.skipped.push('page: no longer eligible when the words came back');
+      if (!still) report.skipped.push('page: no longer eligible when the words came back');
       else if (
         pageWords.pageKind !== 'trade_city' ||
         pageWords.suburb !== null ||
@@ -764,33 +757,31 @@ export async function runGrowthWeek(
           'page',
           { kind: 'page', fields: pageWords },
           fresh.page!.figures,
-          now,
+          at,
           runOn,
+          fresh.page!.coverage,
         );
     }
 
-    if (plan.offer) {
-      const chosen = plan.offer;
+    if (toOffer) {
+      const chosen = plan.offer!;
       const still = fresh.offer && fresh.offer.start === chosen.start && fresh.offer.end === chosen.end;
       const repeat = (name: string) =>
-        chosen.brief.earlierNames.some((earlierName) => norm(earlierName) === norm(name));
-      if (!offerWords) report.skipped.push('offer: the drafter wrote nothing');
-      else if (!still) report.skipped.push('offer: no longer eligible when the words came back');
+        chosen.earlierNames.some((earlierName) => norm(earlierName) === norm(name));
+      const problem = offerNameProblem(offerWords.name);
+      if (!still) report.skipped.push('offer: no longer eligible when the words came back');
+      else if (problem) report.skipped.push(`offer: the drafter's name was refused: ${problem}`);
       else if (repeat(offerWords.name)) report.skipped.push('offer: the drafter repeated an earlier offer');
       else
-        // Dates and snow are code's: the drafter words the offer, it does not choose when it runs.
+        // The words, the dates and snow are code's: the drafter only names the offer.
         await save(
           scope,
           report,
           'offer',
-          {
-            kind: 'offer',
-            fields: { ...offerWords, startDay: chosen.start, endDay: chosen.end, snow: false },
-          },
+          { kind: 'offer', fields: genericOfferFields(offerWords.name, chosen.start, chosen.end) },
           fresh.offer!.figures,
-          now,
+          at,
           runOn,
-          fresh.offer!.coverage,
         );
     }
     return report;

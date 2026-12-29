@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isRole, isUuid, type Actor, type Role } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, lockBusinessCapacity, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Principal } from './permissions';
 
@@ -34,6 +34,7 @@ export async function assignRole(
   change: RoleChange,
 ): Promise<{ assignmentId: string; assigned: boolean }> {
   check(change);
+  await lockBusinessCapacity(scope);
   const [held] = await scope.tx
     .select({ id: roleAssignments.id })
     .from(roleAssignments)
@@ -62,6 +63,7 @@ export async function assignRole(
 /** Take a role away. The row stays as history, marked with who revoked it and when. */
 export async function revokeRole(scope: BusinessScope, change: RoleChange): Promise<{ revoked: boolean }> {
   check(change);
+  await lockBusinessCapacity(scope);
   const [row] = await scope.tx
     .update(roleAssignments)
     .set({ revokedAt: new Date(), revokedBy: change.by })

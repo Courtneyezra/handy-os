@@ -94,9 +94,13 @@ can leave the paid job without a date. Covered by `src/bookings.test.ts` and
 
 A handyman's diary is written by one transaction at a time (`lockDiary`: a booking, a held slot, a transfer, and
 his standing, typed and imported days), and the business's blocked dates by one at a time (`lockBusinessDays`:
-`blockDate`, `unblockDate`). A reader that must see capacity as it will stand at its own commit takes
-`lockCapacity`: the days, then every vetted handyman's diary in id order, held to the end of its transaction. The
-growth skill's save is that reader (`packages/orchestration`).
+`blockDate`, `unblockDate`). The same business-wide lock (`lockBusinessCapacity`, @handy-os/db) is taken by what
+decides who may take work and how much: a write of `area.coverage`, `availability.vouch_days`,
+`scheduling.between_jobs_minutes` or `scheduling.collection_minutes` through `writeSetting`, a handyman's profile,
+vetting, and a role grant or removal. A reader that must see capacity as it stands once it holds the locks takes
+`lockCapacity`: that lock, then every vetted handyman's diary in id order, held to the end of its transaction, and
+reads at the time it then holds them. A write waits for it and it waits for a write in hand, so nothing that changes
+room commits between its read and its commit. The growth skill's save is that reader (`packages/orchestration`).
 
 ## Evenings
 

@@ -234,7 +234,7 @@ export interface NewGrowthDraft {
 const sameWords = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
 
 /**
- * The founder's no stands whatever the draft is called: an offer with a rejected offer's page and
+ * The founder's no stands whatever the draft is called: an offer with a rejected offer's name, or with its page and
  * WhatsApp words, or a page for a rejected page's trade and place, is refused here at save time.
  */
 async function refuseRepeatOfRejected(scope: BusinessScope, draft: GrowthDraftInput) {
@@ -252,8 +252,9 @@ async function refuseRepeatOfRejected(scope: BusinessScope, draft: GrowthDraftIn
     if (draft.kind === 'offer') {
       const old = row.fields as OfferDraftFields;
       return (
-        sameWords(old.pageWords) === sameWords(draft.fields.pageWords) &&
-        sameWords(old.whatsappWords) === sameWords(draft.fields.whatsappWords)
+        sameWords(old.name) === sameWords(draft.fields.name) ||
+        (sameWords(old.pageWords) === sameWords(draft.fields.pageWords) &&
+          sameWords(old.whatsappWords) === sameWords(draft.fields.whatsappWords))
       );
     }
     const old = row.fields as PageDraftFields;

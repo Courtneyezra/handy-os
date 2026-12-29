@@ -2,15 +2,16 @@
  * What the growth skill reads and what it is briefed with (HAO-1300). The read is figures and job
  * ids: no customer's name, number, address or words ever enter it, so the model that words a draft
  * cannot repeat one, and an erasure finds a figure's jobs by their ids alone. The only text in it
- * that a person wrote is an offer's name; a verdict's reason is a line code builds from the draft and
- * one of a few causes it chose for the founder's note, never the note.
+ * that a person typed is none: an offer is read by a reference and a label built from its dates, and a
+ * verdict's reason is a line code builds from the draft and, for a no, one of a few causes it chose for
+ * the founder's note when the note says exactly one, never the note.
  *
  * Pure: the read is @handy-os/orchestration's `readGrowth`, the weekly run is its `runGrowthWeek`, and the
  * model-backed drafter is @handy-os/agents' `modelGrowthDrafter`.
  */
 import { z } from 'zod';
 import { GrowthFigure, GROWTH_DRAFT_KINDS } from './growth-drafts';
-import type { OfferDraftFields, PageDraftFields } from './growth-drafts';
+import type { PageDraftFields } from './growth-drafts';
 
 /** How far back paid jobs are counted, in weeks. */
 export const GROWTH_PAID_WEEKS = 12;
@@ -33,9 +34,14 @@ export const GrowthPaidGroup = z.strictObject({
 });
 export type GrowthPaidGroup = z.infer<typeof GrowthPaidGroup>;
 
+/**
+ * An offer as the skill reads it: an opaque reference and a label code builds from its dates. The name
+ * the founder typed in the Offers editor is free text of up to sixty characters, so it never enters the
+ * read; the Offers screen and a job's offer key keep it, and `ref` is a hash of that key.
+ */
 export const GrowthOfferLine = z.strictObject({
-  key: z.string(),
-  name: z.string(),
+  ref: z.string().regex(/^[0-9a-f]{12}$/),
+  label: z.string(),
   startDay: z.iso.date(),
   endDay: z.iso.date(),
 });
@@ -54,7 +60,7 @@ export const GrowthVerdictLine = z.strictObject({
   draftId: id,
   kind: z.enum(GROWTH_DRAFT_KINDS),
   state: z.enum(['approved', 'changed', 'rejected']),
-  /** A line code builds from the draft's identity, the verdict and, for a no or a change, a plain cause it chose; the founder's note itself never reaches the read. */
+  /** A line code builds from the draft's identity, the verdict and, for a no, a plain cause it chose when the note says exactly one; the founder's note itself never reaches the read. */
   reason: z.string().nullable(),
   decidedAt: z.iso.datetime(),
   subject: z.strictObject({
@@ -73,7 +79,7 @@ export const GrowthRead = z.strictObject({
   paidByCampaign: z.array(GrowthPaidGroup),
   /** By the version token of a page test (`websiteVersionToken`), with the test it belongs to. */
   pageTests: z.array(GrowthPaidGroup.extend({ test: z.string() })),
-  paidByOffer: z.array(GrowthPaidGroup.extend({ name: z.string() })),
+  paidByOffer: z.array(GrowthPaidGroup.extend({ label: z.string() })),
   liveOffer: GrowthOfferLine.nullable(),
   upcomingOffers: z.array(GrowthOfferLine),
   /** Search Console figures arrive with their own part; until then there are none. */
@@ -104,13 +110,12 @@ export const GrowthOfferBrief = z.strictObject({
   endDay: z.iso.date(),
   figures: Figures,
   turnedDown: z.array(z.string()),
-  /** The names of earlier offers, so a new one is not a repeat. */
-  earlierNames: z.array(z.string()),
 });
 export type GrowthOfferBrief = z.infer<typeof GrowthOfferBrief>;
 
 /** Words a draft, or nothing. A drafter that cannot word one returns null and the week drafts none. */
 export interface GrowthDrafter {
   draftPage(brief: GrowthPageBrief): Promise<PageDraftFields | null>;
-  draftOffer(brief: GrowthOfferBrief): Promise<OfferDraftFields | null>;
+  /** Names an offer; code writes its words. */
+  draftOffer(brief: GrowthOfferBrief): Promise<{ name: string } | null>;
 }

@@ -7,7 +7,10 @@ import { describe, expect, it } from 'vitest';
 import {
   checkGrowthDraft,
   fillOfferWords,
+  genericOfferFields,
   GROWTH_TRADES,
+  OFFER_NAME_WORDS,
+  offerNameProblem,
   GrowthFigure,
   type GrowthCoverage,
   type GrowthDraftInput,
@@ -276,6 +279,59 @@ describe('the growth content checks', () => {
       'shape',
     ]);
     expect(checks({ kind: 'page', fields: { title: 'Only a title' } })).toContain('shape');
+  });
+});
+
+describe('a page bound to its own trade and area', () => {
+  it('refuses words that name another covered place or trade, and passes the chosen ones', () => {
+    const bound: GrowthCoverage = {
+      areas: [{ name: 'Nottingham', places: ['Beeston'] }],
+      coversTrade: (trade) => trade === 'shelving',
+      withoutRoom: ['Derby', 'Mickleover'],
+    };
+    const against = (draft: GrowthDraftInput) => checkGrowthDraft(draft, bound).map((p) => p.check);
+    expect(against(page())).toEqual([]);
+    expect(against(page({ intro: 'We put up shelves in Beeston and in Derby homes.' }))).toContain(
+      'place_not_covered',
+    );
+    expect(
+      against(page({ benefits: ['Fixings for your wall', 'Quick visits to mickleover', 'Tidy'] })),
+    ).toContain('place_not_covered');
+    expect(against(page({ intro: 'We put up shelves and fit your tiling in Beeston.' }))).toContain(
+      'trade_not_covered',
+    );
+  });
+});
+
+describe('the offers the agent drafts', () => {
+  it('are named from a few plain words and refuse any other name', () => {
+    expect(offerNameProblem('Frosty catch-up jobs')).toBeNull();
+    expect(offerNameProblem('Another spring offer')).toBeNull();
+    for (const name of [
+      'Leaky tap fixed',
+      'Homes in Derby',
+      'Plumbing offer',
+      'Free jobs',
+      'Winter jobs £40',
+      'Spring catch-up jobs for every home in town',
+      '',
+    ])
+      expect(offerNameProblem(name), name).not.toBeNull();
+  });
+
+  it('carry code’s words around any allowed name, and those words pass every content check', () => {
+    for (const word of OFFER_NAME_WORDS) {
+      const fields = genericOfferFields(word, '2027-03-01', '2027-03-14');
+      expect(checks({ kind: 'offer', fields }), word).toEqual([]);
+    }
+    expect(genericOfferFields('Frosty jobs', '2027-03-01', '2027-03-14')).toEqual({
+      name: 'Frosty jobs',
+      pageWords: 'Frosty jobs: book a job over {minimum} and get one small job on us.',
+      whatsappWords: 'Hi Handy, I would like the Frosty jobs offer',
+      startDay: '2027-03-01',
+      endDay: '2027-03-14',
+      snow: false,
+    });
   });
 });
 

@@ -4,7 +4,7 @@
  * draft this week; and the prompt carries labelled numbers, never the job ids behind them.
  */
 import { describe, expect, it } from 'vitest';
-import type { GrowthPageBrief } from '@handy-os/contracts';
+import { OFFER_NAME_WORDS, type GrowthOfferBrief, type GrowthPageBrief } from '@handy-os/contracts';
 import { modelGrowthDrafter } from './growth-drafter';
 import { FakeModelClient } from './models/clients';
 
@@ -46,5 +46,23 @@ describe('the growth drafter', () => {
     expect(page).toMatchObject({ trade: 'plumbing', city: 'Nottingham', suburb: null, title: words.title });
     expect(client.calls[0]!.user).not.toContain(JOB);
     expect(client.calls[0]!.user).toContain('Paid jobs from plumbing pages');
+  });
+
+  it('asks the model only for an offer’s name, from the words an offer name may use, and sends no earlier name', async () => {
+    const offerBrief: GrowthOfferBrief = {
+      startDay: '2027-01-04',
+      endDay: '2027-01-17',
+      figures: [
+        { source: 'diary_room', label: 'Free handyman days on the offer’s dates', value: 9, jobIds: [] },
+      ],
+      turnedDown: [],
+    };
+    const client = new FakeModelClient({ specialist: () => ({ name: 'Frosty catch-up jobs' }) });
+    const offer = await modelGrowthDrafter(client).draftOffer(offerBrief);
+    // Only a name comes back: the words around it, the dates and the gift are code's.
+    expect(offer).toEqual({ name: 'Frosty catch-up jobs' });
+    const sent = JSON.parse(client.calls[0]!.user) as Record<string, unknown>;
+    expect(Object.keys(sent).sort()).toEqual(['endDay', 'figures', 'nameWords', 'startDay', 'turnedDown']);
+    expect(sent.nameWords).toEqual(OFFER_NAME_WORDS);
   });
 });

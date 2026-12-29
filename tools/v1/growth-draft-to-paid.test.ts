@@ -19,7 +19,7 @@ import {
 } from '@handy-os/contracts';
 import { readOffers } from '@handy-os/desk';
 import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
-import { lapseGrowthDrafts, memoryObjectStore, readGrowth } from '@handy-os/orchestration';
+import { lapseGrowthDrafts, memoryObjectStore, offerRef, readGrowth } from '@handy-os/orchestration';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -133,14 +133,7 @@ const drafter: GrowthDrafter = {
       { q: 'Who does the work?', a: 'A handyman we have vetted.' },
     ],
   }),
-  draftOffer: async (brief) => ({
-    name: 'Winter catch-up jobs',
-    pageWords: 'Book a job over {minimum} and get one small job on us.',
-    whatsappWords: 'Hi Handy, I would like the winter offer',
-    startDay: brief.startDay,
-    endDay: brief.endDay,
-    snow: false,
-  }),
+  draftOffer: async () => ({ name: 'Winter catch-up jobs' }),
 };
 
 const AI_WORDS = /\b(ai|a\.i\.|artificial|chatbot|bot|language model|gpt|machine learning)\b/i;
@@ -302,9 +295,9 @@ describe('the signed growth journey', () => {
               : undefined,
           // Only the paid job this journey made, under the offer the founder approved and that is now live.
           growthPaidUnderOffer:
-            read.liveOffer?.key === offerKey
+            offerKey !== null && read.liveOffer?.ref === offerRef(offerKey)
               ? (read.paidByOffer
-                  .find((line) => line.group === offerKey)
+                  .find((line) => line.group === offerRef(offerKey as string))
                   ?.jobIds.filter((id) => id === paidJobId).length ?? 0)
               : 0,
         } as unknown as BeatObservation;

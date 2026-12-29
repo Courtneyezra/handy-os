@@ -4,6 +4,8 @@
  * the real worker, with a scripted drafter that counts how often it is asked.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { modelGrowthDrafter } from '@handy-os/agents';
+import { FakeModelClient } from '@handy-os/agents/testing';
 import {
   partyActor,
   type GrowthDrafter,
@@ -89,7 +91,7 @@ beforeEach(async () => {
     );
 });
 
-const wake = async (runOn: string, tag = 'first') => {
+const wake = async (runOn: string, tag = 'first', using: GrowthDrafter = drafter) => {
   await vouch();
   await withBusiness(t.db, seeded.first, (scope) =>
     enqueueJob(
@@ -98,7 +100,7 @@ const wake = async (runOn: string, tag = 'first') => {
       clock,
     ),
   );
-  await runDueQueue(t.db, { clock: () => clock, growthDrafter: drafter });
+  await runDueQueue(t.db, { clock: () => clock, growthDrafter: using });
 };
 
 const drafts = async (businessId: string) =>
@@ -163,5 +165,31 @@ describe('the growth weekly wake on the worker', () => {
     whileAsking = null;
     expect(asked).toHaveLength(askedBefore + 1);
     expect(await drafts(seeded.first.businessId)).toBe(before);
+  });
+
+  it('retries the week when the model provider fails, and drafts it once the provider answers', async () => {
+    clock = new Date(MONDAY.getTime() + 35 * 86_400_000);
+    await switchTo(true);
+    const before = await drafts(seeded.first.businessId);
+    const down = modelGrowthDrafter(
+      new FakeModelClient({ specialist: () => ({ error: 'provider down', status: 503 }) }),
+    );
+    await wake('2027-01-18', 'provider', down);
+    const job = async () =>
+      (
+        await t.admin<{ status: string; attempts: number; last_error: string | null }>(
+          `select status, attempts, last_error from queue.jobs where business_id = $1 and dedupe_key = $2`,
+          [seeded.first.businessId, 'test:2027-01-18:provider'],
+        )
+      )[0]!;
+    // The failure reached the queue as an error: the job waits to be tried again and nothing was drafted.
+    expect(await job()).toMatchObject({ status: 'pending', attempts: 1 });
+    expect((await job()).last_error).not.toBeNull();
+    expect(await drafts(seeded.first.businessId)).toBe(before);
+
+    clock = new Date(clock.getTime() + 60_000);
+    await runDueQueue(t.db, { clock: () => clock, growthDrafter: drafter });
+    expect(await job()).toMatchObject({ status: 'done' });
+    expect(await drafts(seeded.first.businessId)).toBe(before + 1);
   });
 });

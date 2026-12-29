@@ -1,10 +1,13 @@
 /**
- * Intent: HAO-1300's captain-chosen "require room when the draft is saved". A booking or a blocked date
- * that is still uncommitted when the weekly run starts to save holds the draft back until it commits,
- * and the draft is then judged against the diary as it stands: a last opening taken in that gap means
- * nothing is saved. A real PostgreSQL, since PGlite has one connection and cannot make two sessions wait.
+ * Intent: HAO-1300's captain-chosen "require room when the draft is saved". A booking, a blocked date, a
+ * diary setting or a change to who may take work that is still uncommitted when the weekly run starts to
+ * save holds the draft back until it commits, and the draft is then judged against the diary as it stands
+ * then, at the time the locks were got: a last opening taken in that gap, or a day gone by, means nothing
+ * is saved. A run with nothing to save waits for none of them. A real PostgreSQL, since PGlite has one
+ * connection and cannot make two sessions wait.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { partyActor, systemActor, type GrowthDrafter, type PageDraftFields } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope } from '@handy-os/db';
 import {
@@ -14,9 +17,24 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { setOffers } from '@handy-os/quoting';
-import { addDays, blockDate, recordImportedBooking, setStandingDay, ukDay } from '@handy-os/scheduling';
-import { readGrowth, runGrowthWeek, setGrowthDrafting } from './index';
-import { addTestJob } from './testing';
+import {
+  addDays,
+  blockDate,
+  recordImportedBooking,
+  setAvailabilitySetting,
+  setStandingDay,
+  ukDay,
+  unblockDate,
+} from '@handy-os/scheduling';
+import {
+  lapseGrowthDrafts,
+  readGrowth,
+  runGrowthWeek,
+  setContractorProfile,
+  setGrowthDrafting,
+  vetHandyman,
+} from './index';
+import { addTestJob, TEST_CENTRE } from './testing';
 
 const MONDAY = new Date('2026-12-14T07:00:00Z');
 const by = systemActor('test');
@@ -28,6 +46,16 @@ beforeAll(async () => {
   seeded = await seedTestBusinesses(t.db);
 }, 300_000);
 afterAll(async () => t?.close());
+// Each case starts with no draft waiting and a run of its own, so none leans on what an earlier one saved.
+beforeEach(async () => {
+  for (const business of [seeded.first, seeded.second])
+    await withBusiness(t.db, business, (scope) =>
+      lapseGrowthDrafts(scope, new Date(MONDAY.getTime() + 900 * 86_400_000)),
+    );
+});
+const vouchedBefore = new Set<string>();
+let wakes = 0;
+const nextRun = () => `${ukDay(MONDAY)}#${++wakes}`;
 
 const drafter: GrowthDrafter = {
   draftPage: async (brief): Promise<PageDraftFields> => ({
@@ -48,12 +76,14 @@ const drafter: GrowthDrafter = {
   }),
   draftOffer: async () => null,
 };
+const nothing: GrowthDrafter = { draftPage: async () => null, draftOffer: async () => null };
 
-/** A diary with one open day, the first Wednesday, and growth drafting on. Returns that day. */
-async function oneOpenDay(business: SeededBusinesses['first']): Promise<string> {
-  const open = addDays(ukDay(MONDAY), 2);
+/** A diary with one open day, `offset` days after the Monday (a weekday), and growth drafting on. Returns that day. */
+async function oneOpenDay(business: SeededBusinesses['first'], offset: number): Promise<string> {
+  const open = addDays(ukDay(MONDAY), offset);
   await withBusiness(t.db, business, async (scope) => {
-    for (const dayOfWeek of [1, 2, 3, 4, 5])
+    // A weekday is vouched once at an instant: the same instant again is the same event.
+    for (const dayOfWeek of vouchedBefore.has(business.businessId) ? [] : [1, 2, 3, 4, 5])
       await setStandingDay(
         scope,
         {
@@ -68,6 +98,9 @@ async function oneOpenDay(business: SeededBusinesses['first']): Promise<string> 
       );
     await setOffers(scope, { offers: [] }, by);
     await setGrowthDrafting(scope, true, partyActor(business.parties.owner), MONDAY);
+    vouchedBefore.add(business.businessId);
+    // An earlier case may have shut this day.
+    await unblockDate(scope, { day: open, by }, MONDAY);
     for (let n = 0; n < 28; n++) {
       const day = addDays(ukDay(MONDAY), n);
       if (day !== open) await blockDate(scope, { day, by }, MONDAY);
@@ -78,28 +111,55 @@ async function oneOpenDay(business: SeededBusinesses['first']): Promise<string> 
   return open;
 }
 
-/**
- * Runs `capacityWrite` in a transaction left open, starts the week's run, waits until the run's
- * write is waiting on that transaction, then lets the transaction commit.
- */
-async function runWhileUncommitted(
+const WAIT_MS = 20_000;
+
+/** The backend of the transaction a test leaves open, so the run is seen waiting on that one and no other. */
+async function holdUncommitted(
   business: SeededBusinesses['first'],
   capacityWrite: (scope: BusinessScope) => Promise<void>,
 ) {
   let release!: () => void;
   const hold = new Promise<void>((resolve) => (release = resolve));
-  let written!: () => void;
-  const ready = new Promise<void>((resolve) => (written = resolve));
+  let written!: (pid: number) => void;
+  const ready = new Promise<number>((resolve) => (written = resolve));
   const writer = withBusiness(t.db, business, async (scope) => {
     await capacityWrite(scope);
-    written();
+    const result = (await scope.tx.execute(sql`select pg_backend_pid() as pid`)) as unknown as {
+      rows: { pid: number }[];
+    };
+    const [row] = result.rows;
+    written(row!.pid);
     await hold;
   });
-  await Promise.race([ready, writer]);
+  // A writer that fails before it is ready settles `ready` through the race, and the test sees its error.
+  const writerPid = await Promise.race([ready, writer.then(() => Promise.reject(new Error('writer ended')))]);
+  return { writerPid, release, writer };
+}
+
+const waitingOn = async (pid: number) => {
+  const [row] = await t.admin<{ n: number }>(
+    'select count(*)::integer as n from pg_stat_activity where datname = current_database() and $1 = any(pg_blocking_pids(pid))',
+    [pid],
+  );
+  return row!.n;
+};
+
+/**
+ * Runs `capacityWrite` in a transaction left open, starts the week's run, waits (bounded) until a session
+ * is blocked by that very transaction, then lets it commit. Both are always settled, whatever fails.
+ */
+async function runWhileUncommitted(
+  business: SeededBusinesses['first'],
+  capacityWrite: (scope: BusinessScope) => Promise<void>,
+  clock?: () => Date,
+) {
+  const runOn = nextRun();
+  const { writerPid, release, writer } = await holdUncommitted(business, capacityWrite);
   let asked = 0;
   const week = runGrowthWeek(t.db, business, {
     now: MONDAY,
-    runOn: ukDay(MONDAY),
+    runOn,
+    clock,
     drafter: {
       ...drafter,
       draftPage: async (brief) => {
@@ -109,19 +169,35 @@ async function runWhileUncommitted(
     },
   });
   try {
-    await expect
-      .poll(async () => {
-        const [row] = await t.admin<{ waiting: number }>(
-          'select count(*)::integer waiting from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0',
-        );
-        return row!.waiting;
-      })
-      .toBeGreaterThan(0);
+    await expect.poll(() => waitingOn(writerPid), { timeout: WAIT_MS, interval: 100 }).toBeGreaterThan(0);
   } finally {
+    release();
+    await Promise.allSettled([writer, week]);
+  }
+  return { report: await week, asked };
+}
+
+/** A run that must finish while a capacity write stays uncommitted: it takes none of the locks that write holds. */
+async function runBesideUncommitted(
+  business: SeededBusinesses['first'],
+  capacityWrite: (scope: BusinessScope) => Promise<void>,
+  using: GrowthDrafter,
+  runOn: string,
+) {
+  const { release, writer } = await holdUncommitted(business, capacityWrite);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      runGrowthWeek(t.db, business, { now: MONDAY, runOn, drafter: using }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('the run waited on a capacity lock')), WAIT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
     release();
     await writer;
   }
-  return { report: await week, asked };
 }
 
 const waitingDrafts = async (business: SeededBusinesses['first']) =>
@@ -133,9 +209,18 @@ const waitingDrafts = async (business: SeededBusinesses['first']) =>
   )[0]!.n;
 
 describe('a draft is saved only for room that stands when it is saved', () => {
-  it('saves nothing when the last open day is blocked while the run waits to save', async () => {
+  it('saves the draft when nothing changes', async () => {
     const business = seeded.first;
-    const open = await oneOpenDay(business);
+    await oneOpenDay(business, 2);
+    const before = await waitingDrafts(business);
+    const report = await runGrowthWeek(t.db, business, { now: MONDAY, runOn: nextRun(), drafter });
+    expect(report.drafted.map((d) => d.kind)).toEqual(['page']);
+    expect(await waitingDrafts(business)).toBe(before + 1);
+  });
+
+  it('saves nothing when the last open day is blocked while the run waits to save', async () => {
+    const business = seeded.second;
+    const open = await oneOpenDay(business, 3);
     // The seed's own draft already waits; the run must add none.
     const before = await waitingDrafts(business);
     const { report, asked } = await runWhileUncommitted(business, async (scope) => {
@@ -148,9 +233,8 @@ describe('a draft is saved only for room that stands when it is saved', () => {
   });
 
   it('saves nothing when the last open day is booked while the run waits to save', async () => {
-    const business = seeded.second;
-    const open = await oneOpenDay(business);
-    // The seed's own draft already waits; the run must add none.
+    const business = seeded.first;
+    const open = await oneOpenDay(business, 4);
     const before = await waitingDrafts(business);
     const jobId = await addTestJob(t.db, business, {
       customerPartyId: business.parties.customer,
@@ -167,6 +251,117 @@ describe('a draft is saved only for room that stands when it is saved', () => {
           minutes: 480,
           by,
         },
+        MONDAY,
+      );
+    });
+    expect(asked).toBe(1);
+    expect(report.drafted).toEqual([]);
+    expect(report.skipped.join(' ')).toMatch(/page: no longer eligible when the words came back/);
+    expect(await waitingDrafts(business)).toBe(before);
+  });
+
+  it('saves nothing when a diary setting that takes the last room away is changed while the run waits to save', async () => {
+    const business = seeded.second;
+    const open = await oneOpenDay(business, 8);
+    // Each half keeps 135 minutes booked and the 45-minute gap: 60 minutes free, exactly a visit.
+    for (const slot of ['am', 'pm'] as const) {
+      const jobId = await addTestJob(t.db, business, {
+        customerPartyId: business.parties.customer,
+        skills: ['plumbing'],
+      });
+      await withBusiness(t.db, business, (scope) =>
+        recordImportedBooking(
+          scope,
+          { jobId, contractorPartyId: business.parties.contractor, days: [open], slot, minutes: 135, by },
+          MONDAY,
+        ),
+      );
+    }
+    const standing = (await withBusiness(t.db, business, (scope) => readGrowth(scope, MONDAY))).room;
+    expect(standing.some((row) => row.freeDays === 1)).toBe(true);
+    const before = await waitingDrafts(business);
+    const { report, asked } = await runWhileUncommitted(business, async (scope) => {
+      await setAvailabilitySetting(scope, 'scheduling.between_jobs_minutes', 60, by);
+    });
+    expect(asked).toBe(1);
+    expect(report.drafted).toEqual([]);
+    expect(report.skipped.join(' ')).toMatch(/page: no longer eligible when the words came back/);
+    expect(await waitingDrafts(business)).toBe(before);
+  });
+
+  it('saves nothing when the trade is taken off the only handyman while the run waits to save', async () => {
+    const business = seeded.first;
+    await oneOpenDay(business, 9);
+    const before = await waitingDrafts(business);
+    const { report, asked } = await runWhileUncommitted(business, async (scope) => {
+      await setContractorProfile(
+        scope,
+        {
+          partyId: business.parties.contractor,
+          skills: ['painting'],
+          base: TEST_CENTRE,
+          radiusMiles: 10,
+          by,
+        },
+        MONDAY,
+      );
+    });
+    expect(asked).toBe(1);
+    expect(report.drafted).toEqual([]);
+    expect(report.skipped.join(' ')).toMatch(/page: no longer eligible when the words came back/);
+    expect(await waitingDrafts(business)).toBe(before);
+  });
+
+  it('judges the booking cutoff at the time it holds the locks, not at the time it started', async () => {
+    const business = seeded.second;
+    await oneOpenDay(business, 0);
+    const before = await waitingDrafts(business);
+    // The morning is open when the run begins and its half-day is closed to booking once the locks are held.
+    const later = new Date(`${ukDay(MONDAY)}T16:00:00Z`);
+    const report = await runGrowthWeek(t.db, business, {
+      now: MONDAY,
+      runOn: nextRun(),
+      drafter,
+      clock: () => later,
+    });
+    expect(report.drafted).toEqual([]);
+    expect(report.skipped.join(' ')).toMatch(/page: no longer eligible when the words came back/);
+    expect(await waitingDrafts(business)).toBe(before);
+  });
+});
+
+describe('a run with nothing to save takes no diary lock', () => {
+  const hold = async (scope: BusinessScope) => {
+    await blockDate(scope, { day: addDays(ukDay(MONDAY), 16), by }, MONDAY);
+  };
+
+  it('ends beside an uncommitted block when the drafter wrote nothing', async () => {
+    const business = seeded.second;
+    await oneOpenDay(business, 15);
+    const report = await runBesideUncommitted(business, hold, nothing, nextRun());
+    expect(report.drafted).toEqual([]);
+    expect(report.skipped.join(' ')).toMatch(/page: the drafter wrote nothing/);
+  });
+
+  it('ends beside an uncommitted block when the week’s drafts are already won', async () => {
+    const business = seeded.first;
+    await oneOpenDay(business, 10);
+    const runOn = nextRun();
+    const first = await runGrowthWeek(t.db, business, { now: MONDAY, runOn, drafter });
+    expect(first.drafted.map((d) => d.kind)).toEqual(['page']);
+    const report = await runBesideUncommitted(business, hold, drafter, runOn);
+    expect(report.drafted).toEqual([]);
+    expect(report.skipped.join(' ')).toMatch(/page: already drafted this week/);
+  });
+
+  it('saves nothing when the only handyman’s vetting is withdrawn while the run waits to save', async () => {
+    const business = seeded.second;
+    await oneOpenDay(business, 16);
+    const before = await waitingDrafts(business);
+    const { report, asked } = await runWhileUncommitted(business, async (scope) => {
+      await vetHandyman(
+        scope,
+        { partyId: business.parties.contractor, approved: false, insuredUntil: null, by },
         MONDAY,
       );
     });
