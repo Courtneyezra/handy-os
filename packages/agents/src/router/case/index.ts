@@ -247,9 +247,17 @@ function askingFrom(sentence: string): number {
 /** Wording that makes a fault something that has not happened yet. */
 const RE_FAULT_MAY_START = /\b(?:ever|starts?|begins?|will|might|may|going to|were to|again)\b/i;
 
-/** What a condition says about cover ("the warranty covers leaks", "if that peeling is covered"): the fault is the thing covered, not a happening. */
-const RE_TALK_OF_COVER =
-  /\b(?:cover(?:s|ed|age)?|warranty|guarantee[ds]?)\b.*?(?=\band\b|[,;.?]|$)|\b(?:that|this|those|these|the same|such)\s+(?:\w+\s+)?(?:peel\w*|leak\w*|crack\w*|damp|mou?ld|drip\w*)\b/gi;
+/**
+ * What a condition says about cover ("the warranty covers leaks and peeling", "if that peeling is covered"):
+ * the fault is the thing covered, not a happening. A list of covered faults continues past "and" only when
+ * the next word is another fault; "and the seal ever starts peeling" is a condition of its own. A reference
+ * like "that leak" is only part of a cover phrase when it is said to be covered.
+ */
+const RE_TALK_OF_COVER = new RegExp(
+  String.raw`\b(?:cover(?:s|ed|age)?|warranty|guarantee[ds]?)\b.*?(?=\band\s+(?!${RE_FINISHED_WORK_FAULT.source})|[,;.?]|$)` +
+    String.raw`|\b(?:that|this|those|these|the same|such)\s+(?:\w+\s+)?${RE_FINISHED_WORK_FAULT.source}\s+(?:is|are|would be|will be)\s+(?:covered|under\s+(?:the\s+)?(?:warranty|guarantee))\b`,
+  'gi',
+);
 
 /**
  * Whether a request or fault is put under a condition on the fault happening ("…if the seal ever starts

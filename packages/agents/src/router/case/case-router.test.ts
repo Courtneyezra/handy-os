@@ -2249,17 +2249,6 @@ describe('finished jobs under guarantee beside the open cases', () => {
       (
         await routeCase(
           input(
-            "Could you open a workmanship claim for the tap, which leaks when I use it, if it's still under warranty?",
-            { finishedCases: [finished] },
-          ),
-          client,
-        )
-      ).intent,
-    ).toBe('complaint');
-    expect(
-      (
-        await routeCase(
-          input(
             'Please open a workmanship claim if it is still under warranty and the bath seal ever starts peeling',
             { finishedCases: [finished] },
           ),
@@ -2342,6 +2331,34 @@ describe('finished jobs under guarantee beside the open cases', () => {
     );
     expect(fault.intent).toBe('complaint');
     expect(fault.belts.complaint).toBeNull();
+  });
+
+  const intentOf = async (text: string) =>
+    (
+      await routeCase(
+        input(text, { finishedCases: [finished] }),
+        new FakeModelClient({ router: () => reading({ intent: 'post_job', case_id: 'case:finished' }) }),
+      )
+    ).intent;
+
+  it('keeps a fault reported outside a cover condition a claim', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which leaks when I use it, if it's still under warranty?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('reads a list of covered faults as the thing asked about, not as a fault that may happen', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the bath seal, which is already peeling, if the warranty covers leaks and peeling?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a fault that may come back conditional even when named as that leak', async () => {
+    expect(await intentOf('Could you open a workmanship claim if that leak comes back?')).toBe('post_job');
   });
 
   it('reads a short thanks as the answer to the check we sent on the one finished job awaiting it, whatever the reading', async () => {
