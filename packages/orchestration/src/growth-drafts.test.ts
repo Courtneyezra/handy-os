@@ -37,6 +37,7 @@ import {
   rejectGrowthDraft,
   saveGrowthDraft,
 } from './growth-drafts';
+import { longPageDraft } from '@handy-os/contracts/testing';
 
 const NOW = new Date('2026-12-08T07:00:00Z');
 /** Publishing an offer is the API's (it is the Offers page's own save); these tests are about the record. */
@@ -74,25 +75,7 @@ const offer = (name: string, patch: Record<string, unknown> = {}): GrowthDraftIn
   },
 });
 
-const page = (suburb = 'Beeston'): GrowthDraftInput => ({
-  kind: 'page',
-  fields: {
-    pageKind: 'trade_suburb',
-    trade: 'plumbing',
-    city: 'Nottingham',
-    suburb,
-    title: `Plumbing repairs in ${suburb}`,
-    metaDescription: 'Shelves put up straight and fixed to the wall, with {insuredAmount} cover.',
-    intro: `We repair taps and pipes in ${suburb} homes, with the right fixings for the wall.`,
-    benefits: ['Fixings chosen for your wall', 'A tidy finish', 'Covered by {guarantee}'],
-    sections: [{ heading: 'How a visit goes', body: 'We measure, mark, fix and clear up.' }],
-    faq: [
-      { q: 'Do you bring fixings?', a: 'Yes, for the wall you have.' },
-      { q: 'Can you do several shelves?', a: 'Yes, in one visit.' },
-      { q: 'Who does the work?', a: 'A vetted handyman.' },
-    ],
-  },
-});
+const page = (suburb = 'Beeston'): GrowthDraftInput => longPageDraft(suburb);
 
 const save = (business: SeededBusinesses['first'], draft: GrowthDraftInput, key: string, now = NOW) =>
   withBusiness(t.db, business, (scope) =>
@@ -454,18 +437,14 @@ describe('the growth drafts', () => {
         idempotencyKey: 'test:skills-shelving',
       });
     });
-    const base = page();
-    const shelving = {
-      ...base,
-      fields: {
-        ...base.fields,
-        trade: 'shelving',
-        title: 'Shelves put up in Beeston',
-        intro: 'We put up shelves in Beeston homes, with the right fixings for the wall.',
-      },
-    } as GrowthDraftInput;
+    // The same long page about another trade: its words must not offer plumbing, which the second business does not hold.
+    const shelving = JSON.parse(
+      JSON.stringify(page())
+        .replace(/plumbing/g, 'shelving')
+        .replace(/Plumbing/g, 'Shelving'),
+    ) as GrowthDraftInput;
     await expect(save(seeded.first, shelving, 'cov1')).rejects.toMatchObject({
-      problems: [{ check: 'trade_not_covered' }],
+      problems: expect.arrayContaining([expect.objectContaining({ check: 'trade_not_covered' })]),
     });
     await save(seeded.second, shelving, 'cov2');
     await expect(save(seeded.second, page(), 'cov3')).rejects.toMatchObject({

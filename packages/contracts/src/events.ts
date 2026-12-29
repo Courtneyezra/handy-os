@@ -203,6 +203,7 @@ export const DOMAIN_TABLES = [
   'erasure_requests',
   'decision_rationales',
   'growth_drafts',
+  'page_records',
   'state_config',
   'masked_sessions',
   'material_imports',
@@ -1307,11 +1308,43 @@ export const EVENT_REGISTRY = {
       state: z.enum(['approved', 'changed', 'rejected']),
     }),
   },
+  /** The founder's unsaved words for a page draft were kept for its preview link, until the link expires. */
+  'growth_draft.preview_saved': {
+    subject: 'growth_drafts',
+    version: 1,
+    payload: z.strictObject({}),
+  },
+  /** The kept unsaved words of a page draft were deleted once their preview link had expired. */
+  'growth_draft.preview_cleared': {
+    subject: 'growth_drafts',
+    version: 1,
+    payload: z.strictObject({}),
+  },
   /** A growth draft nobody answered for the lapse period was closed. */
   'growth_draft.lapsed': {
     subject: 'growth_drafts',
     version: 1,
     payload: z.strictObject({}),
+  },
+  /**
+   * An approved page draft became a record the website draws. `state` is `published` (the page at its
+   * path) or `held` (a revision: version B of a page test, shown only by a running test). `replacedId`
+   * is the record of the same state this one took the place of.
+   */
+  'page_record.published': {
+    subject: 'page_records',
+    version: 1,
+    payload: z.strictObject({
+      growthDraftId: id,
+      state: z.enum(['published', 'held']),
+      replacedId: id.optional(),
+    }),
+  },
+  /** A record went down: the founder pressed Unpublish, or a newer approval took its place. */
+  'page_record.unpublished': {
+    subject: 'page_records',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(['unpublished', 'replaced']) }),
   },
   /** A person's verdict on a decision, after the fact. The reviewer is the actor, the review time is `occurredAt`. */
   'agent.decision_reviewed': {

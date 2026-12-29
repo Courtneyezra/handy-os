@@ -61,6 +61,8 @@ export * from './quote-refusals';
 export * from './roles';
 export * from './skills';
 export * from './growth-drafts';
+export * from './page-path';
+export * from './page-records';
 export * from './router';
 export * from './send-lines';
 export * from './touch';

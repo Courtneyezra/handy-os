@@ -2046,6 +2046,63 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       lapsesAt: new Date(growthDraftAt.getTime() + 14 * 86_400_000),
     });
     await record('growth_draft.saved', growthDraftId, { kind: 'offer' });
+    // A page the founder approved and then took down, so the table has a row and nothing is served.
+    const pageDraftId = randomUUID();
+    const pageRecordId = randomUUID();
+    const pageFields = {
+      pageKind: 'trade_city',
+      trade: 'guttering',
+      city: 'Nottingham',
+      suburb: null,
+      title: 'Gutter clearing in Nottingham',
+      metaDescription: 'Gutters cleared and checked by a vetted local handyman, with {guarantee}.',
+      intro: 'Blocked gutters spill water down your walls, so we clear and check them.',
+      benefits: ['Cleared by hand', 'Photos before and after', 'Covered by {guarantee}'],
+      sections: [
+        { heading: 'What a visit covers', body: 'We clear the run, flush the outlets and check the joints.' },
+      ],
+      faq: [
+        { q: 'Do you bring ladders?', a: 'Yes, and we use them safely.' },
+        { q: 'Do you clear the downpipes?', a: 'Yes, we flush each one.' },
+        { q: 'Who does the work?', a: 'A vetted handyman from {brand}.' },
+      ],
+    };
+    await tx.insert(s.growthDrafts).values({
+      id: pageDraftId,
+      businessId,
+      kind: 'page',
+      fields: pageFields,
+      reason: {
+        figures: [
+          {
+            source: 'paid_jobs_by_page',
+            label: 'Paid jobs from the gutter page',
+            value: 1,
+            jobIds: [jobId],
+          },
+        ],
+      },
+      state: 'approved',
+      decidedBy: `party:${parties.owner}`,
+      decidedAt: growthDraftAt,
+      createdAt: growthDraftAt,
+      lapsesAt: new Date(growthDraftAt.getTime() + 14 * 86_400_000),
+    });
+    await record('growth_draft.saved', pageDraftId, { kind: 'page' });
+    await tx.insert(s.pageRecords).values({
+      id: pageRecordId,
+      businessId,
+      growthDraftId: pageDraftId,
+      path: '/nottingham/gutter-cleaning',
+      fields: pageFields,
+      state: 'unpublished',
+      publishedBy: `party:${parties.owner}`,
+      unpublishedBy: `party:${parties.owner}`,
+      unpublishedAt: growthDraftAt,
+      createdAt: growthDraftAt,
+    });
+    await record('page_record.published', pageRecordId, { growthDraftId: pageDraftId, state: 'published' });
+    await record('page_record.unpublished', pageRecordId, { reason: 'unpublished' });
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({

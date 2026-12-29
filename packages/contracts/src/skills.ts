@@ -458,6 +458,7 @@ export const RULE_SKILL = {
   'measuring_agent.weekly': 'watch',
   'desk_score.nightly': 'watch',
   'growth.draft_lapse': 'growth',
+  'growth.preview_clear': 'growth',
 } as const satisfies Record<QueueJobType, SkillId>;
 
 /** Every lead state's skill: the one whose folder holds that state's block. */

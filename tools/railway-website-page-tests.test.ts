@@ -227,6 +227,18 @@ describe('a visitor and a running test', () => {
     expect(reply.body).toMatch(/<h1>[^<]*a fixed price before you book<\/h1>/);
   });
 
+  it.each([
+    '/nottingham/handyman/',
+    '/nottingham/handyman/index.html',
+    '/nottingham/handyman/index.html/',
+    '/nottingham//handyman',
+  ])('puts a visitor of a running test in the same version at the alias %s', async (path) => {
+    running = { service: { state: 'running', share: 100, lockedTo: 'standard' } };
+    const reply = await get(path, asBrowser());
+    expect(tagOf(reply), path).toBe('service-price-first');
+    expect(reply.body, path).toMatch(/<h1>[^<]*a fixed price before you book<\/h1>/);
+  });
+
   it('is honest about the page it serves: the tag and the words are always of the same version', async () => {
     running = { home: { state: 'running', share: 50, lockedTo: 'standard' } };
     for (const draw of [0.0, 0.49, 0.5, 0.99]) {

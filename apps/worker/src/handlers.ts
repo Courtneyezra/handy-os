@@ -81,6 +81,7 @@ import {
   sendHomePaperNotice,
   sendLandlordPlanNotice,
   sendGasCardRenewal,
+  clearGrowthPreview,
   lapseGrowthDraft,
 } from '@handy-os/orchestration';
 import {
@@ -827,6 +828,10 @@ export function queueHandlers({
       ),
     'desk_score.nightly': (work, now) =>
       nightlyDeskScore(db, { businessId: work.businessId }, now, work.payload.day),
+    'growth.preview_clear': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        clearGrowthPreview(scope, work.payload.draftId, now),
+      ),
     'measuring_agent.weekly': (work, now) =>
       weeklyMeasuringAgent(db, { businessId: work.businessId }, now, work.payload.runOn),
     'payout.weekly_run': (work, now) =>

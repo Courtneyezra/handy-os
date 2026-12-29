@@ -19,7 +19,8 @@ import { websiteVersionToken, type WebsitePageVersion } from '@handy-os/contract
 import { PRICE_FIRST } from '../content/page-tests';
 import { content } from './content';
 import { renderLayout, type OgTag } from './layout';
-import { absUrl, sitePagePaths } from './site-pages';
+import { absUrl, sitePagePaths, type PageOverlay } from './site-pages';
+import { site } from '../config';
 import { escapeHtml } from '../html';
 import { showcaseSlot } from '../pages/showcase';
 import { BRAND_FACTS, whatsappUrl as businessWhatsAppUrl } from '../facts';
@@ -43,7 +44,8 @@ export function subst(template: string, v: { service: string; place: string; cit
     .replace(/\{place\}/g, v.place)
     .replace(/\{city\}/g, v.city)
     .replace(/\{brand\}/g, BRAND_FACTS.name)
-    .replace(/\{insuredAmount\}/g, SEO_BRAND.insuredAmount);
+    .replace(/\{insuredAmount\}/g, SEO_BRAND.insuredAmount)
+    .replace(/\{guarantee\}/g, SEO_BRAND.guarantee);
 }
 
 /** Count visible words after stripping tags and entities. */
@@ -52,10 +54,9 @@ function visibleWordCount(html: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
 
-/** Count internal links (href to an app-relative path) in body HTML. */
+/** Count the different internal links (href to an app-relative path) in body HTML: a link repeated is one. */
 function internalLinkCount(html: string): number {
-  const m = html.match(/href="\/[^"]*"/g);
-  return m ? m.length : 0;
+  return new Set(html.match(/href="\/[^"]*"/g) ?? []).size;
 }
 
 // ---- shared UI fragments ------------------------------------------------
@@ -97,7 +98,7 @@ function heroTrust(): string {
 }
 
 /** The quote form on the home page; the query keeps the page's service, city and campaign in the visit's address for PostHog. */
-function quoteHref(citySlug: string, serviceSlug?: string, suburbSlug?: string): string {
+export function quoteHref(citySlug: string, serviceSlug?: string, suburbSlug?: string): string {
   const p = new URLSearchParams();
   if (serviceSlug) p.set('service', serviceSlug);
   p.set('city', citySlug);
@@ -109,7 +110,7 @@ function quoteHref(citySlug: string, serviceSlug?: string, suburbSlug?: string):
 }
 
 /** Contextual WhatsApp link for the Ben sticky — includes the source page so Ben knows where it came from. */
-function waLink(placeLabel: string, serviceLabel?: string, sourceUrl?: string): string {
+export function waLink(placeLabel: string, serviceLabel?: string, sourceUrl?: string): string {
   const svc = serviceLabel ? serviceLabel.toLowerCase() : 'your handyman service';
   let text = `Hi, I have a question about ${svc} in ${placeLabel}`;
   if (sourceUrl) text += ` (via ${sourceUrl})`;
@@ -117,7 +118,7 @@ function waLink(placeLabel: string, serviceLabel?: string, sourceUrl?: string): 
 }
 
 /** The hero: eyebrow, H1, first sentence of the intro, quote and WhatsApp buttons, trust strip. */
-function heroSection(opts: { eyebrow: string; h1: string; intro: string }): string {
+export function heroSection(opts: { eyebrow: string; h1: string; intro: string }): string {
   const { eyebrow, h1, intro } = opts;
   const waText = `Hi, I'd like a free quote — ${eyebrow}`;
   const wa = businessWhatsAppUrl(waText);
@@ -144,7 +145,7 @@ function heroSection(opts: { eyebrow: string; h1: string; intro: string }): stri
 }
 
 /** Benefit list -> rounded cards with green check icons. */
-function benefitsCards(
+export function benefitsCards(
   benefits: string[],
   v: { service: string; place: string; city: string },
   heading = 'Why choose us',
@@ -190,7 +191,7 @@ export function pageFaqs(service: SeoServiceContent): { q: string; a: string }[]
 }
 
 /** FAQ -> styled Q&A blocks. */
-function faqBlocks(
+export function faqBlocks(
   faq: { q: string; a: string }[],
   v: { service: string; place: string; city: string },
 ): string {
@@ -221,7 +222,7 @@ function faqBlocks(
  * Brand-level "How it works" — the same 4 steps for every trade. Numbered
  * icon circles, great for AI/answer-engine extraction. Rendered on a soft band.
  */
-function howItWorksSection(): string {
+export function howItWorksSection(): string {
   const steps: { t: string; d: string }[] = [
     {
       t: 'Tell us the job',
@@ -332,7 +333,7 @@ function pricingSection(
 }
 
 /** High-contrast trust-score band built from SEO_BRAND facts. */
-function socialProofBand(placeName: string): string {
+export function socialProofBand(placeName: string): string {
   return [
     '        <section class="block">',
     '            <div class="container">',
@@ -355,7 +356,7 @@ function socialProofBand(placeName: string): string {
 }
 
 /** Big navy CTA band. */
-function ctaBlock(headline: string, sub: string): string {
+export function ctaBlock(headline: string, sub: string): string {
   return [
     '        <section class="block">',
     '            <div class="container">',
@@ -372,7 +373,7 @@ function ctaBlock(headline: string, sub: string): string {
 }
 
 /** Prose section (localised copy paragraphs + optional price line). */
-function proseSection(paragraphs: string[]): string {
+export function proseSection(paragraphs: string[]): string {
   if (!paragraphs.length) return '';
   return [
     '        <section class="block">',
@@ -384,7 +385,7 @@ function proseSection(paragraphs: string[]): string {
 }
 
 /** Internal-link mesh as chips (nearby suburbs) or a card grid (other trades). */
-function linkMeshSection(
+export function linkMeshSection(
   heading: string,
   intro: string | null,
   links: { href: string; label: string }[],
@@ -467,7 +468,7 @@ export function serviceLd(
   };
 }
 
-function faqLd(
+export function faqLd(
   faq: { q: string; a: string }[],
   v: { service: string; place: string; city: string },
 ): Record<string, unknown> {
@@ -482,7 +483,7 @@ function faqLd(
   };
 }
 
-function breadcrumbLd(trail: { name: string; url: string }[]): Record<string, unknown> {
+export function breadcrumbLd(trail: { name: string; url: string }[]): Record<string, unknown> {
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -510,7 +511,7 @@ export function isThinContent(
 }
 
 /** Assemble the final RenderResult, applying the thin-content guard. */
-function finalize(
+export function finalize(
   parts: {
     title: string;
     metaDescription: string;
@@ -522,12 +523,14 @@ function finalize(
     waHref?: string;
     /** Rollout gate: when true, force noindex regardless of content depth. */
     forceNoindex?: boolean;
+    /** A founder's draft preview: noindex, with no visit counting or attribution. */
+    preview?: boolean;
     pageVersion?: string;
   },
   faqCount: number,
 ): RenderResult {
   const thin = isThinContent(parts.bodyHtml, faqCount).thin;
-  const noindex = thin || parts.forceNoindex === true;
+  const noindex = thin || parts.forceNoindex === true || parts.preview === true;
 
   // Point the in-body "Get a free quote" buttons (hero + CTA band) at the
   // context-carrying quote URL, in one place.
@@ -545,12 +548,28 @@ function finalize(
     jsonLdBlocks: parts.jsonLdBlocks,
     bodyHtml,
     noindex,
+    preview: parts.preview === true,
     ctaHref: parts.ctaHref,
     waHref: parts.waHref,
     ...(parts.pageVersion !== undefined ? { pageVersion: parts.pageVersion } : {}),
   });
 
-  return { html };
+  return { html, thin, indexable: !noindex && site().indexable };
+}
+
+/**
+ * A page record's words drawn through the code pages' own assembly, so a record and a code page cannot
+ * drift apart. `service` is the record's fields over the code page's price anchor and examples.
+ */
+export interface RecordParts {
+  service: SeoServiceContent;
+  /** The record's own sections as prose paragraphs, after its introduction. */
+  sections: string[];
+  /** A revision's own title leads, instead of the price-first opening. */
+  ownOpening?: boolean;
+  preview?: boolean;
+  /** A suburb the code lists no page for. */
+  suburb?: SeoSuburb;
 }
 
 // ---- T2: service x city -------------------------------------------------
@@ -558,10 +577,11 @@ function finalize(
 export function renderServiceCity(
   citySlug: string,
   serviceSlug: string,
-  opts?: { indexable?: boolean; version?: WebsitePageVersion },
+  opts?: { indexable?: boolean; version?: WebsitePageVersion; record?: RecordParts },
 ): RenderResult {
   const city = content.getCity(citySlug);
-  const service = content.getService(serviceSlug);
+  const coded = content.getService(serviceSlug);
+  const service = opts?.record?.service ?? coded;
   if (!city || !service) throw new Error(`no page for ${citySlug}/${serviceSlug}`);
 
   const v = { service: service.label, place: city.name, city: city.name };
@@ -570,7 +590,10 @@ export function renderServiceCity(
   const title = subst(service.metaTitleTemplate, v);
   const metaDescription = subst(service.metaDescriptionTemplate, v);
   const priceFirst = opts?.version === 'price-first';
-  const h1 = priceFirst ? PRICE_FIRST.service.h1(service.label, city.name) : subst(service.h1Template, v);
+  const h1 =
+    priceFirst && !opts?.record?.ownOpening
+      ? PRICE_FIRST.service.h1(service.label, city.name)
+      : subst(service.h1Template, v);
   const intro = subst(service.intro, v);
 
   const suburbs = content.getSuburbs(citySlug);
@@ -584,19 +607,23 @@ export function renderServiceCity(
 
   const introSection = proseSection([
     `                <p>${escapeHtml(intro)}</p>`,
+    ...(opts?.record?.sections ?? []),
     `                <p>Whether it is a quick fix or a full project, ${escapeHtml(SEO_BRAND.name)} matches you with vetted, insured ${escapeHtml(service.label.toLowerCase())} specialists working right across ${escapeHtml(city.name)}. You get a fixed price agreed up front, a tradesperson who turns up when they say they will, and a finish that is guaranteed.</p>`,
     `                <p><a href="/${escapeHtml(citySlug)}">All ${escapeHtml(city.name)} services</a> &middot; ${escapeHtml(SEO_BRAND.insured)} &middot; work guaranteed.</p>`,
   ]);
 
-  const suburbMesh = linkMeshSection(
-    `${service.label} in your area`,
-    `We cover ${service.label.toLowerCase()} jobs right across ${city.name}. Choose your neighbourhood:`,
-    suburbs.map((sub) => ({
-      href: `/${citySlug}/${serviceSlug}/${sub.slug}`,
-      label: `${service.label} in ${sub.name}`,
-    })),
-    'chips',
-  );
+  // A trade the code has no page for has no suburb pages to link to.
+  const suburbMesh = !coded
+    ? ''
+    : linkMeshSection(
+        `${service.label} in your area`,
+        `We cover ${service.label.toLowerCase()} jobs right across ${city.name}. Choose your neighbourhood:`,
+        suburbs.map((sub) => ({
+          href: `/${citySlug}/${serviceSlug}/${sub.slug}`,
+          label: `${service.label} in ${sub.name}`,
+        })),
+        'chips',
+      );
 
   const siblingMesh = linkMeshSection(
     `Other services in ${city.name}`,
@@ -655,6 +682,7 @@ export function renderServiceCity(
       waHref: waLink(city.name, service.label, canonical),
       // Rollout gate: T2 is indexable only when its trade is published.
       forceNoindex: opts?.indexable === false,
+      ...(opts?.record?.preview ? { preview: true } : {}),
       // Both versions are the one page to a search engine: the same canonical address, tagged by version.
       pageVersion: opts?.version ? websiteVersionToken('service', opts.version) : '',
     },
@@ -668,11 +696,13 @@ export function renderJobSuburb(
   citySlug: string,
   serviceSlug: string,
   suburbSlug: string,
-  opts?: { indexable?: boolean },
+  opts?: { indexable?: boolean; record?: RecordParts },
 ): RenderResult {
   const city = content.getCity(citySlug);
-  const service = content.getService(serviceSlug);
-  const suburb = content.getSuburb(citySlug, suburbSlug);
+  const coded = content.getService(serviceSlug);
+  const service = opts?.record?.service ?? coded;
+  const listed = content.getSuburb(citySlug, suburbSlug);
+  const suburb = listed ?? opts?.record?.suburb;
   if (!city || !service || !suburb) throw new Error(`no page for ${citySlug}/${serviceSlug}/${suburbSlug}`);
 
   const v = { service: service.label, place: suburb.name, city: city.name };
@@ -694,29 +724,38 @@ export function renderJobSuburb(
 
   const localised = proseSection([
     `                <p>${escapeHtml(intro)}</p>`,
+    ...(opts?.record?.sections ?? []),
     `                <p>Looking for a reliable ${escapeHtml(service.label.toLowerCase())} in ${escapeHtml(suburb.name)}? ${escapeHtml(SEO_BRAND.name)} covers ${escapeHtml(suburb.name)}${suburb.postcodeArea ? ` (${escapeHtml(suburb.postcodeArea)})` : ''} and the surrounding ${escapeHtml(city.name)} area. Our tradespeople know the local streets and housing, turn up on time, and give you a fixed price before starting so there are no surprises.</p>`,
     `                <p>Whether it is a small repair or a bigger project in ${escapeHtml(suburb.name)}, you get the same promise every time: a clear quote, ${escapeHtml(SEO_BRAND.insured)} cover, and a job that is not finished until you are happy with it.</p>`,
-    `                <p><a href="/${escapeHtml(citySlug)}/${escapeHtml(serviceSlug)}">All ${escapeHtml(service.label.toLowerCase())} in ${escapeHtml(city.name)}</a> &middot; <a href="/${escapeHtml(citySlug)}">${escapeHtml(city.name)} home services</a></p>`,
+    // A trade the code has no page for may have no page for the whole city, so only the city hub is linked.
+    `                <p>${coded ? `<a href="/${escapeHtml(citySlug)}/${escapeHtml(serviceSlug)}">All ${escapeHtml(service.label.toLowerCase())} in ${escapeHtml(city.name)}</a> &middot; ` : ''}<a href="/${escapeHtml(citySlug)}">${escapeHtml(city.name)} home services</a></p>`,
   ]);
 
   const coverageLine = `We cover ${service.label.toLowerCase()} across ${suburb.name}${suburb.postcodeArea ? ` and the ${suburb.postcodeArea} postcode area` : ''} — and every neighbouring part of ${city.name}:`;
 
-  const nearbyMesh = linkMeshSection(
-    `${service.label} near ${suburb.name}`,
-    coverageLine,
-    nearby.slice(0, 12).map((s) => ({
-      href: `/${citySlug}/${serviceSlug}/${s.slug}`,
-      label: `${service.label} in ${s.name}`,
-    })),
-    'chips',
-  );
+  // A trade the code has no page for has no neighbouring suburb pages, and a suburb the code lists no page
+  // for has no other-trade pages: link only to pages that are built.
+  const nearbyMesh = !coded
+    ? ''
+    : linkMeshSection(
+        `${service.label} near ${suburb.name}`,
+        coverageLine,
+        nearby.slice(0, 12).map((s) => ({
+          href: `/${citySlug}/${serviceSlug}/${s.slug}`,
+          label: `${service.label} in ${s.name}`,
+        })),
+        'chips',
+      );
 
+  // A record's suburb page links the city's service pages whether or not the code lists the suburb, so the
+  // links its draft is checked for are the same for every suburb and all of them are built.
+  const suburbLinks = listed && !opts?.record;
   const otherServicesMesh = linkMeshSection(
-    `Other trades in ${suburb.name}`,
+    suburbLinks ? `Other trades in ${suburb.name}` : `Other services in ${city.name}`,
     null,
     otherServices.slice(0, 12).map((s) => ({
-      href: `/${citySlug}/${s.slug}/${suburbSlug}`,
-      label: `${s.label} in ${suburb.name}`,
+      href: suburbLinks ? `/${citySlug}/${s.slug}/${suburbSlug}` : `/${citySlug}/${s.slug}`,
+      label: suburbLinks ? `${s.label} in ${suburb.name}` : `${s.label} in ${city.name}`,
     })),
     'linkgrid',
   );
@@ -753,7 +792,7 @@ export function renderJobSuburb(
     breadcrumbLd([
       { name: SEO_BRAND.name, url: SEO_BRAND.url },
       { name: city.name, url: absUrl(citySlug) },
-      { name: service.label, url: absUrl(`${citySlug}/${serviceSlug}`) },
+      ...(coded ? [{ name: service.label, url: absUrl(`${citySlug}/${serviceSlug}`) }] : []),
       { name: suburb.name, url: canonical },
     ]),
   ];
@@ -769,6 +808,7 @@ export function renderJobSuburb(
       waHref: waLink(suburb.name, service.label, canonical),
       // Rollout gate: suburb pages ship as noindex,follow until enriched.
       forceNoindex: opts?.indexable === false,
+      ...(opts?.record?.preview ? { preview: true } : {}),
     },
     faq.length,
   );
@@ -779,12 +819,13 @@ export function renderJobSuburb(
 export function renderSitemapXml(
   publishedByCity?: Map<string, Set<string>>,
   opts?: { includeSuburbs?: boolean },
+  overlay?: PageOverlay,
 ): string {
   // One catalogue for the sitemap, llms.txt, llms-full.txt and the homepage's link block:
   // homepage, the audience pages, then each launched city's hub and its published service pages
   // (suburb pages only when they are indexable — they ship noindex during rollout, so a noindex
   // URL never appears here). See site-pages.ts.
-  const urls = sitePagePaths(publishedByCity, { includeSuburbs: opts?.includeSuburbs === true }).map(
+  const urls = sitePagePaths(publishedByCity, { includeSuburbs: opts?.includeSuburbs === true }, overlay).map(
     (p) => `    <url><loc>${escapeHtml(absUrl(p))}</loc></url>`,
   );
 

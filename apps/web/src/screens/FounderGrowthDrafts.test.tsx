@@ -4,10 +4,15 @@
  * "Waiting for your yes" panel shows each draft with a preview, its reason with each number opening
  * its jobs, and Approve, Change (edit, then approve) and Reject with a reason.
  */
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import { API_ROUTES, offerGiftRevision, type GrowthDraftsView } from '@handy-os/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  API_ROUTES,
+  offerGiftRevision,
+  type GrowthDraftsView,
+  type PageRecordsView,
+} from '@handy-os/contracts';
 import { emptyFounderView, job, meAs, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 import { jobHref } from './HandymanWork';
@@ -231,7 +236,7 @@ describe('a page draft', () => {
     expect(within(panel).getByText('A tidy finish')).toBeInTheDocument();
     expect(within(panel).getByText('We test and clear up.', { exact: false })).toBeInTheDocument();
     expect(within(panel).getByText('Can you do two taps?')).toBeInTheDocument();
-    expect(within(panel).getByText(/does not put anything on the website yet/)).toBeInTheDocument();
+    expect(within(panel).getByText(/puts this page on the website within a minute/)).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole('button', { name: 'Change' }));
     const answerBox = within(panel).getByLabelText('Answer 2');
     await userEvent.clear(answerBox);
@@ -320,5 +325,238 @@ describe('the jobs behind a number and the count', () => {
     });
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     expect(await within(panel).findByText(/no jobs behind this figure/)).toBeInTheDocument();
+  });
+});
+
+describe('previewing a page and taking a live page down', () => {
+  const PAGE_ID = '7c0e5b52-3a3e-4d55-8f5d-6b0d2f9a1c33';
+  const livePages: PageRecordsView = {
+    live: [
+      {
+        id: PAGE_ID,
+        path: '/nottingham/plumbing/beeston',
+        title: 'Plumbing repairs in Beeston',
+        state: 'published',
+        publishedAt: '2026-12-08T10:00:00.000Z',
+      },
+    ],
+  };
+
+  it('gives the founder a preview link for a page draft', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        ...answer(
+          'growthDraftPreview',
+          { url: 'https://site.example.invalid/_preview/abc', expiresAt: '2026-12-10T10:00:00.000Z' },
+          { id: DRAFT_ID },
+        ),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Preview on the website' }));
+    expect(await within(panel).findByRole('link', { name: 'Open the preview' })).toHaveAttribute(
+      'href',
+      'https://site.example.invalid/_preview/abc',
+    );
+  });
+
+  it('previews the words as typed, before they are saved', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        ...answer(
+          'growthDraftPreview',
+          { url: 'https://site.example.invalid/_preview/edited', expiresAt: '2026-12-10T10:00:00.000Z' },
+          { id: DRAFT_ID },
+        ),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Change' }));
+    // The page's own preview button is replaced by the editor's, which sends what is typed.
+    expect(within(panel).queryByRole('button', { name: 'Preview on the website' })).toBeNull();
+    const answerBox = within(panel).getByLabelText('Answer 2');
+    await userEvent.clear(answerBox);
+    await userEvent.type(answerBox, 'Typed but not saved.');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview these words' }));
+    expect(await within(panel).findByRole('link', { name: 'Open the preview' })).toHaveAttribute(
+      'href',
+      'https://site.example.invalid/_preview/edited',
+    );
+    const sent = calls.find((c) => c.path.endsWith('/preview'))?.body as {
+      draft: { fields: { faq: { a: string }[] } };
+    };
+    expect(sent.draft.fields.faq[1]!.a).toBe('Typed but not saved.');
+    expect(calls.some((c) => c.path.endsWith('/change'))).toBe(false);
+    // Typing again makes the link one of words no longer on screen, so it goes.
+    await userEvent.type(answerBox, ' More.');
+    expect(within(panel).queryByRole('link', { name: 'Open the preview' })).toBeNull();
+  });
+
+  it('keeps one preview request in flight while the founder keeps typing, and sends the newest words after it', async () => {
+    let answerFirst!: () => void;
+    const slow = new Promise<{ url: string; expiresAt: string }>((resolve) => {
+      answerFirst = () =>
+        resolve({
+          url: 'https://site.example.invalid/_preview/edited',
+          expiresAt: '2026-12-10T10:00:00.000Z',
+        });
+    });
+    const route = API_ROUTES.growthDraftPreview;
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        [`${route.method ?? 'GET'} ${route.path.replace(':id', DRAFT_ID)}`]: slow,
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Change' }));
+    const answerBox = within(panel).getByLabelText('Answer 2');
+    const previews = () => calls.filter((c) => c.path.endsWith('/preview'));
+    await userEvent.clear(answerBox);
+    await userEvent.type(answerBox, 'First words.');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview these words' }));
+    // The editor stays usable, but a second preview waits for the first to answer.
+    await userEvent.type(answerBox, ' More words.');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview these words' }));
+    expect(previews()).toHaveLength(1);
+    answerFirst();
+    await within(panel).findByRole('link', { name: 'Open the preview' });
+    await vi.waitFor(() => expect(previews()).toHaveLength(2));
+    const last = previews()[1]!.body as { draft: { fields: { faq: { a: string }[] } } };
+    expect(last.draft.fields.faq[1]!.a).toBe('First words. More words.');
+  });
+
+  it('shows no error for a preview request that failed after the founder cancelled it', async () => {
+    let failFirst!: () => void;
+    const slow = new Promise<{ url: string; expiresAt: string }>((_, reject) => {
+      failFirst = () => reject(new Error('the preview could not be made'));
+    });
+    const route = API_ROUTES.growthDraftPreview;
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        [`${route.method ?? 'GET'} ${route.path.replace(':id', DRAFT_ID)}`]: slow,
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Change' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview these words' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    await act(async () => {
+      failFirst();
+      await slow.catch(() => undefined);
+    });
+    expect(within(panel).queryByRole('alert')).toBeNull();
+  });
+
+  it('takes the preview link away when the editor is cancelled', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        ...answer(
+          'growthDraftPreview',
+          { url: 'https://site.example.invalid/_preview/edited', expiresAt: '2026-12-10T10:00:00.000Z' },
+          { id: DRAFT_ID },
+        ),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Change' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview these words' }));
+    expect(await within(panel).findByRole('link', { name: 'Open the preview' })).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(within(panel).queryByRole('link', { name: 'Open the preview' })).toBeNull();
+  });
+
+  it('says why an approval waits while a page test runs', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        [`POST ${API_ROUTES.growthDraftApprove.path.replace(':id', DRAFT_ID)}`]: refusal(
+          409,
+          'page_test_running',
+        ),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(/page test is running/);
+    expect(within(panel).getByRole('alert')).not.toHaveTextContent(/lock/);
+  });
+
+  it('names a missing page draft as a page draft, not an offer, on Approve and on Preview', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        [`POST ${API_ROUTES.growthDraftApprove.path.replace(':id', DRAFT_ID)}`]: refusal(404, 'not_found'),
+        [`POST ${API_ROUTES.growthDraftPreview.path.replace(':id', DRAFT_ID)}`]: refusal(404, 'not_found'),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('That page draft is no longer there');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview on the website' }));
+    expect(await within(panel).findAllByText(/That page draft is no longer there/)).not.toHaveLength(0);
+    expect(within(panel).queryByText(/offer is no longer there/)).toBeNull();
+  });
+
+  it('says so, with a way to try again, when the live pages cannot be loaded', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        [API_ROUTES.pageRecords.path]: refusal(500, 'failed'),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Live pages' });
+    expect(within(panel).getByRole('alert')).toHaveTextContent(/could not be loaded/);
+    const before = calls.filter((c) => c.path === API_ROUTES.pageRecords.path).length;
+    await userEvent.click(within(panel).getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.path === API_ROUTES.pageRecords.path).length).toBeGreaterThan(before),
+    );
+  });
+
+  it('lists the live pages and sends Unpublish for one', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('pageRecords', livePages),
+        ...answer('pageRecordUnpublish', { id: PAGE_ID, state: 'unpublished' }, { id: PAGE_ID }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Live pages' });
+    expect(await within(panel).findByText('Plumbing repairs in Beeston')).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Unpublish' }));
+    expect(calls.some((c) => c.method === 'POST' && c.path.endsWith(`/${PAGE_ID}/unpublish`))).toBe(true);
+  });
+
+  it('shows no Live pages section when nothing is live', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('pageRecords', { live: [] }),
+      },
+    });
+    await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(screen.queryByRole('region', { name: 'Live pages' })).toBeNull();
   });
 });

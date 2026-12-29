@@ -33,6 +33,8 @@ export interface LayoutParts {
   bodyHtml: string;
   /** When true, emit robots noindex,follow. */
   noindex?: boolean;
+  /** A founder's draft preview: no visit counting and no attribution, so its signed address is never sent on. */
+  preview?: boolean;
   /**
    * On a page that has a test: the version the page is (`home-price-first`), or an empty string for the
    * standard page, which the web service fills in only for a visitor it placed in a running test. The
@@ -348,6 +350,7 @@ export function renderHead(parts: HeadParts): string {
     ogTags = [],
     jsonLdBlocks = [],
     noindex = false,
+    preview = false,
     pageVersion,
     style,
   } = parts;
@@ -382,8 +385,8 @@ export function renderHead(parts: HeadParts): string {
 ${ogHtml}
     <style>${style}</style>
 ${ldHtml}
-${analyticsHead()}
-${touchHead()}
+${preview ? '' : analyticsHead()}
+${preview ? '' : touchHead()}
 </head>`;
 }
 
@@ -401,6 +404,7 @@ export function renderLayout(parts: LayoutParts): string {
     jsonLdBlocks = [],
     bodyHtml,
     noindex = false,
+    preview = false,
     pageVersion,
     ctaHref = '/',
     waHref,
@@ -425,6 +429,7 @@ ${renderHead({
   ogTags,
   jsonLdBlocks,
   noindex,
+  preview,
   pageVersion,
   style: INLINE_STYLE,
 })}
@@ -444,7 +449,7 @@ ${bodyHtml}
             <p><strong style="color:var(--slate)">${escapeHtml(SEO_BRAND.insured)}</strong> &middot; Fixed quotes, no call-out charge.</p>
             <p>&copy; ${year} ${brand}. Serving Nottingham, Derby &amp; the East Midlands. <a href="${bookHref}">Get a free quote</a></p>
             <p class="futil"><a href="/privacy">Privacy</a> &middot; <a href="/cancellation-policy">Cancellation policy</a> &middot; <a href="/sitemap.xml">Sitemap</a> &middot; <a href="/llms.txt">llms.txt</a></p>
-${analyticsFooter()}
+${preview ? '' : analyticsFooter()}
         </div>
     </footer>
     <div class="mcta"><a href="${bookHref}">Get a free quote</a></div>

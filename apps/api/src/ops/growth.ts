@@ -4,10 +4,13 @@
  * with a reason. `growth.approve` is the founder's alone. The record and the
  * verdict on the decision record are in @handy-os/orchestration (`growth-drafts.ts`), and the verdicts are read
  * back per draft with `readGrowthDecisions` (@handy-os/desk), outside the autonomy ladder. An approved offer
- * draft is added to the Offers record; an approved page publishes nothing yet.
+ * draft is added to the Offers record. Approving a page draft publishes its page record (`page-records.ts`);
+ * Unpublish takes a live page down, and Preview makes the signed, expiring link to a draft's page on the website.
  */
 import {
   MAX_WAITING_GROWTH_DRAFTS,
+  PAGE_PREVIEW_TTL_HOURS,
+  PAGE_PREVIEW_URL_PREFIX,
   partyActor,
   type GrowthDraftInput,
   type GrowthAnswered,
@@ -22,8 +25,14 @@ import {
   changeGrowthDraft,
   GrowthDraftRefusedError,
   type GrowthApproval,
+  PageRecordRefusedError,
+  readPageRecords,
+  pageDraftForPreview,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
+  savePagePreviewEdit,
+  signPagePreview,
+  unpublishPageRecord,
 } from '@handy-os/orchestration';
 import { saveOffer } from './offers';
 import { opsRead, opsWrite, OpsRefusal, type OpsContext } from './serve';
@@ -70,6 +79,7 @@ async function answer(
   try {
     await run();
   } catch (error) {
+    if (error instanceof PageRecordRefusedError) throw new OpsRefusal(409, error.refusal);
     if (!(error instanceof GrowthDraftRefusedError)) throw error;
     const detail = error.problems.map((p) => p.message).join('; ');
     // Only a failed content check carries its words; every other refusal is its bare code, which the panel reads.
@@ -109,6 +119,48 @@ const publishWith =
 
 export function mountGrowth(ctx: OpsContext): void {
   opsRead(ctx, 'growthDrafts', ({ scope, now }) => viewOf(scope, now));
+
+  opsRead(ctx, 'pageRecords', ({ scope }) => readPageRecords(scope));
+
+  opsWrite(ctx, 'pageRecordUnpublish', async ({ scope, principal, now, params }) => {
+    try {
+      await unpublishPageRecord(scope, params.id ?? '', partyActor(principal.partyId), now);
+    } catch (error) {
+      if (!(error instanceof PageRecordRefusedError)) throw error;
+      throw new OpsRefusal(error.refusal === 'not_found' ? 404 : 409, error.refusal);
+    }
+    return { id: params.id ?? '', state: 'unpublished' as const };
+  });
+
+  // The link goes to the website's own address, where the web service draws the draft with noindex.
+  opsWrite(ctx, 'growthDraftPreview', async ({ scope, principal, now, params, body }) => {
+    const preview = ctx.options.pagePreview;
+    if (!preview) throw new OpsRefusal(503, 'preview_unavailable');
+    // The web service accepts only a lower-case id in a link, and the database reads one in any case.
+    const draftId = (params.id ?? '').toLowerCase();
+    const edit = (body as { draft?: GrowthDraftInput }).draft;
+    let fields;
+    try {
+      fields = await pageDraftForPreview(scope, draftId, now, edit);
+    } catch (error) {
+      if (!(error instanceof GrowthDraftRefusedError)) throw error;
+      const detail = error.problems.map((p) => p.message).join('; ');
+      throw new OpsRefusal(STATUS[error.refusal], detail ? `${error.refusal}: ${detail}` : error.refusal);
+    }
+    if (!fields) throw new OpsRefusal(404, 'not_found');
+    const expiresAt = new Date(now.getTime() + PAGE_PREVIEW_TTL_HOURS * 3_600_000);
+    // The words stay in the draft's row; the link carries only their short name.
+    const editHash = edit
+      ? await savePagePreviewEdit(scope, draftId, fields, expiresAt, partyActor(principal.partyId), now)
+      : undefined;
+    if (editHash === null) throw new OpsRefusal(409, 'not_waiting');
+    const { token } = signPagePreview(preview.secret, principal.businessId, draftId, now, editHash);
+    const path = `${PAGE_PREVIEW_URL_PREFIX}${token}`;
+    return {
+      url: preview.websiteOrigin ? `${preview.websiteOrigin}${path}` : path,
+      expiresAt: expiresAt.toISOString(),
+    };
+  });
 
   opsWrite(ctx, 'growthDraftApprove', ({ scope, principal, now, params, body }) =>
     answer(params.id ?? '', 'approved', () =>

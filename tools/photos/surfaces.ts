@@ -1,6 +1,9 @@
 import {
   API_ROUTES,
   FounderBookings,
+  GrowthDraftsView,
+  PagePreviewLink,
+  PageRecordsView,
   MyLandlordView,
   MyRepairDetail,
   TENANT_PICK_API_PATH,
@@ -283,6 +286,79 @@ const group = (opened: number, booked: number, signals: [number, number, number]
   };
 };
 const plain = (opened: number, booked: number) => group(opened, booked, [0, 0, 0]);
+// The founder's Waiting for your yes and live pages, with an invented page draft and one live page, since no
+// fixture drafts anything. The answers are parsed by the contracts the screen reads them with.
+const GROWTH_DRAFT_ID = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
+const GROWTH_PAGE_DRAFTS = GrowthDraftsView.parse({
+  max: 3,
+  jobs: [{ jobId: '8f0d5c3a-2b7e-4c61-9d34-6a1e7b9c0f21', title: 'Mend a dripping tap' }],
+  waiting: [
+    {
+      id: GROWTH_DRAFT_ID,
+      kind: 'page',
+      state: 'waiting',
+      edited: false,
+      createdAt: '2026-12-10T07:00:00.000Z',
+      lapsesAt: '2026-12-24T07:00:00.000Z',
+      fields: {
+        pageKind: 'trade_suburb',
+        trade: 'plumbing',
+        city: 'Nottingham',
+        suburb: 'Beeston',
+        title: 'Plumbing repairs in Beeston',
+        metaDescription: 'Taps and pipes mended in Beeston, with {insuredAmount} cover.',
+        intro: 'We repair taps and pipes in Beeston homes.',
+        benefits: ['Fixings chosen for your wall', 'A tidy finish', 'Covered by {guarantee}'],
+        sections: [
+          { heading: 'How a visit goes', body: 'We find the leak first.' },
+          { heading: 'After the repair', body: 'We test and clear up.' },
+        ],
+        faq: [
+          { q: 'Do you bring parts?', a: 'Yes, for common taps.' },
+          { q: 'Can you do two taps?', a: 'Yes, in one visit.' },
+          { q: 'Who does the work?', a: 'A vetted handyman.' },
+        ],
+      },
+      reason: {
+        figures: [
+          {
+            source: 'paid_jobs_by_offer',
+            label: 'Paid jobs from Beeston enquiries',
+            value: 1,
+            jobIds: ['8f0d5c3a-2b7e-4c61-9d34-6a1e7b9c0f21'],
+          },
+        ],
+      },
+    },
+  ],
+});
+const GROWTH_DRAFT_SHOT: Partial<Shot> = {
+  person: 'owner',
+  path: () => '/founder',
+  answers: {
+    [API_ROUTES.growthDrafts.path]: GROWTH_PAGE_DRAFTS,
+    [API_ROUTES.pageRecords.path]: PageRecordsView.parse({
+      live: [
+        {
+          id: '2a9c4e61-0b3d-4f58-8e17-3c5d6a7b8e90',
+          path: '/nottingham/plumbing',
+          title: 'Plumbing in Nottingham',
+          state: 'published',
+          publishedAt: '2026-12-08T09:00:00.000Z',
+        },
+      ],
+    }),
+    [API_ROUTES.growthDraftPreview.path.replace(':id', GROWTH_DRAFT_ID)]: PagePreviewLink.parse({
+      url: 'https://www.example.invalid/_preview/5b1c0f4e.1',
+      expiresAt: '2026-12-12T09:00:00.000Z',
+    }),
+  },
+  changes: {
+    [API_ROUTES.founderView.path]: (answer: unknown) => ({ ...(answer as object), growthDraftsWaiting: 1 }),
+  },
+  tall: true,
+};
+
 const WHO_BOOKS_TESTED = {
   [API_ROUTES.founderBookings.path]: (answer: unknown) =>
     FounderBookings.parse({
@@ -502,6 +578,20 @@ export const SURFACES: Record<string, Shot[]> = {
     },
     ...as('owner', FOUNDER_OTHER),
     ...light(as('owner', { ...FOUNDER_OWN, ...FOUNDER_OTHER })),
+  ],
+  // The growth drafts panel alone, so its pictures can be retaken without the rest of the founder's screens.
+  'founder-growth': [
+    { ...GROWTH_DRAFT_SHOT, name: 'growth-drafts-open' } as Shot,
+    {
+      ...GROWTH_DRAFT_SHOT,
+      name: 'growth-drafts-previewed',
+      press: ['Preview on the website'],
+    } as Shot,
+    {
+      ...GROWTH_DRAFT_SHOT,
+      name: 'growth-drafts-editing',
+      press: ['Change', 'Preview these words'],
+    } as Shot,
   ],
   gallery: [
     ...as(
