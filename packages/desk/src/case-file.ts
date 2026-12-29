@@ -737,7 +737,7 @@ export interface ModelCallRecord {
   role: 'router' | 'specialist' | 'composer' | 'vision' | 'lead' | 'transcribe';
   model: string;
   /** The effort the call was asked for; Haiku 4.5 has no effort control, so it is the intent only. */
-  effort: 'low' | 'medium' | 'high' | null;
+  effort: 'low' | 'medium' | 'high' | 'extra-high' | null;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
