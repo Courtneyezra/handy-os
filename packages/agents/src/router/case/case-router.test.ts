@@ -2576,6 +2576,22 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toBe('complaint');
   });
 
+  it('reads "again next year" after a passive cover list as cover timing, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered by the renewed warranty for faulty fittings and leaks around the base again next year?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a relative clause on a determiner-led covered item inside the cover wording, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the warranty covers faulty seals and the leaks that start after installation?',
+      ),
+    ).toBe('complaint');
+  });
+
   it('reads a short thanks as the answer to the check we sent on the one finished job awaiting it, whatever the reading', async () => {
     const waiting = { ...finished, awaitsCheckAnswer: true as const };
     const unnamed = new FakeModelClient({
