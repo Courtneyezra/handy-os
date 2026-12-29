@@ -123,6 +123,10 @@ import {
   reviseJobPost,
   instantPageWhen,
   type ObjectStore,
+  ChatMarkRefused,
+  chatMarksView,
+  deskScoreView,
+  markChat,
 } from '@handy-os/orchestration';
 import {
   previewManualQuote,
@@ -1490,6 +1494,8 @@ export function createApp(options: AppOptions): Hono<Env> {
     };
   });
   serve('measuringAgent', ({ scope }) => measuringAgentView(scope));
+  serve('deskScore', ({ scope }) => deskScoreView(scope));
+  serve('deskChatMarks', ({ scope }) => chatMarksView(scope));
   app.post(API_ROUTES.measuringAgentEdit.path, async (c) => {
     const principal = c.get('principal');
     const route = API_ROUTES.measuringAgentEdit;
@@ -1586,6 +1592,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   const servePost = <
     K extends
       | 'deskErasurePerson'
+      | 'deskChatMarkEdit'
       | 'resolveException'
       | 'deskHeldPriceChange'
       | 'deskFoundWorkPrice'
@@ -1776,6 +1783,18 @@ export function createApp(options: AppOptions): Hono<Env> {
     }
   });
 
+  servePost('deskChatMarkEdit', async ({ principal, body, now }) => {
+    const { id, mark } = API_ROUTES.deskChatMarkEdit.body.parse(body);
+    try {
+      return await withBusiness(auth.db, principal, async (scope) => {
+        await markChat(scope, id, mark, partyActor(principal.partyId), now);
+        return chatMarksView(scope);
+      });
+    } catch (error) {
+      if (error instanceof ChatMarkRefused) throw new DeskActionError(404, 'not_found');
+      throw error;
+    }
+  });
   servePost('deskHeldPriceChange', ({ principal, params, body, now }) =>
     changeHeldPrice(
       auth.db,

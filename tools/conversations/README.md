@@ -27,6 +27,8 @@ once the postcode is in; 188 is new work from a customer whose job is done, a ne
 `--only` takes ids or their number prefixes, comma separated.
 277 is the bench baseline, "the easy job": two clear jobs, a photo and a postcode, the quote within three desk turns and no reply refused. The audit's other five scenarios ship with the changes that make them pass.
 
+The shapes the bench's checks read off a sent message (a quote in its fixed backup words, a day notice, a holding line) live in `packages/orchestration/src/chat-shapes.ts`, and the nightly count over real chats (`desk-score.ts`, shown on the founder's scoreboard) reads them too, so a fact about a message has one owner.
+
 ## From a bench conversation
 
 A bug found on the bench becomes a draft scenario or persona the same day. A real customer's
