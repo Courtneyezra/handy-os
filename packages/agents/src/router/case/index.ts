@@ -269,9 +269,10 @@ const FOR_COVERED_ITEMS = String.raw`(?:for(?!\s+(?:(?!${RE_FINISHED_WORK_FAULT.
 // verb the warranty is the subject and cannot leak: there a fault word is a covered item whatever timing
 // follows ("covers faulty fittings and leaks around the base again this year").
 // A relative clause ("leaks that happen when I turn it on") describes the covered item, so recurrence wording after
-// "that", "which" or "who" is not the job's own. A bare "leaks again" is the job's even when "again" is cover
-// timing elsewhere ("again next winter").
-const AND_SHARES_JOB_SUBJECT = String.raw`\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}(?:\s+again\b|(?:(?!\b(?:that|which|who)\b)[^,;.?])*?\b(?:again(?!\s+(?:(?:this|for|until)\b|next\s+(?:year|summer|winter)\b))|(?:the\s+)?next\s+time|every\s+time|each\s+time|when(?:ever)?\s+(?:i|we|you|it|someone)\b))`;
+// "that", "which" or "who" is not the job's own. A fault word as a verb, with at most an adverb before "again"
+// ("leaks again", "leaks a little again next winter"), is the job's even when "again" is cover timing elsewhere; a
+// modifier before it ("small leaks again this year") or a place after it ("leaks around the base") makes it a covered item.
+const AND_SHARES_JOB_SUBJECT = String.raw`\band\s+(?:(?:also|still|often|sometimes)\s+)?${RE_FINISHED_WORK_FAULT.source}(?:\s+(?!(?:around|at|on|in|under|from|by|near|behind|beside|of|for|with|to|after|before|where|when|that|which|who)\b)\w+){0,2}\s+again\b|\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}(?:(?!\b(?:that|which|who)\b)[^,;.?])*?\b(?:again(?!\s+(?:(?:this|for|until)\b|next\s+(?:year|summer|winter)\b))|(?:the\s+)?next\s+time|every\s+time|each\s+time|when(?:ever)?\s+(?:i|we|you|it|someone)\b)`;
 const ACTIVE_COVER_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN})[^,;.?])*`;
 const COVERED_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN}|${AND_SHARES_JOB_SUBJECT})[^,;.?])*`;
 

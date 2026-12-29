@@ -2600,6 +2600,22 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toBe('post_job');
   });
 
+  it('keeps a fault verb with an adverb before "again next winter" after a passive cover list as a future fault', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and leaks a little again next winter?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('reads a modified covered noun before "again this year" in a passive cover list as cover timing, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered by the renewed warranty for faulty fittings and small leaks again this year?",
+      ),
+    ).toBe('complaint');
+  });
+
   it('keeps a relative clause with "when I" on a passively covered item inside the cover, so the reported fault hands off', async () => {
     expect(
       await intentOf(
