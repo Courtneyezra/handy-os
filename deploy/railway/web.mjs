@@ -305,8 +305,9 @@ export function startWeb({
    * the standard page with no tag and no cookie; a running test keeps the version a visitor first drew,
    * and a locked one shows everyone the page it was locked to.
    */
-  async function versionFor(req, test, pageTests) {
-    const entry = (await runningTests(pageTests.read))[test];
+  async function versionFor(req, test, pageTests, given) {
+    // A page drawn from a record is placed by the test in the record read's own snapshot, never a separate read.
+    const entry = given !== undefined ? given : (await runningTests(pageTests.read))[test];
     if (!entry) return null;
     const untracked = req.headers['sec-gpc'] === '1' || req.headers.dnt === '1';
     if (BOT.test(String(req.headers['user-agent'] ?? ''))) return null;
@@ -444,20 +445,18 @@ export function startWeb({
     if (!record) return false;
     // A trade in a city is a service page of the page tests; a suburb has none.
     const tested = record.fields.pageKind === 'trade_city';
-    const placedGen = testsGen;
-    const placed = tested ? await versionFor(req, 'service', pageTests) : null;
+    // Placement and the revision both come from this view; until a read after the latest verdict is installed
+    // nobody is placed, and the standard page is drawn untagged and with no cookie.
+    const confirmed = viewStart.get(view) === verdicts;
+    const placed =
+      tested && confirmed ? await versionFor(req, 'service', pageTests, view.serviceTest ?? null) : null;
     // A revision is version B only if it was approved before the who-books start of the test now running, in
     // the same snapshot of the records, so the start is what chose it. Approval is refused while a test runs
     // and serialised with a start, so none lands after the start it would otherwise look part of.
     const started = view.serviceTestStartedAt ? Date.parse(view.serviceTestStartedAt) : null;
-    // Placement reads the tests apart from the records, so a revision is chosen only when no verdict has
-    // come in since the view's own read began; until a read after it is installed, version B is the
-    // standard page's price-first opening.
-    const revision =
-      viewStart.get(view) === verdicts &&
-      placedGen === testsGen &&
-      testsRead.gen === testsGen &&
-      view.revisions.find((r) => r.path === bare && started !== null && Date.parse(r.approvedAt) <= started);
+    const revision = view.revisions.find(
+      (r) => r.path === bare && started !== null && Date.parse(r.approvedAt) <= started,
+    );
     let entry;
     if (placed?.version === 'price-first') {
       // Version B is the revision approved beside this page, or the same page with the price-first opening.

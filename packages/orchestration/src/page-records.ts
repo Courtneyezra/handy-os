@@ -14,6 +14,7 @@ import {
   PageDraftFields,
   pageRecordPath,
   pageRecordTestable,
+  publicWebsiteTestsOf,
   type Actor,
   type PageRecordRefusal,
   type PageRecordsView,
@@ -165,10 +166,12 @@ export async function readPublicPageRecords(scope: BusinessScope): Promise<Publi
         approvedAt: row.createdAt.toISOString(),
       }));
   const started = await loadServiceTestStartedAt(scope);
+  const service = publicWebsiteTestsOf(await loadWebsiteTestsConfig(scope)).tests.service ?? null;
   return {
     published: of('published').map(({ approvedAt: _approvedAt, ...record }) => record),
     revisions: of('held'),
     serviceTestStartedAt: started ? started.toISOString() : null,
+    serviceTest: service,
   };
 }
 

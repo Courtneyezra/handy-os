@@ -168,6 +168,7 @@ function Editor({
   onEdited,
   busy,
   cancel,
+  previewed,
 }: {
   draft: GrowthDraftView;
   onSave: (input: GrowthDraftInput) => void;
@@ -177,6 +178,8 @@ function Editor({
   onEdited: () => void;
   busy: boolean;
   cancel: ReactNode;
+  /** What came of the preview of these words (working, its link or its refusal), shown beside its button. */
+  previewed: ReactNode;
 }) {
   const [fields, setFields] = useState(draft.fields);
   // Kept as typed, so a new line can be started; split into benefits on save.
@@ -287,6 +290,7 @@ function Editor({
       <Button variant="ghost" block={false} onClick={() => onPreview(typed())}>
         Preview these words
       </Button>
+      {previewed}
       <Button type="submit" busy={busy}>
         Save and approve
       </Button>
@@ -311,6 +315,9 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   };
   // A server from before offers were published cannot approve one: only Reject is offered then.
   const cannotPublish = draft.kind === 'offer' && !draft.gift;
+  // A preview that was refused is said beside the button that asked, which for the edited words is the one
+  // by Save and approve, not at the foot of the draft.
+  const [previewRefused, setPreviewRefused] = useState<string | null>(null);
   // One preview request at a time: the API keeps the newest one's words, and a request that finished its
   // write late would otherwise replace them and end the link on screen. A preview asked for meanwhile
   // waits and is sent when the one before it has answered; typing again drops it.
@@ -322,6 +329,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   const supersede = () => {
     epoch.current += 1;
     waitingFor.current = null;
+    setPreviewRefused(null);
     preview.reset();
   };
   const requestPreview = async (body: { draft?: GrowthDraftInput }) => {
@@ -330,11 +338,12 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
       return;
     }
     flying.current = true;
+    setPreviewRefused(null);
     const sent = epoch.current;
     try {
       await preview.mutateAsync(body);
     } catch (error) {
-      if (sent === epoch.current) failed(error);
+      if (sent === epoch.current) setPreviewRefused(refusalWords(error));
     } finally {
       flying.current = false;
       const next = waitingFor.current;
@@ -342,6 +351,23 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
       if (next) void requestPreview(next);
     }
   };
+  const previewResult = (
+    <>
+      {preview.isPending && <span className="hs-mut">Making the preview…</span>}
+      {preview.data && (
+        <span>
+          <a href={preview.data.url} target="_blank" rel="noreferrer">
+            Open the preview
+          </a>
+          <span className="hs-mut">
+            {' '}
+            (link ends {new Date(preview.data.expiresAt).toLocaleString('en-GB')})
+          </span>
+        </span>
+      )}
+      {previewRefused && <p role="alert">{previewRefused}</p>}
+    </>
+  );
   // One verdict at a time: while one is on its way no other can be sent.
   const sending = approve.isPending || change.isPending || reject.isPending;
   const back = (
@@ -381,17 +407,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
                 Preview on the website
               </Button>
             )}
-            {preview.data && (
-              <span>
-                <a href={preview.data.url} target="_blank" rel="noreferrer">
-                  Open the preview
-                </a>
-                <span className="hs-mut">
-                  {' '}
-                  (link ends {new Date(preview.data.expiresAt).toLocaleString('en-GB')})
-                </span>
-              </span>
-            )}
+            {mode !== 'change' && previewResult}
           </div>
         </>
       ) : (
@@ -402,6 +418,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
           draft={draft}
           busy={change.isPending}
           cancel={back}
+          previewed={previewResult}
           onEdited={supersede}
           onPreview={(input) => {
             setRefused(null);

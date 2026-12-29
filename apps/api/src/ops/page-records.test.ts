@@ -239,7 +239,7 @@ describe('published pages', () => {
     const view = (await res.json()) as PublicPageRecordsView;
     expect(view.published.map((r) => r.path)).toEqual(['/nottingham/plumbing/beeston']);
     const other = (await (await publicRead(seeded.second.businessId)).json()) as PublicPageRecordsView;
-    expect(other).toEqual({ published: [], revisions: [], serviceTestStartedAt: null });
+    expect(other).toEqual({ published: [], revisions: [], serviceTestStartedAt: null, serviceTest: null });
     expect((await publicRead('00000000-0000-4000-8000-00000000dead')).status).toBe(404);
     expect((await publicRead('not-a-business')).status).toBe(404);
   });
@@ -259,6 +259,7 @@ describe('published pages', () => {
       published: [],
       revisions: [],
       serviceTestStartedAt: null,
+      serviceTest: null,
     });
     expect((await ask('pageRecordUnpublish', 'owner', { id: pageId })).status).toBe(409);
   });

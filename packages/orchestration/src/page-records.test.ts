@@ -233,13 +233,18 @@ describe('approving a page draft', () => {
     expect(await started()).toBeNull();
     await set({ state: 'running', share: 50, lockedTo: 'standard' }, '2027-03-01T09:00:00Z');
     expect(await started()).toBe('2027-03-01T09:00:00.000Z');
+    // The same read says how the test stands, so a page is placed by the test its revision was chosen by.
+    const standing = async () => (await records(business)).serviceTest;
+    expect(await standing()).toEqual({ state: 'running', share: 50, lockedTo: 'standard' });
     // A change of share, then a lock, are the same test going on.
     await set({ state: 'running', share: 30, lockedTo: 'standard' }, '2027-03-02T09:00:00Z');
     await set({ state: 'locked', share: 30, lockedTo: 'price-first' }, '2027-03-03T09:00:00Z');
     expect(await started()).toBe('2027-03-01T09:00:00.000Z');
+    expect(await standing()).toEqual({ state: 'locked', share: 30, lockedTo: 'price-first' });
     // Stopped, it is null; started again from the who-books screen, it is that later start.
     await set(OFF_TEST, '2027-03-04T09:00:00Z');
     expect(await started()).toBeNull();
+    expect(await standing()).toBeNull();
     await set({ state: 'running', share: 50, lockedTo: 'standard' }, '2027-03-05T09:00:00Z');
     expect(await started()).toBe('2027-03-05T09:00:00.000Z');
     await set(OFF_TEST, '2027-03-06T09:00:00Z');
@@ -302,7 +307,12 @@ describe('Unpublish', () => {
     await approvePage(business, longPageDraft(null, { title: 'Plumbers in {city}, fixed properly' }));
     const page = (await live(business)).live.find((r) => r.state === 'published')!;
     await unpublish(business, page.id);
-    expect(await records(business)).toEqual({ published: [], revisions: [], serviceTestStartedAt: null });
+    expect(await records(business)).toEqual({
+      published: [],
+      revisions: [],
+      serviceTestStartedAt: null,
+      serviceTest: null,
+    });
     await expect(unpublish(business, page.id)).rejects.toBeInstanceOf(PageRecordRefusedError);
     await expect(unpublish(business, 'not-an-id')).rejects.toMatchObject({ refusal: 'not_found' });
   });

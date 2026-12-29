@@ -65,6 +65,7 @@ const feedOf = (list: TestView): PublicPageRecordsView =>
         published: list.published.map((r) => ({ id: idOf(r.path), ...r })),
         revisions: list.revisions.map((r) => ({ id: idOf(r.path, true), approvedAt, ...r })),
         serviceTestStartedAt: tests.service ? STARTED : null,
+        serviceTest: tests.service ?? null,
       };
 const fieldsOf = (suburb: string | null, patch: Record<string, unknown> = {}) => {
   const draft = longPageDraft(suburb, patch);
@@ -609,18 +610,19 @@ describe('with the cache settings production runs', () => {
     const captured = new Promise<void>((resolve) => (feedCaptured = resolve));
     const reading = at('/nottingham/plumbing', asVisitor);
     await captured;
+    // Until the new read is installed nobody is placed: the standard page, untagged and with no cookie.
     const meanwhile = await at('/nottingham/plumbing', asVisitor);
-    expect(h1(meanwhile)).not.toBe('Plumbing, fixed properly in Nottingham');
+    expect(h1(meanwhile)).toBe('Plumbing repairs in Nottingham');
+    expect(meanwhile.body).toContain('<meta name="hs-page-version" content="">');
+    expect(meanwhile.headers['set-cookie']).toBeUndefined();
     release();
     await reading;
   });
 
   it('does not let a read of the page tests that began before a stop install the test it saw, so nobody is placed in a test that was stopped', async () => {
     const asVisitor = asBrowser();
-    view = {
-      published: [recordOf('/nottingham/plumbing', null)],
-      revisions: [recordOf('/nottingham/plumbing', null, { title: 'Plumbing, fixed properly in {city}' })],
-    };
+    // A code page: the page tests of a code-built page are read apart from any record.
+    view = { published: [], revisions: [] };
     tests = { service: { state: 'running', share: 50, lockedTo: 'standard' } };
     drawn = 0.1;
     // A change of the tests starts a new generation; the read that follows is held with the running test it saw.
@@ -628,16 +630,15 @@ describe('with the cache settings production runs', () => {
     let release!: () => void;
     holdTests = new Promise<void>((resolve) => (release = resolve));
     const captured = new Promise<void>((resolve) => (testsCaptured = resolve));
-    const reading = at('/nottingham/plumbing', asVisitor);
+    const reading = at('/nottingham/handyman', asVisitor);
     await captured;
     // The founder stops the test while that read is on its way.
     tests = {};
     await send('POST', '/v1/founder/settings/website_page_tests', APP_HOST, livePort);
     release();
     // The visitor who was waiting is shown the standard page, and so is the next one: the old answer was dropped.
-    expect(h1(await reading)).toBe('Plumbing repairs in Nottingham');
-    const next = await at('/nottingham/plumbing', asBrowser());
-    expect(h1(next)).toBe('Plumbing repairs in Nottingham');
+    expect((await reading).body).toContain('<meta name="hs-page-version" content="">');
+    const next = await at('/nottingham/handyman', asBrowser());
     expect(next.body).toContain('<meta name="hs-page-version" content="">');
   });
 

@@ -206,7 +206,12 @@ describe('the records the service accepts from the API', () => {
     path: pageRecordPath(fields(suburb, patch)),
     fields: fields(suburb, patch),
   });
-  const view = (published: unknown[]) => ({ published, revisions: [], serviceTestStartedAt: null });
+  const view = (published: unknown[]) => ({
+    published,
+    revisions: [],
+    serviceTestStartedAt: null,
+    serviceTest: null,
+  });
 
   it('takes a list whose every path is the one its fields make, once each', () => {
     expect(readRecordsView(view([record(null), record('Beeston')]))).not.toBeNull();

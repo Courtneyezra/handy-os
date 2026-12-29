@@ -11,6 +11,7 @@ import { z } from 'zod';
 import type { ApiRoute } from './api';
 import { GrowthDraftInput, PageDraftFields } from './growth-drafts';
 import { PAGE_RECORD_PATH } from './page-path';
+import { WEBSITE_PAGE_VERSIONS } from './website-tests';
 
 /**
  * `published` is the page at its path. `held` is a revision approved while a page is published there:
@@ -55,9 +56,20 @@ export const PublicPageRecordsView = z.strictObject({
   revisions: z.array(PublicPageRecord.extend({ approvedAt: z.iso.datetime() })),
   /**
    * When the page test now running or locked was started from the who-books screen; null while it is off.
-   * A revision approved before that was not part of the start, so it is not shown.
+   * A revision approved after that was not part of the start, so it is not shown.
    */
   serviceTestStartedAt: z.iso.datetime().nullable(),
+  /**
+   * The service page test as it stands in this same read, null while it is off. A page is placed by this and
+   * a revision chosen by the start above, so the two always describe one stored test.
+   */
+  serviceTest: z
+    .strictObject({
+      state: z.enum(['running', 'locked']),
+      share: z.number().int().min(0).max(100),
+      lockedTo: z.enum(WEBSITE_PAGE_VERSIONS),
+    })
+    .nullable(),
 });
 export type PublicPageRecordsView = z.infer<typeof PublicPageRecordsView>;
 

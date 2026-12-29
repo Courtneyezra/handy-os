@@ -169,6 +169,8 @@ let holdFeed: Promise<void> | null = null;
 /** Called once a held read has the API's answer in hand, so a test knows which snapshot the read holds. */
 let feedCaptured: (() => void) | null = null;
 let apiDown = false;
+/** Every address the API stand-in has been asked for, to show what a public host did and did not forward. */
+const received: string[] = [];
 /** The page draft the preview tests keep waiting. */
 let waitingPreview: string;
 
@@ -232,6 +234,7 @@ beforeAll(async () => {
   });
   // The API as the web service reaches it over the private network: a plain HTTP server over the app.
   api = createServer((req, res) => {
+    received.push(req.url ?? '');
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
@@ -455,6 +458,30 @@ describe('from the founder’s yes to the page on the website, and back', () => 
     const stagingRoot = await mkdtemp(join(tmpdir(), 'handy-journey-staging-'));
     // A copy, so the staging service loads its own renderer and its own settings, not the live one's.
     await cp(siteRoot, stagingRoot, { recursive: true });
+    // The pages themselves are the staging build's: no analytics script and noindex, as a staging deploy writes them.
+    useSiteConfig(
+      readSiteConfig({
+        WEBSITE_ADDRESS: WEBSITE_HOST,
+        SITE_ADDRESS: APP_HOST,
+        WEBSITE_BRAND_NAME: 'Invented Handy Co',
+        WEBSITE_MAIN_NUMBER: '+447700900123',
+        WEBSITE_BUSINESS_ID: seeded.first.businessId,
+        WEBSITE_INDEXABLE: 'false',
+      }),
+    );
+    vi.useFakeTimers({ toFake: ['Date'], now: NO_OFFER_DAY });
+    let stagingFiles: Map<string, string | Uint8Array>;
+    try {
+      stagingFiles = await buildSite();
+    } finally {
+      vi.useRealTimers();
+      useSiteConfig(config);
+    }
+    for (const [path, body] of stagingFiles)
+      if (path !== RECORD_RENDERER) {
+        await mkdir(dirname(join(stagingRoot, path)), { recursive: true });
+        await writeFile(join(stagingRoot, path), body);
+      }
     const was = { key: process.env.WEBSITE_POSTHOG_KEY, indexable: process.env.WEBSITE_INDEXABLE };
     delete process.env.WEBSITE_POSTHOG_KEY;
     process.env.WEBSITE_INDEXABLE = 'false';
@@ -474,6 +501,11 @@ describe('from the founder’s yes to the page on the website, and back', () => 
       const record = await get('/nottingham/plumbing/beeston');
       process.env.WEBSITE_POSTHOG_KEY = was.key;
       process.env.WEBSITE_INDEXABLE = was.indexable;
+      // An ordinary page of the staging build, drawn by the service from its own files.
+      const ordinary = await get('/nottingham/handyman');
+      expect(ordinary.status).toBe(200);
+      expect(ordinary.body).not.toContain('posthog');
+      expect(ordinary.body).toContain('noindex');
       expect(record.status).toBe(200);
       expect(h1(record)).toBe('Plumbing repairs in Beeston');
       expect(record.body).not.toContain('posthog');
@@ -551,11 +583,25 @@ describe('a revision as version B, from a start on the who-books screen', () => 
     await setServiceTest('off', 50, 'database');
     await setServiceTest('off');
   });
+
+  it('shows every visitor the locked version when the founder locks a test the website had warm and running', async () => {
+    await setServiceTest('running', 100);
+    // A visitor in version A by cookie is still placed by the running test, which has only version B at a hundred.
+    expect(h1(await visitor())).toBe(`${REVISED} Nottingham`);
+    await setServiceTest('locked', 50);
+    // Locked to the price-first page, it is shown whatever version the visitor first drew.
+    expect(h1(await page('/nottingham/plumbing', { cookie: 'hs_pt_service=standard' }))).toBe(
+      `${REVISED} Nottingham`,
+    );
+    await setServiceTest('off');
+    expect(h1(await page('/nottingham/plumbing', { cookie: 'hs_pt_service=standard' }))).toBe(
+      'Plumbing repairs in Nottingham',
+    );
+  });
 });
 
 describe('a new test start while the website reads the records again', () => {
   const visitor = () => page('/nottingham/plumbing', { cookie: '' });
-  const PRICE_FIRST = 'Plumbing in Nottingham: a fixed price before you book';
 
   it('shows no older version B to a visitor the new start places, until the records read after it are in', async () => {
     // The test runs and the website holds the version approved before that start.
@@ -572,7 +618,8 @@ describe('a new test start while the website reads the records again', () => {
     const captured = new Promise<void>((resolve) => (feedCaptured = resolve));
     const reading = visitor();
     await captured;
-    expect(h1(await visitor())).toBe(PRICE_FIRST);
+    // Until a read after the new start is in, nobody is placed: the standard page, untagged.
+    expect(h1(await visitor())).toBe('Plumbing repairs in Nottingham');
     release();
     await reading;
     expect(h1(await visitor())).toBe('Plumbers, second version in Nottingham');
@@ -694,7 +741,12 @@ describe('who can read the page list', () => {
     const own = await send(apiPort, 'GET', pageRecordsFeedPath(seeded.first.businessId));
     expect(own.status).toBe(200);
     const other = await send(apiPort, 'GET', pageRecordsFeedPath(seeded.second.businessId));
-    expect(JSON.parse(other.body)).toEqual({ published: [], revisions: [], serviceTestStartedAt: null });
+    expect(JSON.parse(other.body)).toEqual({
+      published: [],
+      revisions: [],
+      serviceTestStartedAt: null,
+      serviceTest: null,
+    });
     for (const host of [WEBSITE_HOST, APP_HOST]) {
       const outside = await send(webPort, 'GET', pageRecordsFeedPath(seeded.first.businessId), {
         host,
@@ -711,12 +763,17 @@ describe('who can read the page list', () => {
       );
       const privately = await send(apiPort, 'GET', pagePreviewFeedPath(seeded.first.businessId, valid.token));
       expect(privately.status).toBe(200);
+      const asked = received.length;
       const preview = await send(webPort, 'GET', pagePreviewFeedPath(seeded.first.businessId, valid.token), {
         host,
         'user-agent': BROWSER,
       });
       expect(preview.headers['content-type'] ?? '', host).not.toContain('json');
       expect(preview.body, host).not.toContain('"fields"');
+      // Nothing the public host did reached the API at that address: it was asked for it by no one since.
+      expect(received.slice(asked), host).not.toContain(
+        pagePreviewFeedPath(seeded.first.businessId, valid.token),
+      );
     }
   });
 });
