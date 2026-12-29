@@ -785,7 +785,15 @@ function readAnswer<T>(
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { ok: false, error: 'the gateway returned text that is not JSON', raw: text };
+    // A "length" finish is the token cap, not a malformed answer: the cap is the cure, so it is named.
+    return {
+      ok: false,
+      error:
+        finishReason === 'length'
+          ? 'the answer was cut off at its token limit (finish_reason length)'
+          : 'the gateway returned text that is not JSON',
+      raw: text,
+    };
   }
   const fit = schema.safeParse(parsed);
   if (!fit.success)
