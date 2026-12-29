@@ -23,6 +23,31 @@ export {
 } from './day';
 export { distanceMiles, type LatLng } from '@handy-os/scheduling';
 export {
+  ChatMarkRefused,
+  chatMarksView,
+  drawChatMarks,
+  markChat,
+  monthBefore,
+  recordJudgeVerdict,
+} from './chat-marks';
+export {
+  dayBefore,
+  deskScoreView,
+  recordDeskScore,
+  scoreChat,
+  scoreDay,
+  type ScoredChat,
+  type ScoredTurn,
+} from './desk-score';
+export {
+  availabilityNotice,
+  HOLDING_LINES,
+  isQuoteFallback,
+  NO_DETAIL,
+  PLAIN_MISSED_LINES,
+  squeezed,
+} from './chat-shapes';
+export {
   acceptExtraWork,
   completeJob,
   decideHeldExtraWork,
