@@ -44,8 +44,6 @@ function refusalWords(error: unknown): string {
   if (code === 'gift_changed')
     return 'The gift terms changed since you read them. They are shown again above: read them, then approve.';
   if (code === 'preview_unavailable') return 'Previews are not set up on this server yet.';
-  if (code === 'preview_too_long')
-    return 'That page is too long to preview before saving. Save the change, then preview the saved page.';
   if (code === 'page_test_running')
     return 'A page test is running, so this version waits. Stop the test on the who-books screen, then approve it.';
   return 'That did not work. Try again.';

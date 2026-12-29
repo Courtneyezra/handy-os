@@ -4873,6 +4873,8 @@ export const growthDrafts = pgTable(
     kind: text('kind', { enum: GROWTH_DRAFT_KINDS }).notNull(),
     fields: jsonb('fields').notNull(),
     originalFields: jsonb('original_fields'),
+    /** The founder's unsaved words behind the newest preview link: `{ hash, fields, expiresAt }`, used until `expiresAt`. */
+    previewEdit: jsonb('preview_edit'),
     reason: jsonb('reason').notNull(),
     state: text('state', { enum: GROWTH_DRAFT_STATES }).notNull().default('waiting'),
     decidedBy: text('decided_by'),

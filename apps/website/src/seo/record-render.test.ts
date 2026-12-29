@@ -4,20 +4,22 @@
  * not; a page too thin to rank, or in a city the website does not list, is not drawn; and the crawler
  * files list a record once.
  */
-import { PAGE_CITY_SLUGS, pageRecordPath, SEO_THIN_CONTENT, type PageDraftFields } from '@handy-os/contracts';
+import {
+  PAGE_CITY_SLUGS,
+  PAGE_SERVICE_SLUGS,
+  pageBodyLinks,
+  pageRecordPath,
+  SEO_THIN_CONTENT,
+  type PageDraftFields,
+} from '@handy-os/contracts';
 import { longPageDraft } from '@handy-os/contracts/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { useSiteConfig } from '../config';
 import { SEO_CITIES } from './contract';
 import { content } from './content';
 import { isThinContent } from './render';
-import {
-  configureSite,
-  crawlerFiles,
-  indexablePaths,
-  readRecordsView,
-  renderPageRecord,
-} from './record-render';
+import { PUBLISHED_TRADES } from './rollout';
+import { configureSite, crawlerFiles, readRecordsView, renderPageRecord } from './record-render';
 
 const ENV = {
   WEBSITE_ADDRESS: 'site.example.invalid',
@@ -126,6 +128,61 @@ describe('the four-link guard on a page body', () => {
   );
 });
 
+describe('the links the contracts promise a page body', () => {
+  const cases = PAGE_CITY_SLUGS.flatMap((city) =>
+    ['plumbing', 'handyman', 'painting'].flatMap((trade) => [
+      [city, trade, false] as const,
+      [city, trade, true] as const,
+    ]),
+  );
+  const bodyHrefs = (html: string): string[] => {
+    const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+    return [...new Set(main.match(/href="\/[^"?#]*"/g) ?? [])].map((h) => h.slice(6, -1));
+  };
+
+  it('name the services the website has a page for, in the order it lists them', () => {
+    expect(PAGE_SERVICE_SLUGS).toEqual(content.listServices().map((s) => s.slug));
+  });
+
+  it.each(cases)(
+    'are among the links drawn in the body in %s for %s (suburb page: %s)',
+    (city, trade, inSuburb) => {
+      const name = content.listCities().find((c) => c.slug === city)!.name;
+      const suburb = content.getSuburbs(city)[0]!;
+      const draft = fields(inSuburb ? suburb.name : null, { city: name, trade });
+      const drawn = bodyHrefs(renderPageRecord(draft)!.html);
+      // A trade the code has a page for draws more links of its own; the contracts promise at least these.
+      expect(drawn).toEqual(expect.arrayContaining(pageBodyLinks(draft)));
+    },
+  );
+
+  it.each(cases)('all lead to pages the build writes: %s %s (suburb page: %s)', (city, trade, inSuburb) => {
+    const name = content.listCities().find((c) => c.slug === city)!.name;
+    const suburb = content.getSuburbs(city)[0]!;
+    // The build writes a page for every service in every launched city and each of its suburbs, indexed or not.
+    const written = new Set(
+      content
+        .listCities()
+        .filter((c) => PUBLISHED_TRADES.has(c.slug))
+        .flatMap((c) => [
+          `/${c.slug}`,
+          ...content
+            .listServices()
+            .flatMap((s) => [
+              `/${c.slug}/${s.slug}`,
+              ...content.getSuburbs(c.slug).map((sub) => `/${c.slug}/${s.slug}/${sub.slug}`),
+            ]),
+        ]),
+    );
+    for (const link of pageBodyLinks(fields(inSuburb ? suburb.name : null, { city: name, trade })))
+      expect(written.has(link), link).toBe(true);
+  });
+
+  it('are too few for a page in a city the website has no pages for', () => {
+    expect(pageBodyLinks(fields(null, { city: 'Atlantis' }))).toEqual([]);
+  });
+});
+
 describe('the records the service accepts from the API', () => {
   const id = '00000000-0000-4000-8000-0000000000b1';
   const record = (suburb: string | null, patch: Record<string, unknown> = {}) => ({
@@ -172,7 +229,15 @@ describe('a record that cannot be drawn', () => {
     configureSite({ ...ENV, WEBSITE_INDEXABLE: 'false' });
     try {
       expect(renderPageRecord(fields('Beeston'))!.indexable).toBe(false);
-      expect(indexablePaths([{ fields: fields('Beeston') }])).toEqual([]);
+      const staged = crawlerFiles([
+        { fields: fields('Beeston') },
+        { fields: fields(null, { trade: 'handyman' }) },
+      ]);
+      // All three files are the built ones: a page that is not indexed is listed in none of them.
+      expect(staged).toEqual(crawlerFiles([]));
+      expect(staged.sitemap).not.toContain('/nottingham/plumbing/beeston');
+      expect(staged.llms).not.toContain('plumbing/beeston');
+      expect(staged.llmsFull).not.toContain('plumbing/beeston');
     } finally {
       configureSite(ENV);
     }

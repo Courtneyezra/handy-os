@@ -36,11 +36,6 @@ export const pagePreviewFeedPath = (businessId: string, token: string): string =
   `${pageRecordsFeedPath(businessId)}/preview/${encodeURIComponent(token)}`;
 /** The prefix of a preview link on the website's own address. */
 export const PAGE_PREVIEW_URL_PREFIX = '/_preview/';
-/**
- * The most characters a preview link's edit part may have: the web service reads no more, so the API
- * refuses a longer one instead of issuing a link that opens a 404. `deploy/railway/web.mjs` holds the same number.
- */
-export const PAGE_PREVIEW_EDIT_MAX = 14_000;
 /** How long a preview link works. */
 export const PAGE_PREVIEW_TTL_HOURS = 48;
 
@@ -102,7 +97,6 @@ export const PAGE_RECORD_REFUSALS = [
   'not_live',
   'preview_unavailable',
   'page_test_running',
-  'preview_too_long',
 ] as const;
 export type PageRecordRefusal = (typeof PAGE_RECORD_REFUSALS)[number];
 

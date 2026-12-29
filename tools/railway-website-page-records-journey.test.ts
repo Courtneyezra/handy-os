@@ -16,6 +16,7 @@ import {
   BUSINESS_HEADER,
   PAGE_PREVIEW_URL_PREFIX,
   pageRecordsFeedPath,
+  pagePreviewFeedPath,
   systemActor,
   type PagePreviewLink,
   type PageRecordsView,
@@ -165,6 +166,8 @@ async function setServiceTest(
 
 /** What the next read of the page list on the private network is held until, so a read can be in flight across a verdict. */
 let holdFeed: Promise<void> | null = null;
+/** Called once a held read has the API's answer in hand, so a test knows which snapshot the read holds. */
+let feedCaptured: (() => void) | null = null;
 let apiDown = false;
 
 beforeAll(async () => {
@@ -244,7 +247,11 @@ beforeAll(async () => {
         ),
       ).then(async (answer: Response) => {
         const held = req.url?.startsWith('/internal/v1/website-pages/') ? holdFeed : null;
-        if (held) holdFeed = null;
+        if (held) {
+          holdFeed = null;
+          feedCaptured?.();
+          feedCaptured = null;
+        }
         await held;
         if (apiDown && req.url?.startsWith('/internal/')) {
           res.writeHead(503);
@@ -364,7 +371,7 @@ describe('from the founder’s yes to the page on the website, and back', () => 
     expect(live.status).toBe(200);
   });
 
-  it('opens the preview of a long edit that the API signs, through the website, and the API refuses one the website could not read', async () => {
+  it('opens the preview of the longest edit through the website, plain words and heavy three-byte text alike, by a short link', async () => {
     const waiting = waitingPreview;
     // Words that do not compress, with no vowel, so none is one the content checks refuse.
     let seed = 11;
@@ -405,7 +412,7 @@ describe('from the founder’s yes to the page on the website, and back', () => 
       }
       return out.join(' ');
     };
-    const tooLong = await founder('POST', `/v1/growth/drafts/${waiting}/preview`, {
+    const heavy = await founder('POST', `/v1/growth/drafts/${waiting}/preview`, {
       draft: longPageDraft('Gedling', {
         intro: hanzi(800),
         benefits: Array.from({ length: 6 }, () => hanzi(200)),
@@ -416,8 +423,13 @@ describe('from the founder’s yes to the page on the website, and back', () => 
         faq: Array.from({ length: 5 }, () => ({ q: hanzi(140), a: hanzi(600) })),
       }),
     });
-    expect(tooLong.status).toBe(422);
-    expect(JSON.parse(tooLong.body)).toMatchObject({ error: 'preview_too_long' });
+    expect(heavy.status).toBe(200);
+    const heavyLink = JSON.parse(heavy.body) as PagePreviewLink;
+    expect(heavyLink.url.length).toBeLessThan(300);
+    const heavyShown = await page(heavyLink.url.slice(heavyLink.url.indexOf(PAGE_PREVIEW_URL_PREFIX)));
+    expect(heavyShown.status).toBe(200);
+    expect(heavyShown.body).toContain('Part a');
+    expect(heavyShown.headers['cache-control']).toBe('private, no-store');
   });
 
   it('takes the page and its listings down at once when the founder unpublishes it', async () => {
@@ -471,6 +483,22 @@ describe('a revision as version B, from a start on the who-books screen', () => 
   });
 });
 
+describe('a start and an approval at the same moment', () => {
+  it('leaves a new version shown only if its approval came first, whichever of the two the database serves first', async () => {
+    const title = 'Plumbers raced to the start in {city}';
+    const revision = await saveDraft(null, { title }, 'journey-race');
+    const [approval] = await Promise.all([
+      founder('POST', `/v1/growth/drafts/${revision}/approve`),
+      setServiceTest('running', 100),
+    ]);
+    const shown = h1(await page('/nottingham/plumbing', { cookie: '' })).includes('raced to the start');
+    // Approved first: the start came after it, so visitors see it. Started first: the approval is refused.
+    expect(approval!.status === 200, approval!.body).toBe(shown);
+    if (approval!.status !== 200) expect(approval!.body).toContain('page_test_running');
+    await setServiceTest('off');
+  });
+});
+
 describe('a record on a code page, over real verdicts', () => {
   const CODED = '/nottingham/gutter-cleaning';
   let built: string | undefined;
@@ -509,8 +537,11 @@ describe('a record on a code page, over real verdicts', () => {
     const other = await saveDraft('Arnold', {}, 'journey-arnold');
     let release!: () => void;
     holdFeed = new Promise<void>((resolve) => (release = resolve));
+    const captured = new Promise<void>((resolve) => (feedCaptured = resolve));
     expect((await founder('POST', `/v1/growth/drafts/${other}/approve`)).status).toBe(200);
     const inFlight = page(CODED);
+    // The old snapshot is the API's answer from before the unpublish, held until after it.
+    await captured;
     expect((await founder('POST', `/v1/growth/pages/${codedId}/unpublish`)).status).toBe(200);
     release();
     await inFlight;
@@ -538,6 +569,12 @@ describe('who can read the page list', () => {
       });
       expect(outside.headers['content-type'] ?? '', host).not.toContain('json');
       expect(outside.body, host).not.toContain('"published"');
+      const preview = await send(webPort, 'GET', pagePreviewFeedPath(seeded.first.businessId, 'a.1.b'), {
+        host,
+        'user-agent': BROWSER,
+      });
+      expect(preview.headers['content-type'] ?? '', host).not.toContain('json');
+      expect(preview.body, host).not.toContain('"fields"');
     }
   });
 });

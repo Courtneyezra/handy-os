@@ -6,7 +6,6 @@
  */
 import {
   isUuid,
-  pageRecordPath,
   PAGE_RECORDS_FEED_PATH,
   PublicPagePreviewView,
   PublicPageRecordsView,
@@ -59,13 +58,10 @@ export function mountPageRecordsFeed<E extends Env>(
     );
     if (!verified) return missing();
     const stored = await withBusiness(db, { businessId }, (scope) =>
-      readPagePreviewDraft(scope, verified.draftId),
+      readPagePreviewDraft(scope, verified.draftId, verified.editHash, now?.() ?? new Date()),
     );
-    // An edit rides in the signed link; the draft it was made on must still be one that can be previewed.
-    const shown =
-      stored && verified.edit ? { fields: verified.edit, path: pageRecordPath(verified.edit) } : stored;
-    if (!shown) return missing();
-    return new Response(JSON.stringify(PublicPagePreviewView.parse(shown)), {
+    if (!stored) return missing();
+    return new Response(JSON.stringify(PublicPagePreviewView.parse(stored)), {
       status: 200,
       // A link that can expire is never kept by a browser or a shared cache past its use.
       headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },

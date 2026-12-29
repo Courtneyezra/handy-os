@@ -16,7 +16,7 @@
 import { z } from 'zod';
 import type { ApiRoute } from './api';
 import { OfferGift, offerPounds } from './offers';
-import { pageTargetProblem } from './page-path';
+import { pageBodyLinks, pageTargetProblem } from './page-path';
 import { HANDYMAN_SKILLS } from './vocabulary';
 
 export const GROWTH_DRAFT_KINDS = ['page', 'offer'] as const;
@@ -200,6 +200,12 @@ export function pageThinProblems(fields: PageDraftFields): GrowthProblem[] {
     problems.push({
       check: 'thin_content',
       message: `the page has ${fields.faq.length} questions; it needs ${SEO_THIN_CONTENT.minFaqItems}`,
+    });
+  const links = new Set(pageBodyLinks(fields)).size;
+  if (links < SEO_THIN_CONTENT.minInternalLinks)
+    problems.push({
+      check: 'thin_content',
+      message: `the page links to ${links} of the website's pages; it needs ${SEO_THIN_CONTENT.minInternalLinks}`,
     });
   return problems;
 }

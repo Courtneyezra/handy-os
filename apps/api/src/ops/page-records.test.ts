@@ -10,7 +10,6 @@ import {
   partyActor,
   API_ROUTES,
   BUSINESS_HEADER,
-  PAGE_PREVIEW_EDIT_MAX,
   PAGE_PREVIEW_TTL_HOURS,
   pageRecordsFeedPath,
   systemActor,
@@ -162,44 +161,9 @@ describe('a founder’s preview link', () => {
     expect(other.status).toBe(404);
   });
 
-  it('gives a link for the longest plain-words edit, and refuses one too long for the website to read', async () => {
-    // Words that do not compress, so the signed link grows with the text; no vowels, so none is a word the content checks refuse.
-    const CONSONANTS = 'bcdfhjklmnpqrstvwxz';
+  it('gives a short link for the heaviest edit, opens it, and lets a newer preview replace it', async () => {
+    // Spaced four-character words of three-byte letters that do not compress: the longest link an inline edit could make.
     let seed = 7;
-    const noise = (length: number) => {
-      let out = '';
-      while (out.length < length) {
-        seed = (seed * 1103515245 + 12345) % 2 ** 31;
-        out += `${[0, 1, 2, 3, 4, 5].map((n) => CONSONANTS[Math.floor(seed / 19 ** n) % 19]).join('')} `;
-      }
-      return out.slice(0, length).trim();
-    };
-    const sized = (sections: number, bodyLength: number, everyField: boolean) => ({
-      kind: 'page' as const,
-      fields: {
-        ...longPageDraft('Beeston').fields,
-        ...(everyField
-          ? {
-              intro: noise(800),
-              benefits: Array.from({ length: 6 }, () => noise(200)),
-              faq: Array.from({ length: 5 }, () => ({ q: noise(140), a: noise(600) })),
-            }
-          : {}),
-        sections: Array.from({ length: sections }, (_, i) => ({
-          heading: `Part ${'abcdef'[i]}`,
-          body: noise(bodyLength),
-        })),
-      },
-    });
-    // The longest draft of plain words still gives a link the website reads.
-    const longest = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
-      draft: sized(6, 1200, true),
-    });
-    expect(longest.status).toBe(200);
-    const token = ((await longest.json()) as PagePreviewLink).url.split('/_preview/')[1]!;
-    expect(token.split('.')[3]!.length).toBeLessThanOrEqual(PAGE_PREVIEW_EDIT_MAX);
-    // Text that takes several bytes a letter and does not compress can exceed it: refused, never a dead link.
-    // Spaced four-character words, so the draft passes the word counts and only its length is in question.
     const hanzi = (length: number) => {
       const words: string[] = [];
       for (let used = 0; used < length; used += 5) {
@@ -212,23 +176,41 @@ describe('a founder’s preview link', () => {
       }
       return words.join(' ');
     };
-    const heavy = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
-      draft: {
-        kind: 'page' as const,
-        fields: {
-          ...longPageDraft('Beeston').fields,
-          intro: hanzi(800),
-          benefits: Array.from({ length: 6 }, () => hanzi(200)),
-          sections: Array.from({ length: 6 }, (_, i) => ({
-            heading: `Part ${'abcdef'[i]}`,
-            body: hanzi(1200),
-          })),
-          faq: Array.from({ length: 5 }, () => ({ q: hanzi(140), a: hanzi(600) })),
-        },
+    const heavy = (title: string) => ({
+      kind: 'page' as const,
+      fields: {
+        ...longPageDraft('Beeston').fields,
+        title,
+        intro: hanzi(800),
+        benefits: Array.from({ length: 6 }, () => hanzi(200)),
+        sections: Array.from({ length: 6 }, (_, i) => ({
+          heading: `Part ${'abcdef'[i]}`,
+          body: hanzi(1200),
+        })),
+        faq: Array.from({ length: 5 }, () => ({ q: hanzi(140), a: hanzi(600) })),
       },
     });
-    expect(heavy.status).toBe(422);
-    expect(((await heavy.json()) as { error: string }).error).toBe('preview_too_long');
+    const preview = async (title: string) => {
+      const res = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
+        draft: heavy(title),
+      });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as PagePreviewLink).url.split('/_preview/')[1]!;
+    };
+    const first = await preview('First heavy words in {place}');
+    expect(first.length).toBeLessThan(200);
+    const shown = (await (await publicRead(seeded.first.businessId, NOW, `/preview/${first}`)).json()) as {
+      fields: { title: string; intro: string };
+    };
+    expect(shown.fields.title).toBe('First heavy words in {place}');
+    expect(shown.fields.intro.length).toBeGreaterThan(700);
+    // A newer preview of the same draft takes the kept words; the older link then shows nothing.
+    const second = await preview('Second heavy words in {place}');
+    expect((await publicRead(seeded.first.businessId, NOW, `/preview/${first}`)).status).toBe(404);
+    expect((await publicRead(seeded.first.businessId, NOW, `/preview/${second}`)).status).toBe(200);
+    // Past the link's time the kept words are not shown either.
+    const later = new Date(NOW.getTime() + PAGE_PREVIEW_TTL_HOURS * 3_600_000 + 1);
+    expect((await publicRead(seeded.first.businessId, later, `/preview/${second}`)).status).toBe(404);
   });
 
   it('is refused with a clear answer when the service has no key to sign with', async () => {

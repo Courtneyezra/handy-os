@@ -188,8 +188,8 @@ export function startWeb({
   const without = (view) =>
     view && {
       ...view,
-      published: view.published.filter((r) => !withdrawn.has(r.id)),
-      revisions: view.revisions.filter((r) => !withdrawn.has(r.id)),
+      published: view.published.filter((r) => !withdrawn.has(r.id.toLowerCase())),
+      revisions: view.revisions.filter((r) => !withdrawn.has(r.id.toLowerCase())),
     };
   // Reads are numbered as they start; one that begins before a read already installed answers late and is
   // dropped, so an old snapshot never replaces a newer one, whatever order the answers arrive in.
@@ -230,7 +230,7 @@ export function startWeb({
     res.on('finish', () => {
       if (res.statusCode !== 200) return;
       verdicts += 1;
-      if (verdict[1]) withdrawn.add(decodeURIComponent(verdict[1]));
+      if (verdict[1]) withdrawn.add(decodeURIComponent(verdict[1]).toLowerCase());
       recordsRead = { at: -Infinity, view: without(recordsRead.view) };
       if (pathname.startsWith('/v1/founder/')) testsRead = { at: -Infinity, tests: testsRead.tests };
       crawlerOut = new WeakMap();
@@ -353,7 +353,7 @@ export function startWeb({
   // A built page at the address a record can take over is revalidated, so a new approval is seen at once.
   const REPLACEABLE = /^\/[a-z0-9-]+\/[a-z0-9-]+(\/[a-z0-9-]+)?$/;
   const CRAWLER_FILES = { '/sitemap.xml': 'sitemap', '/llms.txt': 'llms', '/llms-full.txt': 'llms-full' };
-  const PREVIEW_TOKEN = /^[0-9a-f-]{36}\.\d{10,16}\.[A-Za-z0-9_-]{20,64}(\.[A-Za-z0-9_-]{1,14000})?$/;
+  const PREVIEW_TOKEN = /^[0-9a-f-]{36}\.\d{10,16}\.[A-Za-z0-9_-]{20,64}(\.[A-Za-z0-9_-]{22})?$/;
 
   /**
    * Draw a page record for this request. True when the request was answered. A path with no published
@@ -610,8 +610,7 @@ export function startWeb({
     res.end(req.method === 'HEAD' ? undefined : body);
   }
 
-  // A preview link's edit part can be long (PAGE_PREVIEW_EDIT_MAX), so the request line may exceed Node's 16 KB default.
-  const server = createServer({ maxHeaderSize: 32_768 }, (req, res) => {
+  const server = createServer((req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://web').pathname;
     const requested = new URL(req.url ?? '/', 'http://web');
     const host = String(req.headers.host ?? '')

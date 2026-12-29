@@ -9,7 +9,6 @@
  * has no page test, so its revision takes the live page's place.
  */
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import {
   PAGE_PREVIEW_TTL_HOURS,
   PageDraftFields,
@@ -146,6 +145,9 @@ const asFields = (value: unknown) => PageDraftFields.parse(value);
 
 /** What the website draws: the page at each address and, beside it, a revision a page test may show. */
 export async function readPublicPageRecords(scope: BusinessScope): Promise<PublicPageRecordsView> {
+  // The records and the test's start come from separate statements; holding the lock a start and an approval
+  // take keeps either from committing between them, so the two describe one moment.
+  await lockWebsiteTests(scope);
   const rows = await scope.tx
     .select()
     .from(pageRecords)
@@ -192,74 +194,108 @@ export async function readPageRecords(scope: BusinessScope): Promise<PageRecords
 
 // ---------------------------------------------------------------- the preview link
 
-const MAX_PREVIEW_WORDS_BYTES = 64 * 1024;
-
 const previewSignature = (
   secret: string,
   businessId: string,
   draftId: string,
   expiresMs: number,
-  payload: string,
+  editHash: string,
 ) =>
   createHmac('sha256', secret)
-    .update(
-      `page-preview:${businessId}:${draftId}:${expiresMs}:${createHash('sha256').update(payload).digest('hex')}`,
-    )
+    .update(`page-preview:${businessId}:${draftId}:${expiresMs}:${editHash}`)
     .digest('base64url');
 
+/** A short name for the words of one edit: the link carries this, and the words wait in the draft's row. */
+export const pagePreviewEditHash = (edit: PageDraftFields): string =>
+  createHash('sha256').update(JSON.stringify(edit)).digest('base64url').slice(0, 22);
+
 /**
- * A link that shows one page draft until it expires. With `edit`, the link carries the founder's unsaved
- * words (deflated, under the signature), so the preview shows what Save and approve would publish.
+ * A link that shows one page draft until it expires. With `editHash`, it shows the founder's unsaved words
+ * that `savePagePreviewEdit` kept under that hash, so the preview shows what Save and approve would publish
+ * and the link stays short whatever the length of the words.
  */
 export function signPagePreview(
   secret: string,
   businessId: string,
   draftId: string,
   now: Date,
-  edit?: PageDraftFields,
+  editHash?: string,
 ): { token: string; expiresAt: Date } {
   const expiresAt = new Date(now.getTime() + PAGE_PREVIEW_TTL_HOURS * 3_600_000);
   const expiresMs = expiresAt.getTime();
-  const payload = edit ? deflateRawSync(Buffer.from(JSON.stringify(edit))).toString('base64url') : '';
-  const head = `${draftId}.${expiresMs}.${previewSignature(secret, businessId, draftId, expiresMs, payload)}`;
-  return { token: payload ? `${head}.${payload}` : head, expiresAt };
+  const head = `${draftId}.${expiresMs}.${previewSignature(secret, businessId, draftId, expiresMs, editHash ?? '')}`;
+  return { token: editHash ? `${head}.${editHash}` : head, expiresAt };
 }
 
-/** The draft a token names (and the edit it carries), or null when it is malformed, altered, for another business or past its time. */
+/** The draft a token names (and the hash of the edit it shows), or null when it is malformed, altered, for another business or past its time. */
 export function verifyPagePreview(
   secret: string,
   businessId: string,
   token: string,
   now: Date,
-): { draftId: string; edit: PageDraftFields | null } | null {
+): { draftId: string; editHash: string | null } | null {
   const parts = token.split('.');
   if (parts.length !== 3 && parts.length !== 4) return null;
-  const [draftId, expires, signature, payload = ''] = parts as [string, string, string, string?];
+  const [draftId, expires, signature, editHash = ''] = parts as [string, string, string, string?];
   const expiresMs = Number(expires);
   if (!/^\d{10,16}$/.test(expires) || !Number.isSafeInteger(expiresMs)) return null;
-  const expected = Buffer.from(previewSignature(secret, businessId, draftId, expiresMs, payload));
+  if (editHash && !/^[A-Za-z0-9_-]{22}$/.test(editHash)) return null;
+  const expected = Buffer.from(previewSignature(secret, businessId, draftId, expiresMs, editHash));
   const given = Buffer.from(signature);
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
   if (expiresMs <= now.getTime()) return null;
-  if (!payload) return { draftId, edit: null };
-  try {
-    const json = inflateRawSync(Buffer.from(payload, 'base64url'), {
-      maxOutputLength: MAX_PREVIEW_WORDS_BYTES,
-    });
-    return { draftId, edit: PageDraftFields.parse(JSON.parse(json.toString('utf8'))) };
-  } catch {
-    return null;
-  }
+  return { draftId, editHash: editHash || null };
 }
 
-/** The page draft a preview shows: a page draft of this business that has not been rejected or lapsed. */
+/**
+ * Keep the founder's unsaved words for the preview link signed with their hash: one copy for each draft, the
+ * newest, used until the link's own expiry. A draft the founder has answered keeps nothing, and null comes back.
+ */
+export async function savePagePreviewEdit(
+  scope: BusinessScope,
+  draftId: string,
+  edit: PageDraftFields,
+  expiresAt: Date,
+  actor: Actor,
+  now: Date,
+): Promise<string | null> {
+  const hash = pagePreviewEditHash(edit);
+  const updated = await scope.tx
+    .update(growthDrafts)
+    .set({ previewEdit: { hash, fields: edit, expiresAt: expiresAt.toISOString() } })
+    .where(
+      and(
+        eq(growthDrafts.businessId, scope.businessId),
+        eq(growthDrafts.id, draftId),
+        eq(growthDrafts.kind, 'page'),
+        eq(growthDrafts.state, 'waiting'),
+      ),
+    )
+    .returning({ id: growthDrafts.id });
+  if (!updated.length) return null;
+  await appendEvent(scope, {
+    type: 'growth_draft.preview_saved',
+    actor,
+    subjectId: draftId,
+    payload: {},
+    idempotencyKey: `growth_draft.preview_saved:${draftId}:${hash}:${now.getTime()}`,
+  });
+  return hash;
+}
+
+/**
+ * The page a preview shows: the saved draft, or with `editHash` the unsaved words kept for that link while the
+ * draft still waits and the copy has not expired or been replaced by a newer preview.
+ */
 export async function readPagePreviewDraft(
   scope: BusinessScope,
   draftId: string,
+  editHash: string | null,
+  now: Date,
 ): Promise<{ fields: PageDraftFields; path: string } | null> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(draftId)) return null;
   const [row] = await scope.tx
-    .select({ fields: growthDrafts.fields })
+    .select({ fields: growthDrafts.fields, state: growthDrafts.state, previewEdit: growthDrafts.previewEdit })
     .from(growthDrafts)
     .where(
       and(
@@ -274,6 +310,13 @@ export async function readPagePreviewDraft(
       ),
     );
   if (!row) return null;
-  const fields = asFields(row.fields);
+  if (!editHash) {
+    const fields = asFields(row.fields);
+    return { fields, path: pageRecordPath(fields) };
+  }
+  const kept = row.previewEdit as { hash?: string; fields?: unknown; expiresAt?: string } | null;
+  if (row.state !== 'waiting' || kept?.hash !== editHash || Date.parse(kept.expiresAt ?? '') <= now.getTime())
+    return null;
+  const fields = asFields(kept.fields);
   return { fields, path: pageRecordPath(fields) };
 }

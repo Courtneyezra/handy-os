@@ -20,13 +20,16 @@ import {
   changeGrowthDraft,
   GrowthDraftRefusedError,
   pageDraftForPreview,
+  rejectGrowthDraft,
   saveGrowthDraft,
 } from './growth-drafts';
 import { longPageDraft } from '@handy-os/contracts/testing';
 import {
   PageRecordRefusedError,
   readPageRecords,
+  pagePreviewEditHash,
   readPagePreviewDraft,
+  savePagePreviewEdit,
   readPublicPageRecords,
   signPagePreview,
   unpublishPageRecord,
@@ -266,6 +269,18 @@ describe('approving a page draft', () => {
     expect(held).toBe(1);
   });
 
+  it('reads the page list and the test start under that lock, so a start or an approval cannot fall between them', async () => {
+    const key = `founder-setting:website_page_tests`;
+    const held = await withBusiness(t.db, seeded.first, async (scope) => {
+      await readPublicPageRecords(scope);
+      const rows = (await scope.tx.execute(
+        sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and classid = hashtext(${scope.businessId})::oid and objid = hashtext(${key})::oid`,
+      )) as unknown as { rows?: { n: number }[] } & { n: number }[];
+      return (rows.rows ?? rows)[0]!.n;
+    });
+    expect(held).toBe(1);
+  });
+
   it('replaces a live suburb page at once, since a suburb has no page test', async () => {
     const business = seeded.first;
     await clearLive(business);
@@ -324,7 +339,7 @@ describe('the founder’s preview link', () => {
     expect(expiresAt.getTime() - NOW.getTime()).toBe(48 * HOUR);
     expect(verifyPagePreview(SECRET, seeded.first.businessId, token, NOW)).toEqual({
       draftId: draft,
-      edit: null,
+      editHash: null,
     });
     expect(
       verifyPagePreview(SECRET, seeded.first.businessId, token, new Date(expiresAt.getTime() - 1))?.draftId,
@@ -346,24 +361,77 @@ describe('the founder’s preview link', () => {
     expect(verifyPagePreview(SECRET, seeded.first.businessId, 'nonsense', NOW)).toBeNull();
   });
 
-  it('carries the founder’s unsaved edit under the signature, so an altered edit fails', () => {
+  it('names the founder’s unsaved edit by a short hash under the signature, so another edit’s name fails', () => {
     const draft = 'f2b7a5c0-5d3a-4c46-9a33-0d5a3b1a9e11';
     const fields = (longPageDraft('Gedling') as Extract<GrowthDraftInput, { kind: 'page' }>).fields;
-    const { token } = signPagePreview(SECRET, seeded.first.businessId, draft, NOW, fields);
-    const read = verifyPagePreview(SECRET, seeded.first.businessId, token, NOW);
-    expect(read?.draftId).toBe(draft);
-    expect(read?.edit).toEqual(fields);
-    const other = signPagePreview(SECRET, seeded.first.businessId, draft, NOW, {
-      ...fields,
-      title: 'Other words',
+    const hash = pagePreviewEditHash(fields);
+    const otherHash = pagePreviewEditHash({ ...fields, title: 'Other words' });
+    expect(hash).not.toBe(otherHash);
+    const { token } = signPagePreview(SECRET, seeded.first.businessId, draft, NOW, hash);
+    expect(token.length).toBeLessThan(200);
+    expect(verifyPagePreview(SECRET, seeded.first.businessId, token, NOW)).toEqual({
+      draftId: draft,
+      editHash: hash,
     });
-    // The other link's edit under this link's signature.
     const [p1, p2, sig] = token.split('.');
-    const editPart = other.token.split('.')[3];
     expect(
-      verifyPagePreview(SECRET, seeded.first.businessId, [p1, p2, sig, editPart].join('.'), NOW),
+      verifyPagePreview(SECRET, seeded.first.businessId, [p1, p2, sig, otherHash].join('.'), NOW),
     ).toBeNull();
     expect(verifyPagePreview(SECRET, seeded.first.businessId, `${token}.AAAA`, NOW)).toBeNull();
+  });
+
+  it('keeps an edit of any length behind its link, for the newest link only, until the link expires or the draft is answered', async () => {
+    const business = seeded.first;
+    const { id } = await withBusiness(t.db, business, (scope) =>
+      saveGrowthDraft(scope, {
+        draft: longPageDraft('Gedling'),
+        reason: reason([business.jobId]),
+        by: agentActor('handy'),
+        now: NOW,
+        idempotencyKey: 'preview-kept-edit',
+      }),
+    );
+    const edited = (title: string) =>
+      (longPageDraft('Gedling', { title }) as Extract<GrowthDraftInput, { kind: 'page' }>).fields;
+    const keep = (title: string, at = NOW) =>
+      withBusiness(t.db, business, (scope) =>
+        savePagePreviewEdit(
+          scope,
+          id,
+          edited(title),
+          new Date(at.getTime() + 48 * HOUR),
+          partyActor(business.parties.owner),
+          at,
+        ),
+      );
+    const read = (hash: string | null, at = NOW) =>
+      withBusiness(t.db, business, (scope) => readPagePreviewDraft(scope, id, hash, at));
+    const first = (await keep('First unsaved title'))!;
+    expect((await read(first))?.fields.title).toBe('First unsaved title');
+    const second = (await keep('Second unsaved title', new Date(NOW.getTime() + 1000)))!;
+    expect((await read(second))?.fields.title).toBe('Second unsaved title');
+    // The first link names words that a newer preview replaced; the saved words show without a name.
+    expect(await read(first)).toBeNull();
+    expect((await read(null))?.fields.title).toBe('Plumbing repairs in Gedling');
+    expect(await read(second, new Date(NOW.getTime() + 48 * HOUR + 1001))).toBeNull();
+    // Another business's draft keeps nothing here.
+    expect(
+      await withBusiness(t.db, seeded.second, (scope) =>
+        savePagePreviewEdit(
+          scope,
+          id,
+          edited('x'),
+          new Date(NOW.getTime() + HOUR),
+          partyActor(seeded.second.parties.owner),
+          NOW,
+        ),
+      ),
+    ).toBeNull();
+    // Once the founder answers, the kept words are not previewable.
+    await withBusiness(t.db, business, (scope) =>
+      rejectGrowthDraft(scope, id, 'not for us', partyActor(business.parties.owner), NOW),
+    );
+    expect(await read(second)).toBeNull();
   });
 
   it('reads a waiting page draft of its own business and nothing else', async () => {
@@ -378,7 +446,7 @@ describe('the founder’s preview link', () => {
       }),
     );
     const read = (b: SeededBusinesses['first'], draft: string) =>
-      withBusiness(t.db, b, (scope) => readPagePreviewDraft(scope, draft));
+      withBusiness(t.db, b, (scope) => readPagePreviewDraft(scope, draft, null, NOW));
     expect(await read(business, id)).toMatchObject({ path: '/nottingham/plumbing/gedling' });
     expect(await read(seeded.second, id)).toBeNull();
     expect(await read(business, 'not-an-id')).toBeNull();

@@ -4,8 +4,15 @@
  * the only ones, and only a trade in a city can be a page test's service page.
  */
 import { describe, expect, it } from 'vitest';
-import { PageDraftFields } from './growth-drafts';
-import { pageRecordPath, pageRecordTestable, pageTargetProblem, pageTradeSlug } from './page-path';
+import { PageDraftFields, pageThinProblems, SEO_THIN_CONTENT } from './growth-drafts';
+import { longPageDraft } from './testing';
+import {
+  pageBodyLinks,
+  pageRecordPath,
+  pageRecordTestable,
+  pageTargetProblem,
+  pageTradeSlug,
+} from './page-path';
 import { PublicPageRecord } from './page-records';
 
 const fields = (patch: Record<string, unknown>) => ({ city: 'Nottingham', suburb: null, ...patch }) as never;
@@ -59,5 +66,34 @@ describe('where a page record is served', () => {
 
   it('allows no page kind but the two', () => {
     expect(PageDraftFields.shape.pageKind.safeParse('city_hub').success).toBe(false);
+  });
+});
+
+describe('the working links a page body is promised', () => {
+  const draft = (patch: Record<string, unknown> = {}) => {
+    const made = longPageDraft(null, patch);
+    if (made.kind !== 'page') throw new Error('a page draft');
+    return made.fields;
+  };
+
+  it('are the city and the other services for a city page, and the suburb’s own pages for a suburb page', () => {
+    const city = pageBodyLinks(draft());
+    expect(city[0]).toBe('/nottingham');
+    expect(city).toContain('/nottingham/handyman');
+    expect(city).not.toContain('/nottingham/plumbing');
+    expect(new Set(city).size).toBe(city.length);
+    const suburb = pageBodyLinks(draft({ pageKind: 'trade_suburb', suburb: 'Beeston' }));
+    expect(suburb).toContain('/nottingham/handyman/beeston');
+    expect(suburb).toHaveLength(13);
+  });
+
+  it('are four or more for any page the website can draw, and none where it cannot, which is thin', () => {
+    expect(new Set(pageBodyLinks(draft())).size).toBeGreaterThanOrEqual(SEO_THIN_CONTENT.minInternalLinks);
+    expect(pageThinProblems(draft())).toEqual([]);
+    const undrawable = draft({ city: 'Leicester' });
+    expect(pageBodyLinks(undrawable)).toEqual([]);
+    expect(pageThinProblems(undrawable).map((p) => p.message)).toContain(
+      `the page links to 0 of the website's pages; it needs ${SEO_THIN_CONTENT.minInternalLinks}`,
+    );
   });
 });

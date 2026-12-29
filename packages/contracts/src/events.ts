@@ -1308,6 +1308,12 @@ export const EVENT_REGISTRY = {
       state: z.enum(['approved', 'changed', 'rejected']),
     }),
   },
+  /** The founder's unsaved words for a page draft were kept for its preview link, until the link expires. */
+  'growth_draft.preview_saved': {
+    subject: 'growth_drafts',
+    version: 1,
+    payload: z.strictObject({}),
+  },
   /** A growth draft nobody answered for the lapse period was closed. */
   'growth_draft.lapsed': {
     subject: 'growth_drafts',

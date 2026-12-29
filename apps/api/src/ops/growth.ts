@@ -9,7 +9,7 @@
  */
 import {
   MAX_WAITING_GROWTH_DRAFTS,
-  PAGE_PREVIEW_EDIT_MAX,
+  PAGE_PREVIEW_TTL_HOURS,
   PAGE_PREVIEW_URL_PREFIX,
   partyActor,
   type GrowthDraftInput,
@@ -30,6 +30,7 @@ import {
   pageDraftForPreview,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
+  savePagePreviewEdit,
   signPagePreview,
   unpublishPageRecord,
 } from '@handy-os/orchestration';
@@ -146,15 +147,13 @@ export function mountGrowth(ctx: OpsContext): void {
       throw new OpsRefusal(STATUS[error.refusal], detail ? `${error.refusal}: ${detail}` : error.refusal);
     }
     if (!fields) throw new OpsRefusal(404, 'not_found');
-    const { token, expiresAt } = signPagePreview(
-      preview.secret,
-      principal.businessId,
-      draftId,
-      now,
-      edit ? fields : undefined,
-    );
-    if ((token.split('.')[3]?.length ?? 0) > PAGE_PREVIEW_EDIT_MAX)
-      throw new OpsRefusal(422, 'preview_too_long');
+    const expiresAt = new Date(now.getTime() + PAGE_PREVIEW_TTL_HOURS * 3_600_000);
+    // The words stay in the draft's row; the link carries only their short name.
+    const editHash = edit
+      ? await savePagePreviewEdit(scope, draftId, fields, expiresAt, partyActor(principal.partyId), now)
+      : undefined;
+    if (editHash === null) throw new OpsRefusal(409, 'not_waiting');
+    const { token } = signPagePreview(preview.secret, principal.businessId, draftId, now, editHash);
     const path = `${PAGE_PREVIEW_URL_PREFIX}${token}`;
     return {
       url: preview.websiteOrigin ? `${preview.websiteOrigin}${path}` : path,

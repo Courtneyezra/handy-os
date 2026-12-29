@@ -179,7 +179,8 @@ beforeAll(async () => {
     }
     if (req.method === 'POST' && /^\/v1\/growth\/pages\/[^/]+\/unpublish$/.test(req.url ?? '')) {
       // The founder's Unpublish, as the API answers it: the page is gone from every later read.
-      const id = (req.url ?? '').split('/')[4];
+      // The API takes an id in any letter case.
+      const id = (req.url ?? '').split('/')[4]!.toLowerCase();
       const gone = view.published.find((r) => idOf(r.path) === id)?.path;
       view = {
         published: view.published.filter((r) => r.path !== gone),
@@ -508,6 +509,30 @@ describe('with the cache settings production runs', () => {
     expect((await at('/nottingham/electrical')).status).toBe(200);
   });
 
+  it('takes a page down when its id is sent in capitals, though the list was warm and the API then stops answering', async () => {
+    view = {
+      published: [
+        recordOf('/nottingham/plumbing', null),
+        recordOf('/nottingham/electrical', null, { trade: 'electrical' }),
+      ],
+      revisions: [],
+    };
+    expect((await at('/nottingham/plumbing')).status).toBe(200);
+    expect(
+      (
+        await send(
+          'POST',
+          `/v1/growth/pages/${idOf('/nottingham/plumbing').toUpperCase()}/unpublish`,
+          APP_HOST,
+          livePort,
+        )
+      ).status,
+    ).toBe(200);
+    apiDown = true;
+    expect((await at('/nottingham/plumbing')).status).toBe(404);
+    expect((await at('/nottingham/electrical')).status).toBe(200);
+  });
+
   it('is not brought back by a read that began before the unpublish and answers after it', async () => {
     const list = { published: [recordOf('/nottingham/plumbing', null)], revisions: [] };
     view = list;
@@ -655,12 +680,14 @@ describe('the founder’s preview, analytics and referrers', () => {
     expect(shown.headers['referrer-policy']).toBe('no-referrer');
   });
 
-  it('accepts a link that carries the founder’s edit as a longer fourth part, and hands it to the API whole', async () => {
-    const longer = `${TOKEN}.${'A'.repeat(40)}`;
+  it('accepts a link that names the founder’s kept edit by a short fourth part, and hands it to the API whole', async () => {
+    const longer = `${TOKEN}.${'A'.repeat(22)}`;
     previewToken = longer;
     expect((await get(`${PAGE_PREVIEW_URL_PREFIX}${longer}`)).status).toBe(200);
     // The same link with its edit cut off is another link, which the API does not honour.
     expect((await get(`${PAGE_PREVIEW_URL_PREFIX}${TOKEN}`)).status).toBe(404);
+    // A fourth part that is not a kept edit's name never reaches the API.
+    expect((await get(`${PAGE_PREVIEW_URL_PREFIX}${TOKEN}.${'A'.repeat(40)}`)).status).toBe(404);
   });
 });
 

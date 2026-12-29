@@ -136,16 +136,6 @@ export function renderPageRecord(fields: PageDraftFields, opts: RecordRenderOpti
 
 // ---------------------------------------------------------------- the crawler files
 
-/** Pages that are published and may be indexed, by their address. */
-export function indexablePaths(records: readonly { fields: PageDraftFields }[]): string[] {
-  const paths: string[] = [];
-  for (const { fields } of records) {
-    const page = renderPageRecord(fields);
-    if (page?.indexable && !paths.includes(page.path)) paths.push(page.path);
-  }
-  return paths;
-}
-
 /**
  * The published records as the one overlay the sitemap and both AI files read: each indexable record once, by
  * address, the first of two at one address winning.

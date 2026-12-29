@@ -53,3 +53,46 @@ export function pageTargetProblem(fields: Pick<PageDraftFields, 'city' | 'trade'
     return 'the page would have no valid address; use plain letters and numbers in the trade and place';
   return null;
 }
+
+/**
+ * The services the website has a page for in each city, in the order its link meshes list them; a test in the
+ * website holds this to its own list.
+ */
+export const PAGE_SERVICE_SLUGS: readonly string[] = [
+  'handyman',
+  'painter-decorator',
+  'gutter-cleaning',
+  'fencing',
+  'plasterer',
+  'kitchen-fitting',
+  'carpenter',
+  'tiler',
+  'bathroom-fitting',
+  'landscaping',
+  'pressure-washing',
+  'decking',
+  'fitted-wardrobes',
+  'flooring',
+  'artificial-grass',
+  'garage-door',
+  'roof-cleaning',
+  'loft-boarding',
+];
+
+/** How many other services the page of a trade in a suburb links to. */
+export const PAGE_SUBURB_LINKS = 12;
+
+/**
+ * The pages a record's body links to, as the website draws them: the city's page and the pages of the other
+ * services there (for a suburb, those services in that suburb). Empty where no page can be drawn. A test in
+ * the website holds this to the links of the drawn page and to the pages the build writes.
+ */
+export function pageBodyLinks(fields: Pick<PageDraftFields, 'city' | 'trade' | 'suburb'>): string[] {
+  if (pageTargetProblem(fields)) return [];
+  const city = slugOf(fields.city);
+  const own = pageTradeSlug(fields.trade);
+  const others = PAGE_SERVICE_SLUGS.filter((slug) => slug !== own);
+  if (fields.suburb === null) return [`/${city}`, ...others.map((slug) => `/${city}/${slug}`)];
+  const suburb = slugOf(fields.suburb);
+  return [`/${city}`, ...others.slice(0, PAGE_SUBURB_LINKS).map((slug) => `/${city}/${slug}/${suburb}`)];
+}

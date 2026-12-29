@@ -124,8 +124,8 @@ cannot be written as an address is refused at save, change, approve and preview 
 A founder's preview of a draft is a signed link (`/_preview/<token>`) that expires after 48 hours,
 is noindex, is never cached, carries no PostHog or attribution script and sends no referrer; an expired or
 unreadable link gets a bare 404 with the same headers and no script. When the founder previews words they have
-not saved, the link carries them under its signature, and the API refuses (`preview_too_long`) words that would
-make a link longer than the service reads. The API's trace export hides the link's token as it does a quote's.
+not saved, the API keeps them in the draft's row until the link expires and the link carries only their short name, so
+every valid edit can be previewed; a newer preview of the draft replaces the kept words. The API's trace export hides the link's token as it does a quote's.
 
 A revision approved beside a live trade-in-a-city page is held as version B of the `service` page test
 and shown only to visitors a running test places in `price-first`, which only the who-books screen starts: while
