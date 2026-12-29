@@ -64,6 +64,7 @@ import {
 } from '@handy-os/comms/testing';
 import {
   APPROVED_TEMPLATE_SETTING,
+  CLAIM_QUESTION,
   JOB_STAGES,
   PICKS_JOB_ALERT_TEMPLATE,
   WATCH_HELD_REASONS,
@@ -261,7 +262,7 @@ const scriptRouter = (text: string) => {
       turnKind: 'question',
       asks: [{ intent: 'changing_booked_date', words: text }],
     });
-  if (/not happy|peeling|sealant/i.test(text))
+  if (/not happy|peeling|sealant|^yes, it has\.?$/i.test(text))
     return routerReading({
       intent: 'complaint_refund_trust',
       exception: 'complaint',
@@ -312,7 +313,7 @@ const scriptCaseReading = (text: string, user: string) => {
     };
   if (
     finished &&
-    /everything is fine, thanks|finished the bath yesterday|neighbour|covered by your guarantee|workmanship claim|bath is peeling away/i.test(
+    /everything is fine, thanks|finished the bath yesterday|neighbour|covered by your guarantee|workmanship claim|yes, it has/i.test(
       text,
     )
   )
@@ -363,7 +364,7 @@ const scriptCaseReading = (text: string, user: string) => {
     };
   const newWork = /\b(?:new|separate|different|another) (?:job|enquiry|work)\b|^Book again\b/i.test(text);
   return {
-    intent: /not happy|peeling|sealant/i.test(text)
+    intent: /not happy|peeling|sealant|^yes, it has\.?$/i.test(text)
       ? 'complaint'
       : /move the booking|reschedule/i.test(text)
         ? 'booked_job'
@@ -785,7 +786,7 @@ const scriptLead = (text: string, messages: AgentMessage[], system = ''): LeadSt
     };
   // A complaint about work done (the founder, 26 Nov 2026): warm, and with the handyman who did the
   // job when the case says he has it; no time, refund, redo or price.
-  if (/not happy|peeling|sealant/i.test(text)) {
+  if (/not happy|peeling|sealant|^yes, it has\.?$/i.test(text)) {
     const handyman = /has been passed to (\w+), the handyman who did the job/.exec(opening)?.[1];
     return {
       tools: [
@@ -3283,6 +3284,21 @@ export function createV1Door(
       handymanSends: providers.messaging.sent.filter((message) =>
         message.to.includes(business.contractorPhone),
       ).length,
+      // The receipt of the one question: a sent turn on the finished job whose words are the fixed question and
+      // whose event names a message of hers in that conversation.
+      guaranteeQuestions: finishedJobId
+        ? (
+            await admin<{ n: number }>(
+              `select count(*)::int as n from events e
+                 join turns q on q.business_id = e.business_id and q.id = e.subject_id
+                 join turns a on a.business_id = e.business_id and a.id = (e.payload->>'answers')::uuid
+                where e.business_id = $1 and e.type = 'turn.claim_asked' and e.job_id = $2
+                  and q.job_id = $2 and q.direction = 'outbound' and q.status in ('sent', 'delivered')
+                  and q.body = $3 and a.direction = 'inbound' and a.conversation_id = q.conversation_id`,
+              [business.businessId, finishedJobId, CLAIM_QUESTION],
+            )
+          )[0]!.n
+        : 0,
       complaintWithHandyman,
       notices,
       quoteLines,

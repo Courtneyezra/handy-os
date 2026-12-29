@@ -239,7 +239,7 @@ export const SENDER_REGISTRY = {
   },
   /** Its fixed lines go on the channel the customer wrote on, SMS and email included (the founder's decision of 18 Nov 2026). */
   'system.case_router': {
-    what: 'ask which open case a message belongs to, acknowledge an escalation, or answer a greeting alone',
+    what: 'ask which open case a message belongs to, acknowledge an escalation, answer a greeting alone, or ask the one fixed guarantee question on a finished job',
     actor: { is: 'system', name: 'case_router' },
     purpose: 'service_reply',
     kind: 'operational',

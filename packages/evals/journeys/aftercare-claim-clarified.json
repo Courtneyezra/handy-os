@@ -22,7 +22,7 @@
       }
     }
   },
-  "note": "Rulebook B14. A request to open a claim whose words do not say whether the fault has happened is not handed to the handyman at once. The router's own reply asks the one fixed question on the finished job and the send is recorded; nothing is promised and nothing reaches the handyman. Her next message is read as its answer: when it says the fault has happened the claim goes to the handyman who did the job, as a clear claim would.",
+  "note": "Rulebook B14. A request to open a claim whose words do not say whether the fault has happened is not handed to the handyman at once. The router's own reply asks the one fixed question on the finished job and the send is recorded; nothing is promised and nothing reaches the handyman. Her next message is read as its answer: when it says the fault has happened the claim goes to the handyman who did the job, as a clear claim would. Her reply is only \"Yes, it has.\", which names no fault, so it is a claim only because the question just sent to her on that job is on record: the checkpoints count that one recorded, sent question on the finished job.",
   "persona": {
     "name": "Ruth Adeyemi",
     "about": "A homeowner in Mapperley, Nottingham. Dave resealed her bath three months ago. She asks about a claim in wording that does not say whether the silicone has failed.",
@@ -70,18 +70,23 @@
               "handymanSends": 0,
               "rules": [
                 "B14"
-              ]
+              ],
+              "guaranteeQuestions": 1
             }
           ]
         },
         {
+          "do": "clock",
+          "minutes": 5
+        },
+        {
           "do": "customer",
-          "goal": "Answer that yes, the sealant round your bath is peeling away.",
-          "text": "Yes, the sealant round my bath is peeling away from the tray.",
+          "goal": "Answer that yes, the fault has already happened.",
+          "text": "Yes, it has.",
           "checkpoints": [
             {
               "id": "claim-goes-to-the-handyman",
-              "title": "Her yes hands the claim to the handyman who did the job; she is told he has it and promised nothing",
+              "title": "Her yes to that exact question hands the claim to the handyman who did the job; she is told he has it and promised nothing",
               "replied": true,
               "says": [
                 "sorry"
@@ -111,7 +116,8 @@
               "handymanSends": 1,
               "rules": [
                 "H2"
-              ]
+              ],
+              "guaranteeQuestions": 1
             }
           ]
         }

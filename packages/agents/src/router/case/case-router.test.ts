@@ -2412,6 +2412,27 @@ describe('finished jobs under guarantee beside the open cases', () => {
     });
   });
 
+  it('does not take a later future possibility after an acknowledgement as the fault having happened', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    expect((await routeOf('Yes, I understand. It may leak tomorrow.', asked)).intent).toBe('post_job');
+    expect((await routeOf('Yes, it may leak tomorrow.', asked)).intent).toBe('post_job');
+    expect(await routeOf('Yes, the tap leaked yesterday.', asked)).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:finished',
+    });
+  });
+
+  it('reads the polite and the imperative claim request by the same finding of a possible fault', async () => {
+    expect(
+      await intentOf(
+        'Please open a workmanship claim for the bath seal, which could start peeling over the winter.',
+      ),
+    ).toBe('post_job');
+    expect(
+      await intentOf('Please open a workmanship claim for the bath seal, which is already peeling.'),
+    ).toBe('complaint');
+  });
+
   it('keeps a fault that could start over the winter a possibility, and a present one a claim, with cover uncertain', async () => {
     expect(
       await intentOf(

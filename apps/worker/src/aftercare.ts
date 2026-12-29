@@ -442,6 +442,7 @@ export async function awaitingClaimAnswer(
         eq(events.jobId, jobId),
         eq(turns.conversationId, conversationId),
         eq(turns.direction, 'outbound'),
+        eq(turns.jobId, jobId),
         inArray(turns.status, ['sent', 'delivered']),
         lt(turns.occurredAt, before),
         gt(turns.occurredAt, new Date(before.getTime() - CLAIM_QUESTION_LAPSES_AFTER_DAYS * DAY_MS)),

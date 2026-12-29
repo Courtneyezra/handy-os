@@ -1915,7 +1915,7 @@
 
 .hs-chat-answers-words {
   flex-basis: 100%;
-  color: var(--hs-muted, #5b6470);
+  color: var(--desk-fg-2);
   font-style: italic;
 }
 

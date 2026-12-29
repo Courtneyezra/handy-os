@@ -460,6 +460,8 @@ export const INTAKE_REASONS = [
   'communication_held',
   /** The router asked the one fixed guarantee question on a finished job and sent nothing else. */
   'claim_asked',
+  /** The guarantee question was held or refused by the gate, so no answer is waited for. */
+  'claim_unsent',
   'acknowledgement',
   'greeting',
   'send',

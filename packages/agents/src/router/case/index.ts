@@ -247,6 +247,10 @@ const RE_FAULT_NOT_HAPPENED = /\b(?:(?:has|had|have|did|does|is|was)(?:n['’]t|
 /** Wording that ends a fault's recurrence ("hasn't leaked since"): it says the fault did happen. */
 const RE_RECURRENCE_ENDED = /\b(?:since|again|any\s?more|any longer|now)\b/i;
 
+/** Wording that makes a fault something that may happen, not something that has: "it may leak tomorrow". */
+const RE_FAULT_POSSIBLE =
+  /\b(?:may|might|could|can|will|would|should|going to|about to|likely to|worried|afraid|tomorrow|next (?:week|winter|time)|later|soon)\b|['’]ll\b/i;
+
 const RE_HAPPENED = /\bhappen(?:ed|s|ing)?\b/i;
 
 const sentencesOf = (text: string): string[] => text.trim().split(/(?<=[.!?\n])\s+/);
@@ -265,6 +269,12 @@ const deniesClaim = (text: string): boolean =>
     return says && (RE_FINISHED_WORK_FAULT.test(sentence) || RE_HAPPENED.test(sentence));
   });
 
+/** Whether every fault she names is one that may happen ("it may leak tomorrow"), and she names one. */
+function onlyPossibleFault(text: string): boolean {
+  const named = sentencesOf(text).filter((sentence) => RE_FINISHED_WORK_FAULT.test(sentence));
+  return named.length > 0 && named.every((sentence) => RE_FAULT_POSSIBLE.test(sentence));
+}
+
 /**
  * Whether her answer to the one question says the fault has happened: a yes that is not only an
  * acknowledgement, or a report of it in a statement, and no denial or future fault. A question about
@@ -273,11 +283,16 @@ const deniesClaim = (text: string): boolean =>
 function confirmsClaim(text: string): boolean {
   if (deniesClaim(text)) return false;
   const sentences = sentencesOf(text);
-  if (RE_CLAIM_CONFIRMED.test(sentences[0] ?? '') && !RE_ACKNOWLEDGES.test(sentences[0] ?? '')) return true;
+  const [first = ''] = sentences;
+  // "Yes, it may leak tomorrow" answers yes and says the fault has not happened.
+  const onlyPossible = (sentence: string) =>
+    RE_FINISHED_WORK_FAULT.test(sentence) && RE_FAULT_POSSIBLE.test(sentence);
+  if (RE_CLAIM_CONFIRMED.test(first) && !RE_ACKNOWLEDGES.test(first) && !onlyPossible(first)) return true;
   return sentences.some(
     (sentence) =>
       !sentence.trim().endsWith('?') &&
       RE_FINISHED_WORK_FAULT.test(sentence) &&
+      !RE_FAULT_POSSIBLE.test(sentence) &&
       !isHypotheticalFault(sentence),
   );
 }
@@ -363,6 +378,27 @@ function isHypotheticalFault(text: string): boolean {
 }
 
 /**
+ * Whether what a request to open a claim asks for is only a possible fault: the fault is named only inside a
+ * condition on it happening ("if the seal ever starts peeling") or a could/might clause ("which could start
+ * peeling"), and none is reported before. A fault reported as already there ("which is already peeling")
+ * keeps the request a claim whatever its cover wording says. Both request forms ask this one question.
+ */
+function requestOnlyPossible(after: string): boolean {
+  const conditionAt = after.search(/\b(?:if|in case|should|unless|whenever)\b/i);
+  const modal =
+    /,?\s*\b(?:which|that|where|when)\s+(?:\w+\s+)?(?:could|might|may|would|can|should|will)\b.*$/i;
+  // The thing the claim is for ("a claim for small leaks around the tap"), up to a clause that reports on it, is what is asked about.
+  const beforeCondition = (conditionAt < 0 ? after : after.slice(0, conditionAt)).replace(
+    /^\s*(?:for|about|over|on)\s+.*?(?=,|\b(?:which|that|where|when)\b|$)/i,
+    '',
+  );
+  const reported = beforeCondition.replace(modal, '');
+  if (RE_FINISHED_WORK_FAULT.test(reported)) return false;
+  const possible = RE_FINISHED_WORK_FAULT.test(beforeCondition.match(modal)?.[0] ?? '');
+  return possible || isHypotheticalFault(after);
+}
+
+/**
  * A claim on finished work: a claim asked to be opened, or a fault reported as having happened. A
  * clause that asks for information (what the guarantee covers, how a claim is made, whether
  * something would be covered) reports and asks for nothing, so neither its claim words nor its
@@ -377,22 +413,7 @@ function isClaimOnFinishedWork(text: string): boolean {
     const opening = questionOpening(whole);
     const request = opening >= 0 ? RE_ASKS_US_TO_CLAIM.exec(whole.slice(opening)) : null;
     if (request) {
-      const after = whole.slice(opening + request[0].length);
-      // A fault reported before any condition is a claim whatever the condition's cover wording says; one that
-      // sits only inside a condition ("if the seal ever starts peeling") is not a report.
-      const conditionAt = after.search(/\b(?:if|in case|should|unless|whenever)\b/i);
-      // The thing the claim is for ("a claim for small leaks around the tap"), up to a clause that reports on it, is what is asked about.
-      const modal =
-        /,?\s*\b(?:which|that|where|when)\s+(?:\w+\s+)?(?:could|might|may|would|can|should|will)\b.*$/i;
-      const beforeCondition = (conditionAt < 0 ? after : after.slice(0, conditionAt)).replace(
-        /^\s*(?:for|about|over|on)\s+.*?(?=,|\b(?:which|that|where|when)\b|$)/i,
-        '',
-      );
-      const reported = beforeCondition.replace(modal, '');
-      // A fault the thing "could start" having is a possibility whichever way the sentence is built, the same
-      // finding as a fault only inside an "if".
-      const possible = RE_FINISHED_WORK_FAULT.test(beforeCondition.match(modal)?.[0] ?? '');
-      if (RE_FINISHED_WORK_FAULT.test(reported) || (!possible && !isHypotheticalFault(after))) return true;
+      if (!requestOnlyPossible(whole.slice(opening + request[0].length))) return true;
     }
     // Where the sentence turns to asking, everything from there on is the question, lists and all
     // ("does it cover leaks, peeling and cracks?"); only what is said before it can report a fault.
@@ -411,7 +432,11 @@ function isClaimOnFinishedWork(text: string): boolean {
         isHypotheticalFault(words)
       )
         return false;
-      return RE_CLAIM_ASKED.test(words) || RE_FINISHED_WORK_FAULT.test(words);
+      const claim = RE_CLAIM_ASKED.exec(words);
+      // The request is judged on all that follows it in the sentence, as the polite form is.
+      if (claim && !RE_FINISHED_WORK_FAULT.test(words.slice(0, claim.index)))
+        return !requestOnlyPossible(whole.slice(whole.indexOf(claim[0]) + claim[0].length));
+      return RE_FINISHED_WORK_FAULT.test(words);
     });
   });
 }
@@ -624,7 +649,7 @@ async function readRoute(
   const questioned = (input.finishedCases ?? []).filter((c) => c.awaitsClaimAnswer);
   const claimConfirmed = questioned.length === 1 && confirmsClaim(input.text) ? questioned[0]! : null;
   // A denial of the fault, or a fault only asked about, answers the question: it starts no claim.
-  const denied = questioned.length > 0 && deniesClaim(input.text);
+  const denied = questioned.length > 0 && (deniesClaim(input.text) || onlyPossibleFault(input.text));
   // Wording that does not say whether the fault has happened is asked about once, on the finished job,
   // before any handoff; only a clear claim goes to the handyman at once.
   const guaranteeUnclear = onFinishedJob && isUnclearClaimOnFinishedWork(input.text);

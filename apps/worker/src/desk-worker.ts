@@ -64,6 +64,7 @@ import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-o
 import { CLAIM_QUESTION, systemActor } from '@handy-os/contracts';
 import {
   appendEvent,
+  DuplicateEventError,
   schema,
   withBusiness,
   type BusinessContext,
@@ -737,6 +738,8 @@ export async function workDeskQueue(
                           : DEFAULT_FIXED_LINES.escalation_ack),
                 // Its own key beside an emergency's: the which-job question for the same turn follows it.
                 idempotencyKey: `case_${emergencyReply ? 'emergency' : kind}:${turnId}`,
+                // The guarantee question belongs to the finished job it asks about, not to a newer job of hers.
+                ...(kind === 'claim_question' && jobIds?.[0] ? { jobId: jobIds[0] } : {}),
               },
               {
                 providers: deps.providers,
@@ -744,18 +747,23 @@ export async function workDeskQueue(
                 ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
               },
             );
-            // The receipt that opens the wait for her answer: this exact sent turn, on this finished job.
+            // The receipt that opens the wait for her answer: this exact sent turn, on this finished job. A replay
+            // after the receipt committed finds it there and sends nothing.
             if (kind === 'claim_question' && first.outcome === 'sent' && jobIds?.[0])
-              await withBusiness(db, context, (scope) =>
-                appendEvent(scope, {
-                  type: 'turn.claim_asked',
-                  actor: systemActor('case_router'),
-                  subjectId: first.turnId,
-                  payload: { jobId: jobIds[0]!, answers: turnId },
-                  idempotencyKey: `turn.claim_asked:${first.turnId}`,
-                  jobId: jobIds[0]!,
-                }),
-              );
+              try {
+                await withBusiness(db, context, (scope) =>
+                  appendEvent(scope, {
+                    type: 'turn.claim_asked',
+                    actor: systemActor('case_router'),
+                    subjectId: first.turnId,
+                    payload: { jobId: jobIds[0]!, answers: turnId },
+                    idempotencyKey: `turn.claim_asked:${first.turnId}`,
+                    jobId: jobIds[0]!,
+                  }),
+                );
+              } catch (error) {
+                if (!(error instanceof DuplicateEventError)) throw error;
+              }
             if (emergencyReply && jobIds && jobIds.length > 1)
               await sendMessage(
                 db,
@@ -776,6 +784,11 @@ export async function workDeskQueue(
                 },
               );
             if (emergency && callbackTurnId) await placeEmergencyCallback(callbackTurnId, claim);
+            if (kind === 'claim_question')
+              return {
+                claimQuestion:
+                  first.outcome === 'sent' ? 'sent' : first.outcome === 'failed' ? 'failed' : 'held',
+              };
             return emergency ? { emergencySent: first.outcome === 'sent' } : undefined;
           },
         }

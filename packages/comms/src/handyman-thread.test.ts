@@ -478,10 +478,11 @@ describe("the assigned handyman's message", () => {
       }),
     ]);
     expect(providers.messaging.sent.length).toBe(sentBefore + 1);
-    // Whichever request the gate reserved the key for is the one that went, and the link is its own.
-    const went = [plain, linked].flatMap((result) => (result.outcome === 'sent' ? [result.body] : []));
-    expect(went).toHaveLength(providers.messaging.sent.length - sentBefore);
-    expect(await stands(complaint)).toBe(went[0]!.startsWith('Answer'));
+    // Whichever request the gate reserved the key for is the one that went, and the link is its own: the
+    // provider's own body says which, whatever each request was handed back.
+    const wire = providers.messaging.sent.at(-1)!;
+    expect(await stands(complaint)).toBe(JSON.stringify(wire).includes('Answer: the stopcock'));
+    expect([plain, linked].map((result) => result.outcome)).toContain('sent');
   });
 
   it('answers nothing by a message to a complaint that is not his to answer', async () => {

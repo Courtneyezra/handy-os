@@ -5,7 +5,7 @@
 import type { HandymanPresetId, HandymanThreadView } from '@handy-os/contracts';
 import { callLines } from '@handy-os/domain';
 import { Button, Message, OutlineIcon, RoundButton } from '@handy-os/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearch } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { CallLines } from '../ui/CallLines';
@@ -35,10 +35,20 @@ function withoutBlocked(body: string, explanations: readonly string[]): string {
   return next.replace(/\s+/g, ' ').trim();
 }
 
-/** The complaint's own opening words, so the box says which complaint it answers. */
-function excerpt(body: string | null | undefined): string | null {
-  const words = body?.replace(/\s+/g, ' ').trim();
-  return words ? (words.length > 80 ? `${words.slice(0, 77)}...` : words) : null;
+/**
+ * The words of the complaint the box answers: its first message, which names it, and the customer's messages
+ * that follow it unanswered, which is where a burst such as "Hi" then "The bath seal is peeling" says what it is.
+ */
+function complaintWordsOf(view: HandymanThreadView): string | null {
+  const at = view.messages.findIndex((message) => message.id === view.openComplaintTurnId);
+  if (at < 0) return null;
+  const burst: string[] = [];
+  for (const message of view.messages.slice(at)) {
+    if (message.direction !== 'in') break;
+    if (message.body) burst.push(message.body);
+  }
+  const words = burst.join(' ').replace(/\s+/g, ' ').trim();
+  return words ? (words.length > 120 ? `${words.slice(0, 117)}...` : words) : null;
 }
 
 export function JobMessages({ jobId, embedded = false }: { jobId: string; embedded?: boolean }) {
@@ -52,6 +62,9 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
   // His choice, for one message at a time: a routine message such as "On my way" answers no complaint.
   // It holds the complaint he ticked, so a refresh that shows a newer one never relinks the draft to it.
   const [answersComplaint, setAnswersComplaint] = useState<string | null>(null);
+  // A different complaint offered clears the tick for good: it is not restored if the first is offered again.
+  const offered = thread.data?.openComplaintTurnId ?? null;
+  useEffect(() => setAnswersComplaint(null), [offered]);
 
   const back = (
     <Link
@@ -80,9 +93,7 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
 
   const view: HandymanThreadView = thread.data;
   const shut = view.window.state === 'shut';
-  const complaintWords = excerpt(
-    view.messages.find((message) => message.id === view.openComplaintTurnId)?.body,
-  );
+  const complaintWords = complaintWordsOf(view);
 
   const wordsOf = (body: Send): string =>
     'text' in body ? body.text : (view.presets.find((preset) => preset.id === body.preset)?.body ?? '');

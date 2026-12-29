@@ -130,13 +130,51 @@ describe('messages on the job', () => {
       name: /This answers the customer's complaint.*The tap is dripping again/,
     });
     expect(next).not.toBeChecked();
+    // The first is offered again once the second is answered elsewhere: his old tick does not come back.
+    Object.assign(
+      answers,
+      answer('handymanThread', thread({ messages, openComplaintTurnId: first }), { jobId: JOB }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Running late' }));
+    const again = await screen.findByRole('checkbox', {
+      name: /This answers the customer's complaint.*The bath seal has started peeling/,
+    });
+    expect(again).not.toBeChecked();
     Object.assign(answers, answer('handymanMessage', sent, { jobId: JOB }));
     await userEvent.click(screen.getByRole('button', { name: 'Need access' }));
     await screen.findByText(/Sent/);
     const posts = calls.filter((call) => call.method === 'POST' && call.path.endsWith('/messages'));
     expect(posts[0]?.body).toMatchObject({ preset: 'arrived', answersComplaint: first });
-    expect(posts[1]?.body).toMatchObject({ preset: 'need_access' });
-    expect(posts[1]?.body).not.toHaveProperty('answersComplaint');
+    expect(posts[2]?.body).toMatchObject({ preset: 'need_access' });
+    expect(posts[2]?.body).not.toHaveProperty('answersComplaint');
+  });
+
+  it('names the complaint by the customer messages that follow its first one, so a greeting alone is not the label', async () => {
+    const first = '00000000-0000-4000-8000-000000000811';
+    const said = (id: string, body: string) => ({
+      id,
+      at: minutesAgo(30),
+      direction: 'in' as const,
+      from: 'customer' as const,
+      body,
+      status: 'received' as const,
+    });
+    const messages = [
+      said(first, 'Hi'),
+      said('00000000-0000-4000-8000-000000000812', 'The bath seal is peeling'),
+    ];
+    renderApp({
+      at: `/jobs/${JOB}/messages`,
+      answers: {
+        ...ME,
+        ...answer('handymanThread', thread({ messages, openComplaintTurnId: first }), { jobId: JOB }),
+      },
+    });
+    expect(
+      await screen.findByRole('checkbox', {
+        name: /This answers the customer's complaint.*Hi The bath seal is peeling/,
+      }),
+    ).toBeInTheDocument();
   });
 
   it("shows the customer's photo and what was said on a call", async () => {

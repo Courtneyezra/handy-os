@@ -626,6 +626,10 @@ async function decide(
     message.sender === 'system.masked_handover' &&
     (!message.jobId || (await customerContactHeld(scope, message.jobId)));
   await lockContact(scope, message.toPartyId, addressedJobId);
+  // A request that waited on the lock may have lost to one that reserved this key while it waited: the first
+  // lookup was made before the lock, so it is made again under it.
+  const raced = await sendResultOf(scope, key);
+  if (raced) return { go: false, result: raced };
 
   const entry = senderEntry(message.sender);
   const refuse = async (

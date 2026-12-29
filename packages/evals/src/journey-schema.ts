@@ -291,6 +291,8 @@ export interface Checkpoint {
   aftercareActed?: string;
   /** The messages the provider has sent the handyman who did the work, in all, so far in the journey. */
   handymanSends?: number;
+  /** The guarantee questions on record as sent to her on the finished job, each the fixed question answering the message she sent, so far in the journey. */
+  guaranteeQuestions?: number;
 }
 
 /** One line of a `handyman_approve` beat. */
@@ -808,6 +810,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'watchCleared',
   'aftercareActed',
   'handymanSends',
+  'guaranteeQuestions',
 ]);
 
 /**
@@ -1303,6 +1306,11 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: aftercareActed names the recorded actions, comma-joined, or none`);
           if (c.handymanSends !== undefined && (!Number.isInteger(c.handymanSends) || c.handymanSends < 0))
             problems.push(`${cat}: handymanSends must be a whole number from 0`);
+          if (
+            c.guaranteeQuestions !== undefined &&
+            (!Number.isInteger(c.guaranteeQuestions) || c.guaranteeQuestions < 0)
+          )
+            problems.push(`${cat}: guaranteeQuestions must be a whole number from 0`);
           for (const f of ['askCountsPile', 'threadHeldByBen', 'noWatchEvents'] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);

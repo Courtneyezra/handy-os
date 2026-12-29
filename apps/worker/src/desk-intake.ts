@@ -274,6 +274,7 @@ export type IntakeSkip =
   | 'acknowledgement'
   /** A claim on a finished job that left open whether the fault happened: it got the one fixed question. */
   | 'claim_asked'
+  | 'claim_unsent'
   /** A greeting and nothing else, with no case open: it got the greeting line, and no case was opened (WP1). */
   | 'greeting';
 
@@ -340,11 +341,25 @@ export interface IntakeDeps {
     /** The live jobs a `question` asks between, so the question can name them (ruling 277). */
     jobIds?: readonly string[],
     callbackTurnId?: string,
-    /** For an emergency: whether its safety line was sent, as the gate answered it. */
-  ) => Promise<void | { emergencySent: boolean }>;
+    /** For an emergency: whether its safety line was sent; for the guarantee question: whether it went. */
+  ) => Promise<void | { emergencySent: boolean } | { claimQuestion: 'sent' | 'failed' | 'held' }>;
 }
 
 export type TurnRow = typeof turns.$inferSelect;
+
+/**
+ * What the intake settles when the guarantee question did not go: nothing, once it was sent. It is settled as
+ * asked only after it went; a failed send is thrown so the queue retries it, and a hold or an opt-out is honoured
+ * and leaves no question waiting for an answer.
+ */
+export function claimQuestionUnsent(
+  replied: Awaited<ReturnType<NonNullable<IntakeDeps['routerReply']>>>,
+): { outcome: 'skipped'; reason: 'claim_unsent' } | null {
+  const went = replied && 'claimQuestion' in replied ? replied.claimQuestion : 'held';
+  if (went === 'sent') return null;
+  if (went === 'failed') throw new Error('the guarantee question did not send');
+  return { outcome: 'skipped', reason: 'claim_unsent' };
+}
 
 /** What the case router itself says where the desk does not run. */
 export type RouterReplyKind = 'question' | 'acknowledgement' | 'greeting' | 'complaint' | 'claim_question';
@@ -543,12 +558,13 @@ async function readInboundTurn(
               partyId: routedCall.partyId,
               conversationId: source.conversationId,
               turnId,
-              words: replied?.emergencySent
-                ? emergencyNote(
-                    danger,
-                    ' on a call: the safety line went with the question of which job it is',
-                  )
-                : emergencyNote(danger, ' on a call: no message could reach the customer, ring them'),
+              words:
+                replied && 'emergencySent' in replied && replied.emergencySent
+                  ? emergencyNote(
+                      danger,
+                      ' on a call: the safety line went with the question of which job it is',
+                    )
+                  : emergencyNote(danger, ' on a call: no message could reach the customer, ring them'),
               by: DESK_INTAKE,
               at: now(),
             });
@@ -623,8 +639,8 @@ async function readInboundTurn(
     return out;
   });
   if (!prepared.go) {
-    if (prepared.routerReply && deps.routerReply)
-      await deps.routerReply(
+    if (prepared.routerReply && deps.routerReply) {
+      const replied = await deps.routerReply(
         prepared.routerReply.partyId,
         prepared.routerReply.turnId,
         prepared.routerReply.kind,
@@ -633,6 +649,11 @@ async function readInboundTurn(
         prepared.routerReply.jobIds,
         prepared.routerReply.callbackTurnId,
       );
+      if (prepared.routerReply.kind === 'claim_question') {
+        const unsent = claimQuestionUnsent(replied);
+        if (unsent) return unsent;
+      }
+    }
     return prepared.outcome;
   }
 

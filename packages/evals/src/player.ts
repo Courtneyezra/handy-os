@@ -141,6 +141,8 @@ export interface BeatObservation {
   aftercareActed?: string;
   /** Messages the provider has sent the handyman who did the work, in all so far; when the door looks. */
   handymanSends?: number;
+  /** The fixed guarantee questions on record as sent on the finished job, each tied to a message of hers; when the door looks. */
+  guaranteeQuestions?: number;
   /** The handyman, by first name, the visit is offered to now, or null; when the door looks. */
   askedNow?: string | null;
 }
@@ -590,6 +592,7 @@ export function scoreCheckpoint(
     'watchCleared',
     'aftercareActed',
     'handymanSends',
+    'guaranteeQuestions',
   ] as const) {
     if (checkpoint[key] === undefined) continue;
     if (observed[key] === undefined) fail(`the door did not look at ${key}`);
