@@ -461,8 +461,6 @@ describe('from the founder’s yes to the page on the website, and back', () => 
 
   it('counts nothing on a staging site: a live record, a successful preview and a failed one draw with no analytics', async () => {
     const stagingRoot = await mkdtemp(join(tmpdir(), 'handy-journey-staging-'));
-    // A copy, so the staging service loads its own renderer and its own settings, not the live one's.
-    await cp(siteRoot, stagingRoot, { recursive: true });
     // The pages themselves are the staging build's: no analytics script and noindex, as a staging deploy writes them.
     useSiteConfig(
       readSiteConfig({
@@ -484,11 +482,13 @@ describe('from the founder’s yes to the page on the website, and back', () => 
       vi.useRealTimers();
       useSiteConfig(config);
     }
-    for (const [path, body] of stagingFiles)
-      if (path !== RECORD_RENDERER) {
-        await mkdir(dirname(join(stagingRoot, path)), { recursive: true });
-        await writeFile(join(stagingRoot, path), body);
-      }
+    for (const [path, body] of stagingFiles) {
+      await mkdir(dirname(join(stagingRoot, path)), { recursive: true });
+      await writeFile(join(stagingRoot, path), body);
+    }
+    // The renderer bundle is the one file the site build does not write; a copy, so the staging service loads
+    // its own renderer with its own settings and never the live service's.
+    await cp(join(siteRoot, RECORD_RENDERER), join(stagingRoot, RECORD_RENDERER));
     const was = { key: process.env.WEBSITE_POSTHOG_KEY, indexable: process.env.WEBSITE_INDEXABLE };
     process.env.WEBSITE_POSTHOG_KEY = 'phc_invented';
     process.env.WEBSITE_INDEXABLE = 'false';
@@ -761,9 +761,10 @@ describe('who can read the page list', () => {
         'user-agent': BROWSER,
         'x-public-probe': `feed ${host}`,
       });
+      // Receipt first: what the API stand-in was sent says whether the host forwarded, whatever it answered.
+      expect(forwarded, host).not.toContain(`feed ${host} ${feedUrl}`);
       expect(outside.headers['content-type'] ?? '', host).not.toContain('json');
       expect(outside.body, host).not.toContain('"published"');
-      expect(forwarded, host).not.toContain(`feed ${host} ${feedUrl}`);
       // A link the API itself would honour, asked of the private route through each public address.
       const valid = signPagePreview(
         'a-preview-key-for-tests-only',
@@ -779,9 +780,9 @@ describe('who can read the page list', () => {
         'user-agent': BROWSER,
         'x-public-probe': `preview ${host}`,
       });
+      expect(forwarded, host).not.toContain(`preview ${host} ${previewUrl}`);
       expect(preview.headers['content-type'] ?? '', host).not.toContain('json');
       expect(preview.body, host).not.toContain('"fields"');
-      expect(forwarded, host).not.toContain(`preview ${host} ${previewUrl}`);
     }
   });
 });

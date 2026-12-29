@@ -92,7 +92,9 @@ That describes the built path: the home page, city pages and code-built service 
 read. A page drawn from a page record is placed differently: its version B is the held revision, and both
 the test (its state, share and locked version) and the revision come from the one private snapshot the records
 arrive in, never from the public read, so a locked test shows its winner, a running one places by its share,
-and until the snapshot is confirmed after a verdict nobody is placed (see Page records).
+and until the snapshot is confirmed after a verdict nobody is placed (see Page records). Only a trade in a city
+is tested; when no revision is eligible for it (none held, or none drawable, or approved after the test's start)
+version B is the same record with the price-first opening, as on a built page.
 
 A tested page carries `<meta name="hs-page-version">`: empty on the standard page, which the service
 fills in (`home-standard`) only for a visitor it placed in a running test, and set on the price-first
