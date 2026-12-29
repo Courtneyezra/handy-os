@@ -32,7 +32,7 @@ import {
 import { liftOptOut, recordOptOut } from '@handy-os/identity';
 import { setReviewUrl } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
-import { awaitingCheckAnswer, runAftercare } from './aftercare';
+import { awaitingCheckAnswer, awaitingClaimAnswer, runAftercare } from './aftercare';
 
 const HOUR = 60 * 60_000;
 const BY = systemActor('test');
@@ -677,13 +677,53 @@ describe('a complaint passed to the handyman', () => {
       });
     });
     await outbound('Invoice attached', partyActor(business.parties.contractor), since(0.2));
+    // His unlinked message alone leaves the clock running: the reminder goes at one hour.
+    expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
     const reply = await outbound(
       'I will pop back on Thursday',
       partyActor(business.parties.contractor),
-      since(0.5),
+      since(1.5),
     );
     await linkedToComplaint(reply);
-    expect(await run(since(5))).toEqual(nothing);
+    expect(await run(since(2.1))).toEqual(nothing);
+    expect(await kinds()).toEqual(['held:complaint_with_handyman']);
+  });
+
+  describe('whether a question about a claim is still awaiting her answer', () => {
+    const asked = (before: Date) =>
+      withBusiness(t.db, business, (scope) =>
+        awaitingClaimAnswer(scope, business.jobId, business.conversationId, before),
+      );
+    const claimAsked = async (at: Date) => {
+      await withBusiness(t.db, business, async (scope) => {
+        await appendEvent(scope, {
+          type: 'turn.claim_asked',
+          actor: BY,
+          subjectId: business.inboundTurnId,
+          payload: { jobId: business.jobId },
+          idempotencyKey: `test:aftercare:claim-asked:${at.getTime()}`,
+          jobId: business.jobId,
+          occurredAt: at,
+        });
+      });
+    };
+
+    it('holds once the question went and she has not answered', async () => {
+      await claimAsked(RAISED);
+      await outbound('Has it started leaking?', systemActor('desk'), since(0.1));
+      expect(await asked(since(1))).toBe(true);
+    });
+
+    it('does not hold when the question never went, or after she answered, or after three days', async () => {
+      await claimAsked(RAISED);
+      await outbound('Has it started leaking?', systemActor('desk'), since(0.1), 'failed');
+      expect(await asked(since(1))).toBe(false);
+      await outbound('Has it started leaking?', systemActor('desk'), since(0.2));
+      expect(await asked(since(1))).toBe(true);
+      expect(await asked(since(24 * 3 + 1))).toBe(false);
+      await writesIn('Yes it has', since(0.5));
+      expect(await asked(since(1))).toBe(false);
+    });
   });
 
   it('stands down when the founder has set the tool to never', async () => {

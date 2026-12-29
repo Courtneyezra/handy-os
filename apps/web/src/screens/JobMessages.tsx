@@ -43,8 +43,8 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
   const [lastSend, setLastSend] = useState<Send | null>(null);
   const [held, setHeld] = useState<{ body: string; explanations: string[] } | null>(null);
   const [stripError, setStripError] = useState<string | null>(null);
-  // Ticked while a complaint is waiting for him: his next message then answers it. Untick for anything else.
-  const [answersComplaint, setAnswersComplaint] = useState(true);
+  // His choice, for one message at a time: a routine message such as "On my way" answers no complaint.
+  const [answersComplaint, setAnswersComplaint] = useState(false);
 
   const back = (
     <Link
@@ -93,6 +93,7 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
           if (result.outcome === 'sent') {
             setDraft('');
             setHeld(null);
+            setAnswersComplaint(false);
           } else if (result.outcome === 'blocked') {
             setHeld({ body: wordsOf(body), explanations: [...result.explanations] });
           }

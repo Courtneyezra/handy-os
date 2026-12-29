@@ -75,6 +75,8 @@ export interface OpenCase {
   recent?: readonly { from: 'us' | 'customer'; words: string }[];
   /** A finished job only: we asked how it went and she has not written since, so her next message answers that. */
   awaitsCheckAnswer?: true;
+  /** A finished job only: we asked whether the fault she described has happened, and her next message is the answer. */
+  awaitsClaimAnswer?: true;
 }
 
 /** One inbound message, as the router reads it. */

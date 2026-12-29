@@ -17,7 +17,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openEnquiryJob } from '@handy-os/desk';
+import { openEnquiryJob, raiseComplaintWithHandyman } from '@handy-os/desk';
 import { addIdentifier, assignRole, createParty } from '@handy-os/identity';
 import { and, eq } from 'drizzle-orm';
 import { conversationControl } from './conversations';
@@ -295,18 +295,28 @@ describe("the assigned handyman's message", () => {
     expect(seededThread?.messages.map((message) => message.body)).not.toContain('The worktop is measured.');
   });
 
-  it('records a reply as the answer to a complaint passed to him only when he names that complaint', async () => {
-    const complaint = business().inboundTurnId;
-    await withBusiness(t.db, business(), (scope) =>
-      appendEvent(scope, {
-        type: 'turn.complaint_passed',
-        actor: TEST,
-        subjectId: complaint,
-        payload: { jobId: business().jobId, contractorPartyId: contractor() },
-        idempotencyKey: `test:thread:passed:${complaint}`,
+  it('links a reply to the complaint he names, once, and only while that reply stands delivered', async () => {
+    const first = business().inboundTurnId;
+    const second = randomUUID();
+    await withBusiness(t.db, business(), async (scope) => {
+      for (const turnId of [first, second])
+        await appendEvent(scope, {
+          type: 'turn.complaint_passed',
+          actor: TEST,
+          subjectId: turnId,
+          payload: { jobId: business().jobId, contractorPartyId: contractor() },
+          idempotencyKey: `test:thread:passed:${turnId}`,
+          jobId: business().jobId,
+        });
+      // One burst, one card: raised for its first turn.
+      await raiseComplaintWithHandyman(scope, {
+        turnId: first,
+        conversationId: business().conversationId,
         jobId: business().jobId,
-      }),
-    );
+        by: TEST,
+        at: openedAt,
+      });
+    });
     const open = async () =>
       (
         await withBusiness(t.db, business(), (scope) =>
@@ -318,23 +328,78 @@ describe("the assigned handyman's message", () => {
           }),
         )
       )?.openComplaintTurnId;
-    const answered = () =>
-      t.admin<{ n: number }>(
-        `select count(*)::int as n from events where type = 'turn.complaint_answered' and subject_id = $1`,
-        [complaint],
-      );
-    expect(await open()).toBe(complaint);
-    await send({ jobId: business().jobId, text: 'Morning, the isolator is under the sink.' });
-    expect(await open()).toBe(complaint);
-    expect((await answered())[0]!.n).toBe(0);
+    const answered = async () =>
+      (
+        await t.admin<{ n: number }>(
+          `select count(*)::int as n from events where type = 'turn.complaint_answered' and job_id = $1`,
+          [business().jobId],
+        )
+      )[0]!.n;
+    const words = 'Morning, the isolator is under the sink.';
+    // The thread offers the burst's card turn, not its last message.
+    expect(await open()).toBe(first);
+    await send({ jobId: business().jobId, text: words });
+    await send({ jobId: business().jobId, text: words, answersComplaint: second });
+    expect(await open()).toBe(first);
+    expect(await answered()).toBe(0);
+
+    const key = `test:${randomUUID()}`;
     const reply = await send({
       jobId: business().jobId,
-      text: 'Morning, the isolator is under the sink.',
-      answersComplaint: complaint,
+      text: words,
+      answersComplaint: first,
+      idempotencyKey: key,
     });
     expect(reply.outcome).toBe('sent');
     expect(await open()).toBeNull();
-    expect((await answered())[0]!.n).toBe(1);
+    expect(await answered()).toBe(1);
+    const sentBefore = providers.messaging.sent.length;
+    // The same request again goes nowhere new and breaks nothing.
+    const again = await send({
+      jobId: business().jobId,
+      text: words,
+      answersComplaint: first,
+      idempotencyKey: key,
+    });
+    expect(again).toMatchObject({ outcome: 'sent', turnId: reply.outcome === 'sent' ? reply.turnId : '' });
+    expect(providers.messaging.sent.length).toBe(sentBefore);
+    expect(await answered()).toBe(1);
+
+    // A reply the gate failed to send is the aftercare clock's case (shared `complaintAnswered`);
+    // failing a delivery here would leave a card on the shared file for later tests.
+  });
+
+  it('is not turned into an answer by replaying an unlinked message with a complaint named', async () => {
+    const key = `test:${randomUUID()}`;
+    const unlinked = await send({
+      jobId: business().jobId,
+      text: 'Morning, the isolator is under the sink.',
+      idempotencyKey: key,
+    });
+    expect(unlinked.outcome).toBe('sent');
+    const before = (
+      await t.admin<{ n: number }>(
+        `select count(*)::int as n from events where type = 'turn.complaint_answered'`,
+      )
+    )[0]!.n;
+    await send({
+      jobId: business().jobId,
+      text: 'Morning, the isolator is under the sink.',
+      idempotencyKey: key,
+      answersComplaint: business().inboundTurnId,
+    });
+    const after = (
+      await t.admin<{ n: number }>(
+        `select count(*)::int as n from events where type = 'turn.complaint_answered'`,
+      )
+    )[0]!.n;
+    const replayTurn = unlinked.outcome === 'sent' ? unlinked.turnId : '';
+    const linkedToOld = await t.admin<{ n: number }>(
+      `select count(*)::int as n from events where type = 'turn.complaint_answered' and payload->>'replyTurnId' = $1`,
+      [replayTurn],
+    );
+    expect(linkedToOld[0]!.n).toBe(0);
+    expect(after - before).toBeLessThanOrEqual(1);
   });
 
   it('sends the same message once, and a blocked one never uses the key up', async () => {

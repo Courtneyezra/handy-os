@@ -1726,6 +1726,15 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ jobId: id, contractorPartyId: id }),
   },
   /**
+   * A customer's message on a finished job asked for a claim in words that do not say whether the fault has
+   * happened, so she was asked once. The subject is her message's last turn; her next message is the answer.
+   */
+  'turn.claim_asked': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  /**
    * The handyman answered a complaint passed to him: his reply was sent as an answer to that handoff, from the
    * job thread. The subject is the complaint's turn; the payload names the reply turn. Only this stops the
    * aftercare follow-up of that complaint, whatever else he sends on the job.

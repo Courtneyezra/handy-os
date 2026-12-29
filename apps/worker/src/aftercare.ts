@@ -24,6 +24,7 @@ import {
   customerWhatsappWindowOpen,
   sendMessage,
   type GateDeps,
+  complaintAnswered,
 } from '@handy-os/comms';
 import {
   AFTERCARE_TIMING,
@@ -63,6 +64,8 @@ export const AFTERCARE_AGENT_ACTOR = agentActor('lead');
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
+/** Days a question about a possible fault waits for her answer before an unrelated message is not one. */
+const CLAIM_QUESTION_LAPSES_AFTER_DAYS = 3;
 const PAGE = 200;
 /** A complaint no handyman has answered after this long is no longer the skill's to chase: Ben's own queue holds it, as a card raised at two working hours. */
 const COMPLAINT_LAPSES_AFTER_DAYS = 14;
@@ -416,6 +419,52 @@ export async function awaitingCheckAnswer(
   return !since;
 }
 
+/**
+ * Whether we asked her on this finished job whether the fault has happened (`turn.claim_asked`), a reply of
+ * ours went out after it and she has written nothing since, so her message arriving at `before` is the answer.
+ * Asked once: an answer that does not confirm the fault leaves the question closed.
+ */
+export async function awaitingClaimAnswer(
+  scope: BusinessScope,
+  jobId: string,
+  conversationId: string,
+  before: Date,
+  /** Turns of the message being routed, which are not newer talk than the question. */
+  except: string[] = [],
+): Promise<boolean> {
+  const [asked] = await scope.tx
+    .select({ at: events.occurredAt })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.claim_asked'),
+        eq(events.jobId, jobId),
+        lt(events.occurredAt, before),
+        gt(events.occurredAt, new Date(before.getTime() - CLAIM_QUESTION_LAPSES_AFTER_DAYS * DAY_MS)),
+      ),
+    )
+    .orderBy(desc(events.occurredAt))
+    .limit(1);
+  if (!asked) return false;
+  const after = await scope.tx
+    .select({ direction: turns.direction })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, conversationId),
+        gt(turns.occurredAt, asked.at),
+        lt(turns.occurredAt, before),
+        ...(except.length ? [notInArray(turns.id, except)] : []),
+        or(eq(turns.direction, 'inbound'), inArray(turns.status, ['sent', 'delivered'])),
+      ),
+    );
+  return (
+    after.some((turn) => turn.direction === 'outbound') && !after.some((turn) => turn.direction === 'inbound')
+  );
+}
+
 /** Whether a newer check of the skill's went to this customer for another job, or she has opened work since. */
 async function otherWorkSince(scope: BusinessScope, partyId: string, checkedAt: Date): Promise<boolean> {
   const [newerCheck] = await scope.tx
@@ -486,45 +535,6 @@ async function askForReview(
 }
 
 /**
- * Whether the handyman answered this complaint: he sent a reply from the job thread linked to this handoff
- * (`turn.complaint_answered`), and the gate sent or delivered it. Any other message he sends on the job,
- * about an invoice or access, answers nothing here, so it never stops the follow-up.
- */
-async function handymanAnswered(
-  scope: BusinessScope,
-  passed: { turnId: string; jobId: string; contractorPartyId: string },
-): Promise<boolean> {
-  const linked = await scope.tx
-    .select({ payload: events.payload })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'turn.complaint_answered'),
-        eq(events.subjectId, passed.turnId),
-      ),
-    );
-  for (const row of linked) {
-    const replyTurnId = (row.payload as { replyTurnId?: string }).replyTurnId;
-    if (!replyTurnId) continue;
-    const [reply] = await scope.tx
-      .select({ id: turns.id })
-      .from(turns)
-      .where(
-        and(
-          eq(turns.businessId, scope.businessId),
-          eq(turns.id, replyTurnId),
-          eq(turns.direction, 'outbound'),
-          eq(turns.approver, partyActor(passed.contractorPartyId)),
-          inArray(turns.status, ['sent', 'delivered']),
-        ),
-      );
-    if (reply) return true;
-  }
-  return false;
-}
-
-/**
  * Chase the handyman a complaint was passed to, or hand it to the complaints seat. Whether it did
  * either. It works from the recorded handoff (`turn.complaint_passed`, naming the handyman it went to),
  * so Ben dismissing the informational note on the complaint changes nothing: only the handyman's own
@@ -537,7 +547,7 @@ async function chaseComplaint(
 ): Promise<boolean> {
   const age = now.getTime() - passed.at.getTime();
   const file = await caseFileOfJob(scope, passed.jobId);
-  if (await handymanAnswered(scope, passed)) return false;
+  if (await complaintAnswered(scope, passed.turnId, passed.contractorPartyId)) return false;
   const standing = await levelFor(scope, 'chase_complaint', file?.file.id ?? null);
   if (!standing) return false;
   const toSeat = now >= addWorkingMinutes(passed.at, HANDYMAN_FIRST_MINUTES, CONTACT_HOURS);

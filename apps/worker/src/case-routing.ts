@@ -35,7 +35,7 @@ import {
   type ModelClient,
   type OpenCase,
 } from '@handy-os/agents';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import {
   recordAgentDecision,
   type CaseFile,
@@ -389,6 +389,19 @@ export async function classifyBurst(
   if (prior) return prior;
   const route = await routeCase(input, router.client, { lowConfidence: await lowConfidenceFloor(scope) });
   await recordRouting(scope, { turnId, route, at });
+  // Remembered, so her next message is read as the answer to the one question asked on this finished job.
+  if (route.claimClarify && route.caseId?.startsWith('case:')) {
+    const jobId = route.caseId.slice('case:'.length);
+    await appendEvent(scope, {
+      type: 'turn.claim_asked',
+      actor: CASE_ROUTER,
+      subjectId: turnId,
+      payload: { jobId },
+      idempotencyKey: `turn.claim_asked:${turnId}`,
+      jobId,
+      occurredAt: at,
+    });
+  }
   const routed = { ...route, prefiltered: !!route.prefiltered };
   return (await releasedBurst(scope, turnId)) ? asReleased(routed) : routed;
 }

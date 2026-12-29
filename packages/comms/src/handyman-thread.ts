@@ -733,7 +733,12 @@ export async function sendHandymanMessage(
   const loaded = await withBusiness(db, context, (scope) => load(scope, input, now));
   const ready = decide(loaded, input, now);
   if (ready.outcome !== 'ready') return ready;
-  const baseKey = `contractor.message:${input.jobId}:${input.contractorPartyId}:${input.idempotencyKey}`;
+  // The link is part of what he asked to send: the same request replays as the same send, and the same key
+  // with another complaint (or none) is another send, so a replay can never turn an old message into an answer.
+  const intentKey = input.answersComplaint
+    ? `${input.idempotencyKey}:answers:${input.answersComplaint}`
+    : input.idempotencyKey;
+  const baseKey = `contractor.message:${input.jobId}:${input.contractorPartyId}:${intentKey}`;
   const sendKey = await withBusiness(db, context, async (scope) => {
     let key = baseKey;
     if (input.preset !== 'ask_for_photos') return key;
@@ -781,7 +786,7 @@ export async function sendHandymanMessage(
       ready,
       { turnId: sent.turnId, channel: sent.channel, body: sent.duplicate ? sent.body : ready.message.body },
       input.jobId,
-      input.idempotencyKey,
+      intentKey,
       now,
     ),
   );
@@ -796,6 +801,64 @@ export async function sendHandymanMessage(
     fellBackToSms: sent.fellBack,
     body: sent.duplicate ? sent.body : ready.message.body,
   };
+}
+
+/** Of these complaint turns, those that carry their burst's handoff card: the one turn the follow-up clock watches. */
+async function canonicalComplaints(scope: BusinessScope, turnIds: string[]): Promise<Set<string>> {
+  if (!turnIds.length) return new Set();
+  const cards = await scope.tx
+    .select({ key: schema.exceptions.publicKey })
+    .from(schema.exceptions)
+    .where(
+      and(
+        eq(schema.exceptions.businessId, scope.businessId),
+        inArray(
+          schema.exceptions.publicKey,
+          turnIds.map((id) => `complaint_with_handyman:${id}`),
+        ),
+      ),
+    );
+  return new Set(cards.map((card) => card.key.slice('complaint_with_handyman:'.length)));
+}
+
+/**
+ * Whether a reply of his, sent from the job thread as the answer to this complaint, reached the customer: the
+ * gate sent or delivered it. The thread view and the aftercare clock both ask this, so a reply the provider later
+ * reports failed answers nothing in either.
+ */
+export async function complaintAnswered(
+  scope: BusinessScope,
+  complaintTurnId: string,
+  contractorPartyId: string,
+): Promise<boolean> {
+  const linked = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.complaint_answered'),
+        eq(events.subjectId, complaintTurnId),
+      ),
+    );
+  for (const row of linked) {
+    const replyTurnId = (row.payload as { replyTurnId?: string }).replyTurnId;
+    if (!replyTurnId) continue;
+    const [reply] = await scope.tx
+      .select({ id: turns.id })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.businessId, scope.businessId),
+          eq(turns.id, replyTurnId),
+          eq(turns.direction, 'outbound'),
+          eq(turns.approver, partyActor(contractorPartyId)),
+          inArray(turns.status, ['sent', 'delivered']),
+        ),
+      );
+    if (reply) return true;
+  }
+  return false;
 }
 
 /**
@@ -822,12 +885,25 @@ async function recordComplaintAnswered(
     .limit(1);
   const handoff = passed?.payload as { jobId?: string; contractorPartyId?: string } | undefined;
   if (handoff?.jobId !== input.jobId || handoff.contractorPartyId !== input.contractorPartyId) return;
+  if (!(await canonicalComplaints(scope, [complaintTurnId])).has(complaintTurnId)) return;
+  const [already] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.complaint_answered'),
+        eq(events.idempotencyKey, `turn.complaint_answered:${replyTurnId}`),
+      ),
+    )
+    .limit(1);
+  if (already) return;
   await appendEvent(scope, {
     type: 'turn.complaint_answered',
     actor: by,
     subjectId: complaintTurnId,
     payload: { jobId: input.jobId, contractorPartyId: input.contractorPartyId, replyTurnId },
-    idempotencyKey: `turn.complaint_answered:${complaintTurnId}`,
+    idempotencyKey: `turn.complaint_answered:${replyTurnId}`,
     jobId: input.jobId,
   });
 }
@@ -946,12 +1022,20 @@ export async function readHandymanThread(
     for (const row of statusRows)
       callStatuses.set(row.subjectId, (row.payload as Record<string, unknown>).to);
   }
-  const answered = new Set(
-    eventRows.filter((row) => row.type === 'turn.complaint_answered').map((row) => row.subjectId),
+  // One burst of messages is one complaint, carried by the card raised for its first turn.
+  const passedRows = eventRows.filter((row) => row.type === 'turn.complaint_passed');
+  const canonical = await canonicalComplaints(
+    scope,
+    passedRows.map((row) => row.subjectId),
   );
-  const openComplaint = eventRows
-    .filter((row) => row.type === 'turn.complaint_passed' && !answered.has(row.subjectId))
-    .at(-1);
+  let openComplaint: { subjectId: string } | undefined;
+  for (const row of passedRows.filter((passed) => canonical.has(passed.subjectId)).reverse()) {
+    const to = (row.payload as { contractorPartyId?: string }).contractorPartyId;
+    if (to && !(await complaintAnswered(scope, row.subjectId, to))) {
+      openComplaint = row;
+      break;
+    }
+  }
   const visibleEvents = eventRows.flatMap((row) => {
     const payload = row.payload as Record<string, unknown>;
     let label: string | null = null;

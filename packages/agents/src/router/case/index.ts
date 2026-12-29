@@ -171,6 +171,8 @@ export interface CaseRoute {
    * contact, read in code whatever the model's confidence. It gets the greeting line and opens no case.
    */
   greeting: boolean;
+  /** A claim on the finished job it names that does not say whether the fault has happened: she is asked once, and nothing goes to the handyman until she says it has. */
+  claimClarify?: true;
   /**
    * A message on WhatsApp or SMS from the customer of the only case still being scoped
    * (`scopingContinuation`), read below the floor or read as no customer's, or a plain thanks or ok
@@ -228,6 +230,9 @@ const RE_CLAIM_ASKED =
 const RE_ASKS_TO_KNOW =
   /\bhow (?:do|can|would|should|to)\b|\b(?:i(?:['’]d| would) like to know|i want to know|i(?:['’]m| am| was) wondering|wondering|whether)\b/i;
 
+/** Her yes to "has it already happened?": the first words of an answer saying it has. */
+const RE_CLAIM_CONFIRMED = /^(?:yes|yeah|yep|yup|unfortunately|sadly|it (?:has|did|is|does|was)\b)/i;
+
 /** A request that Handy open a claim, put as a question ("could you open a claim?"); "could you tell me how to open one" is not. */
 const RE_ASKS_US_TO_CLAIM =
   /^(?:could|can|would|will)\s+(?:you|someone|somebody)\s+(?:please\s+)?(?:make|open|raise|start|submit|log|file|put in)\s+(?:a\s+|an\s+)?(?:\w+\s+){0,2}claim\b/i;
@@ -274,9 +279,8 @@ const FOR_COVERED_ITEMS = String.raw`(?:for(?!\s+(?:(?!${RE_FINISHED_WORK_FAULT.
 // cover timing elsewhere ("again next winter"). Any other word beside it ("small leaks", "costly leaks", "leak
 // damage") is a modifier of a covered noun. No pattern can tell an open-class adjective from an adverb, so a
 // manner adverb outside the set reads as a covered item, which hands a claim to the handyman rather than losing it.
-const JOB_ADVERBS =
-  'quite|very|really|rather|pretty|so|too|just|now|also|still|often|sometimes|always|suddenly|badly|slowly|slightly|constantly|regularly|occasionally|little|bit|lot';
-const AND_SHARES_JOB_SUBJECT = String.raw`\band\s+(?:(?:quite|very|really|rather|pretty|so|too|just|now|also|still|often|sometimes|always|suddenly|badly|slowly|slightly|constantly|regularly|occasionally|a\s+(?:little|bit|lot))\s+){0,2}${RE_FINISHED_WORK_FAULT.source}(?:\s+(?:quite|very|really|rather|pretty|so|too|just|now|also|still|often|sometimes|always|suddenly|badly|slowly|slightly|constantly|regularly|occasionally|a\s+(?:little|bit|lot))){0,3}\s+again\b|\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}(?:(?!\b(?:that|which|who)\b)[^,;.?])*?\b(?:again(?!\s+(?:(?:this|for|until)\b|next\s+(?:year|summer|winter)\b))|(?:the\s+)?next\s+time|every\s+time|each\s+time|when(?:ever)?\s+(?:i|we|you|it|someone)\b)`;
+const JOB_ADVERBS = String.raw`quite|very|really|rather|pretty|so|too|just|now|also|still|often|sometimes|always|suddenly|badly|slowly|slightly|constantly|regularly|occasionally|a\s+(?:little|bit|lot)`;
+const AND_SHARES_JOB_SUBJECT = String.raw`\band\s+(?:(?:${JOB_ADVERBS})\s+){0,2}${RE_FINISHED_WORK_FAULT.source}(?:\s+(?:${JOB_ADVERBS})){0,3}\s+again\b|\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}(?:(?!\b(?:that|which|who)\b)[^,;.?])*?\b(?:again(?!\s+(?:(?:this|for|until)\b|next\s+(?:year|summer|winter)\b))|(?:the\s+)?next\s+time|every\s+time|each\s+time|when(?:ever)?\s+(?:i|we|you|it|someone)\b)`;
 const ACTIVE_COVER_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN})[^,;.?])*`;
 const COVERED_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN}|${AND_SHARES_JOB_SUBJECT})[^,;.?])*`;
 
@@ -325,7 +329,11 @@ function isClaimOnFinishedWork(text: string): boolean {
     const request = opening >= 0 ? RE_ASKS_US_TO_CLAIM.exec(whole.slice(opening)) : null;
     if (request) {
       const after = whole.slice(opening + request[0].length);
-      if (!isHypotheticalFault(after)) return true;
+      // A fault reported before any condition is a claim whatever the condition's cover wording says; one that
+      // sits only inside a condition ("if the seal ever starts peeling") is not a report.
+      const conditionAt = after.search(/\b(?:if|in case|should|unless|whenever)\b/i);
+      const reported = conditionAt < 0 ? after : after.slice(0, conditionAt);
+      if (RE_FINISHED_WORK_FAULT.test(reported) || !isHypotheticalFault(after)) return true;
     }
     // Where the sentence turns to asking, everything from there on is the question, lists and all
     // ("does it cover leaks, peeling and cracks?"); only what is said before it can report a fault.
@@ -371,8 +379,7 @@ function isUnclearClaimOnFinishedWork(text: string): boolean {
     ).exec(after);
     // A fault already reported before the condition makes it a claim whatever the cover list says.
     if (!joined || RE_FINISHED_WORK_FAULT.test(after.slice(0, joined.index))) return false;
-    const between = joined[1]!.trim().split(/\s+/);
-    return between.some((word) => !new RegExp(`^(?:${JOB_ADVERBS})$`, 'i').test(word) && word !== 'a');
+    return !new RegExp(String.raw`^(?:(?:${JOB_ADVERBS})\s*)+$`, 'i').test(joined[1]!.trim());
   });
 }
 
@@ -553,18 +560,22 @@ async function readRoute(
     read === 'post_job' &&
     !!reading?.case_id &&
     (input.finishedCases ?? []).some((c) => c.ref === reading.case_id);
+  // Her answer to the one question we asked on a finished job ("has it happened?"): yes is a claim on that
+  // job, read in code whatever the reading names; anything else carries on as an ordinary message.
+  const questioned = (input.finishedCases ?? []).filter((c) => c.awaitsClaimAnswer);
+  const claimConfirmed =
+    questioned.length === 1 && RE_CLAIM_CONFIRMED.test(input.text.trim()) ? questioned[0]! : null;
   // Wording that does not say whether the fault has happened is asked about once, on the finished job,
   // before any handoff; only a clear claim goes to the handyman at once.
   const guaranteeUnclear = onFinishedJob && isUnclearClaimOnFinishedWork(input.text);
-  const guaranteeClaim = onFinishedJob && !guaranteeUnclear && isClaimOnFinishedWork(input.text);
+  const guaranteeClaim =
+    !!claimConfirmed || (onFinishedJob && !guaranteeUnclear && isClaimOnFinishedWork(input.text));
   const intent: RouterIntent =
     raisedToComplaint || guaranteeClaim
       ? 'complaint'
-      : guaranteeUnclear
+      : !CUSTOMER_INTENTS.has(read) && (belts.safety || belts.legal || belts.urgency)
         ? 'unclear'
-        : !CUSTOMER_INTENTS.has(read) && (belts.safety || belts.legal || belts.urgency)
-          ? 'unclear'
-          : read;
+        : read;
   const customer = CUSTOMER_INTENTS.has(intent);
   // The model's judgements of a customer's message, with the word lists beside them adding only.
   const modelDanger = customer && reading && reading.danger !== 'none' ? reading.danger : null;
@@ -731,8 +742,8 @@ async function readRoute(
   // job. Only the reading naming it does this: a new enquiry beside finished work still opens as it
   // does without any, and a continued open case stands.
   const finishedNamed =
-    !carriedOn && !toHuman && (routed === 'post_job' || routed === 'complaint') && reading?.case_id
-      ? ((input.finishedCases ?? []).find((c) => c.ref === reading.case_id) ?? null)
+    !carriedOn && (!toHuman || !!claimConfirmed) && (routed === 'post_job' || routed === 'complaint')
+      ? ((input.finishedCases ?? []).find((c) => c.ref === (claimConfirmed?.ref ?? reading?.case_id)) ?? null)
       : null;
   const attached = finishedNamed
     ? { caseId: finishedNamed.ref, attachment: 'by_content' as const }
@@ -775,6 +786,9 @@ async function readRoute(
     questions,
     ask: !acknowledgement && attached.attachment === 'ambiguous' && !escalations.length,
     greeting,
+    ...(guaranteeUnclear && !guaranteeClaim && !questioned.length && finishedNamed
+      ? { claimClarify: true as const }
+      : {}),
     continuation: !!carried,
     unsure: unsureOnly,
     ...(pressed ? { pressedForPrice: true } : {}),
