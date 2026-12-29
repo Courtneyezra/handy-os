@@ -6,20 +6,23 @@
  * is saved. A run with nothing to save waits for none of them. A real PostgreSQL, since PGlite has one
  * connection and cannot make two sessions wait.
  */
+import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { partyActor, systemActor, type GrowthDrafter, type PageDraftFields } from '@handy-os/contracts';
-import { withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   realPostgres,
   seedTestBusinesses,
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { addHome, addLandlord } from '@handy-os/identity';
 import { setOffers } from '@handy-os/quoting';
 import {
   addDays,
   blockDate,
+  lockDiary,
   recordImportedBooking,
   setAvailabilitySetting,
   setStandingDay,
@@ -27,6 +30,7 @@ import {
   unblockDate,
 } from '@handy-os/scheduling';
 import {
+  correctLetRooms,
   lapseGrowthDrafts,
   readGrowth,
   runGrowthWeek,
@@ -34,7 +38,7 @@ import {
   setGrowthDrafting,
   vetHandyman,
 } from './index';
-import { addTestJob, TEST_CENTRE } from './testing';
+import { addTestHandyman, addTestJob, TEST_CENTRE } from './testing';
 
 const MONDAY = new Date('2026-12-14T07:00:00Z');
 const by = systemActor('test');
@@ -185,18 +189,20 @@ async function runBesideUncommitted(
   runOn: string,
 ) {
   const { release, writer } = await holdUncommitted(business, capacityWrite);
+  const week = runGrowthWeek(t.db, business, { now: MONDAY, runOn, drafter: using });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      runGrowthWeek(t.db, business, { now: MONDAY, runOn, drafter: using }),
+      week,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('the run waited on a capacity lock')), WAIT_MS);
       }),
     ]);
   } finally {
     clearTimeout(timer);
+    // Whatever the outcome, the writer commits and both transactions end before the next case begins.
     release();
-    await writer;
+    await Promise.allSettled([writer, week]);
   }
 }
 
@@ -310,6 +316,105 @@ describe('a draft is saved only for room that stands when it is saved', () => {
     expect(report.drafted).toEqual([]);
     expect(report.skipped.join(' ')).toMatch(/page: no longer eligible when the words came back/);
     expect(await waitingDrafts(business)).toBe(before);
+  });
+
+  it('saves nothing when a booked home visit is made longer by its home’s let-room count while the run waits to save', async () => {
+    const business = seeded.first;
+    const open = await oneOpenDay(business, 17);
+    const writing = { by, createdFrom: 'staff' as const };
+    const propertyId = await withBusiness(t.db, business, async (scope) => {
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Robin Example',
+        phone: '+447700900971',
+        kind: 'landlord',
+      });
+      const home = await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '971 Test Road, Beeston, NG9 2AB',
+        tenants: [],
+      });
+      await correctLetRooms(scope, { propertyId: home.propertyId, letRooms: 1, by }, MONDAY);
+      const visitId = randomUUID();
+      await scope.tx.insert(schema.homeVisits).values({
+        id: visitId,
+        businessId: scope.businessId,
+        landlordId: landlord.landlordId,
+        propertyId: home.propertyId,
+        status: 'booked',
+        dueOn: open,
+        day: open,
+        slot: 'am',
+        contractorPartyId: business.parties.contractor,
+        bookedBy: by,
+        bookedAt: MONDAY,
+        bookingNo: 1,
+      });
+      await appendEvent(scope, {
+        type: 'home_visit.booked',
+        actor: by,
+        subjectId: visitId,
+        payload: { contractorPartyId: business.parties.contractor, day: open, slot: 'am', bookingNo: 1 },
+        idempotencyKey: `contention-visit:${visitId}`,
+        occurredAt: MONDAY,
+      });
+      return home.propertyId;
+    });
+    // The afternoon is full, and the booked 120-minute visit leaves the morning 75 free minutes after its gap.
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      skills: ['plumbing'],
+    });
+    await withBusiness(t.db, business, (scope) =>
+      recordImportedBooking(
+        scope,
+        { jobId, contractorPartyId: business.parties.contractor, days: [open], slot: 'pm', minutes: 195, by },
+        MONDAY,
+      ),
+    );
+    const standing = (await withBusiness(t.db, business, (scope) => readGrowth(scope, MONDAY))).room;
+    expect(standing.some((row) => row.freeDays === 1)).toBe(true);
+    const before = await waitingDrafts(business);
+    const { report, asked } = await runWhileUncommitted(business, async (scope) => {
+      // Three let rooms make the visit 140 minutes: the morning keeps 55 free, short of a half-day's 60.
+      await correctLetRooms(scope, { propertyId, letRooms: 3, by }, MONDAY);
+    });
+    expect(asked).toBe(1);
+    expect(report.drafted).toEqual([]);
+    expect(report.skipped.join(' ')).toMatch(/page: no longer eligible when the words came back/);
+    expect(await waitingDrafts(business)).toBe(before);
+  });
+
+  it('holds the diary of a handyman who is cleared between the plan and the save, not only those cleared at the plan', async () => {
+    const business = seeded.second;
+    await oneOpenDay(business, 22);
+    const clearedAt = new Date(MONDAY.getTime() + 3600_000);
+    const newcomer = await addTestHandyman(t.db, business, {
+      skills: ['plumbing'],
+      base: TEST_CENTRE,
+      now: clearedAt,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      vetHandyman(scope, { partyId: newcomer, approved: true, insuredUntil: '2027-12-31', by }, clearedAt),
+    );
+    try {
+      // The newcomer is not cleared at the instant the run was planned, and is by the time the locks are held.
+      const { asked } = await runWhileUncommitted(
+        business,
+        (scope) => lockDiary(scope, newcomer),
+        () => clearedAt,
+      );
+      expect(asked).toBe(1);
+    } finally {
+      await withBusiness(t.db, business, (scope) =>
+        vetHandyman(
+          scope,
+          { partyId: newcomer, approved: false, insuredUntil: null, by },
+          new Date(clearedAt.getTime() + 60_000),
+        ),
+      );
+    }
   });
 
   it('judges the booking cutoff at the time it holds the locks, not at the time it started', async () => {

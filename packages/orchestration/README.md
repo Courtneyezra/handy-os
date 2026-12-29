@@ -517,8 +517,8 @@ Code decides first, the drafter only words it. `runGrowthWeek` is two short tran
 between them: the first chooses, the second takes the growth lock, then confirms the queue's claim, the switch and
 the choice again and saves, so a switch change waits for a save in hand (`setGrowthDrafting` takes the same lock).
 A save that has something to write also takes `lockCapacity` (@handy-os/scheduling) before it reads the diary, and
-reads it at the time it holds the locks (`clock`), the offer's dates staying as chosen. A booking, a held slot, a
-blocked date, a change to a handyman's days, a diary setting, a handyman's profile or vetting, a role grant or the
+reads it at the time it holds the locks (`clock`; the diaries locked are those vetted at that same instant), the offer's dates staying as chosen. An offer save then takes the Offers lock (after the growth and capacity locks, the order an approval takes them in) and reads the current Offers, so a name or dates the founder saved by hand during the model call stop it. A booking, a held slot, a
+blocked date, a change to a handyman's days, a diary setting, a handyman's profile or vetting, a role grant, a home's let-room count, an erasure or the
 service areas waits for the save, and a save waits for one in hand, so a draft is judged against the room that stands
 when its locks are held and nothing that changes room commits until the draft has. A run with nothing to save (the
 switch off, the week's drafts already won, or no words back) ends before it takes a diary lock, and the prompt-only
@@ -544,17 +544,17 @@ the job ids that opened it, a job counted once) hold.
 page-test version (first-touch version tokens, with the test they belong to) and offer, the live and upcoming
 offers, the founder's last 20 verdicts with their reasons, and room by trade and area. It returns counts, labels,
 dates and ids, never a customer's name, contact detail or words. A visitor's first page reads as one of the
-website's own published pages, by the list the website and the contracts share (`website-pages.ts`: `home`, a top-level
-page such as `landlords` or `tree-surgeon/<town>`, `<city>`, `<city>/<service>` or `<city>/<service>/<suburb>`, each a
-combination the website publishes) and a campaign as `<service>-<city>` for a published pair or `<city>`; each is its
+website's own pages, served whether or not a search engine may index them, by the list the website and the contracts share (`website-pages.ts`: `home`, a top-level
+page such as `landlords` (the old `/property-managers` address is the same page) or `tree-surgeon/<town>`, `<city>`, `<city>/<service>` or `<city>/<service>/<suburb>`, each a
+combination the website builds) and a campaign as `<service>-<city>` for a launched city and a service or `<city>`; each is its
 own group, so a service page and its suburb page, or two cities' campaigns, never merge. Anything else, what a visitor
-typed or a city and service the website does not publish together included, is `unknown` with its jobs counted and its
+typed or a city and service the website does not build together included, is `unknown` with its jobs counted and its
 words never echoed. A page draft's figures roll up the
 service pages and campaigns of its own city whose service is for its trade, each job once. An offer is read by an opaque reference
 and a label built from its dates, never the name typed in the Offers editor (which stays on the Offers screen and in a
 job's offer key). A verdict's reason is a
 line code builds from the draft's identity and, for a no only, one plain cause (too like another, money, wording, timing,
-place or work) when the founder's note says exactly one and sets nothing against it; otherwise a neutral line. The note
+place or work) when the founder's note objects, says exactly one and sets nothing against it (a note that only mentions a subject gets the neutral line). The note
 is free text and so reaches neither the read nor either model prompt, and an approval or a change carries no cause. A plan
 reads the business's areas, handymen and diaries once; an offer's room is a slice of the same four-week read.
 `draft_page` and `draft_offer` stay at approve for good (`CLOSED_AT_APPROVE`): the ladder

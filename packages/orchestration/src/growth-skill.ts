@@ -50,6 +50,7 @@ import {
 } from '@handy-os/contracts';
 import { schema, withBusiness, writeSetting, type BusinessScope, type Database } from '@handy-os/db';
 import { readGrowthDecisions, readOffers, readServiceAreas } from '@handy-os/desk';
+import { lockOffers } from '@handy-os/quoting';
 import {
   addDays,
   capacityOverDays,
@@ -150,9 +151,11 @@ const campaignTradeOf = (group: string, city: string): string | null => {
 /**
  * Why the founder said no, as one of a few plain causes code chooses. The note is free text and may
  * carry a customer's words, so it is only ever matched, never copied: a model reads the cause, not it.
- * A cause is named only when the note says exactly one thing; a note that sets one thing against
- * another, or denies one ("the price is fine, it starts too late"), gets the neutral line, since a
- * keyword match there would assert a reason the founder did not give.
+ * A cause is named only when the note objects (it says something is too much, wrong or the like) and
+ * says exactly one thing; a note that merely mentions a subject ("keep the price as written"), sets one
+ * thing against another, or denies one ("the price is fine, it starts too late") gets the neutral line,
+ * since a keyword match there would assert a reason the founder did not give. The founder picks no cause
+ * when they say no, so the note's wording is the only evidence there is.
  */
 const CAUSES: readonly (readonly [RegExp, string])[] = [
   [/\b(?:too (?:like|similar)|same as|already|duplicate|repeat\w*)\b/i, 'it was too like another one'],
@@ -170,10 +173,12 @@ const CAUSES: readonly (readonly [RegExp, string])[] = [
 ];
 const CONTRAST =
   /n['’]t\b|\b(?:not|no|never|but|though|although|however|yet|except|otherwise|fine|ok|okay|good|great|nice|right)\b|[;,]/i;
+const OBJECTION =
+  /\b(?:too|wrong|bad|poor|unclear|confusing|unsuitable|overpriced|expensive|pushy|salesy|boring|flat|duplicate|repeat\w*|already|same)\b/i;
 const NO_CAUSE = 'for a reason the founder gave in their own words';
 export const causeOf = (note: string | null): string => {
   if (note === null || !note.trim()) return 'no reason was kept';
-  if (CONTRAST.test(note)) return NO_CAUSE;
+  if (CONTRAST.test(note) || !OBJECTION.test(note)) return NO_CAUSE;
   const matched = CAUSES.filter(([pattern]) => pattern.test(note));
   return matched.length === 1 ? matched[0]![1] : NO_CAUSE;
 };
@@ -728,8 +733,10 @@ export async function runGrowthWeek(
 
     // The capacity locks fence every booking, block and change to a diary or to the settings, profiles,
     // vetting and roles the room is read from, so the room read below is the room standing at commit.
-    await lockCapacity(scope, now);
-    const at = input.clock?.() ?? now;
+    const at = await lockCapacity(scope, () => input.clock?.() ?? now);
+    // After the growth and capacity locks and before the Offers record is read, the order an approval takes
+    // them in, so a manual Offers save in the model's gap is either read here or waits for this save.
+    if (toOffer) await lockOffers(scope);
     const fresh = await planGrowthWeek(scope, at, runOn, {
       offerDays: plan.offer ? { start: plan.offer.start, end: plan.offer.end } : undefined,
       verdicts: false,
@@ -767,7 +774,7 @@ export async function runGrowthWeek(
       const chosen = plan.offer!;
       const still = fresh.offer && fresh.offer.start === chosen.start && fresh.offer.end === chosen.end;
       const repeat = (name: string) =>
-        chosen.earlierNames.some((earlierName) => norm(earlierName) === norm(name));
+        fresh.offer!.earlierNames.some((earlierName) => norm(earlierName) === norm(name));
       const problem = offerNameProblem(offerWords.name);
       if (!still) report.skipped.push('offer: no longer eligible when the words came back');
       else if (problem) report.skipped.push(`offer: the drafter's name was refused: ${problem}`);

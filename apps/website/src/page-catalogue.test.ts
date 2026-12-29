@@ -10,7 +10,9 @@ import {
   WEBSITE_TOP_PAGES,
   WEBSITE_TREE_TOWN_SLUGS,
 } from '@handy-os/contracts';
-import { expect, it } from 'vitest';
+import { websiteCampaignKey, websitePageKey } from '@handy-os/contracts';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { seasonalGuide } from './content/seasonal-guide';
 import { TREE_PATH, TREE_TOWNS } from './content/tree-work';
 import { SEO_SERVICE_CONTENT } from './seo/content/services';
 import { SEO_SUBURBS } from './seo/content/suburbs';
@@ -23,7 +25,7 @@ it('lists the service pages, suburbs, tree towns and audience pages the website 
     expect([...suburbs]).toEqual(SEO_SUBURBS.filter((s) => s.citySlug === city).map((s) => s.slug));
   expect([...WEBSITE_TREE_TOWN_SLUGS]).toEqual(TREE_TOWNS.map((town) => town.slug));
   expect([...WEBSITE_TOP_PAGES].sort()).toEqual(
-    [...AUDIENCE_PAGES.map((page) => page.path), TREE_PATH].sort(),
+    [...AUDIENCE_PAGES.map((page) => page.path), TREE_PATH, seasonalGuide.path].sort(),
   );
 });
 
@@ -31,4 +33,40 @@ it('is the one list of published services the rollout reads', () => {
   expect(Object.keys(WEBSITE_PUBLISHED_SERVICES).sort()).toEqual([...PUBLISHED_TRADES.keys()].sort());
   for (const [city, services] of Object.entries(WEBSITE_PUBLISHED_SERVICES))
     expect([...PUBLISHED_TRADES.get(city)!].sort()).toEqual([...services].sort());
+});
+
+beforeEach(() => {
+  vi.stubEnv('WEBSITE_ADDRESS', 'handy.example.invalid');
+  vi.stubEnv('SITE_ADDRESS', 'app.handy.example.invalid');
+  vi.stubEnv('WEBSITE_BRAND_NAME', 'Handy Example');
+  vi.stubEnv('WEBSITE_MAIN_NUMBER', '+447700900123');
+  vi.stubEnv('WEBSITE_BUSINESS_ID', '00000000-0000-4000-8000-000000000001');
+});
+afterEach(() => vi.unstubAllEnvs());
+
+it('gives every page the website builds a page identity and every service page its campaign, noindex ones included', async () => {
+  const { buildSite } = await import('./site');
+  const files = await buildSite();
+  const addresses = [...files.keys()]
+    .filter((path) => path.endsWith('/index.html') && !path.startsWith('_v/'))
+    .map((path) => `/${path.slice(0, -'/index.html'.length)}`);
+  const unidentified = addresses.filter((address) => {
+    const parts = address.split('/').filter(Boolean);
+    const landing = parts.length >= 2 && Object.hasOwn(WEBSITE_SUBURB_SLUGS, parts[0]!);
+    const top = parts.length === 1 && [...WEBSITE_TOP_PAGES, 'property-managers'].includes(parts[0]!);
+    return (landing || top) && websitePageKey(address) === null;
+  });
+  expect(unidentified).toEqual([]);
+  // A page the site serves but keeps out of search, its campaign as the page emits it, and the old address.
+  expect(addresses).toContain('/derby/kitchen-fitting');
+  expect(websitePageKey('/derby/kitchen-fitting')).toBe('derby/kitchen-fitting');
+  expect(websiteCampaignKey('kitchen-fitting-derby')).toBe('kitchen-fitting-derby');
+  expect(websitePageKey('/seasonal-guide')).toBe('seasonal-guide');
+  expect(websitePageKey('/property-managers')).toBe('landlords');
+  // A pair the website does not build is not a page, and what a visitor typed is never carried.
+  expect(addresses).not.toContain('/derby/not-a-service');
+  expect(websitePageKey('/derby/not-a-service')).toBeNull();
+  expect(websitePageKey('/leeds/handyman')).toBeNull();
+  expect(websiteCampaignKey('handyman-leeds')).toBeNull();
+  expect(websiteCampaignKey('mrs-okafor-derby')).toBeNull();
 });

@@ -14,7 +14,7 @@ import {
   type PreparePaperRequest,
   type SetHomeFactsRequest,
 } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, lockBusinessCapacity, schema, type BusinessScope } from '@handy-os/db';
 import { homesOf, landlordById, LandlordNotFoundError, LandlordRefusedError } from '@handy-os/identity';
 import { activePlanHomeIds, type ObjectStore, type SignedUpload } from '@handy-os/money';
 import { and, desc, eq, inArray } from 'drizzle-orm';
@@ -322,6 +322,8 @@ export async function setHomeFacts(
     held.dwellingType === input.dwellingType
   )
     return;
+  // A booked home visit's length comes from this count, so a change waits for a growth save that is reading room.
+  if (held && held.letRooms !== input.letRooms) await lockBusinessCapacity(scope);
   await scope.tx
     .update(properties)
     .set({
@@ -357,6 +359,7 @@ export async function correctLetRooms(
     .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
   if (!held) throw new LandlordNotFoundError();
   if (held.letRooms === input.letRooms) return;
+  await lockBusinessCapacity(scope);
   await scope.tx
     .update(properties)
     .set({ letRooms: input.letRooms })

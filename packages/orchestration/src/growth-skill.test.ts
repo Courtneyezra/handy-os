@@ -15,7 +15,7 @@ import {
   type GrowthPageBrief,
   type PageDraftFields,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -542,6 +542,85 @@ describe('the growth skill’s weekly run', () => {
     expect(week.skipped.join(' ')).toMatch(/offer: no longer eligible when the words came back/);
   });
 
+  describe('an offer the founder saves by hand while the model names one', () => {
+    const manual = (name: string, start: string, end: string) => async (scope: BusinessScope) => {
+      const { offers } = await readOffers(scope);
+      await setOffers(
+        scope,
+        {
+          offers: [
+            ...offers,
+            {
+              key: name.toLowerCase().replace(/\W+/g, '-'),
+              name,
+              pageWords: 'Book a job over {minimum} and get one small job on us.',
+              whatsappWords: `Hi Handy, the ${name} offer`,
+              start: `${start}T00:00:00.000Z`,
+              end: `${end}T23:59:00.000Z`,
+              snow: false,
+              gift: {
+                minQuotePence: 10_000,
+                firstTimeOnly: false,
+                excludeQuotedCategories: true,
+                maxMinutes: 45,
+                handymanPayBps: 10_000,
+              },
+            },
+          ],
+        },
+        systemActor('test'),
+      );
+    };
+
+    it('saves no second offer of the same name on other dates', async () => {
+      const business = seeded.first;
+      await switchOn(business);
+      const days = 190;
+      const now = new Date(MONDAY.getTime() + days * DAY);
+      await giveRoom(business, now);
+      const { drafter } = scripted({ offerName: 'Chilly catch-up jobs' });
+      const week = await run(
+        business,
+        {
+          draftPage: drafter.draftPage,
+          draftOffer: async (brief) => {
+            await withBusiness(
+              t.db,
+              business,
+              manual('Chilly catch-up jobs', addDays(brief.endDay, 60), addDays(brief.endDay, 70)),
+            );
+            return drafter.draftOffer(brief);
+          },
+        },
+        now,
+      );
+      expect(week.drafted.filter((d) => d.kind === 'offer')).toEqual([]);
+      expect(week.skipped.join(' ')).toMatch(/offer: the drafter repeated an earlier offer/);
+    });
+
+    it('saves no offer over dates the founder has just filled', async () => {
+      const business = seeded.second;
+      await switchOn(business);
+      const days = 191;
+      const now = new Date(MONDAY.getTime() + days * DAY);
+      await giveRoom(business, now);
+      const { drafter } = scripted({ offerName: 'Quick spring jobs' });
+      const week = await run(
+        business,
+        {
+          draftPage: drafter.draftPage,
+          draftOffer: async (brief) => {
+            await withBusiness(t.db, business, manual('Founder’s own offer', brief.startDay, brief.endDay));
+            return drafter.draftOffer(brief);
+          },
+        },
+        now,
+      );
+      expect(week.drafted.filter((d) => d.kind === 'offer')).toEqual([]);
+      expect(week.skipped.join(' ')).toMatch(/offer: no longer eligible when the words came back/);
+    });
+  });
+
   it('drafts nothing for a trade with no room in the next four weeks', async () => {
     const business = seeded.second;
     await switchOn(business);
@@ -751,6 +830,9 @@ describe('the cause a no is read with', () => {
     expect(causeOf('Not about the price, the date is wrong')).toBe(neutral);
     expect(causeOf("It isn't the wording")).toBe(neutral);
     expect(causeOf('Too expensive and too late')).toBe(neutral);
+    // A mention of one subject is not an objection to it.
+    expect(causeOf('Please keep the price as written')).toBe(neutral);
+    expect(causeOf('Too expensive')).toBe('it spoke of money in a way the founder did not want');
     expect(causeOf('  ')).toBe('no reason was kept');
     expect(verdictLine('page', 'changed', 'for plumbing in Derby', null)).toBe(
       'The founder changed the page for plumbing in Derby',
@@ -790,13 +872,20 @@ describe('read_growth', () => {
     });
     const lookalike = await paidJob(business, at, { page: '/nottingham/paintball', campaign: 'paintball' });
     const stranger = await paidJob(business, at, { page: '/nottingham/painter-decorator/mrs-okafor' });
-    // The website's other published pages are their own groups; a city and service it does not publish together are not.
+    // The website's other published pages are their own groups; a city and service it does not build together are not.
     const landlords = await paidJob(business, at, { page: '/landlords' });
     const cleaning = await paidJob(business, at, { page: '/cleaning', campaign: 'cleaning-nottingham' });
     const tree = await paidJob(business, at, { page: '/tree-surgeon/west-bridgford' });
-    const unlaunched = await paidJob(business, at, {
+    // Served but kept out of search: a real page of its own, with its own campaign.
+    const noindexed = await paidJob(business, at, {
       page: '/derby/kitchen-fitting',
       campaign: 'kitchen-fitting-derby',
+    });
+    const alias = await paidJob(business, at, { page: '/property-managers' });
+    const guide = await paidJob(business, at, { page: '/seasonal-guide' });
+    const absent = await paidJob(business, at, {
+      page: '/derby/not-a-service',
+      campaign: 'not-a-service-derby',
     });
     const wrongCity = await paidJob(business, at, { page: '/nottingham/handyman/allestree' });
     const read = await withBusiness(t.db, business, (scope) => readGrowth(scope, MONDAY));
@@ -808,17 +897,20 @@ describe('read_growth', () => {
     expect(byPage('nottingham/painter-decorator/beeston')).toEqual([suburb]);
     expect(byPage('nottingham')).toEqual([hub]);
     expect(byPage('home')).toEqual([home]);
-    expect(byPage('landlords')).toEqual([landlords]);
+    expect(byPage('landlords')).toEqual([landlords, alias].sort());
+    expect(byPage('derby/kitchen-fitting')).toEqual([noindexed]);
+    expect(byPage('seasonal-guide')).toEqual([guide]);
     expect(byPage('tree-surgeon/west-bridgford')).toEqual([tree]);
     expect(byPage('cleaning')).toEqual([cleaning]);
     const byCampaign = (name: string) => read.paidByCampaign.find((g) => g.group === name)?.jobIds;
     expect(byCampaign('painter-decorator-nottingham')).toEqual([nottingham, suburb].sort());
     expect(byCampaign('painter-decorator-derby')).toEqual([derby]);
     expect(byCampaign('nottingham')).toEqual([hub]);
+    expect(byCampaign('kitchen-fitting-derby')).toEqual([noindexed]);
     // What was typed is read as unknown, its jobs still counted, and a word that is only part of a trade's is not it.
-    expect(byPage('unknown')).toEqual([typed, lookalike, stranger, unlaunched, wrongCity].sort());
+    expect(byPage('unknown')).toEqual([typed, lookalike, stranger, absent, wrongCity].sort());
     expect(byCampaign('unknown')).toEqual(
-      [home, typed, lookalike, stranger, landlords, tree, wrongCity, cleaning, unlaunched].sort(),
+      [home, typed, lookalike, stranger, landlords, tree, wrongCity, cleaning, alias, guide, absent].sort(),
     );
     // The page-test versions, each with its own jobs; a token that is not one is not a group.
     expect(read.pageTests).toEqual([

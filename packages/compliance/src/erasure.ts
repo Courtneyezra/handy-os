@@ -67,6 +67,7 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  lockBusinessCapacity,
   schema,
   tenantWasNoted,
   withBusiness,
@@ -541,6 +542,8 @@ async function completeRequest(
 ): Promise<ErasureOutcome> {
   const { tx, businessId } = scope;
   const { partyIds, requestId } = subject;
+  // An erased handyman leaves the diaries, so a growth save reading room waits for this and the reverse.
+  await lockBusinessCapacity(scope);
   const refusal = await eligibility(scope, partyIds);
   if (refusal) return refusal;
   const how: Redaction = { reason: 'erasure', requestId, actor: ask.by, now: ask.now };
