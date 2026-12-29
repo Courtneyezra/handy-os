@@ -18,3 +18,9 @@ Artifact: https://claude.ai/artifact/WJYjBq6WHf8kBkmhMTNJ9e
 
 Check: the page opens, every Screen, Size and Moment button redraws the frame, a run opens from the
 list, a filter narrows it, a suggested question answers with links, and nothing is cut off.
+
+## Astra
+
+[Open the playable Astra Desk](output/astra-desk.html). Switch between Before reply, Call requested and After call. Oversee opens the selected skill, its decisions and receipts. Operate shows the requested call. Ask the desk reads only these invented examples. Phone switches to a single pane. Nothing connects to a service.
+
+The [preview fragment](output/astra-desk-card.html) is for a card host that resolves font paths from the project root. The full page links the same Poppins files from stage 04 by relative path. The page and the card use no network services.
