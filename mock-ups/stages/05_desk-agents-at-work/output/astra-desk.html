@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Handy OS Desk | Astra</title>
+<style>body{margin:0;padding:12px;background:#e7ecf5}main{max-width:1340px;margin:auto}@media(max-width:600px){body{padding:0}}</style></head>
+<body><main>
+<!-- START -->
+<style>
+@font-face{font-family:DeskPoppins;src:url('fonts/poppins-latin-400-normal.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:DeskPoppins;src:url('fonts/poppins-latin-500-normal.woff2') format('woff2');font-weight:500;font-display:swap}
+@font-face{font-family:DeskPoppins;src:url('fonts/poppins-latin-600-normal.woff2') format('woff2');font-weight:600;font-display:swap}
+@font-face{font-family:DeskPoppins;src:url('fonts/poppins-latin-700-normal.woff2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:DeskPoppins;src:url('fonts/poppins-latin-800-normal.woff2') format('woff2');font-weight:800;font-display:swap}
+#astraDesk{--ink:#0f172a;--muted:#475569;--soft:#f8fafc;--rule:#e2e8f0;--gold:#fbbf24;--ochre:#92400e;--cyan:#7fdcff;--edge:#64748b;--green:#166534;--font:DeskPoppins,Poppins,system-ui,sans-serif;container:sample/inline-size;display:block;width:100%;margin:0 auto 12px;padding:0;text-align:left;background:transparent;color:var(--ink);font:400 14px/1.48 var(--font);letter-spacing:normal;color-scheme:light;isolation:isolate;-webkit-font-smoothing:antialiased}
+#astraDesk *,#astraDesk *::before,#astraDesk *::after{box-sizing:border-box;min-width:0}
+#astraDesk :where(div,span,button,select,input,p,h1,h2,h3,b,em,nav,article,section,header,aside,strong,small,time,svg,blockquote){all:revert;box-sizing:border-box;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;line-height:inherit;letter-spacing:inherit;text-align:inherit;text-transform:none;text-decoration:none;box-shadow:none;min-width:0}
+#astraDesk :where(div,p,h1,h2,h3,nav,article,section,header,aside,blockquote){display:block}
+#astraDesk :where(b,strong){font-weight:700}
+#astraDesk :where(button,select,input){appearance:none;border-radius:0;min-height:44px;outline-offset:2px;max-width:100%;font:600 13px/1.4 var(--font)}
+#astraDesk :where(button,select){cursor:pointer;touch-action:manipulation}
+#astraDesk button{display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background-color .15s ease-out,color .15s ease-out}
+#astraDesk button:active{transform:translateY(1px)}
+#astraDesk :focus-visible{outline:3px solid #0369a1;outline-offset:-3px}
+#astraDesk .ad-nav :focus-visible,#astraDesk .ad-band :focus-visible{outline-color:var(--gold)}
+#astraDesk svg{display:block;width:18px;height:18px;flex-shrink:0;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+#astraDesk .ad-tools,#astraDesk .ad-bar,#astraDesk .ad-modes,#astraDesk .ad-menu,#astraDesk .ad-nav,#astraDesk .ad-rail,#astraDesk .ad-chip,#astraDesk .ad-state,#astraDesk .ad-title,#astraDesk .ad-meta,#astraDesk .ad-filters,#astraDesk .ad-pager,#astraDesk .ad-by,#astraDesk .ad-proofhead{display:flex;align-items:center;gap:10px}
+#astraDesk .ad-tools{background:#fff;border:1px solid var(--rule);padding:4px 10px 4px 16px;justify-content:space-between;border-radius:14px;margin-bottom:10px;flex-wrap:wrap;gap:0 10px;color:var(--muted);font-size:12px;font-weight:600}
+#astraDesk .ad-modes{gap:4px}
+#astraDesk .ad-tools button{border-radius:10px;min-width:44px;padding:0 12px;font-size:12px;gap:6px;white-space:nowrap}
+#astraDesk .ad-tools button:hover,#astraDesk .ad-icon:hover,#astraDesk .ad-sub:hover,#astraDesk .ad-filter:hover,#astraDesk .ad-pill.off:hover{background:#e7ecf5}
+#astraDesk .ad-tools button[aria-pressed=true]{color:var(--ink);background:#e2e8f0;box-shadow:inset 0 0 0 1px #64748b}
+#astraDesk .ad-tools .ad-reset{padding:0}
+#astraDesk .ad-surface{--pad:clamp(20px,3.8cqi,48px);background:var(--soft);border:1px solid #cbd5e1;border-radius:18px;overflow:hidden;container:desk/inline-size;width:100%;margin:0 auto}
+#astraDesk[data-device=phone] .ad-surface{max-width:390px}
+#astraDesk .ad-nav{background:#0a0e18;color:#fff;padding:0 var(--pad);min-height:56px;gap:28px;border-bottom:1px solid #263349}
+#astraDesk .ad-brand{display:inline-flex;align-items:center;gap:10px;font-size:16px;letter-spacing:-.02em;font-weight:700;white-space:nowrap}
+#astraDesk .ad-mark{display:inline-block;width:17px;height:17px;border-radius:50%;border:5px solid var(--gold);flex-shrink:0}
+#astraDesk .ad-menu{align-self:stretch;gap:12px}
+#astraDesk .ad-nav button{font-size:13px;font-weight:600;color:#cbd5e1;padding:0 8px;position:relative;align-self:stretch}
+#astraDesk .ad-nav button:hover{color:white;background:#172033}
+#astraDesk .ad-nav button[aria-current=page]{color:var(--cyan)}
+#astraDesk .ad-nav button[aria-current=page]::before{content:'';position:absolute;top:0;width:36px;height:3px;background:var(--cyan);border-radius:0 0 3px 3px}
+#astraDesk .ad-nav .ad-ask{margin-left:auto;justify-content:flex-end;min-width:44px}
+#astraDesk .ad-band{background:var(--ink);color:#fff;padding:24px var(--pad) 90px}
+#astraDesk h1{font-size:clamp(31px,4.35cqi,54px);font-weight:800;line-height:1.12;letter-spacing:-.024em;text-wrap:balance}
+#astraDesk h1 em{font-style:normal;color:var(--gold);display:inline-block}
+#astraDesk .ad-band p{margin:9px 0 0;color:#cbd5e1;font-size:clamp(13px,1.56cqi,17px);line-height:1.48}
+#astraDesk .ad-canvas{display:grid;grid-template-columns:minmax(0, .92fr) minmax(0, 1.08fr);align-items:start;gap:16px;padding:0 var(--pad) 26px;margin-top:-68px;position:relative}
+#astraDesk .ad-card{background:white;border:1px solid var(--rule);border-radius:22px;box-shadow:0 6px 0 rgba(15,23,42,.05);overflow:hidden}
+#astraDesk .ad-content{padding:clamp(18px,2.38cqi,28px)}
+#astraDesk .ad-filters{padding:14px 16px;gap:8px;flex-wrap:wrap}
+#astraDesk .ad-filter{position:relative;flex:1;display:flex;align-items:center;justify-content:space-between;background:#fff;border-radius:99px;color:var(--ink)}
+#astraDesk .ad-filter select{width:100%;padding:0 30px 0 14px;border:1px solid var(--edge);border-radius:99px;font-size:12.5px;line-height:1.2;background:transparent;text-overflow:ellipsis}
+#astraDesk .ad-filter svg{position:absolute;right:10px;width:15px;height:15px;pointer-events:none}
+#astraDesk .ad-filter[data-active=true] select{color:#fff;background:var(--ink);border-color:var(--ink)}
+#astraDesk .ad-filter[data-active=true] svg{color:#fff}
+#astraDesk .ad-filter option{background:white;color:var(--ink)}
+#astraDesk .ad-icon{height:44px;width:44px;border-radius:50%;flex:none}
+#astraDesk .ad-icon[aria-pressed=true]{background:var(--ink);color:white}
+#astraDesk .ad-input{flex:1;min-width:0;padding:0 14px;font-weight:400;font-size:14px;background:white;border-radius:22px;border:1px solid var(--edge);color:var(--ink)}
+#astraDesk .ad-input::placeholder{color:var(--muted);opacity:1}
+#astraDesk .ad-filters .ad-input{flex:0 0 100%;width:100%}
+#astraDesk .ad-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;position:relative;width:100%;padding:13px 20px;align-items:center;justify-content:normal;border-top:1px solid var(--rule);text-align:left;color:var(--ink);font-weight:400}
+#astraDesk .ad-row:hover,#astraDesk .ad-log:hover,#astraDesk .ad-number:hover{background:var(--soft)}
+#astraDesk .ad-row[aria-pressed=true]{background:#fffbeb;box-shadow:inset 0 0 0 2px var(--gold);border-radius:12px;border-top-color:transparent}
+#astraDesk .ad-row strong{font-size:14px;letter-spacing:-.01em}
+#astraDesk .ad-by{gap:6px;color:var(--muted);font-size:12.5px}
+#astraDesk .ad-row time,#astraDesk .ad-meta time,#astraDesk .ad-log time{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:500;justify-self:end}
+#astraDesk .ad-row time{padding-right:3px}
+#astraDesk .ad-desc{font-size:12.5px;color:var(--muted);line-height:1.42}
+#astraDesk .ad-state{display:inline-flex;justify-self:end;font-size:11.5px;gap:6px;font-weight:600;white-space:nowrap;color:#475569}
+#astraDesk .ad-state::before{content:'';width:7px;height:7px;border-radius:50%;background:#64748b}
+#astraDesk .ad-state.running,#astraDesk .ad-state.done{color:var(--green)}
+#astraDesk .ad-state.running::before{background:#15803d}
+#astraDesk .ad-state.done::before{border-radius:0;width:9px;height:6px;border:2px solid currentColor;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg);background:none}
+#astraDesk .ad-state.person{color:var(--ochre)}
+#astraDesk .ad-state.person::before{background:#d97706}
+#astraDesk .ad-state.waiting::before{background:white;box-shadow:inset 0 0 0 1.6px #475569}
+#astraDesk .ad-state.stopped{color:#9f321b}
+#astraDesk .ad-state.stopped::before{border-radius:1px;background:#b03a20}
+#astraDesk .ad-meta,#astraDesk .ad-title,#astraDesk .ad-proofhead,#astraDesk .ad-pager{justify-content:space-between;gap:8px}
+#astraDesk .ad-meta{font-size:13px;line-height:1.4;color:var(--muted);font-weight:600;flex-wrap:wrap}
+#astraDesk .ad-title{align-items:flex-start}
+#astraDesk h2{color:var(--ink);font-size:clamp(20px,2.35cqi,26px);font-weight:700;line-height:1.26;letter-spacing:-.02em;text-wrap:pretty;margin-top:8px}
+#astraDesk h3{font-size:15px;line-height:1.45;font-weight:700;letter-spacing:-.01em}
+#astraDesk .ad-content p{margin:7px 0 0;color:var(--muted);font-size:13.5px;line-height:1.52;overflow-wrap:anywhere;text-wrap:pretty}
+#astraDesk .ad-numbers{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+#astraDesk .ad-number{position:relative;display:grid;gap:3px;padding:12px 4px;text-align:center;justify-content:stretch;align-content:center;color:var(--muted);font-size:11.5px;font-weight:500;line-height:1.3}
+#astraDesk .ad-number b{font-size:26px;font-weight:800;color:var(--ink);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+#astraDesk .ad-number[aria-pressed=true]{background:#fffbeb;box-shadow:inset 0 -3px 0 var(--gold);color:var(--ochre);font-weight:700}
+#astraDesk .ad-number[aria-pressed=true] b{color:var(--ochre)}
+#astraDesk .ad-number+button::before{content:'';height:29px;position:absolute;top:calc(50% - 14px);width:1px;background:var(--rule)}
+#astraDesk blockquote{margin:8px 0 14px;text-wrap:pretty;font-size:15px;line-height:1.5;color:var(--ink)}
+#astraDesk .ad-pill{border-radius:999px;background:var(--gold);color:var(--ink);font-size:14px;font-weight:700;min-height:46px;padding:10px 21px;white-space:normal}
+#astraDesk .ad-pill:hover{background:#f59e0b}
+#astraDesk .ad-pill.off{background:#fff;border:1px solid var(--edge);font-size:13px;font-weight:600}
+#astraDesk .ad-sub{padding:0 8px;min-height:44px;font-size:12.5px;color:var(--muted);border-radius:10px;gap:6px}
+#astraDesk .ad-sub svg{width:16px;height:16px}
+#astraDesk .ad-proofhead{margin-top:20px;border-top:1px solid var(--rule);padding-top:10px}
+#astraDesk .ad-proofhead h3{padding:8px 0}
+#astraDesk .ad-log{display:grid;width:100%;align-items:start;grid-template-columns:43px minmax(0,1fr) 18px;justify-content:stretch;text-align:left;gap:9px;padding:10px 0;font-size:13px;font-weight:600;line-height:1.5;border-top:1px solid var(--rule)}
+#astraDesk .ad-log svg{margin-top:1px;width:16px;height:16px;color:var(--muted)}
+#astraDesk .ad-log[aria-expanded=true] svg{transform:rotate(180deg)}
+#astraDesk .ad-log time{justify-self:start;margin-top:1px}
+#astraDesk .ad-log small{display:block;margin:6px 0 3px;color:var(--muted);font-size:12.5px;line-height:1.55;font-weight:400;text-wrap:pretty}
+#astraDesk .ad-back{display:none}
+#astraDesk .ad-pager{font-size:12px;font-weight:500;padding:5px 12px;border-top:1px solid var(--rule);color:var(--muted)}
+#astraDesk .ad-pager button{min-width:44px;gap:3px}
+#astraDesk .ad-pager button:disabled{opacity:.42;cursor:default}
+#astraDesk .ad-empty{padding:22px 18px;font-size:14px;line-height:1.6;color:var(--muted)}
+#astraDesk .ad-empty .ad-sub{color:var(--ochre);display:flex;margin-top:6px}
+#astraDesk .ad-fact{display:grid;grid-template-columns:90px minmax(0,1fr);gap:10px;padding:11px 0;border-top:1px solid var(--rule);font-size:13px;line-height:1.55}
+#astraDesk .ad-fact b{font-weight:600;color:var(--muted)}
+#astraDesk .ad-fact:first-child{margin-top:18px}
+#astraDesk .ad-recap{display:grid;gap:6px}
+#astraDesk .ad-recap button{justify-content:space-between;text-align:left;border-top:1px solid var(--rule);font-size:13px;padding:10px 0}
+#astraDesk .ad-recap button:hover{color:var(--ochre)}
+#astraDesk .ad-actions{display:flex;flex-wrap:wrap;gap:5px 10px;align-items:center;margin-top:14px}
+#astraDesk .ad-brief{margin-top:20px}
+#astraDesk .ad-prospects{font-size:13px;line-height:1.6;color:var(--muted);margin:10px 0;overflow-wrap:anywhere}
+#astraDesk .ad-query{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#astraDesk .ad-query button{font-size:12px;line-height:1.38;border:1px solid var(--edge);border-radius:22px;padding:6px 13px}
+#astraDesk .ad-query button:hover{background:var(--soft)}
+#astraDesk .ad-rail{align-items:stretch;gap:8px}
+#astraDesk .ad-answer{margin:18px 0 0;font-size:14px}
+#astraDesk .ad-askbox{grid-column:1/-1}
+#astraDesk .ad-askbox h2{margin:0}
+#astraDesk .ad-askbox .ad-title{align-items:center;margin-bottom:12px}
+#astraDesk .ad-answer .ad-recap{margin-top:14px}
+#astraDesk .ad-nav button[aria-pressed=true]{color:var(--cyan)}
+#astraDesk .ad-secondary{color:var(--muted);font-size:13px;line-height:1.5}
+#astraDesk .ad-canvas[data-view=operate]{grid-template-columns:1.42fr 1fr}
+#astraDesk .ad-summary{color:var(--muted);margin-top:14px;font-size:13px}
+#astraDesk .ad-note{color:var(--ochre);font-weight:600;font-size:13px;margin:12px 0 2px}
+#astraDesk .ad-oneline{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#astraDesk .ad-oneline strong{color:var(--ink)}#astraDesk .ad-oneline .ad-actor{font-size:12px;color:#475569;font-weight:400}#astraDesk .ad-row[aria-pressed=true] .ad-actor{color:#78350f}#astraDesk .ad-proofhead .ad-sub{color:var(--ochre)}
+#astraDesk .ad-row .ad-oneline{font-size:12.5px;font-weight:500;color:var(--muted)}
+@container desk (min-width:760px){#astraDesk .ad-row .ad-oneline{white-space:nowrap}}
+@container desk (max-width:885px){#astraDesk .ad-row{padding:12px 14px}#astraDesk .ad-filters{padding:12px 10px;gap:5px}#astraDesk .ad-filter select{font-size:12px;padding:0 20px 0 9px}#astraDesk .ad-filter svg{right:7px}#astraDesk .ad-content{padding:18px}#astraDesk .ad-row strong{font-size:13px}}
+@container desk (max-width:759px){
+ #astraDesk .ad-canvas,#astraDesk .ad-canvas[data-view=operate]{grid-template-columns:1fr;gap:12px;padding:0 16px 20px;margin-top:-52px}
+ #astraDesk .ad-band{padding:20px 20px 70px}#astraDesk .ad-nav{padding:0 18px;gap:18px}
+ #astraDesk .ad-canvas[data-pane=detail] .ad-list,#astraDesk .ad-canvas[data-pane=list] .ad-detail{display:none}
+ #astraDesk .ad-back{display:inline-flex;gap:6px;color:var(--muted);min-height:44px;margin:-8px 0 7px;font-size:13px}#astraDesk .ad-row[aria-pressed=true]{background:white;box-shadow:none;border-radius:0;border-top-color:var(--rule)}
+ #astraDesk .ad-content{padding:19px}#astraDesk .ad-card{border-radius:20px}#astraDesk .ad-input{font-size:16px}
+ #astraDesk .ad-nav .ad-ask{justify-content:center}#astraDesk .ad-nav button{font-size:12.5px}#astraDesk .ad-band p{font-size:14px}
+ #astraDesk .ad-row{padding:13px 16px}#astraDesk .ad-detail .ad-meta{padding-top:6px;border-top:1px solid var(--rule)}
+ #astraDesk .ad-filters{padding:12px;gap:6px}#astraDesk .ad-filter select{font-size:12.5px;padding:0 27px 0 10px}
+}
+@container desk (max-width:570px){#astraDesk .ad-nav .ad-ask span,#astraDesk .ad-brand span{display:none}#astraDesk .ad-nav{gap:12px;min-height:50px;padding:0 12px}#astraDesk .ad-menu{gap:2px}#astraDesk .ad-nav button{padding:0 7px}#astraDesk .ad-brand{gap:6px;font-size:14px}#astraDesk .ad-mark{width:15px;height:15px;border-width:4px}#astraDesk h1{font-size:clamp(27px,7.8cqi,34px)}#astraDesk .ad-meta{font-size:12.5px}#astraDesk .ad-number{font-size:11px;padding:10px 2px}#astraDesk .ad-number b{font-size:23px}#astraDesk .ad-fact{grid-template-columns:70px 1fr;gap:8px}#astraDesk .ad-oneline{gap:4px}#astraDesk .ad-rail .ad-pill{padding:0 14px}#astraDesk .ad-content{padding:16px}}
+@container desk (max-width:390px){#astraDesk .ad-filters{padding:10px 8px;gap:4px}#astraDesk .ad-filter select{font-size:12px;padding:0 21px 0 8px}#astraDesk .ad-filter svg{right:6px;width:13px}#astraDesk .ad-nav{gap:5px}#astraDesk .ad-canvas,#astraDesk .ad-canvas[data-view=operate]{padding-inline:10px}#astraDesk .ad-row{padding:12px}#astraDesk .ad-row .ad-desc{font-size:12px}#astraDesk .ad-band{padding-inline:15px}#astraDesk .ad-menu{gap:0}#astraDesk .ad-state{font-size:11px;gap:4px}#astraDesk .ad-row strong{font-size:13px}#astraDesk .ad-row .ad-oneline{font-size:12px}#astraDesk .ad-number{font-size:11px}#astraDesk .ad-fact{display:block}#astraDesk .ad-fact b{display:block}}
+@container desk (max-width:340px){#astraDesk .ad-brand{font-size:0;gap:0}#astraDesk .ad-row .ad-oneline{display:grid;gap:0}#astraDesk .ad-row{gap:4px 2px}#astraDesk .ad-row .ad-desc{grid-column:1/-1;grid-row:2}#astraDesk .ad-row time{display:none}#astraDesk .ad-filters .ad-filter{flex-basis:34%}#astraDesk .ad-filters .ad-icon{width:44px;border-radius:22px;height:44px}#astraDesk .ad-numbers{grid-template-columns:repeat(2,1fr)}#astraDesk .ad-input{width:100%}#astraDesk .ad-rail{flex-wrap:wrap}#astraDesk .ad-rail .ad-input{flex:1 0 100%}}
+@container sample (max-width:690px){#astraDesk .ad-tools{padding:4px 6px;justify-content:space-around}#astraDesk .ad-tools .ad-device{display:none}#astraDesk .ad-tools button{padding:0 7px;font-size:11.5px}#astraDesk .ad-tools .ad-reset{display:none}#astraDesk .ad-tools .ad-label{display:block;width:100%;padding:3px 0;text-align:center;font-size:11px}#astraDesk .ad-modes{justify-content:center;flex-wrap:wrap;gap:0}}
+@media (prefers-reduced-motion:reduce){#astraDesk button{transition:none}#astraDesk button:active{transform:none}}
+</style>
+<div id="astraDesk" data-device="wide"><div data-drawing>Handy Desk. Oversee shows Handy’s work. Operate shows Ben’s call.</div></div>
+<script>
+(function(){
+'use strict';
+const root=document.getElementById('astraDesk'), drawing=root.querySelector('[data-drawing]');
+const start=()=>({version:1,moment:'request',device:'wide',view:'oversee',pane:'list',run:'agents',filter:'all',expanded:false,skill:'all',page:0,searchOpen:false,search:'',metric:'calls',evidence:'',asking:false,question:'',asked:'',accepted:false});
+let s=start();
+const moments={before:'Before reply',request:'Call requested',after:'After call'}, states={running:'Running',person:'Needs Ben',waiting:'Waiting',queued:'Queued',done:'Done',stopped:'Stopped'};
+const times={before:'9:56',request:'9:58',after:'10:06'};
+const paths={search:'M21 21l-5.3-5.3 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0',chat:'M5 18l-2 3v-14a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H5z M8 9h8 M8 13h5',down:'M6 9l6 6 6-6',right:'M5 12h14m-6-6 6 6-6 6',back:'M19 12H5m6-6-6 6 6 6',close:'M6 6l12 12M6 18 18 6',reset:'M4 5v6h6M4 11a8 8 0 1 1 2 7',phone:'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2 M11 18h2',desktop:'M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2 M12 17v4 M8 21h8'};
+const icon=k=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
+const safe=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const btn=(action,text,cls='',attrs='')=>`<button type="button" class="${cls}" data-do="${action}" ${attrs}>${text}</button>`;
+const pressed=v=>`aria-pressed="${v}"`;
+const jump=(id,text)=>btn('jump:'+id,text+icon('right'));
+const fact=(k,v)=>`<div class="ad-fact"><b>${k}</b><span>${v}</span></div>`;
+const state=r=>`<span class="ad-state ${r.state}">${r.id==='call'&&s.accepted&&s.moment==='request'?'With Ben':states[r.state]}</span>`;
+const before=()=>s.moment==='before',after=()=>s.moment==='after',now=()=>times[s.moment];
+const quote='“Could Ben ring at ten? We need someone to cover repairs at our Beeston flats.”';
+const record=(id,skill,title,status,summary,time,goal,owner,next,proof,events,match='')=>({id,skill,title,state:status,summary,time,goal,owner,next,proof,events,match});
+function records(){
+ const campaign=[['9:04','Handy checked 12 records and skipped four','Handy skipped Hazel Keys after an opt-out, a duplicate Elm Row entry and two firms without email consent. It drafted eight emails.'],['9:10','Eight drafts cleared for sending','Ben cleared each draft in Review before Handy sent it. No drafts await approval.'],['9:12','Eight emails sent through Handy','Handy checked permission again at send time. The email service accepted each message once. This was not yet proof of delivery.'],['9:16','Eight delivery receipts arrived','The email service confirmed delivery for each of the eight messages. No opens or replies were inferred.'],['9:43','Mill Yard asked for examples','“Could we see a few examples of recent repair costs by email?” Handy marked this as interest, not a request for a call.']];
+ if(!before())campaign.push(['9:58','Elm Row asked for a call',quote+' Handy matched Mara’s reply to Elm Row, stopped follow-ups there and passed the call to Ben.']);
+ if(after())campaign.push(['10:05','Ben recorded the outcome','Mara and Ben discussed cover for Beeston. Mara will send the first repair by email. No job has been booked.']);
+ const runs=[record('agents','Outreach','Nottingham letting agents','running',before()?'Watching for replies':after()?'Following the remaining replies':'Elm Row asked for a call',before()?'9:43':after()?'10:05':'9:58',`Handy is waiting for ${before()?'seven':'six'} more replies.`,'Handy','Watch for replies.','Email delivery receipts and linked replies.',campaign.reverse(),'Mara Elm Row Mill Yard Hazel Keys letting agents consent prospects')];
+ if(!before())runs.push(record('call','Outreach',after()?'Mara’s call at Elm Row':'Call Mara at Elm Row',after()?'done':'person',after()?'Ben logged the call':s.accepted?'Ben took the 10 am call':'Ben to ring at 10 am',after()?'10:05':'9:58','Mara asked about repair cover for flats in Beeston.','Ben',after()?'Mara will email the first repair.':'Call Mara at 10 am.','A call outcome on the prospect record.',campaign.filter(e=>e[0]==='9:58'||e[0]==='10:05'),'Beeston Mara Elm Row'));
+ runs.push(record('blind','Scoping','Fit two blinds in Sherwood',after()?'done':'running',after()?'Fixed quote sent':'Reading Jo’s measurements',after()?'10:01':before()?'9:55':'9:57','Jo wants two roller blinds fitted to a bay window.','Handy',after()?'Jo can pick a day on the quote.':'Price both fittings together and send one fixed quote.','Quote version and delivery receipt.',[...(after()?[['10:01','Quote delivered','The price card set the total. The email service confirmed delivery to Jo. No payment or booking yet.']]:[]),['9:55','Jo sent both widths','The two recesses are 82 cm and 84 cm. Jo has the blinds and brackets. Handy won’t ask again.'],['9:52','Handy linked the enquiry','The form and Jo’s reply refer to one fitting job in Sherwood.']],'Jo roller blind quote pricing'));
+ runs.push(record('watch','Watch','Quiet conversations','running','Checking replies before closing',now(),'Handy checks whether a reply came in on another channel.','Handy','Keep the gate repair open for Sam’s reply.','A matching reply, or a recorded reason to close.',[[now(),'Handy kept the gate repair open','Sam emailed after the text conversation went quiet. The email asks about a new hinge, so no closure went ahead.'],['9:50','Watch checked the quiet chats','Handy compared the last message with the job record before proposing a closure.']],'Sam gate hinge chats'));
+ runs.push(record('tap','Landlord','Leaking tap in Mapperley','waiting','Landlord to approve the quote','9:42','The tenant reported a dripping kitchen tap. The landlord has the fixed quote.','Handy','The landlord decides. If they pay, the tenant can choose a day.','Payment from the landlord, not the tenant.',[['9:42','Quote delivered to the landlord','The email service confirmed delivery. It has not recorded an approval.'],['9:39','Handy identified the payer','The tenancy record names the landlord as payer. The tenant’s update contains no price or payment link.']],'landlord tenant quote payment tap'));
+ runs.push(record('arrival','Job day','Arrival in Carlton','queued','Check the visit at 10:30 am','9:35','Priya has the booked visit to repair a cupboard door.','Handy','Check for Priya’s arrival at 10:30 am.','Priya’s arrival on the job record.',[['9:35','Arrival check scheduled','The job has no arrival yet. It is not due until 10:30 am.'],['9:30','Priya confirmed the visit','The diary names Priya as the handyman for the cupboard door.']],'Priya cupboard door booked'));
+ runs.push(record('shelf','Booking','Shelves in Lenton','done','Thursday visit confirmed','9:28','Alex paid and booked Thursday for two shelves.','Handy','Joel attends on Thursday.','A saved booking and a separate notice receipt.',[['9:28','Booking notice delivered','The message service confirmed delivery to Alex.'],['9:26','Diary confirmed Thursday','The deposit matched Alex’s quote. The diary saved Thursday with Joel. That alone did not confirm delivery.']],'Alex Joel deposit booked'));
+ runs.push(record('stop','Outreach','Hazel Keys','stopped','Opted out before sending','9:04','The contact check excluded Hazel Keys from the Nottingham emails.','Contact rules','No message or follow-up.','A recorded opt-out and no send attempt.',[['9:04','The rules stopped this contact','An earlier opt-out still applies. No draft was released and no email went to this firm.']],'contact opted out prospect consent'));
+ return runs;
+}
+function stage(){if(window.inf&&typeof window.inf.stage==='function')window.inf.stage('preview',JSON.stringify(s),apply)}
+function apply(value){
+ let v;try{v=typeof value==='string'?JSON.parse(value):value}catch{return}
+ if(!v||v.version!==1)return;
+ const n=start();for(const k of ['searchOpen','accepted','asking','expanded'])n[k]=v[k]===true;
+ for(const k of ['search','question','asked'])if(typeof v[k]==='string')n[k]=v[k].slice(0,120);
+ for(const [k,allowed] of Object.entries({moment:Object.keys(moments),device:['wide','phone'],pane:['list','detail'],view:['oversee','operate'],filter:['all','closed',...Object.keys(states)],metric:['sent','interested','calls','booked']}))if(allowed.includes(v[k]))n[k]=v[k];
+ s=n;const runs=records();if(runs.some(r=>r.id===v.run))s.run=v.run;if(runs.some(r=>r.skill===v.skill))s.skill=v.skill;
+ if(v.page===1)s.page=1;if(/^\d{1,2}$/.test(String(v.evidence)))s.evidence=String(v.evidence);render();
+}
+function toolbar(){return `<div class="ad-tools"><span class="ad-label">Sample morning</span><div class="ad-modes" role="group" aria-label="Moment in the example">${Object.entries(moments).map(([m,t])=>btn('moment:'+m,t,'',pressed(m===s.moment))).join('')}</div><div class="ad-modes">${btn('device',icon(s.device==='wide'?'phone':'desktop')+(s.device==='wide'?'Phone':'Wide'),'ad-device',`aria-label="${s.device==='wide'?'Show phone width':'Use available width'}"`)}${btn('reset',icon('reset'),'ad-reset','aria-label="Reset example" title="Reset example"')}</div></div>`}
+function nav(){return `<nav class="ad-nav" aria-label="Desk"><div class="ad-brand"><i class="ad-mark" aria-hidden="true"></i><span>Handy</span>Desk</div><div class="ad-menu">${['oversee','operate'].map(k=>btn('view:'+k,k==='oversee'?'Oversee':'Operate','',s.view===k?'aria-current="page"':'')).join('')}</div>${btn('ask',icon('chat')+'<span>Ask the desk</span>','ad-ask',`aria-label="Ask the desk" aria-expanded="${s.asking}" ${pressed(s.asking)}`)}</nav>`}
+function band(){const operate=s.view==='operate';
+ let line=after()?'2 skills running.': '3 skills running.',accent=before()?'No calls yet.':after()?'Call logged.':s.accepted?'Ben has the call.':'1 call for Ben.';
+ let sub=after()?'Handy is checking replies and quiet chats. Jo has the quote.':'Handy is checking replies, reading Jo’s measurements and reviewing quiet chats.';
+ if(operate){line=before()?'Nothing needs':after()?'Ben’s call is':s.accepted?'Ben has':'One call';accent=before()?'Ben yet.':after()?'on record.':s.accepted?'the call.':'at 10 am.';sub=before()?'Handy is watching for replies.':after()?'Mara will email the first repair. Nothing else needs Ben.':'Handy has paused follow-ups to Elm Row.'}
+ return `<header class="ad-band"><h1>${line} <em>${accent}</em></h1><p>${now()} am &nbsp; ${sub}</p></header>`}
+function selector(k,label,choices){return `<div class="ad-filter" data-active="${s[k]!=='all'}"><select aria-label="${label}" data-input="${k}">${Object.entries(choices).map(([x,t])=>`<option value="${x}" ${s[k]===x?'selected':''}>${t}</option>`).join('')}</select>${icon('down')}</div>`}
+function filter(r){return (s.filter==='all'||r.state===s.filter||(s.filter==='closed'&&['stopped','done'].includes(r.state)))&&(s.skill==='all'||s.skill===r.skill)&&`${r.title} ${r.skill} ${r.summary} ${r.match} ${r.owner}`.toLowerCase().includes(s.search.toLowerCase().trim())}
+function row(r){return btn('run:'+r.id,`<span class="ad-oneline"><strong>${r.id==='call'?'Outreach call':r.skill}</strong>${r.id==='call'?'':`<span class="ad-actor">${r.owner==='Handy'?'by Handy':'contact rules'}</span>`}</span>${state(r)}<span class="ad-desc">${r.id==='agents'?'Nottingham letting agents':r.id==='call'?(after()?'Ben logged Mara’s call':'Call Mara at 10 am'):r.id==='blind'?(after()?'Jo’s quote delivered':'Checking Jo’s blind sizes'):r.id==='watch'?'Checking quiet chats':r.id==='arrival'?'Carlton visit at 10:30 am':r.id==='tap'?'Tap repair awaits landlord':r.id==='shelf'?'Lenton shelves booked':'Hazel Keys opted out'}</span><time>${r.time}</time>`,'ad-row',pressed(s.run===r.id))}
+const size=6;
+function list(runs,visible){
+ const skills={all:'All skills'};for(const r of runs)skills[r.skill]=r.skill;
+ const filters={all:'All work',running:'Running',person:'Needs Ben',waiting:'Waiting',queued:'Queued',closed:'Closed',done:'Done',stopped:'Stopped'};
+ return `<section class="ad-card ad-list" aria-label="Skill runs"><div class="ad-filters">${selector('filter','Filter by state',filters)}${selector('skill','Filter by skill',skills)}${btn('find',icon(s.searchOpen?'close':'search'),'ad-icon',`${pressed(s.searchOpen)} aria-label="${s.searchOpen?'Clear and close search':'Find a job or prospect'}"`)}${s.searchOpen?`<input type="text" autocomplete="off" data-input="search" class="ad-input" aria-label="Job, name or place" maxlength="120" placeholder="Job, name or place" value="${safe(s.search)}">`:''}</div>${visible.length?visible.slice(s.page*size,s.page*size+size).map(row).join(''):'<div class="ad-empty">No matching work.'+btn('clear','Show all work','ad-sub')+'</div>'}${visible.length>size?`<div class="ad-pager">${btn('page:0',icon('back')+'Back','ad-sub',s.page?'':'disabled')}<span>${s.page*size+1}–${Math.min(visible.length,s.page*size+size)} of ${visible.length}</span>${btn('page:1','Next'+icon('right'),'ad-sub',s.page?'disabled':'')}</div>`:''}</section>`;
+}
+function trail(r){return `<div class="ad-proofhead"><h3>Decisions and receipts</h3>${r.events.length>3?btn('expand',s.expanded?'Latest 3':'All '+r.events.length,'ad-sub',`aria-expanded="${s.expanded}"`):''}</div>${r.events.slice(0,s.expanded?undefined:3).map(([t,h,more],i)=>{const open=s.evidence===String(i);return btn('log:'+i,`<time>${t}</time><span>${h}${open?`<small>${more}</small>`:''}</span>${icon('down')}`,'ad-log',`aria-expanded="${open}"`)}).join('')}`}
+function campaign(){
+ const numbers={sent:[8,'Sent'],interested:[before()?1:2,'Interested'],calls:[before()?0:1,after()?'Calls made':'Calls due'],booked:[0,'Booked']};
+ let section='';
+ if(s.metric==='sent')section=`<h3>Eight emails delivered</h3><p>Elm Row, Mill Yard, Ash Walk, Trent Grove, Castle Mews, Lime Fold, Reed Gate and Birch Rise.</p><p>Handy excluded four others before drafting. Open the 9:04 check below for the reasons.</p>`;
+ if(s.metric==='interested')section=`<h3>${before()?'One firm replied':'Two firms replied'}</h3><p>Mill Yard asked for example costs by email.${before()?' Nobody has asked for a call.':' Mara at Elm Row asked for a call.'}</p>${before()?'':`<div class="ad-actions">${btn('jump:call','See Mara’s request'+icon('right'),'ad-pill off')}</div>`}`;
+ if(s.metric==='calls')section=before()?`<h3>No calls requested</h3><p>Mill Yard wants examples by email. Handy keeps that conversation in writing.</p>`:after()?`<h3>Ben spoke to Mara at 10 am</h3><p>Elm Row will email a repair for a quote. That is not a booking.</p><div class="ad-actions">${btn('jump:call','View call record'+icon('right'),'ad-pill off')}</div>`:`<h3>Mara at Elm Row Lettings</h3><blockquote>${quote}</blockquote>${btn('view:operate',s.accepted?'View Ben’s call'+icon('right'):'Open call in Operate'+icon('right'),'ad-pill')}`;
+ if(s.metric==='booked')section=`<h3>No jobs booked from this outreach</h3><p>Interest and a request for a call do not count as a booking. Only confirmed jobs linked to these firms appear here.</p>`;
+ return `<div class="ad-numbers" role="group" aria-label="Outreach results">${Object.entries(numbers).map(([k,[v,t]])=>btn('metric:'+k,`<b>${v}</b><span>${t}</span>`,'ad-number',pressed(s.metric===k))).join('')}</div><div aria-live="polite">${section}</div>`;
+}
+function detail(r){if(!r)return '<article class="ad-card ad-content ad-detail"><h3>Try a different filter</h3><p>Search by job, person or place, or clear both filters.</p></article>';
+ return `<article class="ad-card ad-detail ad-content" aria-label="Selected record">${btn('back',icon('back')+'Back to work','ad-back')}<div class="ad-meta"><span>${r.owner==='Handy'?'Handy’s '+r.skill+' skill':r.id==='call'?'Ben’s outreach call':'Outreach contact rules'}</span>${state(r)}</div><h2 tabindex="-1" data-heading>${r.title}</h2><p>${r.goal}</p>${r.id==='agents'?campaign():`<div>${fact('Next',r.next)}${fact(['done','stopped'].includes(r.state)?'Proof':'Closes with',r.proof)}</div>${r.id==='call'&&!after()?`<div class="ad-actions">${btn('view:operate','Open call in Operate'+icon('right'),'ad-pill')}</div>`:''}${r.id==='call'||r.id==='stop'?`<div class="ad-actions">${btn('jump:agents',icon('back')+'Outreach record','ad-sub')}</div>`:''}`}${trail(r)}</article>`}
+function operate(){
+ const intro=before()?'<h2>No calls due</h2><p>Mill Yard asked for examples by email. Handy is keeping that conversation in writing.</p>':after()?'<h2>Call complete</h2><p>Ben spoke to Mara at 10 am. Elm Row will send a repair by email. Handy has not booked a visit.</p>':`<div class="ad-meta"><span>Outreach call</span><span class="ad-state person">${s.accepted?'With Ben':'Ready for Ben'}</span></div><h2>Call Mara at Elm Row Lettings</h2><blockquote>${quote}</blockquote><div>${fact('Why now','Mara replied to Handy’s email at 9:58 am.')}${fact('Who','Ben, today at 10 am')}${fact('Next','Discuss cover for the Beeston flats. Log the outcome on Elm Row’s record.')}</div>${s.accepted?'<p class="ad-note" role="status">Ben took this call. It stays open until the outcome is recorded.</p>':'<p>Taking the call assigns it to Ben without dialling.</p>'}`;
+ return `<article class="ad-card ad-content">${intro}<div class="ad-actions">${!before()&&!after()&&!s.accepted?btn('take','Take the call','ad-pill'):''}${btn('jump:agents','View outreach'+icon('right'),'ad-pill off')}</div></article><aside class="ad-card ad-content"><h3>Since the 8 am brief</h3><div class="ad-recap ad-brief">${jump('agents','Eight outreach emails delivered')}${jump('shelf','Joel’s Thursday visit confirmed')}${jump('tap','The landlord has the tap quote')}${after()?jump('blind','Jo received the blinds quote'):''}</div></aside>`;
+}
+const questions=['What is outreach waiting on?','Who needs Ben?','What changed this morning?'];
+function answer(){
+ const q=s.asked.trim().toLowerCase();if(!q)return '';
+ let text='',ids=[];
+ if(/^(send|book|call|stop|approve|cancel|pause|retry|email|text|message|pay|refund|please |can you |could you )/.test(q))text='Ask only reads the record. It can’t send, book or change work.';
+ else if(/outreach|prospect|letting|mara|elm row|mill yard/.test(q)){
+ text=before()?'Seven firms have not replied. Mill Yard wants examples by email. No call is due.':after()?'Six firms have not replied. Mill Yard wants examples by email. Ben spoke to Mara, who will email the first repair.':'Six firms have not replied. Mill Yard wants examples by email. Only Mara asked for a call, at 10 am.';ids=before()?['agents']:['agents','call'];
+ }else if(/ben|call|needs a person|need me/.test(q)){text=before()?'No calls are due.':after()?'Ben logged the only call. No calls are due.':s.accepted?'Ben has taken Mara’s 10 am call.':'Only Mara at Elm Row needs Ben to ring at 10 am.';ids=before()?['agents']:['call'];}
+ else if(/changed|morning|today|running/.test(q)){const current=records().filter(r=>r.state==='running');const running=q.includes('running');ids=running?current.map(r=>r.id):['agents','shelf','tap',...(after()?['blind']:[])];text=running?`Handy is running ${current.length} skills.`:`Handy sent eight outreach emails, confirmed Joel’s visit and sent the landlord a quote.${after()?' Jo also has the blinds quote.':''}`;}
+ else if(/wait|landlord|tap|mapperley/.test(q)){text='The landlord has the tap quote. The tenant picks a day only after payment.';ids=['tap'];}
+ else{const match=records().filter(r=>`${r.title} ${r.skill} ${r.match}`.toLowerCase().includes(q.replace(/\?$/,'')));ids=match.map(r=>r.id);text=ids.length?'Matching records from this morning:':'No matching sample record. Try a name, a place or one of the questions above.'}
+ return `<div class="ad-answer" role="status">${s.question.trim()!==s.asked?`<b>${safe(s.asked)}</b>`:''}<p>${text}</p><div class="ad-recap">${ids.map(id=>jump(id,records().find(r=>r.id===id).title)).join('')}</div></div>`;
+}
+function askbox(){return `<section class="ad-card ad-content ad-askbox"><div class="ad-title"><h2>Ask the desk</h2>${btn('ask',icon('close'),'ad-icon','aria-label="Close Ask"')}</div><div class="ad-rail"><input type="text" autocomplete="off" class="ad-input" data-input="question" aria-label="Question about sample records" maxlength="120" placeholder="Ask about this morning" value="${safe(s.question)}">${btn('submit','Ask','ad-pill')}</div><div class="ad-query">${questions.map((q,i)=>btn('example:'+i,q)).join('')}</div>${answer()}</section>`}
+function render(focus='',position){
+ const runs=records(),visible=runs.filter(filter);if(s.page*size>=visible.length)s.page=0;
+ let current=visible.find(r=>r.id===s.run);if(!current||Math.floor(visible.indexOf(current)/size)!==s.page){current=visible[s.page*size];s.run=current?.id||'';s.evidence=''}
+ if(!current)s.pane='list';
+ root.dataset.device=s.device;
+ drawing.innerHTML=`${toolbar()}<div class="ad-surface">${nav()}${band()}<div class="ad-canvas" data-pane="${s.pane}" data-view="${s.view}">${s.asking?askbox():s.view==='operate'?operate():list(runs,visible)+detail(current)}</div></div>`;
+ if(focus){const node=root.querySelector(focus);if(node){node.focus({preventScroll:true});if(position!=null&&node.setSelectionRange)node.setSelectionRange(position,position)}}
+}
+function showRun(id,clear){
+ if(clear){s.filter='all';s.skill='all';s.search='';s.searchOpen=false;s.page=Math.floor(Math.max(0,records().findIndex(r=>r.id===id))/size)}
+ s.run=id;s.pane='detail';s.view='oversee';s.asking=false;s.evidence='';s.expanded=false;s.metric='calls';
+}
+function update(action){const [op,val]=action.split(':');let focus=`[data-do="${action}"]`;
+ switch(op){
+ case 'device':s.device=s.device==='phone'?'wide':'phone';s.pane='list';break;
+ case 'moment':s.moment=val;s.accepted=false;s.evidence='';s.expanded=false;s.metric='calls';s.page=0;s.run='agents';s.filter='all';s.skill='all';s.search='';s.searchOpen=false;break;
+ case 'reset':s=start();break;
+ case 'ask':s.asking=!s.asking;if(s.asking)focus='[data-input="question"]';break;
+ case 'view':s.view=val;s.asking=false;if(val==='oversee')s.pane='list';break;
+ case 'run':case 'jump':showRun(val,op==='jump');focus='[data-heading]';break;
+ case 'back':s.pane='list';focus=`[data-do="run:${s.run}"]`;break;
+ case 'page':s.page=Number(val);s.run='';s.evidence='';focus='.ad-row';break;
+ case 'find':s.searchOpen=!s.searchOpen;s.search='';s.page=0;s.evidence='';if(s.searchOpen)focus='[data-input="search"]';break;
+ case 'clear':s.searchOpen=false;s.search='';s.filter='all';s.skill='all';s.page=0;s.run='agents';s.metric='calls';s.evidence='';focus='[data-input="filter"]';break;
+ case 'metric':s.metric=val;s.evidence='';s.expanded=val==='sent';break;
+ case 'expand':s.expanded=!s.expanded;s.evidence='';break;
+ case 'log':s.evidence=s.evidence===val?'':val;break;
+ case 'take':s.accepted=true;focus='[data-do="jump:agents"]';break;
+ case 'example':s.question=questions[Number(val)];s.asked=s.question;break;
+ case 'submit':s.asked=s.question.trim();if(!s.asked)focus='[data-input="question"]';break;
+ }
+ render(focus);stage();
+}
+root.addEventListener('click',e=>{const target=e.target.closest('button[data-do]');if(!target||target.disabled)return;e.preventDefault();update(target.dataset.do)});
+root.addEventListener('input',e=>{const key=e.target.dataset.input;if(!['question','search'].includes(key))return;s[key]=e.target.value.slice(0,120);if(key==='question'&&s.asked){s.asked='';root.querySelector('.ad-answer')?.remove()}if(key==='search'){s.pane='list';s.page=0;s.evidence='';s.run='';render('[data-input="search"]',e.target.selectionStart)}stage()});
+root.addEventListener('change',e=>{const key=e.target.dataset.input;if(!['filter','skill'].includes(key))return;s[key]=e.target.value;s.page=0;s.run='';s.pane='list';s.evidence='';s.expanded=false;s.metric='calls';render(`[data-input="${key}"]`);stage()});
+root.addEventListener('keydown',e=>{const key=e.target.dataset.input;if(e.key==='Enter'&&key==='question'){e.preventDefault();update('submit')}else if(e.key==='Escape'){if(s.asking)update('ask');else if(key==='search')update('find');else if(s.pane==='detail')update('back')}});
+render();stage();
+})();
+</script>
+<!-- END -->
+</main></body></html>

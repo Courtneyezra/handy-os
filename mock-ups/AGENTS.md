@@ -4,11 +4,12 @@ Every Handy OS mock-up and design drawing, kept as files in the order it was mad
 
 ## Where to go
 
-| For                                                | Go to                                    |
-| -------------------------------------------------- | ---------------------------------------- |
-| Where the mock-ups live, and how to save a new one | `CONTEXT.md`                             |
-| The HAO-1403 build map (three drawings)            | `stages/01_build-map/CONTEXT.md`         |
-| The Astra, Fable and side-by-side design sets      | `stages/02_design-directions/CONTEXT.md` |
+| For                                                | Go to                                      |
+| -------------------------------------------------- | ------------------------------------------ |
+| Where the mock-ups live, and how to save a new one | `CONTEXT.md`                               |
+| The HAO-1403 build map (three drawings)            | `stages/01_build-map/CONTEXT.md`           |
+| The Astra, Fable and side-by-side design sets      | `stages/02_design-directions/CONTEXT.md`   |
+| The Desk showing the agent, its skills and runs    | `stages/05_desk-agents-at-work/CONTEXT.md` |
 
 ## Rules
 

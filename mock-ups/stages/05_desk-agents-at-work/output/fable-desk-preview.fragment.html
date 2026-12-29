@@ -1,0 +1,494 @@
+<style>
+@font-face{font-family:'FD Poppins';src:url("mock-ups/stages/05_desk-agents-at-work/output/fonts/poppins-latin-400-normal.woff2") format('woff2');font-weight:400;font-style:normal}
+@font-face{font-family:'FD Poppins';src:url("mock-ups/stages/05_desk-agents-at-work/output/fonts/poppins-latin-500-normal.woff2") format('woff2');font-weight:500;font-style:normal}
+@font-face{font-family:'FD Poppins';src:url("mock-ups/stages/05_desk-agents-at-work/output/fonts/poppins-latin-600-normal.woff2") format('woff2');font-weight:600;font-style:normal}
+@font-face{font-family:'FD Poppins';src:url("mock-ups/stages/05_desk-agents-at-work/output/fonts/poppins-latin-700-normal.woff2") format('woff2');font-weight:700;font-style:normal}
+@font-face{font-family:'FD Poppins';src:url("mock-ups/stages/05_desk-agents-at-work/output/fonts/poppins-latin-800-normal.woff2") format('woff2');font-weight:800;font-style:normal}
+.fd-root{--s9:#0f172a;--s8:#1e293b;--s7:#334155;--s6:#475569;--s5:#64748b;--s4:#94a3b8;--s3:#cbd5e1;--s2:#e2e8f0;--s1:#f1f5f9;--s0:#f8fafc;--am:#fbbf24;--am1:#fef3c7;--am7:#b45309;--am8:#92400e;--good:#15803d;--goodbg:#dcfce7;--bad:#b91c1c;--badbg:#fee2e2;--sky:#075985;--skybg:#e0f2fe;--tab:#7fdcff;--dk0:#0a0e18;--dk2:#161c30;--dkline:#26304a;--dkfg:#e9eef8;--dkfg2:#98a4bd;
+font-family:'FD Poppins',Poppins,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--s9);font-size:14.5px;line-height:1.45;-webkit-font-smoothing:antialiased;text-align:left}
+.fd-root *,.fd-root *::before,.fd-root *::after{box-sizing:border-box}
+.fd-root p,.fd-root h1,.fd-root h2,.fd-root h3,.fd-root ul,.fd-root ol,.fd-root dl,.fd-root dd,.fd-root blockquote{margin:0;padding:0}
+.fd-root ul,.fd-root ol{list-style:none}
+.fd-root button{font:inherit;color:inherit;cursor:pointer;text-align:left}
+.fd-root button:focus-visible,.fd-root input:focus-visible{outline:2px solid var(--am7);outline-offset:2px}
+.fd-root .fd-dock button:focus-visible,.fd-root .fd-dock input:focus-visible,.fd-root .fd-top button:focus-visible,.fd-root .fd-tabs button:focus-visible{outline-color:var(--tab)}
+/* the preview's own controls */
+.fd-root .fd-ctl{display:grid;gap:8px;margin:0 0 12px}
+.fd-root .fd-ctlrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.fd-root .fd-ctlname{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--s5);width:72px}
+.fd-root .fd-seg{display:inline-flex;flex-wrap:wrap;gap:3px;background:var(--s2);padding:3px;border-radius:999px}
+.fd-root .fd-seg button{border:0;background:transparent;padding:6px 14px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--s7);min-height:32px}
+.fd-root .fd-seg button[aria-pressed="true"]{background:var(--s9);color:#fff}
+.fd-root .fd-mat{background:#e6e9f0;border-radius:16px;padding:14px}
+.fd-root .fd-stage{container-type:inline-size;width:100%}
+.fd-root .fd-fit{overflow:hidden;margin:0 auto;max-width:100%}
+.fd-root .fd-scale{width:1280px;--fd-k:min(1,tan(atan2(100cqw,1280px)));transform-origin:0 0;transform:scale(var(--fd-k));text-rendering:geometricPrecision}
+.fd-root[data-size="phone"] .fd-fit{width:390px;height:auto!important}
+.fd-root[data-size="phone"] .fd-scale{width:100%;transform:none}
+.fd-root .fd-legend{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:12px;color:var(--s5)}
+.fd-root .fd-legend button{border:1px solid var(--s3);background:#fff;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:600;color:var(--s7)}
+/* the Desk frame */
+.fd-root .fd-frame{background:var(--s0);border-radius:18px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 0 rgba(15,23,42,.08),0 10px 30px rgba(15,23,42,.10)}
+.fd-root .fd-top{display:flex;align-items:center;gap:28px;background:var(--dk0);color:var(--dkfg);padding:0 48px;min-height:58px;border-bottom:1px solid #1c2438;font-size:14px}
+.fd-root .fd-brand{font-weight:800;letter-spacing:-.01em;font-size:15px;white-space:nowrap}
+.fd-root .fd-brand span{font-weight:500;color:var(--dkfg2);margin-left:8px}
+.fd-root .fd-vtabs{display:flex;gap:26px;align-self:stretch}
+.fd-root .fd-vtab{position:relative;border:0;background:transparent;color:var(--dkfg2);font-weight:600;font-size:14px;padding:0 2px;display:inline-flex;align-items:center;gap:8px}
+.fd-root .fd-vtab b{font-weight:700;font-size:11.5px;border-radius:999px;padding:1px 8px;background:var(--dk2);color:var(--dkfg2)}
+.fd-root .fd-vtab[aria-current="page"]{color:var(--tab)}
+.fd-root .fd-vtab[aria-current="page"] b{color:var(--tab)}
+.fd-root .fd-vtab[aria-current="page"]::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:2px 2px 0 0;background:var(--tab)}
+.fd-root .fd-me{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--dkfg2);font-size:13px;white-space:nowrap}
+.fd-root .fd-me b{color:var(--dkfg);font-weight:600}
+.fd-root .fd-band{background:var(--s9);color:#fff;padding:26px 48px 118px}
+.fd-root .fd-pill{display:inline-flex;align-items:center;gap:10px;border:1px solid var(--s7);background:#172033;border-radius:999px;padding:6px 14px 6px 8px;font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.fd-root .fd-pill i{position:relative;display:inline-block;width:16px;height:16px;border-radius:50%;background:var(--am)}
+.fd-root .fd-pill i::after{content:'';position:absolute;inset:5px;border-radius:50%;background:var(--s9)}
+.fd-root .fd-hl{margin-top:16px;font-size:54px;font-weight:800;line-height:1.08;letter-spacing:-.01em}
+.fd-root .fd-hl em{font-style:normal;color:var(--am)}
+.fd-root .fd-sub{margin-top:10px;font-size:17px;color:var(--s3);max-width:860px}
+.fd-root .fd-canvas{margin-top:-94px;padding:0 48px 30px;display:grid;gap:14px;align-content:start}
+.fd-root .fd-card{background:#fff;border:1px solid var(--s2);border-radius:22px;box-shadow:0 6px 0 rgba(15,23,42,.05);padding:22px 26px;min-width:0}
+.fd-root .fd-eyebrow{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--am7)}
+.fd-root .fd-title{margin-top:5px;font-size:21px;font-weight:700;line-height:1.25}
+.fd-root .fd-meta{margin-top:3px;font-size:13.5px;color:var(--s5)}
+.fd-root .fd-body{margin-top:10px;font-size:14.5px;line-height:1.5}
+.fd-root .fd-muted{color:var(--s5);font-size:13px}
+.fd-root .fd-h3{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--s5);margin-bottom:8px}
+.fd-root .fd-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 26px;border:0;border-radius:999px;background:var(--am);color:var(--s9);font-size:15px;font-weight:700;white-space:nowrap}
+.fd-root .fd-btn.fd-ghost{background:#fff;border:1.5px solid var(--s4);color:var(--s8);font-weight:600}
+.fd-root .fd-btn.fd-sm{min-height:40px;padding:0 18px;font-size:13.5px}
+.fd-root .fd-btn[disabled]{background:var(--s1);border-color:var(--s2);color:var(--s5);cursor:default}
+.fd-root .fd-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px}
+.fd-root .fd-link{border:0;background:transparent;padding:0;font-size:13.5px;font-weight:700;color:var(--s9);text-decoration:underline;text-decoration-color:var(--s3);text-underline-offset:3px}
+.fd-root .fd-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.fd-root .fd-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--s3);border-radius:999px;padding:4px 12px;font-size:12.5px;font-weight:600;color:var(--s8);background:#fff}
+.fd-root .fd-chip b{color:var(--am7);font-weight:700}
+/* status */
+.fd-root .fd-st{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:4px 11px 4px 9px;font-size:12px;font-weight:700;white-space:nowrap;border:1px solid transparent}
+.fd-root .fd-st i,.fd-root .fd-dot{flex:none;display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor}
+.fd-root .fd-queued{background:var(--s1);color:var(--s6)}
+.fd-root .fd-queued i,.fd-root .fd-dot.fd-queued{background:transparent;border:2px dotted currentColor}
+.fd-root .fd-running{background:var(--skybg);color:var(--sky)}
+.fd-root .fd-waiting{background:#fff;color:var(--s7);border-color:var(--s3)}
+.fd-root .fd-waiting i,.fd-root .fd-dot.fd-waiting{background:transparent;border:2px solid currentColor}
+.fd-root .fd-needs{background:var(--am1);color:var(--am8)}
+.fd-root .fd-done{background:var(--goodbg);color:#166534}
+.fd-root .fd-stopped{background:var(--badbg);color:var(--bad)}
+.fd-root .fd-stopped i,.fd-root .fd-dot.fd-stopped{border-radius:2px}
+.fd-root .fd-dot{background:var(--s4);color:var(--s5)}
+.fd-root .fd-dot.fd-running{background:#0284c7}
+.fd-root .fd-dot.fd-needs{background:#f59e0b}
+.fd-root .fd-dot.fd-done{background:var(--good)}
+.fd-root .fd-dot.fd-stopped{background:var(--bad)}
+.fd-root .fd-dot.fd-queued,.fd-root .fd-dot.fd-waiting{background:transparent}
+@media (prefers-reduced-motion:no-preference){.fd-root .fd-st.fd-running i,.fd-root .fd-dot.fd-running{animation:fd-pulse 1.6s ease-in-out infinite}}
+@keyframes fd-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.fd-root .fd-av{flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:11px;background:var(--s9);color:#fff;font-weight:800;font-size:15px}
+.fd-root .fd-av.fd-person{border-radius:50%;background:var(--am1);color:var(--am8);border:1.5px solid #f3c46b}
+.fd-root .fd-av.fd-lg{width:52px;height:52px;border-radius:16px;font-size:22px}
+/* Operate */
+.fd-root .fd-op{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;align-items:start}
+.fd-root .fd-main,.fd-root .fd-side{display:grid;gap:14px;min-width:0}
+.fd-root .fd-item-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.fd-root .fd-rank{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--s9);color:#fff;font-size:13px;font-weight:700}
+.fd-root .fd-due{margin-left:auto;font-size:12.5px;font-weight:700;color:var(--am8);background:var(--am1);border-radius:999px;padding:4px 12px;white-space:nowrap}
+.fd-root .fd-item .fd-title{margin-top:12px;font-size:23px}
+.fd-root .fd-quote{margin-top:12px;padding:10px 14px;border-left:3px solid var(--am);background:var(--s1);border-radius:0 12px 12px 0;font-size:14.5px;line-height:1.5}
+.fd-root .fd-quote footer{margin-top:4px;font-size:12.5px;color:var(--s5)}
+.fd-root .fd-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.fd-root .fd-opt{border:1px solid var(--s2);border-radius:14px;padding:12px 14px;font-size:13.5px;line-height:1.45}
+.fd-root .fd-opt b{display:block;font-size:14.5px}
+.fd-root .fd-opt.fd-rec{border-color:#f3c46b;background:#fffbeb}
+.fd-root .fd-opt .fd-tag{display:inline-block;margin-bottom:4px;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--am8)}
+.fd-root .fd-why{margin-top:14px;padding-top:12px;border-top:1px solid var(--s1);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;font-size:13px;color:var(--s6)}
+.fd-root .fd-row{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:14px;align-items:center;padding:16px 26px}
+.fd-root .fd-row-open{border:0;background:transparent;padding:0;min-width:0;display:block;width:100%}
+.fd-root .fd-row-open .fd-title{font-size:17px;margin-top:2px}
+.fd-root .fd-row-open .fd-meta{display:block}
+.fd-root .fd-receipts li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--s1);font-size:13.5px}
+.fd-root .fd-receipts li:first-child{border-top:0}
+.fd-root .fd-tick{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--goodbg);color:#166534;font-size:12px;font-weight:800;margin-top:1px}
+.fd-root .fd-seats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.fd-root .fd-seat{display:flex;flex-direction:column;border:1px solid var(--s2);background:#fff;border-radius:16px;padding:12px 14px;min-width:0}
+.fd-root .fd-seat b{font-size:30px;font-weight:800;line-height:1.05}
+.fd-root .fd-seat span{font-size:12.5px;color:var(--s6);margin-top:3px}
+.fd-root .fd-seat.fd-zero b{color:var(--s4)}
+.fd-root .fd-seat.fd-lit{border-color:#f3c46b;background:#fffbeb}
+.fd-root .fd-seat.fd-lit b{color:var(--am8)}
+.fd-root .fd-work li{border-top:1px solid var(--s1)}
+.fd-root .fd-work li:first-child{border-top:0}
+.fd-root .fd-work button{display:grid;grid-template-columns:10px minmax(0,1fr);gap:10px;align-items:baseline;width:100%;border:0;background:transparent;padding:8px 0;font-size:13.5px;line-height:1.4}
+.fd-root .fd-work b{font-weight:700}
+.fd-root .fd-work span span{color:var(--s5)}
+.fd-root .fd-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.fd-root .fd-tile{border:1px solid var(--s2);border-radius:16px;padding:12px 14px}
+.fd-root .fd-tile b{display:block;font-size:28px;font-weight:800;line-height:1.1}
+.fd-root .fd-tile span{font-size:12.5px;color:var(--s6)}
+/* Oversee */
+.fd-root .fd-crew{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:0}
+.fd-root .fd-crew>div{min-width:0}
+.fd-root .fd-crew>div+div{border-left:1px solid var(--s2);padding-left:26px;margin-left:26px}
+.fd-root .fd-agent{display:flex;align-items:center;gap:14px;margin-top:10px}
+.fd-root .fd-agent b{display:block;font-size:18px;font-weight:700;line-height:1.2}
+.fd-root .fd-agent span{font-size:13px;color:var(--s5)}
+.fd-root .fd-skills{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
+.fd-root .fd-skill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--s3);background:#fff;border-radius:999px;padding:6px 13px 6px 11px;font-size:13px;font-weight:600;color:var(--s8);min-height:34px}
+.fd-root .fd-skill[aria-pressed="true"]{background:var(--s9);border-color:var(--s9);color:#fff}
+.fd-root .fd-people{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.fd-root .fd-pseat{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--s2);background:#fff;border-radius:14px;padding:9px 12px;width:100%;font-size:13.5px;line-height:1.3}
+.fd-root .fd-pseat .fd-av{width:30px;height:30px;font-size:13px}
+.fd-root .fd-pseat b{display:block;font-weight:700}
+.fd-root .fd-pseat small{font-size:12px;color:var(--s5)}
+.fd-root .fd-pseat em{font-style:normal;font-weight:800;font-size:18px;color:var(--s4)}
+.fd-root .fd-pseat.fd-lit{border-color:#f3c46b;background:#fffbeb}
+.fd-root .fd-pseat.fd-lit em{color:var(--am8)}
+.fd-root .fd-filters{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:4px 0 0}
+.fd-root .fd-filters .fd-h3{margin:0 6px 0 0}
+.fd-root .fd-f{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--s3);background:#fff;border-radius:999px;padding:5px 13px;font-size:13px;font-weight:600;color:var(--s8);min-height:34px}
+.fd-root .fd-f b{font-weight:700;color:var(--s5)}
+.fd-root .fd-f[aria-pressed="true"]{background:var(--s9);border-color:var(--s9);color:#fff}
+.fd-root .fd-f[aria-pressed="true"] b{color:var(--s3)}
+.fd-root .fd-f.fd-x{border-style:dashed}
+.fd-root .fd-ov{display:grid;grid-template-columns:430px minmax(0,1fr);gap:14px;align-items:start}
+.fd-root .fd-runs{display:grid;gap:10px;min-width:0}
+.fd-root .fd-run{display:grid;grid-template-columns:36px minmax(0,1fr);gap:12px;width:100%;background:#fff;border:1px solid var(--s2);border-radius:18px;padding:13px 16px;box-shadow:0 4px 0 rgba(15,23,42,.04)}
+.fd-root .fd-run[aria-current="true"]{border-color:var(--s9);box-shadow:0 0 0 1px var(--s9),0 4px 0 rgba(15,23,42,.08)}
+.fd-root .fd-run-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px}
+.fd-root .fd-run-title{display:block;margin-top:3px;font-size:15.5px;font-weight:700;line-height:1.3}
+.fd-root .fd-run-meta{display:block;margin-top:3px;font-size:12.5px;color:var(--s5);line-height:1.45}
+.fd-root .fd-run-meta b{color:var(--s7);font-weight:600}
+.fd-root .fd-empty{padding:26px;text-align:center;color:var(--s5);font-size:14px;border:1.5px dashed var(--s3);border-radius:18px}
+.fd-root .fd-detail{display:grid;gap:20px}
+.fd-root .fd-d-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px 14px}
+.fd-root .fd-d-head>div{min-width:0;flex:1 1 320px}
+.fd-root .fd-kv{display:grid;gap:5px;margin-top:12px;font-size:13.5px}
+.fd-root .fd-kv>div{display:grid;grid-template-columns:100px minmax(0,1fr);gap:12px}
+.fd-root .fd-kv dt{font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--am7);padding-top:3px}
+.fd-root .fd-funnel{display:grid;grid-template-columns:4fr 3fr;gap:12px}
+.fd-root .fd-fgroup{border:1px solid var(--s2);border-radius:16px;padding:12px 14px 14px;min-width:0}
+.fd-root .fd-fgroup.fd-out{background:var(--s0)}
+.fd-root .fd-fcells{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
+.fd-root .fd-fcell{min-width:0}
+.fd-root .fd-fcell b{display:block;font-size:30px;font-weight:800;line-height:1.1}
+.fd-root .fd-fcell.fd-zero b{color:var(--s4)}
+.fd-root .fd-fcell span{display:block;font-size:12px;line-height:1.3;color:var(--s6);min-height:31px}
+.fd-root .fd-fcell small{display:block;font-size:11px;color:var(--s5);line-height:1.3}
+.fd-root .fd-fbar{display:block;height:8px;border-radius:999px;background:var(--s1);margin:7px 0 6px;position:relative;overflow:hidden}
+.fd-root .fd-out .fd-fbar{background:var(--s2)}
+.fd-root .fd-fbar::after{content:'';position:absolute;inset:0 auto 0 0;width:var(--w);border-radius:999px;background:var(--s9)}
+.fd-root .fd-fcell.fd-hold b{color:var(--am8)}
+.fd-root .fd-fcell.fd-hold .fd-fbar::after{background:var(--am)}
+.fd-root .fd-out .fd-fbar::after{background:var(--good)}
+.fd-root .fd-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:26px}
+.fd-root .fd-steps li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:start;padding:9px 0;border-top:1px solid var(--s1);font-size:13.5px;line-height:1.4}
+.fd-root .fd-steps li:first-child{border-top:0}
+.fd-root .fd-num{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--s9);color:#fff;font-size:12px;font-weight:700}
+.fd-root .fd-steps .fd-st{padding:2px 9px;font-size:11.5px}
+.fd-root .fd-next{margin-top:16px;padding:12px 14px;border-radius:14px;background:var(--s1);font-size:13.5px;line-height:1.5}
+.fd-root .fd-hist li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:9px 0;border-top:1px solid var(--s1);font-size:13.5px;line-height:1.45}
+.fd-root .fd-hist li:first-child{border-top:0}
+.fd-root .fd-hist time{font-size:12.5px;color:var(--s5);font-variant-numeric:tabular-nums;padding-top:1px}
+.fd-root .fd-who{font-weight:700}
+.fd-root .fd-who.fd-ben{color:var(--am8)}
+.fd-root .fd-rc{display:inline-flex;align-items:center;border:1px solid var(--s3);background:#fff;border-radius:8px;padding:1px 8px;margin-left:4px;font-size:11.5px;font-weight:700;color:var(--s7);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fd-root .fd-rc[aria-expanded="true"]{background:var(--s9);border-color:var(--s9);color:#fff}
+.fd-root .fd-rcd{display:block;margin-top:6px;padding:8px 10px;border-radius:10px;background:var(--s1);font-size:12.5px;color:var(--s7)}
+.fd-root .fd-drafts{border:1px solid #f3c46b;background:#fffbeb;border-radius:18px;padding:16px 18px}
+.fd-root .fd-drafts.fd-none{border-color:var(--s2);background:var(--s0)}
+.fd-root .fd-drafts .fd-quote{background:#fff}
+.fd-root .fd-ctrl{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding-top:16px;border-top:1px solid var(--s2)}
+.fd-root .fd-ctrl p{flex:1 1 260px;font-size:13px;color:var(--s6);line-height:1.45}
+.fd-root .fd-back{display:none}
+/* Ask the desk dock */
+.fd-root .fd-dock{background:var(--dk0);color:var(--dkfg);padding:16px 48px 18px;display:grid;gap:10px}
+.fd-root .fd-askrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center}
+.fd-root .fd-asklabel{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--dkfg2);white-space:nowrap}
+.fd-root .fd-askrow input{width:100%;min-width:0;height:44px;border-radius:999px;border:1px solid var(--dkline);background:var(--dk2);color:var(--dkfg);font:inherit;font-size:14.5px;padding:0 18px}
+.fd-root .fd-askrow input::placeholder{color:var(--dkfg2);opacity:1}
+.fd-root .fd-mic{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;border:1px solid var(--dkline);background:var(--dk2);color:var(--dkfg)}
+.fd-root .fd-mic[aria-pressed="true"]{border-color:var(--tab);color:var(--tab)}
+.fd-root .fd-askgo{height:44px;border-radius:999px;border:1px solid var(--dkfg2);background:transparent;color:var(--dkfg);font-weight:700;font-size:14px;padding:0 22px}
+.fd-root .fd-sugs{display:flex;flex-wrap:wrap;gap:7px}
+.fd-root .fd-sug{border:1px solid var(--dkline);background:transparent;color:var(--dkfg2);border-radius:999px;padding:5px 13px;font-size:13px;font-weight:500;min-height:32px}
+.fd-root .fd-sug[aria-pressed="true"]{border-color:var(--tab);color:var(--tab)}
+.fd-root .fd-ans{background:#fff;color:var(--s9);border-radius:18px;padding:16px 20px;display:grid;gap:8px}
+.fd-root .fd-ans-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.fd-root .fd-ans-q{font-weight:700;font-size:15px}
+.fd-root .fd-ans-x{border:0;background:transparent;color:var(--s5);font-size:13px;font-weight:600;white-space:nowrap}
+.fd-root .fd-ans-lines li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:4px 0;font-size:13.5px}
+.fd-root .fd-ans-lines time{color:var(--s5);font-size:12.5px;font-variant-numeric:tabular-nums}
+.fd-root .fd-ans-links{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.fd-root .fd-ans-links button{border:1px solid var(--s3);background:#fff;border-radius:999px;padding:4px 12px;font-size:12.5px;font-weight:700;color:var(--s8);min-height:30px}
+.fd-root .fd-tabs{display:none}
+/* phone */
+.fd-root[data-size="phone"] .fd-frame{border-radius:30px}
+.fd-root[data-size="phone"] .fd-top{padding:0 20px;min-height:50px;gap:12px}
+.fd-root[data-size="phone"] .fd-vtabs,.fd-root[data-size="phone"] .fd-me span{display:none}
+.fd-root[data-size="phone"] .fd-band{padding:18px 20px 66px}
+.fd-root[data-size="phone"] .fd-pill{font-size:10px;letter-spacing:.13em}
+.fd-root[data-size="phone"] .fd-hl{font-size:31px;margin-top:14px}
+.fd-root[data-size="phone"] .fd-sub{font-size:14px}
+.fd-root[data-size="phone"] .fd-canvas{margin-top:-50px;padding:0 14px 18px;gap:10px}
+.fd-root[data-size="phone"] .fd-card{padding:18px;border-radius:20px}
+.fd-root[data-size="phone"] .fd-title{font-size:18px}
+.fd-root[data-size="phone"] .fd-item .fd-title{font-size:19px}
+.fd-root[data-size="phone"] .fd-op,.fd-root[data-size="phone"] .fd-ov,.fd-root[data-size="phone"] .fd-crew,.fd-root[data-size="phone"] .fd-cols,.fd-root[data-size="phone"] .fd-funnel,.fd-root[data-size="phone"] .fd-opts{grid-template-columns:minmax(0,1fr)}
+.fd-root[data-size="phone"] .fd-main,.fd-root[data-size="phone"] .fd-side{gap:10px}
+.fd-root[data-size="phone"] .fd-due{margin-left:0}
+.fd-root[data-size="phone"] .fd-btn{min-height:46px;padding:0 20px;font-size:14.5px}
+.fd-root[data-size="phone"] .fd-item .fd-actions .fd-btn{flex:1 1 100%}
+.fd-root[data-size="phone"] .fd-row{grid-template-columns:28px minmax(0,1fr);padding:16px 18px;gap:12px}
+.fd-root[data-size="phone"] .fd-row>.fd-btn{grid-column:1 / -1}
+.fd-root[data-size="phone"] .fd-tiles{grid-template-columns:1fr 1fr}
+.fd-root[data-size="phone"] .fd-crew>div+div{border-left:0;padding-left:0;margin-left:0;border-top:1px solid var(--s2);padding-top:16px;margin-top:16px}
+.fd-root[data-size="phone"] .fd-people{grid-template-columns:minmax(0,1fr)}
+.fd-root[data-size="phone"] .fd-cols{gap:20px}
+.fd-root[data-size="phone"] .fd-fcells{grid-auto-flow:row;gap:10px}
+.fd-root[data-size="phone"] .fd-fcell{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:10px;align-items:baseline}
+.fd-root[data-size="phone"] .fd-fcell b{font-size:24px;grid-row:1 / span 3}
+.fd-root[data-size="phone"] .fd-fcell span{min-height:0;font-size:13px}
+.fd-root[data-size="phone"] .fd-fcell .fd-fbar{margin:5px 0 3px}
+.fd-root[data-size="phone"] .fd-steps li{grid-template-columns:24px minmax(0,1fr)}
+.fd-root[data-size="phone"] .fd-steps .fd-st{grid-column:2;justify-self:start}
+.fd-root[data-size="phone"] .fd-kv>div{grid-template-columns:84px minmax(0,1fr);gap:10px}
+.fd-root[data-size="phone"] .fd-back{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--s3);background:#fff;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:700;min-height:36px;justify-self:start;box-shadow:0 4px 0 rgba(15,23,42,.05)}
+.fd-root[data-size="phone"] .fd-ctrl .fd-btn{flex:1 1 100%}
+.fd-root[data-size="phone"] .fd-dock{padding:14px 14px 16px}
+.fd-root[data-size="phone"] .fd-askrow{grid-template-columns:minmax(0,1fr) auto auto}
+.fd-root[data-size="phone"] .fd-asklabel{grid-column:1 / -1}
+.fd-root[data-size="phone"] .fd-askgo{padding:0 16px}
+.fd-root[data-size="phone"] .fd-ans{padding:14px 16px}
+.fd-root[data-size="phone"] .fd-tabs{display:flex;justify-content:space-around;background:var(--dk0);border-top:1px solid #1c2438;padding:0 0 8px}
+.fd-root[data-size="phone"] .fd-tab{position:relative;border:0;background:transparent;color:var(--dkfg2);font-size:13px;font-weight:600;padding:14px 18px 10px;min-height:46px;display:inline-flex;gap:7px;align-items:center}
+.fd-root[data-size="phone"] .fd-tab b{font-size:11px;border-radius:999px;padding:1px 7px;background:var(--dk2)}
+.fd-root[data-size="phone"] .fd-tab[aria-current="page"]{color:var(--tab)}
+.fd-root[data-size="phone"] .fd-tab[aria-current="page"]::before{content:'';position:absolute;top:0;left:50%;width:36px;height:3px;transform:translateX(-50%);border-radius:2px;background:var(--tab)}
+</style>
+<div class="fd-root" data-fd-root data-size="computer"><div class="fd-ctl" aria-label="Preview controls"><div class="fd-ctlrow"><span class="fd-ctlname">Screen</span><div class="fd-seg" role="group" aria-label="Screen"><button type="button" class="" data-act="screen" data-arg="operate" aria-pressed="false">Operate</button><button type="button" class="" data-act="screen" data-arg="oversee" aria-pressed="true">Oversee</button></div></div><div class="fd-ctlrow"><span class="fd-ctlname">Size</span><div class="fd-seg" role="group" aria-label="Size"><button type="button" class="" data-act="size" data-arg="computer" aria-pressed="true">Computer</button><button type="button" class="" data-act="size" data-arg="phone" aria-pressed="false">Phone</button></div></div><div class="fd-ctlrow"><span class="fd-ctlname">Moment</span><div class="fd-seg" role="group" aria-label="Moment"><button type="button" class="" data-act="moment" data-arg="brief" aria-pressed="false">8:00 brief</button><button type="button" class="" data-act="moment" data-arg="midday" aria-pressed="true">Midday</button><button type="button" class="" data-act="moment" data-arg="eod" aria-pressed="false">End of day</button></div></div></div><div class="fd-mat"><div class="fd-stage" data-fd-stage><div class="fd-fit" data-fd-fit><div class="fd-scale" data-fd-scale><div class="fd-frame"><header class="fd-top"><span class="fd-brand">Handy OS<span>Desk</span></span><nav class="fd-vtabs" aria-label="Desk views"><button type="button" class="fd-vtab" data-act="screen" data-arg="operate">Operate <b>3</b></button><button type="button" class="fd-vtab" data-act="screen" data-arg="oversee" aria-current="page">Oversee <b>8</b></button></nav><span class="fd-me"><span>Ben · Operations</span><b>Tue 12:10</b></span></header><div class="fd-band"><span class="fd-pill"><i></i>Midday · Tuesday 12:10</span><h1 class="fd-hl">6 skills running. <em>3 wait on you.</em></h1><p class="fd-sub">One Handy agent, 8 named skills. Open any run to see what it did, why, and what happens next.</p></div><div class="fd-canvas"><section class="fd-card fd-crew" aria-label="Who is doing the work"><div><div class="fd-eyebrow">Who is doing the work</div><div class="fd-agent"><span class="fd-av fd-lg">H</span><div><b>Handy agent</b><span>One agent, 8 named skills. 6 working now. Pick a skill to see its run.</span></div></div><div class="fd-skills"><button type="button" class="fd-skill" data-act="skill" data-arg="outreach" aria-pressed="false" title="Waiting on a reply"><span class="fd-dot fd-waiting"></span>Outreach</button><button type="button" class="fd-skill" data-act="skill" data-arg="watch" aria-pressed="false" title="Needs a person"><span class="fd-dot fd-needs"></span>Watch</button><button type="button" class="fd-skill" data-act="skill" data-arg="aftercare" aria-pressed="false" title="Running"><span class="fd-dot fd-running"></span>Aftercare</button><button type="button" class="fd-skill" data-act="skill" data-arg="scoping" aria-pressed="false" title="Waiting on a reply"><span class="fd-dot fd-waiting"></span>Scoping</button><button type="button" class="fd-skill" data-act="skill" data-arg="quotes" aria-pressed="false" title="Running"><span class="fd-dot fd-running"></span>Quotes</button><button type="button" class="fd-skill" data-act="skill" data-arg="booking" aria-pressed="false" title="Running"><span class="fd-dot fd-running"></span>Booking</button><button type="button" class="fd-skill" data-act="skill" data-arg="money" aria-pressed="false" title="Done"><span class="fd-dot fd-done"></span>Money</button><button type="button" class="fd-skill" data-act="skill" data-arg="landlord" aria-pressed="false" title="Stopped"><span class="fd-dot fd-stopped"></span>Landlords</button></div></div><div><div class="fd-eyebrow">People, four seats</div><div class="fd-people"><div class="fd-pseat"><span class="fd-av fd-person">B</span><span><b>Calls</b><small>Ben · nothing waiting</small></span><em>0</em></div><div class="fd-pseat"><span class="fd-av fd-person">B</span><span><b>Complaints</b><small>Ben · nothing waiting</small></span><em>0</em></div><button type="button" class="fd-pseat fd-lit" data-act="seat" data-arg="outreach"><span class="fd-av fd-person">B</span><span><b>Outreach calls</b><small>Ben · in Operate</small></span><em>1</em></button><button type="button" class="fd-pseat fd-lit" data-act="seat" data-arg="signoffs"><span class="fd-av fd-person">B</span><span><b>Sign-offs</b><small>Ben · in Operate</small></span><em>2</em></button></div><p class="fd-muted" style="margin-top:10px">The founder oversees and sets the rules. Nothing waits on the founder today.</p></div></section><div class="fd-filters"><span class="fd-h3">Runs</span><button type="button" class="fd-f" data-act="filter" data-arg="all" aria-pressed="true">All <b>8</b></button><button type="button" class="fd-f" data-act="filter" data-arg="needs" aria-pressed="false">Needs a person <b>1</b></button><button type="button" class="fd-f" data-act="filter" data-arg="running" aria-pressed="false">Running <b>3</b></button><button type="button" class="fd-f" data-act="filter" data-arg="waiting" aria-pressed="false">Waiting on a reply <b>2</b></button><button type="button" class="fd-f" data-act="filter" data-arg="queued" aria-pressed="false">Queued <b>0</b></button><button type="button" class="fd-f" data-act="filter" data-arg="done" aria-pressed="false">Done <b>1</b></button><button type="button" class="fd-f" data-act="filter" data-arg="stopped" aria-pressed="false">Stopped <b>1</b></button></div><div class="fd-ov"><div class="fd-runs"><button type="button" class="fd-run" data-act="run" data-arg="outreach" aria-current="true"><span class="fd-av">H</span><span><span class="fd-run-top"><span class="fd-eyebrow">Outreach</span><span class="fd-st fd-waiting"><i></i>Waiting on a reply</span></span><span class="fd-run-title">Letting-agent introductions</span><span class="fd-run-meta"><b>Handy agent</b> · updated 11:46</span><span class="fd-run-meta"><b>Next</b> Read replies as they arrive.</span></span></button><button type="button" class="fd-run" data-act="run" data-arg="watch"><span class="fd-av fd-person">B</span><span><span class="fd-run-top"><span class="fd-eyebrow">Watch</span><span class="fd-st fd-needs"><i></i>Needs a person</span></span><span class="fd-run-title">An at-risk visit needs a decision</span><span class="fd-run-meta"><b>With Ben, in Operate</b> · updated 12:04</span><span class="fd-run-meta"><b>Next</b> Waiting for Ben in Operate. Watch asks again at 13:00.</span></span></button><button type="button" class="fd-run" data-act="run" data-arg="aftercare"><span class="fd-av">H</span><span><span class="fd-run-top"><span class="fd-eyebrow">Aftercare</span><span class="fd-st fd-running"><i></i>Running</span></span><span class="fd-run-title">Checking finished jobs</span><span class="fd-run-meta"><b>Handy agent</b> · updated 12:06</span><span class="fd-run-meta"><b>Next</b> One nudge at 15:00 to the 2 who have not answered.</span></span></button><button type="button" class="fd-run" data-act="run" data-arg="scoping"><span class="fd-av">H</span><span><span class="fd-run-top"><span class="fd-eyebrow">Scoping</span><span class="fd-st fd-waiting"><i></i>Waiting on a reply</span></span><span class="fd-run-title">2 enquiries waiting on photos</span><span class="fd-run-meta"><b>Handy agent</b> · updated 11:58</span><span class="fd-run-meta"><b>Next</b> Carry on when a photo arrives; one reminder at 16:00.</span></span></button><button type="button" class="fd-run" data-act="run" data-arg="quotes"><span class="fd-av">H</span><span><span class="fd-run-top"><span class="fd-eyebrow">Quotes</span><span class="fd-st fd-running"><i></i>Running</span></span><span class="fd-run-title">Sending 2 quotes, 5 already out</span><span class="fd-run-meta"><b>Handy agent</b> · updated 12:08</span><span class="fd-run-meta"><b>Next</b> Send the 2 fixed prices, then wait for answers.</span></span></button><button type="button" class="fd-run" data-act="run" data-arg="booking"><span class="fd-av">H</span><span><span class="fd-run-top"><span class="fd-eyebrow">Booking</span><span class="fd-st fd-running"><i></i>Running</span></span><span class="fd-run-title">Placing 1 paid job</span><span class="fd-run-meta"><b>Handy agent</b> · updated 12:01</span><span class="fd-run-meta"><b>Next</b> Confirm Thursday with Callum.</span></span></button><button type="button" class="fd-run" data-act="run" data-arg="money"><span class="fd-av">H</span><span><span class="fd-run-top"><span class="fd-eyebrow">Money</span><span class="fd-st fd-done"><i></i>Done</span></span><span class="fd-run-title">Yesterday’s 6 payouts made</span><span class="fd-run-meta"><b>Handy agent</b> · updated 07:30</span><span class="fd-run-meta"><b>Next</b> Tonight’s payouts are worked out at 19:00.</span></span></button><button type="button" class="fd-run" data-act="run" data-arg="landlord"><span class="fd-av">H</span><span><span class="fd-run-top"><span class="fd-eyebrow">Landlords</span><span class="fd-st fd-stopped"><i></i>Stopped</span></span><span class="fd-run-title">Safety-paper reminders</span><span class="fd-run-meta"><b>Handy agent</b> · updated Mon 16:10</span><span class="fd-run-meta"><b>Next</b> Nothing until the founder resumes it.</span></span></button></div><section class="fd-card fd-detail" aria-label="Run detail"><div><div class="fd-d-head"><div><div class="fd-eyebrow">Outreach · run</div><h2 class="fd-title">Letting-agent introductions</h2></div><span class="fd-st fd-waiting"><i></i>Waiting on a reply</span></div><dl class="fd-kv"><div><dt>Objective</dt><dd>Introduce Handy to Nottingham letting agents through approved channels, and turn replies into calls and first jobs.</dd></div><div><dt>Owner</dt><dd>Handy agent, Outreach skill. Ben makes the calls.</dd></div><div><dt>Updated</dt><dd>11:46</dd></div></dl></div><div class="fd-funnel"><div class="fd-fgroup"><div class="fd-h3">The work</div><ul class="fd-fcells"><li class="fd-fcell"><b>12</b><i class="fd-fbar" style="--w:100%"></i><span>prospects checked</span></li><li class="fd-fcell"><b>8</b><i class="fd-fbar" style="--w:67%"></i><span>eligible</span><small>4 excluded by rules</small></li><li class="fd-fcell"><b>3</b><i class="fd-fbar" style="--w:25%"></i><span>sent</span><small>2 wait on a reply</small></li><li class="fd-fcell fd-hold"><b>5</b><i class="fd-fbar" style="--w:42%"></i><span>drafts awaiting approval</span><small>held for Ben</small></li></ul></div><div class="fd-fgroup fd-out"><div class="fd-h3">The outcomes that count</div><ul class="fd-fcells"><li class="fd-fcell"><b>1</b><i class="fd-fbar" style="--w:8%"></i><span>qualified replies</span></li><li class="fd-fcell"><b>1</b><i class="fd-fbar" style="--w:8%"></i><span>calls handed to a person</span></li><li class="fd-fcell fd-zero"><b>0</b><i class="fd-fbar" style="--w:0%"></i><span>jobs booked</span></li></ul></div></div><div class="fd-cols"><div><div class="fd-h3">Steps so far</div><ol class="fd-steps"><li><span class="fd-num">1</span><span>Build the list from the approved source</span><span class="fd-st fd-done">Done</span></li><li><span class="fd-num">2</span><span>Check opt-outs, eligibility and duplicates</span><span class="fd-st fd-done">Done</span></li><li><span class="fd-num">3</span><span>Draft introductions</span><span class="fd-st fd-done">Done</span></li><li><span class="fd-num">4</span><span>Sign-off, then send through the one message gate</span><span class="fd-st fd-waiting">Waiting</span></li><li><span class="fd-num">5</span><span>Read replies; answer, or hand a call to a person</span><span class="fd-st fd-running">Running</span></li><li><span class="fd-num">6</span><span>Count outcomes: qualified replies, calls, jobs booked</span><span class="fd-st fd-running">Running</span></li></ol><div class="fd-next"><div class="fd-h3" style="margin-bottom:4px">What happens next</div>Replies are read as they arrive. A prospect who asks to talk becomes an outreach call for Ben; anyone who opts out is never written to again. Drafts go nowhere until signed off.</div></div><div><div class="fd-h3">Decision history, with receipts</div><ul class="fd-hist"><li><time>07:40</time><span><span class="fd-who">Handy · Outreach.</span> Built the list: 12 letting agents from the founder’s approved source. <button type="button" class="fd-rc" data-act="receipt" data-arg="outreach-0" aria-expanded="false">R-2031</button></span></li><li><time>07:42</time><span><span class="fd-who">Rule.</span> Excluded 4: 2 opted out, 1 already a Handy landlord, 1 outside Nottingham. <button type="button" class="fd-rc" data-act="receipt" data-arg="outreach-1" aria-expanded="false">R-2032</button></span></li><li><time>07:55</time><span><span class="fd-who">Handy · Outreach.</span> Drafted 3 introductions. Held for sign-off: the send tool is at “approve”. <button type="button" class="fd-rc" data-act="receipt" data-arg="outreach-2" aria-expanded="false">R-2034</button></span></li><li><time>08:20</time><span><span class="fd-who fd-ben">Ben.</span> Approved 3. Sent by email through the message gate. <button type="button" class="fd-rc" data-act="receipt" data-arg="outreach-3" aria-expanded="false">R-2041</button></span></li><li><time>11:38</time><span><span class="fd-who">Handy · Outreach.</span> Priya Raman replied and asked to talk. Her stage moved to “ready for a call”. <button type="button" class="fd-rc" data-act="receipt" data-arg="outreach-4" aria-expanded="false">R-2058</button></span></li><li><time>11:40</time><span><span class="fd-who">Handy · Outreach.</span> Handed the call to Ben, in the outreach calls seat. <button type="button" class="fd-rc" data-act="receipt" data-arg="outreach-5" aria-expanded="false">R-2059</button></span></li><li><time>11:46</time><span><span class="fd-who">Handy · Outreach.</span> Drafted 5 more introductions. Held for sign-off. <button type="button" class="fd-rc" data-act="receipt" data-arg="outreach-6" aria-expanded="false">R-2060</button></span></li></ul></div></div><div class="fd-drafts"><div class="fd-h3" style="color:var(--am8)">5 drafts wait for approval</div><ul class="fd-chips"><li class="fd-chip">Trentside Homes <b>Imran Shah</b></li><li class="fd-chip">Forest Fields Lets <b>Hannah Doyle</b></li><li class="fd-chip">Sherwood Rise Lettings <b>Owen Clarke</b></li><li class="fd-chip">Hockley Rooms <b>Mei Tanaka</b></li><li class="fd-chip">Meadows &amp; Co <b>Ruth Abara</b></li></ul><blockquote class="fd-quote">Hello Mr Shah, we are Handy Services, a Nottingham handyman firm. Fixed prices, a named handyman, and photos of every finished job for your records. Could we look after the small repairs on your Sneinton homes? Reply STOP and we will not write again.<footer>Draft to Imran Shah, Trentside Homes</footer></blockquote><div class="fd-actions"><button type="button" class="fd-btn" data-act="do" data-arg="signoff">Approve 5 and send</button><span class="fd-muted">Sends go through the one message gate. Opt-outs are checked again at send time.</span></div></div><div class="fd-ctrl"><button type="button" class="fd-btn fd-ghost fd-sm" data-act="pause" data-arg="outreach">Pause future sends</button><p>Pausing stops future messages. It cannot unsend the 3 already sent. Only Ben or the founder can pause, resume or retry a run; retry appears when a step fails.</p></div></section></div></div><div class="fd-dock" aria-label="Ask the desk"><div class="fd-askrow"><span class="fd-asklabel">Ask the desk</span><input type="text" data-fd-ask maxlength="80" aria-label="Ask the desk" placeholder="Ask about any run"><button type="button" class="fd-mic" data-act="mic" data-arg="" aria-pressed="false" aria-label="Speak"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button type="button" class="fd-askgo" data-act="askgo" data-arg="">Ask</button></div><div class="fd-sugs"><button type="button" class="fd-sug" data-act="ask" data-arg="outreach" aria-pressed="false">What is outreach waiting on?</button><button type="button" class="fd-sug" data-act="ask" data-arg="changed" aria-pressed="false">What changed since this morning?</button><button type="button" class="fd-sug" data-act="ask" data-arg="watch" aria-pressed="false">Which jobs did Watch hand to me?</button></div></div><nav class="fd-tabs" aria-label="Desk views"><button type="button" class="fd-tab" data-act="screen" data-arg="operate">Operate <b>3</b></button><button type="button" class="fd-tab" data-act="screen" data-arg="oversee" aria-current="page">Oversee <b>8</b></button></nav></div></div></div></div></div><p class="fd-legend"><span>Mock-up. Invented people, Nottingham streets and sample numbers. Rows, filters, questions and amber buttons all respond.</span><button type="button" class="" data-act="reset" data-arg="">Start again</button></p></div>
+<script>
+(function(){
+'use strict';
+var MOMENTS={brief:{t:480,name:'8:00 brief',pill:'8:00 brief · Tuesday',clock:'08:00'},midday:{t:730,name:'Midday',pill:'Midday · Tuesday 12:10',clock:'12:10'},eod:{t:1060,name:'End of day',pill:'End of day · Tuesday 17:40',clock:'17:40'}};
+var MI={brief:0,midday:1,eod:2};
+var STATUS={queued:'Queued',running:'Running',waiting:'Waiting on a reply',needs:'Needs a person',done:'Done',stopped:'Stopped'};
+var STEPW={d:['done','Done'],r:['running','Running'],w:['waiting','Waiting'],n:['queued','Next']};
+var SEATS=[['calls','Calls'],['complaints','Complaints'],['outreach','Outreach calls'],['signoffs','Sign-offs']];
+var FILTERS=[['all','All'],['needs','Needs a person'],['running','Running'],['waiting','Waiting on a reply'],['queued','Queued'],['done','Done'],['stopped','Stopped']];
+var QUESTIONS=[['outreach','What is outreach waiting on?'],['changed','What changed since this morning?'],['watch','Which jobs did Watch hand to me?']];
+var RUNS=[
+{id:'outreach',skill:'Outreach',obj:'Introduce Handy to Nottingham letting agents through approved channels, and turn replies into calls and first jobs.',
+ m:[{st:'needs',title:'Letting-agent introductions',short:'3 drafts wait for your sign-off',last:'07:55',next:'Send the 3 once Ben signs them off.'},
+    {st:'waiting',title:'Letting-agent introductions',short:'waiting on replies',last:'11:46',next:'Read replies as they arrive.'},
+    {st:'waiting',title:'Letting-agent introductions',short:'waiting on 5 replies',last:'16:45',next:'One follow-up on Thursday 10:00, then stop.'}],
+ steps:[['Build the list from the approved source','ddd'],['Check opt-outs, eligibility and duplicates','ddd'],['Draft introductions','rdd'],['Sign-off, then send through the one message gate','wwd'],['Read replies; answer, or hand a call to a person','nrw'],['Count outcomes: qualified replies, calls, jobs booked','nrr']],
+ hist:[[460,'skill','Built the list: 12 letting agents from the founder’s approved source.','R-2031'],[462,'Rule','Excluded 4: 2 opted out, 1 already a Handy landlord, 1 outside Nottingham.','R-2032'],[475,'skill','Drafted 3 introductions. Held for sign-off: the send tool is at “approve”.','R-2034'],[500,'Ben','Approved 3. Sent by email through the message gate.','R-2041'],[698,'skill','Priya Raman replied and asked to talk. Her stage moved to “ready for a call”.','R-2058'],[700,'skill','Handed the call to Ben, in the outreach calls seat.','R-2059'],[706,'skill','Drafted 5 more introductions. Held for sign-off.','R-2060'],[740,'Ben','Called Priya Raman. Notes on the record: she wants check-out repairs first.','R-2064'],[785,'Ben','Approved 5. Sent by email through the message gate.','R-2071'],[905,'skill','Tom Hallam replied and asked to talk. Handed the call to Ben.','R-2084'],[930,'Ben','Called Tom Hallam. He will send two addresses next week.','R-2088'],[970,'Rule','Lace Market Lettings booked a first job: extractor fan, 7 Lenton Boulevard.','R-2093'],[1005,'skill','Grace Mbeki asked how invoices work. Answered from the business facts.','R-2097']]},
+{id:'watch',skill:'Watch',obj:'Check every visit booked for today and act before a promise to a customer breaks.',
+ m:[{st:'running',title:'Watching today’s 9 visits',short:'watching 9 visits',last:'07:58',next:'Check each visit an hour before its window.',counts:[[9,'visits today'],[0,'at risk'],[0,'handed to Ben']]},
+    {st:'needs',title:'An at-risk visit needs a decision',short:'1 visit needs your decision',last:'12:04',next:'Waiting for Ben in Operate. Watch asks again at 13:00.',counts:[[9,'visits today'],[1,'at risk'],[1,'handed to Ben']]},
+    {st:'done',title:'9 visits watched, 1 handed to Ben',short:'9 visits watched',last:'17:12',next:'Nothing. Tomorrow’s visits are picked up at 07:30.',counts:[[9,'visits done'],[1,'was at risk'],[1,'handed to Ben']]}],
+ steps:[['List today’s visits and their windows','ddd'],['Check each handyman is on the way','rrd'],['Tell the job’s handyman first when a visit slips','ndd'],['Hand over to Ben when a promise would break','ndd'],['Carry out the decision and tell everyone','nnd']],
+ hist:[[478,'skill','Listed 9 visits for today across 4 handymen.','R-2036'],[712,'skill','Dariusz reported his morning job at 8 Sneinton Dale overran. He cannot reach 22 Woodborough Road before 16:30.','R-2061'],[713,'Rule','Two ways to keep the promise found: Callum is free from 14:30; Wednesday 9:00–11:00 is free.','R-2061'],[724,'skill','Mrs Okafor was promised Dariusz by name, so changing the handyman is a manager’s call. Handed to Ben.','R-2062'],[734,'Ben','Chose: send Callum at 15:00. Handy told Mrs Okafor, Dariusz and Callum.','R-2063'],[902,'skill','Callum arrived at 22 Woodborough Road.','R-2083'],[950,'skill','Job finished. Photos are on the property record.','R-2090']]},
+{id:'aftercare',skill:'Aftercare',obj:'Ask the customer on each of yesterday’s 6 finished jobs whether the work is right, and book the handyman back under the guarantee if it is not.',
+ m:[{st:'queued',title:'Checking finished jobs',short:'starts at 09:00',last:'07:30',next:'Starts at 09:00.',counts:[[6,'finished jobs to check'],[0,'answered'],[0,'return visits']]},
+    {st:'running',title:'Checking finished jobs',short:'4 of 6 customers answered',last:'12:06',next:'One nudge at 15:00 to the 2 who have not answered.',counts:[[6,'finished jobs to check'],[4,'answered, all happy'],[0,'return visits']]},
+    {st:'done',title:'Checked 6 finished jobs',short:'6 checked, 1 return visit',last:'16:42',next:'Nothing. Tomorrow’s check is queued for 09:00.',counts:[[6,'finished jobs checked'],[5,'happy'],[1,'return visit booked']]}],
+ steps:[['Pull yesterday’s finished jobs','ddd'],['Message each customer through the gate','ndd'],['Read the answers','nrd'],['Book the same handyman back where work is not right','nnd'],['Tell Ben afterwards','nnd']],
+ hist:[[450,'Clock','Queued the daily check for 09:00.','R-2030'],[540,'skill','Sent 6 check-in messages through the message gate.','R-2044'],[615,'skill','Mr Feng, 31 Carlton Road: “All good, thanks.” Closed.','R-2051'],[726,'skill','4 of 6 answered so far, all happy.','R-2065'],[980,'skill','Mrs Bailey, 5 Derby Road: sealant lifting at one corner. Booked Callum back for Thursday 9:00–11:00 under the guarantee.','R-2095'],[1002,'skill','Told Ben about the return visit. Nothing for him to do.','R-2096']]},
+{id:'scoping',skill:'Scoping',obj:'Turn each new enquiry into a scoped job the price card can price, asking one thing at a time.',
+ m:[{st:'running',title:'3 enquiries from overnight',short:'scoping 3 enquiries',last:'07:52',next:'Ask Mr Ali for one photo of the fence panel.',counts:[[3,'enquiries'],[1,'scoped'],[0,'handed to Ben']]},
+    {st:'waiting',title:'2 enquiries waiting on photos',short:'waiting on 2 photos',last:'11:58',next:'Carry on when a photo arrives; one reminder at 16:00.',counts:[[5,'enquiries today'],[3,'scoped'],[0,'handed to Ben']]},
+    {st:'done',title:'7 enquiries scoped today',short:'7 enquiries scoped',last:'17:20',next:'Nothing. New enquiries wake it.',counts:[[7,'enquiries today'],[7,'scoped'],[0,'handed to Ben']]}],
+ steps:[['Read the message and any photos','ddd'],['Ask only what the customer can answer','rwd'],['Write the job into lines the price card can price','rrd']],
+ hist:[[472,'skill','Mrs Hart, 12 Mansfield Road: curtain pole. Scoped from her two photos, no questions needed.','R-2035'],[718,'skill','Asked Mr Ali for one photo of the fence panel.','R-2066'],[1040,'skill','All 7 of today’s enquiries are scoped and priced.','R-2098']]},
+{id:'quotes',skill:'Quotes',obj:'Send each fixed price the moment the price card has it, and answer questions until the customer books.',
+ m:[{st:'waiting',title:'4 quotes waiting on customers',short:'4 quotes out',last:'07:45',next:'One reminder each at 10:00.',counts:[[4,'quotes out'],[0,'booked today'],[0,'typed by a person']]},
+    {st:'running',title:'Sending 2 quotes, 5 already out',short:'sending 2 quotes',last:'12:08',next:'Send the 2 fixed prices, then wait for answers.',counts:[[7,'quotes sent'],[2,'booked today'],[0,'typed by a person']]},
+    {st:'waiting',title:'3 quotes waiting on customers',short:'3 quotes out',last:'17:05',next:'One reminder each tomorrow at 10:00.',counts:[[9,'quotes sent'],[5,'booked today'],[0,'typed by a person']]}],
+ steps:[['Take the fixed price from the price card','drd'],['Send it through the message gate','drd'],['Answer questions from the record','www']],
+ hist:[[465,'Rule','The price card priced Mrs Hart’s curtain pole. Quote sent.','R-2033'],[728,'Rule','The price card priced 2 more jobs. Nobody typed a price.','R-2067'],[1025,'skill','Answered Mr Ali: the price will not change on the day.','R-2094']]},
+{id:'booking',skill:'Booking',obj:'Put every paid job on a named handyman’s confirmed day.',
+ m:[{st:'running',title:'Placing 2 paid jobs',short:'placing 2 paid jobs',last:'07:56',next:'Confirm the days with Callum and Dariusz.',counts:[[2,'paid jobs to place'],[0,'placed today'],[0,'without a day']]},
+    {st:'running',title:'Placing 1 paid job',short:'placing 1 paid job',last:'12:01',next:'Confirm Thursday with Callum.',counts:[[1,'paid job to place'],[2,'placed today'],[0,'without a day']]},
+    {st:'done',title:'5 paid jobs booked today',short:'5 jobs booked',last:'16:30',next:'Nothing. A new payment wakes it.',counts:[[5,'paid jobs'],[5,'placed today'],[0,'without a day']]}],
+ steps:[['Match the job to a handyman with the right skills','ddd'],['Confirm the day with him','rrd'],['Tell the customer who is coming and when','nrd']],
+ hist:[[476,'skill','Mrs Hart paid. Offered the job to Callum for Wednesday afternoon.','R-2037'],[721,'skill','Callum confirmed Wednesday. Mrs Hart told who is coming.','R-2068'],[990,'skill','Extractor fan at 7 Lenton Boulevard placed with Dariusz for Friday.','R-2092']]},
+{id:'money',skill:'Money',obj:'Pay each handyman his agreed pay for finished jobs, as ledger postings.',
+ m:[{st:'done',title:'Yesterday’s 6 payouts made',short:'6 payouts made',last:'07:30',next:'Tonight’s payouts are worked out at 19:00.',counts:[[6,'payouts made'],[0,'failed'],[0,'to check']]},
+    {st:'done',title:'Yesterday’s 6 payouts made',short:'6 payouts made',last:'07:30',next:'Tonight’s payouts are worked out at 19:00.',counts:[[6,'payouts made'],[0,'failed'],[0,'to check']]},
+    {st:'queued',title:'Tonight’s payouts',short:'payouts queued for 19:00',last:'17:30',next:'Starts at 19:00 for today’s 8 finished jobs.',counts:[[8,'payouts queued'],[0,'failed'],[0,'to check']]}],
+ steps:[['Take each handyman’s agreed pay from his assignment','ddn'],['Post the payouts to the ledger','ddn'],['Tell each handyman what was paid','ddn']],
+ hist:[[450,'Rule','6 payouts posted for yesterday’s finished jobs.','R-2029'],[1050,'Clock','Queued tonight’s payouts for 19:00.','R-2099']]},
+{id:'landlord',skill:'Landlords',obj:'Remind landlords on the plan before a home’s safety papers run out.',
+ m:[{st:'stopped',title:'Safety-paper reminders',short:'paused by the founder',last:'Mon 16:10',next:'Nothing until the founder resumes it.',counts:[[4,'reminders sent before the pause'],[3,'held, not sent'],[0,'papers lapsed']]}],
+ steps:[['Find papers running out in 30 days','ddd'],['Send one reminder through the gate','www'],['File the new paper when it arrives','nnn']],
+ hist:[[-1,'Founder','Monday 16:10. Paused the run while the reminder wording is reviewed. The 4 reminders already sent stay sent.','R-1988']]}
+];
+var DRAFTS=[[['Lace Market Lettings','Priya Raman'],['Castle Gate Lettings','Tom Hallam'],['Arboretum Property','Grace Mbeki']],[['Trentside Homes','Imran Shah'],['Forest Fields Lets','Hannah Doyle'],['Sherwood Rise Lettings','Owen Clarke'],['Hockley Rooms','Mei Tanaka'],['Meadows & Co','Ruth Abara']],[]];
+function fmt(m){var h=Math.floor(m/60),x=m%60;return(h<10?'0':'')+h+':'+(x<10?'0':'')+x}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function has(S,a){return S.acts.indexOf(a)>=0}
+function plural(n,one,many){return n+' '+(n===1?one:many)}
+function runById(id){for(var i=0;i<RUNS.length;i++)if(RUNS[i].id===id)return RUNS[i];return null}
+function funnel(S){var b=[{sent:0,drafts:3,rep:0,calls:0,jobs:0},{sent:3,drafts:5,rep:1,calls:1,jobs:0},{sent:8,drafts:0,rep:3,calls:2,jobs:1}][MI[S.moment]];var f={checked:12,eligible:8,sent:b.sent,drafts:b.drafts,rep:b.rep,calls:b.calls,jobs:b.jobs};if(has(S,'signoff')){f.sent+=f.drafts;f.drafts=0}return f}
+function visitDone(S){return has(S,'visit')||has(S,'visit-wed')}
+function state(run,S){var mi=MI[S.moment],b=run.m[Math.min(mi,run.m.length-1)],o={st:b.st,title:b.title,short:b.short,last:b.last,next:b.next,counts:b.counts,paused:false};
+  if(run.id==='outreach'&&mi===0&&has(S,'signoff')){o.st='waiting';o.short='waiting on 3 replies';o.last='08:00';o.next='Read replies as they arrive. 5 more introductions are being written.'}
+  if(run.id==='outreach'&&mi===1){var f=funnel(S);o.short='waiting on '+plural(f.sent-f.rep,'reply','replies')}
+  if(run.id==='watch'&&mi===1&&visitDone(S)){o.st='running';o.last='12:10';o.counts=[[9,'visits today'],[0,'at risk now'],[1,'handed to Ben']];
+    if(has(S,'visit')){o.title='Decided: Callum goes at 15:00';o.short='checking Callum arrives at 15:00';o.next='Check Callum arrives at 15:00, then watch the other 5 visits.'}
+    else{o.title='Decided: moved to Wednesday';o.short='watching the other 5 visits';o.next='Watch the other 5 visits. Wednesday’s visit is checked on the day.'}}
+  if(has(S,'pause:'+run.id)&&o.st!=='done'&&run.id!=='landlord'){o.st='stopped';o.paused=true;o.short='paused by Ben';o.last=MOMENTS[S.moment].clock;o.next='Nothing new starts until Ben resumes it. What was already sent stays sent.'}
+  return o}
+function history(run,S){var t=MOMENTS[S.moment].t,mi=MI[S.moment],out=run.hist.filter(function(h){return h[0]<=t});
+  if(mi<2){
+    if(run.id==='outreach'&&has(S,'signoff'))out.push([t,'Ben','Approved '+DRAFTS[mi].length+'. Sent by email through the message gate.',mi?'R-2071':'R-2041']);
+    if(run.id==='outreach'&&mi===1&&has(S,'call'))out.push([t,'Ben','Started the call with Priya Raman on Handy’s line.','R-2064']);
+    if(run.id==='watch'&&mi===1&&has(S,'visit'))out.push([t,'Ben','Chose: send Callum at 15:00. Handy told Mrs Okafor, Dariusz and Callum.','R-2063']);
+    if(run.id==='watch'&&mi===1&&has(S,'visit-wed'))out.push([t,'Ben','Chose: move to Wednesday 9:00–11:00 with Dariusz. Handy told Mrs Okafor and Dariusz.','R-2063'])}
+  if(state(run,S).paused)out.push([t,'Ben','Paused future work. Nothing already sent was undone.','R-2100']);
+  return out}
+function items(S){var mi=MI[S.moment],n=DRAFTS[mi].length,list=[];
+  if(mi===1){list.push({id:'visit',seat:'signoffs',word:'decision',eyebrow:'Sign-off · handed over by Watch 12:04',due:'Visit window 14:00–16:00 today',title:'Dariusz cannot reach Mrs Okafor’s tap repair in time',meta:'Replace kitchen tap · 22 Woodborough Road · booked with Dariusz Nowak',line:'Tap repair, 22 Woodborough Road. Window 14:00–16:00 today.',primary:['Send Callum at 15:00','visit'],run:'watch'});
+    list.push({id:'call',seat:'outreach',word:'call',eyebrow:'Outreach call · ready since 11:40',due:'She asked for this afternoon',title:'Priya Raman at Lace Market Lettings asked to talk',meta:'Letting agent · about 40 homes · stage: ready for a call',line:'Lace Market Lettings, about 40 homes. She asked for this afternoon.',primary:['Start the call','call'],run:'outreach'})}
+  if(n&&(has(S,'signoff')||!has(S,'pause:outreach')))list.push({id:'signoff',seat:'signoffs',word:'sign-off',eyebrow:'Sign-off · from Outreach '+(mi?'11:46':'07:55'),due:'',title:n+' introductions to letting agents wait for your yes',meta:'New outreach tools start at “approve”: nothing is sent until a person says yes.',line:'Checked for opt-outs, eligibility and duplicates.',primary:['Approve '+n+' and send','signoff'],run:'outreach'});
+  return list}
+function itemDone(it,S){return it.id==='visit'?visitDone(S):has(S,it.id)}
+function openItems(S){return items(S).filter(function(it){return!itemDone(it,S)})}
+function liveCount(S){return RUNS.filter(function(r){var s=state(r,S).st;return s==='running'||s==='waiting'||s==='needs'}).length}
+function seatCount(S,seat){return openItems(S).filter(function(it){return it.seat===seat}).length}
+function visibleRuns(S){return RUNS.filter(function(r){var s=state(r,S).st;return(S.filter==='all'||s===S.filter)&&(!S.skill||r.id===S.skill)})}
+function btn(act,arg,cls,label,extra){return'<button type="button" class="'+cls+'" data-act="'+act+'" data-arg="'+esc(arg)+'"'+(extra||'')+'>'+label+'</button>'}
+function stPill(st){return'<span class="fd-st fd-'+st+'"><i></i>'+STATUS[st]+'</span>'}
+function sample(S){var mi=MI[S.moment];return mi===0?['Priya Raman, Lace Market Lettings','Hello Ms Raman, we are Handy Services, a Nottingham handyman firm. Fixed prices, a named handyman, and photos of every finished job for your records. Could we look after the small repairs on your homes? Reply STOP and we will not write again.']:['Imran Shah, Trentside Homes','Hello Mr Shah, we are Handy Services, a Nottingham handyman firm. Fixed prices, a named handyman, and photos of every finished job for your records. Could we look after the small repairs on your Sneinton homes? Reply STOP and we will not write again.']}
+function draftChips(S){return'<ul class="fd-chips">'+DRAFTS[MI[S.moment]].map(function(d){return'<li class="fd-chip">'+esc(d[0])+' <b>'+esc(d[1])+'</b></li>'}).join('')+'</ul>'}
+function itemBody(it,S){var h='';
+  if(it.id==='visit')h='<p class="fd-body">His morning job at 8 Sneinton Dale overran. He told Handy at 11:52 that he cannot arrive before 16:30, and Mrs Okafor has to leave at 16:30. She was promised Dariusz by name, so changing the handyman is yours to decide.</p><ul class="fd-chips"><li class="fd-chip"><b>Paid</b> fixed price holds</li><li class="fd-chip"><b>Tap</b> is at the house</li><li class="fd-chip"><b>Callum</b> 4 tap jobs this month</li></ul><div class="fd-opts"><div class="fd-opt fd-rec"><span class="fd-tag">Watch suggests</span><b>Send Callum Reid today at 15:00</b>Free from 14:30 and 12 minutes away. Mrs Okafor keeps her day.</div><div class="fd-opt"><span class="fd-tag">Or</span><b>Move to Wednesday 9:00–11:00</b>Dariusz keeps the job. It was her second choice when she booked.</div></div><div class="fd-actions">'+btn('do','visit','fd-btn','Send Callum at 15:00')+btn('do','visit-wed','fd-btn fd-ghost','Move to Wednesday')+'</div><div class="fd-why"><span>Either way Handy tells Mrs Okafor and both handymen, and Watch checks the arrival.</span>'+btn('run','watch','fd-link','See the Watch run')+'</div>';
+  if(it.id==='call')h='<blockquote class="fd-quote">“Happy to talk. We look after about 40 homes, mostly around Lenton. Can someone ring me this afternoon?”<footer>Priya Raman, by email, 11:38</footer></blockquote><p class="fd-body">Outreach wrote to her at 08:20 and read her reply. A person makes the call from here.</p><ul class="fd-chips"><li class="fd-chip"><b>Eligible</b> not opted out</li><li class="fd-chip"><b>New</b> no earlier contact</li><li class="fd-chip"><b>Ready to say</b> fixed prices, named handyman, photos</li></ul><div class="fd-actions">'+btn('do','call','fd-btn','Start the call')+btn('run','outreach','fd-btn fd-ghost','Read the thread')+'</div><div class="fd-why"><span>The call goes through Handy’s line and stays on the record. No personal numbers are shown.</span></div>';
+  if(it.id==='signoff'){var s=sample(S),n=DRAFTS[MI[S.moment]].length;h=draftChips(S)+'<blockquote class="fd-quote">'+esc(s[1])+'<footer>Draft to '+esc(s[0])+'. The other '+(n-1)+' follow the same approved wording.</footer></blockquote><div class="fd-actions">'+btn('do','signoff','fd-btn','Approve '+n+' and send')+btn('run','outreach','fd-btn fd-ghost','Read all '+n)+'</div><div class="fd-why"><span>Each was checked for opt-outs, eligibility and duplicates, and is checked again at send time.</span></div>'}
+  return h}
+function doneLine(it,S){if(it.id==='visit')return has(S,'visit')?'Callum goes at 15:00. Handy told Mrs Okafor, Dariusz and Callum. Receipt R-2063.':'Moved to Wednesday 9:00–11:00 with Dariusz. Handy told Mrs Okafor and Dariusz. Receipt R-2063.';if(it.id==='call')return'Call with Priya Raman started on Handy’s line. Notes go on the outreach run. Receipt R-2064.';return DRAFTS[MI[S.moment]].length+' introductions approved and sent through the message gate. Receipt '+(MI[S.moment]?'R-2071':'R-2041')+'.'}
+function viewOperate(S){var all=items(S),open=openItems(S),done=all.filter(function(it){return itemDone(it,S)}),cur=open.filter(function(it){return it.id===S.item})[0]||open[0],h='<div class="fd-op"><div class="fd-main">';
+  open.forEach(function(it,i){
+    if(it===cur)h+='<section class="fd-card fd-item"><div class="fd-item-head"><span class="fd-rank">'+(i+1)+'</span><span class="fd-eyebrow">'+it.eyebrow+'</span>'+(it.due?'<span class="fd-due">'+it.due+'</span>':'')+'</div><h2 class="fd-title">'+it.title+'</h2><p class="fd-meta">'+it.meta+'</p>'+itemBody(it,S)+'</section>';
+    else h+='<section class="fd-card fd-row"><span class="fd-rank">'+(i+1)+'</span><button type="button" class="fd-row-open" data-act="item" data-arg="'+it.id+'"><span class="fd-eyebrow">'+it.eyebrow+'</span><span class="fd-title" style="display:block">'+it.title+'</span><span class="fd-meta">'+it.line+' Open for the context.</span></button>'+btn('do',it.primary[1],'fd-btn fd-sm',it.primary[0])+'</section>'});
+  if(!open.length)h+='<section class="fd-card"><div class="fd-eyebrow">Operate</div><h2 class="fd-title">Nothing needs you.</h2><p class="fd-body">Handy brings you a call, a complaint or a sign-off the moment one needs a person. Otherwise the next thing here is tomorrow’s 8:00 brief.</p>'+(MI[S.moment]===2?'<ul class="fd-tiles"><li class="fd-tile"><b>3</b><span>decided by you today</span></li><li class="fd-tile"><b>46</b><span>decided by Handy under the rules</span></li><li class="fd-tile"><b>0</b><span>complaints</span></li><li class="fd-tile"><b>7 of 8</b><span>paid jobs nobody touched</span></li></ul>':'')+'<div class="fd-actions">'+btn('screen','oversee','fd-btn fd-ghost','Oversee what Handy did')+'</div></section>';
+  if(done.length)h+='<section class="fd-card"><div class="fd-eyebrow">Decided by you</div><ul class="fd-receipts" style="margin-top:6px">'+done.map(function(it){return'<li><span class="fd-tick">✓</span><span>'+doneLine(it,S)+' '+btn('run',it.run,'fd-link','See the run')+'</span></li>'}).join('')+'</ul></section>';
+  h+='</div><aside class="fd-side"><section class="fd-card"><div class="fd-eyebrow">Your four seats</div><div class="fd-seats">'+SEATS.map(function(s){var n=seatCount(S,s[0]);return n?'<button type="button" class="fd-seat fd-lit" data-act="seat" data-arg="'+s[0]+'"><b>'+n+'</b><span>'+s[1]+'</span></button>':'<div class="fd-seat fd-zero"><b>0</b><span>'+s[1]+'</span></div>'}).join('')+'</div></section>';
+  var live=liveCount(S);
+  h+='<section class="fd-card"><div class="fd-eyebrow">Handy at work</div><h2 class="fd-title" style="font-size:17px">One agent, '+plural(live,'skill','skills')+' running</h2><ul class="fd-work" style="margin-top:8px">'+RUNS.map(function(r){var st=state(r,S);return'<li><button type="button" data-act="run" data-arg="'+r.id+'"><span class="fd-dot fd-'+st.st+'"></span><span><b>'+r.skill+'</b> <span>'+st.short+'</span></span></button></li>'}).join('')+'</ul><div class="fd-actions" style="margin-top:10px">'+btn('screen','oversee','fd-link','Oversee everything')+'</div></section></aside></div>';
+  return h}
+function funnelHtml(S){var f=funnel(S);function cell(n,label,note,cls){return'<li class="fd-fcell'+(n?'':' fd-zero')+(cls?' '+cls:'')+'"><b>'+n+'</b><i class="fd-fbar" style="--w:'+Math.round(n/12*100)+'%"></i><span>'+label+'</span>'+(note?'<small>'+note+'</small>':'')+'</li>'}
+  return'<div class="fd-funnel"><div class="fd-fgroup"><div class="fd-h3">The work</div><ul class="fd-fcells">'+cell(f.checked,'prospects checked','')+cell(f.eligible,'eligible','4 excluded by rules')+cell(f.sent,'sent',f.sent?plural(f.sent-f.rep,'waits','wait')+' on a reply':'none yet')+cell(f.drafts,'drafts awaiting approval',f.drafts?'held for Ben':'',f.drafts?'fd-hold':'')+'</ul></div><div class="fd-fgroup fd-out"><div class="fd-h3">The outcomes that count</div><ul class="fd-fcells">'+cell(f.rep,'qualified replies','')+cell(f.calls,'calls handed to a person','')+cell(f.jobs,'jobs booked','')+'</ul></div></div>'}
+function detail(run,S,L){var st=state(run,S),mi=MI[S.moment],hs=history(run,S),h='<section class="fd-card fd-detail" aria-label="Run detail">';
+  h+='<div><div class="fd-d-head"><div><div class="fd-eyebrow">'+run.skill+' · run</div><h2 class="fd-title">'+st.title+'</h2></div>'+stPill(st.st)+'</div><dl class="fd-kv"><div><dt>Objective</dt><dd>'+run.obj+'</dd></div><div><dt>Owner</dt><dd>Handy agent, '+run.skill+' skill'+(st.st==='needs'?'. With Ben now, in Operate.':run.id==='outreach'?'. Ben makes the calls.':'')+'</dd></div><div><dt>Updated</dt><dd>'+st.last+'</dd></div></dl></div>';
+  if(run.id==='outreach')h+=funnelHtml(S);
+  else h+='<ul class="fd-tiles" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:0">'+st.counts.map(function(c){return'<li class="fd-tile"><b'+(c[0]?'':' style="color:var(--s4)"')+'>'+c[0]+'</b><span>'+c[1]+'</span></li>'}).join('')+'</ul>';
+  h+='<div class="fd-cols"><div><div class="fd-h3">Steps so far</div><ol class="fd-steps">'+run.steps.map(function(s,i){var w=STEPW[s[1].charAt(mi)];if(st.paused&&w[0]!=='done')w=['stopped','Paused'];return'<li><span class="fd-num">'+(i+1)+'</span><span>'+s[0]+'</span><span class="fd-st fd-'+w[0]+'">'+w[1]+'</span></li>'}).join('')+'</ol><div class="fd-next"><div class="fd-h3" style="margin-bottom:4px">What happens next</div>'+(run.id==='outreach'&&!st.paused?[ 'Once the 3 are signed off they go out by email through the message gate. 5 more introductions are being written.','Replies are read as they arrive. A prospect who asks to talk becomes an outreach call for Ben; anyone who opts out is never written to again. Drafts go nowhere until signed off.','One follow-up to the 5 who have not replied, Thursday 10:00, then stop. Tom Hallam’s two addresses become jobs when he sends them.'][mi]:st.next)+'</div></div>';
+  h+='<div><div class="fd-h3">Decision history, with receipts</div><ul class="fd-hist">'+hs.map(function(e,i){var key=run.id+'-'+i,on=L.receipt===key,who=e[1]==='skill'?'Handy · '+run.skill:e[1];return'<li><time>'+(e[0]<0?'Mon':fmt(e[0]))+'</time><span><span class="fd-who'+(e[1]==='Ben'||e[1]==='Founder'?' fd-ben':'')+'">'+who+'.</span> '+e[2]+' <button type="button" class="fd-rc" data-act="receipt" data-arg="'+key+'" aria-expanded="'+on+'">'+e[3]+'</button>'+(on?'<span class="fd-rcd">Receipt '+e[3]+' · decision record · by '+who+' · '+(e[0]<0?'Monday 16:10':'Tuesday '+fmt(e[0]))+'. Supporting records: the rule that applied, what was read, and what was sent, each with its effect key.</span>':'')+'</span></li>'}).join('')+'</ul></div></div>';
+  if(run.id==='outreach'){var f=funnel(S),s=sample(S);
+    if(f.drafts)h+='<div class="fd-drafts"><div class="fd-h3" style="color:var(--am8)">'+f.drafts+' drafts '+(st.paused?'held while the run is paused':'wait for approval')+'</div>'+draftChips(S)+'<blockquote class="fd-quote">'+esc(s[1])+'<footer>Draft to '+esc(s[0])+'</footer></blockquote><div class="fd-actions">'+(st.paused?'<span class="fd-muted">Nothing can be approved or sent while the run is paused. Resume it to sign these off.</span>':btn('do','signoff','fd-btn','Approve '+f.drafts+' and send')+'<span class="fd-muted">Sends go through the one message gate. Opt-outs are checked again at send time.</span>')+'</div></div>';
+    else h+='<div class="fd-drafts fd-none"><div class="fd-h3" style="margin:0">No drafts wait for approval</div><p class="fd-muted" style="margin-top:4px">New outreach tools start at “approve”, so the next batch will stop here for a yes.</p></div>'}
+  h+='<div class="fd-ctrl">';
+  if(run.id==='landlord')h+='<button type="button" class="fd-btn fd-ghost fd-sm" disabled>Resume</button><p>Paused by the founder on Monday. Only the founder can resume it. The 4 reminders already sent stay sent.</p>';
+  else if(st.paused)h+=btn('pause',run.id,'fd-btn fd-ghost fd-sm','Resume this run')+'<p>Paused by Ben at '+MOMENTS[S.moment].clock+'. Nothing new starts. What was already sent or booked was not undone.</p>';
+  else if(st.st==='done')h+='<p>This run is finished. Its record and receipts stay here.</p>';
+  else h+=btn('pause',run.id,'fd-btn fd-ghost fd-sm',run.id==='outreach'?'Pause future sends':'Pause future work')+'<p>'+(run.id==='outreach'?'Pausing stops future messages. It cannot unsend '+(funnel(S).sent?'the '+funnel(S).sent+' already sent':'a message once it has gone')+'.':'Pausing stops what has not started. It cannot undo what is already sent or booked.')+' Only Ben or the founder can pause, resume or retry a run; retry appears when a step fails.</p>';
+  return h+'</div></section>'}
+function viewOversee(S,L){var live=liveCount(S),vis=visibleRuns(S),phone=S.size==='phone',cur=phone?runById(S.run):(vis.filter(function(r){return r.id===S.run})[0]||vis[0]),h='';
+  if(phone&&cur)return'<button type="button" class="fd-back" data-act="back" data-arg="">‹ All runs</button>'+detail(cur,S,L);
+  h+='<section class="fd-card fd-crew" aria-label="Who is doing the work"><div><div class="fd-eyebrow">Who is doing the work</div><div class="fd-agent"><span class="fd-av fd-lg">H</span><div><b>Handy agent</b><span>One agent, '+RUNS.length+' named skills. '+live+' working now. Pick a skill to see its run.</span></div></div><div class="fd-skills">'+RUNS.map(function(r){var st=state(r,S);return'<button type="button" class="fd-skill" data-act="skill" data-arg="'+r.id+'" aria-pressed="'+(S.skill===r.id)+'" title="'+STATUS[st.st]+'"><span class="fd-dot fd-'+st.st+'"></span>'+r.skill+'</button>'}).join('')+'</div></div>';
+  h+='<div><div class="fd-eyebrow">People, four seats</div><div class="fd-people">'+SEATS.map(function(s){var n=seatCount(S,s[0]),inner='<span class="fd-av fd-person">B</span><span><b>'+s[1]+'</b><small>Ben'+(n?' · in Operate':' · nothing waiting')+'</small></span><em>'+n+'</em>';return n?'<button type="button" class="fd-pseat fd-lit" data-act="seat" data-arg="'+s[0]+'">'+inner+'</button>':'<div class="fd-pseat">'+inner+'</div>'}).join('')+'</div><p class="fd-muted" style="margin-top:10px">The founder oversees and sets the rules. Nothing waits on the founder today.</p></div></section>';
+  h+='<div class="fd-filters"><span class="fd-h3">Runs</span>'+FILTERS.map(function(f){var n=f[0]==='all'?RUNS.length:RUNS.filter(function(r){return state(r,S).st===f[0]}).length;return'<button type="button" class="fd-f" data-act="filter" data-arg="'+f[0]+'" aria-pressed="'+(S.filter===f[0])+'">'+f[1]+' <b>'+n+'</b></button>'}).join('')+(S.skill?'<button type="button" class="fd-f fd-x" data-act="skill" data-arg="'+S.skill+'">Skill: '+runById(S.skill).skill+' ×</button>':'')+'</div>';
+  var list='<div class="fd-runs">'+(vis.length?vis.map(function(r){var st=state(r,S),person=st.st==='needs';return'<button type="button" class="fd-run" data-act="run" data-arg="'+r.id+'"'+(!phone&&r===cur?' aria-current="true"':'')+'><span class="fd-av'+(person?' fd-person':'')+'">'+(person?'B':'H')+'</span><span><span class="fd-run-top"><span class="fd-eyebrow">'+r.skill+'</span>'+stPill(st.st)+'</span><span class="fd-run-title">'+st.title+'</span><span class="fd-run-meta"><b>'+(person?'With Ben, in Operate':'Handy agent')+'</b> · updated '+st.last+'</span><span class="fd-run-meta"><b>Next</b> '+st.next+'</span></span></button>'}).join(''):'<div class="fd-empty">No runs match. '+btn('filter','all','fd-link','Show all runs')+'</div>')+'</div>';
+  if(phone)return h+list;
+  return h+'<div class="fd-ov">'+list+(cur?detail(cur,S,L):'<div class="fd-empty">Pick a run to see what it did, why, and what happens next.</div>')+'</div>'}
+function classify(text){var t=text.toLowerCase();if(/outreach|letting|prospect|repl/.test(t))return'outreach';if(/chang|morning|since|new|happen/.test(t))return'changed';if(/watch|hand|visit|risk/.test(t))return'watch';return'none'}
+function answer(S){if(!S.ask)return null;var typed=S.ask.indexOf('typed:')===0,q=typed?S.ask.slice(6):'',id=typed?classify(q):S.ask,mi=MI[S.moment],t=MOMENTS[S.moment].t,a={q:q,text:'',lines:[],links:[]};
+  QUESTIONS.forEach(function(x){if(!typed&&x[0]===id)a.q=x[1]});
+  if(id==='outreach'){var f=funnel(S),st=state(runById('outreach'),S),parts=[];
+    if(st.paused)a.text='Outreach is paused by Ben. Nothing new goes out; '+f.sent+' already sent stay sent, and replies are still read.';
+    else{if(f.sent-f.rep>0)parts.push('replies from '+plural(f.sent-f.rep,'letting agent','letting agents'));if(f.drafts)parts.push('your sign-off on '+f.drafts+' drafts');if(mi===1&&!has(S,'call'))parts.push('your call to Priya Raman');
+      a.text='Outreach is waiting on '+(parts.length?parts.join(parts.length>2?', ':' and ').replace(/, ([^,]*)$/,' and $1'):'nothing')+'.'+(mi===2?' One follow-up each is queued for Thursday 10:00.':mi===0&&!f.sent?' Nothing has been sent yet.':'')}
+    a.links.push(['run','outreach','Outreach run']);if(f.drafts)a.links.push(['item','signoff','Sign-off in Operate']);if(mi===1&&!has(S,'call'))a.links.push(['item','call','Call in Operate'])}
+  else if(id==='changed'){var ev=[];RUNS.forEach(function(r){history(r,S).forEach(function(e){if(e[0]>=0&&(mi===0||e[0]>480))ev.push([e[0],r,e[2]])})});ev.sort(function(x,y){return y[0]-x[0]});ev=ev.slice(0,5);
+    a.text=mi===0?'It is the 8:00 brief, so this is what Handy did before you sat down. The latest 5:':'The latest 5 changes since the 8:00 brief:';
+    a.lines=ev.map(function(e){return[fmt(e[0]),'<b>'+e[1].skill+'.</b> '+e[2]]});var seen={};ev.forEach(function(e){if(!seen[e[1].id]){seen[e[1].id]=1;a.links.push(['run',e[1].id,e[1].skill+' run'])}})}
+  else if(id==='watch'){if(mi===0)a.text='None so far. Watch is checking today’s 9 visits and tells the job’s handyman first if one slips.';
+    else if(mi===1&&!visitDone(S)){a.text='One: the tap repair at 22 Woodborough Road, handed over at 12:04. Mrs Okafor was promised Dariusz by name, so changing the handyman is a manager’s call.';a.links.push(['item','visit','Decision in Operate'])}
+    else if(mi===1)a.text='One: the tap repair at 22 Woodborough Road. You decided it at 12:10 and Handy has told everyone.';
+    else a.text='One today: the tap repair at 22 Woodborough Road. You sent Callum at 12:14, he arrived at 15:02 and the job finished at 15:50.';
+    a.links.push(['run','watch','Watch run'])}
+  else a.text='The run record has no answer for that in this mock-up. Try one of the three questions below.';
+  return a}
+function dock(S,L){var a=answer(S),h='<div class="fd-dock" aria-label="Ask the desk">';
+  if(a)h+='<div class="fd-ans" role="status"><div class="fd-ans-top"><span class="fd-ans-q">'+esc(a.q)+'</span>'+btn('askx','','fd-ans-x','Close ×')+'</div><p>'+a.text+'</p>'+(a.lines.length?'<ul class="fd-ans-lines">'+a.lines.map(function(l){return'<li><time>'+l[0]+'</time><span>'+l[1]+'</span></li>'}).join('')+'</ul>':'')+'<div class="fd-ans-links">'+a.links.map(function(l){return btn(l[0],l[1],'',l[2]+' →')}).join('')+'<span class="fd-muted">Answered from the run record. Ask only answers; actions stay on the cards.</span></div></div>';
+  h+='<div class="fd-askrow"><span class="fd-asklabel">Ask the desk</span><input type="text" data-fd-ask maxlength="80" aria-label="Ask the desk" placeholder="'+(L.mic?'Listening… say your question':'Ask about any run')+'">'+'<button type="button" class="fd-mic" data-act="mic" data-arg="" aria-pressed="'+!!L.mic+'" aria-label="Speak"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>'+btn('askgo','','fd-askgo','Ask')+'</div>';
+  h+='<div class="fd-sugs">'+QUESTIONS.map(function(q){return btn('ask',q[0],'fd-sug',q[1],' aria-pressed="'+(S.ask===q[0])+'"')}).join('')+'</div></div>';
+  return h}
+function headline(S){var n=openItems(S).length,live=liveCount(S),run=live?plural(live,'skill','skills')+' running.':'No skills running.',o=openItems(S);
+  if(S.screen==='operate')return{a:n===0?'Nothing needs you.':n===1?'1 '+o[0].word+' for you.':n+' things need you.',b:run,sub:n?'Ranked, with what you need to decide on this screen. Handy has everything else.':'Handy brings you a call, a complaint or a sign-off the moment one needs a person.'};
+  return{a:run,b:n===0?'Nothing waits on you.':n===1?'1 waits on you.':n+' wait on you.',sub:'One Handy agent, '+RUNS.length+' named skills. Open any run to see what it did, why, and what happens next.'}}
+function seg(name,act,cur,opts){return'<div class="fd-ctlrow"><span class="fd-ctlname">'+name+'</span><div class="fd-seg" role="group" aria-label="'+name+'">'+opts.map(function(o){return btn(act,o[0],'',o[1],' aria-pressed="'+(cur===o[0])+'"')}).join('')+'</div></div>'}
+function view(S,L){var hd=headline(S),n=openItems(S).length,m=MOMENTS[S.moment],tabs=[['operate','Operate',n],['oversee','Oversee',RUNS.length]];
+  function tab(cls){return tabs.map(function(t){return'<button type="button" class="'+cls+'" data-act="screen" data-arg="'+t[0]+'"'+(S.screen===t[0]?' aria-current="page"':'')+'>'+t[1]+' <b>'+t[2]+'</b></button>'}).join('')}
+  return'<div class="fd-ctl" aria-label="Preview controls">'+seg('Screen','screen',S.screen,[['operate','Operate'],['oversee','Oversee']])+seg('Size','size',S.size,[['computer','Computer'],['phone','Phone']])+seg('Moment','moment',S.moment,[['brief','8:00 brief'],['midday','Midday'],['eod','End of day']])+'</div>'
+  +'<div class="fd-mat"><div class="fd-stage" data-fd-stage><div class="fd-fit" data-fd-fit><div class="fd-scale" data-fd-scale><div class="fd-frame">'
+  +'<header class="fd-top"><span class="fd-brand">Handy OS<span>Desk</span></span><nav class="fd-vtabs" aria-label="Desk views">'+tab('fd-vtab')+'</nav><span class="fd-me"><span>Ben · Operations</span><b>Tue '+m.clock+'</b></span></header>'
+  +'<div class="fd-band"><span class="fd-pill"><i></i>'+m.pill+'</span><h1 class="fd-hl">'+hd.a+' <em>'+hd.b+'</em></h1><p class="fd-sub">'+hd.sub+'</p></div>'
+  +'<div class="fd-canvas">'+(S.screen==='operate'?viewOperate(S):viewOversee(S,L))+'</div>'+dock(S,L)
+  +'<nav class="fd-tabs" aria-label="Desk views">'+tab('fd-tab')+'</nav>'
+  +'</div></div></div></div></div>'
+  +'<p class="fd-legend"><span>Mock-up. Invented people, Nottingham streets and sample numbers. Rows, filters, questions and amber buttons all respond.</span>'+btn('reset','','','Start again')+'</p>'}
+var INITIAL={screen:'oversee',size:'computer',moment:'midday',filter:'all',skill:'',run:'outreach',item:'',ask:'',acts:[]};
+var root=document.querySelector('[data-fd-root]');if(!root)return;
+var S=JSON.parse(JSON.stringify(INITIAL)),L={receipt:'',mic:false};
+function fit(){var stage=root.querySelector('[data-fd-stage]'),f=root.querySelector('[data-fd-fit]'),sc=root.querySelector('[data-fd-scale]');if(!stage||!f||!sc)return;
+  if(S.size==='phone'){f.style.width='';f.style.height='';sc.style.removeProperty('--fd-k');return}
+  var k=Math.min(1,stage.clientWidth/1280);if(!(k>0))return;
+  sc.style.setProperty('--fd-k',String(k));f.style.width=Math.ceil(1280*k)+'px';f.style.height=Math.ceil(sc.offsetHeight*k)+'px'}
+function draw(){var el=document.activeElement,key=el&&root.contains(el)&&el.getAttribute('data-act')?[el.getAttribute('data-act'),el.getAttribute('data-arg'),el.className]:null;
+  root.setAttribute('data-size',S.size);root.innerHTML=view(S,L);fit();
+  if(key){var all=root.querySelectorAll('[data-act]');for(var i=0;i<all.length;i++){if(all[i].getAttribute('data-act')===key[0]&&all[i].getAttribute('data-arg')===key[1]&&all[i].className===key[2]){try{all[i].focus({preventScroll:true})}catch(e){}break}}}}
+function snapshot(){return{screen:S.screen,size:S.size,moment:S.moment,filter:S.filter,skill:S.skill,run:S.run,item:S.item,ask:S.ask,acts:S.acts.slice()}}
+function stage(){if(window.inf&&typeof window.inf.stage==='function'){try{window.inf.stage('desk_preview',snapshot(),apply)}catch(e){}}}
+function okId(list,v){for(var i=0;i<list.length;i++)if(list[i][0]===v)return true;return false}
+function apply(value){try{var v=typeof value==='string'?JSON.parse(value):value;if(!v||typeof v!=='object')return;
+  if(v.screen==='operate'||v.screen==='oversee')S.screen=v.screen;
+  if(v.size==='computer'||v.size==='phone')S.size=v.size;
+  if(MOMENTS[v.moment])S.moment=v.moment;
+  if(okId(FILTERS,v.filter))S.filter=v.filter;
+  if(typeof v.skill==='string')S.skill=runById(v.skill)?v.skill:'';
+  if(typeof v.run==='string')S.run=runById(v.run)?v.run:'';
+  if(typeof v.item==='string')S.item=/^(visit|call|signoff)$/.test(v.item)?v.item:'';
+  if(typeof v.ask==='string')S.ask=okId(QUESTIONS,v.ask)||v.ask.indexOf('typed:')===0?v.ask.slice(0,86):'';
+  if(Array.isArray(v.acts))S.acts=v.acts.filter(function(a){return typeof a==='string'&&/^(visit|visit-wed|call|signoff|pause:[a-z]+)$/.test(a)}).slice(0,16);
+  L.receipt='';draw()}catch(e){}}
+function toggle(a){var i=S.acts.indexOf(a);if(i>=0)S.acts.splice(i,1);else S.acts.push(a)}
+function act(a,arg,src){var local=false;
+  if(a==='screen')S.screen=arg;
+  else if(a==='size'){S.size=arg;if(arg==='phone')S.run='';else if(!S.run)S.run='outreach'}
+  else if(a==='moment'){S.moment=arg;S.item='';L.receipt=''}
+  else if(a==='filter')S.filter=arg;
+  else if(a==='skill'){S.skill=S.skill===arg?'':arg;if(S.skill&&S.size==='computer')S.run=S.skill}
+  else if(a==='run'){S.run=arg;S.screen='oversee';L.receipt='';if(visibleRuns(S).indexOf(runById(arg))<0){S.filter='all';S.skill=''}}
+  else if(a==='back')S.run='';
+  else if(a==='item'){S.item=arg;S.screen='operate'}
+  else if(a==='seat'){var o=openItems(S).filter(function(it){return it.seat===arg})[0];if(o)S.item=o.id;S.screen='operate'}
+  else if(a==='do'){if(!has(S,arg))S.acts.push(arg);S.item=''}
+  else if(a==='pause')toggle('pause:'+arg);
+  else if(a==='ask')S.ask=S.ask===arg?'':arg;
+  else if(a==='askgo'){var inp=root.querySelector('[data-fd-ask]'),text=inp?inp.value.replace(/\s+/g,' ').trim():'';if(!text)return;S.ask='typed:'+text.slice(0,80);L.mic=false}
+  else if(a==='askx')S.ask='';
+  else if(a==='receipt'){L.receipt=L.receipt===arg?'':arg;local=true}
+  else if(a==='mic'){L.mic=!L.mic;local=true}
+  else if(a==='reset'){S.acts=[];S.ask='';S.item='';S.filter='all';S.skill='';L.receipt='';L.mic=false}
+  else return;
+  draw();if(!local)stage()}
+root.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('[data-act]'):null;if(!b||!root.contains(b)||b.disabled)return;act(b.getAttribute('data-act'),b.getAttribute('data-arg')||'')});
+root.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target&&e.target.hasAttribute&&e.target.hasAttribute('data-fd-ask')){e.preventDefault();act('askgo','')}});
+if(typeof ResizeObserver==='function'){new ResizeObserver(function(){fit()}).observe(root)}else{window.addEventListener('resize',fit)}
+if(document.fonts&&document.fonts.ready&&document.fonts.ready.then){document.fonts.ready.then(fit)}
+draw();stage();
+})();
+</script>
