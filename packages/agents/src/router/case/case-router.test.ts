@@ -2512,6 +2512,22 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toBe('post_job');
   });
 
+  it('reads "again" after a covered item as renewed cover, so the reported fault still hands off', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the renewed warranty covers parts and labour again?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a fault predicate with "the next time" and no "again" a condition after a cover scope', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and leaks the next time I use it?',
+      ),
+    ).toBe('post_job');
+  });
+
   it('reads a short thanks as the answer to the check we sent on the one finished job awaiting it, whatever the reading', async () => {
     const waiting = { ...finished, awaitsCheckAnswer: true as const };
     const unnamed = new FakeModelClient({

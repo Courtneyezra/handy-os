@@ -250,17 +250,18 @@ const RE_FAULT_MAY_START = /\b(?:ever|starts?|begins?|will|might|may|going to|we
 /**
  * What a condition says about cover. A cover verb ("the warranty covers drips and leaks around the base",
  * "is covered by the warranty") governs everything after it to the clause end: those are the covered things,
- * whatever their length or wording, until an "and" opens a clause with its own subject ("covers it and the
- * tap leaks"). Passive "is covered" takes a list only after "for" or "against"; otherwise, like a status ("is still under warranty") governs no list, so what follows an
+ * whatever their length or wording, until an "and" opens a clause of its own, with its own subject or sharing the cover's ("covers it and the
+ * tap leaks", "covered for parts and leaks the next time I use it"). Passive "is covered" takes a list only after "for" or "against"; otherwise, like a status ("is still under warranty") governs no list, so what follows an
  * "and" there is a predicate of its own. A reference like "that leak" is only part of a cover phrase when it
  * is said to be covered.
  */
 // An "and" that opens a clause of its own, sharing or naming its own subject: "and it …", "and starts leaking",
 // "and the tap leaks",
 // "and the seal is peeling", "and leaks again". An adverb alone ("and also leaks around the base") opens
-// nothing: what the "and" joins is decided by a verb start, "again", or a subject, never by the first word.
+// nothing: what the "and" joins is decided by a verb start, a fault word with recurrence wording ("again", "the next time"), or a subject, never by the first
+// word. "again" after a non-fault ("covers parts and labour again") describes renewed cover, not a recurring fault.
 // "and the occasional leak" and "and any peeling" are still items of a list.
-const AND_OPENS_CLAUSE = String.raw`\band\s+(?:(?:it|they|there)\b|(?:(?:also|still|then)\s+)?(?:starts?|begins?|keeps?|will|may|might|\w+n['’]t)\b|(?:\w+\s+){0,2}?again\b|(?:the|a|an|my|our|this|that|these|those)\s+(?:\w+\s+){1,3}?(?:(?:is|are|was|were|has|have|had|\w+n['’]t|ever|starts?|begins?|keeps?|will|may|might|also|still|then)\s|(?=[a-z]+(?:s|ed|ing)\b)${RE_FINISHED_WORK_FAULT.source}))`;
+const AND_OPENS_CLAUSE = String.raw`\band\s+(?:(?:it|they|there)\b|(?:(?:also|still|then)\s+)?(?:starts?|begins?|keeps?|will|may|might|\w+n['’]t)\b|(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}[^,;.?]*?\b(?:again|(?:the\s+)?next\s+time|every\s+time|each\s+time)\b|(?:the|a|an|my|our|this|that|these|those)\s+(?:\w+\s+){1,3}?(?:(?:is|are|was|were|has|have|had|\w+n['’]t|ever|starts?|begins?|keeps?|will|may|might|also|still|then)\s|(?=[a-z]+(?:s|ed|ing)\b)${RE_FINISHED_WORK_FAULT.source}))`;
 // "for" names covered items ("for faulty fittings and leaks", "for any small leaks") unless it only measures
 // how long cover lasts: a time unit comes before any fault word ("for another year", "for the next six months").
 const FOR_COVERED_ITEMS = String.raw`(?:for(?!\s+(?:(?!${RE_FINISHED_WORK_FAULT.source})\w+\s+){0,5}(?:years?|months?|weeks?|days?|hours?|while)\b)|against)`;
