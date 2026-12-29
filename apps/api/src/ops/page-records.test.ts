@@ -141,6 +141,14 @@ describe('a founder’s preview link', () => {
     expect((await publicRead(seeded.first.businessId, NOW, `${path}x`)).status).toBe(404);
   });
 
+  it('signs the draft’s id in lower case when it is asked for in capitals, so the website opens the link', async () => {
+    const res = await ask('growthDraftPreview', 'owner', { id: draftId.toUpperCase() });
+    expect(res.status).toBe(200);
+    const token = ((await res.json()) as PagePreviewLink).url.split('/_preview/')[1]!;
+    expect(token.split('.')[0]).toBe(draftId.toLowerCase());
+    expect((await publicRead(seeded.first.businessId, NOW, `/preview/${token}`)).status).toBe(200);
+  });
+
   it('shows the founder’s unsaved edit, refuses an edit that fails the checks, and signs nothing for the other business', async () => {
     const edited = await ask('growthDraftPreview', 'owner', { id: draftId }, seeded.first, true, {
       draft: longPageDraft('Beeston', { title: 'Edited but not saved in {place}' }),

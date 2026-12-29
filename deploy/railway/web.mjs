@@ -185,12 +185,18 @@ export function startWeb({
   const withdrawn = new Set();
   // Counts the verdicts seen, so a read that was in flight across one is read again at once.
   let verdicts = 0;
-  const without = (view) =>
-    view && {
+  // The verdict count when the read behind each view began; a view older than the latest verdict is stale.
+  const viewStart = new WeakMap();
+  const without = (view, since) => {
+    if (!view) return view;
+    const kept = {
       ...view,
       published: view.published.filter((r) => !withdrawn.has(r.id.toLowerCase())),
       revisions: view.revisions.filter((r) => !withdrawn.has(r.id.toLowerCase())),
     };
+    viewStart.set(kept, since ?? viewStart.get(view) ?? -1);
+    return kept;
+  };
   // Reads are numbered as they start; one that begins before a read already installed answers late and is
   // dropped, so an old snapshot never replaces a newer one, whatever order the answers arrive in.
   let readsStarted = 0;
@@ -205,7 +211,7 @@ export function startWeb({
       const fresh = await readJson(path);
       if (mine < readsInstalled) return recordsRead.view;
       // A whole answer that the renderer's own schema accepts replaces the last good one; anything else keeps it.
-      const usable = fresh ? without(module.readRecordsView(fresh)) : null;
+      const usable = fresh ? without(module.readRecordsView(fresh), before) : null;
       if (usable) readsInstalled = mine;
       recordsRead = usable
         ? { at: before === verdicts ? Date.now() : -Infinity, view: usable }
@@ -432,9 +438,12 @@ export function startWeb({
     // the same snapshot of the records, so the start is what chose it. Approval is refused while a test runs
     // and serialised with a start, so none lands after the start it would otherwise look part of.
     const started = view.serviceTestStartedAt ? Date.parse(view.serviceTestStartedAt) : null;
-    const revision = view.revisions.find(
-      (r) => r.path === bare && started !== null && Date.parse(r.approvedAt) <= started,
-    );
+    // Placement reads the tests apart from the records, so a revision is chosen only when no verdict has
+    // come in since the view's own read began; until a read after it is installed, version B is the
+    // standard page's price-first opening.
+    const revision =
+      viewStart.get(view) === verdicts &&
+      view.revisions.find((r) => r.path === bare && started !== null && Date.parse(r.approvedAt) <= started);
     let entry;
     if (placed?.version === 'price-first') {
       // Version B is the revision approved beside this page, or the same page with the price-first opening.

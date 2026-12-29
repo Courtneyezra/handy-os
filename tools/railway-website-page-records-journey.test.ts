@@ -7,7 +7,7 @@
  */
 import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -169,6 +169,8 @@ let holdFeed: Promise<void> | null = null;
 /** Called once a held read has the API's answer in hand, so a test knows which snapshot the read holds. */
 let feedCaptured: (() => void) | null = null;
 let apiDown = false;
+/** The page draft the preview tests keep waiting. */
+let waitingPreview: string;
 
 beforeAll(async () => {
   t = await createTestDatabase();
@@ -294,7 +296,6 @@ afterAll(async () => {
 
 describe('from the founder’s yes to the page on the website, and back', () => {
   let pageId: string;
-  let waitingPreview: string;
 
   it('serves nothing at the address until the founder approves, and the page at once when they do', async () => {
     expect((await page('/nottingham/plumbing')).status).toBe(404);
@@ -350,6 +351,24 @@ describe('from the founder’s yes to the page on the website, and back', () => 
     expect(gone.headers['cache-control']).toBe('private, no-store');
     // The page itself is not live: a preview publishes nothing.
     expect((await page('/nottingham/plumbing/gedling')).status).toBe(404);
+    // The API takes the draft's id in capitals and signs it in lower case, so the website opens the link.
+    const capitals = await founder('POST', `/v1/growth/drafts/${waiting.toUpperCase()}/preview`, {
+      draft: longPageDraft('Gedling', { title: 'Typed in capitals in {place}' }),
+    });
+    expect(capitals.status).toBe(200);
+    const capitalLink = JSON.parse(capitals.body) as PagePreviewLink;
+    expect(capitalLink.url).toContain(`${PAGE_PREVIEW_URL_PREFIX}${waiting.toLowerCase()}.`);
+    const capitalShown = await page(capitalLink.url.slice(capitalLink.url.indexOf(PAGE_PREVIEW_URL_PREFIX)));
+    expect(capitalShown.status).toBe(200);
+    expect(h1(capitalShown)).toBe('Typed in capitals in Gedling');
+  });
+
+  it('serves the ordinary pages of the site as it did, counting the visit on the live site', async () => {
+    for (const path of ['/', '/nottingham', '/nottingham/handyman']) {
+      const shown = await page(path);
+      expect(shown.status, path).toBe(200);
+      expect(shown.body, path).toContain('posthog.init("phc_invented"');
+    }
   });
 
   it('refuses an expired link through the website with a bare page, whoever holds it', async () => {
@@ -432,6 +451,53 @@ describe('from the founder’s yes to the page on the website, and back', () => 
     expect(heavyShown.headers['cache-control']).toBe('private, no-store');
   });
 
+  it('counts nothing on a staging site: a live record, a successful preview and a failed one draw with no analytics', async () => {
+    const stagingRoot = await mkdtemp(join(tmpdir(), 'handy-journey-staging-'));
+    // A copy, so the staging service loads its own renderer and its own settings, not the live one's.
+    await cp(siteRoot, stagingRoot, { recursive: true });
+    const was = { key: process.env.WEBSITE_POSTHOG_KEY, indexable: process.env.WEBSITE_INDEXABLE };
+    delete process.env.WEBSITE_POSTHOG_KEY;
+    process.env.WEBSITE_INDEXABLE = 'false';
+    const staging = startWeb({
+      port: 0,
+      root: appRoot,
+      siteRoot: stagingRoot,
+      websiteHost: WEBSITE_HOST,
+      apiUrl: `http://127.0.0.1:${apiPort}`,
+      workerUrl: `http://127.0.0.1:${apiPort}`,
+    });
+    try {
+      await once(staging, 'listening');
+      const port = (staging.address() as { port: number }).port;
+      const get = (path: string) => send(port, 'GET', path, { 'user-agent': BROWSER });
+      // The first request loads the renderer with the staging settings; put the live ones back after it.
+      const record = await get('/nottingham/plumbing/beeston');
+      process.env.WEBSITE_POSTHOG_KEY = was.key;
+      process.env.WEBSITE_INDEXABLE = was.indexable;
+      expect(record.status).toBe(200);
+      expect(h1(record)).toBe('Plumbing repairs in Beeston');
+      expect(record.body).not.toContain('posthog');
+      expect(record.body).toContain('noindex');
+      const { token } = signPagePreview(
+        'a-preview-key-for-tests-only',
+        seeded.first.businessId,
+        waitingPreview,
+        NOW,
+      );
+      const opened = await get(`${PAGE_PREVIEW_URL_PREFIX}${token}`);
+      expect(opened.status).toBe(200);
+      expect(opened.body).not.toContain('posthog');
+      const failed = await get(`${PAGE_PREVIEW_URL_PREFIX}${token}x`);
+      expect(failed.status).toBe(404);
+      expect(failed.body).not.toContain('posthog');
+    } finally {
+      process.env.WEBSITE_POSTHOG_KEY = was.key;
+      process.env.WEBSITE_INDEXABLE = was.indexable;
+      await new Promise<void>((resolve) => staging.close(() => resolve()));
+      await rm(stagingRoot, { recursive: true, force: true });
+    }
+  });
+
   it('takes the page and its listings down at once when the founder unpublishes it', async () => {
     expect((await page('/nottingham/plumbing')).status).toBe(200);
     const live = JSON.parse((await founder('GET', '/v1/growth/pages')).body) as PageRecordsView;
@@ -441,6 +507,7 @@ describe('from the founder’s yes to the page on the website, and back', () => 
     expect((await page('/nottingham/plumbing')).status).toBe(404);
     expect((await page('/sitemap.xml')).body).not.toContain('/nottingham/plumbing</loc>');
     expect((await page('/llms.txt')).body).not.toContain('/nottingham/plumbing)');
+    expect((await page('/llms-full.txt')).body).not.toContain('/nottingham/plumbing)');
     // The suburb page that stayed live is still there, and the list names only it.
     expect(h1(await page('/nottingham/plumbing/beeston'))).toBe('Plumbing repairs in Beeston');
   });
@@ -479,6 +546,33 @@ describe('a revision as version B, from a start on the who-books screen', () => 
     expect(refused.body).toContain('page_test_running');
     expect(h1(await visitor())).not.toContain('locked');
     await setServiceTest('off', 50, 'database');
+    await setServiceTest('off');
+  });
+});
+
+describe('a new test start while the website reads the records again', () => {
+  const visitor = () => page('/nottingham/plumbing', { cookie: '' });
+  const PRICE_FIRST = 'Plumbing in Nottingham: a fixed price before you book';
+
+  it('shows no older version B to a visitor the new start places, until the records read after it are in', async () => {
+    // The test runs and the website holds the version approved before that start.
+    await setServiceTest('running', 100);
+    expect(h1(await visitor())).toContain('fixed properly');
+    // The founder stops it, approves another version and starts the test again.
+    await setServiceTest('off');
+    const second = await saveDraft(null, { title: 'Plumbers, second version in {city}' }, 'journey-restart');
+    expect((await founder('POST', `/v1/growth/drafts/${second}/approve`)).status).toBe(200);
+    await setServiceTest('running', 100);
+    // The read that brings the new version is still on its way when another visitor arrives.
+    let release!: () => void;
+    holdFeed = new Promise<void>((resolve) => (release = resolve));
+    const captured = new Promise<void>((resolve) => (feedCaptured = resolve));
+    const reading = visitor();
+    await captured;
+    expect(h1(await visitor())).toBe(PRICE_FIRST);
+    release();
+    await reading;
+    expect(h1(await visitor())).toBe('Plumbers, second version in Nottingham');
     await setServiceTest('off');
   });
 });
@@ -558,6 +652,40 @@ describe('a record on a code page, over real verdicts', () => {
   });
 });
 
+describe('a record on a code page when reads overlap and the API then goes down', () => {
+  it('keeps the takeover and a record approved after the held read began, though that read answers last', async () => {
+    const CODED = '/nottingham/gutter-cleaning';
+    const takeover = await saveDraft(
+      null,
+      { trade: 'guttering', title: 'Second gutter words in {city}' },
+      'journey-gutter-again',
+    );
+    expect((await founder('POST', `/v1/growth/drafts/${takeover}/approve`)).status).toBe(200);
+    expect(h1(await page(CODED))).toBe('Second gutter words in Nottingham');
+    // A read begins and is held with the answer it has: the takeover, and no Carlton page yet.
+    const mid = await saveDraft('Carlton', {}, 'journey-carlton');
+    // Any verdict makes the next request read afresh; that read is the one held.
+    await setServiceTest('off');
+    let release!: () => void;
+    holdFeed = new Promise<void>((resolve) => (release = resolve));
+    const captured = new Promise<void>((resolve) => (feedCaptured = resolve));
+    const older = page(CODED);
+    await captured;
+    // A newer read, begun after the Carlton approval, answers at once and is the one kept.
+    expect((await founder('POST', `/v1/growth/drafts/${mid}/approve`)).status).toBe(200);
+    expect(h1(await page('/nottingham/plumbing/carlton'))).toBe('Plumbing repairs in Carlton');
+    release();
+    await older;
+    apiDown = true;
+    try {
+      expect(h1(await page(CODED))).toBe('Second gutter words in Nottingham');
+      expect(h1(await page('/nottingham/plumbing/carlton'))).toBe('Plumbing repairs in Carlton');
+    } finally {
+      apiDown = false;
+    }
+  });
+});
+
 describe('who can read the page list', () => {
   it('is the web service on the private network alone, and only for the business it was asked about', async () => {
     const own = await send(apiPort, 'GET', pageRecordsFeedPath(seeded.first.businessId));
@@ -571,7 +699,16 @@ describe('who can read the page list', () => {
       });
       expect(outside.headers['content-type'] ?? '', host).not.toContain('json');
       expect(outside.body, host).not.toContain('"published"');
-      const preview = await send(webPort, 'GET', pagePreviewFeedPath(seeded.first.businessId, 'a.1.b'), {
+      // A link the API itself would honour, asked of the private route through each public address.
+      const valid = signPagePreview(
+        'a-preview-key-for-tests-only',
+        seeded.first.businessId,
+        waitingPreview,
+        NOW,
+      );
+      const privately = await send(apiPort, 'GET', pagePreviewFeedPath(seeded.first.businessId, valid.token));
+      expect(privately.status).toBe(200);
+      const preview = await send(webPort, 'GET', pagePreviewFeedPath(seeded.first.businessId, valid.token), {
         host,
         'user-agent': BROWSER,
       });

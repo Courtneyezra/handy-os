@@ -19,6 +19,7 @@ import {
   approveGrowthDraft,
   changeGrowthDraft,
   GrowthDraftRefusedError,
+  lapseGrowthDrafts,
   pageDraftForPreview,
   rejectGrowthDraft,
   saveGrowthDraft,
@@ -432,6 +433,61 @@ describe('the founder’s preview link', () => {
       rejectGrowthDraft(scope, id, 'not for us', partyActor(business.parties.owner), NOW),
     );
     expect(await read(second)).toBeNull();
+  });
+
+  it('deletes the kept words when the link expires and when the draft is answered, leaving the saved draft as it was', async () => {
+    const business = seeded.first;
+    const save = (suburb: string) =>
+      withBusiness(t.db, business, (scope) =>
+        saveGrowthDraft(scope, {
+          draft: longPageDraft(suburb),
+          reason: reason([business.jobId]),
+          by: agentActor('handy'),
+          now: NOW,
+          idempotencyKey: `preview-retention-${suburb}`,
+        }),
+      );
+    const keep = (id: string, at = NOW) =>
+      withBusiness(t.db, business, (scope) =>
+        savePagePreviewEdit(
+          scope,
+          id,
+          (
+            longPageDraft('Gedling', { title: 'Words kept for a preview' }) as Extract<
+              GrowthDraftInput,
+              { kind: 'page' }
+            >
+          ).fields,
+          new Date(at.getTime() + HOUR),
+          partyActor(business.parties.owner),
+          at,
+        ),
+      );
+    const stored = (id: string) =>
+      withBusiness(t.db, business, async (scope) => {
+        const result = (await scope.tx.execute(
+          sql`select preview_edit is not null as kept, fields->>'title' as title from growth_drafts where id = ${id}`,
+        )) as unknown as { rows?: { kept: boolean; title: string }[] } & { kept: boolean; title: string }[];
+        return (result.rows ?? result)[0]!;
+      });
+    const expiring = (await save('Gedling')).id;
+    const answered = (await save('Arnold')).id;
+    await keep(expiring);
+    await keep(answered);
+    expect((await stored(expiring)).kept).toBe(true);
+    const savedTitle = (await stored(expiring)).title;
+    // An hour passes and the next sweep, which every save and verdict runs, deletes the expired copy only.
+    await withBusiness(t.db, business, (scope) =>
+      lapseGrowthDrafts(scope, new Date(NOW.getTime() + HOUR + 1)),
+    );
+    expect(await stored(expiring)).toEqual({ kept: false, title: savedTitle });
+    // A copy still behind a live link goes when the founder answers.
+    await keep(answered, new Date(NOW.getTime() + 2 * HOUR));
+    await withBusiness(t.db, business, async (scope) => {
+      for (const id of [answered, expiring])
+        await rejectGrowthDraft(scope, id, 'not for us', partyActor(business.parties.owner), NOW);
+    });
+    expect((await stored(answered)).kept).toBe(false);
   });
 
   it('reads a waiting page draft of its own business and nothing else', async () => {

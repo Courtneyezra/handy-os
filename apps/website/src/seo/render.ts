@@ -747,12 +747,15 @@ export function renderJobSuburb(
         'chips',
       );
 
+  // A record's suburb page links the city's service pages whether or not the code lists the suburb, so the
+  // links its draft is checked for are the same for every suburb and all of them are built.
+  const suburbLinks = listed && !opts?.record;
   const otherServicesMesh = linkMeshSection(
-    listed ? `Other trades in ${suburb.name}` : `Other services in ${city.name}`,
+    suburbLinks ? `Other trades in ${suburb.name}` : `Other services in ${city.name}`,
     null,
     otherServices.slice(0, 12).map((s) => ({
-      href: listed ? `/${citySlug}/${s.slug}/${suburbSlug}` : `/${citySlug}/${s.slug}`,
-      label: listed ? `${s.label} in ${suburb.name}` : `${s.label} in ${city.name}`,
+      href: suburbLinks ? `/${citySlug}/${s.slug}/${suburbSlug}` : `/${citySlug}/${s.slug}`,
+      label: suburbLinks ? `${s.label} in ${suburb.name}` : `${s.label} in ${city.name}`,
     })),
     'linkgrid',
   );

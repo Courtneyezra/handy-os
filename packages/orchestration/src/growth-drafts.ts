@@ -152,7 +152,7 @@ export async function growthOfferGift(scope: BusinessScope): Promise<OfferGift> 
 async function lapseOne(scope: BusinessScope, id: string, now: Date): Promise<boolean> {
   const moved = await scope.tx
     .update(growthDrafts)
-    .set({ state: 'lapsed', decidedAt: now, decidedBy: LAPSER })
+    .set({ state: 'lapsed', decidedAt: now, decidedBy: LAPSER, previewEdit: null })
     .where(
       and(
         eq(growthDrafts.businessId, scope.businessId),
@@ -174,8 +174,32 @@ async function lapseOne(scope: BusinessScope, id: string, now: Date): Promise<bo
   return true;
 }
 
+/** Delete the kept words of every preview link that has expired, whatever the draft's state. */
+async function clearExpiredPreviews(scope: BusinessScope, now: Date): Promise<void> {
+  const cleared = await scope.tx
+    .update(growthDrafts)
+    .set({ previewEdit: null })
+    .where(
+      and(
+        eq(growthDrafts.businessId, scope.businessId),
+        sql`${growthDrafts.previewEdit} is not null and (${growthDrafts.previewEdit}->>'expiresAt')::timestamptz <= ${now.toISOString()}::timestamptz`,
+      ),
+    )
+    .returning({ id: growthDrafts.id });
+  for (const { id } of cleared)
+    await appendEvent(scope, {
+      type: 'growth_draft.preview_cleared',
+      actor: LAPSER,
+      subjectId: id,
+      payload: {},
+      idempotencyKey: `growth_draft.preview_cleared:${id}:${now.getTime()}`,
+      occurredAt: now,
+    });
+}
+
 /** Close every waiting draft whose fourteen days are up. Returns how many lapsed. */
 export async function lapseGrowthDrafts(scope: BusinessScope, now: Date): Promise<number> {
+  await clearExpiredPreviews(scope, now);
   const due = await scope.tx
     .select({ id: growthDrafts.id })
     .from(growthDrafts)
@@ -466,6 +490,8 @@ async function decide(
       state: verdict,
       decidedBy: by,
       decidedAt: now,
+      // The unsaved words a preview kept leave with the question they were for.
+      previewEdit: null,
       ...(edit ? { fields: edit.fields, originalFields: row.fields } : {}),
     })
     .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)));

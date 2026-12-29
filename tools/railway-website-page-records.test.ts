@@ -189,6 +189,10 @@ beforeAll(async () => {
       res.end('{"state":"unpublished"}');
       return;
     }
+    if (req.method === 'POST' && req.url === '/v1/founder/settings/website_page_tests') {
+      res.end('{}');
+      return;
+    }
     if (req.method === 'POST' && /^\/v1\/growth\/drafts\/[^/]+\/approve$/.test(req.url ?? '')) {
       res.end('{"state":"approved"}');
       return;
@@ -573,6 +577,32 @@ describe('with the cache settings production runs', () => {
     await older;
     apiDown = true;
     expect((await at('/nottingham/electrical')).status).toBe(200);
+  });
+
+  it('shows no stale revision to a visitor placed by a new test while the records are still being read again', async () => {
+    const asVisitor = asBrowser();
+    const revisionB = recordOf('/nottingham/plumbing', null, { title: 'Plumbing, fixed properly in {city}' });
+    view = { published: [recordOf('/nottingham/plumbing', null)], revisions: [revisionB] };
+    tests = { service: { state: 'running', share: 50, lockedTo: 'standard' } };
+    drawn = 0.1;
+    // The warm list holds revision A, which the first test started after it was approved.
+    expect(h1(await at('/nottingham/plumbing', asVisitor))).toBe('Plumbing, fixed properly in Nottingham');
+    // The founder stops that test, approves another revision and starts a new test.
+    tests = {};
+    approvedAt = '2027-01-03T00:00:00.000Z';
+    await send('POST', '/v1/founder/settings/website_page_tests', APP_HOST, livePort);
+    tests = { service: { state: 'running', share: 50, lockedTo: 'standard' } };
+    await send('POST', '/v1/founder/settings/website_page_tests', APP_HOST, livePort);
+    // The read that brings the new revision is in flight; a visitor arriving now sees the old list.
+    let release!: () => void;
+    holdFeed = new Promise<void>((resolve) => (release = resolve));
+    const captured = new Promise<void>((resolve) => (feedCaptured = resolve));
+    const reading = at('/nottingham/plumbing', asVisitor);
+    await captured;
+    const meanwhile = await at('/nottingham/plumbing', asVisitor);
+    expect(h1(meanwhile)).not.toBe('Plumbing, fixed properly in Nottingham');
+    release();
+    await reading;
   });
 
   it('asks the caches to revalidate the crawler files too while no record is published', async () => {

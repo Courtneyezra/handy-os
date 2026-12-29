@@ -1,6 +1,6 @@
 /**
  * Credential-bearing quote, invoice and page-preview URL segments, replaced with `:token` wherever a span
- * leaves the process. A preview's token carries the founder's unsaved words, so it is a credential too.
+ * leaves the process. A preview's token opens the founder's draft and unsaved words, so it is a credential too.
  */
 export function redactCredentialPath(value: string): string {
   return value.replace(

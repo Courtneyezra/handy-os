@@ -17,7 +17,7 @@ import {
 } from '@handy-os/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@handy-os/ui';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { jobHref } from './HandymanWork';
@@ -311,6 +311,28 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   };
   // A server from before offers were published cannot approve one: only Reject is offered then.
   const cannotPublish = draft.kind === 'offer' && !draft.gift;
+  // One preview request at a time: the API keeps the newest one's words, and a request that finished its
+  // write late would otherwise replace them and end the link on screen. A preview asked for meanwhile
+  // waits and is sent when the one before it has answered; typing again drops it.
+  const flying = useRef(false);
+  const waitingFor = useRef<{ draft?: GrowthDraftInput } | null>(null);
+  const requestPreview = async (body: { draft?: GrowthDraftInput }) => {
+    if (flying.current) {
+      waitingFor.current = body;
+      return;
+    }
+    flying.current = true;
+    try {
+      await preview.mutateAsync(body);
+    } catch (error) {
+      failed(error);
+    } finally {
+      flying.current = false;
+      const next = waitingFor.current;
+      waitingFor.current = null;
+      if (next) void requestPreview(next);
+    }
+  };
   // One verdict at a time: while one is on its way no other can be sent.
   const sending = approve.isPending || change.isPending || reject.isPending;
   const back = (
@@ -321,6 +343,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
       onClick={() => {
         setMode('none');
         setRefused(null);
+        waitingFor.current = null;
         preview.reset();
       }}
     >
@@ -344,7 +367,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
                 busy={preview.isPending}
                 onClick={() => {
                   setRefused(null);
-                  preview.mutate({}, { onError: failed });
+                  void requestPreview({});
                 }}
               >
                 Preview on the website
@@ -371,10 +394,13 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
           draft={draft}
           busy={change.isPending}
           cancel={back}
-          onEdited={preview.reset}
+          onEdited={() => {
+            waitingFor.current = null;
+            preview.reset();
+          }}
           onPreview={(input) => {
             setRefused(null);
-            preview.mutate({ draft: input }, { onError: failed });
+            void requestPreview({ draft: input });
           }}
           onSave={(input) => {
             setRefused(null);

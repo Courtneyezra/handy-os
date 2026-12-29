@@ -13,12 +13,11 @@ import {
   type PageDraftFields,
 } from '@handy-os/contracts';
 import { longPageDraft } from '@handy-os/contracts/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { useSiteConfig } from '../config';
 import { SEO_CITIES } from './contract';
 import { content } from './content';
 import { isThinContent } from './render';
-import { PUBLISHED_TRADES } from './rollout';
 import { configureSite, crawlerFiles, readRecordsView, renderPageRecord } from './record-render';
 
 const ENV = {
@@ -135,7 +134,7 @@ describe('the links the contracts promise a page body', () => {
       [city, trade, true] as const,
     ]),
   );
-  const bodyHrefs = (html: string): string[] => {
+  const bodyHrefsOf = (html: string): string[] => {
     const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
     return [...new Set(main.match(/href="\/[^"?#]*"/g) ?? [])].map((h) => h.slice(6, -1));
   };
@@ -150,32 +149,49 @@ describe('the links the contracts promise a page body', () => {
       const name = content.listCities().find((c) => c.slug === city)!.name;
       const suburb = content.getSuburbs(city)[0]!;
       const draft = fields(inSuburb ? suburb.name : null, { city: name, trade });
-      const drawn = bodyHrefs(renderPageRecord(draft)!.html);
+      const drawn = bodyHrefsOf(renderPageRecord(draft)!.html);
       // A trade the code has a page for draws more links of its own; the contracts promise at least these.
       expect(drawn).toEqual(expect.arrayContaining(pageBodyLinks(draft)));
     },
   );
 
-  it.each(cases)('all lead to pages the build writes: %s %s (suburb page: %s)', (city, trade, inSuburb) => {
-    const name = content.listCities().find((c) => c.slug === city)!.name;
-    const suburb = content.getSuburbs(city)[0]!;
-    // The build writes a page for every service in every launched city and each of its suburbs, indexed or not.
-    const written = new Set(
-      content
-        .listCities()
-        .filter((c) => PUBLISHED_TRADES.has(c.slug))
-        .flatMap((c) => [
-          `/${c.slug}`,
-          ...content
-            .listServices()
-            .flatMap((s) => [
-              `/${c.slug}/${s.slug}`,
-              ...content.getSuburbs(c.slug).map((sub) => `/${c.slug}/${s.slug}/${sub.slug}`),
-            ]),
-        ]),
+  describe('in the files the build writes', () => {
+    let written: Set<string>;
+    beforeAll(async () => {
+      for (const [name, value] of Object.entries(ENV)) vi.stubEnv(name, value);
+      const { buildSite } = await import('../site');
+      const files = await buildSite();
+      vi.unstubAllEnvs();
+      written = new Set(
+        [...files.keys()]
+          .filter((file) => file.endsWith('/index.html') && !file.startsWith('_'))
+          .map((file) => `/${file.slice(0, -'/index.html'.length)}`),
+      );
+    }, 120_000);
+
+    // Beeston is listed in the website's content; Newtonville is a covered suburb the content has no page for.
+    it.each(PAGE_CITY_SLUGS.flatMap((city) => ['listed', 'unlisted'].map((kind) => [city, kind] as const)))(
+      'every link of a suburb page in %s (%s suburb) leads to a page the build wrote, the same ones the page draws',
+      (city, kind) => {
+        const name = content.listCities().find((c) => c.slug === city)!.name;
+        const listedName = content.getSuburbs(city)[0]!.name;
+        const suburb = kind === 'listed' ? listedName : 'Newtonville';
+        expect(content.getSuburbs(city).some((s) => s.name === suburb)).toBe(kind === 'listed');
+        const draft = fields(suburb, { city: name, trade: 'handyman' });
+        const links = pageBodyLinks(draft);
+        for (const link of links) expect(written.has(link), link).toBe(true);
+        expect(bodyHrefsOf(renderPageRecord(draft)!.html)).toEqual(expect.arrayContaining(links));
+      },
     );
-    for (const link of pageBodyLinks(fields(inSuburb ? suburb.name : null, { city: name, trade })))
-      expect(written.has(link), link).toBe(true);
+
+    it.each(cases.filter(([, , inSuburb]) => !inSuburb))(
+      'every link of a city page in %s for %s (suburb page: %s) leads to a page the build wrote',
+      (city, trade) => {
+        const name = content.listCities().find((c) => c.slug === city)!.name;
+        for (const link of pageBodyLinks(fields(null, { city: name, trade })))
+          expect(written.has(link), link).toBe(true);
+      },
+    );
   });
 
   it('are too few for a page in a city the website has no pages for', () => {

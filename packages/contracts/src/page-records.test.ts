@@ -76,14 +76,15 @@ describe('the working links a page body is promised', () => {
     return made.fields;
   };
 
-  it('are the city and the other services for a city page, and the suburb’s own pages for a suburb page', () => {
+  it('are the city and the other services for a city page, and the same city-level pages for a suburb page, listed or not', () => {
     const city = pageBodyLinks(draft());
     expect(city[0]).toBe('/nottingham');
     expect(city).toContain('/nottingham/handyman');
     expect(city).not.toContain('/nottingham/plumbing');
     expect(new Set(city).size).toBe(city.length);
     const suburb = pageBodyLinks(draft({ pageKind: 'trade_suburb', suburb: 'Beeston' }));
-    expect(suburb).toContain('/nottingham/handyman/beeston');
+    expect(suburb).toContain('/nottingham/handyman');
+    expect(suburb).not.toContain('/nottingham/handyman/beeston');
     expect(suburb).toHaveLength(13);
   });
 

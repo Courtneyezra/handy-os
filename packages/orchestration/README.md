@@ -507,5 +507,5 @@ table `page_records`) in the transaction of the approval: a trade in a city or i
 service from the website build's server bundle (see `apps/website/README.md`). A revision of a trade in a city
 approved beside a live page is held (version B) for a page test the who-books screen starts, and is refused
 (`page_test_running`) while that test runs or is locked; any other newer approval replaces the live page. Unpublish (`growth.approve`) takes a page and its held revision down. The founder's preview is a
-signed link, `signPagePreview`, that expires after 48 hours and can show the founder's unsaved edit, which `savePagePreviewEdit` keeps in the draft's row under a short hash the link carries (`pageDraftForPreview` checks it as a saved edit is). Proved in `src/growth-drafts.test.ts`,
+signed link, `signPagePreview`, that expires after 48 hours and can show the founder's unsaved edit, which `savePagePreviewEdit` keeps in the draft's row under a short hash the link carries (`pageDraftForPreview` checks it as a saved edit is). The copy is deleted when the link expires (the sweep every save and verdict runs) and when the draft is answered or lapses. Proved in `src/growth-drafts.test.ts`,
 `src/page-records.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.

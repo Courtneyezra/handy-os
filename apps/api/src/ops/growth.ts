@@ -136,7 +136,8 @@ export function mountGrowth(ctx: OpsContext): void {
   opsWrite(ctx, 'growthDraftPreview', async ({ scope, principal, now, params, body }) => {
     const preview = ctx.options.pagePreview;
     if (!preview) throw new OpsRefusal(503, 'preview_unavailable');
-    const draftId = params.id ?? '';
+    // The web service accepts only a lower-case id in a link, and the database reads one in any case.
+    const draftId = (params.id ?? '').toLowerCase();
     const edit = (body as { draft?: GrowthDraftInput }).draft;
     let fields;
     try {

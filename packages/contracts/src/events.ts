@@ -1314,6 +1314,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({}),
   },
+  /** The kept unsaved words of a page draft were deleted once their preview link had expired. */
+  'growth_draft.preview_cleared': {
+    subject: 'growth_drafts',
+    version: 1,
+    payload: z.strictObject({}),
+  },
   /** A growth draft nobody answered for the lapse period was closed. */
   'growth_draft.lapsed': {
     subject: 'growth_drafts',

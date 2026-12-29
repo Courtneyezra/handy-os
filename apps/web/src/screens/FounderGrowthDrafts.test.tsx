@@ -398,6 +398,42 @@ describe('previewing a page and taking a live page down', () => {
     expect(within(panel).queryByRole('link', { name: 'Open the preview' })).toBeNull();
   });
 
+  it('keeps one preview request in flight while the founder keeps typing, and sends the newest words after it', async () => {
+    let answerFirst!: () => void;
+    const slow = new Promise<{ url: string; expiresAt: string }>((resolve) => {
+      answerFirst = () =>
+        resolve({
+          url: 'https://site.example.invalid/_preview/edited',
+          expiresAt: '2026-12-10T10:00:00.000Z',
+        });
+    });
+    const route = API_ROUTES.growthDraftPreview;
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        [`${route.method ?? 'GET'} ${route.path.replace(':id', DRAFT_ID)}`]: slow,
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Change' }));
+    const answerBox = within(panel).getByLabelText('Answer 2');
+    const previews = () => calls.filter((c) => c.path.endsWith('/preview'));
+    await userEvent.clear(answerBox);
+    await userEvent.type(answerBox, 'First words.');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview these words' }));
+    // The editor stays usable, but a second preview waits for the first to answer.
+    await userEvent.type(answerBox, ' More words.');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview these words' }));
+    expect(previews()).toHaveLength(1);
+    answerFirst();
+    await within(panel).findByRole('link', { name: 'Open the preview' });
+    await vi.waitFor(() => expect(previews()).toHaveLength(2));
+    const last = previews()[1]!.body as { draft: { fields: { faq: { a: string }[] } } };
+    expect(last.draft.fields.faq[1]!.a).toBe('First words. More words.');
+  });
+
   it('takes the preview link away when the editor is cancelled', async () => {
     renderApp({
       answers: {

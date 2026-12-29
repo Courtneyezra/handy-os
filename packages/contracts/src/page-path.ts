@@ -84,8 +84,8 @@ export const PAGE_SUBURB_LINKS = 12;
 
 /**
  * The pages a record's body links to, as the website draws them: the city's page and the pages of the other
- * services there (for a suburb, those services in that suburb). Empty where no page can be drawn. A test in
- * the website holds this to the links of the drawn page and to the pages the build writes.
+ * services there (a suburb page links the same ones, as the suburb may have no page of its own to link).
+ * Empty where no page can be drawn. A test in the website holds this to the links of the drawn page and to the pages the build writes.
  */
 export function pageBodyLinks(fields: Pick<PageDraftFields, 'city' | 'trade' | 'suburb'>): string[] {
   if (pageTargetProblem(fields)) return [];
@@ -93,6 +93,6 @@ export function pageBodyLinks(fields: Pick<PageDraftFields, 'city' | 'trade' | '
   const own = pageTradeSlug(fields.trade);
   const others = PAGE_SERVICE_SLUGS.filter((slug) => slug !== own);
   if (fields.suburb === null) return [`/${city}`, ...others.map((slug) => `/${city}/${slug}`)];
-  const suburb = slugOf(fields.suburb);
-  return [`/${city}`, ...others.slice(0, PAGE_SUBURB_LINKS).map((slug) => `/${city}/${slug}/${suburb}`)];
+  // The city's service pages: built for every suburb, listed in the website's content or not.
+  return [`/${city}`, ...others.slice(0, PAGE_SUBURB_LINKS).map((slug) => `/${city}/${slug}`)];
 }
