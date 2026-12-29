@@ -8,6 +8,7 @@
  * The model layer, the router, the specialists and the turn loop that use them are @handy-os/agents.
  */
 export * from './call-offer';
+export * from './call-situation';
 export * from './case-file';
 export * from './context-marks';
 export * from './customer-context';

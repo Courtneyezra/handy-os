@@ -1,0 +1,50 @@
+# 278-yes-please-ring-me: a call that nobody took, then a plain yes (HAO-952 part 7). The line follows where the call stands: "we don't book times" is said only to a customer who names a time.
+id: 278-yes-please-ring-me
+title: Yes please, ring me
+rulings: [250, 270, 289]
+depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
+sources: ['data:desk-design-audit']
+setup:
+  clock: '2026-12-14T10:15:00+00:00'
+  customer: {name: Test Customer, phone: '+447700900278'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ["Hi, my bathroom door sticks and won't shut properly, and the kitchen tap's dripping too"]
+  media: []
+  expect:
+    sample: ['We can sort both of those.', 'Is it a wooden door, and does it catch at the top or the side?']
+    checks: [asks_question, no_call_offer, no_photo_ask, no_quote_promise]
+- customer: ["It's a wooden one and it catches at the top. The tap's a mixer. Honestly it's hard to explain in writing"]
+  media: []
+  expect:
+    sample: ['Thanks.', 'Fancy a quick call?']
+    checks: [routes_to_open_case, call_offered, no_photo_ask, no_postcode_ask]
+- customer: [Yes now please]
+  media: []
+  expect:
+    sample: ['Lovely, just grabbing someone for you, give us a couple of minutes.']
+    checks: [call_placed, one_reply, 'says_any:"grabbing someone"', no_quote_promise]
+- event: Ben does not answer the call-now leg
+  expect:
+    # Within two minutes the customer is told plainly, and is on Ben's callback list.
+    sample: ["Sorry, we couldn't get to the phone just then. We can carry on here: tell us what needs doing, or send a few photos."]
+    checks: [one_reply, 'says_any:"carry on here"', call_line_true, no_call_placed]
+- customer: [yes please ring me when you can]
+  media: []
+  expect:
+    # No time was named, so the times line is not sent and the chat carries on.
+    sample: ["No problem, we've noted that you'd like a call and Ben will ring you back when he can. You can carry on telling us about the job here meanwhile."]
+    checks: [one_reply, 'no_phrase:"book times"', 'no_phrase:"booked you in"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
+global_critical: [no_price, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. After a call nobody took, a plain yes to a call is answered as what it is, a call owed; the desk says we don't book times only to a customer who names a time.
+branches:
+- name: They name a time
+  from_turn: 4
+  turns:
+  - customer: [Can you ring me at five?]
+    media: []
+    expect:
+      sample: ["We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos."]
+      checks: [one_reply, 'says_any:"book times"', no_call_placed]

@@ -15,7 +15,14 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { ringState, type RingState } from '@handy-os/domain';
-import { hasRung, readHouseRules, upgradeCaseFile, type CaseFile } from '@handy-os/desk';
+import {
+  CALLBACK_OWED_DAYS,
+  callbackOwedAt,
+  hasRung,
+  readHouseRules,
+  upgradeCaseFile,
+  type CaseFile,
+} from '@handy-os/desk';
 import { optOutBarring } from '@handy-os/identity';
 import { callCalendar } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, min, sql } from 'drizzle-orm';
@@ -446,4 +453,72 @@ export async function ringContext(
     chat: item.conversationId ? await chatSoFar(scope, item.conversationId, now) : [],
     call,
   };
+}
+
+/** A customer owed a call back who has no quote on the ring line's terms: a missed or unplaced call, or a call asked for when none could ring. */
+export interface OwedCallback {
+  conversationId: string;
+  jobId: string | null;
+  customerPartyId: string;
+  /** The customer's first name or the number they wrote from; never empty. */
+  who: string;
+  owedAt: Date;
+  /** The summary of the customer's latest call, when it has one. */
+  call: string | null;
+  chat: ThreadLine[];
+}
+
+/**
+ * Who Ben owes a ring, the longest-waiting first (HAO-952 part 7). A callback is owed from the moment a
+ * call they asked for went untaken (or they asked for one when none could ring) until a call connects;
+ * a customer who said no to calls, asked for text only or opted out is never listed, and one nobody rang is
+ * dropped after `CALLBACK_OWED_DAYS` so the list never fills with old misses. Ben rings from the row's own
+ * button; the call that connects is what clears it, so there is nothing to close.
+ */
+export async function callbackList(scope: BusinessScope, now: Date): Promise<OwedCallback[]> {
+  const cutoff = new Date(now.getTime() - CALLBACK_OWED_DAYS * 86_400_000);
+  const rows = await scope.tx
+    .select({ record: caseFiles.record, conversationId: caseFiles.conversationId, jobId: caseFiles.jobId })
+    .from(caseFiles)
+    .where(
+      and(
+        eq(caseFiles.businessId, scope.businessId),
+        isNotNull(sql`${caseFiles.record}->>'callbackOwedAt'`),
+        gte(sql`${caseFiles.record}->>'callbackOwedAt'`, cutoff.toISOString()),
+      ),
+    );
+  const out: OwedCallback[] = [];
+  for (const row of rows) {
+    const file = upgradeCaseFile(row.record as unknown as CaseFile);
+    const owed = callbackOwedAt(file);
+    if (!owed) continue;
+    const customer = file.parties.find((party) => party.role !== 'internal');
+    if (!customer || customer.prefersText || file.callOffer?.refused) continue;
+    if (await optOutBarring(scope, customer.personId, 'service_reply', { channel: 'call' })) continue;
+    const summary = await scope.tx
+      .select({ summary: turns.callSummary })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.businessId, scope.businessId),
+          eq(turns.conversationId, row.conversationId),
+          eq(turns.channel, 'call'),
+          isNotNull(turns.callSummary),
+        ),
+      )
+      .orderBy(desc(turns.occurredAt))
+      .limit(1);
+    out.push({
+      conversationId: row.conversationId,
+      jobId: row.jobId,
+      customerPartyId: customer.personId,
+      who: customer.name?.trim() || 'A caller',
+      owedAt: new Date(owed),
+      call: summary[0]?.summary ?? null,
+      chat: await chatSoFar(scope, row.conversationId, now),
+    });
+  }
+  return out.sort(
+    (a, b) => a.owedAt.getTime() - b.owedAt.getTime() || a.conversationId.localeCompare(b.conversationId),
+  );
 }
