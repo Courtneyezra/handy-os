@@ -2235,6 +2235,16 @@ describe('finished jobs under guarantee beside the open cases', () => {
       client,
     );
     expect(coverNamesFault.intent).toBe('complaint');
+    const coverNamesLeaks = await routeCase(
+      input(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the warranty covers leaks?',
+        {
+          finishedCases: [finished],
+        },
+      ),
+      client,
+    );
+    expect(coverNamesLeaks.intent).toBe('complaint');
     expect(
       (
         await routeCase(
