@@ -4,14 +4,18 @@
  * a page added here without its identity there fails (the review of the growth skill's paid-evidence read).
  */
 import {
+  websiteCampaignKey,
+  websitePageKey,
   WEBSITE_PUBLISHED_SERVICES,
   WEBSITE_SERVICE_SLUGS,
   WEBSITE_SUBURB_SLUGS,
   WEBSITE_TOP_PAGES,
   WEBSITE_TREE_TOWN_SLUGS,
 } from '@handy-os/contracts';
-import { websiteCampaignKey, websitePageKey } from '@handy-os/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { VIDEO_PAGES } from './content/video';
+import { cancellationPolicy } from './content/cancellation-policy';
+import { RECRUITING_PAGES } from './content/recruiting';
 import { seasonalGuide } from './content/seasonal-guide';
 import { TREE_PATH, TREE_TOWNS } from './content/tree-work';
 import { SEO_SERVICE_CONTENT } from './seo/content/services';
@@ -25,7 +29,12 @@ it('lists the service pages, suburbs, tree towns and audience pages the website 
     expect([...suburbs]).toEqual(SEO_SUBURBS.filter((s) => s.citySlug === city).map((s) => s.slug));
   expect([...WEBSITE_TREE_TOWN_SLUGS]).toEqual(TREE_TOWNS.map((town) => town.slug));
   expect([...WEBSITE_TOP_PAGES].sort()).toEqual(
-    [...AUDIENCE_PAGES.map((page) => page.path), TREE_PATH, seasonalGuide.path].sort(),
+    [
+      ...AUDIENCE_PAGES.map((page) => page.path),
+      TREE_PATH,
+      seasonalGuide.path,
+      ...VIDEO_PAGES.map((page) => page.path),
+    ].sort(),
   );
 });
 
@@ -50,17 +59,28 @@ it('gives every page the website builds a page identity and every service page i
   const addresses = [...files.keys()]
     .filter((path) => path.endsWith('/index.html') && !path.startsWith('_v/'))
     .map((path) => `/${path.slice(0, -'/index.html'.length)}`);
-  const unidentified = addresses.filter((address) => {
-    const parts = address.split('/').filter(Boolean);
-    const landing = parts.length >= 2 && Object.hasOwn(WEBSITE_SUBURB_SLUGS, parts[0]!);
-    const top = parts.length === 1 && [...WEBSITE_TOP_PAGES, 'property-managers'].includes(parts[0]!);
-    return (landing || top) && websitePageKey(address) === null;
-  });
+  // Every built page is a landing a visitor can start from, but the ones that only state a policy or recruit.
+  const notLandings = new Set(
+    ['privacy', cancellationPolicy.path, ...RECRUITING_PAGES.map((page) => page.path)].map((p) => `/${p}`),
+  );
+  const unidentified = addresses.filter(
+    (address) => !notLandings.has(address) && websitePageKey(address) === null,
+  );
   expect(unidentified).toEqual([]);
   // A page the site serves but keeps out of search, its campaign as the page emits it, and the old address.
   expect(addresses).toContain('/derby/kitchen-fitting');
   expect(websitePageKey('/derby/kitchen-fitting')).toBe('derby/kitchen-fitting');
   expect(websiteCampaignKey('kitchen-fitting-derby')).toBe('kitchen-fitting-derby');
+  expect(addresses).toContain('/video-quote');
+  expect(websitePageKey('/video-quote')).toBe('video-quote');
+  // Every campaign a built page links with is one the read recognises.
+  const emitted = new Set(
+    [...files.values()].flatMap((body) =>
+      typeof body === 'string' ? [...body.matchAll(/utm_campaign=([a-z0-9-]+)/g)].map((m) => m[1]!) : [],
+    ),
+  );
+  expect(emitted.size).toBeGreaterThan(10);
+  expect([...emitted].filter((campaign) => websiteCampaignKey(campaign) === null)).toEqual([]);
   expect(websitePageKey('/seasonal-guide')).toBe('seasonal-guide');
   expect(websitePageKey('/property-managers')).toBe('landlords');
   // A pair the website does not build is not a page, and what a visitor typed is never carried.

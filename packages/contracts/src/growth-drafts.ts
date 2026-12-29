@@ -175,6 +175,108 @@ export const GROWTH_TRADES: readonly string[] = HANDYMAN_SKILLS.filter(
   (trade) => trade !== 'other' && !/gas|boiler/.test(trade),
 );
 
+/**
+ * The work a page may name for each trade: reviewed, plain descriptions, each inside its own trade. A page's
+ * claims about work come only from here, so a page for one trade can never promise another's (the
+ * captain's choice on what growth pages may promise).
+ */
+export const GROWTH_TRADE_JOBS: Readonly<Record<string, readonly string[]>> = {
+  general_fixing: [
+    'hanging pictures and mirrors',
+    'fixing loose handles and hinges',
+    'small repairs around the house',
+  ],
+  flat_pack: [
+    'building wardrobes and chests of drawers',
+    'assembling beds and tables',
+    'putting together desks and bookcases',
+  ],
+  tv_mounting: ['mounting a television on the wall', 'hiding cables neatly', 'fitting a bracket to the wall'],
+  carpentry: [
+    'fitting skirting and architrave',
+    'making good damaged woodwork',
+    'building simple box frames',
+  ],
+  plumbing: ['dripping and leaking taps', 'blocked sinks and basins', 'running toilets and cisterns'],
+  electrical: ['replacing sockets and switches', 'changing light fittings', 'fitting a doorbell'],
+  painting: ['painting walls and ceilings', 'gloss on doors and woodwork', 'filling and preparing surfaces'],
+  tiling: ['replacing cracked tiles', 'regrouting walls and floors', 'fitting splashbacks'],
+  plastering: ['patching holes and cracks', 'skimming small areas of wall', 'repairing ceilings'],
+  lock_change: ['changing door locks', 'replacing a broken cylinder', 'fitting a night latch'],
+  guttering: ['clearing blocked gutters', 'fixing leaking joints', 'refitting loose brackets'],
+  pressure_washing: ['cleaning patios and paths', 'washing driveways', 'cleaning walls and steps'],
+  fencing: ['replacing broken panels', 'setting new posts', 'repairing gates'],
+  garden_maintenance: ['cutting hedges and lawns', 'clearing beds and borders', 'tidying overgrown gardens'],
+  bathroom_fitting: ['replacing a basin or toilet', 'fitting a new shower screen', 'sealing around baths'],
+  kitchen_fitting: ['fitting wall and base units', 'replacing worktops', 'hanging cupboard doors'],
+  door_fitting: [
+    'hanging new internal doors',
+    'fitting door handles and latches',
+    'trimming doors that stick',
+  ],
+  flooring: ['laying laminate floors', 'fitting vinyl and carpet', 'repairing loose boards'],
+  curtain_blinds: [
+    'hanging curtain poles and tracks',
+    'fitting roller and venetian blinds',
+    'putting up nets',
+  ],
+  silicone_sealant: [
+    'resealing baths and showers',
+    'sealing around sinks and worktops',
+    'renewing mouldy sealant',
+  ],
+  shelving: ['putting up shelves', 'fitting floating shelves', 'hanging brackets and rails'],
+  furniture_repair: ['mending loose chair joints', 'repairing broken drawers', 'refixing wobbly tables'],
+  waste_removal: ['clearing garden waste', 'taking away old furniture', 'removing rubbish after jobs'],
+  windows: ['fixing sticking catches', 'replacing broken handles', 'easing stiff frames'],
+  appliances: ['fitting a washing machine', 'connecting a dishwasher', 'installing a tumble dryer'],
+  paving_decking: ['laying paving slabs', 'repairing and treating decking', 'building a small patio'],
+  garden_buildings: ['assembling sheds', 'fitting shed doors and roofs', 'repairing summerhouses'],
+};
+
+/** A trade's name on a page where its own name would read as a whole-room project, which the checks refuse. */
+const PAGE_LABEL: Readonly<Record<string, string>> = {
+  bathroom_fitting: 'bathroom repairs',
+  kitchen_fitting: 'kitchen repairs',
+};
+
+/**
+ * A page composed in code for one trade and one area, leading with `lead` (chosen from the trade's reviewed
+ * work, in order). Every claim of work is one of those descriptions; null when none of `lead` is one.
+ */
+export function composePageFields(
+  trade: string,
+  city: string,
+  lead: readonly string[],
+): PageDraftFields | null {
+  const reviewed = GROWTH_TRADE_JOBS[trade];
+  if (!reviewed) return null;
+  const chosen = [...new Set(lead.filter((job) => reviewed.includes(job)))];
+  if (!chosen.length) return null;
+  const jobs = [...chosen, ...reviewed.filter((job) => !chosen.includes(job))];
+  const label = PAGE_LABEL[trade] ?? trade.replace(/_/g, ' ');
+  const list = jobs.join(', ');
+  return {
+    pageKind: 'trade_city',
+    trade,
+    city,
+    suburb: null,
+    title: `${label[0]!.toUpperCase()}${label.slice(1)} in ${city}`.slice(0, 70),
+    metaDescription: `A vetted handyman for ${label} in ${city}. Each job is quoted for its own work and covered by {guarantee}.`,
+    intro: `We do ${label} in ${city}: ${list}. A vetted handyman comes to you, and each job is quoted for its own work.`,
+    benefits: ['A vetted handyman', 'A tidy finish', 'Covered by {guarantee}'],
+    sections: [
+      { heading: 'What we do', body: `Jobs we take on in ${city} include ${list}.` },
+      { heading: 'How a visit goes', body: 'We look at the job, do the work and clear up before we leave.' },
+    ],
+    faq: [
+      { q: 'What work do you cover?', a: `For ${label} in ${city}: ${list}.` },
+      { q: 'How is a price given?', a: 'Each job is quoted for its own work.' },
+      { q: 'Who does the work?', a: 'A handyman we have vetted.' },
+    ],
+  };
+}
+
 const TOKEN = /\{([A-Za-z]+)\}/g;
 const ALLOWED_TOKENS: readonly string[] = [...GROWTH_FIGURE_TOKENS, ...GROWTH_NAME_TOKENS];
 

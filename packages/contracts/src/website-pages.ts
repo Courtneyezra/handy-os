@@ -89,6 +89,8 @@ export const WEBSITE_TOP_PAGES: readonly string[] = [
   'cleaning',
   'tree-surgeon',
   'seasonal-guide',
+  'video-quote',
+  'video-review',
 ];
 
 /** A top-level address that serves another page, by the identity of the page it serves. */

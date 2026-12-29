@@ -26,7 +26,9 @@ import {
   GROWTH_TRADES,
   MAX_WAITING_GROWTH_DRAFTS,
   type GrowthCoverage,
+  GROWTH_TRADE_JOBS,
   GROWTH_VERDICTS_READ,
+  composePageFields,
   holdsTrade,
   liveOffer,
   offerLastMoment,
@@ -627,6 +629,7 @@ async function planGrowthWeek(
         },
         brief: {
           trade: pick.room.trade,
+          jobs: [...(GROWTH_TRADE_JOBS[pick.room.trade] ?? [])],
           city: pick.room.area,
           places: areas.find((area) => norm(area.name) === norm(pick.room.area))?.places.slice(0, 20) ?? [],
           figures: pick.figures,
@@ -733,10 +736,11 @@ export async function runGrowthWeek(
 
     // The capacity locks fence every booking, block and change to a diary or to the settings, profiles,
     // vetting and roles the room is read from, so the room read below is the room standing at commit.
-    const at = await lockCapacity(scope, () => input.clock?.() ?? now);
-    // After the growth and capacity locks and before the Offers record is read, the order an approval takes
-    // them in, so a manual Offers save in the model's gap is either read here or waits for this save.
+    // The growth lock, then the Offers lock, the order an approval takes them in, then the capacity locks: a
+    // manual Offers save in the model's gap is read below or waits, and the clock is read after every lock
+    // that can wait.
     if (toOffer) await lockOffers(scope);
+    const at = await lockCapacity(scope, () => input.clock?.() ?? now);
     const fresh = await planGrowthWeek(scope, at, runOn, {
       offerDays: plan.offer ? { start: plan.offer.start, end: plan.offer.end } : undefined,
       verdicts: false,
@@ -745,24 +749,20 @@ export async function runGrowthWeek(
 
     if (toPage) {
       const chosen = plan.page!;
+      // The page's words are code's, composed from the trade's reviewed work; the drafter only picks which to lead with.
+      const pageFields = composePageFields(chosen.room.trade, chosen.room.area, pageWords!.lead);
       const still =
         fresh.page &&
         pageIdentity(fresh.page.room.trade, fresh.page.room.area, null) ===
           pageIdentity(chosen.room.trade, chosen.room.area, null);
       if (!still) report.skipped.push('page: no longer eligible when the words came back');
-      else if (
-        pageWords.pageKind !== 'trade_city' ||
-        pageWords.suburb !== null ||
-        pageIdentity(pageWords.trade, pageWords.city, null) !==
-          pageIdentity(chosen.room.trade, chosen.room.area, null)
-      )
-        report.skipped.push('page: the drafter wrote a page for a trade or place it was not given');
+      else if (!pageFields) report.skipped.push('page: the drafter chose none of the work the trade covers');
       else
         await save(
           scope,
           report,
           'page',
-          { kind: 'page', fields: pageWords },
+          { kind: 'page', fields: pageFields },
           fresh.page!.figures,
           at,
           runOn,

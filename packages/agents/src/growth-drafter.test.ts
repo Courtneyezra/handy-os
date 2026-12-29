@@ -4,30 +4,25 @@
  * draft this week; and the prompt carries labelled numbers, never the job ids behind them.
  */
 import { describe, expect, it } from 'vitest';
-import { OFFER_NAME_WORDS, type GrowthOfferBrief, type GrowthPageBrief } from '@handy-os/contracts';
+import {
+  GROWTH_TRADE_JOBS,
+  OFFER_NAME_WORDS,
+  type GrowthOfferBrief,
+  type GrowthPageBrief,
+} from '@handy-os/contracts';
 import { modelGrowthDrafter } from './growth-drafter';
 import { FakeModelClient } from './models/clients';
 
 const JOB = '3f1c0e57-6a5e-4f55-9d3b-0d3c3a1f9e11';
 const brief: GrowthPageBrief = {
   trade: 'plumbing',
+  jobs: [...GROWTH_TRADE_JOBS.plumbing!],
   city: 'Nottingham',
   places: ['Beeston'],
   figures: [{ source: 'paid_jobs_by_page', label: 'Paid jobs from plumbing pages', value: 3, jobIds: [JOB] }],
   turnedDown: ['The founder turned down the page for painting in Derby'],
 };
-const words = {
-  title: 'Plumbing repairs in Nottingham',
-  metaDescription: 'Tidy repairs by a vetted handyman, quoted for the job and covered by {guarantee}.',
-  intro: 'We put right plumbing faults in Nottingham homes, with the right parts for the job.',
-  benefits: ['A vetted handyman', 'A tidy finish', 'Covered by {guarantee}'],
-  sections: [{ heading: 'How a visit goes', body: 'We look, fix and clear up before we leave.' }],
-  faq: [
-    { q: 'Do you bring parts?', a: 'Yes, for the job you have.' },
-    { q: 'How is a price given?', a: 'Each job is quoted for its own work.' },
-    { q: 'Who does the work?', a: 'A handyman we have vetted.' },
-  ],
-};
+const words = { lead: ['blocked sinks and basins', 'dripping and leaking taps'] };
 
 describe('the growth drafter', () => {
   it('throws on a provider failure so the queue retries the week', async () => {
@@ -40,10 +35,11 @@ describe('the growth drafter', () => {
     expect(await modelGrowthDrafter(client).draftPage(brief)).toBeNull();
   });
 
-  it('words the page for the trade and place code gave it, and sends the model no job id', async () => {
+  it('chooses what the page leads with from the trade’s reviewed work, and sends the model no job id', async () => {
     const client = new FakeModelClient({ specialist: () => words });
     const page = await modelGrowthDrafter(client).draftPage(brief);
-    expect(page).toMatchObject({ trade: 'plumbing', city: 'Nottingham', suburb: null, title: words.title });
+    expect(page).toEqual(words);
+    expect(client.calls[0]!.user).toContain('dripping and leaking taps');
     expect(client.calls[0]!.user).not.toContain(JOB);
     expect(client.calls[0]!.user).toContain('Paid jobs from plumbing pages');
   });

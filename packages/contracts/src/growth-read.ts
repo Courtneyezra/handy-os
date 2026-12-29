@@ -11,7 +11,6 @@
  */
 import { z } from 'zod';
 import { GrowthFigure, GROWTH_DRAFT_KINDS } from './growth-drafts';
-import type { PageDraftFields } from './growth-drafts';
 
 /** How far back paid jobs are counted, in weeks. */
 export const GROWTH_PAID_WEEKS = 12;
@@ -93,9 +92,11 @@ export type GrowthRead = z.infer<typeof GrowthRead>;
 
 const Figures = z.array(GrowthFigure);
 
-/** Code chose the trade and the place; the drafter words the page. */
+/** Code chose the trade and the place; the drafter chooses which of the trade's reviewed work to lead with. */
 export const GrowthPageBrief = z.strictObject({
   trade: z.string(),
+  /** The reviewed work the trade covers (`GROWTH_TRADE_JOBS`): the only work a page may name. */
+  jobs: z.array(z.string()),
   city: z.string(),
   places: z.array(z.string()),
   figures: Figures,
@@ -115,7 +116,8 @@ export type GrowthOfferBrief = z.infer<typeof GrowthOfferBrief>;
 
 /** Words a draft, or nothing. A drafter that cannot word one returns null and the week drafts none. */
 export interface GrowthDrafter {
-  draftPage(brief: GrowthPageBrief): Promise<PageDraftFields | null>;
+  /** Picks, from `brief.jobs`, the work to lead with, most important first; code composes the page. */
+  draftPage(brief: GrowthPageBrief): Promise<{ lead: string[] } | null>;
   /** Names an offer; code writes its words. */
   draftOffer(brief: GrowthOfferBrief): Promise<{ name: string } | null>;
 }

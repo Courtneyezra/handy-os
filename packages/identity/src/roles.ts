@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isRole, isUuid, type Actor, type Role } from '@handy-os/contracts';
+import { isRole, isUuid, roleGrants, type Actor, type Role } from '@handy-os/contracts';
 import { appendEvent, lockBusinessCapacity, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Principal } from './permissions';
@@ -26,6 +26,14 @@ const live = (scope: BusinessScope, partyId: string) =>
   );
 
 /**
+ * A role that may answer offers decides who takes work, so changing it waits for a reader of capacity
+ * (`lockCapacity`); any other role leaves the diaries as they are.
+ */
+const lockIfItDecidesWhoTakesWork = async (scope: BusinessScope, role: Role) => {
+  if (roleGrants(role, 'offers.respond')) await lockBusinessCapacity(scope);
+};
+
+/**
  * Give a party a role in this business. Granting a role the party already holds changes nothing and
  * records nothing; `assigned` says which happened.
  */
@@ -34,7 +42,7 @@ export async function assignRole(
   change: RoleChange,
 ): Promise<{ assignmentId: string; assigned: boolean }> {
   check(change);
-  await lockBusinessCapacity(scope);
+  await lockIfItDecidesWhoTakesWork(scope, change.role);
   const [held] = await scope.tx
     .select({ id: roleAssignments.id })
     .from(roleAssignments)
@@ -63,7 +71,7 @@ export async function assignRole(
 /** Take a role away. The row stays as history, marked with who revoked it and when. */
 export async function revokeRole(scope: BusinessScope, change: RoleChange): Promise<{ revoked: boolean }> {
   check(change);
-  await lockBusinessCapacity(scope);
+  await lockIfItDecidesWhoTakesWork(scope, change.role);
   const [row] = await scope.tx
     .update(roleAssignments)
     .set({ revokedAt: new Date(), revokedBy: change.by })

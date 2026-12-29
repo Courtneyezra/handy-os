@@ -15,7 +15,6 @@ import {
   systemActor,
   type ApiRouteKey,
   type GrowthDrafter,
-  type PageDraftFields,
 } from '@handy-os/contracts';
 import { readOffers } from '@handy-os/desk';
 import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
@@ -117,22 +116,7 @@ const waiting = async () => ((await (await ask('growthDrafts')).json()) as { wai
 
 /** Words what code chose; the trade, place and dates are never the drafter's. */
 const drafter: GrowthDrafter = {
-  draftPage: async (brief): Promise<PageDraftFields> => ({
-    pageKind: 'trade_city',
-    trade: brief.trade,
-    city: brief.city,
-    suburb: null,
-    title: `${brief.trade} repairs in ${brief.city}`,
-    metaDescription: 'Tidy repairs by a vetted handyman, quoted for the job and covered by {guarantee}.',
-    intro: `We put right ${brief.trade} faults in ${brief.city} homes, with the right parts for the job.`,
-    benefits: ['A vetted handyman', 'A tidy finish', 'Covered by {guarantee}'],
-    sections: [{ heading: 'How a visit goes', body: 'We look, fix and clear up before we leave.' }],
-    faq: [
-      { q: 'Do you bring parts?', a: 'Yes, for the job you have.' },
-      { q: 'How is a price given?', a: 'Each job is quoted for its own work.' },
-      { q: 'Who does the work?', a: 'A handyman we have vetted.' },
-    ],
-  }),
+  draftPage: async (brief) => ({ lead: [brief.jobs[0]!] }),
   draftOffer: async () => ({ name: 'Winter catch-up jobs' }),
 };
 

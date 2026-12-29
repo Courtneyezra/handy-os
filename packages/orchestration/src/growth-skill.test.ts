@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  GROWTH_TRADE_JOBS,
   partyActor,
   systemActor,
   type GrowthDrafter,
@@ -97,22 +98,7 @@ const giveRoom = (business: SeededBusinesses['first'], at: Date, hours = ['09:00
 
 const inFirst = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, seeded.first, work);
 
-const pageWords = (brief: GrowthPageBrief): PageDraftFields => ({
-  pageKind: 'trade_city',
-  trade: brief.trade,
-  city: brief.city,
-  suburb: null,
-  title: `${brief.trade} repairs in ${brief.city}`,
-  metaDescription: 'Tidy repairs by a vetted handyman, quoted for the job and covered by {guarantee}.',
-  intro: `We put right ${brief.trade} faults in ${brief.city} homes, with the right parts for the job.`,
-  benefits: ['A vetted handyman', 'A tidy finish', 'Covered by {guarantee}'],
-  sections: [{ heading: 'How a visit goes', body: 'We look, fix and clear up before we leave.' }],
-  faq: [
-    { q: 'Do you bring parts?', a: 'Yes, for the job you have.' },
-    { q: 'How is a price given?', a: 'Each job is quoted for its own work.' },
-    { q: 'Who does the work?', a: 'A handyman we have vetted.' },
-  ],
-});
+const pageWords = (brief: GrowthPageBrief) => ({ lead: [brief.jobs[0]!] });
 
 /** A drafter that words what code chose and counts how often it was asked. */
 const SEASONS = [
@@ -153,13 +139,13 @@ let seasonN = 0;
  * A drafter that words what code chose. Each one names a different offer unless told which season or
  * name, since the founder's no on an offer stands for good and a case must not inherit another's.
  */
-function scripted(patch: { page?: Partial<PageDraftFields>; offerName?: string; season?: string } = {}) {
+function scripted(patch: { lead?: string[]; offerName?: string; season?: string } = {}) {
   const season = patch.season ?? SEASONS[seasonN++ % SEASONS.length]!;
   const calls = { page: [] as GrowthPageBrief[], offer: [] as GrowthOfferBrief[] };
   const drafter: GrowthDrafter = {
     draftPage: async (brief) => {
       calls.page.push(brief);
-      return { ...pageWords(brief), ...patch.page };
+      return patch.lead ? { lead: patch.lead } : pageWords(brief);
     },
     draftOffer: async (brief) => {
       calls.offer.push(brief);
@@ -373,19 +359,16 @@ describe('the growth skill’s weekly run', () => {
     expect(replayed.skipped.join(' ')).toMatch(/offer: already drafted this week/);
   });
 
-  it('refuses a draft whose words type a price, and one for a trade or place it was not given', async () => {
+  it('composes a page from the trade’s reviewed work only, and saves none when the drafter chose none of it', async () => {
     const business = seeded.second;
     await switchOn(business);
-    const typed = await run(
+    // Ordinary descriptions of work the trade does not cover are not work the page may promise.
+    const stray = await run(
       business,
-      scripted({ page: { intro: 'Plumbing repairs from £40 an hour.' } }).drafter,
+      scripted({ lead: ['We fix leaky taps in Derby homes', 'We replace broken sockets'] }).drafter,
     );
-    expect(typed.drafted.filter((d) => d.kind === 'page')).toEqual([]);
-    expect(typed.skipped.join(' ')).toMatch(/page: refused \(content\)/);
-    const strayed = await run(business, scripted({ page: { city: 'Elsewhere' } }).drafter);
-    expect(strayed.skipped.join(' ')).toMatch(
-      /page: the drafter wrote a page for a trade or place it was not given/,
-    );
+    expect(stray.drafted.filter((d) => d.kind === 'page')).toEqual([]);
+    expect(stray.skipped.join(' ')).toMatch(/page: the drafter chose none of the work the trade covers/);
     expect((await draftRows(business)).filter((d) => d.kind === 'page')).toEqual([]);
   });
 
@@ -788,35 +771,38 @@ describe('the growth skill’s weekly run', () => {
     });
   });
 
-  it('refuses a page whose words speak of another trade or place the business covers, or work it was not given', async () => {
+  it('names only the chosen trade’s reviewed work on the page, whatever else the drafter returned', async () => {
     const business = seeded.second;
     await switchOn(business);
     const now = new Date(MONDAY.getTime() + 250 * DAY);
     await giveSkills(business, ['plumbing', 'painting'], new Date(now.getTime() - DAY));
     await giveRoom(business, now);
-    const chosen = await withBusiness(t.db, business, async (scope) => {
-      const rooms = (await readGrowth(scope, now)).room.filter((r) => r.freeDays > 0);
-      return rooms[0]!;
-    });
-    const other = chosen.area === 'Derby' ? 'Nottingham' : 'Derby';
-    const otherTrade = chosen.trade === 'painting' ? 'tiling' : 'painting';
-    const cases: [string, Partial<PageDraftFields>][] = [
-      ['another covered area', { intro: `We also work for homes across ${other}.` }],
-      [
-        'another covered area, plainly',
-        { benefits: ['A vetted handyman', `Quick visits in ${other}`, 'Covered'] },
-      ],
-      ['another trade', { intro: `We do ${otherTrade} and the rest of it.` }],
-    ];
-    for (const [i, [label, patch]] of cases.entries()) {
-      const { drafter } = scripted({ page: patch });
-      const week = await run(business, drafter, now, `bound-${i}`);
-      expect(
-        week.drafted.filter((d) => d.kind === 'page'),
-        label,
-      ).toEqual([]);
-      expect(week.skipped.join(' '), label).toMatch(/page: refused \(content\)/);
-    }
+    const { drafter } = scripted();
+    const week = await run(
+      business,
+      {
+        draftOffer: drafter.draftOffer,
+        draftPage: async (brief) => ({ lead: ['We replace broken sockets', brief.jobs[1]!] }),
+      },
+      now,
+      'bound-0',
+    );
+    const page = week.drafted.find((d) => d.kind === 'page')!;
+    const stored = (
+      await withBusiness(t.db, business, (scope) =>
+        scope.tx
+          .select({ fields: schema.growthDrafts.fields })
+          .from(schema.growthDrafts)
+          .where(
+            and(eq(schema.growthDrafts.businessId, scope.businessId), eq(schema.growthDrafts.id, page.id)),
+          ),
+      )
+    )[0]!.fields as PageDraftFields;
+    const text = JSON.stringify(stored);
+    expect(text).toContain(GROWTH_TRADE_JOBS[stored.trade]![1]);
+    expect(text).not.toContain('broken sockets');
+    for (const [trade, jobs] of Object.entries(GROWTH_TRADE_JOBS))
+      if (trade !== stored.trade) for (const job of jobs) expect(text, job).not.toContain(job);
   });
 });
 

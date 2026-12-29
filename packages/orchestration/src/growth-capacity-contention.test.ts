@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { partyActor, systemActor, type GrowthDrafter, type PageDraftFields } from '@handy-os/contracts';
+import { partyActor, systemActor, type GrowthDrafter } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   realPostgres,
@@ -18,6 +18,8 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { addHome, addLandlord } from '@handy-os/identity';
+import { createFakePaymentProvider } from '@handy-os/money';
+import { joinedPlan } from '@handy-os/money/testing';
 import { setOffers } from '@handy-os/quoting';
 import {
   addDays,
@@ -35,6 +37,7 @@ import {
   readGrowth,
   runGrowthWeek,
   setContractorProfile,
+  setHomeFacts,
   setGrowthDrafting,
   vetHandyman,
 } from './index';
@@ -62,22 +65,7 @@ let wakes = 0;
 const nextRun = () => `${ukDay(MONDAY)}#${++wakes}`;
 
 const drafter: GrowthDrafter = {
-  draftPage: async (brief): Promise<PageDraftFields> => ({
-    pageKind: 'trade_city',
-    trade: brief.trade,
-    city: brief.city,
-    suburb: null,
-    title: `${brief.trade} repairs in ${brief.city}`,
-    metaDescription: 'Tidy repairs by a vetted handyman, quoted for the job and covered by {guarantee}.',
-    intro: `We put right ${brief.trade} faults in ${brief.city} homes, with the right parts for the job.`,
-    benefits: ['A vetted handyman', 'A tidy finish', 'Covered by {guarantee}'],
-    sections: [{ heading: 'How a visit goes', body: 'We look, fix and clear up before we leave.' }],
-    faq: [
-      { q: 'Do you bring parts?', a: 'Yes, for the job you have.' },
-      { q: 'How is a price given?', a: 'Each job is quoted for its own work.' },
-      { q: 'Who does the work?', a: 'A handyman we have vetted.' },
-    ],
-  }),
+  draftPage: async (brief) => ({ lead: [brief.jobs[0]!] }),
   draftOffer: async () => null,
 };
 const nothing: GrowthDrafter = { draftPage: async () => null, draftOffer: async () => null };
@@ -156,6 +144,7 @@ async function runWhileUncommitted(
   business: SeededBusinesses['first'],
   capacityWrite: (scope: BusinessScope) => Promise<void>,
   clock?: () => Date,
+  beforeRelease?: () => void,
 ) {
   const runOn = nextRun();
   const { writerPid, release, writer } = await holdUncommitted(business, capacityWrite);
@@ -175,6 +164,7 @@ async function runWhileUncommitted(
   try {
     await expect.poll(() => waitingOn(writerPid), { timeout: WAIT_MS, interval: 100 }).toBeGreaterThan(0);
   } finally {
+    beforeRelease?.();
     release();
     await Promise.allSettled([writer, week]);
   }
@@ -415,6 +405,75 @@ describe('a draft is saved only for room that stands when it is saved', () => {
         ),
       );
     }
+  });
+
+  it('judges the booking cutoff at the time the waited-for locks are held, not before the wait', async () => {
+    const business = seeded.first;
+    await oneOpenDay(business, 0);
+    const before = await waitingDrafts(business);
+    // The clock reads the morning while the run waits on a diary lock, and after the cutoff once it is released.
+    const early = new Date(`${ukDay(MONDAY)}T09:00:00Z`);
+    const late = new Date(`${ukDay(MONDAY)}T16:00:00Z`);
+    let released = false;
+    const { report, asked } = await runWhileUncommitted(
+      business,
+      (scope) => lockDiary(scope, business.parties.contractor),
+      () => (released ? late : early),
+      () => {
+        released = true;
+      },
+    );
+    expect(asked).toBe(1);
+    expect(report.drafted).toEqual([]);
+    expect(report.skipped.join(' ')).toMatch(/page: no longer eligible when the words came back/);
+    expect(await waitingDrafts(business)).toBe(before);
+  });
+
+  it('keeps a let-room correction a stale full-form home edit would write back over', async () => {
+    const business = seeded.second;
+    await oneOpenDay(business, 23);
+    const writing = { by, createdFrom: 'staff' as const };
+    const { landlordId, propertyId } = await withBusiness(t.db, business, async (scope) => {
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Robin Example',
+        phone: '+447700900972',
+        kind: 'landlord',
+      });
+      const home = await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '972 Test Road, Beeston, NG9 2AB',
+        tenants: [],
+      });
+      await correctLetRooms(scope, { propertyId: home.propertyId, letRooms: 3, by }, MONDAY);
+      return { landlordId: landlord.landlordId, propertyId: home.propertyId };
+    });
+    const plan = createFakePaymentProvider({ now: () => MONDAY });
+    await joinedPlan(t.db, business, { landlordId, propertyIds: [propertyId], at: MONDAY, provider: plan });
+    // Another transaction corrects the count to one while a stale full-form save is in hand: the save must
+    // not write three back over it, so the correction survives.
+    const { writerPid, release, writer } = await holdUncommitted(business, (scope) =>
+      correctLetRooms(scope, { propertyId, letRooms: 1, by }, new Date(MONDAY.getTime() + 1000)),
+    );
+    const stale = withBusiness(t.db, business, (scope) =>
+      setHomeFacts(
+        scope,
+        { landlordId, propertyId, bedrooms: 2, letRooms: 3, noGas: false, dwellingType: null, by },
+        MONDAY,
+      ),
+    );
+    try {
+      await expect.poll(() => waitingOn(writerPid), { timeout: WAIT_MS, interval: 100 }).toBeGreaterThan(0);
+    } finally {
+      release();
+      await Promise.allSettled([writer, stale]);
+    }
+    const [row] = await t.admin<{ let_rooms: number | null }>(
+      'select let_rooms from properties where business_id = $1 and id = $2',
+      [business.businessId, propertyId],
+    );
+    expect(row!.let_rooms).toBe(1);
   });
 
   it('judges the booking cutoff at the time it holds the locks, not at the time it started', async () => {

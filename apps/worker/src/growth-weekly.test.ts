@@ -6,12 +6,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { modelGrowthDrafter } from '@handy-os/agents';
 import { FakeModelClient } from '@handy-os/agents/testing';
-import {
-  partyActor,
-  type GrowthDrafter,
-  type GrowthPageBrief,
-  type PageDraftFields,
-} from '@handy-os/contracts';
+import { partyActor, type GrowthDrafter, type GrowthPageBrief } from '@handy-os/contracts';
 import { enqueueJob, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -33,25 +28,10 @@ const asked: GrowthPageBrief[] = [];
 let whileAsking: (() => Promise<void>) | null = null;
 
 const drafter: GrowthDrafter = {
-  draftPage: async (brief): Promise<PageDraftFields> => {
+  draftPage: async (brief) => {
     asked.push(brief);
     await whileAsking?.();
-    return {
-      pageKind: 'trade_city',
-      trade: brief.trade,
-      city: brief.city,
-      suburb: null,
-      title: `${brief.trade} repairs in ${brief.city}`,
-      metaDescription: 'Tidy repairs by a vetted handyman, quoted for the job and covered by {guarantee}.',
-      intro: `We put right ${brief.trade} faults in ${brief.city} homes, with the right parts for the job.`,
-      benefits: ['A vetted handyman', 'A tidy finish', 'Covered by {guarantee}'],
-      sections: [{ heading: 'How a visit goes', body: 'We look, fix and clear up before we leave.' }],
-      faq: [
-        { q: 'Do you bring parts?', a: 'Yes, for the job you have.' },
-        { q: 'How is a price given?', a: 'Each job is quoted for its own work.' },
-        { q: 'Who does the work?', a: 'A handyman we have vetted.' },
-      ],
-    };
+    return { lead: [brief.jobs[0]!] };
   },
   draftOffer: async () => null,
 };

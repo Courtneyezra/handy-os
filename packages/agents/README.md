@@ -339,9 +339,10 @@ Under the default setting the desk offers a call unprompted only when the chat c
 
 ## The growth skill's words (`growth-drafter.ts`)
 
-`modelGrowthDrafter` words the page, or names the offer, that code has already chosen (HAO-1300): it is given the
+`modelGrowthDrafter` picks the page's lead work, or names the offer, that code has already chosen (HAO-1300): it is given the
 trade and place or the dates and labelled figures, never a job id, a customer's words, an earlier offer's name or
-the gift's terms. For an offer it returns a name only, from `OFFER_NAME_WORDS`; code writes the offer's words. What it
+the gift's terms. For a page it returns only the trade's reviewed work to lead with (`lead`, from the brief's `jobs`); code composes the
+words. For an offer it returns a name only, from `OFFER_NAME_WORDS`; code writes the offer's words. What it
 returns is a proposal; the content checks run when the draft is saved and the founder's yes comes before a
 customer sees anything. `draft_page` and `draft_offer` are closed at approve for good. A refusal or an unusable answer is no
 draft this week; a provider failure, which the model layer returns as a result rather than a throw, is raised as an error so the queue retries the week (`growth-drafter.test.ts`). No check calls a live model: the weekly run is proved with a scripted drafter.

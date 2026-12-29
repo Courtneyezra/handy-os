@@ -517,8 +517,8 @@ Code decides first, the drafter only words it. `runGrowthWeek` is two short tran
 between them: the first chooses, the second takes the growth lock, then confirms the queue's claim, the switch and
 the choice again and saves, so a switch change waits for a save in hand (`setGrowthDrafting` takes the same lock).
 A save that has something to write also takes `lockCapacity` (@handy-os/scheduling) before it reads the diary, and
-reads it at the time it holds the locks (`clock`; the diaries locked are those vetted at that same instant), the offer's dates staying as chosen. An offer save then takes the Offers lock (after the growth and capacity locks, the order an approval takes them in) and reads the current Offers, so a name or dates the founder saved by hand during the model call stop it. A booking, a held slot, a
-blocked date, a change to a handyman's days, a diary setting, a handyman's profile or vetting, a role grant, a home's let-room count, an erasure or the
+reads it at the time it holds the locks (`clock`, read again after the diary locks it waited on, locking any handyman cleared meanwhile), the offer's dates staying as chosen. An offer save takes the Offers lock first (after the growth lock, the order an approval takes them in; an approval takes no capacity lock) and reads the current Offers, so a name or dates the founder saved by hand during the model call stop it. A booking, a held slot, a
+blocked date, a change to a handyman's days, a diary setting, a handyman's profile or vetting, a role grant that lets a handyman answer offers, a home's let-room count or the
 service areas waits for the save, and a save waits for one in hand, so a draft is judged against the room that stands
 when its locks are held and nothing that changes room commits until the draft has. A run with nothing to save (the
 switch off, the week's drafts already won, or no words back) ends before it takes a diary lock, and the prompt-only
@@ -531,9 +531,10 @@ trade and place (the most distinct paid jobs, then the most room, among trades t
 serves) or the dates of an offer, and drafts nothing for a trade or area with no room over the next four weeks
 (`capacityOverDays`; a day has room when one half of it can take a visit), nor an offer when no handyman has room on
 the offer's own dates (each handyman-day counted once, for work covered in a place served); outside the service
-area or the work covered, or already waiting, approved or rejected. A page's words may speak only of its chosen trade
-and area (its own places included): another covered area or place, or a trade the page was not chosen for, is refused
-at save. An offer's words are code's: the model only names it, from a few plain words (`OFFER_NAME_WORDS`), and code
+area or the work covered, or already waiting, approved or rejected. A page's words are code's too: the model only
+picks and orders the chosen trade's reviewed work (`GROWTH_TRADE_JOBS`, from the brief's `jobs`), and `composePageFields`
+writes the whole page around it, so a page can promise only that work, in its chosen area. A choice with none of the
+reviewed work saves no page; the content checks still run on what is composed, and on the founder's edits. An offer's words are code's: the model only names it, from a few plain words (`OFFER_NAME_WORDS`), and code
 writes the page and WhatsApp words around the name, so an offer can promise no trade, place or figure. A page or offer
 the founder rejected is refused at save time whatever it is called (a page by trade and place, an offer by its name or
 its words), and a rejected offer holds off the next for four weeks.

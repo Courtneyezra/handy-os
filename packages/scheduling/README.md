@@ -97,10 +97,11 @@ his standing, typed and imported days), and the business's blocked dates by one 
 `blockDate`, `unblockDate`). The same business-wide lock (`lockBusinessCapacity`, @handy-os/db) is taken by what
 decides who may take work and how much: a write of `area.coverage`, `availability.vouch_days`,
 `scheduling.between_jobs_minutes` or `scheduling.collection_minutes` through `writeSetting`, a handyman's profile,
-vetting, a role grant or removal, a home's let-room count (it sets a booked home visit's length, `correctLetRooms` and
-`setHomeFacts`) and an erasure (an erased handyman leaves the diaries). A reader that must see capacity as it stands once it holds the locks takes
-`lockCapacity`: that lock, then the diary of every handyman vetted at the instant it takes once that lock is held
-(it returns that instant), in id order, held to the end of its transaction, and reads at that instant. A write waits for it and it waits for a write in hand, so nothing that changes
+vetting, a grant or removal of a role that answers offers, a home's let-room count (it sets a booked home visit's length, `correctLetRooms` and
+`setHomeFacts`) (a write that leaves the count as it was read never writes it). A reader that must see capacity as it stands once it holds the locks takes
+`lockCapacity`: that lock, then the diary of every handyman vetted at the instant it reads the clock, in id order; the clock is read
+again after those locks and any handyman cleared meanwhile is locked too, until none is new, and it returns
+that last instant, which it then reads at. All are held to the end of the transaction. A write waits for it and it waits for a write in hand, so nothing that changes
 room commits between its read and its commit. The growth skill's save is that reader (`packages/orchestration`).
 
 ## Evenings

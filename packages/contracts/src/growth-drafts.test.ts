@@ -6,6 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkGrowthDraft,
+  composePageFields,
+  GROWTH_TRADE_JOBS,
   fillOfferWords,
   genericOfferFields,
   GROWTH_TRADES,
@@ -342,5 +344,21 @@ describe('growth.approve', () => {
         (role) => roleGrants(role, 'growth.approve'),
       ),
     ).toEqual(['owner']);
+  });
+  it('composes a page from reviewed work that passes every check when only its trade is covered', () => {
+    const refused: string[] = [];
+    for (const [trade, jobs] of Object.entries(GROWTH_TRADE_JOBS)) {
+      const fields = composePageFields(trade, 'Nottingham', [jobs[1]!]);
+      const only: GrowthCoverage = { ...coverage, coversTrade: (t) => t === trade };
+      refused.push(
+        ...new Set(checkGrowthDraft({ kind: 'page', fields }, only).map((p) => `${trade}: ${p.check}`)),
+      );
+    }
+    expect(refused).toEqual([]);
+  });
+
+  it('composes no page from words that are not reviewed work of the trade', () => {
+    expect(composePageFields('plumbing', 'Nottingham', ['We fix leaky taps for £20'])).toBeNull();
+    expect(composePageFields('plumbing', 'Nottingham', [GROWTH_TRADE_JOBS.shelving![0]!])).toBeNull();
   });
 });
