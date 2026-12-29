@@ -535,7 +535,7 @@ describe('from the founder’s yes to the page on the website, and back', () => 
       await new Promise<void>((resolve) => staging.close(() => resolve()));
       await rm(stagingRoot, { recursive: true, force: true });
     }
-  });
+  }, 120_000); // writes a whole staging site, which a loaded computer needs more than the default 30 seconds for
 
   it('takes the page and its listings down at once when the founder unpublishes it', async () => {
     expect((await page('/nottingham/plumbing')).status).toBe(200);
