@@ -836,9 +836,7 @@ describe('two businesses', () => {
     expect(JSON.stringify(readSecond)).not.toContain(firstJob);
     expect(readSecond.verdicts.map((v) => v.draftId)).not.toContain(rejectedFirst);
     expect(readSecond.paidByPage.find((g) => g.group === 'nottingham/tiler')).toBeUndefined();
-    expect(readSecond.paidByPage.find((g) => g.group === 'derby/tiler')?.jobIds).toEqual([
-      secondJob,
-    ]);
+    expect(readSecond.paidByPage.find((g) => g.group === 'derby/tiler')?.jobIds).toEqual([secondJob]);
     // The second runs while on: its draft is chosen by its own paid job, and carries none of the first's.
     await switchOn(second);
     const { drafter, calls } = scripted();
