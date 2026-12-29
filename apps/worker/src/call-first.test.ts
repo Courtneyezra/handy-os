@@ -1,4 +1,5 @@
 /** Call-first with the production worker dependencies, fake models and fake voice only. */
+import { callbackList } from '@handy-os/quoting';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -616,6 +617,11 @@ describe('production call-first', () => {
     ).toEqual([]);
     const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
     expect(after?.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false, slotStartsAt: null });
+    // HAO-952 part 7: the call they asked for went untaken, so a ring back is owed and Ben's list holds it.
+    expect(after?.file.callbackOwedAt).toBe(at.toISOString());
+    const owed = await withBusiness(t.db, seeded.first, (scope) => callbackList(scope, at));
+    expect(owed.filter((item) => item.conversationId === arrived.conversationId)).toHaveLength(1);
+    expect(await withBusiness(t.db, seeded.second, (scope) => callbackList(scope, at))).toEqual([]);
     expect(
       after?.file.callOffer?.history.filter((h) => h.event === 'call_now_failed').map((h) => h.detail),
     ).toEqual([`bridge ${bridgeId}: Ben's phone rang out`]);

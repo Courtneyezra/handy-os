@@ -197,6 +197,12 @@ export const EMERGENCY_UNBRIDGED_LINE =
 export const CALL_IN_CHAT_LINE =
   "We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos.";
 /**
+ * A call asked for with no time named, when none can ring now or after one that did not connect:
+ * they are owed a ring back, which Ben's list holds (HAO-952 part 7). It books no time and says none.
+ */
+export const CALL_OWED_LINE =
+  "No problem, we've noted that you'd like a call and Ben will ring you back when he can. You can carry on telling us about the job here meanwhile.";
+/**
  * A request to be rung somewhere we cannot ring (WhatsApp, another number) after a call that did not
  * connect. It says so plainly and keeps scoping, instead of the generic no-times line.
  */
