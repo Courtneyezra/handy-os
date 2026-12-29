@@ -244,22 +244,28 @@ function askingFrom(sentence: string): number {
   return found.length ? Math.min(...found) : -1;
 }
 
-/** A condition on whether the fault happens: it may start ("ever", "starts"), or it is named as a happening ("peels"), not as a noun or gerund. */
-const RE_FAULT_OCCURS =
-  /\b(?:ever|starts?|begins?|will|might|may|going to|were to|again|peel|peels|leak|leaks|crack|cracks|drip|drips|break|breaks|fail|fails)\b|\b(?:come|comes|fall|falls) (?:off|away|loose|apart|down)\b/i;
+/** Wording that makes a fault something that has not happened yet. */
+const RE_FAULT_MAY_START = /\b(?:ever|starts?|begins?|will|might|may|going to|were to|again)\b/i;
 
-/** What is said about cover ("the warranty covers leaks", "if that peeling is covered") up to its clause's end: it names a fault as the thing covered, not as a happening. */
-const RE_TALK_OF_COVER = /\b(?:cover(?:s|ed|age)?|warranty|guarantee[ds]?)\b.*?(?=\band\b|[,;.?]|$)/gi;
+/** What a condition says about cover ("the warranty covers leaks", "if that peeling is covered"): the fault is the thing covered, not a happening. */
+const RE_TALK_OF_COVER =
+  /\b(?:cover(?:s|ed|age)?|warranty|guarantee[ds]?)\b.*?(?=\band\b|[,;.?]|$)|\b(?:that|this|those|these|the same|such)\s+(?:\w+\s+)?(?:peel\w*|leak\w*|crack\w*|damp|mou?ld|drip\w*)\b/gi;
 
 /**
  * Whether a request or fault is put under a condition on the fault happening ("…if the seal ever starts
- * peeling", "should it peel"), which makes it a question about cover. A condition on cover alone ("if it's
- * still under warranty", "if the warranty covers peeling") or on nothing ("if possible") leaves it a request.
+ * peeling", "if the seal is loose", "should it peel"), which makes it a question about cover. Each
+ * condition is judged alone, to the end of its comma clause, so a fault reported outside it does not count
+ * and one inside it, after "and", does. A condition on cover alone ("if it's still under warranty", "if the
+ * warranty covers peeling") or on nothing ("if possible") leaves it a request.
  */
 function isHypotheticalFault(text: string): boolean {
-  const condition =
-    /\b(?:if(?!\s+(?:possible|you\s+can|you\s+could))|in case|should|ever|whenever|unless)\b/i;
-  return condition.test(text) && RE_FAULT_OCCURS.test(text.replace(RE_TALK_OF_COVER, ''));
+  const conditions = text.matchAll(
+    /\b(?:if(?!\s+(?:possible|you\s+can|you\s+could))|in case|should|ever|whenever|unless)\b[^,;.?]*/gi,
+  );
+  return [...conditions].some((match) => {
+    const happening = match[0].replace(RE_TALK_OF_COVER, '');
+    return RE_FAULT_MAY_START.test(happening) || RE_FINISHED_WORK_FAULT.test(happening);
+  });
 }
 
 /**
@@ -285,7 +291,11 @@ function isClaimOnFinishedWork(text: string): boolean {
     const asking = askingFrom(whole);
     const stated = asking < 0 ? whole : whole.slice(0, asking);
     const asked = whole.endsWith('?');
-    return stated.split(/[,;]|\b(?:but|and)\b/i).some((clause) => {
+    // "and" separates reports, but inside a condition it joins its parts ("if it is covered and it ever peels").
+    const clauses = stated
+      .split(/[,;]|\bbut\b/i)
+      .flatMap((part) => (isHypotheticalFault(part) ? [part] : part.split(/\band\b/i)));
+    return clauses.some((clause) => {
       const words = clause.trim();
       if (
         RE_QUESTION_START.test(words) ||
