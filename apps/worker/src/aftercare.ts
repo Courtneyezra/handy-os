@@ -32,7 +32,6 @@ import {
   HANDYMAN_FIRST_MINUTES,
   agentActor,
   greetingFirstName,
-  partyActor,
   systemActor,
   type AutonomyLevel,
 } from '@handy-os/contracts';
