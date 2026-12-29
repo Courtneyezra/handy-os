@@ -109,6 +109,11 @@ const drafts = async (businessId: string) =>
     )
   )[0]!.n;
 
+const switchTo = (on: boolean) =>
+  withBusiness(t.db, seeded.first, (scope) =>
+    setGrowthDrafting(scope, on, partyActor(seeded.first.parties.owner), clock),
+  );
+
 describe('the growth weekly wake on the worker', () => {
   it('drafts nothing and asks the drafter nothing while growth.drafting is off', async () => {
     await wake('2026-12-14');
@@ -130,6 +135,7 @@ describe('the growth weekly wake on the worker', () => {
 
   it('drafts a week once however often it is delivered, though nothing else holds it back', async () => {
     clock = new Date(MONDAY.getTime() + 21 * 86_400_000);
+    await switchTo(true);
     await wake('2027-01-04');
     const askedAfterFirst = asked.length;
     expect(await drafts(seeded.first.businessId)).toBe(1);
@@ -144,6 +150,8 @@ describe('the growth weekly wake on the worker', () => {
   });
 
   it('saves nothing when the founder switches it off while the words are being written', async () => {
+    clock = new Date(MONDAY.getTime() + 28 * 86_400_000);
+    await switchTo(true);
     const before = await drafts(seeded.first.businessId);
     whileAsking = () =>
       withBusiness(t.db, seeded.first, async (scope) => {

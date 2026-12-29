@@ -19,7 +19,7 @@ import {
   HOME_VISIT_PLAN_AHEAD_DAYS,
 } from '@handy-os/domain';
 import { and, asc, desc, eq, isNotNull, isNull, lte, sql, type SQLWrapper } from 'drizzle-orm';
-import { lockDiary } from './bookings';
+import { lockDiary } from './diary-lock';
 import { distanceMiles } from './distance';
 import { capacityOverDays, heldHomeVisits } from './resolver';
 import { addDays, ukDay, weekdayOf } from './uk-time';

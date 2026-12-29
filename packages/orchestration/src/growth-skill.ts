@@ -43,18 +43,18 @@ import {
   type PageDraftFields,
 } from '@handy-os/contracts';
 import { schema, withBusiness, writeSetting, type BusinessScope, type Database } from '@handy-os/db';
-import { readOffers, readServiceAreas } from '@handy-os/desk';
+import { readGrowthDecisions, readOffers, readServiceAreas } from '@handy-os/desk';
 import {
   addDays,
   capacityOverDays,
   distanceMiles,
+  lockCapacity,
   ukDay,
   vettedHandymen,
   type VettedHandyman,
 } from '@handy-os/scheduling';
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import {
-  growthCoverage,
   GrowthDraftRefusedError,
   lockGrowth,
   readWaitingGrowthDrafts,
@@ -101,59 +101,103 @@ const norm = (value: string) => value.trim().toLowerCase();
 const slug = (value: string) => norm(value).replace(/[^a-z0-9]+/g, '-');
 
 /**
- * The words a trade goes by in a page path or a campaign tag, whole words only: `painter-decorator`
- * and `gutter-cleaning` are a trade's, `paintball` is not.
+ * The website's service pages and the trade each is for (null: no growth trade). A closed list, so the
+ * only words a page or campaign group can carry are these, the business's service areas and their places.
  */
-const TRADE_WORDS: Record<string, readonly string[]> = {
-  plumbing: ['plumber', 'plumbers', 'plumbing'],
-  electrical: ['electrician', 'electricians', 'electrical', 'electric'],
-  painting: ['painter', 'painters', 'painting', 'decorator', 'decorators', 'decorating', 'paint'],
-  tiling: ['tiler', 'tilers', 'tiling', 'tiles'],
-  plastering: ['plasterer', 'plasterers', 'plastering'],
-  guttering: ['gutter', 'gutters', 'guttering'],
-  carpentry: ['carpenter', 'carpenters', 'carpentry', 'joiner', 'joiners', 'joinery'],
-  pressure_washing: ['pressure', 'jetwash'],
-  kitchen_fitting: ['kitchen', 'kitchens'],
-  bathroom_fitting: ['bathroom', 'bathrooms'],
-  fencing: ['fence', 'fences', 'fencing'],
-  paving_decking: ['decking', 'paving', 'patio'],
-  garden_maintenance: ['garden', 'gardening', 'landscaping', 'landscaper'],
-  flooring: ['floor', 'floors', 'flooring'],
-  windows: ['window', 'windows'],
-  door_fitting: ['door', 'doors'],
+const SERVICE_TRADES: Readonly<Record<string, string | null>> = {
+  handyman: null,
+  'painter-decorator': 'painting',
+  'gutter-cleaning': 'guttering',
+  fencing: 'fencing',
+  plasterer: 'plastering',
+  'kitchen-fitting': 'kitchen_fitting',
+  carpenter: 'carpentry',
+  tiler: 'tiling',
+  'bathroom-fitting': 'bathroom_fitting',
+  landscaping: 'garden_maintenance',
+  'pressure-washing': 'pressure_washing',
+  decking: 'paving_decking',
+  'fitted-wardrobes': 'carpentry',
+  flooring: 'flooring',
+  'artificial-grass': 'garden_maintenance',
+  'garage-door': 'door_fitting',
+  'roof-cleaning': 'pressure_washing',
+  'loft-boarding': 'carpentry',
 };
-const tradeOfWord = (word: string): string | null =>
-  Object.entries(TRADE_WORDS).find(([, words]) => words.includes(word))?.[0] ?? null;
-const tradeOfSlug = (part: string): string | null => {
-  for (const word of part.split('-')) {
-    const trade = tradeOfWord(word);
-    if (trade) return trade;
-  }
-  return null;
+const isService = (part: string | undefined): part is string =>
+  part !== undefined && Object.hasOwn(SERVICE_TRADES, part);
+
+type Areas = Awaited<ReturnType<typeof readServiceAreas>>;
+
+/**
+ * What a visitor's first page was, as an identity the website and the business own: `home`, `<city>`,
+ * `<city>/<service>` or `<city>/<service>/<place>`, each part one of its own. Anything else, what the
+ * visitor typed included, is unknown and never carried into the read.
+ */
+const pageKey = (path: string | null, areas: Areas): string | null => {
+  if (path === '/') return 'home';
+  const [city, service, place, ...rest] = (path ?? '').split('/').filter(Boolean);
+  const area = areas.find((a) => slug(a.name) === city);
+  if (!city || !area || rest.length) return null;
+  if (service === undefined) return city;
+  if (!isService(service)) return null;
+  if (place === undefined) return `${city}/${service}`;
+  return area.places.some((name) => slug(name) === place) ? `${city}/${service}/${place}` : null;
+};
+/** A campaign the website's links carry: `<service>-<city>`, or `<city>`; anything else is unknown. */
+const campaignKey = (campaign: string | null, areas: Areas): string | null => {
+  if (!campaign) return null;
+  return areas.some((area) => {
+    const city = slug(area.name);
+    return (
+      campaign === city || (campaign.endsWith(`-${city}`) && isService(campaign.slice(0, -city.length - 1)))
+    );
+  })
+    ? campaign
+    : null;
+};
+
+/** The trade a page group (`<city>/<service>`) is for, when it is that city's service page itself. */
+const servicePageOf = (group: string, city: string): string | null => {
+  const [c, service, place] = group.split('/');
+  return c === city && isService(service) && place === undefined ? SERVICE_TRADES[service]! : null;
+};
+/** The trade a campaign group (`<service>-<city>`) is for. */
+const campaignTradeOf = (group: string, city: string): string | null => {
+  if (!group.endsWith(`-${city}`)) return null;
+  const service = group.slice(0, -city.length - 1);
+  return isService(service) ? SERVICE_TRADES[service]! : null;
 };
 
 /**
- * What a visitor's first page was, as an identity the business owns: `<city>/<trade>` for a path whose
- * first segment is one of its service areas and whose second names a trade, otherwise unknown. What the
- * visitor typed is never carried into the read.
+ * Why the founder said no, as one of a few plain causes code chooses. The note is free text and may
+ * carry a customer's words, so it is only ever matched, never copied: a model reads the cause, not it.
  */
-const pageKey = (path: string | null, citySlugs: ReadonlySet<string>): string | null => {
-  const [city, tradePart] = (path ?? '').split('/').filter(Boolean);
-  const trade = tradePart ? tradeOfSlug(tradePart) : null;
-  return city && trade && citySlugs.has(city) ? `${city}/${trade}` : null;
-};
-/** A campaign as the trade it names (`trade:<trade>`), or unknown. */
-const campaignKey = (campaign: string | null): string | null => {
-  const trade = campaign ? tradeOfSlug(campaign) : null;
-  return trade ? `trade:${trade}` : null;
-};
+const CAUSES: readonly (readonly [RegExp, string])[] = [
+  [/\b(?:too (?:like|similar)|same as|already|duplicate|repeat\w*)\b/i, 'it was too like another one'],
+  [
+    /£|\b(?:pric\w*|cheap\w*|discount\w*|expensive|cost\w*|free|money)\b/i,
+    'it spoke of money in a way the founder did not want',
+  ],
+  [
+    /\b(?:tone|wording|words?|sounds?|salesy|pushy|long|short|style|boring|flat)\b/i,
+    'the wording was not right',
+  ],
+  [/\b(?:date|dates|time|timing|week|weeks|season|holiday|busy|soon|late|early)\b/i, 'the timing was wrong'],
+  [/\b(?:area|areas|town|place|places|where|cover|covered|far|city|suburb)\b/i, 'the place was wrong'],
+  [/\b(?:trade|trades|job|jobs|work|service|services)\b/i, 'the work was wrong'],
+];
+const causeOf = (note: string | null): string =>
+  note === null || !note.trim()
+    ? 'no reason was kept'
+    : (CAUSES.find(([pattern]) => pattern.test(note))?.[1] ?? 'for another reason');
 
 /**
- * What the founder decided, in a line code builds from the draft's own identity. The founder's note is
- * free text and may carry a customer's words, so it never reaches the read or a prompt.
+ * What the founder decided, in a line code builds from the draft's own identity and the cause it
+ * chose for a no. Approvals carry no cause: the founder's yes is the reason.
  */
-const verdictLine = (kind: 'page' | 'offer', state: string, subject: string) =>
-  `The founder ${state === 'rejected' ? 'turned down' : state === 'changed' ? 'changed' : 'approved'} the ${kind === 'page' ? 'page' : 'offer'} ${subject}`;
+const verdictLine = (kind: 'page' | 'offer', state: string, subject: string, cause: string | null) =>
+  `The founder ${state === 'rejected' ? 'turned down' : state === 'changed' ? 'changed' : 'approved'} the ${kind === 'page' ? 'page' : 'offer'} ${subject}${cause ? `: ${cause}` : ''}`;
 
 /** A figure's label fits `GrowthFigure`'s limit whatever name it carries. */
 const bounded = (label: string) => (label.length > 80 ? `${label.slice(0, 79)}…` : label);
@@ -209,81 +253,107 @@ function serves(handyman: VettedHandyman, districts: readonly string[]): boolean
   });
 }
 
-/** The days of a handyman's diary, from `from`, with at least the minutes a visit needs. */
-async function openDays(
-  scope: BusinessScope,
-  handyman: VettedHandyman,
-  from: string,
-  days: number,
-  now: Date,
-): Promise<string[]> {
-  return (
-    (await capacityOverDays(scope, { contractorPartyId: handyman.partyId, from, days }, now))
+/**
+ * Who can work where, read once: each handyman who holds a growth trade and serves an area, with the
+ * days in the next four weeks his diary can book a visit on. One read of a diary serves every trade,
+ * area and date window that follows, so a plan never reads one twice. A handyman with no trade or no
+ * area is not asked about his diary at all.
+ */
+export interface Eligible {
+  areas: Areas;
+  coverage: GrowthCoverage;
+  handymen: { trades: string[]; areas: Areas; open: string[] }[];
+}
+async function eligibleSnapshot(scope: BusinessScope, now: Date): Promise<Eligible> {
+  const areas = await readServiceAreas(scope);
+  const vetted = await vettedHandymen(scope, now);
+  const from = ukDay(now);
+  const handymen: Eligible['handymen'] = [];
+  for (const handyman of vetted) {
+    const trades = GROWTH_TRADES.filter((trade) => holdsTrade(handyman.skills, trade));
+    const here = areas.filter((area) => serves(handyman, area.districts));
+    if (!trades.length || !here.length) continue;
+    const open = (
+      await capacityOverDays(
+        scope,
+        { contractorPartyId: handyman.partyId, from, days: GROWTH_ROOM_DAYS },
+        now,
+      )
+    )
       // One slot must hold a visit: free minutes split across two slots cannot be booked.
       .filter(
         (capacity) =>
           capacity.offered &&
           Object.values(capacity.freeMinutes).some((minutes) => minutes >= GROWTH_ROOM_MINUTES),
       )
-      .map((capacity) => capacity.day)
-  );
+      .map((capacity) => capacity.day);
+    handymen.push({ trades, areas: here, open });
+  }
+  const held = vetted.map((handyman) => handyman.skills);
+  return {
+    areas,
+    coverage: { areas, coversTrade: (trade) => held.some((skills) => holdsTrade(skills, trade)) },
+    handymen,
+  };
 }
 
-/** Each trade's free days in each area over the next four weeks, summed over the handymen who hold it. */
-export async function growthRoom(scope: BusinessScope, now: Date): Promise<GrowthRoom[]> {
-  const areas = await readServiceAreas(scope);
-  const from = ukDay(now);
+/** Each trade's free days in each area, summed over the handymen who hold it and work there. */
+function roomOf(snapshot: Eligible): GrowthRoom[] {
   const rows = new Map<string, GrowthRoom>();
-  for (const handyman of await vettedHandymen(scope, now)) {
-    const trades = GROWTH_TRADES.filter((trade) => holdsTrade(handyman.skills, trade));
-    const here = areas.filter((area) => serves(handyman, area.districts));
-    if (!trades.length || !here.length) continue;
-    // One read of his diary serves every trade and area he covers; the diary does not depend on either.
-    const open = (await openDays(scope, handyman, from, GROWTH_ROOM_DAYS, now)).length;
-    for (const area of here)
-      for (const trade of trades) {
+  for (const handyman of snapshot.handymen)
+    for (const area of handyman.areas)
+      for (const trade of handyman.trades) {
         const key = `${trade}\u0000${area.name}`;
         const row = rows.get(key) ?? { trade, area: area.name, freeDays: 0, handymen: 0 };
-        row.freeDays += open;
+        row.freeDays += handyman.open.length;
         row.handymen += 1;
         rows.set(key, row);
       }
-  }
   return [...rows.values()].sort((a, b) => a.area.localeCompare(b.area) || a.trade.localeCompare(b.trade));
 }
 
+/** Each trade's free days in each area over the next four weeks. */
+export async function growthRoom(scope: BusinessScope, now: Date): Promise<GrowthRoom[]> {
+  return roomOf(await eligibleSnapshot(scope, now));
+}
+
 /**
- * The room an offer running `from` for `days` days has: each handyman-day with a bookable slot once, and
- * the trades and places of the handymen who have it. The offer's words may speak only of those.
+ * The room an offer running `from` to `to` has, sliced from the same diary read: each handyman-day with
+ * a bookable slot once. What the offer's words may speak of is a trade and a place together, so it is
+ * the covered trades and areas only when every trade of those has room in every one of those areas;
+ * otherwise the offer's words name none, and any place the business covers without room is refused by name.
  */
-async function offerRoom(
-  scope: BusinessScope,
-  now: Date,
+function offerRoom(
+  snapshot: Eligible,
   from: string,
-  days: number,
-  coverage: Awaited<ReturnType<typeof growthCoverage>>,
-): Promise<{ freeDays: number; coverage: GrowthCoverage }> {
-  const areas = await readServiceAreas(scope);
+  to: string,
+): { freeDays: number; coverage: GrowthCoverage } {
+  const pairs = new Set<string>();
   const trades = new Set<string>();
   const roomy = new Set<string>();
   let freeDays = 0;
-  for (const handyman of await vettedHandymen(scope, now)) {
-    const works = GROWTH_TRADES.filter(
-      (trade) => holdsTrade(handyman.skills, trade) && coverage.coversTrade(trade),
-    );
-    const here = areas.filter((area) => serves(handyman, area.districts));
-    if (!works.length || !here.length) continue;
-    const open = (await openDays(scope, handyman, from, days, now)).length;
+  for (const handyman of snapshot.handymen) {
+    const open = handyman.open.filter((d) => d >= from && d <= to).length;
     if (open === 0) continue;
+    const works = handyman.trades.filter((trade) => snapshot.coverage.coversTrade(trade));
     freeDays += open;
-    works.forEach((trade) => trades.add(trade));
-    here.forEach((area) => roomy.add(area.name));
+    for (const trade of works) {
+      trades.add(trade);
+      for (const area of handyman.areas) {
+        roomy.add(area.name);
+        pairs.add(`${trade}\u0000${area.name}`);
+      }
+    }
   }
+  const everyPair = pairs.size === trades.size * roomy.size;
+  const named = everyPair ? snapshot.areas.filter((area) => roomy.has(area.name)) : [];
+  const kept = new Set(named.flatMap((area) => [area.name, ...area.places]));
   return {
     freeDays,
     coverage: {
-      areas: coverage.areas.filter((area) => roomy.has(area.name)),
-      coversTrade: (trade) => trades.has(trade),
+      areas: named,
+      coversTrade: (trade) => everyPair && trades.has(trade),
+      withoutRoom: snapshot.areas.flatMap((area) => [area.name, ...area.places]).filter((n) => !kept.has(n)),
     },
   };
 }
@@ -310,6 +380,7 @@ async function recentVerdicts(scope: BusinessScope): Promise<GrowthVerdictLine[]
   const lines: GrowthVerdictLine[] = [];
   for (const row of rows) {
     const fields = row.fields as Partial<PageDraftFields & OfferDraftFields>;
+    const [latest] = (await readGrowthDecisions(scope, row.id)).slice(-1);
     lines.push({
       draftId: row.id,
       kind: row.kind,
@@ -320,6 +391,7 @@ async function recentVerdicts(scope: BusinessScope): Promise<GrowthVerdictLine[]
         row.kind === 'page'
           ? `for ${fields.trade ?? 'a trade'} in ${[fields.suburb, fields.city].filter(Boolean).join(', ') || 'a place'}`
           : `for ${fields.startDay ?? 'a start'} to ${fields.endDay ?? 'an end'}`,
+        row.state === 'approved' ? null : causeOf(latest?.rationale ?? null),
       ),
       decidedAt: row.decidedAt!.toISOString(),
       subject:
@@ -344,10 +416,10 @@ async function recentVerdicts(scope: BusinessScope): Promise<GrowthVerdictLine[]
 }
 
 /** The skill's `read_growth` tool. */
-export async function readGrowth(scope: BusinessScope, now: Date): Promise<GrowthRead> {
+export async function readGrowth(scope: BusinessScope, now: Date, snapshot?: Eligible): Promise<GrowthRead> {
   const start = new Date(now.getTime() - GROWTH_PAID_WEEKS * 7 * DAY_MS);
   const paid = await paidJobs(scope, start, now);
-  const citySlugs = new Set((await readServiceAreas(scope)).map((area) => slug(area.name)));
+  const eligible = snapshot ?? (await eligibleSnapshot(scope, now));
   const offers = await readOffers(scope);
   const names = new Map(offers.offers.map((offer) => [offer.key, offer.name]));
   const line = (offer: (typeof offers.offers)[number]) => ({
@@ -359,8 +431,8 @@ export async function readGrowth(scope: BusinessScope, now: Date): Promise<Growt
   const live = liveOffer(offers, now);
   return {
     asOf: now.toISOString(),
-    paidByPage: groupPaid(paid, (row) => pageKey(row.page, citySlugs)),
-    paidByCampaign: groupPaid(paid, (row) => campaignKey(row.campaign)),
+    paidByPage: groupPaid(paid, (row) => pageKey(row.page, eligible.areas)),
+    paidByCampaign: groupPaid(paid, (row) => campaignKey(row.campaign, eligible.areas)),
     pageTests: groupPaid(paid, (row) => row.version, false).flatMap((group) => {
       const parsed = parseWebsiteVersionToken(group.group);
       return parsed ? [{ ...group, test: parsed.test }] : [];
@@ -376,7 +448,7 @@ export async function readGrowth(scope: BusinessScope, now: Date): Promise<Growt
       .map(line),
     searchConsole: null,
     verdicts: await recentVerdicts(scope),
-    room: await growthRoom(scope, now),
+    room: roomOf(eligible),
   };
 }
 
@@ -393,8 +465,8 @@ const pageIdentity = (trade: string, city: string, suburb: string | null) =>
   `${norm(trade)}|${norm(city)}|${norm(suburb ?? '')}`;
 
 /**
- * The figures that chose a page, from exact identities: the read's `<city>/<trade>` page group and
- * `trade:<trade>` campaign group for this candidate, and the page-test versions only as far as the jobs
+ * The figures that chose a page, from exact identities: the read's service pages and campaigns of this
+ * candidate's city whose service is for its trade, and the page-test versions only as far as the jobs
  * that landed on this candidate's pages. A job counts once.
  */
 export function pageFigures(
@@ -402,12 +474,14 @@ export function pageFigures(
   room: GrowthRoom,
 ): { figures: GrowthFigure[]; distinct: number } {
   const trade = room.trade.replace(/_/g, ' ');
+  // The groups stay as the read keeps them; this candidate's trade is rolled up here, from its own city's pages.
+  const city = slug(room.area);
   const pageIds = new Set<string>();
   for (const group of read.paidByPage)
-    if (group.group === `${slug(room.area)}/${room.trade}`) group.jobIds.forEach((id) => pageIds.add(id));
+    if (servicePageOf(group.group, city) === room.trade) group.jobIds.forEach((id) => pageIds.add(id));
   const campaignIds = new Set<string>();
   for (const group of read.paidByCampaign)
-    if (group.group === `trade:${room.trade}`) group.jobIds.forEach((id) => campaignIds.add(id));
+    if (campaignTradeOf(group.group, city) === room.trade) group.jobIds.forEach((id) => campaignIds.add(id));
   const figures: GrowthFigure[] = [];
   if (pageIds.size)
     figures.push({
@@ -491,9 +565,27 @@ interface WeekPlan {
 async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): Promise<WeekPlan | null> {
   if (!(await growthDraftingOn(scope))) return null;
   const plan: WeekPlan = { page: null, offer: null, skipped: [] };
-  const read = await readGrowth(scope, now);
-  const coverage = await growthCoverage(scope, now);
-  const areas = await readServiceAreas(scope);
+  const waiting = await readWaitingGrowthDrafts(scope, now);
+  // Code decides first: no words are asked for a place that is not there. The write-time limit still holds for races.
+  let places = MAX_WAITING_GROWTH_DRAFTS - waiting.length;
+  const pageDone = await alreadyDrafted(scope, runOn, 'page');
+  const offerDone = await alreadyDrafted(scope, runOn, 'offer');
+  const offerWaits = waiting.some((draft) => draft.kind === 'offer');
+  if ((pageDone || places <= 0) && (offerDone || places <= 0 || offerWaits)) {
+    // Nothing can be drafted, so no diary is read.
+    plan.skipped.push(
+      pageDone ? 'page: already drafted this week' : 'page: three drafts already wait for the founder',
+      offerDone
+        ? 'offer: already drafted this week'
+        : places <= 0
+          ? 'offer: no place is left for the founder to answer one'
+          : 'offer: one already waits for the founder',
+    );
+    return plan;
+  }
+  const eligible = await eligibleSnapshot(scope, now);
+  const { coverage, areas } = eligible;
+  const read = await readGrowth(scope, now, eligible);
   const known = await scope.tx
     .select({
       kind: growthDrafts.kind,
@@ -503,7 +595,6 @@ async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): P
     })
     .from(growthDrafts)
     .where(eq(growthDrafts.businessId, scope.businessId));
-  const waiting = await readWaitingGrowthDrafts(scope, now);
   const taken = (row: (typeof known)[number]) => row.state !== 'lapsed';
   const pageFields = (row: (typeof known)[number]) => row.fields as PageDraftFields;
   const offerFields = (row: (typeof known)[number]) => row.fields as OfferDraftFields;
@@ -514,11 +605,9 @@ async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): P
       .map((row) => pageIdentity(pageFields(row).trade, pageFields(row).city, pageFields(row).suburb)),
   );
   const turnedDown = founderReasons(read.verdicts);
-  // Code decides first: no words are asked for a place that is not there. The write-time limit still holds for races.
-  let places = MAX_WAITING_GROWTH_DRAFTS - waiting.length;
 
   // ---- a page: the trade and city with the most distinct paid jobs, then the most room
-  if (await alreadyDrafted(scope, runOn, 'page')) plan.skipped.push('page: already drafted this week');
+  if (pageDone) plan.skipped.push('page: already drafted this week');
   else if (places <= 0) plan.skipped.push('page: three drafts already wait for the founder');
   else {
     const rooms = read.room.filter(
@@ -565,14 +654,13 @@ async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): P
     (row) =>
       row.kind === 'offer' && row.state === 'rejected' && (row.decidedAt?.getTime() ?? 0) > coolingFrom,
   );
-  if (await alreadyDrafted(scope, runOn, 'offer')) plan.skipped.push('offer: already drafted this week');
+  if (offerDone) plan.skipped.push('offer: already drafted this week');
   else if (places <= 0) plan.skipped.push('offer: no place is left for the founder to answer one');
-  else if (waiting.some((draft) => draft.kind === 'offer'))
-    plan.skipped.push('offer: one already waits for the founder');
+  else if (offerWaits) plan.skipped.push('offer: one already waits for the founder');
   else if (overlaps) plan.skipped.push('offer: an offer is live or upcoming over that window');
   else if (coolingDown) plan.skipped.push('offer: the founder turned an offer down in the last four weeks');
   else {
-    const { freeDays, coverage: roomy } = await offerRoom(scope, now, start, OFFER_LENGTH_DAYS, coverage);
+    const { freeDays, coverage: roomy } = offerRoom(eligible, start, end);
     if (freeDays === 0) plan.skipped.push('offer: no handyman has room on the offer’s dates');
     else {
       const earlier = read.paidByOffer;
@@ -644,9 +732,12 @@ export async function runGrowthWeek(
   const offerWords = plan.offer ? await drafter.draftOffer(plan.offer.brief) : null;
 
   return withBusiness(db, business, async (scope) => {
-    // The lock comes before the check, so what is read here still holds when it is saved.
+    // The growth lock fences the switch and the other growth writes; the capacity locks fence every booking,
+    // block and change to a diary, so the room read below is the room standing when these drafts commit.
+    // Nothing is held while the model words them.
     await lockGrowth(scope);
     await input.assertCurrent?.(scope);
+    await lockCapacity(scope, now);
     const report: GrowthWeekReport = { status: 'ran', drafted: [], skipped: [...plan.skipped] };
     const fresh = await planGrowthWeek(scope, now, runOn);
     if (!fresh) return { status: 'off', drafted: [], skipped: [] };

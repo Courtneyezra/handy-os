@@ -54,7 +54,6 @@ export {
   release as releaseBooking,
   JobAlreadyBookedError,
   loadJobBooking,
-  lockDiary,
   lockedBooking,
   openMoveOf,
   recordImportedBooking,
@@ -298,3 +297,6 @@ export {
 
 export { keptToTenantDays, quoteDiary, QUOTE_DATES_AHEAD } from './quote-diary';
 export { accreditationsOf, currentGasCards, gasWorkOn, type CheckedGasCard } from './gas-card';
+
+export { lockCapacity } from './capacity-lock';
+export { lockBusinessDays, lockDiary } from './diary-lock';

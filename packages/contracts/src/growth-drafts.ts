@@ -163,6 +163,11 @@ export interface GrowthCoverage {
   areas: readonly { name: string; places: readonly string[] }[];
   /** Whether somebody cleared to take work today holds the trade, as the welcome gift reads it. */
   coversTrade(trade: string): boolean;
+  /**
+   * Places the business covers that the words may not name at all: its own places without room on an
+   * offer's dates. Named anywhere, with or without a cue, they are refused.
+   */
+  withoutRoom?: readonly string[];
 }
 
 /** The trades a page may be for: every trade a handyman is matched on but `other`, and never gas. */
@@ -343,6 +348,10 @@ function unresolvedPlace(text: string, coverage: GrowthCoverage): string | null 
       if (!holds(words)) return words.slice(0, 2).join(' ');
     }
   }
+  const shut = coverage.withoutRoom?.find((name) =>
+    new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text),
+  );
+  if (shut) return shut;
   return (
     GROWTH_KNOWN_PLACES.find(
       (name) => !covered.has(norm(name)) && new RegExp(`\\b${name}\\b`, 'i').test(text),

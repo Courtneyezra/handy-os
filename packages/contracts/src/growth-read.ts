@@ -1,8 +1,9 @@
 /**
  * What the growth skill reads and what it is briefed with (HAO-1300). The read is figures and job
  * ids: no customer's name, number, address or words ever enter it, so the model that words a draft
- * cannot repeat one, and an erasure finds a figure's jobs by their ids alone. The founder's own
- * words (a verdict's reason, an offer's name) are the only text in it.
+ * cannot repeat one, and an erasure finds a figure's jobs by their ids alone. The only text in it
+ * that a person wrote is an offer's name; a verdict's reason is a line code builds from the draft and
+ * one of a few causes it chose for the founder's note, never the note.
  *
  * Pure: the read is @handy-os/orchestration's `readGrowth`, the weekly run is its `runGrowthWeek`, and the
  * model-backed drafter is @handy-os/agents' `modelGrowthDrafter`.
@@ -53,7 +54,7 @@ export const GrowthVerdictLine = z.strictObject({
   draftId: id,
   kind: z.enum(GROWTH_DRAFT_KINDS),
   state: z.enum(['approved', 'changed', 'rejected']),
-  /** A line code builds from the draft's identity and the verdict; the founder's note never reaches the read. */
+  /** A line code builds from the draft's identity, the verdict and, for a no or a change, a plain cause it chose; the founder's note itself never reaches the read. */
   reason: z.string().nullable(),
   decidedAt: z.iso.datetime(),
   subject: z.strictObject({

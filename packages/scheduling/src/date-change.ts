@@ -28,7 +28,6 @@ import {
   closeBookingMove,
   daysFor,
   loadJobBooking,
-  lockDiary,
   lockedBooking,
   release,
   SLOT_HOLD_MINUTES,
@@ -36,6 +35,7 @@ import {
   bookedStart,
   type BookingRow,
 } from './bookings';
+import { lockDiary } from './diary-lock';
 
 export { bookedStart };
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, openDays } from './capacity';

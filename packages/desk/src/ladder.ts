@@ -393,6 +393,12 @@ export async function promoteAction(
       'closed_at_approve',
       `${change.action} stays at approve: the founder says yes to every draft`,
     );
+  // Refused before any stored level is read: a saved lower level must not turn into a promotion that cannot take effect.
+  if (FIXED_LEVEL_ACTIONS.includes(change.action))
+    throw new AutonomyChangeRefusedError(
+      'fixed_level',
+      `${change.action} has a fixed level; growth drafting is switched in Founder settings`,
+    );
   if (change.segment === null) {
     await lockAutonomy(scope, change.action, null);
     const from = await wildcardLevel(scope, change.action);
@@ -476,6 +482,7 @@ export async function demoteOnRegression(
   by: Actor,
   at?: Date,
 ): Promise<boolean> {
+  if (FIXED_LEVEL_ACTIONS.includes(decision.action)) return false;
   const rollingRegression =
     decision.action === SKU_AUTO_SEND_ACTION &&
     decision.segment !== null &&

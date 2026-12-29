@@ -90,6 +90,14 @@ An expired hold on an open day must still fit the resolver's effective capacity;
 can leave the paid job without a date. Covered by `src/bookings.test.ts` and
 `apps/api/src/booking-diary.test.ts`.
 
+## Who may write capacity
+
+A handyman's diary is written by one transaction at a time (`lockDiary`: a booking, a held slot, a transfer, and
+his standing, typed and imported days), and the business's blocked dates by one at a time (`lockBusinessDays`:
+`blockDate`, `unblockDate`). A reader that must see capacity as it will stand at its own commit takes
+`lockCapacity`: the days, then every vetted handyman's diary in id order, held to the end of its transaction. The
+growth skill's save is that reader (`packages/orchestration`).
+
 ## Evenings
 
 A day can open its evening, 18:00 to 21:00 (`SLOT_TIMES.evening`, 180 minutes), beside its daytime,

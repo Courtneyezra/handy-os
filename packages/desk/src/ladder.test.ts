@@ -16,7 +16,14 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { readDecisionLog, recordAgentDecision, reviewAgentDecision } from './decision-log';
-import { autonomyLevel, demoteAction, promoteAction, readLadder, readLadderDecisions } from './ladder';
+import {
+  autonomyLevel,
+  demoteAction,
+  demoteOnRegression,
+  promoteAction,
+  readLadder,
+  readLadderDecisions,
+} from './ladder';
 import { readReviewByAction, readReviewSample, readReviewThread, recordReview } from './review-capture';
 
 let t: TestDatabase;
@@ -272,6 +279,27 @@ describe('the autonomy ladder, read from the decision log', () => {
       });
       const rung = (await inFirst(readLadder)).find((r) => r.action === action && r.segment === null);
       expect(rung).toMatchObject({ level: fixed, canDemote: false, fixed: true });
+      // The stored lower level is never read as a place to climb from: no promotion, and no event.
+      const changes = () =>
+        t.admin<{ n: string }>(
+          `select count(*)::text as n from events where business_id = $1 and type = 'autonomy.level_changed' and payload ->> 'action' = $2`,
+          [seeded.first.businessId, action],
+        );
+      const before = (await changes())[0]!.n;
+      for (const segment of ['plumbing_minor', null])
+        await expect(
+          inFirst((scope) => promoteAction(scope, { action, segment, by: founder() })),
+        ).rejects.toMatchObject({ code: action === 'read_growth' ? 'fixed_level' : 'closed_at_approve' });
+      expect(
+        await inFirst((scope) =>
+          demoteOnRegression(
+            scope,
+            { action, segment: 'plumbing_minor', verdict: 'rejected', highSeverity: true },
+            ben(),
+          ),
+        ),
+      ).toBe(false);
+      expect((await changes())[0]!.n).toBe(before);
     }
   });
 
