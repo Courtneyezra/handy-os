@@ -13,7 +13,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, resolveException } from '@handy-os/desk';
+import { listOpenExceptions, resolveException, retargetAnomaly } from '@handy-os/desk';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
 import { approvePayout, markPayoutPaid, refundCustomer, trialBalance } from '@handy-os/money';
 import { assignLead, releaseLead } from '@handy-os/orchestration';
@@ -207,6 +207,20 @@ describe('POST /v1/desk/payouts/:payoutId/reverse', () => {
       (await first(listOpenExceptions)).filter((e) => e.jobId === jobId && e.kind === 'anomaly');
     const refund = (await open()).find((e) => e.reason === 'refund_after_payout');
     await first((scope) => resolveException(scope, { key: refund!.key, resolution: 'cleared', by, at: NOW }));
+    // A retarget that read the alert as open before Ben cleared it still creates nothing.
+    await first((scope) =>
+      retargetAnomaly(scope, {
+        jobId,
+        check: 'refund_after_payout',
+        expectedPence: 0,
+        actualPence: 1_000,
+        payoutId: second,
+        cardId: refund!.id,
+        by,
+        at: NOW,
+      }),
+    );
+    expect(await open()).toEqual([expect.objectContaining({ reason: 'payout_exceeds_receipts' })]);
     expect((await reverse(payoutId, { reason: 'job_refunded' })).status).toBe(200);
     // The second payout is still paid and the refund stands, but Ben cleared that alert and nothing new happened to it.
     expect(await open()).toEqual([]);

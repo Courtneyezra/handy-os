@@ -1803,8 +1803,14 @@ describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
         { payoutId: first, reversed: true, netPence: 4_000 },
         { payoutId: first },
       ),
+      ...answer(
+        'deskReversePayout',
+        { payoutId: second, reversed: true, netPence: 4_000 },
+        { payoutId: second },
+      ),
     };
-    renderApp({ answers });
+    const { calls } = renderApp({ answers });
+    const reversals = () => calls.filter((call) => call.method === 'POST' && call.path.endsWith('/reverse'));
     expect(await screen.findByText(/£40.00 payout to Joel Example out of the books/)).toBeVisible();
     await userEvent.selectOptions(screen.getByLabelText('Why it is reversed'), 'job_refunded');
     // The reversal is done; the same card now stands about the other handyman's payout of the same amount.
@@ -1814,6 +1820,19 @@ describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
     expect(screen.getByLabelText('Why it is reversed')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Reverse the payout' })).toBeDisabled();
     expect(screen.queryByText('Payout reversed in the books.')).toBeNull();
+    // Only the first payout was reversed, with the first choice; the refresh sent nothing.
+    expect(reversals().map((call) => [call.path, call.body])).toEqual([
+      [pathOf('deskReversePayout', { payoutId: first }), { reason: 'job_refunded' }],
+    ]);
+    await userEvent.selectOptions(screen.getByLabelText('Why it is reversed'), 'wrong_amount');
+    await userEvent.click(screen.getByRole('button', { name: 'Reverse the payout' }));
+    await waitFor(() => expect(reversals()).toHaveLength(2));
+    expect(reversals()[1]).toEqual(
+      expect.objectContaining({
+        path: pathOf('deskReversePayout', { payoutId: second }),
+        body: { reason: 'wrong_amount' },
+      }),
+    );
   });
 
   it('sends the reason Ben picks with a complaint’s refund', async () => {

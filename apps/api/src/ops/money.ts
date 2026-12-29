@@ -11,7 +11,7 @@
  */
 import { isUuid, partyActor, type AnomalyCheck } from '@handy-os/contracts';
 import { schema } from '@handy-os/db';
-import { listOpenExceptions, raiseAnomaly, resolveException } from '@handy-os/desk';
+import { listOpenExceptions, resolveException, retargetAnomaly } from '@handy-os/desk';
 import { jobMoneyBreaks, MoneyRuleError, NotFoundError, reversePayout } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
 import { OpsRefusal, opsWrite, type OpsContext } from './serve';
@@ -45,8 +45,10 @@ export function mountMoneyActions(ctx: OpsContext): void {
         if (card.kind !== 'anomaly' || card.jobId !== payout.jobId) continue;
         if (!ANSWERED_BY_REVERSAL.includes(card.context.check)) continue;
         const still = stands.find((item) => item.check === card.context.check);
-        if (still) await raiseAnomaly(scope, { jobId: payout.jobId, ...still, by, at: now });
-        else await resolveException(scope, { key: card.key, resolution: 'reversed', by, at: now });
+        if (still)
+          await retargetAnomaly(scope, { jobId: payout.jobId, ...still, cardId: card.id, by, at: now });
+        else
+          await resolveException(scope, { key: card.key, id: card.id, resolution: 'reversed', by, at: now });
       }
     }
     return { payoutId, reversed: result.reversed, netPence: result.netPence };
