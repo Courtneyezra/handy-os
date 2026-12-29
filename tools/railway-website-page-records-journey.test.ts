@@ -491,10 +491,12 @@ describe('a start and an approval at the same moment', () => {
       founder('POST', `/v1/growth/drafts/${revision}/approve`),
       setServiceTest('running', 100),
     ]);
-    const shown = h1(await page('/nottingham/plumbing', { cookie: '' })).includes('raced to the start');
+    const shown = (h1(await page('/nottingham/plumbing', { cookie: '' })) ?? '').includes(
+      'raced to the start',
+    );
     // Approved first: the start came after it, so visitors see it. Started first: the approval is refused.
-    expect(approval!.status === 200, approval!.body).toBe(shown);
-    if (approval!.status !== 200) expect(approval!.body).toContain('page_test_running');
+    expect(approval.status === 200, approval.body).toBe(shown);
+    if (approval.status !== 200) expect(approval.body).toContain('page_test_running');
     await setServiceTest('off');
   });
 });
