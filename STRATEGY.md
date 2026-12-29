@@ -106,6 +106,24 @@ The Vision section describes the complete Handy OS. This section says how it get
 
 Each slice is proved by signed journeys or an eval, and a slice that touches a rule the Vision names gets a careful review before it merges: commitments, effect keys and urgent report.
 
+### Booking engine, run beside the slices
+
+One deterministic booking engine chooses every day and handyman: when a quote is booked and after every change to a day, including overruns, early finishes, reschedules, cancellations, HandyCam extra work, sick days, parts pickup, travel and date prices. It serves homeowners, landlords and tenants with a booked day and fixed price; handymen with their own day, told windows and any moves; Ben with only decisions needing him; and the founder with the rules and evidence to decide whether to switch it on. The engine proposes; today's writers commit, and the agent explains.
+
+The lane builds in order:
+
+1. **Allocation bench cases.** Add cases for HandyCam extra work, sick days, confirmed reschedules and Ben's moves, and date-price scores; establish a fresh `as_built` baseline.
+2. **Day packer.** Restart and land HAO-911's day packer, the prerequisite for the engine core.
+3. **Engine, first places.** Build the shared day timeline, hard checks and fit/rank using the packer's order; route every first choice of day or handyman through it, including quote booking, and derive each date's band from its best-fitting handyman.
+4. **Same-day re-plan.** Re-plan overruns, early finishes, same-day sickness and HandyCam extra work, keeping later starts inside told windows.
+5. **Forward re-plan.** Re-plan reschedules, cancellations, future sickness, extra-work visits and the merchant stop; move only untold holds and keep times inside told windows.
+6. **Real road times.** Add self-hosted road times, then the approved per-booked-day traffic check, with privacy records in place first.
+7. **Date prices.** Add busy and quiet prices only under the captain's selected `busy_quiet` choice, within the price card's limits and contribution floor.
+8. **Handyman day views.** Show the engine's day, told windows and moves in Day, Work and Feed.
+9. **Shadow.** Record engine choices beside live decisions and score them for four weeks and at least 30 decisions.
+
+Every step merges switched off: `allocation.strategy` remains `as_built`, preserving today's rules. It goes live only after it beats today's rules on the allocation bench and completes four weeks of shadow; the captain decides whether to switch it on. A miss remains off and is brought to that decision.
+
 ### Production work, run beside the slices
 
 Production reliability and security work runs alongside the slices, in this order: credential exposure first; then customer data concerns; then live faults; then the sweep of production errors, each fixed at its root. No slice waits for the sweep.
@@ -132,7 +150,7 @@ New people, places and kinds of work.
 This part is rewritten each morning from the changes merged in the 24 hours before.
 Every day's entry is kept, newest first, in the [roadmap log](docs/roadmap-log.md).
 
-**28 December 2026.** The architecture is settled and the six slices are ordered; nothing past the foundation has started.
+**28 December 2026.** The architecture is settled and the six slices are ordered; nothing past the foundation has started. The booking-engine lane is approved beside them; its bench cases and HAO-911 day packer start first, and every engine step stays switched off until the bench and shadow bar is met and the captain decides.
 
 | Slice           | State                      | Waits for                 |
 | --------------- | -------------------------- | ------------------------- |
