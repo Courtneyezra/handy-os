@@ -24,6 +24,8 @@ import { setOffers } from '@handy-os/quoting';
 import {
   addDays,
   blockDate,
+  bookDueHomeVisits,
+  planHomeVisits,
   lockDiary,
   recordImportedBooking,
   setAvailabilitySetting,
@@ -392,14 +394,17 @@ describe('a draft is saved only for room that stands when it is saved', () => {
     await withBusiness(t.db, business, (scope) =>
       vetHandyman(scope, { partyId: newcomer, approved: true, insuredUntil: '2027-12-31', by }, clearedAt),
     );
+    const before = await waitingDrafts(business);
     try {
       // The newcomer is not cleared at the instant the run was planned, and is by the time the locks are held.
-      const { asked } = await runWhileUncommitted(
+      const { asked, report } = await runWhileUncommitted(
         business,
         (scope) => lockDiary(scope, newcomer),
         () => clearedAt,
       );
       expect(asked).toBe(1);
+      expect(report.drafted.map((d) => d.kind)).toEqual(['page']);
+      expect(await waitingDrafts(business)).toBe(before + 1);
     } finally {
       await withBusiness(t.db, business, (scope) =>
         vetHandyman(
@@ -429,10 +434,11 @@ describe('a draft is saved only for room that stands when it is saved', () => {
     await withBusiness(t.db, business, (scope) =>
       vetHandyman(scope, { partyId: low!, approved: true, insuredUntil: '2027-12-31', by }, clearedAt),
     );
+    const before = await waitingDrafts(business);
     try {
       let reads = 0;
       // A booking transfer takes the lower diary, then the higher: the order every other diary writer uses.
-      const { asked } = await runWhileUncommitted(
+      const { asked, report } = await runWhileUncommitted(
         business,
         (scope) => lockDiary(scope, low!),
         () => (reads++ === 0 ? MONDAY : clearedAt),
@@ -440,6 +446,8 @@ describe('a draft is saved only for room that stands when it is saved', () => {
         (scope) => lockDiary(scope, business.parties.contractor),
       );
       expect(asked).toBe(1);
+      expect(report.drafted.map((d) => d.kind)).toEqual(['page']);
+      expect(await waitingDrafts(business)).toBe(before + 1);
     } finally {
       await withBusiness(t.db, business, (scope) =>
         vetHandyman(
@@ -449,6 +457,130 @@ describe('a draft is saved only for room that stands when it is saved', () => {
         ),
       );
     }
+  });
+
+  it('books a due home visit without holding a higher diary while it waits for a lower one, keeping the last visitor’s preference', async () => {
+    const business = seeded.second;
+    const open = await oneOpenDay(business, 4);
+    const now = MONDAY;
+    const low = business.parties.contractor;
+    // The last visitor is preferred, and has no days to give, so the visit falls through to the lower diary.
+    let high: string | undefined;
+    const added: string[] = [];
+    while (!high) {
+      const candidate = await addTestHandyman(t.db, business, {
+        skills: ['plumbing'],
+        base: TEST_CENTRE,
+        now: MONDAY,
+        days: [],
+      });
+      added.push(candidate);
+      if (candidate > low) high = candidate;
+    }
+    await withBusiness(t.db, business, (scope) =>
+      vetHandyman(scope, { partyId: high!, approved: true, insuredUntil: '2027-12-31', by }, MONDAY),
+    );
+    const writing = { by, createdFrom: 'staff' as const };
+    const { landlordId, propertyId } = await withBusiness(t.db, business, async (scope) => {
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Robin Example',
+        phone: '+447700900973',
+        kind: 'landlord',
+      });
+      const home = await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '973 Test Road, Beeston, NG9 2AB',
+        tenants: [],
+      });
+      const doneId = randomUUID();
+      await scope.tx.insert(schema.homeVisits).values({
+        id: doneId,
+        businessId: scope.businessId,
+        landlordId: landlord.landlordId,
+        propertyId: home.propertyId,
+        status: 'done',
+        dueOn: ukDay(MONDAY),
+        day: ukDay(MONDAY),
+        slot: 'am',
+        contractorPartyId: high!,
+        bookedBy: by,
+        bookedAt: MONDAY,
+        bookingNo: 1,
+        startedAt: MONDAY,
+        finishedAt: new Date(MONDAY.getTime() + 3600_000),
+        finishedBy: high!,
+      });
+      await appendEvent(scope, {
+        type: 'home_visit.booked',
+        actor: by,
+        subjectId: doneId,
+        payload: { contractorPartyId: high!, day: ukDay(MONDAY), slot: 'am', bookingNo: 1 },
+        idempotencyKey: `contention-visit:${doneId}`,
+        occurredAt: MONDAY,
+      });
+      return { landlordId: landlord.landlordId, propertyId: home.propertyId };
+    });
+    const plan = createFakePaymentProvider({ now: () => MONDAY });
+    await joinedPlan(t.db, business, { landlordId, propertyIds: [propertyId], at: MONDAY, provider: plan });
+    await withBusiness(t.db, business, (scope) => planHomeVisits(scope, by, now));
+    console.log(
+      'DBG2',
+      JSON.stringify(
+        await t.admin(
+          'select party_id, approved_at, insured_until from contractor_profiles where business_id = $1',
+          [business.businessId],
+        ),
+      ),
+      low,
+      high,
+    );
+    console.log(
+      'DBG',
+      JSON.stringify(
+        await t.admin(
+          'select status, due_on, booking_no from home_visits where business_id = $1 and property_id = $2',
+          [business.businessId, propertyId],
+        ),
+      ),
+      JSON.stringify(
+        await t.admin(
+          'select c.status, lp.status as ps, lp.visits from landlord_charges c join landlord_plans lp on lp.business_id=c.business_id and lp.id=c.plan_id where c.business_id=$1',
+          [business.businessId],
+        ),
+      ),
+      open,
+    );
+    const { writerPid, release, writer } = await holdUncommitted(business, (scope) => lockDiary(scope, low));
+    const booking = withBusiness(t.db, business, (scope) => bookDueHomeVisits(scope, now));
+    try {
+      await expect.poll(() => waitingOn(writerPid), { timeout: WAIT_MS, interval: 100 }).toBeGreaterThan(0);
+      // While it waits for the lower diary it holds no higher one: another session can take it at once.
+      const [row] = await t.admin<{ free: boolean }>(
+        'select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as free',
+        [`diary:${business.businessId}:${high}`],
+      );
+      expect(row!.free).toBe(true);
+    } finally {
+      release();
+      await Promise.allSettled([writer, booking]);
+    }
+    await writer;
+    expect(await booking).toBe(1);
+    const [visit] = await t.admin<{ contractor_party_id: string; day: string }>(
+      "select contractor_party_id, day::text as day from home_visits where business_id = $1 and property_id = $2 and status = 'booked'",
+      [business.businessId, propertyId],
+    );
+    expect(visit).toEqual({ contractor_party_id: low, day: open });
+    await withBusiness(t.db, business, async (scope) => {
+      for (const partyId of added)
+        await vetHandyman(
+          scope,
+          { partyId, approved: false, insuredUntil: null, by },
+          new Date(MONDAY.getTime() + 60_000),
+        );
+    });
   });
 
   it('judges the booking cutoff at the time the waited-for locks are held, not before the wait', async () => {

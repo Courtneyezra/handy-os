@@ -255,7 +255,7 @@ export const GROWTH_TRADE_NOTES: Readonly<Record<string, string>> = {
   general_fixing:
     'Most small jobs are done in one visit. Keep a list of everything you want sorted and we will work through it together, so the odd jobs that build up around a home are cleared in a single trip.',
   flat_pack:
-    'We read the instructions, check every part is there and build the piece where it will stand. We fix tall furniture safely to the wall where it needs it, and take the packaging away when we finish.',
+    'We read the instructions, check every part is there and build the piece where it will stand. We fix tall furniture safely to the wall where it needs it and leave the area tidy when we finish.',
   tv_mounting:
     'We check the wall first and choose fixings that suit it. The screen is levelled, the bracket is tested with the weight on it, and leads are tidied so the finished wall looks neat.',
   carpentry:
@@ -265,7 +265,7 @@ export const GROWTH_TRADE_NOTES: Readonly<Record<string, string>> = {
   electrical:
     'We swap what is already there for a like for like replacement and test it before we leave. We do not take on new installations, and we will say so plainly if a job needs a different kind of specialist.',
   painting:
-    'Good paintwork is mostly preparation. We cover floors and furniture, fill and sand where needed, and finish with even coats and clean edges, then tidy away before we go.',
+    'Good paintwork is mostly preparation. We cover floors and furniture, fill and sand where needed, and finish with even coats and clean edges, then tidy up before we go.',
   tiling:
     'We lift out the damaged pieces, prepare the surface and set new ones level with their neighbours. Grout is finished neatly so the repaired area blends into the rest of the wall or floor.',
   plastering:
@@ -277,9 +277,9 @@ export const GROWTH_TRADE_NOTES: Readonly<Record<string, string>> = {
   pressure_washing:
     'We wash surfaces evenly and carefully so they come up clean without being scarred. Plants and doors nearby are protected, and the washed area is left rinsed and tidy.',
   fencing:
-    'We make sure each new panel or post is firm and square before we move on. Gates are rehung so they swing freely and latch properly, and old timber is cleared away afterwards.',
+    'We make sure each new panel or post is firm and square before we move on. Gates are rehung so they swing freely and latch properly, and the area is left tidy afterwards.',
   garden_maintenance:
-    'We cut back, clear and tidy to leave the garden under control. Cuttings are bagged and taken away, so you are left with a neat outdoor space rather than a pile to deal with.',
+    'We cut back, clear and tidy to leave the garden under control. We leave you with a neat outdoor space, ready to enjoy.',
   bathroom_fitting:
     'We swap worn bathroom parts for matching ones and make sure every joint is sealed and tested. We protect the floor, check for leaks before we leave and wipe down once the work is done.',
   kitchen_fitting:
@@ -287,7 +287,7 @@ export const GROWTH_TRADE_NOTES: Readonly<Record<string, string>> = {
   door_fitting:
     'We check how the door sits in its frame and adjust until it opens and closes without catching. New fittings are lined up carefully and the finished door feels solid and smooth.',
   flooring:
-    'We lay floors over a surface that has been checked and prepared, with the edges finished neatly. Loose boards are refixed so they stop creaking, and offcuts are taken away.',
+    'We lay floors over a surface that has been checked and prepared, with the edges finished neatly. Loose boards are refixed so they stop creaking, and the floor is left clean and tidy.',
   curtain_blinds:
     'We fix poles, tracks and blinds level and strong enough to carry their weight. Fittings are chosen to suit the wall or frame, and each one is tested before we leave.',
   silicone_sealant:
@@ -301,7 +301,7 @@ export const GROWTH_TRADE_NOTES: Readonly<Record<string, string>> = {
   windows:
     'We ease, adjust and repair the fittings you already have so windows open and close the way they should. Parts are matched to the originals where we can, and everything is tested before we finish.',
   appliances:
-    'We swap an appliance for the same kind in the same place, connect it as the old one was and test it runs. We take the old one away if you ask and leave the space tidy.',
+    'We swap an appliance for the same kind in the same place, connect it as the old one was and test it runs. We leave the space tidy.',
   paving_decking:
     'We prepare the ground or frame so the surface is level and drains properly. Slabs and boards are laid with even gaps, and decking is treated to protect it from the weather.',
   garden_buildings:
@@ -370,7 +370,7 @@ export function composePageFields(
       { q: 'Who does the work?', a: 'A handyman we have vetted.' },
       {
         q: 'Do you clear up afterwards?',
-        a: 'Yes. We tidy the area before we leave, and take away what the job leaves behind.',
+        a: 'Yes. We tidy the area where we worked before we leave.',
       },
       {
         q: 'What if something is not right?',

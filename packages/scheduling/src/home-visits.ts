@@ -245,6 +245,15 @@ async function callOff(scope: BusinessScope, visit: HomeVisitRow, now: Date): Pr
     );
 }
 
+/**
+ * Every diary a visit may fall through to is locked up front in id order, the one order a booking transfer and
+ * the growth save take two, so a visit never holds a higher diary while it waits for a lower one. The
+ * preference order of the visitors, which picks who gets the day, is untouched.
+ */
+async function lockDiaries(scope: BusinessScope, partyIds: readonly string[]): Promise<void> {
+  for (const partyId of [...new Set(partyIds)].sort()) await lockDiary(scope, partyId);
+}
+
 /** Give the visit a day, or move it to another. The tenants and the landlord are then told afresh. */
 export async function bookHomeVisit(
   scope: BusinessScope,
@@ -258,8 +267,9 @@ export async function bookHomeVisit(
   if (input.day < first || input.day > last) throw new HomeVisitRefused('day_taken');
   const minutes = await visitMinutes(scope, visit.propertyId);
   let contractorPartyId: string | null = null;
-  for (const candidate of await visitors(scope, visit.propertyId, now)) {
-    await lockDiary(scope, candidate);
+  const candidates = await visitors(scope, visit.propertyId, now);
+  await lockDiaries(scope, candidates);
+  for (const candidate of candidates) {
     const [capacity] = await capacityOverDays(
       scope,
       { contractorPartyId: candidate, from: input.day, days: 1, ignoreHomeVisitId: visit.id },
@@ -393,6 +403,10 @@ export async function bookDueHomeVisits(scope: BusinessScope, now: Date = new Da
       ),
     )
     .orderBy(asc(homeVisits.dueOn), asc(homeVisits.id));
+  // Locks taken for one visit stay held for the next, so the whole batch's diaries are taken in one order first.
+  const everyone: string[] = [];
+  for (const visit of due) everyone.push(...(await visitors(scope, visit.propertyId, now)));
+  await lockDiaries(scope, everyone);
   let booked = 0;
   for (const visit of due) {
     const days = await homeVisitDays(scope, visit, now);

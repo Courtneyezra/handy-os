@@ -699,7 +699,9 @@ describe('the gift an offer draft copies', () => {
   it('reads the newest twenty verdicts in order, each with a plain cause and never the founder’s words', async () => {
     const business = seeded.second;
     const founder = partyActor(business.parties.owner);
-    const total = GROWTH_VERDICTS_READ + 2;
+    // The plan asks for the latest twenty: pinned here on its own, so a changed constant breaks this case.
+    const asked = 20;
+    const total = 22;
     const day = (n: number) => `2027-03-${String(n).padStart(2, '0')}`;
     for (let n = 1; n <= total; n++) {
       const draft = await save(
@@ -722,7 +724,8 @@ describe('the gift an offer draft copies', () => {
     const read = await withBusiness(t.db, business, (scope) =>
       readGrowth(scope, new Date(NOW.getTime() + 2 * DAY)),
     );
-    expect(read.verdicts).toHaveLength(GROWTH_VERDICTS_READ);
+    expect(GROWTH_VERDICTS_READ).toBe(asked);
+    expect(read.verdicts).toHaveLength(asked);
     // Newest first: the twenty-second down to the third, so the two oldest are the ones left out.
     read.verdicts.forEach((verdict, k) => {
       const n = total - k;

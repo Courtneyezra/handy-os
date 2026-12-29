@@ -382,4 +382,13 @@ describe('growth.approve', () => {
     );
     expect(electrical).not.toMatch(/new (?:wiring|circuit|socket)|fitting a doorbell/i);
   });
+  it('promises no disposal on a page for any trade but waste removal, which is its own quoted category', () => {
+    const disposal = /\b(?:away|dispos\w*|rubbish|waste|packaging|offcuts?|skips?|haul\w*|carried out)\b/i;
+    for (const trade of GROWTH_TRADES) {
+      const fields = composePageFields(trade, 'Nottingham', [GROWTH_TRADE_JOBS[trade]![0]!]);
+      const text = JSON.stringify(fields);
+      if (trade === 'waste_removal') expect(text).toMatch(disposal);
+      else expect(text, trade).not.toMatch(disposal);
+    }
+  });
 });
