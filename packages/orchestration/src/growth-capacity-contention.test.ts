@@ -109,6 +109,7 @@ const WAIT_MS = 20_000;
 async function holdUncommitted(
   business: SeededBusinesses['first'],
   capacityWrite: (scope: BusinessScope) => Promise<void>,
+  afterRelease?: (scope: BusinessScope) => Promise<void>,
 ) {
   let release!: () => void;
   const hold = new Promise<void>((resolve) => (release = resolve));
@@ -122,6 +123,7 @@ async function holdUncommitted(
     const [row] = result.rows;
     written(row!.pid);
     await hold;
+    await afterRelease?.(scope);
   });
   // A writer that fails before it is ready settles `ready` through the race, and the test sees its error.
   const writerPid = await Promise.race([ready, writer.then(() => Promise.reject(new Error('writer ended')))]);
@@ -145,9 +147,10 @@ async function runWhileUncommitted(
   capacityWrite: (scope: BusinessScope) => Promise<void>,
   clock?: () => Date,
   beforeRelease?: () => void,
+  afterRelease?: (scope: BusinessScope) => Promise<void>,
 ) {
   const runOn = nextRun();
-  const { writerPid, release, writer } = await holdUncommitted(business, capacityWrite);
+  const { writerPid, release, writer } = await holdUncommitted(business, capacityWrite, afterRelease);
   let asked = 0;
   const week = runGrowthWeek(t.db, business, {
     now: MONDAY,
@@ -168,6 +171,7 @@ async function runWhileUncommitted(
     release();
     await Promise.allSettled([writer, week]);
   }
+  await writer;
   return { report: await week, asked };
 }
 
@@ -407,6 +411,46 @@ describe('a draft is saved only for room that stands when it is saved', () => {
     }
   });
 
+  it('takes diaries in id order beside a writer that holds a lower one and then wants a higher one, when the clock admits the lower after the plan', async () => {
+    const business = seeded.second;
+    await oneOpenDay(business, 22);
+    const clearedAt = new Date(MONDAY.getTime() + 3600_000);
+    const added: string[] = [];
+    let low: string | undefined;
+    while (!low) {
+      const candidate = await addTestHandyman(t.db, business, {
+        skills: ['plumbing'],
+        base: TEST_CENTRE,
+        now: clearedAt,
+      });
+      added.push(candidate);
+      if (candidate < business.parties.contractor) low = candidate;
+    }
+    await withBusiness(t.db, business, (scope) =>
+      vetHandyman(scope, { partyId: low!, approved: true, insuredUntil: '2027-12-31', by }, clearedAt),
+    );
+    try {
+      let reads = 0;
+      // A booking transfer takes the lower diary, then the higher: the order every other diary writer uses.
+      const { asked } = await runWhileUncommitted(
+        business,
+        (scope) => lockDiary(scope, low!),
+        () => (reads++ === 0 ? MONDAY : clearedAt),
+        undefined,
+        (scope) => lockDiary(scope, business.parties.contractor),
+      );
+      expect(asked).toBe(1);
+    } finally {
+      await withBusiness(t.db, business, (scope) =>
+        vetHandyman(
+          scope,
+          { partyId: low!, approved: false, insuredUntil: null, by },
+          new Date(clearedAt.getTime() + 60_000),
+        ),
+      );
+    }
+  });
+
   it('judges the booking cutoff at the time the waited-for locks are held, not before the wait', async () => {
     const business = seeded.first;
     await oneOpenDay(business, 0);
@@ -469,11 +513,14 @@ describe('a draft is saved only for room that stands when it is saved', () => {
       release();
       await Promise.allSettled([writer, stale]);
     }
-    const [row] = await t.admin<{ let_rooms: number | null }>(
-      'select let_rooms from properties where business_id = $1 and id = $2',
+    // Both writes completed: a form that failed to save cannot pass for one that did not overwrite.
+    await expect(writer).resolves.toBeUndefined();
+    await stale;
+    const [row] = await t.admin<{ let_rooms: number | null; bedrooms: number | null }>(
+      'select let_rooms, bedrooms from properties where business_id = $1 and id = $2',
       [business.businessId, propertyId],
     );
-    expect(row!.let_rooms).toBe(1);
+    expect(row).toEqual({ let_rooms: 1, bedrooms: 2 });
   });
 
   it('judges the booking cutoff at the time it holds the locks, not at the time it started', async () => {

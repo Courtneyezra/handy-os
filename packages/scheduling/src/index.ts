@@ -264,7 +264,13 @@ export {
 } from './abilities';
 export { JobNotFoundError, holdsNeededSkill, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
 export { priorityWithheldOn } from './priority';
-export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';
+export {
+  eligibleForJob,
+  possibleHandymen,
+  vettedHandymen,
+  type EligibleHandyman,
+  type VettedHandyman,
+} from './vetting';
 export {
   addWorkingMinutes,
   callCalendar,

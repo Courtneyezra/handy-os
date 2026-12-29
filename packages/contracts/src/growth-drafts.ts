@@ -178,7 +178,9 @@ export const GROWTH_TRADES: readonly string[] = HANDYMAN_SKILLS.filter(
 /**
  * The work a page may name for each trade: reviewed, plain descriptions, each inside its own trade. A page's
  * claims about work come only from here, so a page for one trade can never promise another's (the
- * captain's choice on what growth pages may promise).
+ * captain's choice on what growth pages may promise). Desk rule K6 turns down gas, asbestos, electrical
+ * installation, roofing at height and structural alteration and keeps like-for-like swaps, so electrical and
+ * appliance work is worded as a like-for-like swap and no entry is new installation.
  */
 export const GROWTH_TRADE_JOBS: Readonly<Record<string, readonly string[]>> = {
   general_fixing: [
@@ -198,7 +200,11 @@ export const GROWTH_TRADE_JOBS: Readonly<Record<string, readonly string[]>> = {
     'building simple box frames',
   ],
   plumbing: ['dripping and leaking taps', 'blocked sinks and basins', 'running toilets and cisterns'],
-  electrical: ['replacing sockets and switches', 'changing light fittings', 'fitting a doorbell'],
+  electrical: [
+    'replacing sockets and switches like for like',
+    'swapping light fittings like for like',
+    'replacing a doorbell like for like',
+  ],
   painting: ['painting walls and ceilings', 'gloss on doors and woodwork', 'filling and preparing surfaces'],
   tiling: ['replacing cracked tiles', 'regrouting walls and floors', 'fitting splashbacks'],
   plastering: ['patching holes and cracks', 'skimming small areas of wall', 'repairing ceilings'],
@@ -229,9 +235,77 @@ export const GROWTH_TRADE_JOBS: Readonly<Record<string, readonly string[]>> = {
   furniture_repair: ['mending loose chair joints', 'repairing broken drawers', 'refixing wobbly tables'],
   waste_removal: ['clearing garden waste', 'taking away old furniture', 'removing rubbish after jobs'],
   windows: ['fixing sticking catches', 'replacing broken handles', 'easing stiff frames'],
-  appliances: ['fitting a washing machine', 'connecting a dishwasher', 'installing a tumble dryer'],
+  appliances: [
+    'swapping a washing machine like for like',
+    'replacing a dishwasher like for like',
+    'swapping a tumble dryer like for like',
+  ],
   paving_decking: ['laying paving slabs', 'repairing and treating decking', 'building a small patio'],
-  garden_buildings: ['assembling sheds', 'fitting shed doors and roofs', 'repairing summerhouses'],
+  garden_buildings: ['assembling sheds', 'fitting shed doors and hinges', 'repairing summerhouses'],
+};
+
+/** The least a composed page carries of what the website's thin-content guard asks of its own words and questions; a test holds it equal to that guard. */
+export const SEO_THIN_CONTENT_FLOOR = { minVisibleWords: 250, minFaqItems: 3 } as const;
+
+/**
+ * What a visit for each trade involves, in reviewed plain words, so a composed page has its own material beyond
+ * the list of work. Each note stays inside the trade's like-for-like and repair work and promises no figure.
+ */
+export const GROWTH_TRADE_NOTES: Readonly<Record<string, string>> = {
+  general_fixing:
+    'Most small jobs are done in one visit. Keep a list of everything you want sorted and we will work through it together, so the odd jobs that build up around a home are cleared in a single trip.',
+  flat_pack:
+    'We read the instructions, check every part is there and build the piece where it will stand. We fix tall furniture safely to the wall where it needs it, and take the packaging away when we finish.',
+  tv_mounting:
+    'We check the wall first and choose fixings that suit it. The screen is levelled, the bracket is tested with the weight on it, and leads are tidied so the finished wall looks neat.',
+  carpentry:
+    'We measure twice, cut cleanly and fit each piece snug to the wall or frame. Where wood has been damaged we make it good, so the repair is hard to see once it is finished.',
+  plumbing:
+    'We find the cause before we fix it, so a leak stays fixed. We stop the water where we need to, replace the worn part, test the repair and leave the area dry and clean.',
+  electrical:
+    'We swap what is already there for a like for like replacement and test it before we leave. We do not take on new installations, and we will say so plainly if a job needs a different kind of specialist.',
+  painting:
+    'Good paintwork is mostly preparation. We cover floors and furniture, fill and sand where needed, and finish with even coats and clean edges, then tidy away before we go.',
+  tiling:
+    'We lift out the damaged pieces, prepare the surface and set new ones level with their neighbours. Grout is finished neatly so the repaired area blends into the rest of the wall or floor.',
+  plastering:
+    'We cut back loose material, fill and smooth the area, and leave it ready to decorate. Small repairs are blended into the surface around them so the patch does not show.',
+  lock_change:
+    'We fit a lock that suits your door and keep the keys together for you. After the change we check that the door closes smoothly and the lock turns easily from both sides.',
+  guttering:
+    'We clear what blocks the flow, check the joints and brackets, and run water through to see it drain properly. Work from ladders is kept to what can be done safely from the ground floor.',
+  pressure_washing:
+    'We wash surfaces evenly and carefully so they come up clean without being scarred. Plants and doors nearby are protected, and the washed area is left rinsed and tidy.',
+  fencing:
+    'We make sure each new panel or post is firm and square before we move on. Gates are rehung so they swing freely and latch properly, and old timber is cleared away afterwards.',
+  garden_maintenance:
+    'We cut back, clear and tidy to leave the garden under control. Cuttings are bagged and taken away, so you are left with a neat outdoor space rather than a pile to deal with.',
+  bathroom_fitting:
+    'We swap worn bathroom parts for matching ones and make sure every joint is sealed and tested. We protect the floor, check for leaks before we leave and wipe down once the work is done.',
+  kitchen_fitting:
+    'We work from your existing layout and fit each unit level and secure. Doors are adjusted so they hang straight and close quietly, and we clear up as we go.',
+  door_fitting:
+    'We check how the door sits in its frame and adjust until it opens and closes without catching. New fittings are lined up carefully and the finished door feels solid and smooth.',
+  flooring:
+    'We lay floors over a surface that has been checked and prepared, with the edges finished neatly. Loose boards are refixed so they stop creaking, and offcuts are taken away.',
+  curtain_blinds:
+    'We fix poles, tracks and blinds level and strong enough to carry their weight. Fittings are chosen to suit the wall or frame, and each one is tested before we leave.',
+  silicone_sealant:
+    'We remove old and mouldy sealant completely, clean and dry the joint, and apply a fresh, smooth line. We tell you how long to leave it before it gets wet.',
+  shelving:
+    'We find a firm fixing in the wall, mark the position with a level and put each shelf up straight. Floating shelves are fixed so they carry their load without sagging.',
+  furniture_repair:
+    'We mend the joint or fitting that has failed and strengthen it so it holds. Pieces are repaired in your home where we can, and handled with care throughout.',
+  waste_removal:
+    'We load carefully, take the waste away and leave the space clear. Heavy items are carried out without marking floors or walls, and you are left with nothing to dispose of yourself.',
+  windows:
+    'We ease, adjust and repair the fittings you already have so windows open and close the way they should. Parts are matched to the originals where we can, and everything is tested before we finish.',
+  appliances:
+    'We swap an appliance for the same kind in the same place, connect it as the old one was and test it runs. We take the old one away if you ask and leave the space tidy.',
+  paving_decking:
+    'We prepare the ground or frame so the surface is level and drains properly. Slabs and boards are laid with even gaps, and decking is treated to protect it from the weather.',
+  garden_buildings:
+    'We follow the maker instructions and build on a firm, level base. Doors are hung so they close properly, and we make small repairs to keep a garden building dry and sound.',
 };
 
 /** A trade's name on a page where its own name would read as a whole-room project, which the checks refuse. */
@@ -256,6 +330,7 @@ export function composePageFields(
   const jobs = [...chosen, ...reviewed.filter((job) => !chosen.includes(job))];
   const label = PAGE_LABEL[trade] ?? trade.replace(/_/g, ' ');
   const list = jobs.join(', ');
+  const note = GROWTH_TRADE_NOTES[trade] ?? '';
   return {
     pageKind: 'trade_city',
     trade,
@@ -263,16 +338,44 @@ export function composePageFields(
     suburb: null,
     title: `${label[0]!.toUpperCase()}${label.slice(1)} in ${city}`.slice(0, 70),
     metaDescription: `A vetted handyman for ${label} in ${city}. Each job is quoted for its own work and covered by {guarantee}.`,
-    intro: `We do ${label} in ${city}: ${list}. A vetted handyman comes to you, and each job is quoted for its own work.`,
+    intro: `We do ${label} in ${city}: ${list}. A vetted handyman comes to you, and each job is quoted for its own work. Tell us what needs doing and we will look at the work, agree what is involved and then do it properly, leaving your home tidy.`,
     benefits: ['A vetted handyman', 'A tidy finish', 'Covered by {guarantee}'],
     sections: [
-      { heading: 'What we do', body: `Jobs we take on in ${city} include ${list}.` },
-      { heading: 'How a visit goes', body: 'We look at the job, do the work and clear up before we leave.' },
+      { heading: 'What we do', body: `Jobs we take on in ${city} include ${list}. ${note}` },
+      {
+        heading: 'The work in detail',
+        body: jobs
+          .map(
+            (job) =>
+              `${job[0]!.toUpperCase()}${job.slice(1)}: our handymen in ${city} are vetted before they take on work, and this is a job we are glad to take on. You describe it, we agree what is involved, and the work is quoted for that job alone.`,
+          )
+          .join(' '),
+      },
+      {
+        heading: 'How a visit goes',
+        body: 'We look at the job, do the work and clear up before we leave. A handyman we have vetted comes at the time you booked, tells you what they will do, and checks the finished work with you before they go.',
+      },
+      {
+        heading: 'How a price is given',
+        body: 'Every job is quoted for its own work, so you know what you are agreeing to before anyone comes. If the job turns out to be different from what you described, we tell you before we carry on.',
+      },
+      {
+        heading: 'Covered by our guarantee',
+        body: 'Work we do is covered by {guarantee}. If something is not right after we have finished, tell us and we will come back and put it right.',
+      },
     ],
     faq: [
       { q: 'What work do you cover?', a: `For ${label} in ${city}: ${list}.` },
-      { q: 'How is a price given?', a: 'Each job is quoted for its own work.' },
+      { q: 'How is a price given?', a: 'Each job is quoted for its own work, before anyone comes.' },
       { q: 'Who does the work?', a: 'A handyman we have vetted.' },
+      {
+        q: 'Do you clear up afterwards?',
+        a: 'Yes. We tidy the area before we leave, and take away what the job leaves behind.',
+      },
+      {
+        q: 'What if something is not right?',
+        a: 'Tell us and we will come back and put it right, under {guarantee}.',
+      },
     ],
   };
 }

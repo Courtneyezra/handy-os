@@ -8,6 +8,7 @@ import {
   checkGrowthDraft,
   composePageFields,
   GROWTH_TRADE_JOBS,
+  GROWTH_TRADE_NOTES,
   fillOfferWords,
   genericOfferFields,
   GROWTH_TRADES,
@@ -347,8 +348,11 @@ describe('growth.approve', () => {
   });
   it('composes a page from reviewed work that passes every check when only its trade is covered', () => {
     const refused: string[] = [];
-    for (const [trade, jobs] of Object.entries(GROWTH_TRADE_JOBS)) {
-      const fields = composePageFields(trade, 'Nottingham', [jobs[1]!]);
+    for (const trade of GROWTH_TRADES) {
+      const jobs = GROWTH_TRADE_JOBS[trade];
+      expect(jobs, `${trade} has reviewed work`).toHaveLength(3);
+      expect(GROWTH_TRADE_NOTES[trade], `${trade} has a reviewed note`).toBeTruthy();
+      const fields = composePageFields(trade, 'Nottingham', [jobs![1]!]);
       const only: GrowthCoverage = { ...coverage, coversTrade: (t) => t === trade };
       refused.push(
         ...new Set(checkGrowthDraft({ kind: 'page', fields }, only).map((p) => `${trade}: ${p.check}`)),
@@ -360,5 +364,22 @@ describe('growth.approve', () => {
   it('composes no page from words that are not reviewed work of the trade', () => {
     expect(composePageFields('plumbing', 'Nottingham', ['We fix leaky taps for £20'])).toBeNull();
     expect(composePageFields('plumbing', 'Nottingham', [GROWTH_TRADE_JOBS.shelving![0]!])).toBeNull();
+  });
+  it('promises no work the desk turns down (rule K6): no installation, new wiring, gas, roofing or structure, and electrical and appliance work only as a like-for-like swap', () => {
+    const turnedDown =
+      /\b(?:install\w*|wiring|rewir\w*|circuits?|gas|boilers?|asbestos|structural|loft|extension)\b/i;
+    const roofs = /\broofs?\b/i;
+    for (const trade of GROWTH_TRADES)
+      for (const job of GROWTH_TRADE_JOBS[trade] ?? []) {
+        expect(job, `${trade}: ${job}`).not.toMatch(turnedDown);
+        if (trade !== 'roofing') expect(job, `${trade}: ${job}`).not.toMatch(roofs);
+      }
+    for (const trade of ['electrical', 'appliances'])
+      for (const job of GROWTH_TRADE_JOBS[trade]!)
+        expect(job).toMatch(/^(?:replacing|swapping) .* like for like$/);
+    const electrical = JSON.stringify(
+      composePageFields('electrical', 'Nottingham', [GROWTH_TRADE_JOBS.electrical![0]!]),
+    );
+    expect(electrical).not.toMatch(/new (?:wiring|circuit|socket)|fitting a doorbell/i);
   });
 });

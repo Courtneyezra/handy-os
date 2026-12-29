@@ -37,6 +37,8 @@ import {
   rejectGrowthDraft,
   saveGrowthDraft,
 } from './growth-drafts';
+import { readGrowth } from './growth-skill';
+import { GROWTH_VERDICTS_READ } from '@handy-os/contracts';
 
 const NOW = new Date('2026-12-08T07:00:00Z');
 /** Publishing an offer is the API's (it is the Offers page's own save); these tests are about the record. */
@@ -692,5 +694,44 @@ describe('the gift an offer draft copies', () => {
       new Date(Date.now() + 60_000),
     );
     expect((await read()).minQuotePence).toBe(12_000);
+  });
+  // HAO-1300: the plan's read holds the founder's latest twenty verdicts, newest first, each with its reason.
+  it('reads the newest twenty verdicts in order, each with a plain cause and never the founder’s words', async () => {
+    const business = seeded.second;
+    const founder = partyActor(business.parties.owner);
+    const total = GROWTH_VERDICTS_READ + 2;
+    const day = (n: number) => `2027-03-${String(n).padStart(2, '0')}`;
+    for (let n = 1; n <= total; n++) {
+      const draft = await save(
+        business,
+        offer(`Offer ${String.fromCharCode(64 + n)}`, {
+          pageWords: `Book a job over {minimum} and get small job number ${String.fromCharCode(64 + n)} on us.`,
+          startDay: day(n),
+          endDay: day(n),
+        }),
+        `twenty-${n}`,
+      );
+      const note =
+        n % 2
+          ? 'Too like the last one. Mrs Okafor at 14 Elm Road said so'
+          : 'Wrong tone. It sounds pushy to Mrs Okafor';
+      await withBusiness(t.db, business, (scope) =>
+        rejectGrowthDraft(scope, draft.id, note, founder, new Date(NOW.getTime() + n * 3600_000)),
+      );
+    }
+    const read = await withBusiness(t.db, business, (scope) =>
+      readGrowth(scope, new Date(NOW.getTime() + 2 * DAY)),
+    );
+    expect(read.verdicts).toHaveLength(GROWTH_VERDICTS_READ);
+    // Newest first: the twenty-second down to the third, so the two oldest are the ones left out.
+    read.verdicts.forEach((verdict, k) => {
+      const n = total - k;
+      expect(verdict.reason, `verdict ${k}`).toContain(`for ${day(n)} to ${day(n)}`);
+      expect(verdict.reason, `verdict ${k}`).toMatch(
+        n % 2 ? /it was too like another one$/ : /the wording was not right$/,
+      );
+    });
+    expect(JSON.stringify(read.verdicts)).not.toMatch(/Okafor|Elm Road|pushy/);
+    await clear(business);
   });
 });
