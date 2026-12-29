@@ -237,11 +237,23 @@ const RE_CLAIM_CONFIRMED = /^(?:yes|yeah|yep|yup|unfortunately|sadly|it (?:has|d
 const RE_CLAIM_DENIED =
   /^(?:no\b|nope|not\b|nothing\b)|\b(?:(?:has|had|have|did|does|is|was)(?:n['’]t| not)|never|not yet|just (?:asking|wondering|checking)|only (?:asking|wondering|checking)|in case|if it (?:ever|does|happens|starts)|might|may)\b/i;
 
-/** Whether her answer to the one question says the fault has happened: a yes, or a report of it, and no denial or future fault. */
+/** Her answer's first sentence is what answers the question; a later sentence cannot undo it. */
+const answerOpening = (text: string): string => text.trim().split(/(?<=[.!?\n])\s+/)[0] ?? '';
+
+/** Whether her answer says it has not happened, or only asks about it. */
+const deniesClaim = (text: string): boolean => RE_CLAIM_DENIED.test(answerOpening(text));
+
+/**
+ * Whether her answer to the one question says the fault has happened: a yes, or a report of it in a
+ * statement, and no denial or future fault. A question about cover ("are leaks covered?") reports nothing.
+ */
 function confirmsClaim(text: string): boolean {
-  const answer = text.trim();
-  if (RE_CLAIM_DENIED.test(answer)) return false;
-  return RE_CLAIM_CONFIRMED.test(answer) || RE_FINISHED_WORK_FAULT.test(answer);
+  if (deniesClaim(text)) return false;
+  if (RE_CLAIM_CONFIRMED.test(answerOpening(text))) return true;
+  return text
+    .trim()
+    .split(/(?<=[.!?\n])\s+/)
+    .some((sentence) => !sentence.trim().endsWith('?') && RE_FINISHED_WORK_FAULT.test(sentence));
 }
 
 /** A request that Handy open a claim, put as a question ("could you open a claim?"); "could you tell me how to open one" is not. */
@@ -343,9 +355,9 @@ function isClaimOnFinishedWork(text: string): boolean {
       // A fault reported before any condition is a claim whatever the condition's cover wording says; one that
       // sits only inside a condition ("if the seal ever starts peeling") is not a report.
       const conditionAt = after.search(/\b(?:if|in case|should|unless|whenever)\b/i);
-      // The thing the claim is for ("a claim for leaks around the tap") is what is asked about, not a report.
+      // The thing the claim is for ("a claim for small leaks around the tap"), up to a clause that reports on it, is what is asked about.
       const reported = (conditionAt < 0 ? after : after.slice(0, conditionAt)).replace(
-        /^\s*(?:for|about|over|on)\s+(?:the\s+|any\s+|a\s+)?\w+/i,
+        /^\s*(?:for|about|over|on)\s+.*?(?=,|\b(?:which|that|where|when)\b|$)/i,
         '',
       );
       if (RE_FINISHED_WORK_FAULT.test(reported) || !isHypotheticalFault(after)) return true;
@@ -580,7 +592,7 @@ async function readRoute(
   const questioned = (input.finishedCases ?? []).filter((c) => c.awaitsClaimAnswer);
   const claimConfirmed = questioned.length === 1 && confirmsClaim(input.text) ? questioned[0]! : null;
   // A denial of the fault, or a fault only asked about, answers the question: it starts no claim.
-  const denied = questioned.length > 0 && RE_CLAIM_DENIED.test(input.text.trim());
+  const denied = questioned.length > 0 && deniesClaim(input.text);
   // Wording that does not say whether the fault has happened is asked about once, on the finished job,
   // before any handoff; only a clear claim goes to the handyman at once.
   const guaranteeUnclear = onFinishedJob && isUnclearClaimOnFinishedWork(input.text);

@@ -432,7 +432,7 @@ export async function awaitingClaimAnswer(
   except: string[] = [],
 ): Promise<boolean> {
   const [asked] = await scope.tx
-    .select({ at: events.occurredAt })
+    .select({ at: events.occurredAt, askedTurnId: events.subjectId })
     .from(events)
     .where(
       and(
@@ -453,7 +453,10 @@ export async function awaitingClaimAnswer(
     (turn) =>
       turn.direction === 'outbound' &&
       !turn.sentAs &&
-      (turn.answers?.length ?? 0) > 0 &&
+      // The reply to the very message the route found unclear, and one that asks something.
+      !!asked.askedTurnId &&
+      !!turn.answers?.includes(asked.askedTurnId) &&
+      turn.body.includes('?') &&
       new Date(turn.at).getTime() > asked.at.getTime() &&
       new Date(turn.at).getTime() < before.getTime(),
   );
@@ -470,9 +473,16 @@ export async function awaitingClaimAnswer(
         ...(except.length ? [notInArray(turns.id, except)] : []),
         or(eq(turns.direction, 'inbound'), inArray(turns.status, ['sent', 'delivered'])),
       ),
-    );
-  const sentIds = new Set(after.filter((turn) => turn.direction === 'outbound').map((turn) => turn.id));
-  return replied.some((turn) => sentIds.has(turn.id)) && !after.some((turn) => turn.direction === 'inbound');
+    )
+    .orderBy(asc(turns.occurredAt), asc(turns.createdAt));
+  // Nothing of ours went after the question that could have changed what her next words answer.
+  const sentAfter = after.filter((turn) => turn.direction === 'outbound');
+  const lastSent = sentAfter.at(-1);
+  return (
+    !!lastSent &&
+    replied.some((turn) => turn.id === lastSent.id) &&
+    !after.some((turn) => turn.direction === 'inbound')
+  );
 }
 
 /** Whether a newer check of the skill's went to this customer for another job, or she has opened work since. */

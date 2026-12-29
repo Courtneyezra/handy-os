@@ -2387,6 +2387,23 @@ describe('finished jobs under guarantee beside the open cases', () => {
     }
   });
 
+  it('reads a question about cover as no confirmation, and a report followed by a maybe as one', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    expect((await routeOf('Are leaks covered?', asked)).intent).toBe('post_job');
+    expect(await routeOf('Yes, the tap is leaking. It may need a new washer', asked)).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:finished',
+    });
+  });
+
+  it('keeps a claim for small leaks around the tap, if they ever appear, an ordinary question', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for small leaks around the tap if they ever appear?',
+      ),
+    ).toBe('post_job');
+  });
+
   it('hands a claim on when her answer reports the fault in her own words', async () => {
     const route = await routeOf('This morning, when I turned it on, the tap leaked', {
       awaitsClaimAnswer: true,

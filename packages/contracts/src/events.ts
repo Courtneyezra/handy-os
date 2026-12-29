@@ -1744,6 +1744,16 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id, contractorPartyId: id, replyTurnId: id }),
   },
+  /**
+   * A handyman asked to send a message as his answer to a complaint, written before it goes so a send the
+   * worker stops after delivery can still be linked on replay without trusting the replay's input. Its subject
+   * is the complaint's first turn.
+   */
+  'turn.complaint_answer_intended': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ jobId: id, contractorPartyId: id }),
+  },
   /** Ben closed a held message's card without putting it on a job: he answered her himself. Its subject is the hold's first turn. */
   'turn.hold_done': { subject: 'turns', version: 1, payload: none },
   /** The gate refused a send before any provider was asked. Its subject is the party it was for. */

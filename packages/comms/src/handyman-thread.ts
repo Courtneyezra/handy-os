@@ -747,6 +747,15 @@ export async function sendHandymanMessage(
       key = `${baseKey}:retry:${attempt}`;
     }
   });
+  if (input.answersComplaint)
+    await withBusiness(db, context, async (scope) => {
+      // A send that already went keeps the link it had; a replay never gives it one.
+      if (await sendResultOf(scope, sendKey)) return;
+      await recordAnswerIntent(scope, input, baseKey, ready.approver);
+    }).catch((error: unknown) => {
+      // The first request's link stands; a replay naming another is ignored.
+      if (!(error instanceof DuplicateEventError)) throw error;
+    });
   const sent = await sendMessage(
     db,
     context,
@@ -789,13 +798,13 @@ export async function sendHandymanMessage(
       now,
     ),
   );
-  if (input.answersComplaint && !sent.duplicate)
-    await withBusiness(db, context, (scope) =>
-      recordComplaintAnswered(scope, input, input.answersComplaint!, sent.turnId, ready.approver),
-    ).catch((error: unknown) => {
-      // A concurrent request recorded this same reply's link first.
-      if (!(error instanceof DuplicateEventError)) throw error;
-    });
+  // The link is the one his first request recorded, whether this call sent the message or replays it.
+  await withBusiness(db, context, (scope) =>
+    recordComplaintAnswered(scope, input, baseKey, sent.turnId, ready.approver),
+  ).catch((error: unknown) => {
+    // A concurrent request recorded this same reply's link first.
+    if (!(error instanceof DuplicateEventError)) throw error;
+  });
   return {
     outcome: 'sent',
     turnId: sent.turnId,
@@ -863,17 +872,49 @@ export async function complaintAnswered(
   return false;
 }
 
+/** Writes down which complaint a send answers, before it goes; the first request for a key decides. */
+async function recordAnswerIntent(
+  scope: BusinessScope,
+  input: HandymanSendInput,
+  sendKey: string,
+  by: Actor,
+): Promise<void> {
+  await appendEvent(scope, {
+    type: 'turn.complaint_answer_intended',
+    actor: by,
+    subjectId: input.answersComplaint!,
+    payload: { jobId: input.jobId, contractorPartyId: input.contractorPartyId },
+    idempotencyKey: `turn.complaint_answer_intended:${sendKey}`,
+    jobId: input.jobId,
+  });
+}
+
 /**
- * Links a sent reply to the complaint handoff it answers. Only a handoff to this handyman on this job can be
- * answered, and the key makes a retried send record it once.
+ * Links a sent reply to the complaint its send was meant to answer, as recorded before it went. Only a
+ * canonical handoff to this handyman on this job can be answered, and the key makes a retry record it once.
  */
 async function recordComplaintAnswered(
   scope: BusinessScope,
   input: HandymanSendInput,
-  complaintTurnId: string,
+  sendKey: string,
   replyTurnId: string,
   by: Actor,
 ): Promise<void> {
+  const [intent] = await scope.tx
+    .select({ subjectId: events.subjectId, payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.complaint_answer_intended'),
+        eq(events.idempotencyKey, `turn.complaint_answer_intended:${sendKey}`),
+      ),
+    )
+    .limit(1);
+  const complaintTurnId = intent?.subjectId;
+  const meant = intent?.payload as { jobId?: string; contractorPartyId?: string } | undefined;
+  if (!complaintTurnId || meant?.jobId !== input.jobId || meant.contractorPartyId !== input.contractorPartyId)
+    return;
   const [passed] = await scope.tx
     .select({ payload: events.payload })
     .from(events)
