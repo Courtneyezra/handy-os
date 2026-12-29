@@ -51,6 +51,6 @@
   background: none;
 }
 .hs-offers-cal [data-draft] {
-  outline: 1px dashed var(--desk-fg-3);
-  outline-offset: -2px;
+  /* A border, not an outline: today's cell already carries the solid accent outline. */
+  border: 1px dashed var(--desk-fg-3);
 }

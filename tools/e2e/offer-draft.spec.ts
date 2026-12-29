@@ -21,7 +21,11 @@ test('the same saved offer draft waits on Ben’s Offers page and in the founder
     .filter({ hasText: `Draft: ${OFFER_DRAFT.name}` })
     .first();
   await expect(cell).toContainText(`Draft: ${OFFER_DRAFT.name}`);
-  await expect(cell).toHaveCSS('outline-style', 'dashed');
+  await expect(cell).toHaveCSS('border-top-style', 'dashed');
+  // The fixture clock's today is the draft's first day: the draft keeps today's solid outline.
+  const today = offers.locator('[data-today="true"][data-draft]');
+  await expect(today).toContainText(`Draft: ${OFFER_DRAFT.name}`);
+  await expect(today).toHaveCSS('outline-style', 'solid');
   await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
 
   await person(page, 'owner');

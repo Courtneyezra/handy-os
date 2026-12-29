@@ -4615,6 +4615,11 @@ describe('the seasonal offer’s gift', () => {
   // HAO-1317: an offer the founder approved from the agent's draft reaches a quote through the same
   // gift rules, and the desk's current_offer words state the first-time rule the quote enforces.
   it('gives an approved offer draft’s gift to a new customer and none to a returning one, and the desk says it is first-time only', async () => {
+    // One instant for the whole proof, taken before either quote exists: a quote's gift reads the
+    // time it was made, so a quote made first could predate the offer's UK start day. The offer's
+    // days, the approval, the tags, the quote page and the desk's words all read it.
+    const at = new Date();
+    now = at;
     const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
     const customer = await seedFixtureCustomer(t.db, seeded.first);
     const fresh = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
@@ -4635,10 +4640,6 @@ describe('the seasonal offer’s gift', () => {
         BY,
       ),
     );
-    // One instant for the whole proof: the offer's UK days, the approval, the tags, the quote page and
-    // the desk's words all read it, so no step sits on a different day from another.
-    const at = new Date();
-    now = at;
     const today = ukDay(at);
     const endDay = ukDay(new Date(at.getTime() + 5 * DAY));
     const owner = partyActor(seeded.first.parties.owner);

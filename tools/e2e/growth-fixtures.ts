@@ -6,8 +6,8 @@ import { saveGrowthDraft } from '@handy-os/orchestration';
 
 export const OFFER_DRAFT = {
   name: 'Autumn tidy-up',
-  startDay: '2026-10-20',
-  endDay: '2026-10-27',
+  startDay: '2026-10-07',
+  endDay: '2026-10-14',
 } as const;
 
 export async function seedOfferDraft(db: Database, business: SeededBusiness, now: Date) {
