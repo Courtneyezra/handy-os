@@ -269,11 +269,12 @@ const FOR_COVERED_ITEMS = String.raw`(?:for(?!\s+(?:(?!${RE_FINISHED_WORK_FAULT.
 // verb the warranty is the subject and cannot leak: there a fault word is a covered item whatever timing
 // follows ("covers faulty fittings and leaks around the base again this year").
 // A relative clause ("leaks that happen when I turn it on") describes the covered item, so recurrence wording after
-// "that", "which" or "who" is not the job's own. A fault word used as a verb, told by an adverb beside it ("suddenly
-// leaks again", "leaks a little again": -ly words and a few plain ones), is the job's own even when "again" is cover
-// timing elsewhere ("again next winter"); one with a noun or adjective beside it ("small leaks", "leak damage") is a
-// covered item.
-const AND_SHARES_JOB_SUBJECT = String.raw`\band\s+(?:(?:also|still|often|sometimes|just|now|\w+ly)\s+)?${RE_FINISHED_WORK_FAULT.source}(?:\s+(?:a\s+(?:little|bit|lot)|\w+ly|too|still|often))?\s+again\b|\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}(?:(?!\b(?:that|which|who)\b)[^,;.?])*?\b(?:again(?!\s+(?:(?:this|for|until)\b|next\s+(?:year|summer|winter)\b))|(?:the\s+)?next\s+time|every\s+time|each\s+time|when(?:ever)?\s+(?:i|we|you|it|someone)\b)`;
+// "that", "which" or "who" is not the job's own. A fault word used as a verb is told by a closed set of degree and
+// manner adverbs beside it ("suddenly leaks again", "leaks quite badly again"); it is the job's own even when "again" is
+// cover timing elsewhere ("again next winter"). Any other word beside it ("small leaks", "costly leaks", "leak
+// damage") is a modifier of a covered noun. No pattern can tell an open-class adjective from an adverb, so a
+// manner adverb outside the set reads as a covered item, which hands a claim to the handyman rather than losing it.
+const AND_SHARES_JOB_SUBJECT = String.raw`\band\s+(?:(?:quite|very|really|rather|pretty|so|too|just|now|also|still|often|sometimes|always|suddenly|badly|slowly|slightly|constantly|regularly|occasionally|a\s+(?:little|bit|lot))\s+){0,2}${RE_FINISHED_WORK_FAULT.source}(?:\s+(?:quite|very|really|rather|pretty|so|too|just|now|also|still|often|sometimes|always|suddenly|badly|slowly|slightly|constantly|regularly|occasionally|a\s+(?:little|bit|lot))){0,3}\s+again\b|\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}(?:(?!\b(?:that|which|who)\b)[^,;.?])*?\b(?:again(?!\s+(?:(?:this|for|until)\b|next\s+(?:year|summer|winter)\b))|(?:the\s+)?next\s+time|every\s+time|each\s+time|when(?:ever)?\s+(?:i|we|you|it|someone)\b)`;
 const ACTIVE_COVER_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN})[^,;.?])*`;
 const COVERED_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN}|${AND_SHARES_JOB_SUBJECT})[^,;.?])*`;
 
