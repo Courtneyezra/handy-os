@@ -446,8 +446,20 @@ export async function awaitingClaimAnswer(
     .orderBy(desc(events.occurredAt))
     .limit(1);
   if (!asked) return false;
+  // The question is the desk's reply on this finished job's own file to the message asked about, and it must
+  // have gone: another job's talk, a notice or a reply that failed never stands for it.
+  const file = await caseFileOfJob(scope, jobId);
+  const replied = (file?.file.turns ?? []).filter(
+    (turn) =>
+      turn.direction === 'outbound' &&
+      !turn.sentAs &&
+      (turn.answers?.length ?? 0) > 0 &&
+      new Date(turn.at).getTime() > asked.at.getTime() &&
+      new Date(turn.at).getTime() < before.getTime(),
+  );
+  if (!replied.length) return false;
   const after = await scope.tx
-    .select({ direction: turns.direction })
+    .select({ id: turns.id, direction: turns.direction })
     .from(turns)
     .where(
       and(
@@ -459,9 +471,8 @@ export async function awaitingClaimAnswer(
         or(eq(turns.direction, 'inbound'), inArray(turns.status, ['sent', 'delivered'])),
       ),
     );
-  return (
-    after.some((turn) => turn.direction === 'outbound') && !after.some((turn) => turn.direction === 'inbound')
-  );
+  const sentIds = new Set(after.filter((turn) => turn.direction === 'outbound').map((turn) => turn.id));
+  return replied.some((turn) => sentIds.has(turn.id)) && !after.some((turn) => turn.direction === 'inbound');
 }
 
 /** Whether a newer check of the skill's went to this customer for another job, or she has opened work since. */

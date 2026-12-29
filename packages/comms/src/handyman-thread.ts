@@ -38,6 +38,7 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  DuplicateEventError,
   jobContactPartyId,
   schema,
   withBusiness,
@@ -733,11 +734,9 @@ export async function sendHandymanMessage(
   const loaded = await withBusiness(db, context, (scope) => load(scope, input, now));
   const ready = decide(loaded, input, now);
   if (ready.outcome !== 'ready') return ready;
-  // The link is part of what he asked to send: the same request replays as the same send, and the same key
-  // with another complaint (or none) is another send, so a replay can never turn an old message into an answer.
-  const intentKey = input.answersComplaint
-    ? `${input.idempotencyKey}:answers:${input.answersComplaint}`
-    : input.idempotencyKey;
+  // One request is one send, whatever link a replay carries: the link is bound to the original send only,
+  // so a replay can neither send again nor turn an old message into an answer.
+  const intentKey = input.idempotencyKey;
   const baseKey = `contractor.message:${input.jobId}:${input.contractorPartyId}:${intentKey}`;
   const sendKey = await withBusiness(db, context, async (scope) => {
     let key = baseKey;
@@ -790,10 +789,13 @@ export async function sendHandymanMessage(
       now,
     ),
   );
-  if (input.answersComplaint)
+  if (input.answersComplaint && !sent.duplicate)
     await withBusiness(db, context, (scope) =>
       recordComplaintAnswered(scope, input, input.answersComplaint!, sent.turnId, ready.approver),
-    );
+    ).catch((error: unknown) => {
+      // A concurrent request recorded this same reply's link first.
+      if (!(error instanceof DuplicateEventError)) throw error;
+    });
   return {
     outcome: 'sent',
     turnId: sent.turnId,

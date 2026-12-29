@@ -710,16 +710,17 @@ describe('a complaint passed to the handyman', () => {
 
     it('holds once the question went and she has not answered', async () => {
       await claimAsked(RAISED);
-      await outbound('Has it started leaking?', systemActor('desk'), since(0.1));
+      await deskReplies('Has it started leaking?', since(0.1));
       expect(await asked(since(1))).toBe(true);
     });
 
     it('does not hold when the question never went, or after she answered, or after three days', async () => {
       await claimAsked(RAISED);
-      await outbound('Has it started leaking?', systemActor('desk'), since(0.1), 'failed');
+      await deskReplies('Has it started leaking?', since(0.1), 'failed');
       expect(await asked(since(1))).toBe(false);
-      await outbound('Has it started leaking?', systemActor('desk'), since(0.2));
+      await deskReplies('Has it started leaking?', since(0.2));
       expect(await asked(since(1))).toBe(true);
+      // A notice that answers nothing is not the question.
       expect(await asked(since(24 * 3 + 1))).toBe(false);
       await writesIn('Yes it has', since(0.5));
       expect(await asked(since(1))).toBe(false);

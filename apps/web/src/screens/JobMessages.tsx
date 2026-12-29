@@ -44,7 +44,8 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
   const [held, setHeld] = useState<{ body: string; explanations: string[] } | null>(null);
   const [stripError, setStripError] = useState<string | null>(null);
   // His choice, for one message at a time: a routine message such as "On my way" answers no complaint.
-  const [answersComplaint, setAnswersComplaint] = useState(false);
+  // It holds the complaint he ticked, so a refresh that shows a newer one never relinks the draft to it.
+  const [answersComplaint, setAnswersComplaint] = useState<string | null>(null);
 
   const back = (
     <Link
@@ -83,8 +84,8 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
     send.mutate(
       {
         ...body,
-        ...(view.openComplaintTurnId && answersComplaint
-          ? { answersComplaint: view.openComplaintTurnId }
+        ...(view.openComplaintTurnId && answersComplaint === view.openComplaintTurnId
+          ? { answersComplaint }
           : {}),
         idempotencyKey: freshKey(),
       },
@@ -93,7 +94,7 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
           if (result.outcome === 'sent') {
             setDraft('');
             setHeld(null);
-            setAnswersComplaint(false);
+            setAnswersComplaint(null);
           } else if (result.outcome === 'blocked') {
             setHeld({ body: wordsOf(body), explanations: [...result.explanations] });
           }
@@ -235,8 +236,10 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
           <label className="hs-chat-answers">
             <input
               type="checkbox"
-              checked={answersComplaint}
-              onChange={(event) => setAnswersComplaint(event.target.checked)}
+              checked={answersComplaint === view.openComplaintTurnId}
+              onChange={(event) =>
+                setAnswersComplaint(event.target.checked ? view.openComplaintTurnId! : null)
+              }
             />{' '}
             This answers the customer's complaint
           </label>

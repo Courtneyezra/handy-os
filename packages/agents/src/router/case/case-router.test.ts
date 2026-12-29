@@ -2375,6 +2375,31 @@ describe('finished jobs under guarantee beside the open cases', () => {
     expect(no).not.toHaveProperty('claimClarify');
   });
 
+  it('does not hand a claim on when her answer says it has not happened, or only asks in case it does', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    for (const answer of [
+      'It has not happened',
+      "No, it hasn't leaked",
+      'Yes, I was just asking in case it happens',
+    ]) {
+      const route = await routeOf(answer, asked);
+      expect(route.intent, answer).toBe('post_job');
+    }
+  });
+
+  it('hands a claim on when her answer reports the fault in her own words', async () => {
+    const route = await routeOf('This morning, when I turned it on, the tap leaked', {
+      awaitsClaimAnswer: true,
+    });
+    expect(route).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+  });
+
+  it('keeps a claim for a fault that has not appeared an ordinary question', async () => {
+    expect(
+      await intentOf('Could you open a workmanship claim for leaks around the tap if they ever appear?'),
+    ).toBe('post_job');
+  });
+
   it('asks nothing when a claim is clear', async () => {
     expect(await routeOf('The bath seal is peeling, can you open a claim?')).not.toHaveProperty(
       'claimClarify',
