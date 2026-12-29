@@ -44,3 +44,13 @@
   display: block;
   overflow-wrap: anywhere;
 }
+
+/* A drafted offer is not yet an offer: dashed, like an empty slot, so it never reads as live. */
+.hs-bens-desk .hs-card.hs-offer-draft {
+  border: 1px dashed var(--desk-fg-3);
+  background: none;
+}
+.hs-offers-cal [data-draft] {
+  /* A border, not an outline: today's cell already carries the solid accent outline. */
+  border: 1px dashed var(--desk-fg-3);
+}

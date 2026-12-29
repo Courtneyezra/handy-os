@@ -5,30 +5,22 @@
  * The API refuses what the page offers wrongly (`offers.manage`, overlaps, a started offer's dates);
  * the page words each refusal.
  */
-import type { DeskOffersView, OfferRowView, OfferSaveRequest, OfferStatus } from '@handy-os/contracts';
+import type {
+  DeskOffersView,
+  OfferDraftRowView,
+  OfferRowView,
+  OfferSaveRequest,
+  OfferStatus,
+} from '@handy-os/contracts';
 import { Button, Chip } from '@handy-os/ui';
 import { useState } from 'react';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { refusalWords } from './offerRefusals';
 import './offers.css';
 
 const changes = ['deskOffers'] as const;
-
-const REFUSAL_WORDS: Record<string, string> = {
-  overlap:
-    'It overlaps another offer: only one offer can be on at a time. Move its days or end the other one.',
-  ends_before_start: 'The last day comes before the first day.',
-  past_start: 'The first day has already gone: pick today or a later day.',
-  terms_fixed:
-    'This offer has started, so its days and gift are a promise to customers and cannot change. Its words and snow can.',
-  finished: 'That offer is over, so it cannot change.',
-  not_found: 'That offer is no longer there: reload the page.',
-  too_many: 'There are too many offers on the list.',
-  invalid: 'Something in the form is not right.',
-  forbidden: 'Only the founder and Ben can change offers.',
-};
-const refusalWords = (code: string | null) => REFUSAL_WORDS[code ?? ''] ?? 'That did not go through.';
 
 const STATUS_WORDS: Record<OfferStatus, string> = {
   upcoming: 'Starts later',
@@ -70,6 +62,9 @@ const pounds = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : 
 /** The offer whose days include this one, if any: offers never overlap, so there is at most one. */
 const offerOn = (offers: readonly OfferRowView[], day: string) =>
   offers.find((o) => day >= o.startDay && day <= o.lastDay) ?? null;
+/** Every draft whose days include this one: drafts may overlap each other and an offer, since they are only drafts. */
+const draftsOn = (drafts: readonly OfferDraftRowView[], day: string) =>
+  drafts.filter((d) => day >= d.startDay && day <= d.endDay);
 
 function Calendar({ view }: { view: DeskOffersView }) {
   const [year0, month0] = view.today.split('-').map(Number);
@@ -111,19 +106,26 @@ function Calendar({ view }: { view: DeskOffersView }) {
         ))}
         {cells.map(({ day, date, inMonth }) => {
           const offer = offerOn(view.offers, day);
+          const drafted = draftsOn(view.drafts, day);
           return (
             <div
               key={day}
               role="gridcell"
-              aria-label={`${prettyDay(day)}${offer ? `, ${offer.name}` : ''}`}
+              aria-label={`${prettyDay(day)}${offer ? `, ${offer.name}` : ''}${drafted.map((d) => `, draft: ${d.name}`).join('')}`}
               data-outside={!inMonth}
               data-today={day === view.today}
               data-offer={offer?.key}
               data-status={offer?.status}
+              data-draft={drafted.length ? drafted.map((d) => d.id).join(' ') : undefined}
               aria-current={day === view.today ? 'date' : undefined}
             >
               {date}
               {offer ? <small>{offer.name}</small> : null}
+              {drafted.map((d) => (
+                <small key={d.id} data-draft-name>
+                  Draft: {d.name}
+                </small>
+              ))}
             </div>
           );
         })}
@@ -393,6 +395,25 @@ function OfferCard({ offer }: { offer: OfferRowView }) {
   );
 }
 
+/** A drafted offer: dashed, marked Draft, with the gift the code copied. Only the founder answers it, in Waiting for your yes. */
+function DraftCard({ draft }: { draft: OfferDraftRowView }) {
+  return (
+    <li className="hs-card hs-stack hs-offer-draft" aria-label={`Draft: ${draft.name}`}>
+      <p>
+        <strong>{draft.name}</strong> <Chip tone="a">Draft</Chip>
+        {draft.snow ? <Chip tone="s">Snow</Chip> : null}
+      </p>
+      <p>{draft.pageWords}</p>
+      <Muted>
+        {prettyDay(draft.startDay)} to {prettyDay(draft.endDay)} · gift of up to {draft.gift.maxMinutes}{' '}
+        minutes on a job of {pounds(draft.gift.minQuotePence)} or more
+        {draft.gift.firstTimeOnly ? ', first-time customers only' : ''}, copied by code · waiting for the
+        founder’s yes
+      </Muted>
+    </li>
+  );
+}
+
 export function DeskOffers() {
   const offers = useRoute('deskOffers');
   const [adding, setAdding] = useState(false);
@@ -409,9 +430,12 @@ export function DeskOffers() {
       <Section title="Calendar">
         <Calendar view={view} />
       </Section>
-      <Section title="Offers" count={view.offers.length}>
-        {view.offers.length ? (
+      <Section title="Offers" count={view.offers.length + view.drafts.length}>
+        {view.offers.length || view.drafts.length ? (
           <ul className="hs-stack">
+            {view.drafts.map((draft) => (
+              <DraftCard key={draft.id} draft={draft} />
+            ))}
             {view.offers.map((offer) => (
               <OfferCard key={offer.key} offer={offer} />
             ))}

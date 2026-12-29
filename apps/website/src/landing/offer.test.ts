@@ -95,3 +95,14 @@ it('keeps the snowflake in the strip only for an offer with snow', () => {
   expect(toLiveOffer({ ...read, snow: true }).strip.startsWith('❄ ')).toBe(true);
   expect(toLiveOffer({ ...read, snow: false }).strip).not.toContain('❄');
 });
+
+it('says the gift is for first-time customers only when the quote enforces that', () => {
+  const read = publicOfferOf({
+    ...CHRISTMAS_OFFER,
+    gift: { ...CHRISTMAS_OFFER.gift, firstTimeOnly: true },
+  }).offer!;
+  expect(toLiveOffer(read).terms).toContain('One per booking, for first-time customers only.');
+  expect(toLiveOffer(read).strip).toContain('(first-time customers only).');
+  expect(toLiveOffer({ ...read, firstTimeOnly: false }).terms).not.toContain('first-time');
+  expect(toLiveOffer({ ...read, firstTimeOnly: false }).strip).not.toContain('first-time');
+});

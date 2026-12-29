@@ -22,6 +22,8 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   NEW_YEAR_OFFER,
+  offerGiftRevision,
+  partyActor,
   invoicePdfPath,
   QUOTE_PAGE_ROUTES,
   type HandymanSceneSlot,
@@ -35,8 +37,9 @@ import {
   systemActor,
   type QuoteCheckoutRequest,
 } from '@handy-os/contracts';
-import { setCancellationPolicy } from '@handy-os/desk';
+import { knowledgeTokenValues, setCancellationPolicy } from '@handy-os/desk';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { saveOffer } from './ops/offers';
 import {
   createTestDatabase,
   snapshotTestDatabase,
@@ -85,6 +88,9 @@ import {
   setContractorProfile,
   vetHandyman,
   dayOnOffer,
+  approveGrowthDraft,
+  growthOfferGift,
+  saveGrowthDraft,
 } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
@@ -95,6 +101,7 @@ import {
   loadQuoteVersion,
   payOf,
   setOffers,
+  readOffers,
   welcomeGiftOffer,
   setQuotingSetting,
   tagJobWithOffer,
@@ -116,6 +123,7 @@ import {
   retryBookingConfirmation,
   setStandingDay,
   setTypedDay,
+  ukDay,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
@@ -4602,6 +4610,109 @@ describe('the seasonal offer’s gift', () => {
     expect(offered?.minQuotePence).toBe(10_000);
     expect(await giftOn(jobId, 9_000)).toBeNull();
     expect(await giftOn(untagged.jobId, 12_000)).toBeNull();
+  });
+
+  // HAO-1317: an offer the founder approved from the agent's draft reaches a quote through the same
+  // gift rules, and the desk's current_offer words state the first-time rule the quote enforces.
+  it('gives an approved offer draft’s gift to a new customer and none to a returning one, and the desk says it is first-time only', async () => {
+    // One instant for the whole proof, taken before either quote exists: a quote's gift reads the
+    // time it was made, so a quote made first could predate the offer's UK start day. The offer's
+    // days, the approval, the tags, the quote page and the desk's words all read it.
+    const at = new Date();
+    now = at;
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const customer = await seedFixtureCustomer(t.db, seeded.first);
+    const fresh = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    const returning = await quoted();
+    await withBusiness(t.db, seeded.first, (scope) => setOffers(scope, { offers: [] }, BY));
+    const freshTotal = await total(fresh.versionId);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(
+        scope,
+        'quoting.welcome_gift',
+        {
+          enabled: true,
+          firstTimeOnly: true,
+          minQuotePence: freshTotal,
+          maxMinutes: 45,
+          handymanPayBps: 10_000,
+        },
+        BY,
+      ),
+    );
+    const today = ukDay(at);
+    const endDay = ukDay(new Date(at.getTime() + 5 * DAY));
+    const owner = partyActor(seeded.first.parties.owner);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const saved = await saveGrowthDraft(scope, {
+        draft: {
+          kind: 'offer',
+          fields: {
+            name: 'Drafted offer',
+            pageWords: 'Book a job over {minimum} and get one small job on us.',
+            whatsappWords: 'Hi Handy, I would like the drafted offer',
+            startDay: today,
+            endDay,
+            snow: false,
+          },
+        },
+        reason: {
+          figures: [
+            { source: 'paid_jobs_by_offer', label: 'Paid jobs', value: 1, jobIds: [seeded.first.jobId] },
+          ],
+        },
+        by: agentActor('handy'),
+        now: at,
+        idempotencyKey: 'quote-gift-draft',
+      });
+      await approveGrowthDraft(scope, saved.id, owner, at, {
+        publishOffer: async (offer) => {
+          await saveOffer(
+            scope,
+            owner,
+            at,
+            { key: null, ...offer },
+            { founder: true, minimumIn: offer.minimumIn },
+          );
+        },
+        giftRevision: offerGiftRevision(await growthOfferGift(scope)),
+      });
+    });
+    const key = (await withBusiness(t.db, seeded.first, (scope) => readOffers(scope))).offers[0]!.key;
+    // The welcome gift now also fits the returning customer, so only the seasonal offer's own
+    // first-time rule can keep the gift from her.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(
+        scope,
+        'quoting.welcome_gift',
+        {
+          enabled: true,
+          firstTimeOnly: false,
+          minQuotePence: freshTotal,
+          maxMinutes: 45,
+          handymanPayBps: 10_000,
+        },
+        BY,
+      ),
+    );
+    for (const job of [fresh.jobId, returning.jobId]) {
+      const tagged = await withBusiness(t.db, seeded.first, (scope) =>
+        tagJobWithOffer(scope, { jobId: job, offerKey: key, source: 'form', by: BY, at, whileLive: false }),
+      );
+      expect(tagged.tagged).toBe(true);
+    }
+    expect((await page(fresh.token)).welcomeGift?.offerName).toBe('Drafted offer');
+    expect((await page(returning.token)).welcomeGift).toBeUndefined();
+    const words = await withBusiness(t.db, seeded.first, (scope) => knowledgeTokenValues(scope, at));
+    expect(words.current_offer).toContain('first-time customers only');
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(
+        scope,
+        'quoting.welcome_gift',
+        { enabled: true, firstTimeOnly: true, minQuotePence: 20_000, maxMinutes: 45, handymanPayBps: 10_000 },
+        BY,
+      ),
+    );
   });
 
   it('offers nothing when the quote comes to less than the offer’s minimum', async () => {

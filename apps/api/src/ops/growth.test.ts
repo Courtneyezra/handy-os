@@ -9,9 +9,11 @@ import {
   agentActor,
   API_ROUTES,
   BUSINESS_HEADER,
+  offerGiftRevision,
   systemActor,
   type ApiRouteKey,
   type GrowthDraftsView,
+  type OfferGift,
 } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import { saveGrowthDraft } from '@handy-os/orchestration';
@@ -174,7 +176,16 @@ describe('the founder’s growth drafts', () => {
   });
 
   it('approves for the owner, records an edit, and rejects with a reason', async () => {
-    const approved = await ask('growthDraftApprove', 'owner', { id: draftIds[0]! });
+    const shown = (
+      (await (await ask('growthDrafts', 'owner')).json()) as {
+        waiting: { id: string; gift: OfferGift | null }[];
+      }
+    ).waiting;
+    const revision = (id: string) => {
+      const gift = shown.find((draft) => draft.id === id)?.gift;
+      return gift ? { giftRevision: offerGiftRevision(gift) } : {};
+    };
+    const approved = await ask('growthDraftApprove', 'owner', { id: draftIds[0]! }, revision(draftIds[0]!));
     expect(approved.status).toBe(200);
     expect(await approved.json()).toEqual({ id: draftIds[0], state: 'approved' });
     const changed = await ask(
@@ -183,6 +194,7 @@ describe('the founder’s growth drafts', () => {
       { id: draftIds[1]! },
       {
         draft: offer('Spring two edited', '2027-04-01'),
+        ...revision(draftIds[1]!),
       },
     );
     expect(changed.status).toBe(200);

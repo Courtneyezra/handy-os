@@ -28,6 +28,16 @@ export const OfferGift = z.strictObject({
 });
 export type OfferGift = z.infer<typeof OfferGift>;
 
+/** The offer's words a draft may fill {minimum} into. */
+export const OFFER_WORD_FIELDS = ['name', 'pageWords', 'whatsappWords'] as const;
+export type OfferWordField = (typeof OFFER_WORD_FIELDS)[number];
+
+/**
+ * Ends the reason of a Offers version written by someone who held `growth.approve` when they saved it:
+ * the record of a founder's own yes, since roles change and a version cannot be judged by them later.
+ */
+export const FOUNDER_SAVED_REASON = ' (saved by the founder)';
+
 export const Offer = z.strictObject({
   key: OfferKey,
   /** What Ben's thread label, the quote page and the desk call it. */
@@ -49,6 +59,25 @@ export const Offer = z.strictObject({
 export type Offer = z.infer<typeof Offer>;
 
 export const MAX_OFFERS = 24;
+
+/**
+ * The words of each offer that an approved draft wrote with {minimum}, as the code last filled them
+ * (`marketing.offer_filled_words`, by offer key): only words still exactly so follow the gift's minimum
+ * when it changes. A person's rewrite, or a write by a release that does not know this record, leaves
+ * them different and takes them off. It is a record of its own, not a field of the offer, because a
+ * release that reads each offer strictly would otherwise hide every offer.
+ */
+export const OfferFilledWords = z.record(
+  OfferKey,
+  z.strictObject({
+    /** The minimum the code filled into the words below, which may differ from the gift's now. */
+    minQuotePence: z.number().int().min(0),
+    name: z.string().optional(),
+    pageWords: z.string().optional(),
+    whatsappWords: z.string().optional(),
+  }),
+);
+export type OfferFilledWords = z.infer<typeof OfferFilledWords>;
 
 /** The setting's value. A refusal's words are the plain reason the desk shows. */
 export const OffersSetting = z
@@ -119,7 +148,22 @@ export function offerNamedByWords(setting: OffersSetting, words: string, now: Da
   return squash(words).includes(squash(live.whatsappWords)) ? live : null;
 }
 
-const pounds = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : pence / 100}`;
+/**
+ * The gift's terms as one value the panel echoes when it approves what it showed: an approval whose
+ * value is not the gift the code copies at that moment is refused, so a founder never publishes terms
+ * they did not see.
+ */
+export const offerGiftRevision = (gift: OfferGift): string =>
+  [
+    gift.minQuotePence,
+    gift.firstTimeOnly,
+    gift.excludeQuotedCategories,
+    gift.maxMinutes,
+    gift.handymanPayBps,
+  ].join('/');
+
+/** A sum as the customer reads it: `£100`, `£150.50`. */
+export const offerPounds = (pence: number) => `£${pence % 100 ? (pence / 100).toFixed(2) : pence / 100}`;
 
 /** An offer's closing moment as the customer reads it: "Sunday 20 December", UK time. */
 export const offerCloseDay = (offer: Pick<Offer, 'end'>): string =>
@@ -149,7 +193,7 @@ export const offerCloseTime = (offer: Pick<Offer, 'end'>): string =>
  * so a reply that cites the entry states no figure the record cannot back.
  */
 export const offerDeskWords = (offer: Offer): string =>
-  `${offer.name}: ${offer.pageWords.replace(/[.\s]+$/, '')}. It runs until ${offerCloseTime(offer)} on ${offerCloseDay(offer)}, and it's one small job of up to ${offer.gift.maxMinutes} minutes from our small-jobs list, once per booking, on a booking of ${pounds(offer.gift.minQuotePence)} or more.`;
+  `${offer.name}: ${offer.pageWords.replace(/[.\s]+$/, '')}. It runs until ${offerCloseTime(offer)} on ${offerCloseDay(offer)}, and it's one small job of up to ${offer.gift.maxMinutes} minutes from our small-jobs list, once per booking, on a booking of ${offerPounds(offer.gift.minQuotePence)} or more${offer.gift.firstTimeOnly ? ', for first-time customers only' : ''}.`;
 
 /** The Christmas 2026 offer: one small job on us with any job over £100, until 11:59 pm on Sunday 20 December. */
 export const CHRISTMAS_OFFER: Offer = {
@@ -217,6 +261,8 @@ export const PublicOfferView = z.strictObject({
       maxMinutes: z.number().int().positive(),
       /** Whether the gift is a different kind of work from the job booked: the page's terms say so only then. */
       excludeQuotedCategories: z.boolean(),
+      /** Whether a returning customer is left out: the page's terms say so, since the quote enforces it. */
+      firstTimeOnly: z.boolean(),
     })
     .nullable(),
 });
@@ -241,6 +287,7 @@ export const publicOfferOf = (offer: Offer | null): PublicOfferView => ({
         minQuotePence: offer.gift.minQuotePence,
         maxMinutes: offer.gift.maxMinutes,
         excludeQuotedCategories: offer.gift.excludeQuotedCategories,
+        firstTimeOnly: offer.gift.firstTimeOnly,
       }
     : null,
 });

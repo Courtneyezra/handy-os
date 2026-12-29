@@ -1,22 +1,25 @@
 /**
  * "Waiting for your yes": the pages and offers the Handy agent drafted, each with a preview, the
  * figures that chose it (each opening its jobs) and the founder's three answers: Approve, Change
- * (edit, then approve; recorded as edited) and Reject with a reason. Nothing here publishes a page or
- * an offer; an approved draft is a record the later pieces act on.
+ * (edit, then approve; recorded as edited) and Reject with a reason. Approving an offer adds it to the
+ * Offers page; an approved page is a record the later pieces act on.
  */
 import {
   MAX_WAITING_GROWTH_DRAFTS,
+  offerGiftRevision,
   type GrowthDraftInput,
   type GrowthDraftsView,
   type GrowthDraftView,
-  type OfferDraftFields,
+  type OfferDraftViewFields,
   type PageDraftFields,
 } from '@handy-os/contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { jobHref } from './HandymanWork';
+import { REFUSAL_WORDS } from './offerRefusals';
 
 const changes = ['growthDrafts', 'founderView'] as const;
 
@@ -33,20 +36,38 @@ const SOURCE_WORDS: Record<string, string> = {
 function refusalWords(error: unknown): string {
   const code = refusalOf(error) ?? 'failed';
   if (code.startsWith('content: ')) return `Not saved. ${code.slice('content: '.length)}.`;
+  // An approved offer goes through the Offers page's own save, so its refusals read as they do there.
+  if (REFUSAL_WORDS[code] && code !== 'forbidden') return REFUSAL_WORDS[code]!;
   if (code === 'not_waiting') return 'This draft was already answered or has lapsed.';
+  if (code === 'gift_changed')
+    return 'The gift terms changed since you read them. They are shown again above: read them, then approve.';
   return 'That did not work. Try again.';
 }
 
 function Preview({ draft }: { draft: GrowthDraftView }) {
   if (draft.kind === 'offer') {
-    const f = draft.fields as OfferDraftFields;
+    const f = draft.fields as OfferDraftViewFields;
     return (
       <div className="hs-stack">
         <h3>{f.name}</h3>
         <p>{f.pageWords}</p>
         <p className="hs-mut">
-          Live {f.startDay} to {f.endDay}. WhatsApp opens with: “{f.whatsappWords}”
+          Live {f.startDay} to {f.endDay}
+          {draft.snow ? ', with snow on the website' : ''}. WhatsApp opens with: “{f.whatsappWords}”
         </p>
+        {draft.gift ? (
+          <p className="hs-mut">
+            Gift terms, copied by code from the last offer you approved, or from the welcome gift if you have
+            approved none: one job of up to {draft.gift.maxMinutes} minutes on a booking of £
+            {draft.gift.minQuotePence / 100} or more
+            {draft.gift.firstTimeOnly ? ', for first-time customers only' : ''}
+            {draft.gift.excludeQuotedCategories
+              ? ', in a category the quote does not already have'
+              : ', in any category'}
+            , and the handyman paid {draft.gift.handymanPayBps / 100}% of the normal rate for it. The agent
+            does not set them.
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -151,16 +172,17 @@ function Editor({
   const [benefitsText, setBenefitsText] = useState(
     draft.kind === 'page' ? (draft.fields as PageDraftFields).benefits.join('\n') : '',
   );
+  const [snow, setSnow] = useState(draft.snow);
   const set = (patch: Record<string, unknown>) => setFields((f) => ({ ...f, ...patch }) as typeof f);
   if (draft.kind === 'offer') {
-    const f = fields as OfferDraftFields;
+    const f = fields as OfferDraftViewFields;
     return (
       <form
         className="hs-stack"
         aria-label="Change the offer"
         onSubmit={(e) => {
           e.preventDefault();
-          onSave({ kind: 'offer', fields: f });
+          onSave({ kind: 'offer', fields: { ...f, snow } });
         }}
       >
         <Field label="Name" value={f.name} onChange={(name) => set({ name })} />
@@ -174,6 +196,10 @@ function Editor({
           value={f.whatsappWords}
           onChange={(whatsappWords) => set({ whatsappWords })}
         />
+        <label className="hs-row">
+          <input type="checkbox" checked={snow} onChange={(e) => setSnow(e.target.checked)} />
+          Snow falls on the website while it is live
+        </label>
         <Button type="submit" busy={busy}>
           Save and approve
         </Button>
@@ -250,7 +276,14 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   const [mode, setMode] = useState<'none' | 'change' | 'reject'>('none');
   const [reason, setReason] = useState('');
   const [refused, setRefused] = useState<string | null>(null);
-  const failed = (error: unknown) => setRefused(refusalWords(error));
+  const queries = useQueryClient();
+  const failed = (error: unknown) => {
+    setRefused(refusalWords(error));
+    // A stale gift is read again, so the founder sees the terms the next yes would publish.
+    if (refusalOf(error) === 'gift_changed') void queries.invalidateQueries({ queryKey: ['growthDrafts'] });
+  };
+  // A server from before offers were published cannot approve one: only Reject is offered then.
+  const cannotPublish = draft.kind === 'offer' && !draft.gift;
   // One verdict at a time: while one is on its way no other can be sent.
   const sending = approve.isPending || change.isPending || reject.isPending;
   const back = (
@@ -270,7 +303,11 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
     <li className="hs-card hs-stack" aria-label={draft.kind === 'offer' ? 'Offer draft' : 'Page draft'}>
       <Preview draft={draft} />
       <Reason draft={draft} titles={titles} />
-      <p className="hs-mut">Approving records your yes. It does not put anything on the website yet.</p>
+      <p className="hs-mut">
+        {draft.kind === 'offer'
+          ? 'Approving adds this offer to the Offers page, live on its first day.'
+          : 'Approving records your yes. It does not put anything on the website yet.'}
+      </p>
       {mode === 'change' && (
         <Editor
           draft={draft}
@@ -278,7 +315,10 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
           cancel={back}
           onSave={(input) => {
             setRefused(null);
-            change.mutate({ draft: input }, { onError: failed });
+            change.mutate(
+              { draft: input, ...(draft.gift ? { giftRevision: offerGiftRevision(draft.gift) } : {}) },
+              { onError: failed },
+            );
           }}
         />
       )}
@@ -299,23 +339,35 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
           {back}
         </form>
       )}
+      {cannotPublish && (
+        <p className="hs-mut">
+          This server cannot add an offer to the Offers page yet, so only Reject is offered until it is
+          updated.
+        </p>
+      )}
       {refused && <p role="alert">{refused}</p>}
       {mode === 'none' && (
         <div className="fp-actions">
-          <Button
-            busy={approve.isPending}
-            disabled={sending}
-            block={false}
-            onClick={() => {
-              setRefused(null);
-              approve.mutate({}, { onError: failed });
-            }}
-          >
-            Approve
-          </Button>
-          <Button variant="ghost" block={false} disabled={sending} onClick={() => setMode('change')}>
-            Change
-          </Button>
+          {!cannotPublish && (
+            <Button
+              busy={approve.isPending}
+              disabled={sending}
+              block={false}
+              onClick={() => {
+                setRefused(null);
+                approve.mutate(draft.gift ? { giftRevision: offerGiftRevision(draft.gift) } : {}, {
+                  onError: failed,
+                });
+              }}
+            >
+              Approve
+            </Button>
+          )}
+          {!cannotPublish && (
+            <Button variant="ghost" block={false} disabled={sending} onClick={() => setMode('change')}>
+              Change
+            </Button>
+          )}
           <Button variant="ghost" block={false} disabled={sending} onClick={() => setMode('reject')}>
             Reject
           </Button>

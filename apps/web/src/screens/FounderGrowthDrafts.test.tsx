@@ -7,9 +7,9 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { API_ROUTES, type GrowthDraftsView } from '@handy-os/contracts';
+import { API_ROUTES, offerGiftRevision, type GrowthDraftsView } from '@handy-os/contracts';
 import { emptyFounderView, job, meAs, sheet } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { answer, refusal, renderApp } from '../test/harness';
 import { jobHref } from './HandymanWork';
 
 const DRAFT_ID = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
@@ -22,6 +22,13 @@ const waiting: GrowthDraftsView = {
       kind: 'offer',
       state: 'waiting',
       edited: false,
+      gift: {
+        minQuotePence: 10_000,
+        firstTimeOnly: false,
+        excludeQuotedCategories: true,
+        maxMinutes: 45,
+        handymanPayBps: 10_000,
+      },
       createdAt: '2026-10-05T07:00:00.000Z',
       lapsesAt: '2026-10-19T07:00:00.000Z',
       fields: {
@@ -31,6 +38,7 @@ const waiting: GrowthDraftsView = {
         startDay: '2027-03-01',
         endDay: '2027-03-21',
       },
+      snow: false,
       reason: {
         figures: [
           {
@@ -100,11 +108,88 @@ describe('Waiting for your yes', () => {
     });
   });
 
+  it('states the gift terms the code copied, and words an Offers refusal as the Offers page does', async () => {
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', waiting),
+        [`POST /v1/growth/drafts/${DRAFT_ID}/approve`]: refusal(409, 'overlap'),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(
+      await within(panel).findByText(/Gift terms, copied by code from the last offer you approved/),
+    ).toHaveTextContent('up to 45 minutes on a booking of £100 or more');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      'It overlaps another offer: only one offer can be on at a time.',
+    );
+    expect(calls.some((c) => c.path.endsWith('/approve'))).toBe(true);
+  });
+
   it('approves in one press', async () => {
     const { calls } = setup();
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     await userEvent.click(await within(panel).findByRole('button', { name: 'Approve' }));
     expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/approve'))).toBe(true);
+  });
+
+  it('sends the gift it showed with Approve and with Change, and shows the new terms when the gift has changed', async () => {
+    const shown = offerGiftRevision(waiting.waiting[0]!.gift!);
+    const changed: GrowthDraftsView = {
+      ...waiting,
+      waiting: [{ ...waiting.waiting[0]!, gift: { ...waiting.waiting[0]!.gift!, minQuotePence: 15_000 } }],
+    };
+    let refused = false;
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        // The panel reads the terms again only once the API has refused the stale approval.
+        get '/v1/growth/drafts'() {
+          return refused ? changed : waiting;
+        },
+        get [`POST /v1/growth/drafts/${DRAFT_ID}/approve`]() {
+          refused = true;
+          return refusal(409, 'gift_changed');
+        },
+      } as never,
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByText(/booking of £100 or more/)).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByText(/booking of £150 or more/)).toBeInTheDocument();
+    expect(within(panel).getByRole('alert')).toHaveTextContent('The gift terms changed since you read');
+    expect(calls.find((c) => c.path.endsWith('/approve'))?.body).toEqual({ giftRevision: shown });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save and approve' }));
+    expect(calls.find((c) => c.path.endsWith('/change'))?.body).toMatchObject({
+      giftRevision: offerGiftRevision(changed.waiting[0]!.gift!),
+    });
+  });
+
+  it('shows all five copied terms before either approval', async () => {
+    setup({
+      ...waiting,
+      waiting: [{ ...waiting.waiting[0]!, gift: { ...waiting.waiting[0]!.gift!, firstTimeOnly: true } }],
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    const terms = await within(panel).findByText(/Gift terms, copied by code/);
+    expect(terms).toHaveTextContent('for first-time customers only');
+    expect(terms).toHaveTextContent('up to 45 minutes');
+    expect(terms).toHaveTextContent('£100 or more');
+    expect(terms).toHaveTextContent('in a category the quote does not already have');
+    expect(terms).toHaveTextContent('paid 100% of the normal rate');
+  });
+
+  it('offers only Reject for an offer a server from before publishing sent with no gift', async () => {
+    setup({ ...waiting, waiting: [{ ...waiting.waiting[0]!, gift: null }] });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await within(panel).findByText('Spring tidy-up');
+    expect(within(panel).queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Change' })).toBeNull();
+    expect(within(panel).getByRole('button', { name: 'Reject' })).toBeInTheDocument();
   });
 });
 
@@ -114,6 +199,7 @@ const pageDraft: GrowthDraftsView = {
     {
       ...waiting.waiting[0]!,
       kind: 'page',
+      gift: null,
       fields: {
         pageKind: 'trade_suburb',
         trade: 'plumbing',
