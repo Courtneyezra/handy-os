@@ -311,13 +311,22 @@ const isOpenStage = (stage: string) => (OPEN_STAGES as readonly string[]).includ
 const FINISHED_STAGES: readonly JobStage[] = ['verifying', 'done', 'closed'];
 
 /** The job a live Feed post is of, or null: Handy's own posts and taken-down posts have none to pick. */
-export async function jobOfPost(scope: BusinessScope, postId: string): Promise<string | null> {
+export async function jobOfPost(
+  scope: BusinessScope,
+  postId: string,
+  /** Whose hand-back may reach a post the desk took down: the post is never made live again. */
+  handBack?: { partyId: string; now: Date },
+): Promise<string | null> {
   if (!isUuid(postId)) return null;
   const [post] = await scope.tx
     .select({ jobId: feedPosts.jobId, status: feedPosts.status })
     .from(feedPosts)
     .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.id, postId)));
-  return post?.status === 'live' ? post.jobId : null;
+  if (post?.status === 'live') return post.jobId;
+  if (!post?.jobId || !handBack) return null;
+  return (await jobsToHandBack(scope, handBack.partyId, handBack.now)).includes(post.jobId)
+    ? post.jobId
+    : null;
 }
 
 // ---------------------------------------------------------------- once the price page is out
@@ -2366,11 +2375,30 @@ export async function choosePicksAlerts(
         });
         for (const [partyId, fit] of one) fits.set(partyId, fit);
       }
-    } else
+    } else {
       fits = await claimFits(
         candidates.map((h) => h.partyId),
         { ...base, onDay: claim.day, ...(claim.slot === 'full_day' ? {} : { slot: claim.slot }) },
       );
+      // The packer's fit only ranks. Whether he can take the claim is the booking check itself, the
+      // one claiming and transferring run, so a handyman it would refuse never gets the head start.
+      for (const [partyId, fit] of fits) {
+        if (fit.bandRank === null) continue;
+        const taken = await bookingFits(
+          scope,
+          {
+            id: randomUUID(),
+            days: [claim.day],
+            firstDay: claim.day,
+            slot: claim.slot,
+            minutes: claim.minutes,
+          },
+          partyId,
+          now,
+        );
+        if (!taken) fits.set(partyId, { ...fit, bandRank: null, firstDay: null, places: [] });
+      }
+    }
   }
   const packed = packer ? await packedOrder(scope, input.jobId, candidates, fits!, null, now, packer) : null;
   if (packed) {

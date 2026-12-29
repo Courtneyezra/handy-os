@@ -95,8 +95,12 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
   );
 
   // Customer picks (./api-picks in @handy-os/contracts): he claims, or drops.
-  const jobOf = async (scope: Parameters<typeof jobOfPost>[0], postId: string) => {
-    const jobId = await jobOfPost(scope, postId);
+  const jobOf = async (
+    scope: Parameters<typeof jobOfPost>[0],
+    postId: string,
+    handBack?: Parameters<typeof jobOfPost>[2],
+  ) => {
+    const jobId = await jobOfPost(scope, postId, handBack);
     if (!jobId) throw new OpsRefusal(404, 'not_found');
     return jobId;
   };
@@ -142,7 +146,10 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
     refused(async () => {
       await dropClaim(
         scope,
-        { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId },
+        {
+          jobId: await jobOf(scope, params.postId!, { partyId: principal.partyId, now }),
+          contractorPartyId: principal.partyId,
+        },
         now,
       );
       return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));

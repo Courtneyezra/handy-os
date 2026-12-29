@@ -690,6 +690,19 @@ describe('the ops console metrics', () => {
     expect(view.trend.at(-1)!.values).toEqual(Object.fromEntries(view.metrics.map((m) => [m.key, m.value])));
   });
 
+  // Intent: HAO-1369 finding 5: the closed weeks of allocation sit side by side, each labelled with the strategy
+  // standing at its end (none was ever saved here, so today's rules).
+  it('labels every closed week of allocation with its strategy', async () => {
+    const view = await withBusiness(t.db, seeded.first, (scope) => opsMetrics(scope, NOW));
+    expect(view.allocationTrend?.map(({ from, to }) => ({ from, to }))).toEqual(
+      view.trend.map(({ from, to }) => ({ from, to })),
+    );
+    for (const week of view.allocationTrend!) {
+      expect(week.strategy).toBe('as_built');
+      expect(Object.keys(week.values)).toEqual(view.allocation!.measures.map((m) => m.key));
+    }
+  });
+
   it('reads the closed week as the story says it went', async () => {
     const view = await withBusiness(t.db, seeded.first, (scope) => opsMetrics(scope, NOW));
     expect(view.week).toEqual({ from: '2026-10-05', to: '2026-10-11' });

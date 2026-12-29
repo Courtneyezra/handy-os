@@ -1048,9 +1048,13 @@ async function routedDates(
       areas: [...new Set(there.map((job) => areaOf(job.town, job.postcode)).filter((a): a is string => !!a))],
     });
   }
-  return orderSuggestedDays(dates, settings).sort((a, b) =>
-    compareTimeframeDays(candidate.customerTimeframe, a.day, b.day),
-  );
+  // With the packer on, the strategy orders the dates (Soonest by date, Short drives by the drive the job
+  // adds, Full days by the day's pay toward the aim); as built keeps the grouped-first order.
+  const packer = await packerSettings(scope);
+  const ordered = packer
+    ? await packedPlaceOrder(scope, jobId, [partyId], dates, now, packer.strategy)
+    : orderSuggestedDays(dates, settings);
+  return ordered.sort((a, b) => compareTimeframeDays(candidate.customerTimeframe, a.day, b.day));
 }
 
 /**

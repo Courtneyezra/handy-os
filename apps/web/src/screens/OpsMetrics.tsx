@@ -112,6 +112,43 @@ function Allocation({ data }: { data: NonNullable<OpsMetricsView['allocation']> 
   );
 }
 
+const TREND_MEASURES = [
+  'pay_per_handyman_day',
+  'full_days',
+  'drive_minutes',
+  'days_to_first_date',
+  'nobody_could_take',
+] as const;
+
+/** Closed weeks side by side, each under the strategy that stood at its end. */
+function AllocationTrend({
+  weeks,
+  measures,
+}: {
+  weeks: NonNullable<OpsMetricsView['allocationTrend']>;
+  measures: AllocationMeasureView[];
+}) {
+  return (
+    <section aria-label="Who got the jobs, week by week" className="hs-card hs-stack">
+      <b>Who got the jobs, week by week</b>
+      <Muted>Each week under the strategy it ended with; compare weeks under the same strategy.</Muted>
+      <ul>
+        {weeks.map((week) => (
+          <li key={week.from}>
+            {weekOf(week.from)}, {week.strategy.replaceAll('_', ' ')}:{' '}
+            {TREND_MEASURES.map((key) => {
+              const m = measures.find((measure) => measure.key === key);
+              return m ? `${m.label}: ${measureWords({ ...m, value: week.values[key] ?? null })}` : null;
+            })
+              .filter(Boolean)
+              .join(' · ')}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Where to recruit: the jobs waiting now because no approved handyman covers them. */
 function NobodyCouldTake({ rows }: { rows: NonNullable<OpsMetricsView['nobodyCouldTake']> }) {
   return (
@@ -159,6 +196,9 @@ export function OpsMetrics() {
       </ul>
       <Trend view={view.data} />
       {view.data.allocation ? <Allocation data={view.data.allocation} /> : null}
+      {view.data.allocation && view.data.allocationTrend ? (
+        <AllocationTrend weeks={view.data.allocationTrend} measures={view.data.allocation.measures} />
+      ) : null}
       {view.data.nobodyCouldTake ? <NobodyCouldTake rows={view.data.nobodyCouldTake} /> : null}
     </div>
   );

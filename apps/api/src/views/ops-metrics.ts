@@ -448,11 +448,22 @@ export async function opsMetrics(scope: BusinessScope, now: Date): Promise<OpsMe
     trend.push({ w, metrics: metricsFor(facts, w, gate.overall) });
   }
   const last = trend.at(-1)!;
+  const allocationWeeks = [];
+  for (const { w } of trend) {
+    const week = await allocationWeek(scope, { start: w.start, end: w.end }, now);
+    allocationWeeks.push({
+      from: w.from,
+      to: w.to,
+      strategy: week.strategy,
+      values: Object.fromEntries(week.measures.map((m) => [m.key, m.value])),
+    });
+  }
   return {
     week: { from: last.w.from, to: last.w.to },
     metrics: last.metrics,
     nobodyCouldTake: await jobsNobodyCouldTake(scope, now),
     allocation: await allocationWeek(scope, { start: last.w.start, end: last.w.end }, now),
+    allocationTrend: allocationWeeks,
     trend: trend.map(({ w, metrics }) => ({
       from: w.from,
       to: w.to,

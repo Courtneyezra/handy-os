@@ -18,9 +18,12 @@ import { confirmBooking, holdSlot, loadJobBooking, setTypedDay, type LatLng } fr
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lastAtProperty, packedOrder, pricedForOf } from './allocation';
-import { feedPicksOf, orderPlacesByStrategy } from './picks';
+import { memoryObjectStore } from './storage';
+import { readFeed } from './feed';
+import { feedPicksOf, jobOfPost, orderPlacesByStrategy } from './picks';
 import { allocationWeek } from './allocation-week';
 import { runDayMove } from './day-move';
+import { suggestedDates } from './day';
 import { suggestPackedTierDays } from './quote-visit';
 import { flexDaysOf, loadFlexConfig } from '@handy-os/quoting';
 import { draftTestQuote, setTestFlexOptions } from '@handy-os/quoting/testing';
@@ -168,7 +171,10 @@ describe('a picked day', () => {
 });
 
 /** A paid job's open claim, as the Feed would hold it. */
-async function openClaim(): Promise<{ jobId: string; claimId: string }> {
+async function openClaim(
+  slot: 'am' | 'pm' | 'full_day' = 'pm',
+  day = THURSDAY,
+): Promise<{ jobId: string; claimId: string }> {
   const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
   const claimId = randomUUID();
   await inBusiness(async (scope) => {
@@ -177,8 +183,8 @@ async function openClaim(): Promise<{ jobId: string; claimId: string }> {
       businessId: scope.businessId,
       jobId,
       status: 'open',
-      day: THURSDAY,
-      slot: 'pm',
+      day,
+      slot,
       minutes: 60,
       openedAt: NOW,
     });
@@ -229,6 +235,16 @@ describe('the Feed alert', () => {
     // loses none; the gate keys each notice by its alert, so he is not told twice.
     expect(ourAlerts(await alerts(claim, true)).sort()).toEqual([people.bea, people.ann].sort());
     expect(ourAlerts(await alerts(claim, true)).sort()).toEqual([people.bea, people.ann].sort());
+  });
+
+  // Intent: HAO-1369 finding 3, first alert "to someone who can take it": a claim for the whole day is one the
+  // booking check refuses a handyman whose morning is taken, though his afternoon would hold its hour.
+  it('does not make a handyman the pick for a whole day his morning cannot give', async () => {
+    await strategy('full_days');
+    await setting('allocation.head_start_minutes', 10);
+    // Bea works Sherwood on the morning of this Tuesday; Ann's day is empty.
+    await lead(await jobAt(SHERWOOD, 'NG5 1AA', 60), people.bea, { day: '2026-11-17', slot: 'am' });
+    expect(ourAlerts(await alerts(await openClaim('full_day', '2026-11-17')))).toEqual([people.ann]);
   });
 
   // Intent: plan card, first alert "to someone who can take it": a flexible claim's days are the ones the
@@ -558,6 +574,66 @@ describe('a handyman shutting a booked day', () => {
     expect(reopened).toEqual({ status: 'open', day: '2026-12-03', slot: 'pm' });
   });
 
+  // Intent: HAO-1369 finding 4, the free hour for every replacement: a booking with no live Feed post still
+  // reaches the replacement's handset, and handing it back never puts a taken-down post up again.
+  it('lets a replacement hand a job back from the handset when the desk took its post down', async () => {
+    await strategy('full_days');
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    await lead(jobId, people.bea, { day: '2026-12-08', slot: 'pm' });
+    const postId = randomUUID();
+    await inBusiness(async (scope) => {
+      await scope.tx.insert(schema.feedPosts).values({
+        id: postId,
+        businessId: scope.businessId,
+        kind: 'job',
+        jobId,
+        customerPartyId: business.parties.customer,
+        title: 'Hang a shelf',
+        parts: [{ title: 'Hang a shelf', estimateMinutes: 60 }],
+        media: [],
+        status: 'taken_down',
+        takenDownReason: 'desk',
+        takenDownBy: BY,
+        takenDownAt: NOW,
+        actualMinutes: null,
+        postedBy: BY,
+        postedAt: NOW,
+      });
+      await appendEvent(scope, {
+        type: 'feed_post.posted',
+        actor: BY,
+        subjectId: postId,
+        payload: { kind: 'job', jobId, parts: 1, media: 0 },
+        idempotencyKey: `allocation-test:post:${postId}`,
+        jobId,
+      });
+    });
+    await shut(people.bea, '2026-12-08');
+    expect(await inBusiness((scope) => handOnShutDay(scope, jobId, NOW))).toEqual({
+      kind: 'moved',
+      partyId: people.ann,
+    });
+    const later = new Date(NOW.getTime() + 10 * 60_000);
+    const feed = await inBusiness((scope) =>
+      readFeed(scope, { partyId: people.ann, plays: true }, {}, { store: memoryObjectStore() }),
+    );
+    const shown = feed.posts.find((post) => post.id === postId);
+    expect(shown?.picks?.yourClaim?.handBackUntil).not.toBeNull();
+    // Not his to hand back, nor reachable by someone with no claim on it.
+    expect(
+      await inBusiness((scope) => jobOfPost(scope, postId, { partyId: people.bea, now: later })),
+    ).toBeNull();
+    expect(await inBusiness((scope) => jobOfPost(scope, postId))).toBeNull();
+    expect(await inBusiness((scope) => jobOfPost(scope, postId, { partyId: people.ann, now: later }))).toBe(
+      jobId,
+    );
+    const [after] = await t.db
+      .select({ status: schema.feedPosts.status })
+      .from(schema.feedPosts)
+      .where(eq(schema.feedPosts.id, postId));
+    expect(after?.status).toBe('taken_down');
+  });
+
   it('leaves a replayed clash alone once his diary can take the day again', async () => {
     await strategy('full_days');
     const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
@@ -751,6 +827,23 @@ describe('the allocation week', () => {
     // Paid 7 June, first visit 7 June: 0 days. Paid 2 June, visit 9 June: 7 days.
     expect(by('days_to_first_date')).toMatchObject({ value: 3.5 });
     expect(by('days_to_first_date').jobIds.sort()).toEqual([second, bea].sort());
+  });
+
+  // Intent: HAO-1369 finding 10, "payee keying and payment-after-visit lag": a statement for someone else is not
+  // the handyman's pay for the day, and a payment taken after the visit is no lead time to it.
+  it('keeps a statement to the payee it was made for and leaves a payment after the visit out of the lag', async () => {
+    const WEEK = { start: new Date('2027-08-01T23:00:00Z'), end: new Date('2027-08-08T23:00:00Z') };
+    const job = await jobAt(TEST_CENTRE, 'NG1 1AG');
+    await lead(job, people.ann, { day: '2027-08-03', slot: 'am' });
+    await tap(job, people.ann, 'arrived', '2027-08-03T08:00:00Z');
+    // Only Bea has a statement, for work Ann did: Ann's day has no payout.
+    await statement(job, people.bea, 9_000);
+    await paid(job, '2027-08-04T12:00:00Z');
+    const week = await inBusiness((scope) => allocationWeek(scope, WEEK, NOW));
+    const by = (key: string) => week.measures.find((m) => m.key === key)!;
+    expect(by('pay_per_handyman_day')).toMatchObject({ value: null });
+    expect(by('pay_per_handyman_day').note).toBe('1 of 1 days have no payout statement yet.');
+    expect(by('days_to_first_date')).toMatchObject({ value: null, jobIds: [] });
   });
 
   it('names the strategy that stood at the end of the week and leaves an empty week null', async () => {
@@ -959,7 +1052,11 @@ describe('the nightly re-pack of a held flexible place', () => {
     const ascending = [...asBuilt].sort();
     expect(asBuilt).not.toEqual(ascending);
     await strategy('soonest');
-    expect(await listed()).toEqual(ascending);
+    const soonest = await listed();
+    // The same days, the earliest first. Days an earlier test shut for everyone sort after the rest
+    // (the no-fit rule has its own test), so the full list is not simply ascending.
+    expect([...soonest].sort()).toEqual(ascending);
+    expect(soonest[0]).toBe(ascending[0]);
   });
 });
 
@@ -1031,5 +1128,22 @@ describe('the handymen a quote is routed for', () => {
     expect(offered.length).toBeGreaterThan(0);
     // Bea, six miles out and working beside the job on Thursday, is the eleventh nearest or farther.
     expect(offered.some((day) => day.handyman === people.bea || day.handyman === people.ann)).toBe(false);
+  });
+});
+
+// Intent: HAO-1369 finding 2, the desk's suggested dates "in the packer's order": Soonest lists them earliest first,
+// where as built groups days beside the handyman's other work first.
+describe("the desk's suggested dates", () => {
+  it('list the earliest first under Soonest, and the grouped Thursday first as built', async () => {
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    const days = async () =>
+      (await inBusiness((scope) => suggestedDates(scope, jobId, NOW))).map((date) => date.day);
+    await strategy('as_built');
+    const asBuilt = await days();
+    await strategy('soonest');
+    const soonest = await days();
+    expect(soonest).toEqual([...soonest].sort());
+    expect(asBuilt[0]).toBe(THURSDAY);
+    expect(soonest[0]).not.toBe(THURSDAY);
   });
 });

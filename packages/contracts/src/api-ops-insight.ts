@@ -101,6 +101,20 @@ export const OpsMetricsView = z.object({
       ),
     })
     .optional(),
+  /**
+   * The closed weeks' allocation, oldest first, each labelled with the strategy standing at its end
+   * (HAO-876): a week under one strategy is not read against a week under another.
+   */
+  allocationTrend: z
+    .array(
+      z.object({
+        from: z.string(),
+        to: z.string(),
+        strategy: z.string(),
+        values: z.record(z.string(), z.number().nullable()),
+      }),
+    )
+    .optional(),
 });
 export type OpsMetricsView = z.infer<typeof OpsMetricsView>;
 

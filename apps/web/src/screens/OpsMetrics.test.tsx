@@ -170,3 +170,38 @@ it('names the strategy beside the allocation counts and links the jobs counted',
   const links = within(section).getAllByRole('link');
   expect(links.map((l) => l.getAttribute('href'))).toEqual(['/jobs/job-a', '/jobs/job-b']);
 });
+
+// Intent: HAO-1369 finding 5: each closed week is shown under the strategy it ended with.
+it('lists the closed weeks of allocation, each with its strategy', async () => {
+  renderApp({
+    at: '/desk/metrics',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsMetrics', {
+        week: { from: '2026-10-05', to: '2026-10-11' },
+        metrics: METRICS,
+        trend: [],
+        allocation: {
+          strategy: 'soonest',
+          measures: [
+            {
+              key: 'full_days',
+              label: 'Handyman days paid at the aim or more',
+              value: 3,
+              unit: 'days',
+              jobIds: [],
+            },
+          ],
+        },
+        allocationTrend: [
+          { from: '2026-09-28', to: '2026-10-04', strategy: 'full_days', values: { full_days: 1 } },
+          { from: '2026-10-05', to: '2026-10-11', strategy: 'soonest', values: { full_days: 3 } },
+        ],
+      }),
+    },
+  });
+  const section = await screen.findByRole('region', { name: 'Who got the jobs, week by week' });
+  const rows = within(section).getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent('full days: Handyman days paid at the aim or more: 1 days');
+  expect(rows[1]).toHaveTextContent('soonest: Handyman days paid at the aim or more: 3 days');
+});
