@@ -1,8 +1,10 @@
 /**
  * Jobs a handyman started and left, finished by the next handyman and ready for Ben's sign-off, and
  * one loopback door that reads what Ben's decisions left in the database. Everyone here is invented.
- * The jobs are built through the services, as the API tests build them: a lead takes the job, taps
- * "On my way" or "Arrived", gives it back, and another lead finishes it.
+ * The jobs are seeded as preconditions through the services, as the API tests build them: a lead takes
+ * the job, a system progress event stands for his "On my way" or "Arrived" tap, he gives it back, and
+ * another lead holds it; the invoice, payments and the done stage are written directly. This is not
+ * the hand-back journey itself, which the API journey T11 plays.
  */
 import { randomUUID } from 'node:crypto';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
@@ -19,9 +21,11 @@ const BY = systemActor('e2e-left-job');
 
 export interface LeftJobFixtures {
   /** Each job's id; the handyman who left it is named in the key. */
-  jobs: Record<'onMyWay' | 'zero' | 'refusal' | 'paperwork' | 'held', string>;
+  jobs: Record<'onMyWay' | 'zero' | 'refusal' | 'permission' | 'paperwork' | 'held', string>;
   /** The handyman with no tax record, who left `paperwork`. */
   newcomer: string;
+  /** The handyman who left every job but `paperwork`. */
+  leaver: string;
 }
 
 export async function seedLeftJobFixtures(
@@ -97,10 +101,12 @@ export async function seedLeftJobFixtures(
 
   return {
     newcomer,
+    leaver: joel,
     jobs: {
       onMyWay: await left('Fit the synthetic shelf', joel, 'on_my_way', { balancePaid: true }),
       zero: await left('Hang the synthetic mirror', joel, 'arrived', { balancePaid: true }),
       refusal: await left('Mend the synthetic gate latch', joel, 'arrived', { balancePaid: true }),
+      permission: await left('Rehang the synthetic curtain rail', joel, 'arrived', { balancePaid: true }),
       paperwork: await left('Seal the synthetic bath', newcomer, 'arrived', { balancePaid: true }),
       held: await left('Fix the synthetic door closer', joel, 'arrived', { balancePaid: false }),
     },

@@ -610,6 +610,7 @@ const server = serve({
         cancel: cancelFixtures.quotes,
         // Jobs a handyman started and left, finished by another, ready for Ben's sign-off.
         leftJob: leftJobs.jobs,
+        leftJobPayee: leftJobs.leaver,
         addressQuote,
         inboxJobId: business.jobId,
         // A handyman on the desk's team, for the addresses that name one.

@@ -3,7 +3,7 @@
  * desk, sets a part of the first handyman's agreed pay from £0 up to it: a figure he types, never
  * one worked out from time. The fixture host builds each job through the services (`left-job-fixtures.ts`).
  */
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 
 test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: true });
@@ -13,12 +13,14 @@ test.beforeAll(() => mkdir(evidence, { recursive: true }));
 
 interface Fixture {
   businessId: string;
-  leftJob: Record<'onMyWay' | 'zero' | 'refusal' | 'paperwork' | 'held', string>;
+  leftJobPayee: string;
+  leftJob: Record<'onMyWay' | 'zero' | 'refusal' | 'permission' | 'paperwork' | 'held', string>;
 }
 interface State {
   payouts: { party: string; labour: number }[];
   waived: number;
 }
+const shotOf = (section: Locator, name: string) => section.screenshot({ path: `${evidence}/${name}.png` });
 const fixture = async (request: APIRequestContext) =>
   (await (await request.get('/__e2e/fixture')).json()) as Fixture;
 const stateOf = async (request: APIRequestContext, jobId: string) =>
@@ -37,7 +39,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
 });
 
-test('a handyman who only set off is shown his agreed row, and Ben’s £40 part is approved and paid out as £40', async ({
+test('a handyman who only set off is shown his agreed row, and Ben’s £40 part is approved as a £40 payable, with nothing paid yet', async ({
   page,
   request,
 }) => {
@@ -45,12 +47,15 @@ test('a handyman who only set off is shown his agreed row, and Ben’s £40 part
   const part = await bensJobPage(page, leftJob.onMyWay);
   await expect(part).toContainText('He agreed to £88.00');
   await part.getByLabel(/Part to pay him/).fill('40');
-  await page.screenshot({ path: `${evidence}/on-my-way-before-approval.png` });
+  await shotOf(part, 'on-my-way-before-approval');
   await part.getByRole('button', { name: /^Approve part for / }).click();
   await expect(part.getByRole('status')).toHaveText('Part decided.');
-  await expect(page.getByRole('region', { name: /^Payment to / })).toBeVisible();
+  const payment = page.getByRole('region', { name: /^Payment to / });
+  await expect(payment).toContainText('Handyman pay £40.00');
+  await expect(payment).toContainText('Paid £0.00');
   expect((await stateOf(request, leftJob.onMyWay)).payouts.map((row) => row.labour)).toEqual([4_000]);
-  await page.screenshot({ path: `${evidence}/on-my-way-approved.png` });
+  await shotOf(part, 'on-my-way-approved-part');
+  await shotOf(payment, 'on-my-way-approved-payment');
 });
 
 test('a figure above his agreed row cannot be sent', async ({ page, request }) => {
@@ -60,16 +65,21 @@ test('a figure above his agreed row cannot be sent', async ({ page, request }) =
   await expect(part.getByRole('button', { name: /^Approve part for / })).toBeDisabled();
 });
 
-test('a caller without the approval right is refused, and nothing is paid', async ({ request }) => {
-  const { businessId, leftJob } = await fixture(request);
-  const headers = { 'x-handy-business': businessId };
-  // The handyman's own sign-in holds no approval right, so the route turns him away.
-  const refused = await request.post(`/v1/desk/jobs/${leftJob.refusal}/left-job-part`, {
-    headers: { ...headers, authorization: 'Bearer handyman' },
-    data: { contractorPartyId: '00000000-0000-4000-8000-000000000001', partPence: 1_000 },
-  });
-  expect(refused.status()).toBe(403);
-  expect((await stateOf(request, leftJob.refusal)).payouts).toEqual([]);
+test('a caller without the approval right is refused, and the same request from Ben is accepted', async ({
+  request,
+}) => {
+  const { businessId, leftJob, leftJobPayee } = await fixture(request);
+  const jobId = leftJob.permission;
+  const post = (as: string) =>
+    request.post(`/v1/desk/jobs/${jobId}/left-job-part`, {
+      headers: { 'x-handy-business': businessId, authorization: `Bearer ${as}` },
+      data: { contractorPartyId: leftJobPayee, partPence: 1_000 },
+    });
+  // The handyman's own sign-in holds no approval right: nothing is paid and no decision is recorded.
+  expect((await post('handyman')).status()).toBe(403);
+  expect(await stateOf(request, jobId)).toEqual({ payouts: [], waived: 0 });
+  expect((await post('operator')).status()).toBe(200);
+  expect((await stateOf(request, jobId)).payouts.map((row) => row.labour)).toEqual([1_000]);
 });
 
 test('Ben’s decision of £0 survives a reload and makes no payable', async ({ page, request }) => {
@@ -84,7 +94,7 @@ test('Ben’s decision of £0 survives a reload and makes no payable', async ({ 
   await expect(again.getByLabel(/Part to pay him/)).toHaveCount(0);
   await expect(page.getByRole('region', { name: /^Payment to / })).toHaveCount(0);
   expect(await stateOf(request, leftJob.zero)).toEqual({ payouts: [], waived: 1 });
-  await page.screenshot({ path: `${evidence}/zero-after-reload.png` });
+  await shotOf(again, 'zero-after-reload-decision');
 });
 
 test('missing paperwork holds a positive part but not a decision of £0', async ({ page, request }) => {
@@ -93,7 +103,7 @@ test('missing paperwork holds a positive part but not a decision of £0', async 
   const send = part.getByRole('button', { name: /^Approve part for / });
   await part.getByLabel(/Part to pay him/).fill('10');
   await expect(send).toBeDisabled();
-  await page.screenshot({ path: `${evidence}/paperwork-positive-held.png` });
+  await shotOf(part, 'paperwork-positive-held');
   await part.getByLabel(/Part to pay him/).fill('0');
   await expect(send).toBeEnabled();
   await send.click();
@@ -109,6 +119,6 @@ test('a held job blocks both a part and a decision of £0', async ({ page, reque
   await expect(send).toBeDisabled();
   await part.getByLabel(/Part to pay him/).fill('0');
   await expect(send).toBeDisabled();
-  await page.screenshot({ path: `${evidence}/held-both-blocked.png` });
+  await shotOf(part, 'held-both-blocked');
   expect(await stateOf(request, leftJob.held)).toEqual({ payouts: [], waived: 0 });
 });
