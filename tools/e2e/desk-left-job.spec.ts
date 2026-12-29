@@ -5,6 +5,7 @@
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
+import { deskCard } from './desk';
 
 test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: true });
 
@@ -121,4 +122,40 @@ test('a held job blocks both a part and a decision of £0', async ({ page, reque
   await expect(send).toBeDisabled();
   await shotOf(part, 'held-both-blocked');
   expect(await stateOf(request, leftJob.held)).toEqual({ payouts: [], waived: 0 });
+});
+
+test('the part waits in Owed money and Payments due under its own name and amount, and the reversal form names whose payout it reverses', async ({
+  page,
+  request,
+}) => {
+  const { businessId, leftJob, leftJobPayee } = await fixture(request);
+  const approved = await request.post(`/v1/desk/jobs/${leftJob.queue}/left-job-part`, {
+    headers: { 'x-handy-business': businessId, authorization: 'Bearer operator' },
+    data: { contractorPartyId: leftJobPayee, partPence: 4_000 },
+  });
+  expect(approved.status()).toBe(200);
+  await page.evaluate(() => localStorage.setItem('iphone-person', 'operator'));
+  await page.goto('/desk/payouts');
+  const owed = page.getByRole('heading', { name: 'Owed money' }).locator('xpath=ancestor::div[1]');
+  await expect(owed).toContainText('Plane the synthetic door');
+  await expect(owed).toContainText('Owed £32.00');
+  await shotOf(owed, 'owed-money-with-part');
+
+  await page.goto('/desk');
+  await page
+    .getByRole('button', { name: /Payments due/ })
+    .first()
+    .click();
+  const due = page.getByRole('region', { name: 'Payments due' });
+  await expect(due).toContainText('Plane the synthetic door');
+  await shotOf(due, 'payments-due-with-part');
+
+  await page.goto('/desk');
+  const card = deskCard(page);
+  await expect(card).toContainText('Replace the synthetic skirting');
+  await expect(card).toContainText('Reversing takes the £32.00 payout to Test Handyman');
+  const form = card.getByRole('form', { name: 'Reverse the payout' });
+  await expect(form).toBeVisible();
+  await shotOf(form, 'anomaly-reversal-form');
+  await shotOf(card, 'anomaly-card');
 });

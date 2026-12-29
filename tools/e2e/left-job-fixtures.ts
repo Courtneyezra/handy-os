@@ -11,7 +11,15 @@ import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import type { SeededBusiness, TestDatabase } from '@handy-os/db/testing';
-import { issueInvoice, setMoneySetting } from '@handy-os/money';
+import { loadPrincipal } from '@handy-os/identity';
+import {
+  approvePayout,
+  checkJobMoney,
+  issueInvoice,
+  markPayoutPaid,
+  refundCustomer,
+  setMoneySetting,
+} from '@handy-os/money';
 import { addCompletionPhoto, addValidatedCompletion, pay, REPAIR_LINES } from '@handy-os/money/testing';
 import { assignLead, releaseLead } from '@handy-os/orchestration';
 import { approveForPicks } from '@handy-os/quoting';
@@ -99,6 +107,51 @@ export async function seedLeftJobFixtures(
     return jobId;
   };
 
+  /**
+   * A job whose two handymen, the one who left (a £40 part from Ben) and the one who finished
+   * (£88), were both paid before the customer had £10 back: the refund raises a card whose
+   * payout Ben may reverse, and each of the two payouts is its own.
+   */
+  const paidThenRefunded = async (jobId: string) => {
+    await run(async (scope) => {
+      const principal = (await loadPrincipal(scope, business.parties.operator))!;
+      const leaver = await approvePayout(scope, {
+        jobId,
+        contractorPartyId: joel,
+        labourPence: 4_000,
+        materialsPence: 0,
+        signedOffAt: at,
+        by: BY,
+        leftJob: { approvedBy: principal },
+      });
+      const finisher = await approvePayout(scope, {
+        jobId,
+        contractorPartyId: callum,
+        labourPence: 8_800,
+        materialsPence: 0,
+        signedOffAt: at,
+        by: BY,
+      });
+      for (const payout of [leaver, finisher])
+        await markPayoutPaid(scope, {
+          payoutId: payout.payoutId,
+          provider: 'manual_bank_transfer',
+          providerReference: `e2e-${payout.payoutId.slice(0, 8)}`,
+          paidAt: at,
+          by: BY,
+        });
+      await refundCustomer(scope, {
+        jobId,
+        amountPence: 1_000,
+        by: BY,
+        at,
+        idempotencyKey: `e2e-left-job:refund:${jobId}`,
+      });
+      await checkJobMoney(scope, { jobId, by: BY, at });
+    });
+    return jobId;
+  };
+
   return {
     newcomer,
     leaver: joel,
@@ -109,6 +162,10 @@ export async function seedLeftJobFixtures(
       permission: await left('Rehang the synthetic curtain rail', joel, 'arrived', { balancePaid: true }),
       paperwork: await left('Seal the synthetic bath', newcomer, 'arrived', { balancePaid: true }),
       held: await left('Fix the synthetic door closer', joel, 'arrived', { balancePaid: false }),
+      queue: await left('Plane the synthetic door', joel, 'arrived', { balancePaid: true }),
+      anomaly: await paidThenRefunded(
+        await left('Replace the synthetic skirting', joel, 'arrived', { balancePaid: true }),
+      ),
     },
   };
 }
