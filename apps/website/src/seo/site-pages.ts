@@ -156,12 +156,30 @@ export function launchedCityPages(publishedByCity?: Map<string, Set<string>>): C
 }
 
 /**
+ * A published page record as the catalogue reads it: the page's address, its words as a service page's
+ * content, and the place it is for. A record on an address the catalogue lists takes that entry's place in
+ * the sitemap, llms.txt and llms-full.txt; one on any other address is added after them.
+ */
+export interface PageOverlayEntry {
+  path: string;
+  city: SeoCity;
+  /** The suburb's name, or the city's. */
+  place: string;
+  service: SeoServiceContent;
+  sections: { heading: string; body: string }[];
+}
+
+/** Published records by address, resolved once for the three crawler files. */
+export type PageOverlay = Map<string, PageOverlayEntry>;
+
+/**
  * Every indexable page path, in sitemap order: homepage, audience pages, then each launched city's
  * hub followed by its published service pages (and, only when asked, their suburb pages).
  */
 export function sitePagePaths(
   publishedByCity?: Map<string, Set<string>>,
   opts?: { includeSuburbs?: boolean },
+  overlay?: PageOverlay,
 ): string[] {
   const paths: string[] = [''];
   for (const p of audiencePages()) paths.push(p.path);
@@ -174,5 +192,6 @@ export function sitePagePaths(
       for (const sub of suburbs) paths.push(`${sp.path}/${sub.slug}`);
     }
   }
+  for (const path of overlay?.keys() ?? []) if (!paths.includes(path)) paths.push(path);
   return paths;
 }

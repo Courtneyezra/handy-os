@@ -88,6 +88,13 @@ the version in a first-party cookie (`hs_pt_<test>`, 90 days). A stopped test, a
 browser that sends Global Privacy Control or Do Not Track, and a visitor with no cookie while the test
 is off are all shown the standard page, untagged. Both versions have the one canonical address and
 the same indexing, and the folder of built versions is closed in `robots.txt` and never served by address.
+That describes the built path: the home page, city pages and code-built service pages, placed from the public
+read. A page drawn from a page record is placed differently: its version B is the held revision, and both
+the test (its state, share and locked version) and the revision come from the one private snapshot the records
+arrive in, never from the public read, so a locked test shows its winner, a running one places by its share,
+and until the snapshot is confirmed after a verdict nobody is placed (see Page records). Only a trade in a city
+is tested; when no revision is eligible for it (none held, or none drawable, or approved after the test's start)
+version B is the same record with the price-first opening, as on a built page.
 
 A tested page carries `<meta name="hs-page-version">`: empty on the standard page, which the service
 fills in (`home-standard`) only for a visitor it placed in a running test, and set on the price-first
@@ -95,6 +102,45 @@ page. The first-touch script keeps it with the first page, so the version rides 
 WhatsApp reference) onto the party and the job, and PostHog adds it to each event as `page_test_version`
 (live site only). While a seasonal offer is live the city page's hero is the offer's, so a city test
 shows no difference in that hero until the offer ends.
+
+## Page records
+
+An approved page draft from the Handy agent is a page record (`page_records`, in the API): the fields of
+a code-built service page for a trade in a city or in one suburb, in the founder's own words. New kinds of
+page stay code. The build writes the renderer (`src/seo/record-render.ts`) as a server bundle,
+`_server/records.mjs`, beside the pages; the web service never serves it. The service reads the
+published records from the API's private read (`/internal/v1/website-pages/<business>`, which the app's address
+and the website's never forward, so a held revision's words reach no one but the service) about once a
+minute, keeps the last copy that came back when the API does not answer, and draws a record at its address
+through the same assembly as a code page (`renderServiceCity` and `renderJobSuburb`, with the record's words
+in the code page's layout, facts from `facts.ts` through tokens, quote links, attribution tags and PostHog on the
+live site only). The prices come from the code page of that trade; a trade with no code page links only to pages
+that are built. A record on a code page's path replaces it while it is published. Unpublish and
+approve, sent through the web service, reset its list and its crawler files at once, and a page a record can
+replace is sent with `max-age=0, must-revalidate`, so a cache in front shows Unpublish within a request;
+another replica of the service learns within the minute. Unpublish removes that record, by its id, from the last
+good copy and from every read that began before it, so an API that then does not answer cannot bring the page
+back, and every other page stays. A save of the page tests on the who-books screen resets the same lists. The sitemap, `llms.txt` and `llms-full.txt` list
+the published records over the built ones, once. A trade in a suburb with its own words is indexable (unless
+the deployment is set not to be indexed), while code-built suburb pages stay noindex. A page whose own words are thin
+(fewer than the minimum words or different words, or FAQ items, counting only tokens with a letter or digit) is
+refused when drafted and when approved, and is never drawn. A city the website does not list
+(`PAGE_CITY_SLUGS` in `@handy-os/contracts`, which a test keeps equal to `SEO_CITIES`) or a trade or place that
+cannot be written as an address is refused at save, change, approve and preview alike.
+
+A founder's preview of a draft is a signed link (`/_preview/<token>`) that expires after 48 hours,
+is noindex, is never cached, carries no PostHog or attribution script and sends no referrer; an expired or
+unreadable link gets a bare 404 with the same headers and no script. When the founder previews words they have
+not saved, the API keeps them in the draft's row until the link expires and the link carries only their short name, so
+every valid edit can be previewed; a newer preview of the draft replaces the kept words, and the copy is deleted when the link expires (a queued job `growth.preview_clear` at that moment, with no other write needed) or the draft is answered. A suburb record's page links the city's service pages, which every build writes, whether or not the website's content lists that suburb. The API's trace export hides the link's token as it does a quote's.
+
+A revision approved beside a live trade-in-a-city page is held as version B of the `service` page test
+and shown to visitors the test in the records' own snapshot places in `price-first` (a running test by its share,
+a locked test to its locked version), which only the who-books screen starts: while
+the service test is running or locked, approving such a revision is refused (`page_test_running`) so a version B
+that is being measured is never swapped. The private read carries when the test now in force was started and when
+each revision was approved, and the service shows a revision only when it was approved before that start, in the
+same read, so one approved after a stop waits for the next start. A suburb has no page test, so its new approval replaces the live record.
 
 ## Reviews
 

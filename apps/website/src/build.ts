@@ -6,6 +6,8 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildRecordRenderer } from './build-server';
+import { RECORD_RENDERER } from './routes';
 import { buildSite } from './site';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -17,4 +19,7 @@ for (const [path, body] of files) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, body);
 }
+const renderer = join(out, RECORD_RENDERER);
+mkdirSync(dirname(renderer), { recursive: true });
+writeFileSync(renderer, await buildRecordRenderer());
 console.log(`website: wrote ${files.size} files to ${out}`);

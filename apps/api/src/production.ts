@@ -1,4 +1,5 @@
 /** Production API: one business, live channels, and Stripe card payments and refunds. */
+import { createHmac } from 'node:crypto';
 import { gatewayCredits, modelLayer, quoteMessageComposer, tracedRecording } from '@handy-os/agents';
 import {
   createDeepgramCallTranscriber,
@@ -41,6 +42,8 @@ export interface ProductionAppOptions {
   live?: LiveNotices;
   /** `HANDY_POSTCODE_LOCATIONS`, as the worker reads it (`postcodeDirectory`). */
   postcodeLocations?: string;
+  /** The website's own address (`WEBSITE_ADDRESS`), which the founder's page previews point at. */
+  websiteAddress?: string;
 }
 
 export function createProductionApp(
@@ -124,6 +127,14 @@ export function createProductionApp(
         : {}),
     },
     ...(options.live ? { live: options.live } : {}),
+    // The preview link's key is derived from the webhook secret for this one use, so no new secret has
+    // to be set; the website's address is the web service's own, when this process knows it.
+    pagePreview: {
+      secret: createHmac('sha256', config.clerkWebhookSigningSecret)
+        .update('website-page-preview-v1')
+        .digest('hex'),
+      ...(options.websiteAddress ? { websiteOrigin: `https://${options.websiteAddress}` } : {}),
+    },
     photos,
     quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
     ...(allow ? { stagingAllowlist: allow } : {}),
@@ -194,6 +205,7 @@ export async function startApi(env: NodeJS.ProcessEnv = process.env): Promise<vo
   const app = createProductionApp(config, handle.db, {
     live: hub,
     ...(env.HANDY_POSTCODE_LOCATIONS ? { postcodeLocations: env.HANDY_POSTCODE_LOCATIONS } : {}),
+    ...(env.WEBSITE_ADDRESS?.trim() ? { websiteAddress: env.WEBSITE_ADDRESS.trim().toLowerCase() } : {}),
   });
   const server = listenHttp(app, config.port);
   const stop = () => {

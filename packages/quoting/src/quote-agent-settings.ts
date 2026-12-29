@@ -63,7 +63,7 @@ import {
   DEFAULT_CUSTOMER_PRICE,
   QuoteCheckoutSettings,
 } from '@handy-os/contracts';
-import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
+import { readSettingHistory, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { DEFAULT_PRICING_SETTINGS, loadPricingSettings } from './settings';
 import {
   DEFAULT_PAY_TIERS,
@@ -82,7 +82,7 @@ import {
   type RateCard,
   FAST_TRACK_MAX_PREMIUM_BPS,
 } from '@handy-os/domain';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import flexTiersFile from '../flex-tiers.json' with { type: 'json' };
 
@@ -770,6 +770,31 @@ export const loadMeasuringAgentConfig = async (scope: BusinessScope): Promise<Me
 /** The website page tests: which are running or locked, and the share shown the price-first version. */
 export const loadWebsiteTestsConfig = async (scope: BusinessScope): Promise<WebsiteTestsConfig> =>
   (await read(scope, 'quoting.website_tests')) ?? DEFAULT_WEBSITE_TESTS;
+
+/**
+ * Takes the lock a change of the page tests holds while it is saved (the founder's settings edit takes the
+ * same one by the same key), so an approval that reads the test as off and a start from the who-books screen
+ * cannot both succeed in either order: one waits for the other to commit.
+ */
+export const lockWebsiteTests = (scope: BusinessScope) =>
+  scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${scope.businessId}), hashtext(${'founder-setting:website_page_tests'}))`,
+  );
+
+/**
+ * When the service page test now in force was started: the oldest version of the setting in the unbroken
+ * run of versions that have it running or locked, or null while it is off. A later edit of a running test
+ * does not restart it.
+ */
+export const loadServiceTestStartedAt = async (scope: BusinessScope): Promise<Date | null> => {
+  let started: Date | null = null;
+  for (const version of await readSettingHistory(scope, 'quoting.website_tests')) {
+    const parsed = QUOTING_SETTINGS['quoting.website_tests'].safeParse(version.value);
+    if (!parsed.success || parsed.data.tests.service.state === 'off') break;
+    started = version.changedAt;
+  }
+  return started;
+};
 
 /** The customer price record: off, the centre of each cell's factor, its reach and the agent's last report. */
 export const loadCustomerPriceConfig = async (scope: BusinessScope): Promise<CustomerPriceConfig> =>

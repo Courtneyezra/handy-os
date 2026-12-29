@@ -503,6 +503,8 @@ export {
   DEFAULT_QUOTE_PAGE,
   loadQuotePageConfig,
   loadMeasuringAgentConfig,
+  loadServiceTestStartedAt,
+  lockWebsiteTests,
   loadWebsiteTestsConfig,
   loadCustomerPriceConfig,
   loadBusinessReviews,

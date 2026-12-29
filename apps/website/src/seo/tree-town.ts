@@ -160,5 +160,10 @@ ${analyticsFooter()}
 </footer>
 </body>
 </html>`;
-  return { html, guard };
+  return {
+    html,
+    guard,
+    thin: guard.thin,
+    indexable: !guard.thin && ROLLOUT.TREE_PUBLISHED && site().indexable,
+  };
 }
