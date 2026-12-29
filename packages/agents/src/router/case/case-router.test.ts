@@ -2391,6 +2391,20 @@ describe('finished jobs under guarantee beside the open cases', () => {
     expect(await intentOf('Could you open a workmanship claim if that leak comes back?')).toBe('post_job');
   });
 
+  it('keeps a fault that follows a finished cover clause a condition on the fault happening', async () => {
+    expect(
+      await intentOf('Could you open a workmanship claim if the warranty covers it and the tap leaks?'),
+    ).toBe('post_job');
+  });
+
+  it('keeps timing words about when cover starts from making a reported fault hypothetical', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the warranty starts from the day of the repair?',
+      ),
+    ).toBe('complaint');
+  });
+
   it('reads a short thanks as the answer to the check we sent on the one finished job awaiting it, whatever the reading', async () => {
     const waiting = { ...finished, awaitsCheckAnswer: true as const };
     const unnamed = new FakeModelClient({

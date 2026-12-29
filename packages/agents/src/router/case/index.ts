@@ -250,12 +250,13 @@ const RE_FAULT_MAY_START = /\b(?:ever|starts?|begins?|will|might|may|going to|we
 /**
  * What a condition says about cover. A cover verb ("the warranty covers drips and leaks around the base",
  * "is covered by the warranty") governs everything after it to the clause end: those are the covered things,
- * whatever their length or wording. A status ("is still under warranty") governs no list, so what follows an
+ * whatever their length or wording, until an "and" opens a clause with its own subject ("covers it and the
+ * tap leaks"). A status ("is still under warranty") governs no list, so what follows an
  * "and" there is a predicate of its own. A reference like "that leak" is only part of a cover phrase when it
  * is said to be covered.
  */
 const RE_TALK_OF_COVER = new RegExp(
-  String.raw`(?:\b(?:warranty|guarantee[ds]?)\s+(?:(?:will|may|might|would|should|can|could)\s+)?)?\bcover(?:s|ed|age)?\b[^,;.?]*` +
+  String.raw`(?:\b(?:warranty|guarantee[ds]?)\s+(?:(?:will|may|might|would|should|can|could)\s+)?)?\bcover(?:s|ed|age)?\b(?:(?!\band\s+(?:(?:the|a|an|my|our|this|that|these|those)\s+(?!${RE_FINISHED_WORK_FAULT.source})\w|(?:it|they|there)\b))[^,;.?])*` +
     String.raw`|\b(?:warranty|guarantee[ds]?)\b.*?(?=\band\b|[,;.?]|$)` +
     String.raw`|\b(?:that|this|those|these|the same|such)\s+(?:\w+\s+)?${RE_FINISHED_WORK_FAULT.source}\s+(?:is|are|would be|will be)\s+(?:covered|under\s+(?:the\s+)?(?:warranty|guarantee))\b`,
   'gi',
@@ -273,11 +274,11 @@ function isHypotheticalFault(text: string): boolean {
     /\b(?:if(?!\s+(?:possible|you\s+can|you\s+could))|in case|should|ever|whenever|unless)\b[^,;.?]*/gi,
   );
   return [...conditions].some((match) => {
-    // Talk of cover never hides wording that says the fault may start ("and leaks again").
-    return (
-      RE_FAULT_MAY_START.test(match[0].replace(/\b(?:will|may|might)\s+(?=(?:also\s+)?cover)/gi, '')) ||
-      RE_FINISHED_WORK_FAULT.test(match[0].replace(RE_TALK_OF_COVER, ''))
-    );
+    // Only what is left once cover talk is taken out can say a fault may start: "the warranty starts from
+    // the day of the repair" is about cover, but "and leaks again" or "and the seal ever peels" is a
+    // predicate of its own.
+    const left = match[0].replace(RE_TALK_OF_COVER, '');
+    return RE_FAULT_MAY_START.test(left) || RE_FINISHED_WORK_FAULT.test(left);
   });
 }
 
