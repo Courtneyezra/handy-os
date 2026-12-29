@@ -15,13 +15,13 @@ test('the same saved offer draft waits on Ben’s Offers page and in the founder
   const card = offers.getByRole('listitem', { name: `Draft: ${OFFER_DRAFT.name}` });
   await expect(card).toBeVisible();
   await expect(card).toContainText('Draft');
-  expect(await card.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('dashed');
+  await expect(card).toHaveCSS('border-top-style', 'dashed');
   const cell = offers
     .locator('[data-draft]')
     .filter({ hasText: `Draft: ${OFFER_DRAFT.name}` })
     .first();
   await expect(cell).toContainText(`Draft: ${OFFER_DRAFT.name}`);
-  expect(await cell.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('dashed');
+  await expect(cell).toHaveCSS('outline-style', 'dashed');
   await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
 
   await person(page, 'owner');
