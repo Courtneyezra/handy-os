@@ -2357,6 +2357,22 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toBe('complaint');
   });
 
+  it('reads a modifier before a covered fault as part of the covered list', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the bath seal, which is already peeling, if the warranty covers leaks and any peeling?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a second predicate on the job, after cover, a condition on the fault happening', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is still under warranty and leaks again?',
+      ),
+    ).toBe('post_job');
+  });
+
   it('keeps a fault that may come back conditional even when named as that leak', async () => {
     expect(await intentOf('Could you open a workmanship claim if that leak comes back?')).toBe('post_job');
   });

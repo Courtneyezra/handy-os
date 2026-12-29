@@ -250,11 +250,11 @@ const RE_FAULT_MAY_START = /\b(?:ever|starts?|begins?|will|might|may|going to|we
 /**
  * What a condition says about cover ("the warranty covers leaks and peeling", "if that peeling is covered"):
  * the fault is the thing covered, not a happening. A list of covered faults continues past "and" only when
- * the next word is another fault; "and the seal ever starts peeling" is a condition of its own. A reference
+ * what follows is a bare fault ("and any peeling"), not a fault with its own predicate ("and leaks again"); "and the seal ever starts peeling" is a condition of its own. A reference
  * like "that leak" is only part of a cover phrase when it is said to be covered.
  */
 const RE_TALK_OF_COVER = new RegExp(
-  String.raw`\b(?:cover(?:s|ed|age)?|warranty|guarantee[ds]?)\b.*?(?=\band\s+(?!${RE_FINISHED_WORK_FAULT.source})|[,;.?]|$)` +
+  String.raw`\b(?:cover(?:s|ed|age)?|warranty|guarantee[ds]?)\b.*?(?=\band\s+(?!(?:(?:any|some|other|more|further|the)\s+)*${RE_FINISHED_WORK_FAULT.source}\s*(?:[,;.?]|$|\band\b))|[,;.?]|$)` +
     String.raw`|\b(?:that|this|those|these|the same|such)\s+(?:\w+\s+)?${RE_FINISHED_WORK_FAULT.source}\s+(?:is|are|would be|will be)\s+(?:covered|under\s+(?:the\s+)?(?:warranty|guarantee))\b`,
   'gi',
 );
