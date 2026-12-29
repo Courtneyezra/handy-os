@@ -508,22 +508,30 @@ nothing yet. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-d
 
 `growth` is the eleventh skill on the register (piece 8): no job stage, no card kind from Ben's pile, a clock as
 its one wake, the sign-offs as its seat. The queue job `growth.weekly` (`RULE_SKILL` growth) is put on the queue
-for a Monday by the measuring agent's handler once that run is on the record, so growth always follows it.
-`runGrowthWeek` does nothing, and never asks the drafter, while the setting `growth.drafting` is off; it is off
-until the founder switches it on, through `setGrowthDrafting` and the one settings writer (`growthDraftingSet`).
+for a Monday by the measuring agent's handler once that run is on the record, and only while the setting
+`growth.drafting` is on. The setting is off until the founder switches it on in Founder settings (`growth_drafts`,
+with the preview of what it does), which writes it through `setGrowthDrafting` and the one settings writer.
 
-Code decides first, the drafter only words it. Code picks the trade and place (the most paid jobs, then the
-most room, among trades the business covers in areas it serves) or the dates of an offer, and drafts nothing for
-a trade or area with no room over the next four weeks (`capacityOverDays`), outside the service area, outside the
-work covered, or already waiting, approved or rejected. A page the founder rejected is never drafted again;
-an offer turned down holds off the next for four weeks. A draft goes through `saveGrowthDraft`, so its content
-checks, its limit of three and its reason (every figure with the job ids that opened it) hold.
+Code decides first, the drafter only words it. `runGrowthWeek` is two short transactions with the model calls
+between them: the first chooses, the second confirms the switch, the choice and the queue's claim again and saves.
+Each kind of draft has one receipt per business and week (`growth.weekly:<Monday>:<kind>`), so a replay drafts
+nothing twice, and a switch-off or a booked-up diary while the words are written stops the save. Code picks the
+trade and place (the most distinct paid jobs, then the most room, among trades the business covers in areas it
+serves) or the dates of an offer, and drafts nothing for a trade or area with no room over the next four weeks
+(`capacityOverDays`), nor an offer when no handyman has room on the offer's own dates (each handyman-day counted
+once, for work covered in a place served), outside the service area or the work covered, or already waiting,
+approved or rejected. A page or offer the founder rejected is refused at save time whatever it is called (a page by
+trade and place, an offer by its page and WhatsApp words), and a rejected offer holds off the next for four weeks.
+A draft goes through `saveGrowthDraft`, so its content checks, its limit of three and its reason (every figure with
+the job ids that opened it, a job counted once) hold.
 
 `readGrowth` is the skill's `read_growth` tool at auto: paid jobs (`invoice.paid`) by landing page, campaign,
-page-test version and offer, the live and upcoming offers, the founder's last 20 verdicts with their reasons and
-room by trade and area. It returns counts, labels, dates and ids, never a customer's name, contact detail or
-words. `draft_page` and `draft_offer` stay at approve for good: they are in `CLOSED_AT_APPROVE`, and the ladder
-refuses to promote them (`closed_at_approve`). Proved in `src/growth-skill.test.ts`,
+page-test version (first-touch version tokens, with the test they belong to) and offer, the live and upcoming
+offers, the founder's last 20 verdicts with their reasons, and room by trade and area. It returns counts, labels,
+dates and ids, never a customer's name, contact detail or words: a page or campaign tag that looks like a number
+reads as `unknown`, and the founder's notes lose any number, address or link before the skill or either model
+prompt sees them. `draft_page` and `draft_offer` stay at approve for good (`CLOSED_AT_APPROVE`): the ladder
+refuses to promote them (`closed_at_approve`) and shows these rows, and `read_growth`'s, as fixed levels with no
+control. Search Console figures join the read when that part lands. Proved in `src/growth-skill.test.ts`,
 `apps/worker/src/growth-weekly.test.ts`, `packages/desk/src/ladder.test.ts` and the signed journey
-`growth-draft-to-paid` (`apps/api/src/ops/growth-journey.test.ts`). Search Console and page-test figures join
-the read when those parts land.
+`growth-draft-to-paid` (`apps/api/src/ops/growth-journey.test.ts`).

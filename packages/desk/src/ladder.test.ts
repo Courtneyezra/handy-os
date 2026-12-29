@@ -244,7 +244,7 @@ describe('the autonomy ladder, read from the decision log', () => {
         writeSetting(scope, { key: autonomySettingKey(action, null), value: 'auto', by: founder() }),
       );
       const rung = (await inFirst(readLadder)).find((r) => r.action === action && r.segment === null);
-      expect(rung).toMatchObject({ level: 'approve', canPromote: false });
+      expect(rung).toMatchObject({ level: 'approve', canPromote: false, canDemote: false, fixed: true });
       await inFirst(async (scope) => {
         expect(await autonomyLevel(scope, action, null)).toBe('approve');
         expect(await autonomyLevel(scope, action, 'plumbing_minor')).toBe('approve');

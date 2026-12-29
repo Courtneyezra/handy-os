@@ -28,6 +28,7 @@ import {
   AUTONOMY_LEVELS,
   autonomySettingKey,
   CLOSED_AT_APPROVE,
+  FIXED_LEVEL_ACTIONS,
   launchAutonomy,
   LAUNCH_AUTONOMY,
   type Actor,
@@ -584,8 +585,14 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
         check !== null &&
         (level !== 'auto' || unqualified) &&
         !canLiftGlobal(action, level);
-      const promotion =
-        segment === null
+      const fixed = FIXED_LEVEL_ACTIONS.includes(action);
+      const promotion = fixed
+        ? {
+            holds: false,
+            reason:
+              'Fixed: the founder approves every draft. Growth drafting is switched in Founder settings',
+          }
+        : segment === null
           ? canLiftGlobal(action, level)
             ? { holds: true, reason: 'Held business-wide; the founder can lift it back a rung' }
             : poolPromotable
@@ -628,14 +635,16 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
         level,
         launchLevel,
         promotion,
-        canPromote:
-          segment === null
+        ...(fixed ? { fixed: true } : {}),
+        canPromote: fixed
+          ? false
+          : segment === null
             ? canLiftGlobal(action, level) || (poolPromotable && promotion.holds)
             : !capReason &&
               launchLevel !== 'never' &&
               level !== 'auto' &&
               (level === 'never' || promotion.holds),
-        canDemote: level !== 'never',
+        canDemote: !fixed && level !== 'never',
       };
     });
 }

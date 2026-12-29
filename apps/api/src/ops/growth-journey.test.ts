@@ -26,8 +26,8 @@ import {
 } from '@handy-os/db/testing';
 import { loadJourneys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
 import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
-import { memoryObjectStore } from '@handy-os/money';
-import { setOffers } from '@handy-os/quoting';
+import { issueInvoice, memoryObjectStore, pricedLine, recordCustomerPayment } from '@handy-os/money';
+import { setOffers, tagJobWithOffer } from '@handy-os/quoting';
 import { setStandingDay, ukDay } from '@handy-os/scheduling';
 import { createApp } from '../app';
 import type { Auth } from '../auth';
@@ -149,16 +149,36 @@ describe('the signed growth journey', () => {
     expect(loaded.problems).toEqual([]);
     const journey = loaded.journeys.find((candidate) => candidate.id === 'growth-draft-to-paid')!;
     let offerKey: string | null = null;
-    const approvedPage = { is: false };
+    let offerName: string | null = null;
+    let paidJobId: string | null = null;
+
+    const draftState = async (kind: 'page' | 'offer') =>
+      (
+        await t.admin<{ state: string }>(
+          `select state from growth_drafts where business_id = $1 and kind = $2 and state <> 'lapsed' order by created_at desc limit 1`,
+          [seeded.first.businessId, kind],
+        )
+      )[0]?.state;
 
     const door: JourneyDoor = {
       prepare: async () => undefined,
       play: async (beat) => {
         if (beat.do === 'growth_wake') {
-          const on = await ask('growthDraftingSet', {}, { on: true });
+          // The founder's own path: the preview of what switching on does, then the save it keys.
+          const preview = (await (
+            await ask('founderSettingPreview', { settingId: 'growth_drafts' }, { enabled: true })
+          ).json()) as { previewKey: string };
+          const on = await ask(
+            'founderSettingSave',
+            { settingId: 'growth_drafts' },
+            { edit: { enabled: true }, previewKey: preview.previewKey },
+          );
           expect(on.status).toBe(200);
-          await withBusiness(t.db, seeded.first, (scope) =>
-            runGrowthWeek(scope, { now: clock, runOn: ukDay(clock), drafter }),
+          // The queue handler's own call: the worker's test runs the queued job itself.
+          await runGrowthWeek(
+            t.db,
+            { businessId: seeded.first.businessId },
+            { now: clock, runOn: ukDay(clock), drafter },
           );
         }
         if (beat.do === 'growth_founder_approves') {
@@ -170,7 +190,7 @@ describe('the signed growth journey', () => {
             gift ? { giftRevision: offerGiftRevision(gift) } : {},
           );
           expect(res.status).toBe(200);
-          if (beat.draft === 'page') approvedPage.is = true;
+          if (beat.draft === 'offer') offerName = (draft.fields as { name: string }).name;
         }
         if (beat.do === 'growth_offer_job_paid') {
           const offers = await withBusiness(
@@ -178,9 +198,11 @@ describe('the signed growth journey', () => {
             seeded.first,
             async (scope) => (await readOffers(scope)).offers,
           );
-          offerKey = offers[0]!.key;
+          const offer = offers.find((candidate) => candidate.name === offerName)!;
+          offerKey = offer.key;
+          // The offer is live from its start day: the customer comes then, is tagged, quoted and pays.
+          clock = new Date(Date.parse(offer.start) + 3_600_000);
           const jobId = randomUUID();
-          clock = new Date(clock.getTime() + 8 * 86_400_000);
           await withBusiness(t.db, seeded.first, async (scope) => {
             await scope.tx.insert(schema.jobs).values({
               id: jobId,
@@ -188,27 +210,47 @@ describe('the signed growth journey', () => {
               objectiveId: seeded.first.objectiveId,
               customerPartyId: seeded.first.parties.customer,
               propertyId: seeded.first.propertyId,
-              stage: 'closed',
+              stage: 'accepted',
               firstTouch: { via: 'form' },
-              offerKey: offerKey!,
             });
             await appendEvent(scope, {
               type: 'job.created',
               actor: systemActor('test'),
               subjectId: jobId,
-              payload: { objectiveId: seeded.first.objectiveId, stage: 'closed' },
+              payload: { objectiveId: seeded.first.objectiveId, stage: 'accepted' },
               idempotencyKey: `journey:growth:job:${jobId}`,
-            });
-            await appendEvent(scope, {
-              type: 'invoice.paid',
-              actor: systemActor('test'),
-              subjectId: randomUUID(),
-              payload: {},
-              idempotencyKey: `journey:growth:paid:${jobId}`,
-              occurredAt: new Date(clock.getTime() - 60_000),
               jobId,
             });
+            const tagged = await tagJobWithOffer(scope, {
+              jobId,
+              offerKey: offer.key,
+              source: 'form',
+              by: systemActor('test'),
+              at: clock,
+              whileLive: true,
+            });
+            expect(tagged.tagged).toBe(true);
+            const invoice = await issueInvoice(scope, {
+              jobId,
+              lines: [
+                pricedLine('general_repairs', 'labour', 8600),
+                pricedLine('general_repairs', 'materials', 1500),
+              ],
+              paymentOption: 'pay_in_full',
+              issuedAt: clock,
+              by: systemActor('test'),
+            });
+            await recordCustomerPayment(scope, {
+              invoiceId: invoice.invoiceId,
+              amountPence: invoice.dueOnAcceptancePence,
+              provider: 'fake',
+              providerReference: `journey_${jobId}`,
+              receivedAt: new Date(clock.getTime() + 60_000),
+              by: systemActor('test'),
+            });
           });
+          clock = new Date(clock.getTime() + 3_600_000);
+          paidJobId = jobId;
         }
 
         const shown = await waiting();
@@ -224,14 +266,20 @@ describe('the signed growth journey', () => {
           template: null,
           growthDrafted: shown.map((d) => d.kind),
           growthLive: [
-            ...(approvedPage.is ? (['page'] as const) : []),
-            ...(offers.length ? (['offer'] as const) : []),
+            ...((await draftState('page')) === 'approved' ? (['page'] as const) : []),
+            ...(offers.some((o) => o.name === offerName) ? (['offer'] as const) : []),
           ],
           growthWordsClean:
             shown.length > 0
               ? shown.every((d) => d.reason.figures.length > 0 && !AI_WORDS.test(JSON.stringify(d.fields)))
               : undefined,
-          growthPaidUnderOffer: read.paidByOffer.find((line) => line.group === offerKey)?.paid ?? 0,
+          // Only the paid job this journey made, under the offer the founder approved and that is now live.
+          growthPaidUnderOffer:
+            read.liveOffer?.key === offerKey
+              ? (read.paidByOffer
+                  .find((line) => line.group === offerKey)
+                  ?.jobIds.filter((id) => id === paidJobId).length ?? 0)
+              : 0,
         } as unknown as BeatObservation;
       },
     };

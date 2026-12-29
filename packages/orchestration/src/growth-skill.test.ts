@@ -10,6 +10,7 @@ import {
   partyActor,
   systemActor,
   type GrowthDrafter,
+  type GrowthRead,
   type GrowthOfferBrief,
   type GrowthPageBrief,
   type OfferDraftFields,
@@ -28,6 +29,7 @@ import { and, eq, ne } from 'drizzle-orm';
 import {
   growthDraftingOn,
   lapseGrowthDrafts,
+  pageFigures,
   readGrowth,
   rejectGrowthDraft,
   runGrowthWeek,
@@ -95,7 +97,7 @@ const pageWords = (brief: GrowthPageBrief): PageDraftFields => ({
 });
 
 /** A drafter that words what code chose and counts how often it was asked. */
-function scripted(patch: { page?: Partial<PageDraftFields>; offerName?: string } = {}) {
+function scripted(patch: { page?: Partial<PageDraftFields>; offerName?: string; offerWords?: string } = {}) {
   const calls = { page: [] as GrowthPageBrief[], offer: [] as GrowthOfferBrief[] };
   const drafter: GrowthDrafter = {
     draftPage: async (brief) => {
@@ -106,7 +108,7 @@ function scripted(patch: { page?: Partial<PageDraftFields>; offerName?: string }
       calls.offer.push(brief);
       return {
         name: patch.offerName ?? 'Winter catch-up jobs',
-        pageWords: 'Book a job over {minimum} and get one small job on us.',
+        pageWords: patch.offerWords ?? 'Book a job over {minimum} and get one small job on us.',
         whatsappWords: 'Hi Handy, I would like the offer',
         startDay: brief.startDay,
         endDay: brief.endDay,
@@ -118,7 +120,7 @@ function scripted(patch: { page?: Partial<PageDraftFields>; offerName?: string }
 }
 
 const run = (business: SeededBusinesses['first'], drafter: GrowthDrafter, now = MONDAY, runOn = ukDay(now)) =>
-  withBusiness(t.db, business, (scope) => runGrowthWeek(scope, { now, runOn, drafter }));
+  runGrowthWeek(t.db, business, { now, runOn, drafter });
 
 const switchOn = (business: SeededBusinesses['first'], on = true) =>
   withBusiness(t.db, business, (scope) => setGrowthDrafting(scope, on, founder(business), MONDAY));
@@ -215,12 +217,21 @@ describe('the growth skill’s weekly run', () => {
     const business = seeded.first;
     const [pageDraft] = (await draftRows(business)).filter((d) => d.kind === 'page');
     await withBusiness(t.db, business, (scope) =>
-      rejectGrowthDraft(scope, pageDraft!.id, 'Too like the Derby page', founder(business), MONDAY),
+      rejectGrowthDraft(
+        scope,
+        pageDraft!.id,
+        'Too like the Derby page, ring 07700 900123',
+        founder(business),
+        MONDAY,
+      ),
     );
     const { drafter, calls } = scripted();
     await run(business, drafter, new Date(MONDAY.getTime() + 7 * DAY));
-    // The drafter is sent a different trade or place, never the one turned down.
-    expect(calls.page.map((brief) => `${brief.trade}/${brief.city}`)).not.toContain('plumbing/Derby');
+    // The drafter is sent one other eligible trade or place, never the one turned down.
+    expect(calls.page).toHaveLength(1);
+    expect(`${calls.page[0]!.trade}/${calls.page[0]!.city}`).not.toBe('plumbing/Derby');
+    // The founder's note reaches the models without a number in it.
+    expect(calls.page[0]!.turnedDown).toEqual(['Too like the Derby page, ring [removed]']);
     expect(
       (await draftRows(business)).filter((d) => d.kind === 'page' && d.state === 'rejected'),
     ).toHaveLength(1);
@@ -228,29 +239,45 @@ describe('the growth skill’s weekly run', () => {
     const read = await inFirst((scope) => readGrowth(scope, MONDAY));
     expect(read.verdicts[0]).toMatchObject({
       state: 'rejected',
-      reason: 'Too like the Derby page',
+      reason: 'Too like the Derby page, ring [removed]',
       subject: { trade: 'plumbing', city: 'Derby' },
     });
   });
 
-  it('holds off a new offer for four weeks after the founder turned one down, then words one again', async () => {
+  it('holds off a new offer for four weeks after the founder turned one down, and refuses the same words renamed', async () => {
     const business = seeded.first;
+    const rejectedAt = new Date(MONDAY.getTime() + 7 * DAY);
+    // The week's own offer, so this case needs nothing an earlier one left.
+    await run(business, scripted().drafter, rejectedAt);
     const [offerDraft] = (await draftRows(business)).filter(
       (d) => d.kind === 'offer' && d.state === 'waiting',
     );
-    const rejectedAt = new Date(MONDAY.getTime() + 7 * DAY);
     await withBusiness(t.db, business, (scope) =>
       rejectGrowthDraft(scope, offerDraft!.id, 'Not before spring', founder(business), rejectedAt),
     );
     const early = scripted();
     await run(business, early.drafter, new Date(rejectedAt.getTime() + 14 * DAY));
     expect(early.calls.offer).toHaveLength(0);
-    const later = scripted({ offerName: 'Spring catch-up jobs' });
+
     const springMonday = new Date(rejectedAt.getTime() + 28 * DAY + DAY);
     await giveRoom(business, springMonday);
-    const week = await run(business, later.drafter, springMonday);
-    expect(later.calls.offer).toHaveLength(1);
+    const renamed = scripted({ offerName: 'Spring catch-up jobs' });
+    const refused = await run(business, renamed.drafter, springMonday);
+    expect(renamed.calls.offer).toHaveLength(1);
+    expect(refused.drafted.filter((d) => d.kind === 'offer')).toEqual([]);
+    expect(refused.skipped.join(' ')).toMatch(/offer: refused \(content\).*turned this draft down/);
+
+    const fresh = scripted({
+      offerName: 'Spring catch-up jobs',
+      offerWords: 'Book a spring job over {minimum} and get a small one on us.',
+    });
+    const week = await run(business, fresh.drafter, springMonday);
     expect(week.drafted.map((d) => d.kind)).toContain('offer');
+    // The same week again drafts nothing twice: its receipt is already on the record.
+    const replay = scripted({ offerName: 'Another spring offer' });
+    const again = await run(business, replay.drafter, springMonday);
+    expect(replay.calls.offer).toHaveLength(0);
+    expect(again.drafted.filter((d) => d.kind === 'offer')).toEqual([]);
   });
 
   it('refuses a draft whose words type a price, and one for a trade or place it was not given', async () => {
@@ -269,11 +296,27 @@ describe('the growth skill’s weekly run', () => {
     expect((await draftRows(business)).filter((d) => d.kind === 'page')).toEqual([]);
   });
 
+  it('drafts no offer when the diary is full on the offer’s own dates, though room stands before and after them', async () => {
+    const business = seeded.second;
+    const monday = new Date(MONDAY.getTime() + 70 * DAY);
+    await giveRoom(business, monday);
+    await withBusiness(t.db, business, async (scope) => {
+      // The offer runs from the seventh day for fourteen; the days either side stay free.
+      for (let n = 7; n < 21; n++)
+        await blockDate(scope, { day: addDays(ukDay(monday), n), by: systemActor('test') }, monday);
+    });
+    const { drafter, calls } = scripted();
+    const week = await run(business, drafter, monday);
+    expect(calls.page).toHaveLength(1);
+    expect(calls.offer).toHaveLength(0);
+    expect(week.skipped.join(' ')).toMatch(/offer: no handyman has room on the offer’s dates/);
+  });
+
   it('drafts nothing for a trade with no room in the next four weeks', async () => {
     const business = seeded.second;
     // Every day of the four weeks is blocked for the business: the diary is full.
     await withBusiness(t.db, business, async (scope) => {
-      for (let n = 0; n < 29; n++)
+      for (let n = 0; n < 28; n++)
         await blockDate(scope, { day: addDays(ukDay(MONDAY), n), by: systemActor('test') }, MONDAY);
     });
     const { drafter, calls } = scripted();
@@ -309,6 +352,11 @@ describe('read_growth', () => {
       `select value from party_identifiers where business_id = $1`,
       [business.businessId],
     );
+    // A tag that is a typed number is read as unknown, with its jobs still counted.
+    const typed = await paidJob(business, at, { campaign: 'c07700900123' });
+    const withTyped = await withBusiness(t.db, business, (scope) => readGrowth(scope, MONDAY));
+    expect(JSON.stringify(withTyped)).not.toContain('07700900123');
+    expect(withTyped.paidByCampaign.find((g) => g.group === 'unknown')?.jobIds).toContain(typed);
     const json = JSON.stringify(read);
     for (const secret of [customer[0]!.display_name, ...identifiers.map((i) => i.value)].filter(Boolean))
       expect(json, secret).not.toContain(secret);
@@ -360,15 +408,79 @@ describe('two businesses', () => {
     expect(JSON.stringify(readSecond)).not.toContain(job);
     expect(readSecond.verdicts).toEqual([]);
     expect(readSecond.paidByPage.find((g) => g.group === '/plumbing/nottingham')).toBeUndefined();
-    // Switching the second off leaves the first on.
+    // The second runs while on, in a week with room, and its drafts carry none of the first's jobs.
+    const monday = new Date(MONDAY.getTime() + 105 * DAY);
+    await giveRoom(second, monday);
+    const { drafter, calls } = scripted();
+    const week = await run(second, drafter, monday);
+    expect(calls.page).toHaveLength(1);
+    expect(week.drafted.length).toBeGreaterThan(0);
+    const shown = await withBusiness(t.db, second, (scope) => readWaitingGrowthDrafts(scope, monday));
+    expect(JSON.stringify(shown)).not.toContain(job);
+    // Switching the second off leaves the first on and stops the second.
     await switchOn(second, false);
     expect(await withBusiness(t.db, first, growthDraftingOn)).toBe(true);
     expect(await withBusiness(t.db, second, growthDraftingOn)).toBe(false);
-    const { drafter, calls } = scripted();
-    expect((await run(second, drafter)).status).toBe('off');
-    expect(calls.page).toHaveLength(0);
-    // The first business's drafts carry none of the second's jobs, and the second holds none of the first's.
-    const secondDrafts = await draftRows(second);
-    expect(secondDrafts.map((d) => d.id)).not.toContain((await draftRows(first))[0]?.id);
+    expect((await run(second, drafter, new Date(monday.getTime() + 7 * DAY))).status).toBe('off');
+    expect(calls.page).toHaveLength(1);
+  });
+});
+
+describe('the figures that choose a page', () => {
+  const group = (name: string, jobIds: string[]) => ({ group: name, paid: jobIds.length, jobIds });
+  const read = (patch: Partial<GrowthRead>): GrowthRead => ({
+    asOf: MONDAY.toISOString(),
+    paidByPage: [],
+    paidByCampaign: [],
+    pageTests: [],
+    paidByOffer: [],
+    liveOffer: null,
+    upcomingOffers: [],
+    searchConsole: null,
+    verdicts: [],
+    room: [],
+    ...patch,
+  });
+
+  it('reads the shipped slugs painter-decorator and gutter-cleaning, and not a trade that is only a part of a word', () => {
+    const a = randomUUID();
+    const b = randomUUID();
+    const c = randomUUID();
+    const input = read({
+      paidByPage: [
+        group('/nottingham/painter-decorator', [a]),
+        group('/nottingham/gutter-cleaning', [b]),
+        group('/derby/painter-decorator', [c]),
+      ],
+    });
+    const painting = pageFigures(input, { trade: 'painting', area: 'Nottingham', freeDays: 3, handymen: 1 });
+    expect(painting.figures.find((f) => f.source === 'paid_jobs_by_page')?.jobIds).toEqual([a]);
+    const guttering = pageFigures(input, {
+      trade: 'guttering',
+      area: 'Nottingham',
+      freeDays: 3,
+      handymen: 1,
+    });
+    expect(guttering.figures.find((f) => f.source === 'paid_jobs_by_page')?.jobIds).toEqual([b]);
+  });
+
+  it('counts a job once across sources and keeps only the candidate’s own page-test jobs', () => {
+    const [a, b, other] = [randomUUID(), randomUUID(), randomUUID()];
+    const input = read({
+      paidByPage: [group('/nottingham/plumber', [a, b])],
+      paidByCampaign: [group('plumbing-spring', [a])],
+      pageTests: [
+        { ...group('price-first', [a, other]), test: 'home-price' },
+        { ...group('cheapest-first', [other]), test: 'home-price' },
+      ],
+    });
+    const { figures, distinct } = pageFigures(input, {
+      trade: 'plumbing',
+      area: 'Nottingham',
+      freeDays: 2,
+      handymen: 1,
+    });
+    expect(distinct).toBe(2);
+    expect(figures.find((f) => f.source === 'page_test')).toMatchObject({ value: 1, jobIds: [a] });
   });
 });

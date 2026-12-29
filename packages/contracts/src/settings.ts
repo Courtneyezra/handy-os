@@ -369,6 +369,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     keys: ['desk.tailoring'],
     signer: 'founder',
   },
+  {
+    id: 'growth_drafts',
+    group: 'policies',
+    label: 'Growth drafts',
+    keys: ['growth.drafting'],
+    signer: 'founder',
+  },
   { id: 'autonomy', group: 'policies', label: 'How much the AI does', keys: [], signer: 'founder' },
 ];
 

@@ -828,12 +828,21 @@ export function queueHandlers({
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         lapseGrowthDraft(scope, work.payload.draftId, now),
       ),
-    'growth.weekly': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, async (scope) =>
-        growthDrafter
-          ? runGrowthWeek(scope, { now, runOn: work.payload.runOn, drafter: growthDrafter })
-          : { status: 'no_drafter' as const },
-      ),
+    'growth.weekly': async (work, now) => {
+      if (!growthDrafter) return { outcome: 'skipped' as const };
+      const week = await runGrowthWeek(
+        db,
+        { businessId: work.businessId },
+        {
+          now,
+          runOn: work.payload.runOn,
+          drafter: growthDrafter,
+          ...(work.claim ? { assertCurrent: (scope) => work.claim!.assertCurrent(scope) } : {}),
+        },
+      );
+      // A week that drafted nothing, or was switched off, did nothing the decision record should show.
+      return { ...week, outcome: week.drafted.length ? ('drafted' as const) : ('nothing' as const) };
+    },
     'measuring_agent.weekly': (work, now) =>
       weeklyMeasuringAgent(db, { businessId: work.businessId }, now, work.payload.runOn),
     'payout.weekly_run': (work, now) =>

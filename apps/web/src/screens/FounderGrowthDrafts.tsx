@@ -377,23 +377,13 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   );
 }
 
-/** The founder's switch on the weekly run: the Handy agent drafts nothing until it is on. */
-function DraftingSwitch() {
-  const state = useRoute('growthDrafting');
-  const set = usePost('growthDraftingSet', {}, ['growthDrafting']);
-  if (state.isPending || state.isError) return null;
-  const on = set.isPending ? (set.variables as { on: boolean }).on : state.data.on;
+/** Where the weekly run is switched: Founder settings, with a preview of what it does. */
+function DraftingNote() {
   return (
-    <label className="hs-mut" style={{ display: 'block' }}>
-      <input
-        type="checkbox"
-        checked={on}
-        disabled={set.isPending}
-        onChange={(event) => set.mutate({ on: event.target.checked })}
-      />{' '}
-      Draft pages and offers each week
-      {set.isError ? <span role="alert"> That did not save. Try again.</span> : null}
-    </label>
+    <p className="hs-mut">
+      The agent drafts each Monday while Growth drafts is on.{' '}
+      <Link href="/desk/settings">Switch it in Settings</Link>.
+    </p>
   );
 }
 
@@ -407,7 +397,7 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
       <p className="fp-num" aria-label="Drafts waiting">
         {waiting} of {MAX_WAITING_GROWTH_DRAFTS} places in use
       </p>
-      <DraftingSwitch />
+      <DraftingNote />
       {waiting === 0 ? (
         <p className="hs-mut">No page or offer is waiting for you.</p>
       ) : drafts.isPending ? (

@@ -92,7 +92,7 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
         </Muted>
       ) : null}
       <Muted>Promotion: {rung.promotion.reason}</Muted>
-      {canChange && (rung.segment !== null || rung.canPromote || rung.canDemote) ? (
+      {canChange && !rung.fixed && (rung.segment !== null || rung.canPromote || rung.canDemote) ? (
         <div className="hs-row">
           <Button
             size="sm"

@@ -66,7 +66,7 @@ const offer = (name: string, patch: Record<string, unknown> = {}): GrowthDraftIn
   fields: {
     name,
     pageWords: 'Book a job over {minimum} and get one small job on us.',
-    whatsappWords: 'Hi Handy, I would like the offer',
+    whatsappWords: `Hi Handy, I would like the ${name} offer`,
     startDay: '2027-03-01',
     endDay: '2027-03-21',
     snow: false,
@@ -115,6 +115,28 @@ const clear = async (business: SeededBusinesses['first']) => {
 };
 
 describe('the growth drafts', () => {
+  // HAO-1300: the founder's no stands when the same offer comes back under a new name.
+  it('refuses an offer with a rejected offer’s words under a new name, and allows fresh words', async () => {
+    const business = seeded.first;
+    await clear(business);
+    const first = await save(business, offer('Spring tidy'), 'rep-1');
+    await withBusiness(t.db, business, (scope) =>
+      rejectGrowthDraft(scope, first.id, 'Not now.', partyActor(business.parties.owner), NOW),
+    );
+    await expect(
+      save(
+        business,
+        offer('Spring tidy', {
+          name: 'Spring refresh',
+          whatsappWords: 'Hi Handy, I would like the Spring tidy offer',
+        }),
+        'rep-2',
+      ),
+    ).rejects.toMatchObject({ refusal: 'content', problems: [{ check: 'repeats_rejected' }] });
+    await expect(save(business, offer('Autumn jobs'), 'rep-3')).resolves.toHaveProperty('id');
+    await clear(business);
+  });
+
   it('keeps a draft with its reason and the job behind it, and refuses a fourth waiting draft', async () => {
     const business = seeded.first;
     await clear(business);

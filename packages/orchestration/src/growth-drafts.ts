@@ -24,6 +24,7 @@ import {
   offerGiftRevision,
   roleGrants,
   OfferDraftFields,
+  type PageDraftFields,
   FOUNDER_SAVED_REASON,
   type OfferWordField,
   OffersSetting,
@@ -227,6 +228,44 @@ export interface NewGrowthDraft {
   idempotencyKey: string;
 }
 
+const sameWords = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/**
+ * The founder's no stands whatever the draft is called: an offer with a rejected offer's page and
+ * WhatsApp words, or a page for a rejected page's trade and place, is refused here at save time.
+ */
+async function refuseRepeatOfRejected(scope: BusinessScope, draft: GrowthDraftInput) {
+  const rejected = await scope.tx
+    .select({ fields: growthDrafts.fields })
+    .from(growthDrafts)
+    .where(
+      and(
+        eq(growthDrafts.businessId, scope.businessId),
+        eq(growthDrafts.kind, draft.kind),
+        eq(growthDrafts.state, 'rejected'),
+      ),
+    );
+  const repeats = rejected.some((row) => {
+    if (draft.kind === 'offer') {
+      const old = row.fields as OfferDraftFields;
+      return (
+        sameWords(old.pageWords) === sameWords(draft.fields.pageWords) &&
+        sameWords(old.whatsappWords) === sameWords(draft.fields.whatsappWords)
+      );
+    }
+    const old = row.fields as PageDraftFields;
+    return (
+      sameWords(old.trade) === sameWords(draft.fields.trade) &&
+      sameWords(old.city) === sameWords(draft.fields.city) &&
+      sameWords(old.suburb ?? '') === sameWords(draft.fields.suburb ?? '')
+    );
+  });
+  if (repeats)
+    throw new GrowthDraftRefusedError('content', [
+      { check: 'repeats_rejected', message: 'the founder already turned this draft down' },
+    ]);
+}
+
 /** Put a draft up for the founder's yes, after the content checks and the limit of three waiting. */
 export async function saveGrowthDraft(scope: BusinessScope, input: NewGrowthDraft): Promise<{ id: string }> {
   await lockGrowth(scope);
@@ -235,6 +274,7 @@ export async function saveGrowthDraft(scope: BusinessScope, input: NewGrowthDraf
   const problems = checkGrowthDraft(input.draft, await growthCoverage(scope, input.now));
   if (problems.length) throw new GrowthDraftRefusedError('content', problems);
   const draft = GrowthDraftInput.parse(input.draft);
+  await refuseRepeatOfRejected(scope, draft);
   const backing = [...new Set(reason.figures.flatMap((figure) => figure.jobIds))];
   // In batches: a figure may list every job it counts, and one query holds only so many bind values.
   let found = 0;

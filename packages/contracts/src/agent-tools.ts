@@ -144,9 +144,15 @@ export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 
 /**
  * The actions the ladder never promotes past `approve`: a page or an offer reaches a customer only
- * once the founder says yes, for good (HAO-1300). A person may still demote one to `never`.
+ * once the founder says yes, for good (HAO-1300).
  */
 export const CLOSED_AT_APPROVE: readonly string[] = ['draft_page', 'draft_offer'];
+
+/**
+ * The growth skill's actions, whose level the ladder shows but does not move: its read has no level
+ * to hold and its drafts are closed at approve. The founder's one control is the setting `growth.drafting`.
+ */
+export const FIXED_LEVEL_ACTIONS: readonly string[] = ['read_growth', ...CLOSED_AT_APPROVE];
 
 /** The level an action starts at before anyone moves it. */
 export const launchAutonomy = (action: string): AutonomyLevel =>

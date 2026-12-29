@@ -43,53 +43,43 @@ name is the offer's short name (at most 60 characters, not one of earlierNames).
 const figuresFor = (figures: readonly GrowthFigure[]) =>
   figures.map(({ label, value }) => ({ label, value }));
 
-/** A drafter whose words come from `client`. It returns null for any failure so the week drafts none. */
+/** A drafter whose words come from `client`. An unusable answer is no draft; a failed call throws, so the queue retries the week. */
 export function modelGrowthDrafter(client: ModelClient): GrowthDrafter {
   return {
     async draftPage(brief: GrowthPageBrief) {
-      let result;
-      try {
-        result = await client.structured({
-          role: 'specialist',
-          model: SPECIALIST_MODEL,
-          effort: 'medium',
-          system: GROWTH_PAGE_SYSTEM,
-          user: JSON.stringify({
-            trade: brief.trade.replace(/_/g, ' '),
-            city: brief.city,
-            placesInTheCity: brief.places,
-            figures: figuresFor(brief.figures),
-            turnedDown: brief.turnedDown,
-          }),
-          schema: PageWords,
-          maxTokens: 3000,
-        });
-      } catch {
-        return null;
-      }
+      const result = await client.structured({
+        role: 'specialist',
+        model: SPECIALIST_MODEL,
+        effort: 'medium',
+        system: GROWTH_PAGE_SYSTEM,
+        user: JSON.stringify({
+          trade: brief.trade.replace(/_/g, ' '),
+          city: brief.city,
+          placesInTheCity: brief.places,
+          figures: figuresFor(brief.figures),
+          turnedDown: brief.turnedDown,
+        }),
+        schema: PageWords,
+        maxTokens: 3000,
+      });
       if (!result.output) return null;
       // The trade and place are code's, never the model's.
       return { pageKind: 'trade_city', trade: brief.trade, city: brief.city, suburb: null, ...result.output };
     },
     async draftOffer(brief: GrowthOfferBrief) {
-      let result;
-      try {
-        result = await client.structured({
-          role: 'specialist',
-          model: SPECIALIST_MODEL,
-          effort: 'low',
-          system: GROWTH_OFFER_SYSTEM,
-          user: JSON.stringify({
-            figures: figuresFor(brief.figures),
-            turnedDown: brief.turnedDown,
-            earlierNames: brief.earlierNames,
-          }),
-          schema: OfferWords,
-          maxTokens: 600,
-        });
-      } catch {
-        return null;
-      }
+      const result = await client.structured({
+        role: 'specialist',
+        model: SPECIALIST_MODEL,
+        effort: 'low',
+        system: GROWTH_OFFER_SYSTEM,
+        user: JSON.stringify({
+          figures: figuresFor(brief.figures),
+          turnedDown: brief.turnedDown,
+          earlierNames: brief.earlierNames,
+        }),
+        schema: OfferWords,
+        maxTokens: 600,
+      });
       if (!result.output) return null;
       return { ...result.output, startDay: brief.startDay, endDay: brief.endDay, snow: false };
     },

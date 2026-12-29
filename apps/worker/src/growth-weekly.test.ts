@@ -30,9 +30,13 @@ let seeded: SeededBusinesses;
 let clock = MONDAY;
 const asked: GrowthPageBrief[] = [];
 
+/** Set by a test: runs while the model is being asked, as the founder's click could. */
+let whileAsking: (() => Promise<void>) | null = null;
+
 const drafter: GrowthDrafter = {
   draftPage: async (brief): Promise<PageDraftFields> => {
     asked.push(brief);
+    await whileAsking?.();
     return {
       pageKind: 'trade_city',
       trade: brief.trade,
@@ -77,11 +81,11 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(() => t.close());
 
-const wake = async (runOn: string) => {
+const wake = async (runOn: string, tag = 'first') => {
   await withBusiness(t.db, seeded.first, (scope) =>
     enqueueJob(
       scope,
-      { type: 'growth.weekly', payload: { runOn }, dedupeKey: `test:${runOn}`, runAt: clock },
+      { type: 'growth.weekly', payload: { runOn }, dedupeKey: `test:${runOn}:${tag}`, runAt: clock },
       clock,
     ),
   );
@@ -124,5 +128,25 @@ describe('the growth weekly wake on the worker', () => {
     expect(asked).toHaveLength(1);
     expect(await drafts(seeded.first.businessId)).toBe(1);
     expect(await drafts(seeded.second.businessId)).toBe(secondBefore);
+  });
+
+  it('drafts a week once however often it is delivered', async () => {
+    const before = await drafts(seeded.first.businessId);
+    await wake('2026-12-21', 'again');
+    expect(await drafts(seeded.first.businessId)).toBe(before);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('saves nothing when the founder switches it off while the words are being written', async () => {
+    const before = await drafts(seeded.first.businessId);
+    whileAsking = () =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        await setGrowthDrafting(scope, false, partyActor(seeded.first.parties.owner), clock);
+      });
+    clock = new Date(MONDAY.getTime() + 14 * 86_400_000);
+    await wake('2026-12-28');
+    whileAsking = null;
+    expect(asked).toHaveLength(2);
+    expect(await drafts(seeded.first.businessId)).toBe(before);
   });
 });

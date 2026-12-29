@@ -154,6 +154,12 @@ async function statements(
         : 'Quotes offer no call',
       facts: [{ label: 'Big job from', value: pounds(rules.callThresholdPence) }],
     },
+    growth_drafts: {
+      summary:
+        stored.get('growth.drafting') === true
+          ? 'On: the agent drafts a page and an offer each week for your yes'
+          : 'Off: nothing is drafted until you switch it on',
+    },
     ring_line: {
       summary: rules.ringLinePence
         ? `Ben rings once when a customer hesitates over a quote of ${pounds(rules.ringLinePence)} or more`

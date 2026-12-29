@@ -342,5 +342,5 @@ Under the default setting the desk offers a call unprompted only when the chat c
 `modelGrowthDrafter` words the page or the offer that code has already chosen (HAO-1300): it is given the trade
 and place or the dates and labelled figures, never a job id, a customer's words or the gift's terms. What it
 returns is a proposal; the content checks run when the draft is saved and the founder's yes comes before a
-customer sees anything. `draft_page` and `draft_offer` are closed at approve for good. A model failure is no
-draft this week. No check calls it: the weekly run is proved with a scripted drafter.
+customer sees anything. `draft_page` and `draft_offer` are closed at approve for good. An unusable answer is no
+draft this week; a failed call throws, so the queue retries the week. No check calls it: the weekly run is proved with a scripted drafter.

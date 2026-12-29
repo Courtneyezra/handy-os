@@ -2391,6 +2391,8 @@ export const FOUNDER_SETTING_EDITS = {
     thresholdPence: HOUSE_RULE_SETTINGS['calls.offer_threshold_pence'],
   }),
   quote_call: z.strictObject({ enabled: HOUSE_RULE_SETTINGS['calls.quote_call_line'] }),
+  /** Whether the weekly run drafts pages and offers for the founder's yes. */
+  growth_drafts: z.strictObject({ enabled: z.boolean() }),
   ring_line: z.strictObject({ pence: HOUSE_RULE_SETTINGS['calls.ring_line_pence'] }),
 } as const;
 export type FounderSettingEditId = keyof typeof FOUNDER_SETTING_EDITS;

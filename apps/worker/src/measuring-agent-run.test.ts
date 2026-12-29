@@ -2,7 +2,9 @@
 // puts the next Monday's run on the queue, and each run puts the following Monday's on before it reads,
 // so one failed week does not end the clock. A job delivered twice runs the week once.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { partyActor } from '@handy-os/contracts';
 import { readSettingHistory, withBusiness } from '@handy-os/db';
+import { setGrowthDrafting } from '@handy-os/orchestration';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -79,15 +81,24 @@ describe('the weekly clock', () => {
     expect(await versions()).toBe(1);
   });
 
-  // HAO-1300: the growth skill wakes after the measuring agent's run, once for its Monday.
-  it('queues the growth skill’s weekly wake for the same Monday once the run is on the record', async () => {
+  // HAO-1300: the growth skill wakes after the measuring agent's run, once for its Monday, and only while it is on.
+  it('queues the growth skill’s weekly wake for the same Monday only while the founder has it on', async () => {
     const growth = () =>
       t.admin<{ dedupe_key: string }>(
         `select dedupe_key from queue.jobs where business_id = $1 and type = 'growth.weekly' order by dedupe_key`,
         [seeded.first.businessId],
       );
-    expect(await growth()).toEqual([{ dedupe_key: 'growth.weekly:2026-12-07' }]);
-    await weeklyMeasuringAgent(t.db, seeded.first, new Date('2026-12-07T06:45:00Z'), '2026-12-07');
-    expect(await growth()).toEqual([{ dedupe_key: 'growth.weekly:2026-12-07' }]);
+    expect(await growth()).toEqual([]);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setGrowthDrafting(
+        scope,
+        true,
+        partyActor(seeded.first.parties.owner),
+        new Date('2026-12-07T06:40:00Z'),
+      ),
+    );
+    await weeklyMeasuringAgent(t.db, seeded.first, new Date('2026-12-14T06:45:00Z'), '2026-12-14');
+    await weeklyMeasuringAgent(t.db, seeded.first, new Date('2026-12-14T06:50:00Z'), '2026-12-14');
+    expect(await growth()).toEqual([{ dedupe_key: 'growth.weekly:2026-12-14' }]);
   });
 });

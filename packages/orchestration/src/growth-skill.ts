@@ -40,7 +40,7 @@ import {
   type OfferDraftFields,
   type PageDraftFields,
 } from '@handy-os/contracts';
-import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
+import { schema, withBusiness, writeSetting, type BusinessScope, type Database } from '@handy-os/db';
 import { readGrowthDecisions, readOffers, readServiceAreas } from '@handy-os/desk';
 import {
   addDays,
@@ -95,6 +95,28 @@ export async function setGrowthDrafting(scope: BusinessScope, on: boolean, by: A
 const norm = (value: string) => value.trim().toLowerCase();
 const slug = (value: string) => norm(value).replace(/[^a-z0-9]+/g, '-');
 
+/** A label that may name a person: six or more digits once separators go, or an address. */
+const looksPersonal = (text: string) =>
+  /\d{6,}/.test(text.replace(/[\s\-_/.()+]/g, '')) || /@|https?:/i.test(text);
+
+/**
+ * A landing page or campaign as the read reports it. The touch's own pattern keeps words out, but a
+ * slug can still be a number someone typed, so one that looks personal is read as `unknown`.
+ */
+const trustedTag = (value: string | null): string | null => (value && !looksPersonal(value) ? value : null);
+
+/** The founder's own words as the skill reads them back: no number, address or link, and short. */
+const redactNote = (text: string | null): string | null =>
+  text === null
+    ? null
+    : text
+        .replace(/\S+@\S+|https?:\/\/\S+/gi, '[removed]')
+        .replace(/\+?\d[\d\s().-]{4,}\d/g, '[removed]')
+        .slice(0, 200);
+
+/** A figure's label fits `GrowthFigure`'s limit whatever name it carries. */
+const bounded = (label: string) => (label.length > 80 ? `${label.slice(0, 79)}…` : label);
+
 /** Paid jobs of the window with the tags their first touch carried and the offer they came from. */
 async function paidJobs(scope: BusinessScope, start: Date, end: Date) {
   return scope.tx
@@ -146,6 +168,23 @@ function serves(handyman: VettedHandyman, districts: readonly string[]): boolean
   });
 }
 
+/** The days of a handyman's diary, from `from`, with at least the minutes a visit needs. */
+async function openDays(
+  scope: BusinessScope,
+  handyman: VettedHandyman,
+  from: string,
+  days: number,
+  now: Date,
+): Promise<string[]> {
+  return (await capacityOverDays(scope, { contractorPartyId: handyman.partyId, from, days }, now))
+    .filter(
+      (capacity) =>
+        capacity.offered &&
+        Object.values(capacity.freeMinutes).reduce((sum, minutes) => sum + minutes, 0) >= GROWTH_ROOM_MINUTES,
+    )
+    .map((capacity) => capacity.day);
+}
+
 /** Each trade's free days in each area over the next four weeks, summed over the handymen who hold it. */
 export async function growthRoom(scope: BusinessScope, now: Date): Promise<GrowthRoom[]> {
   const areas = await readServiceAreas(scope);
@@ -156,17 +195,7 @@ export async function growthRoom(scope: BusinessScope, now: Date): Promise<Growt
     const here = areas.filter((area) => serves(handyman, area.districts));
     if (!trades.length || !here.length) continue;
     // One read of his diary serves every trade and area he covers; the diary does not depend on either.
-    const open = (
-      await capacityOverDays(
-        scope,
-        { contractorPartyId: handyman.partyId, from, days: GROWTH_ROOM_DAYS },
-        now,
-      )
-    ).filter(
-      (capacity) =>
-        capacity.offered &&
-        Object.values(capacity.freeMinutes).reduce((sum, minutes) => sum + minutes, 0) >= GROWTH_ROOM_MINUTES,
-    ).length;
+    const open = (await openDays(scope, handyman, from, GROWTH_ROOM_DAYS, now)).length;
     for (const area of here)
       for (const trade of trades) {
         const key = `${trade}\u0000${area.name}`;
@@ -177,6 +206,29 @@ export async function growthRoom(scope: BusinessScope, now: Date): Promise<Growt
       }
   }
   return [...rows.values()].sort((a, b) => a.area.localeCompare(b.area) || a.trade.localeCompare(b.trade));
+}
+
+/**
+ * The room an offer running `from` for `days` days has: each handyman-day of open diary once, for a
+ * handyman who holds work the business covers in a place it serves.
+ */
+async function offerRoom(
+  scope: BusinessScope,
+  now: Date,
+  from: string,
+  days: number,
+  coverage: Awaited<ReturnType<typeof growthCoverage>>,
+): Promise<number> {
+  const areas = await readServiceAreas(scope);
+  let total = 0;
+  for (const handyman of await vettedHandymen(scope, now)) {
+    const works = GROWTH_TRADES.some(
+      (trade) => holdsTrade(handyman.skills, trade) && coverage.coversTrade(trade),
+    );
+    if (!works || !areas.some((area) => serves(handyman, area.districts))) continue;
+    total += (await openDays(scope, handyman, from, days, now)).length;
+  }
+  return total;
 }
 
 /** The founder's latest verdicts, newest first, each with their reason. */
@@ -206,7 +258,7 @@ async function recentVerdicts(scope: BusinessScope): Promise<GrowthVerdictLine[]
       draftId: row.id,
       kind: row.kind,
       state: row.state as GrowthVerdictLine['state'],
-      reason: latest?.rationale ?? null,
+      reason: redactNote(latest?.rationale ?? null),
       decidedAt: row.decidedAt!.toISOString(),
       subject:
         row.kind === 'page'
@@ -244,8 +296,8 @@ export async function readGrowth(scope: BusinessScope, now: Date): Promise<Growt
   const live = liveOffer(offers, now);
   return {
     asOf: now.toISOString(),
-    paidByPage: groupPaid(paid, (row) => row.page),
-    paidByCampaign: groupPaid(paid, (row) => row.campaign),
+    paidByPage: groupPaid(paid, (row) => trustedTag(row.page)),
+    paidByCampaign: groupPaid(paid, (row) => trustedTag(row.campaign)),
     pageTests: groupPaid(paid, (row) => row.version, false).flatMap((group) => {
       const parsed = parseWebsiteVersionToken(group.group);
       return parsed ? [{ ...group, test: parsed.test }] : [];
@@ -277,67 +329,130 @@ export interface GrowthWeekReport {
 const pageIdentity = (trade: string, city: string, suburb: string | null) =>
   `${norm(trade)}|${norm(city)}|${norm(suburb ?? '')}`;
 
-/** The figures that chose a page: what its trade and city brought in, and the room it has. */
-function pageFigures(read: GrowthRead, room: GrowthRoom): GrowthFigure[] {
-  const trade = slug(room.trade);
+/** The page-path stems each trade's shipped service pages and campaigns begin with. */
+const TRADE_STEMS: Record<string, readonly string[]> = {
+  plumbing: ['plumb'],
+  electrical: ['electric'],
+  painting: ['paint', 'decorat'],
+  tiling: ['tiler', 'tiling'],
+  plastering: ['plaster'],
+  guttering: ['gutter'],
+  carpentry: ['carpent', 'joiner'],
+  pressure_washing: ['pressure'],
+  kitchen_fitting: ['kitchen'],
+  bathroom_fitting: ['bathroom'],
+  fencing: ['fenc'],
+  paving_decking: ['decking', 'paving'],
+  garden_maintenance: ['garden', 'landscap'],
+  flooring: ['floor'],
+  windows: ['window'],
+  door_fitting: ['door'],
+};
+const stemsOf = (trade: string): readonly string[] => TRADE_STEMS[trade] ?? [slug(trade).replace(/-+$/, '')];
+const hasStem = (part: string, trade: string) => stemsOf(trade).some((stem) => part.startsWith(stem));
+
+/**
+ * The figures that chose a page, from exact page and campaign identities: a path with the city as a
+ * segment and the trade's own stem on another, a campaign tag with the stem in one of its words, and the
+ * page-test versions only as far as the jobs that landed on this candidate's pages. A job counts once.
+ */
+export function pageFigures(
+  read: GrowthRead,
+  room: GrowthRoom,
+): { figures: GrowthFigure[]; distinct: number } {
   const city = slug(room.area);
-  const matching = (groups: readonly GrowthPaidGroup[], needsCity: boolean) => {
-    const ids = new Set<string>();
-    for (const group of groups) {
-      const name = slug(group.group);
-      if (name.includes(trade) && (!needsCity || name.includes(city)))
-        group.jobIds.forEach((id) => ids.add(id));
-    }
-    return [...ids].sort();
-  };
+  const trade = room.trade.replace(/_/g, ' ');
+  const pageIds = new Set<string>();
+  for (const group of read.paidByPage) {
+    const parts = group.group.split('/').filter(Boolean);
+    if (parts.includes(city) && parts.some((part) => hasStem(part, room.trade)))
+      group.jobIds.forEach((id) => pageIds.add(id));
+  }
+  const campaignIds = new Set<string>();
+  for (const group of read.paidByCampaign)
+    if (group.group.split('-').some((word) => hasStem(word, room.trade)))
+      group.jobIds.forEach((id) => campaignIds.add(id));
   const figures: GrowthFigure[] = [];
-  const pages = matching(read.paidByPage, true);
-  if (pages.length)
+  if (pageIds.size)
     figures.push({
       source: 'paid_jobs_by_page',
-      label: `Paid jobs from ${room.trade.replace(/_/g, ' ')} pages in ${room.area}, last ${GROWTH_PAID_WEEKS} weeks`,
-      value: pages.length,
-      jobIds: pages,
+      label: bounded(`Paid jobs from ${trade} pages in ${room.area}, last ${GROWTH_PAID_WEEKS} weeks`),
+      value: pageIds.size,
+      jobIds: [...pageIds].sort(),
     });
-  const campaigns = matching(read.paidByCampaign, false);
-  if (campaigns.length)
+  if (campaignIds.size)
     figures.push({
       source: 'paid_jobs_by_campaign',
-      label: `Paid jobs from ${room.trade.replace(/_/g, ' ')} campaigns, last ${GROWTH_PAID_WEEKS} weeks`,
-      value: campaigns.length,
-      jobIds: campaigns,
+      label: bounded(`Paid jobs from ${trade} campaigns, last ${GROWTH_PAID_WEEKS} weeks`),
+      value: campaignIds.size,
+      jobIds: [...campaignIds].sort(),
     });
-  const test = read.pageTests.find((group) => group.paid > 0);
+  const tests = read.pageTests
+    .map((group) => ({ ...group, ids: group.jobIds.filter((id) => pageIds.has(id)) }))
+    .filter((group) => group.ids.length > 0)
+    .sort((a, b) => b.ids.length - a.ids.length || a.group.localeCompare(b.group));
+  const test = tests[0];
   if (test)
     figures.push({
       source: 'page_test',
-      label: `Paid jobs on ${test.group} of the website test ${test.test}`,
-      value: test.paid,
-      jobIds: [...test.jobIds],
+      label: bounded(`Paid jobs on ${test.group} of the website test ${test.test}`),
+      value: test.ids.length,
+      jobIds: test.ids,
     });
   figures.push({
     source: 'diary_room',
-    label: `Free ${room.trade.replace(/_/g, ' ')} days in ${room.area} over the next ${GROWTH_ROOM_DAYS} days`,
+    label: bounded(`Free ${trade} days in ${room.area} over the next ${GROWTH_ROOM_DAYS} days`),
     value: room.freeDays,
     jobIds: [],
   });
-  return figures;
+  return { figures, distinct: new Set([...pageIds, ...campaignIds]).size };
 }
 
+/** The founder's own reasons for a no, as the models read them back. */
 const founderReasons = (verdicts: readonly GrowthVerdictLine[]) =>
   verdicts.flatMap((verdict) => (verdict.state === 'rejected' && verdict.reason ? [verdict.reason] : []));
 
+/** The stable receipt of a week's draft of one kind: the same on every replay, whatever was chosen. */
+const receipt = (runOn: string, kind: 'page' | 'offer') => `growth.weekly:${runOn}:${kind}`;
+
+async function alreadyDrafted(scope: BusinessScope, runOn: string, kind: 'page' | 'offer') {
+  const [row] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.idempotencyKey, `growth_draft.saved:${receipt(runOn, kind)}`),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+interface PagePlan {
+  room: GrowthRoom;
+  brief: GrowthPageBrief;
+  figures: GrowthFigure[];
+}
+interface OfferPlan {
+  start: string;
+  end: string;
+  brief: GrowthOfferBrief;
+  figures: GrowthFigure[];
+}
+interface WeekPlan {
+  page: PagePlan | null;
+  offer: OfferPlan | null;
+  skipped: string[];
+}
+
 /**
- * One week of the growth skill. `drafter` words what code chose; it is never called while the switch
- * is off, with no room, or for anything the founder has turned down.
+ * What the week may draft, read now: code decides first. Null while the switch is off. Run once to
+ * choose and again, in the write, to confirm the choice still stands.
  */
-export async function runGrowthWeek(
-  scope: BusinessScope,
-  input: { now: Date; runOn: string; drafter: GrowthDrafter },
-): Promise<GrowthWeekReport> {
-  const { now, runOn, drafter } = input;
-  if (!(await growthDraftingOn(scope))) return { status: 'off', drafted: [], skipped: [] };
-  const report: GrowthWeekReport = { status: 'ran', drafted: [], skipped: [] };
+async function planGrowthWeek(scope: BusinessScope, now: Date, runOn: string): Promise<WeekPlan | null> {
+  if (!(await growthDraftingOn(scope))) return null;
+  const plan: WeekPlan = { page: null, offer: null, skipped: [] };
   const read = await readGrowth(scope, now);
   const coverage = await growthCoverage(scope, now);
   const areas = await readServiceAreas(scope);
@@ -360,70 +475,44 @@ export async function runGrowthWeek(
       .filter((row) => row.kind === 'page' && taken(row))
       .map((row) => pageIdentity(pageFields(row).trade, pageFields(row).city, pageFields(row).suburb)),
   );
-  const rejectedPages = new Set(
-    known
-      .filter((row) => row.kind === 'page' && row.state === 'rejected')
-      .map((row) => pageIdentity(pageFields(row).trade, pageFields(row).city, pageFields(row).suburb)),
-  );
   const turnedDown = founderReasons(read.verdicts);
 
-  // ---- a page: the trade and city with the most paid jobs, then the most room
-  const rooms = read.room.filter(
-    (room) =>
-      room.freeDays > 0 &&
-      areas.some((area) => norm(area.name) === norm(room.area)) &&
-      coverage.coversTrade(room.trade) &&
-      !pagesKnown.has(pageIdentity(room.trade, room.area, null)),
-  );
-  const scored = rooms
-    .map((room) => {
-      const figures = pageFigures(read, room);
-      return {
-        room,
-        figures,
-        score: figures.reduce((sum, f) => sum + (f.source === 'diary_room' ? 0 : f.value), 0),
-      };
-    })
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        b.room.freeDays - a.room.freeDays ||
-        a.room.trade.localeCompare(b.room.trade) ||
-        a.room.area.localeCompare(b.room.area),
-    );
-  const pick = scored[0];
-  if (!pick)
-    report.skipped.push('page: no trade has room in an area the business covers that is not already drafted');
+  // ---- a page: the trade and city with the most distinct paid jobs, then the most room
+  if (await alreadyDrafted(scope, runOn, 'page')) plan.skipped.push('page: already drafted this week');
   else {
-    const brief: GrowthPageBrief = {
-      trade: pick.room.trade,
-      city: pick.room.area,
-      places: areas.find((area) => norm(area.name) === norm(pick.room.area))?.places.slice(0, 20) ?? [],
-      figures: pick.figures,
-      turnedDown,
-    };
-    const fields = await drafter.draftPage(brief);
-    if (!fields) report.skipped.push('page: the drafter wrote nothing');
-    else if (
-      fields.pageKind !== 'trade_city' ||
-      fields.suburb !== null ||
-      pageIdentity(fields.trade, fields.city, null) !== pageIdentity(pick.room.trade, pick.room.area, null) ||
-      rejectedPages.has(pageIdentity(fields.trade, fields.city, fields.suburb))
-    )
-      report.skipped.push('page: the drafter wrote a page for a trade or place it was not given');
+    const rooms = read.room.filter(
+      (room) =>
+        room.freeDays > 0 &&
+        areas.some((area) => norm(area.name) === norm(room.area)) &&
+        coverage.coversTrade(room.trade) &&
+        !pagesKnown.has(pageIdentity(room.trade, room.area, null)),
+    );
+    const pick = rooms
+      .map((room) => ({ room, ...pageFigures(read, room) }))
+      .sort(
+        (a, b) =>
+          b.distinct - a.distinct ||
+          b.room.freeDays - a.room.freeDays ||
+          a.room.trade.localeCompare(b.room.trade) ||
+          a.room.area.localeCompare(b.room.area),
+      )[0];
+    if (!pick)
+      plan.skipped.push('page: no trade has room in an area the business covers that is not already drafted');
     else
-      await save(
-        scope,
-        report,
-        'page',
-        { kind: 'page', fields },
-        pick.figures,
-        now,
-        `growth.weekly:${runOn}:page:${pageIdentity(fields.trade, fields.city, null)}`,
-      );
+      plan.page = {
+        room: pick.room,
+        figures: pick.figures,
+        brief: {
+          trade: pick.room.trade,
+          city: pick.room.area,
+          places: areas.find((area) => norm(area.name) === norm(pick.room.area))?.places.slice(0, 20) ?? [],
+          figures: pick.figures,
+          turnedDown,
+        },
+      };
   }
 
-  // ---- an offer: only when none is live or upcoming over the window, none waits, and none was turned down lately
+  // ---- an offer: none live or upcoming over the window, none waiting, none turned down lately, room on its dates
   const start = addDays(ukDay(now), OFFER_LEAD_DAYS);
   const end = addDays(start, OFFER_LENGTH_DAYS - 1);
   const offerLines = [...(read.liveOffer ? [read.liveOffer] : []), ...read.upcomingOffers];
@@ -433,62 +522,138 @@ export async function runGrowthWeek(
     (row) =>
       row.kind === 'offer' && row.state === 'rejected' && (row.decidedAt?.getTime() ?? 0) > coolingFrom,
   );
-  const offerWaiting = waiting.some((draft) => draft.kind === 'offer');
-  const freeDays = read.room.reduce((sum, room) => sum + room.freeDays, 0);
-  if (offerWaiting) report.skipped.push('offer: one already waits for the founder');
-  else if (overlaps) report.skipped.push('offer: an offer is live or upcoming over that window');
-  else if (coolingDown) report.skipped.push('offer: the founder turned an offer down in the last four weeks');
-  else if (freeDays === 0) report.skipped.push('offer: no trade has room in the diary');
+  if (await alreadyDrafted(scope, runOn, 'offer')) plan.skipped.push('offer: already drafted this week');
+  else if (waiting.some((draft) => draft.kind === 'offer'))
+    plan.skipped.push('offer: one already waits for the founder');
+  else if (overlaps) plan.skipped.push('offer: an offer is live or upcoming over that window');
+  else if (coolingDown) plan.skipped.push('offer: the founder turned an offer down in the last four weeks');
   else {
-    const earlier = read.paidByOffer;
-    const figures: GrowthFigure[] = [
-      ...(earlier.length && earlier[0]!.paid > 0
-        ? [
-            {
-              source: 'paid_jobs_by_offer' as const,
-              label: `Paid jobs from ${earlier[0]!.name}, last ${GROWTH_PAID_WEEKS} weeks`,
-              value: earlier[0]!.paid,
-              jobIds: [...earlier[0]!.jobIds],
-            },
-          ]
-        : []),
-      {
-        source: 'diary_room',
-        label: `Free days across all trades over the next ${GROWTH_ROOM_DAYS} days`,
-        value: freeDays,
-        jobIds: [],
-      },
-    ];
-    const brief: GrowthOfferBrief = {
-      startDay: start,
-      endDay: end,
-      figures,
-      turnedDown,
-      earlierNames: [
-        ...new Set([
-          ...offerLines.map((offer) => offer.name),
-          ...known.filter((row) => row.kind === 'offer').map((row) => offerFields(row).name),
-        ]),
-      ],
-    };
-    const drafted = await drafter.draftOffer(brief);
-    const repeat = (name: string) =>
-      brief.earlierNames.some((earlierName) => norm(earlierName) === norm(name));
-    if (!drafted) report.skipped.push('offer: the drafter wrote nothing');
-    else if (repeat(drafted.name)) report.skipped.push('offer: the drafter repeated an earlier offer');
-    else
-      // Dates and snow are code's: the drafter words the offer, it does not choose when it runs.
-      await save(
-        scope,
-        report,
-        'offer',
-        { kind: 'offer', fields: { ...drafted, startDay: start, endDay: end, snow: false } },
+    const freeDays = await offerRoom(scope, now, start, OFFER_LENGTH_DAYS, coverage);
+    if (freeDays === 0) plan.skipped.push('offer: no handyman has room on the offer’s dates');
+    else {
+      const earlier = read.paidByOffer;
+      const figures: GrowthFigure[] = [
+        ...(earlier.length && earlier[0]!.paid > 0
+          ? [
+              {
+                source: 'paid_jobs_by_offer' as const,
+                label: bounded(`Paid jobs from ${earlier[0]!.name}, last ${GROWTH_PAID_WEEKS} weeks`),
+                value: earlier[0]!.paid,
+                jobIds: [...earlier[0]!.jobIds],
+              },
+            ]
+          : []),
+        {
+          source: 'diary_room',
+          label: bounded(`Free handyman days on the offer’s dates, ${start} to ${end}`),
+          value: freeDays,
+          jobIds: [],
+        },
+      ];
+      plan.offer = {
+        start,
+        end,
         figures,
-        now,
-        `growth.weekly:${runOn}:offer:${start}`,
-      );
+        brief: {
+          startDay: start,
+          endDay: end,
+          figures,
+          turnedDown,
+          earlierNames: [
+            ...new Set([
+              ...offerLines.map((offer) => offer.name),
+              ...known.filter((row) => row.kind === 'offer').map((row) => offerFields(row).name),
+            ]),
+          ],
+        },
+      };
+    }
   }
-  return report;
+  return plan;
+}
+
+/**
+ * One week of the growth skill. `drafter` words what code chose; it is never called while the switch
+ * is off, with no room, or for anything the founder has turned down. The choosing and the writing are
+ * two short transactions with the model calls between them, so no transaction waits on a model; the
+ * write confirms the switch, the choice and the queue's claim again, and each kind of draft has one
+ * receipt per business and week, so a replay drafts nothing twice.
+ */
+export async function runGrowthWeek(
+  db: Database,
+  business: { businessId: string },
+  input: {
+    now: Date;
+    runOn: string;
+    drafter: GrowthDrafter;
+    /** Locks and checks the queue's claim in the transaction that writes. */
+    assertCurrent?: (scope: BusinessScope) => Promise<void>;
+  },
+): Promise<GrowthWeekReport> {
+  const { now, runOn, drafter } = input;
+  const plan = await withBusiness(db, business, (scope) => planGrowthWeek(scope, now, runOn));
+  if (!plan) return { status: 'off', drafted: [], skipped: [] };
+  const pageWords = plan.page ? await drafter.draftPage(plan.page.brief) : null;
+  const offerWords = plan.offer ? await drafter.draftOffer(plan.offer.brief) : null;
+
+  return withBusiness(db, business, async (scope) => {
+    await input.assertCurrent?.(scope);
+    const report: GrowthWeekReport = { status: 'ran', drafted: [], skipped: [...plan.skipped] };
+    const fresh = await planGrowthWeek(scope, now, runOn);
+    if (!fresh) return { status: 'off', drafted: [], skipped: [] };
+
+    if (plan.page) {
+      const chosen = plan.page;
+      const still =
+        fresh.page &&
+        pageIdentity(fresh.page.room.trade, fresh.page.room.area, null) ===
+          pageIdentity(chosen.room.trade, chosen.room.area, null);
+      if (!pageWords) report.skipped.push('page: the drafter wrote nothing');
+      else if (!still) report.skipped.push('page: no longer eligible when the words came back');
+      else if (
+        pageWords.pageKind !== 'trade_city' ||
+        pageWords.suburb !== null ||
+        pageIdentity(pageWords.trade, pageWords.city, null) !==
+          pageIdentity(chosen.room.trade, chosen.room.area, null)
+      )
+        report.skipped.push('page: the drafter wrote a page for a trade or place it was not given');
+      else
+        await save(
+          scope,
+          report,
+          'page',
+          { kind: 'page', fields: pageWords },
+          fresh.page!.figures,
+          now,
+          runOn,
+        );
+    }
+
+    if (plan.offer) {
+      const chosen = plan.offer;
+      const still = fresh.offer && fresh.offer.start === chosen.start && fresh.offer.end === chosen.end;
+      const repeat = (name: string) =>
+        chosen.brief.earlierNames.some((earlierName) => norm(earlierName) === norm(name));
+      if (!offerWords) report.skipped.push('offer: the drafter wrote nothing');
+      else if (!still) report.skipped.push('offer: no longer eligible when the words came back');
+      else if (repeat(offerWords.name)) report.skipped.push('offer: the drafter repeated an earlier offer');
+      else
+        // Dates and snow are code's: the drafter words the offer, it does not choose when it runs.
+        await save(
+          scope,
+          report,
+          'offer',
+          {
+            kind: 'offer',
+            fields: { ...offerWords, startDay: chosen.start, endDay: chosen.end, snow: false },
+          },
+          fresh.offer!.figures,
+          now,
+          runOn,
+        );
+    }
+    return report;
+  });
 }
 
 async function save(
@@ -498,7 +663,7 @@ async function save(
   draft: Parameters<typeof saveGrowthDraft>[1]['draft'],
   figures: GrowthFigure[],
   now: Date,
-  idempotencyKey: string,
+  runOn: string,
 ) {
   try {
     const { id } = await saveGrowthDraft(scope, {
@@ -506,7 +671,7 @@ async function save(
       reason: { figures },
       by: GROWTH_AGENT,
       now,
-      idempotencyKey,
+      idempotencyKey: receipt(runOn, kind),
     });
     report.drafted.push({ kind, id });
   } catch (error) {
