@@ -2373,6 +2373,20 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toBe('post_job');
   });
 
+  it('reads a status of being under warranty as governing no list of faults', async () => {
+    expect(
+      await intentOf('Could you open a workmanship claim if the tap is still under warranty and leaks?'),
+    ).toBe('post_job');
+  });
+
+  it('reads everything a cover verb governs as covered, whatever follows the second item', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the warranty covers drips and leaks around the base?',
+      ),
+    ).toBe('complaint');
+  });
+
   it('keeps a fault that may come back conditional even when named as that leak', async () => {
     expect(await intentOf('Could you open a workmanship claim if that leak comes back?')).toBe('post_job');
   });
