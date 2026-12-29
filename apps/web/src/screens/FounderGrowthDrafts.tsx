@@ -35,11 +35,12 @@ const SOURCE_WORDS: Record<string, string> = {
 };
 
 /** The API's refusal, in plain words: a failed content check names its field. */
-function refusalWords(error: unknown): string {
+function refusalWords(error: unknown, kind: GrowthDraftView['kind']): string {
   const code = refusalOf(error) ?? 'failed';
   if (code.startsWith('content: ')) return `Not saved. ${code.slice('content: '.length)}.`;
+  if (code === 'not_found' && kind === 'page') return 'That page draft is no longer there: reload the page.';
   // An approved offer goes through the Offers page's own save, so its refusals read as they do there.
-  if (REFUSAL_WORDS[code] && code !== 'forbidden') return REFUSAL_WORDS[code]!;
+  if (kind === 'offer' && REFUSAL_WORDS[code] && code !== 'forbidden') return REFUSAL_WORDS[code]!;
   if (code === 'not_waiting') return 'This draft was already answered or has lapsed.';
   if (code === 'gift_changed')
     return 'The gift terms changed since you read them. They are shown again above: read them, then approve.';
@@ -309,7 +310,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   const [refused, setRefused] = useState<string | null>(null);
   const queries = useQueryClient();
   const failed = (error: unknown) => {
-    setRefused(refusalWords(error));
+    setRefused(refusalWords(error, draft.kind));
     // A stale gift is read again, so the founder sees the terms the next yes would publish.
     if (refusalOf(error) === 'gift_changed') void queries.invalidateQueries({ queryKey: ['growthDrafts'] });
   };
@@ -343,7 +344,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
     try {
       await preview.mutateAsync(body);
     } catch (error) {
-      if (sent === epoch.current) setPreviewRefused(refusalWords(error));
+      if (sent === epoch.current) setPreviewRefused(refusalWords(error, draft.kind));
     } finally {
       flying.current = false;
       const next = waitingFor.current;

@@ -498,6 +498,24 @@ describe('previewing a page and taking a live page down', () => {
     expect(within(panel).getByRole('alert')).not.toHaveTextContent(/lock/);
   });
 
+  it('names a missing page draft as a page draft, not an offer, on Approve and on Preview', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', { ...emptyFounderView(), growthDraftsWaiting: 1 }),
+        ...answer('growthDrafts', pageDraft),
+        [`POST ${API_ROUTES.growthDraftApprove.path.replace(':id', DRAFT_ID)}`]: refusal(404, 'not_found'),
+        [`POST ${API_ROUTES.growthDraftPreview.path.replace(':id', DRAFT_ID)}`]: refusal(404, 'not_found'),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('That page draft is no longer there');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Preview on the website' }));
+    expect(await within(panel).findAllByText(/That page draft is no longer there/)).not.toHaveLength(0);
+    expect(within(panel).queryByText(/offer is no longer there/)).toBeNull();
+  });
+
   it('says so, with a way to try again, when the live pages cannot be loaded', async () => {
     const { calls } = renderApp({
       answers: {
