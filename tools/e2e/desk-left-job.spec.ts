@@ -15,7 +15,10 @@ test.beforeAll(() => mkdir(evidence, { recursive: true }));
 interface Fixture {
   businessId: string;
   leftJobPayee: string;
-  leftJob: Record<'onMyWay' | 'zero' | 'refusal' | 'permission' | 'paperwork' | 'held', string>;
+  leftJob: Record<
+    'onMyWay' | 'zero' | 'refusal' | 'permission' | 'paperwork' | 'held' | 'queue' | 'anomaly',
+    string
+  >;
 }
 interface State {
   payouts: { party: string; labour: number }[];
@@ -137,9 +140,15 @@ test('the part waits in Owed money and Payments due under its own name and amoun
   await page.evaluate(() => localStorage.setItem('iphone-person', 'operator'));
   await page.goto('/desk/payouts');
   const owed = page.getByRole('heading', { name: 'Owed money' }).locator('xpath=ancestor::div[1]');
-  await expect(owed).toContainText('Plane the synthetic door');
-  await expect(owed).toContainText('Owed £32.00');
-  await shotOf(owed, 'owed-money-with-part');
+  // The lead's row for the same job names another handyman and owes nothing yet: only the part's row names him.
+  const partRow = (within: Locator) =>
+    within
+      .getByRole('listitem')
+      .filter({ hasText: 'Plane the synthetic door' })
+      .filter({ hasText: 'Test Handyman' });
+  await expect(partRow(owed)).toHaveCount(1);
+  await expect(partRow(owed)).toContainText('Owed £32.00');
+  await shotOf(partRow(owed), 'owed-money-with-part');
 
   await page.goto('/desk');
   await page
@@ -147,8 +156,9 @@ test('the part waits in Owed money and Payments due under its own name and amoun
     .first()
     .click();
   const due = page.getByRole('region', { name: 'Payments due' });
-  await expect(due).toContainText('Plane the synthetic door');
-  await shotOf(due, 'payments-due-with-part');
+  await expect(partRow(due)).toHaveCount(1);
+  await expect(partRow(due)).toContainText('£32.00');
+  await shotOf(partRow(due), 'payments-due-with-part');
 
   await page.goto('/desk');
   const card = deskCard(page);

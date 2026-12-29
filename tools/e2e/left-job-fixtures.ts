@@ -29,7 +29,10 @@ const BY = systemActor('e2e-left-job');
 
 export interface LeftJobFixtures {
   /** Each job's id; the handyman who left it is named in the key. */
-  jobs: Record<'onMyWay' | 'zero' | 'refusal' | 'permission' | 'paperwork' | 'held', string>;
+  jobs: Record<
+    'onMyWay' | 'zero' | 'refusal' | 'permission' | 'paperwork' | 'held' | 'queue' | 'anomaly',
+    string
+  >;
   /** The handyman with no tax record, who left `paperwork`. */
   newcomer: string;
   /** The handyman who left every job but `paperwork`. */
