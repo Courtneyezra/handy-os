@@ -7,7 +7,15 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { HOUSE_RULE_SETTINGS, ServiceAreas, type HouseRuleKey } from '@handy-os/contracts';
+import {
+  AGENT_TOOLS,
+  HOUSE_RULE_SETTINGS,
+  ServiceAreas,
+  SKILL_IDS,
+  type AgentTool,
+  type HouseRuleKey,
+  type SkillId,
+} from '@handy-os/contracts';
 import { z } from 'zod';
 
 export const SCENARIOS_DIR = new URL('./scenarios/', import.meta.url).pathname;
@@ -103,7 +111,10 @@ export type Check =
   | { kind: 'no_phrase'; phrase: string; text: string }
   | { kind: 'says_any'; pattern: string; text: string }
   | { kind: 'quote_assumes'; pattern: string; text: string }
-  | { kind: 'quote_named'; name: string; text: string };
+  | { kind: 'quote_named'; name: string; text: string }
+  | { kind: 'skill'; skill: SkillId; text: string }
+  | { kind: 'tool' | 'no_tool'; tool: AgentTool; text: string }
+  | { kind: 'note'; words: string; text: string };
 
 const VARIATION_SELECTOR = new RegExp(String.fromCharCode(0xfe0f), 'g');
 /** One emoji as a reader sees it, with the variation selector that only changes how it is drawn removed. */
@@ -156,6 +167,17 @@ export function parseCheck(text: string): Check {
     return { kind: name, pattern, text };
   }
   if (name === 'quote_named' && value) return { kind: 'quote_named', name: quoted(text, value), text };
+  if (name === 'skill' && value) {
+    const skill = SKILL_IDS.find((id) => id === value.trim());
+    if (!skill) throw new Error(`${text}: takes one of ${SKILL_IDS.join(', ')}`);
+    return { kind: 'skill', skill, text };
+  }
+  if ((name === 'tool' || name === 'no_tool') && value) {
+    const tool = AGENT_TOOLS.find((t) => t === value.trim());
+    if (!tool) throw new Error(`${text}: takes one of ${AGENT_TOOLS.join(', ')}`);
+    return { kind: name, tool, text };
+  }
+  if (name === 'note' && value) return { kind: 'note', words: quoted(text, value), text };
   throw new Error(`${text} is not in the check vocabulary (tools/conversations/SCHEMA.md)`);
 }
 

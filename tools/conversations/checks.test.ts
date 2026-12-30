@@ -2,9 +2,13 @@
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_HOUSE_RULES, QUOTE_CALL_LINE } from '@handy-os/contracts';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import type { ModelClient } from '@handy-os/agents';
+import { decisionsAt, type JourneyInspection } from './inspection';
+import { judgeNotes } from './judge';
 import { evaluate, operationalCard, plainAcknowledgementTurn, type TurnObservation } from './checks';
 import { loadScenarios, parseCheck, readEvent, readScenario, SCENARIOS_DIR, type Turn } from './scenario';
 import { categoryOf, unbuildable } from './history';
@@ -1245,4 +1249,108 @@ it('counts a request that is not a question as one ask, however it joins its wor
   ]);
   expect(evaluate(parseCheck('max_questions:1'), request).pass).toBe(true);
   expect(evaluate(parseCheck('asks_question'), request).pass).toBe(true);
+});
+
+// The golden-conversation checks the playground's saved cases need (HAO-1855, playground-checks).
+describe('skill:, tool: and no_tool: on a recorded bench inspection', () => {
+  // The scripted desk's play of scenario 01, kept to the decisions of its seventh and eighth turns:
+  // the seventh moves the file to quoting with `transition`, the eighth is the quoted skill's reply.
+  const recorded = JSON.parse(
+    readFileSync(new URL('./fixtures/inspections/01-two-jobs-turns-7-8.json', import.meta.url), 'utf8'),
+  ) as JourneyInspection;
+  const turn7 = seen([], { decisions: decisionsAt(recorded, 7) });
+  const turn8 = seen([], { decisions: decisionsAt(recorded, 8) });
+
+  it('passes skill: when a decision of the turn names the skill, and fails it otherwise', () => {
+    expect(passes('skill:quoted', turn8)).toBe(true);
+    expect(passes('skill:quoted', turn7)).toBe(false);
+    expect(passes('skill:scoping', turn7)).toBe(true);
+    expect(evaluate(parseCheck('skill:quoted'), turn7).detail).toBe('skills: scoping');
+  });
+
+  it('reads only the decisions the turn recorded, not the ones before it', () => {
+    expect(decisionsAt(recorded, 8).filter((d) => d.skill === 'quoted')).toHaveLength(2);
+    expect(decisionsAt(recorded, 7).some((d) => d.skill === 'quoted')).toBe(false);
+  });
+
+  it('passes tool: when the lead called the tool and no_tool: when it did not', () => {
+    expect(passes('tool:transition', turn7)).toBe(true);
+    expect(passes('no_tool:transition', turn7)).toBe(false);
+    expect(passes('tool:transition', turn8)).toBe(false);
+    expect(passes('no_tool:transition', turn8)).toBe(true);
+    expect(passes('tool:send_message', turn8)).toBe(true);
+  });
+
+  it("does not count the router's decisions as the lead's tool calls", () => {
+    const routerOnly = seen([], { decisions: [{ agent: 'router', skill: 'scoping', tool: 'escalate' }] });
+    expect(passes('tool:escalate', routerOnly)).toBe(false);
+    expect(passes('no_tool:escalate', routerOnly)).toBe(true);
+  });
+
+  it('refuses a skill or tool that does not exist', () => {
+    expect(() => parseCheck('skill:plumbing')).toThrow(/takes one of/);
+    expect(() => parseCheck('tool:fix_everything')).toThrow(/takes one of/);
+    expect(() => parseCheck('no_tool:')).toThrow(/not in the check vocabulary/);
+  });
+});
+
+describe('note: asks the judge whether the reply meets the staff note', () => {
+  const asked: unknown[] = [];
+  const judgeSaying = (verdicts: { pass: boolean; reason: string }[]) =>
+    ({
+      structured: async (call: { user: string }) => {
+        asked.push(JSON.parse(call.user));
+        return { output: { verdicts } };
+      },
+    }) as unknown as ModelClient;
+  const input = {
+    conversation: [{ from: 'Customer', text: 'Can you fit a shower screen?' }],
+    customer: 'Can you fit a shower screen?',
+    reply: 'Yes we can. Where in Nottingham are you?',
+  };
+
+  it('asks once for every note of the turn, and fails the check on a no', async () => {
+    asked.length = 0;
+    const notes = ['asks for the postcode', 'does not mention a price'];
+    const verdicts = await judgeNotes(
+      judgeSaying([
+        { pass: true, reason: 'it asks where' },
+        { pass: false, reason: 'it names £80' },
+      ]),
+      input,
+      notes,
+    );
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ notes, replySent: input.reply });
+    const at = Object.fromEntries(notes.map((n, i) => [n, verdicts![i]!]));
+    expect(evaluate(parseCheck('note:"asks for the postcode"'), seen([], { notes: at })).pass).toBe(true);
+    const no = evaluate(parseCheck('note:"does not mention a price"'), seen([], { notes: at }));
+    expect(no.pass).toBe(false);
+    expect(no.detail).toBe('it names £80');
+  });
+
+  it('gives no verdicts, and so fails the check, when the judge answers for the wrong number of notes', async () => {
+    expect(await judgeNotes(judgeSaying([]), input, ['a note'])).toBeNull();
+    expect(evaluate(parseCheck('note:"a note"'), seen([])).pass).toBe(false);
+  });
+
+  it('takes a quoted note', () => {
+    expect(() => parseCheck('note:no quotes')).toThrow(/takes a quoted value/);
+  });
+});
+
+describe('note: at the gate', () => {
+  it('is left out of the tier counts', () => {
+    const judged = {
+      check: 'note:"x"',
+      tier: 'standard' as const,
+      pass: true,
+      detail: 'judged live',
+      judgedLive: true,
+    };
+    const real = { check: 'asks_question', tier: 'standard' as const, pass: false, detail: null };
+    const t = (checks: (typeof real | typeof judged)[]) =>
+      ({ n: 1, replayed: false, checks }) as unknown as TurnResult;
+    expect(tally([t([judged, real])]).standard).toEqual({ passed: 0, total: 1 });
+  });
 });
