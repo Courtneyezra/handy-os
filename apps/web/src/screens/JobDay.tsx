@@ -9,7 +9,7 @@ import { Button, ProgressBar } from '@handy-os/ui';
 import { useState } from 'react';
 import { ApiFailure } from '../api/client';
 import { refusalOf, useJobFileUpload, usePost, useRoute } from '../api/hooks';
-import { dayWords } from '../lib/format';
+import { dayTimeLabel, dayWords } from '../lib/format';
 import { FoundWork } from './FoundWork';
 import { ReceiptForm, ReceiptRefusal } from './ReceiptForm';
 import { RunningLate } from './RunningLate';
@@ -29,6 +29,24 @@ function JobRunningLate({ jobId }: { jobId: string }) {
           : null
       }
     />
+  );
+}
+
+/**
+ * The way back for a job booked to him that is still inside the time he has to hand it back with no
+ * cost: from the job, so a cover for a sick handyman has it though the Feed holds no post of it.
+ */
+function JobHandBack({ jobId, until }: { jobId: string; until: string }) {
+  const drop = usePost('feedJobDrop', { jobId }, ['jobSheet', 'handymanWork']);
+  if (drop.data) return <p role="status">Handed back. The job goes back up for another handyman.</p>;
+  return (
+    <div className="hs-stack">
+      <p>Hand it back by {dayTimeLabel(until)} and there is no penalty.</p>
+      <Button busy={drop.isPending} onClick={() => drop.mutate({})}>
+        Hand the job back
+      </Button>
+      {drop.isError && <p role="alert">The job was not handed back. Try again.</p>}
+    </div>
   );
 }
 
@@ -264,6 +282,9 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
         >
           {step === 'on_my_way' ? "I'm here" : "I'm on my way"}
         </Button>
+      )}
+      {sheet.handBackUntil && step !== 'complete' && (
+        <JobHandBack jobId={jobId} until={sheet.handBackUntil} />
       )}
       {step !== 'complete' && (
         <>

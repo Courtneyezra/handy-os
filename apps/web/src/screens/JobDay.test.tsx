@@ -345,3 +345,34 @@ describe('a receipt on the day', () => {
     expect(await within(again).findByRole('status')).toHaveTextContent('Receipt sent. Ben will check it.');
   });
 });
+
+// Intent: HAO-1369 give-all-eligible-sick-day-bookings-the-handoff: a job booked to him inside its no-cost hour
+// carries the way back on the job itself, with no Feed post to act on.
+describe('handing a job back from the day', () => {
+  const until = '2030-01-01T10:00:00.000Z';
+  it('offers the way back while the sheet carries the hour, and sends it by the job', async () => {
+    const { calls } = renderApp({
+      at,
+      answers: {
+        ...base(),
+        ...answer('jobSheet', { ...booked, handBackUntil: until }, { jobId: JOB_ID }),
+        ...answer('feedJobDrop', { jobId: JOB_ID, handedBack: true }, { jobId: JOB_ID }),
+      },
+    });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    expect(within(day).getByText(/and there is no penalty/)).toBeVisible();
+    await userEvent.click(within(day).getByRole('button', { name: 'Hand the job back' }));
+    await waitFor(() =>
+      expect(
+        calls.some((call) => call.path === `/v1/feed/jobs/${JOB_ID}/drop` && call.method === 'POST'),
+      ).toBe(true),
+    );
+    expect(await within(day).findByText(/Handed back/)).toBeVisible();
+  });
+
+  it('shows no way back once the sheet has no hour', async () => {
+    renderApp({ at, answers: base() });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    expect(within(day).queryByRole('button', { name: 'Hand the job back' })).toBeNull();
+  });
+});

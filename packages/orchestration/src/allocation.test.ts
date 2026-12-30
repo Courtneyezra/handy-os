@@ -20,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { lastAtProperty, packedOrder, pricedForOf } from './allocation';
 import { memoryObjectStore } from './storage';
 import { readFeed } from './feed';
-import { feedPicksOf, jobOfPost, orderPlacesByStrategy } from './picks';
+import { feedPicksOf, handBackUntilOf, jobOfPost, jobsToHandBack, orderPlacesByStrategy } from './picks';
 import { allocationWeek } from './allocation-week';
 import { runDayMove } from './day-move';
 import { suggestedDates } from './day';
@@ -574,13 +574,13 @@ describe('a handyman shutting a booked day', () => {
     expect(reopened).toEqual({ status: 'open', day: '2026-12-03', slot: 'pm' });
   });
 
-  // Intent: HAO-1369 finding 4, the free hour for every replacement: a booking with no live Feed post still
-  // reaches the replacement's handset, and handing it back never puts a taken-down post up again.
-  it('lets a replacement hand a job back from the handset when the desk took its post down', async () => {
+  // Intent: HAO-1369 give-all-eligible-sick-day-bookings-the-handoff: a replacement whose job has no live Feed post
+  // (the desk took it down) is given the hand-back by the job, whatever strategy is set now, and a taken-down
+  // post is never shown or made live by it.
+  it('lets a replacement hand a job back by the job when the desk took its post down, at any strategy', async () => {
     await strategy('full_days');
     const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
     await lead(jobId, people.bea, { day: '2026-12-08', slot: 'pm' });
-    // The picks view needs the job's guide range, which a quote gives.
     await inBusiness((scope) =>
       draftTestQuote(
         scope,
@@ -622,28 +622,29 @@ describe('a handyman shutting a booked day', () => {
       kind: 'moved',
       partyId: people.ann,
     });
-    const later = new Date(NOW.getTime() + 10 * 60_000);
-    // The Feed reads the clock itself: stand it inside his free hour.
-    vi.useFakeTimers({ toFake: ['Date'], now: later });
+    const inside = new Date(NOW.getTime() + 10 * 60_000);
+    const until = new Date(NOW.getTime() + 60 * 60_000);
+    const untilOf = (partyId: string, at: Date) =>
+      inBusiness((scope) => handBackUntilOf(scope, partyId, jobId, at));
+    expect(await untilOf(people.ann, inside)).toEqual(until);
+    // Rolled back to as built, the replacement keeps the way back he was given.
+    await strategy('as_built');
+    expect(await untilOf(people.ann, inside)).toEqual(until);
+    // Not another handyman's, and not once the hour has passed.
+    expect(await untilOf(people.bea, inside)).toBeNull();
+    expect(await untilOf(people.ann, new Date(until.getTime() + 1))).toBeNull();
+    expect(await inBusiness((scope) => jobsToHandBack(scope, people.ann, inside))).toContain(jobId);
+    // The post stays down: it is not on his Feed, and the post's own door still refuses it.
+    expect(await inBusiness((scope) => jobOfPost(scope, postId))).toBeNull();
+    vi.useFakeTimers({ toFake: ['Date'], now: inside });
     const feed = await inBusiness((scope) =>
       readFeed(scope, { partyId: people.ann, plays: true }, {}, { store: memoryObjectStore() }),
     ).finally(() => vi.useRealTimers());
-    const shown = feed.posts.find((post) => post.id === postId);
-    expect(shown?.picks?.yourClaim?.handBackUntil).toBe(new Date(NOW.getTime() + 60 * 60_000).toISOString());
-    // With the packer off nothing changes: a post the desk took down stays out of every Feed.
-    await strategy('as_built');
-    expect(
-      await inBusiness((scope) => jobOfPost(scope, postId, { partyId: people.ann, now: later })),
-    ).toBeNull();
-    await strategy('full_days');
-    // Not his to hand back, nor reachable by someone with no claim on it.
-    expect(
-      await inBusiness((scope) => jobOfPost(scope, postId, { partyId: people.bea, now: later })),
-    ).toBeNull();
-    expect(await inBusiness((scope) => jobOfPost(scope, postId))).toBeNull();
-    expect(await inBusiness((scope) => jobOfPost(scope, postId, { partyId: people.ann, now: later }))).toBe(
-      jobId,
+    expect(feed.posts.some((post) => post.id === postId)).toBe(false);
+    const handedBack = await inBusiness((scope) =>
+      dropClaim(scope, { jobId, contractorPartyId: people.ann }, inside),
     );
+    expect(handedBack.barredUntil).toBeNull();
     const [after] = await t.db
       .select({ status: schema.feedPosts.status })
       .from(schema.feedPosts)

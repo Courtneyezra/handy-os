@@ -21,6 +21,7 @@ import {
   dropClaim,
   feedMine,
   jobOfPost,
+  jobsToHandBack,
   offerGap,
   PicksRefusal,
   vetHandyman,
@@ -95,12 +96,8 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
   );
 
   // Customer picks (./api-picks in @handy-os/contracts): he claims, or drops.
-  const jobOf = async (
-    scope: Parameters<typeof jobOfPost>[0],
-    postId: string,
-    handBack?: Parameters<typeof jobOfPost>[2],
-  ) => {
-    const jobId = await jobOfPost(scope, postId, handBack);
+  const jobOf = async (scope: Parameters<typeof jobOfPost>[0], postId: string) => {
+    const jobId = await jobOfPost(scope, postId);
     if (!jobId) throw new OpsRefusal(404, 'not_found');
     return jobId;
   };
@@ -146,13 +143,21 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
     refused(async () => {
       await dropClaim(
         scope,
-        {
-          jobId: await jobOf(scope, params.postId!, { partyId: principal.partyId, now }),
-          contractorPartyId: principal.partyId,
-        },
+        { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId },
         now,
       );
       return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
+    }),
+  );
+
+  opsWrite(ctx, 'feedJobDrop', ({ principal, scope, params, now }) =>
+    refused(async () => {
+      const jobId = params.jobId!;
+      // Only a job whose no-cost time is still running, and only for the handyman it is booked to.
+      if (!(await jobsToHandBack(scope, principal.partyId, now)).includes(jobId))
+        throw new OpsRefusal(404, 'not_found');
+      await dropClaim(scope, { jobId, contractorPartyId: principal.partyId }, now);
+      return { jobId, handedBack: true as const };
     }),
   );
 

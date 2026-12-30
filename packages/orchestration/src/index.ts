@@ -405,6 +405,8 @@ export {
   picksDiary,
   picksToday,
   jobOfPost,
+  jobsToHandBack,
+  handBackUntilOf,
   lapseOffer,
   PicksBookRefusal,
   PicksRefusal,

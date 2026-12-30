@@ -967,6 +967,8 @@ export const JobSheet = z.object({
       locked: z.enum(['tenant_repair', 'invoiced']).nullable(),
     })
     .optional(),
+  /** Until when this job, booked to the handyman reading it, is his to hand back with no cost. Absent otherwise. */
+  handBackUntil: at.optional(),
   /** The offer chain. Staff only; empty for a handyman. */
   offers: z.array(OfferTrail),
   /** What has happened to the job, oldest first, from the event record. Staff only; empty for a handyman. */

@@ -311,23 +311,13 @@ const isOpenStage = (stage: string) => (OPEN_STAGES as readonly string[]).includ
 const FINISHED_STAGES: readonly JobStage[] = ['verifying', 'done', 'closed'];
 
 /** The job a live Feed post is of, or null: Handy's own posts and taken-down posts have none to pick. */
-export async function jobOfPost(
-  scope: BusinessScope,
-  postId: string,
-  /** Whose hand-back may reach a post the desk took down: the post is never made live again. */
-  handBack?: { partyId: string; now: Date },
-): Promise<string | null> {
+export async function jobOfPost(scope: BusinessScope, postId: string): Promise<string | null> {
   if (!isUuid(postId)) return null;
   const [post] = await scope.tx
     .select({ jobId: feedPosts.jobId, status: feedPosts.status })
     .from(feedPosts)
     .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.id, postId)));
-  if (post?.status === 'live') return post.jobId;
-  // Only the packer's cover hands a job to someone whose post the desk took down; off, nothing changes.
-  if (!post?.jobId || !handBack || !(await packerSettings(scope))) return null;
-  return (await jobsToHandBack(scope, handBack.partyId, handBack.now)).includes(post.jobId)
-    ? post.jobId
-    : null;
+  return post?.status === 'live' ? post.jobId : null;
 }
 
 // ---------------------------------------------------------------- once the price page is out
@@ -1733,6 +1723,28 @@ export async function jobsToHandBack(scope: BusinessScope, partyId: string, now:
       ),
     );
   return rows.map((row) => row.jobId);
+}
+
+/** Until when a job booked to him is his to hand back with no cost, or null when it no longer is. */
+export async function handBackUntilOf(
+  scope: BusinessScope,
+  partyId: string,
+  jobId: string,
+  now: Date,
+): Promise<Date | null> {
+  const [claim] = await scope.tx
+    .select({ handBackUntil: jobClaims.handBackUntil })
+    .from(jobClaims)
+    .where(
+      and(
+        eq(jobClaims.businessId, scope.businessId),
+        eq(jobClaims.jobId, jobId),
+        eq(jobClaims.contractorPartyId, partyId),
+        eq(jobClaims.status, 'claimed'),
+        gte(jobClaims.handBackUntil, now),
+      ),
+    );
+  return claim?.handBackUntil ?? null;
 }
 
 /**

@@ -27,6 +27,7 @@ import {
 } from '@handy-os/identity';
 import {
   extraWorkForHandyman,
+  handBackUntilOf,
   homeFileOf,
   jobBookingState,
   jobCancelState,
@@ -282,6 +283,8 @@ export async function jobSheet(
   const progress =
     viewer !== 'offered' && step && booked ? { step: step as ProgressStep, day: booked.day } : undefined;
 
+  const handBackUntil =
+    viewer === 'assigned' ? await handBackUntilOf(scope, principal.partyId, jobId, now) : null;
   const sheet: JobSheet = {
     job: record.card,
     viewer,
@@ -305,6 +308,7 @@ export async function jobSheet(
       }),
     ),
     ...(progress ? { progress } : {}),
+    ...(handBackUntil ? { handBackUntil: handBackUntil.toISOString() } : {}),
     ...(extraVisits.length ? { extraVisits: extraVisits.map(({ days, slot }) => ({ days, slot })) } : {}),
     visit: showDoor
       ? {
