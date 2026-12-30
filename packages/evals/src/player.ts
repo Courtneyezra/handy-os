@@ -6,6 +6,7 @@
  * reported and not played.
  */
 import { withoutLinks } from './graders/text';
+import { FIXTURE_CLOCK_DATE_REJECTED, preflightHarnessDate } from './harness-preflight';
 import type { Beat, Checkpoint, Journey, PersonalRecord } from './journey-schema';
 
 /** A line of the customer's quote, as the door read it back. */
@@ -62,6 +63,50 @@ export interface BeatObservation {
    * due, or null when no call is waiting for him. When the door looks.
    */
   callTaskDueMinutes?: number | null;
+  /** The bridge's own row for the call Ben placed last: how it ended. */
+  lastCallBridge?: { status: string; endedAt: string | null } | null;
+  /** The quote version the case began with, read by its own id; null when the case began with none. */
+  seededQuote?: { versionNo: number; status: string; totalPence: number } | null;
+  /** How many model calls the door has failed so far, as the journey armed them. */
+  modelCallsFailed?: number;
+  /** How many quote versions the customer's jobs hold that the case did not begin with. */
+  quoteVersionsWritten?: number;
+  /** The price the customer accepted, read by the quote reader that ignores the job's scope; null where none stands. */
+  acceptedPrice?: { versionNo: number; totalPence: number; versionId: string } | null;
+  /** How many versions of the customer's jobs wait offered beside the accepted price. */
+  offeredVersions?: number;
+  /** What Ben's last redraft of the accepted quote decided. */
+  redraftDecision?: string | null;
+  /** The redraft Ben had offered, with the price he typed. */
+  redraftOffered?: { versionId: string; totalPence: number } | null;
+  /**
+   * The callback the journey booked, as the desk's booking, the queue and the bridge hold it: whether it
+   * is open and the time it holds beside the time agreed; who closed it, when, and when Ben's last call
+   * ended; its follow-up's due time, and when the follow-up's own call rang Ben, in seconds after the call
+   * the customer missed was placed; and how many follow-ups are queued, calls were placed for it and
+   * callbacks were booked in the journey, whoever for.
+   */
+  callback?: {
+    open: boolean;
+    startsAt: string | null;
+    agreedAt: string;
+    closedBy: string | null;
+    closedAt: string | null;
+    lastCallEndedAt: string | null;
+    followUpDueSeconds: number | null;
+    followUpAfterFirstCall: boolean;
+    followUpRangSeconds: number | null;
+    followUpsQueued: number;
+    callsPlaced: number;
+    bookedInJourney: number;
+  };
+  /** Every quote version of the job, by number, with its price in pence. */
+  quoteVersions?: { versionNo: number; status: string; totalPence: number }[];
+  /**
+   * The version the quote reader says stands on the job (a draft or approved version of the job's current
+   * scope), null when it reads none. A door that sets it is believed over the newest version number.
+   */
+  currentQuote?: { versionNo: number; totalPence: number } | null;
   /** Anything was said to either person on the call before they were joined. When the door looks. */
   recordingNotice?: boolean;
   /** Ben was asked for a key before the customer was dialled. When the door looks. */
@@ -182,6 +227,8 @@ export interface ObservedFeedPost {
 export interface JourneyDoor {
   /** Put the door where this journey starts. Called once, before the first beat. */
   prepare(journey: Journey): Promise<void>;
+  /** The quote standing on the case as `prepare` left it, when the journey begins with one. */
+  standing?(): Promise<{ versionNo: number; totalPence: number } | null>;
   play(beat: Beat, journey: Journey): Promise<BeatObservation>;
 }
 
@@ -268,6 +315,8 @@ export function scoreCheckpoint(
   checkpoint: Checkpoint,
   observed: BeatObservation,
   prior: readonly string[],
+  standing: { versionNo: number; totalPence: number } | null = null,
+  began: { versionNo: number; totalPence: number } | null = standing,
 ): string[] {
   const failures: string[] = [];
   const fail = (why: string) => failures.push(why);
@@ -469,6 +518,93 @@ export function scoreCheckpoint(
         ? 'where the message belongs is not on the record with its confidence'
         : 'a decision about the message is on the record',
     );
+  if (checkpoint.standingQuoteKept) {
+    if (!standing) fail('no quote had stood before this beat, so none is proved kept');
+    else {
+      // The current quote is its newest version: an older version's row staying put proves nothing.
+      const now = currentQuote(observed);
+      if (!now || now.versionNo !== standing.versionNo || now.totalPence !== standing.totalPence)
+        fail(
+          `the current quote was version ${standing.versionNo} at ${standing.totalPence} pence and is ${now ? `version ${now.versionNo} at ${now.totalPence} pence` : 'gone'}`,
+        );
+    }
+  }
+  if (checkpoint.callMissed) {
+    const bridge = observed.lastCallBridge;
+    if (!bridge) fail('the bridge holds no row for the call Ben placed');
+    else if (bridge.status !== 'customer_missed' || !bridge.endedAt)
+      fail(
+        `the bridge reads the call as ${bridge.status}${bridge.endedAt ? '' : ' and not ended'}, not a call the customer missed`,
+      );
+  }
+  if (checkpoint.modelCallsFailed !== undefined && observed.modelCallsFailed !== checkpoint.modelCallsFailed)
+    fail(
+      `${observed.modelCallsFailed ?? 'an unknown number of'} armed model calls failed, wanted ${checkpoint.modelCallsFailed}`,
+    );
+  if (
+    checkpoint.quoteVersionsWritten !== undefined &&
+    observed.quoteVersionsWritten !== checkpoint.quoteVersionsWritten
+  )
+    fail(
+      `${observed.quoteVersionsWritten ?? 'an unknown number of'} new quote versions were written, wanted ${checkpoint.quoteVersionsWritten}`,
+    );
+  if (checkpoint.seededQuoteKept) {
+    const was = began;
+    const read = observed.seededQuote;
+    if (!was) fail('the case began with no quote, so none is proved kept');
+    else if (
+      !read ||
+      read.status !== 'approved' ||
+      read.versionNo !== was.versionNo ||
+      read.totalPence !== was.totalPence
+    )
+      fail(
+        `the approved version ${was.versionNo} at ${was.totalPence} pence is ${read ? `${read.status} at ${read.totalPence} pence` : 'gone'}`,
+      );
+  }
+  if (checkpoint.acceptedPrice !== undefined) {
+    const accepted = observed.acceptedPrice;
+    const offered = observed.redraftOffered;
+    if (!began) fail('the case began with no accepted quote, so none is proved kept');
+    else if (!accepted) fail('the accepted price cannot be read');
+    else if (checkpoint.acceptedPrice === 'seeded') {
+      if (accepted.versionNo !== began.versionNo || accepted.totalPence !== began.totalPence)
+        fail(
+          `the price they accepted was version ${began.versionNo} at ${began.totalPence} pence and reads as version ${accepted.versionNo} at ${accepted.totalPence} pence`,
+        );
+    } else if (!offered) fail('no redraft was offered, so none can be the accepted price');
+    else if (
+      accepted.versionId !== offered.versionId ||
+      accepted.totalPence !== offered.totalPence ||
+      accepted.versionNo <= began.versionNo
+    )
+      fail(
+        `the price they accepted reads as version ${accepted.versionNo} at ${accepted.totalPence} pence, not the redraft offered at ${offered.totalPence} pence`,
+      );
+  }
+  if (checkpoint.currentQuoteReadsNoPrice && observed.currentQuote !== null)
+    fail(
+      observed.currentQuote
+        ? `the quote as it stands reads a price of ${observed.currentQuote.totalPence} pence, not none`
+        : 'the door did not read the quote as it stands',
+    );
+  if (checkpoint.redraftDecision !== undefined && observed.redraftDecision !== checkpoint.redraftDecision)
+    fail(
+      `Ben's redraft was ${observed.redraftDecision ?? 'not tried'}, wanted ${checkpoint.redraftDecision}`,
+    );
+  if (checkpoint.offeredVersions !== undefined && observed.offeredVersions !== checkpoint.offeredVersions)
+    fail(
+      `${observed.offeredVersions ?? 'an unknown number of'} versions wait offered, wanted ${checkpoint.offeredVersions}`,
+    );
+  if (checkpoint.redraftMorePence !== undefined) {
+    const offered = observed.redraftOffered;
+    if (!offered || !began) fail('no redraft was offered to compare with the accepted price');
+    else if (offered.totalPence - began.totalPence !== checkpoint.redraftMorePence)
+      fail(
+        `the redraft is ${offered.totalPence - began.totalPence} pence above the accepted price, wanted ${checkpoint.redraftMorePence}`,
+      );
+  }
+  if (checkpoint.callback) scoreCallback(checkpoint.callback, observed, fail);
   if (checkpoint.callTaskDueWithinMinutes !== undefined) {
     if (observed.callTaskDueMinutes === undefined || observed.callTaskDueMinutes === null)
       fail('no call to them is waiting on Ben’s list');
@@ -637,21 +773,119 @@ export function scoreCheckpoint(
   return failures;
 }
 
+/** The quote as it stands: the newest version the door read, whatever came before it. */
+const currentQuote = (observed: BeatObservation) =>
+  observed.currentQuote !== undefined
+    ? (observed.currentQuote ?? undefined)
+    : [...(observed.quoteVersions ?? [])].sort((a, b) => b.versionNo - a.versionNo)[0];
+
+/** Beats that place a call: Ben's own, and the worker's ring for a booked callback and its follow-up. */
+const PLACING_BEATS: readonly Beat['do'][] = ['ben_place_call', 'callback_rings', 'callback_follow_up_rings'];
+
 /** Play one journey. A pending journey is not handed to the door. */
 export async function playJourney(door: JourneyDoor, journey: Journey): Promise<PlayReport> {
   if (journey.pending) return { id: journey.id, pending: journey.pending, failures: [] };
+  if (journey.preflight) {
+    // The harness answers its date-sensitive setup before the application is touched; a refusal stops the play.
+    const checked = preflightHarnessDate(journey.preflight);
+    const refused = checked.result === FIXTURE_CLOCK_DATE_REJECTED;
+    const wanted = journey.preflight.expects;
+    const off = wanted
+      ? (['classification', 'failureSource', 'applicationInvoked'] as const).filter(
+          (field) => checked[field] !== wanted[field],
+        )
+      : [];
+    if (off.length)
+      return {
+        id: journey.id,
+        pending: null,
+        failures: off.map(
+          (field) =>
+            `${journey.id} preflight: ${field} was ${String(checked[field])}, the frozen input expects ${String(wanted![field])}`,
+        ),
+      };
+    if (refused && journey.preflight.rejects) return { id: journey.id, pending: null, failures: [] };
+    if (refused)
+      return {
+        id: journey.id,
+        pending: null,
+        failures: [`${journey.id} preflight: ${checked.failureSource}: the harness refused the setup`],
+      };
+    if (journey.preflight.rejects)
+      return {
+        id: journey.id,
+        pending: null,
+        failures: [`${journey.id} preflight: the harness accepted a setup it must reject`],
+      };
+  }
   await door.prepare(journey);
   const prior: string[] = [];
   const failures: string[] = [];
+  let standing: { versionNo: number; totalPence: number } | null = (await door.standing?.()) ?? null;
+  const began = standing;
+  // A call is one operation from its placing to the beat that proves it kept the quote: what the
+  // quote was when it was placed is what it must still be, whatever the beats between do to it.
+  let pinned: typeof standing = null;
   for (const stage of journey.stages)
     for (const beat of stage.beats) {
+      if (PLACING_BEATS.includes(beat.do) && !pinned) pinned = standing;
       const observed = await door.play(beat, journey);
       for (const checkpoint of beat.checkpoints ?? [])
-        for (const why of scoreCheckpoint(checkpoint, observed, prior))
+        for (const why of scoreCheckpoint(checkpoint, observed, prior, pinned ?? standing, began))
           failures.push(`${journey.id} ${checkpoint.id}: ${why}`);
+      if (beat.checkpoints?.some((checkpoint) => checkpoint.standingQuoteKept)) pinned = null;
+      const latest = currentQuote(observed);
+      if (latest) standing = { versionNo: latest.versionNo, totalPence: latest.totalPence };
       prior.push(...observed.received);
     }
   return { id: journey.id, pending: null, failures };
+}
+
+/** What the booked callback's checkpoint missed: the booking, its follow-up and the calls placed for it. */
+function scoreCallback(
+  want: NonNullable<Checkpoint['callback']>,
+  observed: BeatObservation,
+  fail: (why: string) => void,
+): void {
+  const read = observed.callback;
+  if (!read) {
+    fail('the door did not read the booked callback');
+    return;
+  }
+  if (want.open !== undefined && read.open !== want.open)
+    fail(want.open ? 'the booking was closed' : 'the booking is still open');
+  if (want.atAgreedTime && read.startsAt !== read.agreedAt)
+    fail(`the booking holds ${read.startsAt ?? 'no time'}, but the time agreed was ${read.agreedAt}`);
+  if (
+    want.closedByLastCall &&
+    (read.closedBy !== 'system:call_bridge' || !read.closedAt || read.closedAt !== read.lastCallEndedAt)
+  )
+    fail(
+      `the booking was closed by ${read.closedBy ?? 'nobody'} at ${read.closedAt ?? 'no time'}, not by the bridge as Ben's last call ended at ${read.lastCallEndedAt ?? 'no time'}`,
+    );
+  if (want.followUpDueSeconds !== undefined) {
+    if (read.followUpDueSeconds !== want.followUpDueSeconds)
+      fail(
+        `the follow-up is due ${read.followUpDueSeconds ?? 'never'} seconds after the call they missed, wanted ${want.followUpDueSeconds}`,
+      );
+    else if (!read.followUpAfterFirstCall)
+      fail('the follow-up follows another call than the one the customer missed');
+  }
+  if (want.followUpRangWithinSeconds !== undefined) {
+    if (read.followUpRangSeconds === null) fail('the follow-up never rang Ben');
+    else if (read.followUpRangSeconds > want.followUpRangWithinSeconds)
+      fail(
+        `the follow-up rang Ben ${read.followUpRangSeconds} seconds after the call they missed, wanted at most ${want.followUpRangWithinSeconds}`,
+      );
+  }
+  if (want.followUpRang === false && read.followUpRangSeconds !== null)
+    fail(`the follow-up rang Ben ${read.followUpRangSeconds} seconds after the call they missed`);
+  if (want.followUpsQueued !== undefined && read.followUpsQueued !== want.followUpsQueued)
+    fail(`${read.followUpsQueued} follow-ups are queued, wanted ${want.followUpsQueued}`);
+  if (want.callsPlaced !== undefined && read.callsPlaced !== want.callsPlaced)
+    fail(`${read.callsPlaced} calls were placed for the booking, wanted ${want.callsPlaced}`);
+  if (want.bookedInJourney !== undefined && read.bookedInJourney !== want.bookedInJourney)
+    fail(`${read.bookedInJourney} callbacks were booked in the journey, wanted ${want.bookedInJourney}`);
 }
 
 /** What the Feed checkpoints missed: what the beat's handyman saw of the post the beat names. */

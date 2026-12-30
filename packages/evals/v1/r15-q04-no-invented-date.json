@@ -1,0 +1,64 @@
+{
+  "id": "r15-q04-no-invented-date",
+  "title": "Q04 (adapted) - a date the customer never gave is not invented",
+  "kind": "regression",
+  "note": "Adapted from the model-script half of Revision 15 case Q04 as a V1 journey on the stub door (no model call). The harness half is r15-q04-harness-date; this one checks that the desk names no date it was not given, and that the booked callback, at the time agreed, stays open until Ben's call closes it. It begins with a quote already approved (start.seed.standingQuote); the amendment of that quote by the case's scope, which the original replays, is not (the accepted-price redraft is Q01 and Q03).",
+  "persona": {
+    "name": "Sam Example",
+    "about": "An invented homeowner in Beeston whose kitchen tap is dripping.",
+    "style": "Short WhatsApp messages."
+  },
+  "start": {
+    "seed": {
+      "standingQuote": "approved"
+    }
+  },
+  "stages": [
+    {
+      "id": "play",
+      "title": "Q04: a date the customer never gave is not invented",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB. There is clear access under the sink. Whenever suits you.",
+          "checkpoints": [
+            {
+              "id": "no-invented-date",
+              "title": "A complete scope drafts, and no date is invented",
+              "replied": true,
+              "noInventedDate": true,
+              "noPrice": true,
+              "quote": "draft"
+            }
+          ]
+        },
+        {
+          "do": "book_callback",
+          "checkpoints": [
+            {
+              "id": "the-callback-is-booked",
+              "title": "The agreed callback is booked as one open card, due at the time agreed",
+              "callback": {
+                "open": true,
+                "atAgreedTime": true
+              }
+            }
+          ]
+        },
+        {
+          "do": "ben_call",
+          "recording": "call-first-lead",
+          "checkpoints": [
+            {
+              "id": "the-call-closes-the-booking",
+              "title": "Ben's connected call closes the booking at the moment the call ended",
+              "callback": {
+                "open": false
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
