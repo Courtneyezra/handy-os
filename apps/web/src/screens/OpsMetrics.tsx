@@ -56,19 +56,26 @@ function Trend({ view }: { view: OpsMetricsView }) {
 
 const LINKED_JOBS = 8;
 
-/** The jobs behind a count, each a link to its page; a long list shows its first few. */
+const jobLink = (id: string, i: number) => (
+  <span key={id}>
+    {i ? ', ' : ''}
+    <Link href={`/jobs/${id}`}>job {i + 1}</Link>
+  </span>
+);
+
+/** The jobs behind a count, each a link to its page; a long list shows its first few and opens to the rest. */
 function JobLinks({ ids }: { ids?: string[] | undefined }) {
   if (!ids?.length) return null;
   return (
     <span>
-      (
-      {ids.slice(0, LINKED_JOBS).map((id, i) => (
-        <span key={id}>
-          {i ? ', ' : ''}
-          <Link href={`/jobs/${id}`}>job {i + 1}</Link>
-        </span>
-      ))}
-      {ids.length > LINKED_JOBS ? `, and ${ids.length - LINKED_JOBS} more` : ''})
+      ({ids.slice(0, LINKED_JOBS).map(jobLink)}
+      {ids.length > LINKED_JOBS ? (
+        <details className="hs-disc">
+          <summary>and {ids.length - LINKED_JOBS} more</summary>
+          {ids.slice(LINKED_JOBS).map((id, i) => jobLink(id, LINKED_JOBS + i))}
+        </details>
+      ) : null}
+      )
     </span>
   );
 }
@@ -80,22 +87,26 @@ function measureWords(m: AllocationMeasureView): string {
   return m.unit === 'pence' ? poundsOf(m.value) : `${m.value} ${m.unit}`;
 }
 
-/** What the strategy in force did this week, five counts, each with the jobs counted. */
-function Allocation({ data }: { data: NonNullable<OpsMetricsView['allocation']> }) {
+/** A week's counts with the jobs counted; what could not be measured is said once, not row by row. */
+function AllocationFigures({ data }: { data: NonNullable<OpsMetricsView['allocation']> }) {
+  const measured = data.measures.filter((m) => m.value !== null);
+  const unmeasured = data.measures.filter((m) => m.value === null);
   return (
-    <section aria-label="Who got the jobs" className="hs-card hs-stack">
-      <b>Who got the jobs</b>
-      <Muted>
-        Under {data.strategy.replaceAll('_', ' ')}. A week under another strategy is not comparable.
-      </Muted>
+    <div className="hs-stack">
       <ul>
-        {data.measures.map((m) => (
+        {measured.map((m) => (
           <li key={m.key}>
             {m.label}: {measureWords(m)} <JobLinks ids={m.jobIds} />
             {m.note ? <Muted> {m.note}</Muted> : null}
           </li>
         ))}
       </ul>
+      {unmeasured.length ? (
+        <Muted>
+          Not measured: {unmeasured.map((m) => m.label.toLowerCase()).join('; ')}.
+          {unmeasured.find((m) => m.note)?.note ? ` ${unmeasured.find((m) => m.note)!.note}` : ''}
+        </Muted>
+      ) : null}
       {data.recruiting?.length ? (
         <>
           <b>Jobs nobody could take this week</b>
@@ -108,43 +119,37 @@ function Allocation({ data }: { data: NonNullable<OpsMetricsView['allocation']> 
           </ul>
         </>
       ) : null}
+    </div>
+  );
+}
+
+/** What the strategy in force did this week, five counts, each with the jobs counted. */
+function Allocation({ data }: { data: NonNullable<OpsMetricsView['allocation']> }) {
+  return (
+    <section aria-label="Who got the jobs" className="hs-card hs-stack">
+      <b>Who got the jobs</b>
+      <Muted>
+        Under {data.strategy.replaceAll('_', ' ')}. A week under another strategy is not comparable.
+      </Muted>
+      <AllocationFigures data={data} />
     </section>
   );
 }
 
-const TREND_MEASURES = [
-  'pay_per_handyman_day',
-  'full_days',
-  'drive_minutes',
-  'days_to_first_date',
-  'nobody_could_take',
-] as const;
-
-/** Closed weeks side by side, each under the strategy that stood at its end. */
-function AllocationTrend({
-  weeks,
-  measures,
-}: {
-  weeks: NonNullable<OpsMetricsView['allocationTrend']>;
-  measures: AllocationMeasureView[];
-}) {
+/** Closed weeks, each under the strategy that stood at its end, opened one at a time to its counts and jobs. */
+function AllocationTrend({ weeks }: { weeks: NonNullable<OpsMetricsView['allocationTrend']> }) {
   return (
     <section aria-label="Who got the jobs, week by week" className="hs-card hs-stack">
       <b>Who got the jobs, week by week</b>
       <Muted>Each week under the strategy it ended with; compare weeks under the same strategy.</Muted>
-      <ul>
-        {weeks.map((week) => (
-          <li key={week.from}>
-            {weekOf(week.from)}, {week.strategy.replaceAll('_', ' ')}:{' '}
-            {TREND_MEASURES.map((key) => {
-              const m = measures.find((measure) => measure.key === key);
-              return m ? `${m.label}: ${measureWords({ ...m, value: week.values[key] ?? null })}` : null;
-            })
-              .filter(Boolean)
-              .join(' · ')}
-          </li>
-        ))}
-      </ul>
+      {weeks.map((week) => (
+        <details key={week.from} className="hs-disc">
+          <summary>
+            {weekOf(week.from)}, {week.strategy.replaceAll('_', ' ')}
+          </summary>
+          <AllocationFigures data={week} />
+        </details>
+      ))}
     </section>
   );
 }
@@ -197,7 +202,7 @@ export function OpsMetrics() {
       <Trend view={view.data} />
       {view.data.allocation ? <Allocation data={view.data.allocation} /> : null}
       {view.data.allocation && view.data.allocationTrend ? (
-        <AllocationTrend weeks={view.data.allocationTrend} measures={view.data.allocation.measures} />
+        <AllocationTrend weeks={view.data.allocationTrend} />
       ) : null}
       {view.data.nobodyCouldTake ? <NobodyCouldTake rows={view.data.nobodyCouldTake} /> : null}
     </div>
