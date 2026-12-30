@@ -87,6 +87,38 @@ branches: # optional alternative paths from a named turn
   are deferred and `max_questions:1` applies. A following customer turn with `if_asked: true`
   runs only in that case; put the deferred quote checks on that turn.
 
+### A Handy Property household: `setup.property`, `as:` and `to:`
+
+A scenario can start from a landlord's household instead of one customer. `setup.property` puts an
+invented landlord, their homes, each home's tenant and a vetted handyman on record, built through the
+services the product uses (as `apps/worker/src/tenant-repair-journey.test.ts` does):
+
+```yaml
+setup:
+  customer: { name: 'Maya Example', phone: '+447700900972' } # still required; the writer when no `as`
+  as: tenant # customer (default) | landlord | tenant | { tenant: '<home address>' }
+  property:
+    landlord: { name: 'Robin Example', phone: '+447700900971', email: robin@example.invalid }
+    homes:
+      - address: 14 Test Road, Beeston, NG9 2AB
+        tenant: { name: 'Maya Example', phone: '+447700900972' } # optional: a home may be empty
+        on_plan: false # true: the landlord has joined the plan with a saved card for this home
+    handyman: { skills: [door_fitting] } # vetted and insured; the only skills the scenario's handyman has
+```
+
+- Everyone is invented: phone numbers in Ofcom's drama ranges, email addresses under `.invalid`.
+- **`setup.as`** picks whose number writes the customer turns that carry no `as:`. `tenant` is the tenant
+  of the first home that has one; `{ tenant: '<address>' }` names the home. A turn may carry its own
+  `as:`, so one scenario plays the tenant's report and then the landlord's reply; the desk reads each
+  writer as that party. `as:` other than `customer` needs `setup.property`.
+- **`to:<tenant|landlord>:<check>`** aims any check at what Handy sent that party on the turn, in place
+  of what it sent the writer: `to:tenant:no_price` and `to:landlord:has_quote_link` on one turn say the
+  tenant is sent no price and the landlord is sent the quote link. Played by
+  `284-tenant-repair-landlord-gets-the-price` (journey `tenant-repair-landlord-approves`, answer 26 as
+  revised on 4 Dec 2026; rulebook L1, L11, L12).
+- With a `to:landlord:has_quote_link` check on a turn, the scripted desk (`--fake`) notes the weekday the
+  tenant names as their days, as the lead does, and readies the job.
+
 ### Depending on the house rules
 
 `depends_on_settings` names the house rules a scenario's expected words depend on. `pnpm conversations

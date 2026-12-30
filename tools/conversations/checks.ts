@@ -82,6 +82,11 @@ export interface QuoteLineView {
 /** What one turn produced. */
 export interface TurnObservation {
   replies: Reply[];
+  /**
+   * What the business sent each other party of a property scenario on this turn, for a check aimed
+   * with `to:<tenant|landlord>`. `replies` stays what the writer was sent.
+   */
+  sentTo?: Partial<Record<'tenant' | 'landlord', Reply[]>>;
   /** Everything the business sent the customer before this turn, oldest first. */
   earlier?: Reply[];
   /** The approved knowledge-base entries as the desk reads them, their tokens filled. */
@@ -488,9 +493,11 @@ function unfulfilledHolding(o: TurnObservation): string | null {
 
 export function evaluate(
   check: Check,
-  o: TurnObservation,
+  observed: TurnObservation,
   insuranceLimits: readonly string[] = [],
 ): CheckResult {
+  // A check aimed at a party reads what that party was sent, whoever wrote the turn.
+  const o = check.to ? { ...observed, replies: observed.sentTo?.[check.to] ?? [], earlier: [] } : observed;
   const text = words(o.replies);
   const result = (pass: boolean, detail: string | null = null): CheckResult => ({
     check: check.text,
