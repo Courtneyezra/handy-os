@@ -69,7 +69,6 @@ import {
   choiceLong,
   dateOf,
   eveningOnly,
-  priorityDaytimeDay,
   receiptRows,
   longDay,
   NO_DAY_MESSAGE,
