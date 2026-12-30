@@ -502,7 +502,7 @@ const londonWords = (at: Date) =>
     minute: '2-digit',
   }).format(at);
 
-const slugOf = (text: string) =>
+export const slugOf = (text: string) =>
   text
     .toLowerCase()
     .replace(/\[[^\]]*\]|https?:\/\/\S+/g, ' ')
@@ -588,7 +588,7 @@ function customerName(state: RewriteState, n: number): string {
   );
 }
 
-function decodedOutput(file: Converted['files'][number]): string {
+export function decodedOutput(file: Converted['files'][number]): string {
   if (!/\.(?:json|ya?ml)$/.test(file.path)) return file.text;
   const value: unknown = file.path.endsWith('.json') ? JSON.parse(file.text) : parseYaml(file.text);
   const strings: string[] = [];

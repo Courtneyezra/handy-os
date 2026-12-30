@@ -28,7 +28,7 @@ import {
   createFakeTranscriber,
   signTwilio,
 } from '@handy-os/comms/testing';
-import { type ProductionConfig } from '@handy-os/contracts';
+import { AGENT_TOOLS, SKILL_IDS, type ProductionConfig } from '@handy-os/contracts';
 import { realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
 import { TraceCollector, span, withTrace, type TraceSpan } from '@handy-os/telemetry';
 import {
@@ -42,7 +42,9 @@ import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting }
 import { drainBench, startBenchDatabase } from './shutdown';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
+import { customerTurnsUpTo, listCases, saveCase, SaveRefused, TICKS, type Tick } from '../harness/save-case';
 import type { ScenarioResult } from '../conversations/run';
+import { SCENARIOS_DIR } from '../conversations/scenario';
 import { beginGuard, noSpendFlags } from '@handy-os/evals';
 import { createStubAuthProvider } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
@@ -74,6 +76,8 @@ const { values: options } = parseArgs({
   },
 });
 const SCRIPTED = options.scripted;
+/** Where Mark bad writes its cases: the golden scenarios, where the fix's pull request picks them up. */
+const CASES_DIR = process.env.BENCH_CASES_DIR ?? SCENARIOS_DIR;
 const HOST = process.env.BENCH_HOST ?? '127.0.0.1';
 const PORT = Number(process.env.BENCH_API_PORT ?? 4395);
 /** The one public origin: the Vite server that proxies API paths here. */
@@ -583,6 +587,53 @@ const server = serve({
           });
         } finally {
           journeyRunning = false;
+        }
+      }
+      if (p === '/__bench/cases' && request.method === 'GET')
+        return Response.json({
+          ticks: TICKS,
+          skills: SKILL_IDS,
+          tools: AGENT_TOOLS,
+          cases: listCases(CASES_DIR),
+        });
+      if (p === '/__bench/cases' && request.method === 'POST') {
+        const input = (await request.json()) as {
+          phone?: string;
+          journey?: string;
+          path?: number;
+          turn: number;
+          note: string;
+          goodReply?: string;
+          ticks: Tick[];
+          confirmedInvented: boolean;
+        };
+        let inspection: JourneyInspection | undefined;
+        if (input.journey) inspection = journeys.get(input.journey)?.paths[input.path ?? 0]?.inspection;
+        else if (input.phone && customers.includes(input.phone)) {
+          inspection = inspections.get(input.phone);
+          if (inspection) await captureInspection(inspection, database.db, business.businessId, trace);
+        }
+        if (!inspection) return Response.json({ error: 'no recorded chat to save from' }, { status: 404 });
+        try {
+          const saved = saveCase(
+            {
+              turns: customerTurnsUpTo(inspection, input.turn),
+              note: String(input.note ?? ''),
+              goodReply: input.goodReply,
+              ticks: input.ticks ?? [],
+              confirmedInvented: input.confirmedInvented === true,
+            },
+            CASES_DIR,
+          );
+          log(`case saved: ${saved.id}`);
+          return Response.json({ id: saved.id, cases: listCases(CASES_DIR) });
+        } catch (error) {
+          if (error instanceof SaveRefused)
+            return Response.json(
+              { error: error.message, reason: error.reason, leftovers: error.leftovers },
+              { status: 422 },
+            );
+          throw error;
         }
       }
       if (p === '/__bench/state' || p === '/__bench/export') {

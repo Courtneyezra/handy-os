@@ -1,3 +1,4 @@
+import { readMarkForm, renderCases, renderMarkForm, type CaseConfig } from './cases';
 import { renderTimeline, type TimelineRow } from './inspector';
 import { renderTurns, turnsOf, type RecordedInspection } from './turns';
 /** Local messaging bench: the customer's WhatsApp, driven against the real intake. */
@@ -388,3 +389,41 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-trace-m
     traceHtml = '';
     void refresh();
   });
+
+// Mark bad: ask what went wrong, then save the turn as a failing golden case.
+async function loadCases(): Promise<CaseConfig> {
+  const config = (await (await fetch('/__bench/cases')).json()) as CaseConfig;
+  $('cases').innerHTML = renderCases(config.cases);
+  return config;
+}
+void loadCases();
+$('trace').addEventListener('click', (e) => {
+  const turn = (e.target as HTMLElement).closest<HTMLElement>('[data-mark]')?.dataset.mark;
+  if (!turn) return;
+  void loadCases().then((config) => {
+    const dialog = $<HTMLDialogElement>('markDialog');
+    dialog.innerHTML = renderMarkForm(config, Number(turn));
+    const form = dialog.querySelector('form')!;
+    const error = form.querySelector('.mark-error')!;
+    form.querySelector('[data-cancel]')!.addEventListener('click', () => dialog.close());
+    form.addEventListener('submit', (submit) => {
+      submit.preventDefault();
+      void (async () => {
+        const source = selectedJourney ? { journey: selectedJourney.id, path: selectedPath } : { phone };
+        const response = await fetch('/__bench/cases', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ...source, turn: Number(turn), ...readMarkForm(form) }),
+        });
+        const body = (await response.json()) as { error?: string; cases?: CaseConfig['cases'] };
+        if (!response.ok) {
+          error.textContent = body.error ?? 'The case was not saved.';
+          return;
+        }
+        $('cases').innerHTML = renderCases(body.cases ?? []);
+        dialog.close();
+      })();
+    });
+    dialog.showModal();
+  });
+});
