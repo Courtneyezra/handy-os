@@ -70,14 +70,7 @@ import {
 import { PERSIST, DATA_DIR, benchPostgres, chatFile, persistentObjectStore, uploadsMap } from './persist';
 import { benchLocatePostcode } from './postcodes';
 import { loadEvalCredentials, redact } from '../v1/eval-evidence';
-import {
-  IdleWatch,
-  RESET_EXIT_CODE,
-  checkBind,
-  countsAsActivity,
-  syntheticPhone,
-  withMonthlyCap,
-} from './playground';
+import { IdleWatch, checkBind, countsAsActivity, syntheticPhone, withMonthlyCap } from './playground';
 import { rollingSpendPence, spendDir } from '@handy-os/evals';
 
 const { values: options } = parseArgs({
@@ -189,12 +182,18 @@ const guard = (realGuard ?? {
 }) as NonNullable<typeof realGuard>;
 /** One provider call at a time, so parallel calls cannot each pass a cap the others are about to use up. */
 const gate = PLAYGROUND ? oneAtATime() : undefined;
-/** The one admission seam for provider calls: the guard's run and day caps, then the monthly cap. */
-const capped = withMonthlyCap(
-  guard,
-  () => (PLAYGROUND ? rollingSpendPence(spendDir(), new Date(), 30 * 24 * 60 * 60 * 1000) : 0),
-  PLAYGROUND ? MONTH_CAP_PENCE : Infinity,
-);
+/**
+ * The one admission seam for provider calls. The playground holds each call's worst-case cost against
+ * the run, day and monthly caps before it is made; the ordinary bench is the guard as it was.
+ */
+const capped = PLAYGROUND
+  ? withMonthlyCap(
+      guard,
+      () => rollingSpendPence(spendDir(), new Date(), 30 * 24 * 60 * 60 * 1000),
+      MONTH_CAP_PENCE,
+      realGuard?.caps ?? { runPence: 0, dayPence: 0 },
+    )
+  : guard;
 const calls: unknown[] = [];
 const accounting: BenchAccounting = { failure: null, stopping: false };
 const keep = (value: unknown) => {
@@ -605,8 +604,6 @@ const ALLOWED_ORIGINS = [
     ? [`http://${process.env.BENCH_ALLOWED_HOST}:${process.env.BENCH_WEB_PORT ?? 4396}`]
     : []),
 ];
-/** Set once a reset is under way: the old database takes no further write. */
-let resetting = false;
 const idle = new IdleWatch(() => {
   log('no request for 2 hours: stopping');
   void stop('idle');
@@ -620,9 +617,6 @@ const server = serve({
     const url = new URL(request.url);
     const p = url.pathname;
     try {
-      if (resetting && request.method !== 'GET')
-        return Response.json({ error: 'the playground is starting a fresh database' }, { status: 503 });
-      // A browser change must come from the playground's own page, so another page cannot reset or bill it.
       if (
         PLAYGROUND &&
         p.startsWith('/__bench/') &&
@@ -713,7 +707,6 @@ const server = serve({
           inspection,
           timeline: inspectionTimeline(inspection),
           mode: SCRIPTED ? 'scripted' : 'live',
-          generation: runId,
           playground: PLAYGROUND
             ? {
                 commit: COMMIT,
@@ -723,13 +716,8 @@ const server = serve({
             : null,
         });
       }
-      if (p === '/__bench/new-customer' && request.method === 'POST') {
-        if (!PLAYGROUND) return Response.json({ phone: newCustomer() });
-        // A playground customer starts on a freshly seeded database: the launcher wipes the data folder.
-        resetting = true;
-        setTimeout(() => void stop('new customer', RESET_EXIT_CODE), 200);
-        return Response.json({ restarting: true });
-      }
+      if (p === '/__bench/new-customer' && request.method === 'POST')
+        return Response.json({ phone: newCustomer() });
       // What the customer attached, back to the chat page so it can show the photo or play the note.
       const upload = /^\/__bench\/media\/(ME[0-9a-f]{32})$/.exec(p);
       if (upload) {
@@ -790,7 +778,7 @@ const server = serve({
 });
 log(`bench API on http://${HOST}:${PORT}, public origin ${ORIGIN}, evidence ${out}`);
 
-const stop = async (signal: string, code = 0) => {
+const stop = async (signal: string) => {
   if (accounting.stopping) return;
   await drainBench(
     accounting,
@@ -806,7 +794,7 @@ const stop = async (signal: string, code = 0) => {
   log(`stopped on ${signal}`);
   saveChat(true);
   await database.close();
-  process.exit(code);
+  process.exit(0);
 };
 process.on('SIGTERM', () => void stop('SIGTERM'));
 process.on('SIGINT', () => void stop('SIGINT'));

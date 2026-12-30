@@ -7,8 +7,6 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 
 export const IDLE_STOP_MS = 2 * 60 * 60 * 1000;
-/** The exit code that asks the launcher for a freshly seeded database before it starts the API again. */
-export const RESET_EXIT_CODE = 75;
 
 /** Loopback or the one Tailscale address the launcher verified (BENCH_TAILSCALE_ADDR); nothing else may be bound. */
 export function checkBind(host: string, tailscaleAddr = process.env.BENCH_TAILSCALE_ADDR): string {
@@ -24,28 +22,59 @@ export function syntheticPhone(n: number): string {
   return `+447700900${String(n).padStart(3, '0')}`;
 }
 
+const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
+
 /**
- * The guard as every model, photo and voice call sees it: the monthly cap sits on the same admission
- * seam as the run and day caps, reading the machine's shared ledger, so a queued turn, a retry or
- * the other instance's spend stops at the cap too. The stop reason is what the page shows.
+ * The guard as every model, photo and voice call sees it, with the monthly cap on the same seam as the
+ * run and day caps, reading the machine's ledger. `reserve` holds a call's worst-case cost before the
+ * call is made and refuses when what is left cannot cover it; the hold is released once the real cost
+ * has been booked, so no call can take the spend past a cap.
  */
-export function withMonthlyCap<V extends { stop: string | null }>(
+export function withMonthlyCap<V extends { spentPence: number; dayPence: number; stop: string | null }>(
   guard: { add: (pence: number) => V },
   monthPence: () => number,
   monthCapPence: number,
-): { add: (pence: number) => V } {
-  return {
-    add: (pence) => {
-      const verdict = guard.add(pence);
-      const month = monthPence();
-      return month < monthCapPence
-        ? verdict
-        : {
-            ...verdict,
-            stop: `the monthly model cap of £${(monthCapPence / 100).toFixed(2)} is reached (£${(month / 100).toFixed(2)} spent in the last 30 days)`,
-          };
-    },
+  caps: { runPence: number; dayPence: number },
+): {
+  add: (pence: number) => V;
+  reserve: (worstCasePence: number | null) => { refused: string | null; release: () => void };
+} {
+  let held = 0;
+  const add = (pence: number): V => {
+    const verdict = guard.add(pence);
+    const month = monthPence();
+    return month < monthCapPence
+      ? verdict
+      : {
+          ...verdict,
+          stop: `the monthly model cap of ${pounds(monthCapPence)} is reached (${pounds(month)} spent in the last 30 days)`,
+        };
   };
+  const reserve = (worst: number | null) => {
+    const refuse = (refused: string) => ({ refused, release: () => undefined });
+    if (worst === null) return refuse('the model is not priced, so its worst-case cost cannot be reserved');
+    const verdict = add(0);
+    if (verdict.stop) return refuse(verdict.stop);
+    const room = Math.min(
+      caps.runPence - verdict.spentPence,
+      caps.dayPence - verdict.dayPence,
+      monthCapPence - monthPence(),
+    );
+    if (worst + held > room)
+      return refuse(
+        `this call could cost up to ${pounds(worst)}, which does not fit under the caps (${pounds(Math.max(0, room - held))} left)`,
+      );
+    held += worst;
+    let released = false;
+    return {
+      refused: null,
+      release: () => {
+        if (!released) held -= worst;
+        released = true;
+      },
+    };
+  };
+  return { add, reserve };
 }
 
 /** A page poll is not use: only a request that does something keeps the playground up. */
@@ -195,16 +224,14 @@ export interface Child {
   on(event: 'exit', listener: (code: number | null) => void): unknown;
 }
 /**
- * Run the web server once and the API in a loop: the API's reset exit wipes the data folder and starts
- * it again behind the same web server. Either one ending for any other reason ends both. A stop sends
- * the API its SIGTERM, which drains spend as it always does, and returns only when both have exited.
+ * Run the web server and the API together. Either one ending ends both. A stop sends each its SIGTERM,
+ * which lets the API drain spend and then close its database as it always does, and returns only when
+ * both have exited.
  */
-export function supervise(o: {
-  startWeb: () => Child;
-  startApi: () => Child;
-  reset: () => void;
-  ready: () => Promise<void>;
-}): { done: Promise<number>; stop: () => Promise<void> } {
+export function supervise(o: { startWeb: () => Child; startApi: () => Child; ready: () => Promise<void> }): {
+  done: Promise<number>;
+  stop: () => Promise<void>;
+} {
   const running = new Map<Child, Promise<void>>();
   let ending = false;
   let finish!: (code: number) => void;
@@ -215,7 +242,7 @@ export function supervise(o: {
     await Promise.all(running.values());
     finish(code);
   };
-  const launch = (start: () => Child, onExit: (code: number | null) => void) => {
+  const launch = (start: () => Child) => {
     const child = start();
     running.set(
       child,
@@ -223,19 +250,13 @@ export function supervise(o: {
         child.on('exit', (code) => {
           running.delete(child);
           resolve();
-          if (!ending) onExit(code);
+          if (!ending) void stop(code ?? 1);
         }),
       ),
     );
   };
-  const api = (): void =>
-    launch(o.startApi, (code) => {
-      if (code !== RESET_EXIT_CODE) return void stop(code ?? 1);
-      o.reset();
-      api();
-    });
-  launch(o.startWeb, (code) => void stop(code ?? 1));
-  api();
+  launch(o.startWeb);
+  launch(o.startApi);
   o.ready().catch(() => stop(1));
   return { done, stop: () => stop() };
 }

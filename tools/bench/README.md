@@ -66,18 +66,18 @@ For real conversations, use Ben's compact
 
 `pnpm bench:playground --ref <branch|commit> [--api-port 4395] [--web-port 4396]` runs the bench
 as a private playground on the first mate's computer, reached over Tailscale (`tailscale ip -4`; `BENCH_TAILSCALE_ADDR` must be one of its addresses) at `http://<tailscale address>:<web port>/chat/`. The page names the branch and commit it runs.
-The playground's checkout, data and run output live under `eval-results/playground`. One playground runs at a time: a second launch is refused while the first runs.
+The playground's checkout, data and run output live under `eval-results/playground`. One playground runs at a time on the machine: a lock file in the user's home refuses a second launch from any worktree while the first runs.
 
 - Only loopback and the Tailscale address may be bound ([`playground.ts`](playground.ts) `checkBind`); the API is
   on loopback and the web page on the Tailscale address. Anything else is refused at start.
 - Live models use staging's OpenRouter key, read from the Railway sign-in (project handy-os-staging, environment
   staging, service worker; the CLI must be signed in) into the API's environment only: never printed or written. Every call goes through `beginGuard`. The cap is
-  `--month-gbp` (default 100) per 30 days over the machine's spend ledger, and a day cap of a fifth of it. Provider calls run one at a time through one gate, so parallel calls cannot pass a cap. At a cap the
+  `--month-gbp` (default 100) per 30 days over the machine's spend ledger, and a day cap of a fifth of it. Provider calls run one at a time through one gate, and each call's worst-case cost (its request and token limit at the model's price) is held against the caps before it is made and released once the real cost is booked, so no call can pass a cap. At a cap the
   page refuses new turns and says why; a refused turn is shown and kept in the box.
 - Only invented contacts are stored: the channel parsers get an allowlist of the `+447700900xxx` range and no emails.
   Browser changes need the playground's own origin (`BENCH_ALLOWED_HOST` adds a MagicDNS name).
   Staff, landlord and channel writers read the same list, and direct and forwarded intake pass the same parsers.
-- **New customer** restarts the bench on a freshly seeded database; customers are `+447700900xxx` numbers only.
+- **New customer** adds a fresh invented customer and conversation to the same database; customers are `+447700900xxx` numbers only, and nothing is wiped.
 - With no request for 2 hours the bench stops itself and drains spend as on SIGTERM.
 
 ## Source classification

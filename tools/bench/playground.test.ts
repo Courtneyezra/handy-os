@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { enableSpendMeter, resetSpendMeterForTests, type ModelClient } from '@handy-os/agents';
 import { SpendGuard } from '@handy-os/evals';
-import { benchClient, oneAtATime, type BenchAccounting } from './model-client';
+import { benchClient, oneAtATime, worstCasePence, type BenchAccounting } from './model-client';
 import {
   IDLE_STOP_MS,
   IdleWatch,
@@ -75,6 +75,7 @@ describe('where it may listen', () => {
   });
 });
 
+const CAPS = { runPence: 2_000, dayPence: 2_000 };
 describe('spend caps at the provider seam', () => {
   const guardIn = (dir: string, runPence = 2_000) =>
     SpendGuard.begin({
@@ -97,16 +98,16 @@ describe('spend caps at the provider seam', () => {
     await expect(
       benchClient(
         zero.client,
-        withMonthlyCap(guard, () => 0, 0),
+        withMonthlyCap(guard, () => 0, 0, CAPS),
         vi.fn(),
         accounting(),
       ).structured(call),
-    ).rejects.toThrow(/cap reached/);
+    ).rejects.toThrow(/monthly model cap/);
     expect(zero.structured).not.toHaveBeenCalled();
     const open = scripted();
     await benchClient(
       open.client,
-      withMonthlyCap(guard, () => 0, 10_000),
+      withMonthlyCap(guard, () => 0, 10_000, CAPS),
       vi.fn(),
       accounting(),
     ).structured(call);
@@ -119,7 +120,7 @@ describe('spend caps at the provider seam', () => {
     const client = scripted();
     const wrapped = benchClient(
       client.client,
-      withMonthlyCap(guard, () => monthPence, 10_000),
+      withMonthlyCap(guard, () => monthPence, 10_000, CAPS),
       vi.fn(),
       accounting(),
     );
@@ -131,7 +132,7 @@ describe('spend caps at the provider seam', () => {
   });
   it("passes the real guard's own day cap through as the reason", () => {
     const guard = guardIn(tmp());
-    const capped = withMonthlyCap(guard, () => 0, 10_000);
+    const capped = withMonthlyCap(guard, () => 0, 10_000, CAPS);
     expect(capped.add(1_999).stop).toBeNull();
     expect(capped.add(2).stop).toMatch(/£20\.00/);
     guard.finish('test');
@@ -212,6 +213,73 @@ describe('one spend gate', () => {
     const results = await Promise.allSettled([call('a', 30), call('b', 5), call('c', 5)]);
     expect(log).toEqual(['a start', 'a end', 'b start', 'b end', 'c start', 'c end']);
     expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled']);
+  });
+});
+
+describe('a call is reserved before it is made', () => {
+  const guardIn = () =>
+    SpendGuard.begin({
+      runId: `reserve-${Math.random()}`,
+      kind: 'local-messaging-bench',
+      projectedPence: 0,
+      caps: { runPence: 2_000, dayPence: 2_000, allowParallel: true },
+      dir: tmp(),
+    });
+  it('prices the worst case from the request, the token limit and the searches', () => {
+    // 1,000 characters of request and 4,000 output tokens on Sonnet 5.5: $2 and $10 per million tokens, the cache write at 2x.
+    const pence = worstCasePence({ model: 'claude-sonnet-5-5', inputTokens: 1_000, outputTokens: 4_000 })!;
+    expect(pence).toBeGreaterThan(0);
+    expect(
+      worstCasePence({ model: 'claude-sonnet-5-5', inputTokens: 1_000, outputTokens: 8_000 })!,
+    ).toBeGreaterThan(pence);
+    expect(
+      worstCasePence({ model: 'claude-sonnet-5-5', inputTokens: 1_000, outputTokens: 4_000, searches: 3 })!,
+    ).toBeGreaterThan(pence);
+    expect(worstCasePence({ model: 'not-a-priced-model', inputTokens: 1, outputTokens: 1 })).toBeNull();
+    expect(worstCasePence({ model: null, inputTokens: 1_000, outputTokens: 4_000 })!).toBeGreaterThanOrEqual(
+      pence,
+    );
+  });
+  it('refuses a call whose worst case does not fit, holds the room while it runs and gives it back after', () => {
+    const guard = guardIn();
+    const capped = withMonthlyCap(guard, () => 0, 10_000, CAPS);
+    const first = capped.reserve(1_500);
+    expect(first.refused).toBeNull();
+    expect(capped.reserve(600).refused).toMatch(/does not fit under the caps/);
+    first.release();
+    first.release();
+    const second = capped.reserve(600);
+    expect(second.refused).toBeNull();
+    second.release();
+    expect(capped.reserve(null).refused).toMatch(/not priced/);
+    guard.finish('test');
+  });
+  it('counts what the month has spent and what the day has left, not only the run', () => {
+    const guard = guardIn();
+    expect(withMonthlyCap(guard, () => 9_900, 10_000, CAPS).reserve(200).refused).toMatch(/does not fit/);
+    expect(
+      withMonthlyCap(guard, () => 0, 10_000, { runPence: 2_000, dayPence: 100 }).reserve(200).refused,
+    ).toMatch(/does not fit/);
+    guard.finish('test');
+  });
+  it('never calls the provider for a call that does not fit, and releases a call that fails', async () => {
+    const guard = guardIn();
+    const capped = withMonthlyCap(guard, () => 0, 10_000, CAPS);
+    const inner = {
+      structured: vi.fn(async () => {
+        throw new Error('provider down');
+      }),
+    } as unknown as ModelClient;
+    const wrapped = benchClient(inner, capped, vi.fn(), { failure: null, stopping: false });
+    await expect(
+      wrapped.structured({ role: 'lead', model: 'claude-opus-5-5', maxTokens: 4_000_000 } as never),
+    ).rejects.toThrow(/does not fit/);
+    expect(inner.structured).not.toHaveBeenCalled();
+    await expect(
+      wrapped.structured({ role: 'lead', model: 'claude-haiku-5-5', maxTokens: 100 } as never),
+    ).rejects.toThrow(/provider down/);
+    expect(capped.reserve(1_900).refused).toBeNull();
+    guard.finish('test');
   });
 });
 
@@ -321,29 +389,21 @@ describe('supervising the two processes', () => {
   );
   const api = script(
     'api.js',
-    "const fs = require('fs'); fs.appendFileSync(process.argv[2], process.pid + '\\n');" +
-      "const n = fs.readFileSync(process.argv[2], 'utf8').trim().split('\\n').length;" +
-      'if (n === 1) process.exit(75); setInterval(() => {}, 1000);',
+    "require('fs').appendFileSync(process.argv[2], process.pid + '\\n'); setInterval(() => {}, 1000);",
   );
 
-  it('restarts the API on a reset behind the same web server, and a stop returns only when both have exited', async () => {
+  it('a stop returns only when both have exited', async () => {
     const webPids = join(dir, 'web1.pids');
     const apiPids = join(dir, 'api1.pids');
-    const reset = vi.fn();
     const supervisor = supervise({
       startWeb: () => start(web, webPids),
       startApi: () => start(api, apiPids),
-      reset,
       ready: async () => undefined,
     });
-    await waitFor(() => existsSync(apiPids) && pidsOf(apiPids).length === 2);
-    expect(reset).toHaveBeenCalledOnce();
-    expect(pidsOf(webPids)).toHaveLength(1);
-    const [firstApi, secondApi] = pidsOf(apiPids) as [number, number];
-    expect(secondApi).not.toBe(firstApi);
+    await waitFor(() => existsSync(apiPids) && existsSync(webPids));
     await supervisor.stop();
     expect(alive(pidsOf(webPids)[0]!)).toBe(false);
-    expect(alive(secondApi)).toBe(false);
+    expect(alive(pidsOf(apiPids)[0]!)).toBe(false);
     expect(await supervisor.done).toBe(0);
   });
   it('ends the API when the web server dies on its own, with the web server exit code', async () => {
@@ -356,7 +416,6 @@ describe('supervising the two processes', () => {
     const supervisor = supervise({
       startWeb: () => start(dies),
       startApi: () => start(api, apiPids),
-      reset: vi.fn(),
       ready: async () => undefined,
     });
     expect(await supervisor.done).toBe(7);
@@ -369,7 +428,6 @@ describe('supervising the two processes', () => {
     const supervisor = supervise({
       startWeb: () => start(web, webPids),
       startApi: () => start(api, apiPids),
-      reset: vi.fn(),
       ready: async () => {
         await waitFor(() => existsSync(webPids) && pidsOf(apiPids).length === 2);
         throw new Error('never came up');

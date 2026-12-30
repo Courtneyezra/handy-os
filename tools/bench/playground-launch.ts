@@ -7,6 +7,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkoutRef, readStagingKey, supervise, takeLock, whenGroupGone, type Child } from './playground';
@@ -35,7 +36,9 @@ if (!tailnet.includes(host))
 const folder = resolve(repo, 'eval-results', 'playground');
 const [checkout, dataDir] = [join(folder, 'src'), join(folder, 'data')];
 mkdirSync(folder, { recursive: true });
-takeLock(join(folder, 'launcher.pid'));
+// One playground per machine, whichever worktree starts it.
+const lockFile = join(homedir(), '.handy-playground.lock');
+takeLock(lockFile);
 const commit = checkoutRef(repo, values.ref!, checkout);
 if (!existsSync(join(checkout, 'node_modules')))
   execFileSync('pnpm', ['install', '--frozen-lockfile', '--prefer-offline'], {
@@ -71,7 +74,7 @@ const env = {
   web: { ...base, ...bench, BENCH_HOST: host },
   api: { ...base, ...bench, BENCH_HOST: '127.0.0.1', OPENROUTER_API_KEY: readStagingKey() },
 };
-// Each child leads its own process group, so stopping it ends the tsx or vite process under it too.
+// Each child leads its own process group, so the wait below covers the processes under it.
 const run = (bin: string, args: string[], childEnv: NodeJS.ProcessEnv): Child => {
   const child = spawn(join(checkout, 'node_modules', '.bin', bin), args, {
     cwd: checkout,
@@ -80,9 +83,11 @@ const run = (bin: string, args: string[], childEnv: NodeJS.ProcessEnv): Child =>
     detached: true,
   });
   return {
+    // Only the leader is signalled: the API closes its own PostgreSQL after it has drained, so the
+    // database must not get the SIGTERM too (tsx passes it on to the server).
     kill: (signal) => {
       try {
-        process.kill(-child.pid!, signal);
+        process.kill(child.pid!, signal);
       } catch {
         // already gone
       }
@@ -106,7 +111,6 @@ const up = async (url: string) => {
 const supervisor = supervise({
   startWeb: () => run('vite', ['--config', 'tools/bench/vite.config.ts'], env.web),
   startApi: () => run('tsx', ['tools/bench/server.ts'], env.api),
-  reset: () => rmSync(dataDir, { recursive: true, force: true }),
   ready: async () => {
     await up(`http://127.0.0.1:${apiPort}/__bench/fixture`);
     await up(`http://${host}:${webPort}/__bench/fixture`);
@@ -115,5 +119,5 @@ const supervisor = supervise({
 });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => void supervisor.stop());
 const code = await supervisor.done;
-rmSync(join(folder, 'launcher.pid'), { force: true });
+rmSync(lockFile, { force: true });
 process.exit(code);

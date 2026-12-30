@@ -1,5 +1,8 @@
 import {
   spendSince,
+  MODEL_PRICES_USD_PER_MTOK,
+  computeCallCostPence,
+  USD_TO_GBP,
   transcriptionCostPence,
   type DescribeCall,
   type DescribeResult,
@@ -26,6 +29,36 @@ export function oneAtATime(): <T>(run: () => Promise<T>) => Promise<T> {
   };
 }
 type Gate = ReturnType<typeof oneAtATime>;
+/** What the playground adds to the guard: a hold on a call's worst-case cost for the length of the call. */
+type Spend = Pick<SpendGuard, 'add'> & {
+  reserve?: (worstCasePence: number | null) => { refused: string | null; release: () => void };
+};
+
+/**
+ * The most a call can cost: every character of the request as a priced input token (each is at least
+ * that), the output at its token limit and every allowed search. A model with no price gives null; no
+ * model (a photo read) is priced at the dearest model in the table.
+ */
+export function worstCasePence(o: {
+  model: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  searches?: number;
+}): number | null {
+  const usage = (cacheWriteTokens: number) => ({
+    inputTokens: 0,
+    outputTokens: o.outputTokens,
+    cacheReadTokens: 0,
+    cacheWriteTokens,
+  });
+  if (o.model) return computeCallCostPence(usage(o.inputTokens), o.model, o.searches ?? 0, '1h');
+  return Math.max(
+    ...MODEL_PRICES_USD_PER_MTOK.map(
+      (price) =>
+        ((o.inputTokens * price.cacheWrite1h + o.outputTokens * price.output) / 1_000_000) * USD_TO_GBP * 100,
+    ),
+  );
+}
 const open: Gate = (run) => run();
 
 export interface BenchAccounting {
@@ -35,7 +68,7 @@ export interface BenchAccounting {
 
 export function benchClient(
   inner: ModelClient,
-  spend: Pick<SpendGuard, 'add'>,
+  spend: Spend,
   keep: (value: unknown) => void,
   accounting: BenchAccounting,
   gate: Gate = open,
@@ -102,10 +135,26 @@ export function benchClient(
   };
   // The cap is read before each call and the call's cost booked after it, so calls run through the gate one at a time.
   const guarded = <R extends { output?: unknown; error: string | null }>(
-    call: { role: string; model: string; query?: string },
+    call: { role: string; model: string; query?: string; maxTokens?: number; maxSearches?: number },
     run: () => Promise<R>,
     extra?: (r: R) => object,
-  ): Promise<R> => gate(() => admitted(call, run, extra));
+  ): Promise<R> =>
+    gate(async () => {
+      const hold = spend.reserve?.(
+        worstCasePence({
+          model: call.model,
+          inputTokens: JSON.stringify(call).length,
+          outputTokens: call.maxTokens ?? 4000,
+          searches: call.maxSearches ?? 0,
+        }),
+      );
+      if (hold?.refused) throw new Error(`Bench spend refused: ${hold.refused}`);
+      try {
+        return await admitted(call, run, extra);
+      } finally {
+        hold?.release();
+      }
+    });
   return {
     structured: <T>(call: StructuredCall<T>): Promise<StructuredResult<T>> =>
       guarded(call, () => inner.structured(call)),
@@ -169,41 +218,66 @@ export function benchClient(
   };
 }
 
+async function holding(
+  spend: Spend,
+  worst: number | null,
+  run: () => Promise<DescribeResult>,
+): Promise<DescribeResult> {
+  const hold = spend.reserve?.(worst);
+  if (hold?.refused) return { ok: false, reason: `bench spend refused: ${hold.refused}` };
+  try {
+    return await run();
+  } finally {
+    hold?.release();
+  }
+}
+
 export function guardedDescribe(
   describe: (call: DescribeCall) => Promise<DescribeResult>,
-  spend: Pick<SpendGuard, 'add'>,
+  spend: Spend,
   keep: (value: unknown) => void,
   accounting: BenchAccounting,
   gate: Gate = open,
 ) {
   return (call: DescribeCall): Promise<DescribeResult> =>
-    gate(async () => {
-      if (accounting.stopping) return { ok: false, reason: 'Bench stopping' };
-      if (accounting.failure || spend.add(0).stop)
-        return { ok: false, reason: accounting.failure ?? 'bench spend cap reached' };
-      const result = await withProviderSpendGuard(
-        {
-          before: () => {
-            if (accounting.stopping) throw new Error('Bench stopping');
-            if (accounting.failure || spend.add(0).stop)
-              throw new Error(accounting.failure ?? 'Bench spend cap reached');
-          },
-          after: (measured) => {
-            spend.add(measured.costPence ?? 0);
-            if (measured.costPence === null) accounting.failure = 'Unpriced model call';
-            keep({ role: 'media', model: measured.model, measured });
-          },
+    // The model is chosen below this seam, so the read is held at the dearest price in the table.
+    gate(() =>
+      holding(
+        spend,
+        worstCasePence({
+          model: null,
+          inputTokens: call.object?.bytes.length ?? 250_000,
+          outputTokens: 4000,
+        }),
+        async () => {
+          if (accounting.stopping) return { ok: false, reason: 'Bench stopping' };
+          if (accounting.failure || spend.add(0).stop)
+            return { ok: false, reason: accounting.failure ?? 'bench spend cap reached' };
+          const result = await withProviderSpendGuard(
+            {
+              before: () => {
+                if (accounting.stopping) throw new Error('Bench stopping');
+                if (accounting.failure || spend.add(0).stop)
+                  throw new Error(accounting.failure ?? 'Bench spend cap reached');
+              },
+              after: (measured) => {
+                spend.add(measured.costPence ?? 0);
+                if (measured.costPence === null) accounting.failure = 'Unpriced model call';
+                keep({ role: 'media', model: measured.model, measured });
+              },
+            },
+            () => describe(call),
+          );
+          keep({
+            role: 'media',
+            model: result.ok ? result.model : 'media',
+            output: result.ok ? { confidence: result.confidence } : null,
+            error: result.ok ? null : result.reason,
+          });
+          return result;
         },
-        () => describe(call),
-      );
-      keep({
-        role: 'media',
-        model: result.ok ? result.model : 'media',
-        output: result.ok ? { confidence: result.confidence } : null,
-        error: result.ok ? null : result.reason,
-      });
-      return result;
-    });
+      ),
+    );
 }
 
 export function guardedTranscribe(
