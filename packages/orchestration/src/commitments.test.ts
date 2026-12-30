@@ -565,6 +565,65 @@ describe('Ben’s queue and the commitments are one list', () => {
     });
   });
 
+  // Source: HAO-1780's review: overlapping sweeps leave one commitment for a missed callback, and a
+  // sweep that read the booking before the replacement existed never takes the commitment back to it.
+  it('keeps one commitment for a missed callback when sweeps overlap or one is stale', async () => {
+    const conversationId = seeded.first.conversationId;
+    const bookedKey = `callback:${conversationId}:${randomUUID()}`;
+    const booked = await first((scope) =>
+      raiseException(scope, {
+        conversationId,
+        kind: 'held',
+        reason: 'callback_booked',
+        context: slot(90),
+        key: bookedKey,
+        by: BY,
+        at: minutes(1),
+      }),
+    );
+    const replacement = await first(async (scope) => {
+      const raised = await raiseException(scope, {
+        conversationId,
+        kind: 'held',
+        reason: 'call_back_now',
+        context: { ...slot(95), replaces: booked.id },
+        key: `call_back_now:${conversationId}:${randomUUID()}`,
+        urgency: 95,
+        by: BY,
+        at: minutes(91),
+      });
+      await resolveException(scope, { key: bookedKey, resolution: 'cleared', by: BY, at: minutes(91) });
+      return raised;
+    });
+    const mine = async () =>
+      (await first(readCommitments)).filter(
+        (r) => r.callbackKey === `callback:${booked.id}` && r.state !== 'closed',
+      );
+    await Promise.all([
+      first((scope) => syncCommitments(scope, minutes(92))),
+      first((scope) => syncCommitments(scope, minutes(93))),
+      first((scope) => syncCommitments(scope, minutes(94))),
+    ]);
+    const [kept] = await mine();
+    expect(await mine()).toHaveLength(1);
+    expect(kept).toMatchObject({
+      sourceKey: `card:${replacement.id}`,
+      dueAt: minutes(90),
+      dueBasis: 'agreed',
+    });
+    // The stale sweep folds the booking, as one that read it before the replacement existed would.
+    await first((scope) =>
+      openCommitment(scope, {
+        ...base(),
+        kind: 'callback',
+        callbackKey: `callback:${booked.id}`,
+        sourceKey: `card:${booked.id}`,
+      }),
+    );
+    expect((await mine()).map((r) => r.id)).toEqual([kept!.id]);
+    expect((await mine())[0]!.sourceKey).toBe(`card:${replacement.id}`);
+  });
+
   it('brings a reassigned card into its commitment, and a revised next step and subject with it', async () => {
     const jobId = seeded.first.jobId;
     const key = `held:drift:${randomUUID()}`;

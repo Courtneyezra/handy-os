@@ -43,6 +43,8 @@ export type Commitment = typeof commitments.$inferSelect;
 export interface CommitmentInput {
   /** What it is opened from; one commitment per source. */
   sourceKey: string;
+  /** Set for a callback: every card of one missed callback names the same key, so the database holds one commitment for it. */
+  callbackKey?: string;
   kind: CommitmentKind;
   jobId?: string | null;
   conversationId?: string | null;
@@ -66,8 +68,8 @@ const where = (scope: BusinessScope, id: string) =>
   and(eq(commitments.businessId, scope.businessId), eq(commitments.id, id));
 
 /**
- * Open a commitment once. The same source again changes nothing and answers the one already there,
- * so a retried or concurrent sweep never makes a second.
+ * Open a commitment once. The same source, or the same callback, again changes nothing and answers the one
+ * already there, so a retried or concurrent sweep never makes a second.
  */
 export async function openCommitment(
   scope: BusinessScope,
@@ -89,6 +91,7 @@ export async function openCommitment(
       businessId: scope.businessId,
       kind: input.kind,
       sourceKey: input.sourceKey,
+      callbackKey: input.callbackKey ?? null,
       jobId: input.jobId ?? null,
       conversationId: input.conversationId ?? null,
       homeVisitId: input.homeVisitId ?? null,
@@ -106,13 +109,20 @@ export async function openCommitment(
       openedAt: input.at,
       updatedAt: input.at,
     })
-    .onConflictDoNothing({ target: [commitments.businessId, commitments.sourceKey] })
+    .onConflictDoNothing()
     .returning({ id: commitments.id });
   if (!inserted) {
     const [prior] = await scope.tx
       .select({ id: commitments.id })
       .from(commitments)
-      .where(and(eq(commitments.businessId, scope.businessId), eq(commitments.sourceKey, input.sourceKey)));
+      .where(
+        and(
+          eq(commitments.businessId, scope.businessId),
+          input.callbackKey
+            ? eq(commitments.callbackKey, input.callbackKey)
+            : eq(commitments.sourceKey, input.sourceKey),
+        ),
+      );
     if (!prior) throw new CommitmentRuleError(`commitment for ${input.sourceKey} vanished`);
     return { commitmentId: prior.id, opened: false };
   }
@@ -305,7 +315,7 @@ export async function reviseCommitment(
 
 /**
  * The evidence is a record of this business that really closed this commitment: its own card with the
- * resolution it was closed with, or a call that was had (connected or finished) in its conversation.
+ * resolution it was closed with.
  */
 async function requireEvidenceOf(scope: BusinessScope, row: Commitment, evidence: string): Promise<void> {
   const card = /^card:([^:]+):resolved:(.+)$/.exec(evidence);

@@ -113,6 +113,24 @@ async function replacedCard(scope: BusinessScope, row: CardRow): Promise<CardRow
   return older ?? null;
 }
 
+/**
+ * The first booking of a callback, found through the cards, never through a commitment: any sweep,
+ * whatever it has already seen, names the same root, so the database's unique key holds one commitment.
+ */
+async function firstBooking(scope: BusinessScope, row: CardRow): Promise<CardRow> {
+  let root = row;
+  const seen = new Set([row.id]);
+  for (
+    let older = await replacedCard(scope, root);
+    older && !seen.has(older.id);
+    older = await replacedCard(scope, root)
+  ) {
+    seen.add(older.id);
+    root = older;
+  }
+  return root;
+}
+
 /** One card's commitment brought in line: opened, carried from the card it replaced, revised, handed over. */
 async function foldCard(
   scope: BusinessScope,
@@ -122,37 +140,24 @@ async function foldCard(
 ): Promise<string> {
   const sourceKey = commitmentSource.card(row.id);
   const older = await replacedCard(scope, row);
-  // Through every card that replaced another before this one: the commitment is the first booking's.
-  let carried: { id: string } | undefined;
-  for (let back = older; back && !carried; back = await replacedCard(scope, back))
-    [carried] = await scope.tx
-      .select({ id: commitments.id })
-      .from(commitments)
-      .where(
-        and(
-          eq(commitments.businessId, scope.businessId),
-          eq(commitments.sourceKey, commitmentSource.card(back.id)),
-          sql`${commitments.state} <> 'closed'`,
-        ),
-      );
+  const first = kindOf(row) === 'callback' ? await firstBooking(scope, row) : row;
   // The agreed time stays the deadline through a miss, whatever the next card says of its own.
-  const due = cardDue(older ?? row);
+  const due = cardDue(first);
   const holder = await holderOf(scope, row);
-  const opened = carried
-    ? { commitmentId: carried.id, opened: false }
-    : await openCommitment(scope, {
-        sourceKey,
-        kind: kindOf(row),
-        jobId: row.jobId,
-        conversationId: row.conversationId,
-        homeVisitId: row.homeVisitId,
-        accountableRole: roleOf(row),
-        holder,
-        dueAt: due.at,
-        dueBasis: due.basis,
-        nextAction: commitmentNextAction(row.kind as ExceptionKind, row.reason),
-        at,
-      });
+  const opened = await openCommitment(scope, {
+    sourceKey,
+    ...(kindOf(row) === 'callback' ? { callbackKey: `callback:${first.id}` } : {}),
+    kind: kindOf(row),
+    jobId: row.jobId,
+    conversationId: row.conversationId,
+    homeVisitId: row.homeVisitId,
+    accountableRole: roleOf(row),
+    holder,
+    dueAt: due.at,
+    dueBasis: due.basis,
+    nextAction: commitmentNextAction(row.kind as ExceptionKind, row.reason),
+    at,
+  });
   if (opened.opened) {
     result.opened += 1;
     return opened.commitmentId;
@@ -162,7 +167,8 @@ async function foldCard(
     accountableRole: roleOf(row),
     nextAction: commitmentNextAction(row.kind as ExceptionKind, row.reason),
     ...(row.jobId ? { jobId: row.jobId } : {}),
-    sourceKey,
+    // The source moves only forward, to the card that replaces: a sweep still holding the booking never moves it back.
+    ...(older ? { sourceKey } : {}),
     at,
   });
   // A job whose owner changed hands its commitments over, unless a person already took the card.
@@ -222,7 +228,9 @@ export async function syncCommitments(
       .where(
         and(
           eq(commitments.businessId, scope.businessId),
-          eq(commitments.sourceKey, commitmentSource.card(row.id)),
+          kindOf(row) === 'callback'
+            ? eq(commitments.callbackKey, `callback:${(await firstBooking(scope, row)).id}`)
+            : eq(commitments.sourceKey, commitmentSource.card(row.id)),
         ),
       );
     if (have?.state === 'closed') continue;
@@ -233,7 +241,9 @@ export async function syncCommitments(
       .from(exceptions)
       .where(and(mine, sql`${exceptions.context}->>'replaces' = ${row.id}`));
     if (next) continue;
-    const commitmentId = have?.id ?? (await foldCard(scope, row, at, result));
+    // A replacement closes the commitment its booking opened, so the source moves to it first.
+    const replaced = kindOf(row) === 'callback' && (row.context as { replaces?: string }).replaces;
+    const commitmentId = have && !replaced ? have.id : await foldCard(scope, row, at, result);
     await closeCommitment(scope, {
       commitmentId,
       evidence: commitmentEvidence.card(row.id, row.resolution ?? 'resolved'),

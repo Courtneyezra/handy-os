@@ -497,9 +497,8 @@ only through `openCommitment`, `holdCommitment`, `acknowledgeCommitment`, `revis
 `closeCommitment`, each with its typed event. A due time is labelled: `agreed` when somebody promised it
 (a booked callback's slot only), `review_target` for the desk's own look-again time on any
 other card, a call task's target included (60 minutes when urgent, a day otherwise), which is never shown or sent as a promise. A missed
-callback's replacement card (it names the booked card it replaces) carries the one commitment, its agreed
-time and its holder on. A closing is evidence by reference: the commitment's own card and its resolution, or the exact call
-that closed the card (kept on the card as `resolved_call_id`). The sweep folds every card still standing, however old, and every card that resolved at or after
+callback's replacement card (it names the booked card it replaces) carries the one commitment (the database's unique `callback_key` names the first booking, so overlapping sweeps make no second one, and the source only moves forward to the replacement), its agreed
+time and its holder on. A closing is evidence by reference: the commitment's own card and its resolution, (a call as evidence is HAO-1886's). The sweep folds every card still standing, however old, and every card that resolved at or after
 `COMMITMENTS_ACTIVE_FROM`, however late it runs, so a card raised and resolved between two sweeps is
 opened and closed with its evidence; a card resolved before that moment is history and gets a commitment only
 if it already had one. Proved in `src/commitments.test.ts`, `apps/worker/src/job-owners.test.ts`.

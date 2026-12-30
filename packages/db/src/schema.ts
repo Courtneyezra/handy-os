@@ -4840,6 +4840,8 @@ export const commitments = pgTable(
     kind: text('kind', { enum: COMMITMENT_KINDS }).notNull(),
     /** What it was opened from, stable: `card:<exception id>`. One commitment per source. */
     sourceKey: text('source_key').notNull(),
+    /** One booked callback and every card that replaces it after a miss are one promise: `callback:<first card id>`. Null for any other kind. */
+    callbackKey: text('callback_key'),
     jobId: uuid('job_id'),
     conversationId: uuid('conversation_id'),
     homeVisitId: uuid('home_visit_id'),
@@ -4865,6 +4867,8 @@ export const commitments = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     unique('commitments_source_key').on(t.businessId, t.sourceKey),
+    unique('commitments_callback_key').on(t.businessId, t.callbackKey),
+    check('commitments_callback_key_check', sql`(${t.kind} = 'callback') = (${t.callbackKey} is not null)`),
     within('commitments_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
     within(
       'commitments_conversation_fk',

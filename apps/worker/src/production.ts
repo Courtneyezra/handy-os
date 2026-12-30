@@ -93,7 +93,7 @@ import { startHealthServer } from './health';
 import { untilMigrated } from './migrated';
 import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
 import { createWorker } from './queue';
-import { JOB_OWNER_SWEEP_INTERVAL_MS, sweepCommitments, sweepJobOwners } from './job-owners';
+import { JOB_OWNER_SWEEP_INTERVAL_MS, sweepOwnersThenCommitments } from './job-owners';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { AFTERCARE_INTERVAL_MS, runAftercare } from './aftercare';
 import { startDeskLoop } from './desk-loop';
@@ -576,14 +576,12 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   // that asks something of a person is a commitment held by that owner.
   const jobOwners = startDeskLoop(
     () =>
-      sweepJobOwners(handle.db, context, {
+      sweepOwnersThenCommitments(handle.db, context, {
         onError: (error) => reportFailure({ about: 'job owners' }, error),
-      })
-        .then(() => sweepCommitments(handle.db, context, {}))
-        .then(
-          () => undefined,
-          (error: unknown) => reportFailure({ about: 'job owners' }, error),
-        ),
+      }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'job owners' }, error),
+      ),
     JOB_OWNER_SWEEP_INTERVAL_MS,
   );
   // Ruling 198's credit alarm. This covers the API's model calls too: it spends from the same key.

@@ -39,3 +39,16 @@ export async function sweepCommitments(
 ): Promise<CommitmentSyncResult> {
   return withBusiness(db, context, (scope) => syncCommitments(scope, options.now ?? new Date()));
 }
+
+/**
+ * The worker's one sweep: the owners are recorded first, so a card's commitment is opened held by the
+ * owner just recorded, never by the card kind's default. `production.ts` runs this and nothing else.
+ */
+export async function sweepOwnersThenCommitments(
+  db: Database,
+  context: BusinessContext,
+  options: { now?: Date; onError: (error: unknown) => void },
+): Promise<CommitmentSyncResult> {
+  await sweepJobOwners(db, context, options);
+  return sweepCommitments(db, context, { now: options.now });
+}

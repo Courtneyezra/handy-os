@@ -15,7 +15,8 @@ import {
 import { raiseException, resolveException } from '@handy-os/desk';
 import { exceptionKey } from '@handy-os/contracts';
 import { readCommitments } from '@handy-os/orchestration';
-import { sweepCommitments, sweepJobOwners } from './job-owners';
+import { addTestJob } from '@handy-os/orchestration/testing';
+import { sweepCommitments, sweepJobOwners, sweepOwnersThenCommitments } from './job-owners';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -211,5 +212,51 @@ describe('the commitment sweep', () => {
       state: 'closed',
       closingEvidence: expect.stringMatching(/^card:[0-9a-f-]{36}:resolved:cleared$/),
     });
+  });
+
+  // Source: HAO-1780's review. The commitment is held by the owner the same sweep just recorded.
+  it("runs the worker's sweep with owners first: a new job's card opens held by the owner recorded in that sweep", async () => {
+    const at = new Date('2026-12-02T09:00:00Z');
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['plumbing'],
+    });
+    const key = exceptionKey.unassigned(jobId);
+    const card = await withBusiness(t.db, seeded.first, (scope) =>
+      raiseException(scope, {
+        jobId,
+        kind: 'unassigned',
+        reason: 'offers_ran_out',
+        context: {},
+        key,
+        by: systemActor('test'),
+        at,
+      }),
+    );
+    const before = await t.admin<{ n: number }>(
+      `select count(*)::int as n from events where type = 'job.owner_set' and business_id = $1 and job_id = $2`,
+      [seeded.first.businessId, jobId],
+    );
+    expect(before[0]!.n).toBe(0);
+    await sweepOwnersThenCommitments(t.db, seeded.first, {
+      now: at,
+      onError: (error) => {
+        throw error;
+      },
+    });
+    const [owner] = await t.admin<{ seq: string; owner: string }>(
+      `select seq, payload->>'owner' as owner from events where type = 'job.owner_set' and business_id = $1 and job_id = $2`,
+      [seeded.first.businessId, jobId],
+    );
+    const [opened] = await t.admin<{ seq: string }>(
+      `select seq from events where type = 'commitment.opened' and business_id = $1 and job_id = $2`,
+      [seeded.first.businessId, jobId],
+    );
+    expect(Number(owner!.seq)).toBeLessThan(Number(opened!.seq));
+    const mine = (await withBusiness(t.db, seeded.first, (scope) => readCommitments(scope))).find(
+      (row) => row.sourceKey === `card:${card.id}`,
+    );
+    expect(mine!.holder).toBe(owner!.owner);
   });
 });
