@@ -707,15 +707,13 @@ describe('the part of a started job (HAO-1274 part 2)', () => {
     // A handyman who never had a tax record taken.
     const newcomer = await first(async (scope) => {
       const id = randomUUID();
-      await scope.tx
-        .insert(schema.parties)
-        .values({
-          id,
-          businessId: scope.businessId,
-          kind: 'person',
-          displayName: 'Newcomer',
-          createdFrom: 'seed',
-        });
+      await scope.tx.insert(schema.parties).values({
+        id,
+        businessId: scope.businessId,
+        kind: 'person',
+        displayName: 'Newcomer',
+        createdFrom: 'seed',
+      });
       await appendEvent(scope, {
         type: 'party.created',
         actor: BY,
