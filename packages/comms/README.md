@@ -491,7 +491,7 @@ The settings are `call.pool_numbers`, `call.office_sip`, `call.inbound_hours`, `
 `call.keyterms` (`src/call-settings.ts`). `call.new_caller_screen` is retired: the office is never screened, and a
 stored value is ignored. All sends go through the one gate, and replayed dial callbacks send once.
 
-A call the system places for the office (a call-now, a booked callback, its retry) waits its turn in
+A call the system places for the office (a call-now, a booked callback, its follow-up, a retry) waits its turn in
 one line, oldest first (`waitingAhead`), and never ahead of a live call (`benBusy` counts live calls only).
 Its bridge opens `ringing_assignee` with no provider leg. At the front of a free line `startHeadsUp`
 sends the handler (the first key of `call.alert_pushover_keys`, alone) an emergency-priority heads-up
@@ -520,7 +520,10 @@ proved by `src/call-first-bridge.test.ts`.
 
 A customer who does not answer Ben's call has the call offer on their conversation reopened with
 the free callback times (`recordCustomerMissed`, `@handy-os/desk`), so the time they reply with is
-read as a callback time, as after Ben misses it (ruling 250). Proved by
+read as a callback time, as after Ben misses it (ruling 250). Where the call was for a callback they
+booked, the booking stays open and `advance` queues its one follow-up a minute after the call was
+placed (`scheduleCallbackFollowUp`, `@handy-os/scheduling`, desk rulebook C17); the follow-up's run
+ends `:follow-up` (`callbackFollowUpRun`), and the customer who misses it is not texted again. Proved by
 `apps/worker/src/call-first.test.ts`.
 
 `src/gate.test.ts` proves that a thread hold committed between planning and delivery blocks both agent and notification sends, and that a later inbound event blocks an unanswered send even at the same timestamp.

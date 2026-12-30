@@ -268,6 +268,10 @@ describe('a missed booked callback', () => {
     expect(callbackOfRun(`callback:${id}`)).toBe(id);
     expect(callbackOfRun(`callback:${id}:retry`)).toBe(id);
     expect(callbackOfRun(`ben:callback:${id}:retry`)).toBe(id);
+    // The follow-up after the customer did not answer, and Ben's retry of it (rule C17).
+    expect(callbackOfRun(`ben:callback:${id}:follow-up`)).toBe(id);
+    expect(callbackOfRun(`callback:${id}:follow-up:retry`)).toBe(id);
+    expect(callbackOfRun(`callback:${id}:retry:follow-up`)).toBeNull();
     expect(callbackOfRun(`ben:${randomUUID()}`)).toBeNull();
     expect(callbackOfRun(`${randomUUID()}:retry`)).toBeNull();
     expect(callbackOfRun('callback:not-an-id')).toBeNull();

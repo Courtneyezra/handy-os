@@ -61,7 +61,7 @@ import {
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
-import { benMissed, callFirst, lineNotice, ringCallback } from './call-first';
+import { benMissed, callFirst, lineNotice, ringCallback, ringCallbackFollowUp } from './call-first';
 import { and, eq } from 'drizzle-orm';
 import { handleCallTurn } from './post-call';
 import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
@@ -930,6 +930,113 @@ describe('production call-first', () => {
         resolution: 'cleared',
         by: actor,
       }),
+    );
+  });
+
+  // R15 Q05 (frozen fixture handy-os-r15-public-fixtures-v1, steps s04 and s05) and the captain's
+  // choice of 30 Dec 2026 to build it; rule C17. The fixture's due 1800 is the booked time, its next
+  // due 1860 a minute after Ben's call for it was placed.
+  it('rings Ben once more a minute after the customer does not answer his call for their booked callback, and only once', async () => {
+    const phone = nextPhone();
+    const lead = await write(phone, 'Need a shelf put up.');
+    // Hours after the callbacks above, so Ben's line is free when this one is due, and within the day
+    // of the lead's message, so the text after a missed call is free words in their WhatsApp window.
+    const [slot] = await withBusiness(t.db, seeded.first, (scope) =>
+      nextCallbackSlots(scope, new Date(now().getTime() + 4 * 60 * 60_000)),
+    );
+    const booking = await withBusiness(t.db, seeded.first, (scope) =>
+      bookCallback(scope, lead.conversationId, slot!, now(), null),
+    );
+    if (!booking.ok) throw new Error(booking.reason);
+    const booked = booking.exceptionId;
+    const due = new Date(slot!.startsAt);
+    const clock = { at: due };
+    const deps = { ...bridge, now: () => clock.at };
+    const after = (seconds: number) => {
+      clock.at = new Date(due.getTime() + seconds * 1000);
+      return clock.at;
+    };
+    const runs = (runId: string) =>
+      t.admin<{ id: string }>('select id from bridge_calls where business_id = $1 and run_id = $2', [
+        seeded.first.businessId,
+        runId,
+      ]);
+    const ringAndMiss = async (runId: string, missAt: number) => {
+      const [rung] = await runs(runId);
+      await ringWaitingCall(t.db, seeded.first, { bridgeId: rung!.id, via: 'ready', attempt: 0 }, deps);
+      await onAssigneeAnswered(t.db, seeded.first, rung!.id, { answeredBy: 'human', callSid: null }, deps);
+      after(missAt);
+      await onCustomerDialEnded(
+        t.db,
+        seeded.first,
+        rung!.id,
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+        deps,
+      );
+      return rung!.id;
+    };
+    const booking$ = async () =>
+      (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).find(
+        (row) => row.id === booked,
+      );
+    const followUps = () =>
+      t.admin<{ run_at: Date }>(
+        'select run_at from queue.jobs where business_id = $1 and type = $2 and dedupe_key = $3',
+        [seeded.first.businessId, 'call.follow_up', `call.follow_up:${booked}`],
+      );
+    const toBen = () => voice.placed.filter((call) => call.to === '+441632960811').length;
+    const missedTexts = () =>
+      providers.messaging.sent.filter(
+        (message) => message.to === phone && message.body === CUSTOMER_MISSED_LINE,
+      );
+
+    // s03: Ben's call for the booking is placed at its time, and the customer's phone rings out (s04).
+    await ringCallback(t.db, seeded.first, booked, deps, deps.now);
+    const missed = await ringAndMiss(`ben:callback:${booked}`, 1);
+    const nextDue = new Date(due.getTime() + 60_000).toISOString();
+    // s04: the booking stays open on Ben's desk, its time unchanged, and its next due a minute on.
+    expect(await booking$()).toMatchObject({
+      reason: 'callback_booked',
+      assignee: 'desk',
+      context: {
+        callback: {
+          startsAt: slot!.startsAt,
+          endsAt: slot!.endsAt,
+          followUp: { dueAt: nextDue, afterBridgeId: missed },
+        },
+      },
+    });
+    expect((await followUps()).map((job) => new Date(job.run_at).toISOString())).toEqual([nextDue]);
+    const scheduled = await t.admin<{ payload: unknown }>(
+      'select payload from events where business_id = $1 and subject_id = $2 and type = $3',
+      [seeded.first.businessId, booked, 'exception.follow_up_scheduled'],
+    );
+    expect(scheduled.map((row) => row.payload)).toEqual([{ bridgeId: missed, dueAt: nextDue }]);
+    expect(missedTexts()).toHaveLength(1);
+
+    // s05: the same call asked for again places nothing: one attempt.
+    const rang = toBen();
+    after(2);
+    await ringCallback(t.db, seeded.first, booked, deps, deps.now);
+    expect(await runs(`ben:callback:${booked}`)).toHaveLength(1);
+    expect(toBen()).toBe(rang);
+
+    // Early, the follow-up waits for its minute; then Ben is rung for the booking once more.
+    after(30);
+    await expect(ringCallbackFollowUp(t.db, seeded.first, booked, deps, deps.now)).rejects.toThrow(/not due/);
+    after(60);
+    await ringCallbackFollowUp(t.db, seeded.first, booked, deps, deps.now);
+    await ringAndMiss(`ben:callback:${booked}:follow-up`, 65);
+    expect(toBen()).toBe(rang + 1);
+    // A follow-up they miss is not followed up again, nor texted twice; the booking stays on his desk.
+    expect(await followUps()).toHaveLength(1);
+    expect((await booking$())?.context).toMatchObject({
+      callback: { followUp: { dueAt: nextDue, afterBridgeId: missed } },
+    });
+    expect(missedTexts()).toHaveLength(1);
+    const open = (await booking$())!;
+    await withBusiness(t.db, seeded.first, (scope) =>
+      resolveException(scope, { key: open.key, resolution: 'cleared', by: actor }),
     );
   });
 

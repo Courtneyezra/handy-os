@@ -249,7 +249,10 @@ to a new enquiry does not leave both kinds of callback card open. Proved by
 A booked callback (`callback_booked`) is open until the call happens or is missed. A connected call
 with the office closes it (the call bridge, through `clearCallCardsOnConnect` in `@handy-os/desk`);
 a missed one is closed (`remindCallback`, and `benMissed` in `apps/worker`, which raises "Call back
-now." only when the customer could not be told). Closing it frees its time in the diary. The desk
+now." only when the customer could not be told). Closing it frees its time in the diary. A customer
+who does not answer Ben's call for it leaves it open, and `scheduleCallbackFollowUp` queues its one
+follow-up (`call.follow_up`), due a minute after that call was placed (desk rulebook C17); the follow-up
+rings Ben for it once more, and one the customer misses is not followed up. The desk
 books no new callbacks; these rules serve the ones booked before it stopped. Proved by `apps/worker/src/call-first.test.ts` and
 `packages/desk/src/call-cards.test.ts`.
 

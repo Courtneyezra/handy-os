@@ -129,7 +129,7 @@ import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
-import { benMissed, lineNotice, ringCallback } from './call-first';
+import { benMissed, lineNotice, ringCallback, ringCallbackFollowUp } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
 import { weeklyMeasuringAgent } from './measuring-agent-run';
 import { nightlyDeskScore } from './desk-score-run';
@@ -282,6 +282,8 @@ export function queueHandlers({
     },
     'call.remind': (work, now) =>
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
+    'call.follow_up': (work, now) =>
+      ringCallbackFollowUp(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
     'call.ben_missed': (work, now) =>
       benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
     'call.missed_check': (work, now) =>
