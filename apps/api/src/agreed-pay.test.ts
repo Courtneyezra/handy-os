@@ -8,9 +8,9 @@ import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { systemActor, type ServiceOption } from '@handy-os/contracts';
+import { partyActor, systemActor, type ServiceOption } from '@handy-os/contracts';
 import { DEFAULT_PAY_TIERS } from '@handy-os/domain';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { MIGRATIONS_FOLDER, seedTestBusinesses, type SeededBusinesses } from '@handy-os/db/testing';
@@ -19,10 +19,12 @@ import { holdingExceptions, resolveException } from '@handy-os/desk';
 import { loadPrincipal } from '@handy-os/identity';
 import {
   agreePay,
+  approvePayout,
   backfillAgreedPay,
   issueInvoice,
   liveAgreedPay,
   liveAgreedPayOf,
+  reversePayout,
   reviseAgreedPay,
 } from '@handy-os/money';
 import { addCompletionPhoto, addValidatedCompletion, pay, REPAIR_LINES } from '@handy-os/money/testing';
@@ -35,7 +37,14 @@ import {
   approveOrEditQuote,
   setQuotingSetting,
 } from '@handy-os/quoting';
-import { deskJobMoney, jobPay, signOffFromDesk } from './job-money';
+import {
+  approveLeftJobPartFromDesk,
+  deskJobMoney,
+  deskPayouts,
+  jobPay,
+  recordManualFromDesk,
+  signOffFromDesk,
+} from './job-money';
 import { seedQuoteFixture } from './quote-fixtures';
 import { handymanWork } from './views/handyman';
 
@@ -490,6 +499,313 @@ describe('a job that changes hands', () => {
       await rows(`select contractor_party_id as party, labour_pence from payouts where job_id = $1`, [jobId]),
     ).toEqual([{ party: callum(), labour_pence: 10_500 }]);
     expect(await first((scope) => jobPay(scope, joel(), jobId))).toBeNull();
+  });
+});
+
+/** His own tap on the job, as the handyman's progress command records it: the key names his assignment. */
+const tapped = (jobId: string, partyId: string, step: 'on_my_way' | 'arrived') =>
+  first(async (scope) => {
+    const [assignment] = await scope.tx
+      .select({ id: schema.assignments.id })
+      .from(schema.assignments)
+      .where(and(eq(schema.assignments.jobId, jobId), eq(schema.assignments.contractorPartyId, partyId)));
+    await appendEvent(scope, {
+      type: 'job.progress_reported',
+      actor: BY,
+      subjectId: jobId,
+      payload: { step },
+      idempotencyKey: `progress:${jobId}:${step}:${assignment!.id}`,
+      jobId,
+    });
+  });
+
+const leftPart = (jobId: string, partyId: string, partPence: number, asPartyId?: string) =>
+  first(async (scope) => {
+    const principal = await loadPrincipal(scope, asPartyId ?? seeded.first.parties.operator);
+    return approveLeftJobPartFromDesk(
+      scope,
+      principal!,
+      jobId,
+      { contractorPartyId: partyId, partPence },
+      NOW,
+    );
+  });
+
+describe('a handyman who left a job he had started (HAO-1274 part 2, T11)', () => {
+  it('gets the part Ben sets of his £88 row, the next handyman his own £88, and a second part is refused', async () => {
+    const { jobId } = await unheldJob();
+    await take(jobId, joel());
+    await tapped(jobId, joel(), 'arrived');
+    await release(jobId, new Date(NOW.getTime() + 1000));
+    await take(jobId, callum(), new Date(NOW.getTime() + 2000));
+    await readyToSignOff(jobId);
+
+    const shown = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    expect(shown.leftJob).toEqual([
+      expect.objectContaining({ contractorPartyId: joel(), agreedPayPence: AGREED, partPence: null }),
+    ]);
+
+    // Ben's figure, not the row and not the time he spent: £40 of £88.
+    const after = await leftPart(jobId, joel(), 4_000);
+    expect(after.leftJob?.[0]).toEqual(expect.objectContaining({ partPence: 4_000 }));
+    await signOff(jobId);
+    expect(
+      await rows(
+        `select contractor_party_id as party, labour_pence, materials_pence from payouts where job_id = $1 order by labour_pence`,
+        [jobId],
+      ),
+    ).toEqual([
+      { party: joel(), labour_pence: 4_000, materials_pence: 0 },
+      { party: callum(), labour_pence: AGREED, materials_pence: 0 },
+    ]);
+    // His own row is unchanged by it.
+    expect((await first((scope) => liveAgreedPayOf(scope, jobId, callum())))?.totalPence).toBe(AGREED);
+    // One payout per handyman per job.
+    await expect(leftPart(jobId, joel(), 1_000)).rejects.toThrow(/already been paid a part/);
+    expect((await rows(`select 1 from payouts where job_id = $1`, [jobId])).length).toBe(2);
+  });
+
+  it('refuses more than his row, materials, a stranger to the job, a handyman who never started, and a user without the approval right', async () => {
+    const { jobId } = await unheldJob();
+    await take(jobId, joel());
+    await release(jobId, new Date(NOW.getTime() + 1000));
+    await take(jobId, callum(), new Date(NOW.getTime() + 2000));
+    await readyToSignOff(jobId);
+    // He gave the job back before any tap: nothing was started, nothing is owed.
+    await expect(leftPart(jobId, joel(), 1_000)).rejects.toThrow(/never assigned|released/);
+
+    const other = await unheldJob();
+    await take(other.jobId, joel());
+    await tapped(other.jobId, joel(), 'on_my_way');
+    await release(other.jobId, new Date(NOW.getTime() + 1000));
+    await take(other.jobId, callum(), new Date(NOW.getTime() + 2000));
+    await readyToSignOff(other.jobId);
+    await expect(leftPart(other.jobId, joel(), AGREED + 1)).rejects.toThrow(/at most/);
+    await expect(leftPart(other.jobId, joel(), 1_000, joel())).rejects.toThrow(/approvals\.decide/);
+    // A handyman who never held it is not owed a part.
+    await expect(leftPart(other.jobId, seeded.first.parties.customer, 1_000)).rejects.toThrow();
+    expect(await rows(`select 1 from payouts where job_id = $1`, [other.jobId])).toEqual([]);
+  });
+});
+
+/** A job Joel started and left, finished and paid for by Callum, ready for Ben. */
+async function leftAfterStarting() {
+  const { jobId } = await unheldJob();
+  await take(jobId, joel());
+  await tapped(jobId, joel(), 'arrived');
+  await release(jobId, new Date(NOW.getTime() + 1000));
+  await take(jobId, callum(), new Date(NOW.getTime() + 2000));
+  await readyToSignOff(jobId);
+  return jobId;
+}
+
+describe('the part of a started job (HAO-1274 part 2)', () => {
+  it('is never taken for the handyman who holds the job, whatever the figure', async () => {
+    const jobId = await leftAfterStarting();
+    await expect(leftPart(jobId, callum(), 1_000)).rejects.toThrow(/never assigned|released/);
+    expect(await rows(`select 1 from payouts where job_id = $1`, [jobId])).toEqual([]);
+  });
+
+  it('refuses materials at the money boundary, and a part when Ben has no approval right', async () => {
+    const jobId = await leftAfterStarting();
+    const principal = await first((scope) => loadPrincipal(scope, seeded.first.parties.operator));
+    const approve = (labourPence: number, materialsPence: number) =>
+      first((scope) =>
+        approvePayout(scope, {
+          jobId,
+          contractorPartyId: joel(),
+          labourPence,
+          materialsPence,
+          signedOffAt: NOW,
+          by: BY,
+          leftJob: { approvedBy: principal! },
+        }),
+      );
+    await expect(approve(1_000, 500)).rejects.toThrow(/no materials/);
+    // Without Ben's approval at all, a released assignment is not paid.
+    await expect(
+      first((scope) =>
+        approvePayout(scope, {
+          jobId,
+          contractorPartyId: joel(),
+          labourPence: 1_000,
+          materialsPence: 0,
+          signedOffAt: NOW,
+          by: BY,
+        }),
+      ),
+    ).rejects.toThrow(/never assigned|released/);
+    expect(await rows(`select 1 from payouts where job_id = $1`, [jobId])).toEqual([]);
+  });
+
+  it('records a part of £0 as Ben’s decision, makes no payable, and leaves no second decision', async () => {
+    const jobId = await leftAfterStarting();
+    const decided = await leftPart(jobId, joel(), 0);
+    expect(decided.leftJob?.[0]).toEqual(
+      expect.objectContaining({ partPence: 0, payoutId: null, status: 'not_approved', blockers: [] }),
+    );
+    expect(await rows(`select 1 from payouts where job_id = $1`, [jobId])).toEqual([]);
+    expect(
+      await rows(`select 1 from events where type = 'assignment.part_waived' and job_id = $1`, [jobId]),
+    ).toHaveLength(1);
+    await expect(leftPart(jobId, joel(), 1_000)).rejects.toThrow(/already been decided|decided to pay/);
+    await expect(leftPart(jobId, joel(), 0)).rejects.toThrow(/already been decided/);
+  });
+
+  it('is settled by Ben’s recorded transfer against its own payout, and stays in owed money after the lead is paid', async () => {
+    const jobId = await leftAfterStarting();
+    await leftPart(jobId, joel(), 4_000);
+    await signOff(jobId);
+    const principal = await first((scope) => loadPrincipal(scope, seeded.first.parties.operator));
+    const record = (amountPence: number, payoutId?: string) =>
+      first((scope) =>
+        recordManualFromDesk(
+          scope,
+          principal!,
+          jobId,
+          {
+            reference: 'REF-1',
+            paidOn: '2026-10-12',
+            amountPence,
+            verified: true,
+            ...(payoutId ? { payoutId } : {}),
+          },
+          NOW,
+        ),
+      );
+    const view = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    const left = view.leftJob![0]!;
+    expect(left).toEqual(expect.objectContaining({ status: 'owed', partPence: 4_000 }));
+    // The lead's payout and the part are two lines of the queue, the lead's first.
+    const lines = (await first((scope) => deskPayouts(scope, NOW))).jobs.filter((row) => row.jobId === jobId);
+    expect(lines.map((row) => row.leftJobPartyId)).toEqual([undefined, joel()]);
+
+    // The lead's transfer is recorded first, naming his payout as the default does.
+    await expect(record(left.owedPence)).rejects.toThrow(/must match/);
+    await record(view.owedPence, view.payoutId!);
+    const remaining = (await first((scope) => deskPayouts(scope, NOW))).jobs.filter(
+      (row) => row.jobId === jobId,
+    );
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]).toEqual(
+      expect.objectContaining({
+        leftJobPartyId: joel(),
+        money: expect.objectContaining({ payoutId: left.payoutId, owedPence: left.owedPence }),
+      }),
+    );
+    await expect(record(left.owedPence + 1, left.payoutId!)).rejects.toThrow(/must match/);
+    const after = await record(left.owedPence, left.payoutId!);
+    expect(after.leftJob?.[0]).toEqual(
+      expect.objectContaining({ status: 'paid', paidPence: left.owedPence, transferReference: 'REF-1' }),
+    );
+    expect(
+      (await first((scope) => deskPayouts(scope, NOW))).jobs.filter((row) => row.jobId === jobId),
+    ).toEqual([]);
+  });
+
+  it('holds a positive part on his missing paperwork, but not a decision of £0', async () => {
+    // A handyman who never had a tax record taken.
+    const newcomer = await first(async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.parties).values({
+        id,
+        businessId: scope.businessId,
+        kind: 'person',
+        displayName: 'Newcomer',
+        createdFrom: 'seed',
+      });
+      await appendEvent(scope, {
+        type: 'party.created',
+        actor: BY,
+        subjectId: id,
+        payload: { kind: 'person', createdFrom: 'seed' },
+        idempotencyKey: `test:party:${id}`,
+        partyId: id,
+      });
+      return id;
+    });
+    const { jobId } = await unheldJob();
+    await take(jobId, newcomer);
+    await tapped(jobId, newcomer, 'arrived');
+    await release(jobId, new Date(NOW.getTime() + 1000));
+    await take(jobId, callum(), new Date(NOW.getTime() + 2000));
+    await readyToSignOff(jobId);
+
+    const view = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    expect(view.leftJob![0]!.blockers).toContain('tax_profile_missing');
+    await expect(leftPart(jobId, newcomer, 1_000)).rejects.toThrow();
+    expect(await rows(`select 1 from payouts where job_id = $1`, [jobId])).toEqual([]);
+    expect((await leftPart(jobId, newcomer, 0)).leftJob![0]).toEqual(
+      expect.objectContaining({ partPence: 0, blockers: [] }),
+    );
+  });
+
+  it('reverses a paid part through its own payout and leaves the lead’s payout paid', async () => {
+    const jobId = await leftAfterStarting();
+    await leftPart(jobId, joel(), 4_000);
+    await signOff(jobId);
+    const principal = await first((scope) => loadPrincipal(scope, seeded.first.parties.operator));
+    const view = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    const left = view.leftJob![0]!;
+    for (const [payoutId, amountPence] of [
+      [view.payoutId!, view.owedPence],
+      [left.payoutId!, left.owedPence],
+    ] as const)
+      await first((scope) =>
+        recordManualFromDesk(
+          scope,
+          principal!,
+          jobId,
+          { reference: 'REF-2', paidOn: '2026-10-12', amountPence, verified: true, payoutId },
+          NOW,
+        ),
+      );
+    await first((scope) =>
+      reversePayout(scope, {
+        payoutId: left.payoutId!,
+        reason: 'paid_in_error',
+        by: partyActor(principal!.partyId),
+        at: NOW,
+      }),
+    );
+    const after = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    expect(after.status).toBe('paid');
+    expect(after.leftJob![0]).toEqual(expect.objectContaining({ status: 'reversed', paidPence: 0 }));
+  });
+
+  it('keeps the queue oldest job first, with a job’s part after its lead', async () => {
+    const older = await leftAfterStarting();
+    const newer = await leftAfterStarting();
+    await leftPart(newer, joel(), 4_000);
+    await leftPart(older, joel(), 3_000);
+    await signOff(older);
+    await signOff(newer);
+    const order = (await first((scope) => deskPayouts(scope, NOW))).jobs
+      .filter((row) => row.jobId === older || row.jobId === newer)
+      .map((row) => `${row.jobId === older ? 'older' : 'newer'}:${row.leftJobPartyId ? 'part' : 'lead'}`);
+    expect(order).toEqual(['older:lead', 'older:part', 'newer:lead', 'newer:part']);
+  });
+
+  it('counts a start tap recorded before its key named the assignment, inside the time he held the job', async () => {
+    const { jobId } = await unheldJob();
+    await take(jobId, joel());
+    await first((scope) =>
+      appendEvent(scope, {
+        type: 'job.progress_reported',
+        actor: partyActor(joel()),
+        subjectId: jobId,
+        payload: { step: 'arrived' },
+        idempotencyKey: `progress:${jobId}:arrived`,
+        jobId,
+        occurredAt: new Date(NOW.getTime() + 500),
+      }),
+    );
+    await release(jobId, new Date(NOW.getTime() + 1000));
+    await take(jobId, callum(), new Date(NOW.getTime() + 2000));
+    await readyToSignOff(jobId);
+    expect((await first((scope) => deskJobMoney(scope, jobId, NOW))).leftJob).toEqual([
+      expect.objectContaining({ contractorPartyId: joel(), agreedPayPence: AGREED }),
+    ]);
   });
 });
 

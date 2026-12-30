@@ -47,9 +47,12 @@ export function RefundReasonPicker({
 export function ReversePayout({
   payoutId,
   netPence,
+  handymanName,
   changes,
 }: {
   payoutId: string;
+  /** Whose payout it is, when the caller knows it: a job can have paid two handymen the same amount. */
+  handymanName?: string;
   /** What he was sent, when the caller knows it. */
   netPence?: number;
   changes: readonly ApiRouteKey[];
@@ -72,8 +75,9 @@ export function ReversePayout({
       }}
     >
       <Muted>
-        Reversing takes the {netPence === undefined ? '' : `${formatPence(netPence)} `}payout out of the
-        books. It sends no money and asks no bank for any back: arrange that with the handyman yourself.
+        Reversing takes the {netPence === undefined ? '' : `${formatPence(netPence)} `}payout
+        {handymanName ? ` to ${handymanName}` : ''} out of the books. It sends no money and asks no bank for
+        any back: arrange that with the handyman yourself.
       </Muted>
       <label className="hs-stack">
         Why it is reversed

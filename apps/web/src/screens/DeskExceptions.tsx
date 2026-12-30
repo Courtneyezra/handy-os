@@ -1907,8 +1907,10 @@ export function ExceptionCard({
       {offersRefund && <RefundReasonPicker value={refundReason} onChange={setRefundReason} />}
       {item.kind === 'anomaly' && item.payoutId && item.assignee !== 'founder' && (
         <ReversePayout
+          key={item.payoutId}
           payoutId={item.payoutId}
-          {...(item.check === 'payout_exceeds_receipts' ? { netPence: item.actualPence } : {})}
+          {...(item.payoutNetPence === undefined ? {} : { netPence: item.payoutNetPence })}
+          {...(item.payoutHandymanName ? { handymanName: item.payoutHandymanName } : {})}
           changes={['deskExceptions', 'deskJobMoney', 'deskPayouts']}
         />
       )}

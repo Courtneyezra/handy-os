@@ -2390,6 +2390,117 @@ describe('a paid instant job keeps its day', () => {
     ]);
   }, 300_000);
 
+  /**
+   * The approved plan for a handyman's agreed pay, part 2 (T11): a handyman who set off, arrived and gave
+   * the job back gets the part Ben sets of his agreed row, through the real taps, hand-back, claim,
+   * completion, desk approval and recorded transfer; the next handyman is paid his own row.
+   */
+  it('pays a handyman who arrived and left the part Ben sets, and the next his own row (T11)', async () => {
+    const job = await herJob();
+    expect((await givenBackAfterArriving(job)).status).toBe(200);
+    expect((await job.claim('Callum')).status).toBe(200);
+    await job.runQueue();
+    for (const step of ['on_my_way', 'arrived'] as const)
+      expect((await job.tap('Callum', step)).status).toBe(200);
+    const joel = job.handymanId('Joel');
+    const callum = job.handymanId('Callum');
+    const agreed = await t.admin<{ contractor: string; total: number }>(
+      `select contractor_party_id as contractor, (labour_pence + route_band_pence + gift_pence)::int as total from agreed_pay where job_id = $1`,
+      [job.jobId],
+    );
+    const joelsRow = agreed.find((row) => row.contractor === joel)!.total;
+    const callumsRow = agreed.find((row) => row.contractor === callum)!.total;
+
+    const png = Uint8Array.from(
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    );
+    const tasks = await t.admin<{ id: string }>(`select id from tasks where job_id = $1`, [job.jobId]);
+    for (const task of tasks)
+      for (const kind of ['before', 'after'] as const) {
+        const input = {
+          jobId: job.jobId,
+          byPartyId: callum,
+          taskId: task.id,
+          kind,
+          contentType: 'image/png',
+          byteLength: png.length,
+          sha256: createHash('sha256').update(png).digest('hex'),
+        };
+        const upload = await prepareJobFile(t.db, business, input, job.photos);
+        if (!('durability' in upload))
+          expect(
+            await job.photos.receive(upload.url.slice('/object-uploads/'.length), png, 'image/png'),
+          ).toBe(true);
+        await confirmJobFile(t.db, business, { ...input, documentId: upload.documentId }, job.photos);
+      }
+    expect((await job.command('Callum', 'jobComplete', { nothingToReport: true })).status).toBe(200);
+    const verdict = await job.publicPost(job.quotePath('completion'), { verdict: 'happy' });
+    const balanceRef = QuotePageView.parse(await verdict.json())
+      .booking!.balancePayUrl!.split('/')
+      .at(-1)!;
+    expect(await job.settleBalance(balanceRef)).toBeTruthy();
+    await scoped(async (scope) => {
+      await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', BY);
+      for (const partyId of [joel, callum]) {
+        await setContractorTaxProfile(scope, {
+          partyId,
+          legalName: 'Picks Handyman',
+          address: { line1: '3 Test Street', town: 'Nottingham', postcode: 'NG5 2BB' },
+          cisStatus: 'registered_net',
+          utr: '1234567890',
+          cisVerificationReference: 'V0000000001',
+          cisVerifiedAt: new Date(),
+          by: BY,
+        });
+        await acceptContractorAgreement(scope, {
+          partyId,
+          acceptedAt: new Date(),
+          by: partyActor(partyId),
+        });
+      }
+    });
+
+    const part = (partPence: number) =>
+      job.desk('approveLeftJobPart', { jobId: job.jobId }, { contractorPartyId: joel, partPence });
+    expect((await part(joelsRow + 1)).status).toBe(422);
+    expect((await part(4_000)).status).toBe(200);
+    expect((await job.desk('signOffJob', { jobId: job.jobId }, {})).status).toBe(200);
+    // A second approval for the same handyman is refused.
+    expect((await part(1_000)).status).toBe(422);
+    const payouts = await t.admin<{ id: string; contractor: string; labour: number; net: number }>(
+      `select id, contractor_party_id as contractor, labour_pence as labour, net_pence as net from payouts where job_id = $1 order by labour_pence`,
+      [job.jobId],
+    );
+    expect(payouts).toEqual([
+      expect.objectContaining({ contractor: joel, labour: 4_000 }),
+      expect.objectContaining({ contractor: callum, labour: callumsRow }),
+    ]);
+    const settle = await job.desk(
+      'recordManualPayout',
+      { jobId: job.jobId },
+      {
+        reference: 'PICKS-PART-1',
+        paidOn: new Date().toISOString().slice(0, 10),
+        amountPence: payouts[0]!.net,
+        verified: true,
+        payoutId: payouts[0]!.id,
+      },
+    );
+    expect(settle.status).toBe(200);
+    expect(
+      await t.admin(
+        'select contractor_party_id as c, status from payouts where job_id = $1 order by labour_pence',
+        [job.jobId],
+      ),
+    ).toEqual([
+      { c: joel, status: 'paid' },
+      { c: callum, status: expect.not.stringMatching(/^paid$/) },
+    ]);
+  }, 300_000);
+
   it('lets Ben give a job its handyman gave back after arriving to another, from its card', async () => {
     const job = await herJob();
     expect((await givenBackAfterArriving(job)).status).toBe(200);

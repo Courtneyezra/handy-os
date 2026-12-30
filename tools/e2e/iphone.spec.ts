@@ -1111,7 +1111,10 @@ test('Ben records HMRC verification and a bank payee; the owner exports the CIS 
     .getByRole('listitem')
     .filter({
       has: page.getByRole('heading', { name: 'Week ending 2026-10-09' }),
-    });
+    })
+    // The left-job journeys share this server and give the same handyman part payouts in the same
+    // week, paid by bank transfer; the weekly run's row is the one this journey reads.
+    .filter({ hasText: 'Paid by the weekly run' });
   await expect(week).toContainText('Paid by the weekly run');
   await expect(week).toContainText('Paid to you £50.00');
   await expect(week.getByRole('list', { name: 'Payouts in the week ending 2026-10-09' })).toContainText(
