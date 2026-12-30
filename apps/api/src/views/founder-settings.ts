@@ -506,10 +506,19 @@ async function allocationView(scope: BusinessScope) {
         : `On: ${STRATEGY_WORDS[strategy]}`,
     facts: [
       { label: 'Strategy', value: STRATEGY_WORDS[strategy] },
-      { label: 'Head start on the Feed', value: `${headStartMinutes} minutes` },
+      {
+        label: 'Head start on the Feed',
+        value:
+          strategy === 'as_built'
+            ? `Everyone at once while off (saved: ${headStartMinutes} minutes)`
+            : `${headStartMinutes} minutes`,
+      },
       {
         label: 'A hand-back inside 48 hours',
-        value: lateHandback === 'bar' ? 'bars him for 7 days' : 'puts him last in line for 7 days',
+        value:
+          strategy === 'as_built' || lateHandback === 'bar'
+            ? 'bars him for 7 days'
+            : 'puts him last in line for 7 days',
       },
     ],
   };

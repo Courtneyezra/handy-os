@@ -44,6 +44,15 @@ describe('the strategy switch', () => {
         .flatMap((g) => g.settings)
         .find((s) => s.id === 'allocation');
       expect(view?.summary).toMatch(/^Off:/);
+      // Intent: HAO-1369 "show the real hand-back rule": off, everyone hears at once and the week's bar applies,
+      // whatever head start and late hand-back value are saved.
+      expect(view?.facts).toContainEqual({
+        label: 'A hand-back inside 48 hours',
+        value: 'bars him for 7 days',
+      });
+      expect(view?.facts?.find((f) => f.label === 'Head start on the Feed')?.value).toMatch(
+        /^Everyone at once while off/,
+      );
     });
   });
 

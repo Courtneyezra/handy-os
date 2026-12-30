@@ -6,19 +6,16 @@
  * A day is worked when the handyman tapped arrived on it, read in London time. A job's payout is shared
  * equally over the days it was worked, so a multi-day job is paid once, never once for each day. A
  * handyman day counts toward a pay measure only when every job worked on it has a payout statement; a
- * measure with no such day is null, never an estimate. Drive is the time from on my way to arrived of a
- * visit, kept only where both taps fall on one day and are under three hours apart.
+ * measure with no such day is null, never an estimate. Drive is not
+ * measured: only a permitted trip from one job to the next would be one.
  */
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gte, inArray, isNotNull, lt, lte } from 'drizzle-orm';
 import { readDayPlanSettings } from './settings';
 
 const { bookings, events, jobClaims, payments, payouts, settingVersions } = schema;
-const MINUTE_MS = 60_000;
 /** A lone visit this short or shorter is the small visit the plan's floor guards against: three hours. */
 export const LONE_VISIT_MINUTES = 180;
-/** Taps further apart than this are a break in the day, not a drive. */
-const LONGEST_DRIVE_MINUTES = 180;
 
 const LONDON_DAY = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/London',
@@ -80,7 +77,7 @@ async function strategyAt(scope: BusinessScope, end: Date): Promise<string> {
 export async function allocationWeek(
   scope: BusinessScope,
   week: { start: Date; end: Date },
-  now: Date,
+  _now: Date,
 ): Promise<AllocationWeek> {
   const strategy = await strategyAt(scope, week.end);
   const { dayAimPence } = await readDayPlanSettings(scope);
@@ -124,7 +121,7 @@ export async function allocationWeek(
   );
   // One worked day: a handyman's arrival on a job on a date. The handset records one arrival for an
   // assignment, so the later days of a job he stayed on are its booked days between that arrival and
-  // his completion tap, or today while he has not completed it.
+  // his completion tap.
   const arrivals = new Map<string, Tap>();
   for (const t of all)
     if (t.step === 'arrived') {
@@ -147,16 +144,18 @@ export async function allocationWeek(
           inArray(bookings.jobId, [...new Set([...firstArrivalOf.values()].map((t) => t.jobId))]),
         ),
       );
-    const today = londonDay(now);
     for (const b of booked) {
       const first = firstArrivalOf.get(`${b.jobId}:${b.partyId}`);
       if (!first) continue;
       const done = all.find(
         (t) => t.step === 'complete' && t.jobId === b.jobId && t.partyId === b.partyId && t.at >= first.at,
       );
-      const last = done ? done.day : today;
+      // Only the day he tapped complete is observed work after the one arrival; the booked days between
+      // are not evidence he attended, so they are left out rather than invented.
+      if (!done) continue;
+      const last = done.day;
       for (const day of b.days) {
-        if (day <= first.day || day > last) continue;
+        if (day <= first.day || day !== last) continue;
         const key = `${b.jobId}:${b.partyId}:${day}`;
         if (!arrivals.has(key)) arrivals.set(key, { ...first, day, at: new Date(`${day}T12:00:00Z`) });
       }
@@ -241,7 +240,10 @@ export async function allocationWeek(
   const visits = jobIds.filter((jobId) => {
     const first = [...(workedDaysOf.get(jobId) ?? [])].sort()[0];
     // A payment taken after the visit is no lead time to the visit.
-    return first && inWeek(first) && firstPaid.has(jobId) && londonDay(firstPaid.get(jobId)!) <= first;
+    const arrival = [...arrivals.values()]
+      .filter((t) => t.jobId === jobId && t.day === first)
+      .sort((a, b) => a.at.getTime() - b.at.getTime())[0];
+    return first && inWeek(first) && firstPaid.has(jobId) && !!arrival && firstPaid.get(jobId)! <= arrival.at;
   });
   const lag = visits.map((jobId) =>
     daysBetween(londonDay(firstPaid.get(jobId)!), [...workedDaysOf.get(jobId)!].sort()[0]!),
@@ -254,26 +256,6 @@ export async function allocationWeek(
     if (!incomplete.has(d.partyId)) weekly.set(d.partyId, (weekly.get(d.partyId) ?? 0) + d.pay);
   const lowest = weekly.size ? Math.min(...weekly.values()) : null;
   const lowestParty = lowest === null ? null : [...weekly].find(([, pay]) => pay === lowest)![0];
-
-  // Drive: his own on my way to his arrival at the same job on the same date.
-  const drives: Array<{ jobId: string; minutes: number }> = [];
-  for (const arrival of arrivals.values()) {
-    const day = arrival.day;
-    if (!inWeek(day)) continue;
-    const left = all
-      .filter(
-        (t) =>
-          t.step === 'on_my_way' &&
-          t.jobId === arrival.jobId &&
-          t.partyId === arrival.partyId &&
-          t.day === day &&
-          t.at < arrival.at,
-      )
-      .sort((a, b) => b.at.getTime() - a.at.getTime())[0];
-    const minutes = left ? (arrival.at.getTime() - left.at.getTime()) / MINUTE_MS : null;
-    if (minutes !== null && minutes <= LONGEST_DRIVE_MINUTES) drives.push({ jobId: arrival.jobId, minutes });
-  }
-  const arrivalsInWeek = [...arrivals.values()].filter((t) => inWeek(t.day)).length;
 
   const stuckRows = await scope.tx
     .select({ payload: events.payload })
@@ -351,14 +333,10 @@ export async function allocationWeek(
       {
         key: 'drive_minutes',
         label: 'Drive minutes per visit',
-        value: drives.length ? round1(drives.reduce((a, d) => a + d.minutes, 0) / drives.length) : null,
+        value: null,
         unit: 'minutes',
-        jobIds: unique(drives.map((d) => d.jobId)),
-        note: drives.length
-          ? drives.length < arrivalsInWeek
-            ? `Measured on ${drives.length} of ${arrivalsInWeek} visits: the others have no on-my-way tap.`
-            : null
-          : 'Not measured: no visit has both an on-my-way and an arrived tap the same day.',
+        jobIds: [],
+        note: 'Not measured: a permitted trip from one job to the next is not recorded yet, and a first commute is not a drive between jobs.',
       },
       {
         key: 'days_to_first_date',

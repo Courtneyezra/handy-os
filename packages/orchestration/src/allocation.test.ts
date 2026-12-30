@@ -16,7 +16,7 @@ import { credit, debit, issueInvoice, postEntry } from '@handy-os/money';
 import { pay, REPAIR_LINES } from '@handy-os/money/testing';
 import { confirmBooking, holdSlot, loadJobBooking, setTypedDay, type LatLng } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { lastAtProperty, packedOrder, pricedForOf } from './allocation';
 import { memoryObjectStore } from './storage';
 import { readFeed } from './feed';
@@ -580,6 +580,15 @@ describe('a handyman shutting a booked day', () => {
     await strategy('full_days');
     const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
     await lead(jobId, people.bea, { day: '2026-12-08', slot: 'pm' });
+    // The picks view needs the job's guide range, which a quote gives.
+    await inBusiness((scope) =>
+      draftTestQuote(
+        scope,
+        jobId,
+        [{ title: 'Hang a shelf', category: 'carpentry', pricePence: 9_000 }],
+        NOW,
+      ),
+    );
     const postId = randomUUID();
     await inBusiness(async (scope) => {
       await scope.tx.insert(schema.feedPosts).values({
@@ -614,11 +623,19 @@ describe('a handyman shutting a booked day', () => {
       partyId: people.ann,
     });
     const later = new Date(NOW.getTime() + 10 * 60_000);
+    // The Feed reads the clock itself: stand it inside his free hour.
+    vi.useFakeTimers({ toFake: ['Date'], now: later });
     const feed = await inBusiness((scope) =>
       readFeed(scope, { partyId: people.ann, plays: true }, {}, { store: memoryObjectStore() }),
-    );
+    ).finally(() => vi.useRealTimers());
     const shown = feed.posts.find((post) => post.id === postId);
-    expect(shown?.picks?.yourClaim?.handBackUntil).not.toBeNull();
+    expect(shown?.picks?.yourClaim?.handBackUntil).toBe(new Date(NOW.getTime() + 60 * 60_000).toISOString());
+    // With the packer off nothing changes: a post the desk took down stays out of every Feed.
+    await strategy('as_built');
+    expect(
+      await inBusiness((scope) => jobOfPost(scope, postId, { partyId: people.ann, now: later })),
+    ).toBeNull();
+    await strategy('full_days');
     // Not his to hand back, nor reachable by someone with no claim on it.
     expect(
       await inBusiness((scope) => jobOfPost(scope, postId, { partyId: people.bea, now: later })),
@@ -822,8 +839,8 @@ describe('the allocation week', () => {
     expect(by('small_lone_visits').jobIds.sort()).toEqual([second, bea, midnight, unpaid].sort());
     // Ann has an unpaid day, so Bea (£70 over the week) is the only one ranked.
     expect(by('lowest_weekly_pay')).toMatchObject({ value: 7_000 });
-    expect(by('drive_minutes')).toMatchObject({ value: 40, jobIds: [bea] });
-    expect(by('drive_minutes').note).toBe('Measured on 1 of 6 visits: the others have no on-my-way tap.');
+    // Bea's on-my-way to arrived tap is a commute from home, not a trip between jobs: unavailable.
+    expect(by('drive_minutes')).toMatchObject({ value: null, jobIds: [] });
     // Paid 7 June, first visit 7 June: 0 days. Paid 2 June, visit 9 June: 7 days.
     expect(by('days_to_first_date')).toMatchObject({ value: 3.5 });
     expect(by('days_to_first_date').jobIds.sort()).toEqual([second, bea].sort());

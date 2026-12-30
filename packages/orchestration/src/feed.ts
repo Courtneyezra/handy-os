@@ -55,6 +55,7 @@ import { jobPostWords, type JobPostWords } from './feed-job';
 import { shownPost, titleOf, worded, type ShownPart } from './feed-kept';
 import { jobsWithGap } from './gap-offers';
 import { feedPicksOf, holdsOrMayTake, jobsToHandBack } from './picks';
+import { packerSettings } from './allocation';
 import { profilePhotoUrls } from './profile-photo';
 import { signDocumentRead } from './storage';
 import { uploadedWorkExample, WorkGalleryError } from './work-gallery';
@@ -1051,7 +1052,9 @@ async function viewOf(
       post.kind === 'job' &&
       reader.plays &&
       (post.status === 'live' ||
-        (!!post.jobId && (await jobsToHandBack(scope, reader.partyId, new Date())).includes(post.jobId)))
+        (!!post.jobId &&
+          !!(await packerSettings(scope)) &&
+          (await jobsToHandBack(scope, reader.partyId, new Date())).includes(post.jobId)))
         ? await feedPicksOf(scope, post, reader, new Date())
         : null,
   };
@@ -1095,6 +1098,7 @@ export async function readFeed(
   const now = new Date();
   // A job booked to them with an earlier time to offer leads too: the gap is gone within two days.
   const handBackJobs = reader.plays ? await jobsToHandBack(scope, reader.partyId, now) : [];
+  const showTakenDown = handBackJobs.length > 0 && !!(await packerSettings(scope));
   const booked = reader.plays
     ? [...new Set([...handBackJobs, ...(await jobsWithGap(scope, reader.partyId, now))])]
     : [];
@@ -1108,7 +1112,10 @@ export async function readFeed(
               eq(feedPosts.businessId, scope.businessId),
               // A post the desk took down still leads for the handyman who may hand its job back, and
               // is never made live by it: the job is his to give back, not on the Feed to take.
-              or(eq(feedPosts.status, 'live'), inArray(feedPosts.jobId, handBackJobs)),
+              or(
+                eq(feedPosts.status, 'live'),
+                showTakenDown ? inArray(feedPosts.jobId, handBackJobs) : undefined,
+              ),
               inArray(feedPosts.jobId, booked),
             ),
           )

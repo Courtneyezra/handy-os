@@ -323,7 +323,8 @@ export async function jobOfPost(
     .from(feedPosts)
     .where(and(eq(feedPosts.businessId, scope.businessId), eq(feedPosts.id, postId)));
   if (post?.status === 'live') return post.jobId;
-  if (!post?.jobId || !handBack) return null;
+  // Only the packer's cover hands a job to someone whose post the desk took down; off, nothing changes.
+  if (!post?.jobId || !handBack || !(await packerSettings(scope))) return null;
   return (await jobsToHandBack(scope, handBack.partyId, handBack.now)).includes(post.jobId)
     ? post.jobId
     : null;
